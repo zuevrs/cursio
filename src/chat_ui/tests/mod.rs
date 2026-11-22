@@ -194,3 +194,7 @@ mod ask_kinds_by_card;
 mod thread_backdrop_labels;
 // The faint ink as the thing of a row: quieter than the verb's in every scheme, in the ways a window wears one, and the numbers of Cursio's two looks (his A1038a).
 mod thing_inks;
+// Two calls that differ only in the words of what they are for are two rows (b3193).
+mod call_purpose_rows;
+// A table copied as cells, a tab between the cells and a line for each row (b3391).
+mod table_cells;

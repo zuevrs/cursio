@@ -1607,7 +1607,7 @@ pub(super) struct FailureWays {
     pub(super) plain: chat_states::Plain,
     /// The buttons of the ways out, the first one first.
     pub(super) buttons: Vec<AnyElement>,
-    /// `Copy request ID` as a quiet word, where the service gave an id.
+    /// `Copy request ID` as a quiet word, where the service gave an id: the press copies the id with what goes with it (`chat_msgs::failure_copy`).
     pub(super) copy_id: Option<AnyElement>,
 }
 
@@ -1685,13 +1685,14 @@ pub(super) fn failure_ways(this: &ChatView, ix: usize, words: &str, who: &str, m
                     .into_any_element(),
                 );
             }
-            // What was said is longer than the model takes, and the same would be refused again: the way on is a new Thread in this pane, as `/new` is.
+            // What was said is longer than the model takes, and the same would be refused again: the way on is a new session of the agent in this pane, with the summary of this Thread
+            // in its field, so that what the work was need not be told again (`new_thread_with_summary`).
             chat_states::Action::NewThread => {
                 let view = view.clone();
                 action_els.push(
                     named(
                         error_button(Button::new(("chat-error-new-thread", ix)).label(label), theme, cx).key_context(crate::controls::stop_context("chat-error-new-thread")).on_click(move |_: &ClickEvent, _, cx| {
-                            view.update(cx, |_, cx| cx.emit(ChatEvent::NewChat)).ok();
+                            view.update(cx, |this, cx| this.new_thread_with_summary(cx)).ok();
                         }),
                         || "chat-error-new-thread".to_string(),
                     )
@@ -1725,10 +1726,12 @@ pub(super) fn failure_ways(this: &ChatView, ix: usize, words: &str, who: &str, m
         }
         None => {}
     }
-    let copy_id = request_id.map(|req_id| {
+    // The press copies the id with what goes with it (`chat_msgs::failure_copy`), read when it is pressed: the time that it says is the time of the copy.
+    let copy_id = request_id.map(|_| {
+        let (raw, agent) = (words.to_string(), who.to_string());
         named(
             thread_card::action(("chat-error-copy-id", ix), "chat-error-copy-request-id", chat_states::words::COPY_REQUEST_ID, dim(theme)).on_click(move |_: &ClickEvent, _, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(req_id.clone()));
+                cx.write_to_clipboard(ClipboardItem::new_string(crate::chat_msgs::failure_copy(&raw, &agent, crate::limits::now())));
             }),
             || "chat-error-copy-request-id".to_string(),
         )

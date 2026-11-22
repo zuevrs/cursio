@@ -1358,8 +1358,8 @@ fn prose_view_with(id: (&'static str, usize), words: SharedString, theme: Theme,
                 code.hash(&mut hasher);
                 Clipboard::new(SharedString::from(format!("copy-code-{ix}-{:x}", hasher.finish()))).value(code).tooltip(tr!("Copy the code"))
             })
-            // One quiet sign under each table: the table as Markdown, as the library reads it back, and not the words of its cells.
-            .table_actions(move |table, _, _| {
+            // Two quiet items under each table: `Copy as cells`, and the sign that copies the table as Markdown, as the library reads it back, and not the words of its cells.
+            .table_actions(move |table, window, cx| {
                 let at = table.span.as_ref().map_or(0, |span| span.start);
                 let sign = Clipboard::new(SharedString::from(format!("copy-table-{ix}-{at}")))
                     .with_size(Size::Small)
@@ -1368,7 +1368,8 @@ fn prose_view_with(id: (&'static str, usize), words: SharedString, theme: Theme,
                 // Named among the copies (`chat-copy-`): the list forgets those at each frame, so a table that has scrolled away leaves no sign behind, and the
                 // layout lint of the scripts lets a control of a row stand below the window.
                 let holder = named(div().flex_none().child(sign), move || format!("chat-copy-table-{ix}-{at}"));
-                div().w_full().flex().justify_end().child(holder)
+                let cells = copy_as_cells(ix, at, table_cells(table), theme, window, cx);
+                div().w_full().flex().items_center().justify_end().child(cells).child(holder)
             });
         reveal::given_to(view, id, motion.as_ref())
     };
@@ -1801,6 +1802,39 @@ pub(super) fn code_view(lang: &str, code: &str, id: usize, theme: Theme, mono: &
         .children(corner);
     // A script finds the block, to look at its colours, by this name.
     named(card, move || format!("chat-code-{id}")).into_any_element()
+}
+
+/// A table as cells (b3391): a line for each row, the header first, and a tab between the cells. That is the form that a sheet or the table of a document takes as cells, and a pipe or a comma in a
+/// cell does not break it. A tab or a line break in a cell would, so each is a space and the cell stays one. A row that is short (a table that is still being written) has the cells that it has: no tab is made up.
+pub(super) fn table_cells(table: &gpui_kit::component::text::TableData) -> String {
+    std::iter::once(&table.headers)
+        .chain(&table.rows)
+        .map(|row| row.iter().map(|cell| cell.replace(['\t', '\r', '\n'], " ")).collect::<Vec<_>>().join("\t"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// `Copy as cells`, a second item under a table (b3391), at the left of the sign that copies it as Markdown: a quiet word that puts the table on the clipboard as cells (`table_cells`). The kit's clipboard
+/// holds words and no second form of them, so the cells are the one form it can carry that a sheet takes apart (a table as HTML would be the other half). It says `Copied` for a moment after the press,
+/// as the buttons that copy do. Named among the copies (`chat-copy-`), as the sign is.
+fn copy_as_cells(ix: usize, at: usize, cells: String, theme: Theme, window: &mut Window, cx: &mut App) -> AnyElement {
+    let copied = window.use_keyed_state(SharedString::from(format!("chat-cells-copied-{ix}-{at}")), cx, |_, _| None::<std::time::Instant>);
+    let label = if copy_is_up(&copied, cx) { tr!("Copied") } else { tr!("Copy as cells") };
+    let button = super::undo::quiet(("chat-copy-cells", at), label, dim(theme)).on_click(move |_: &ClickEvent, _, cx| {
+        cx.write_to_clipboard(ClipboardItem::new_string(cells.clone()));
+        copied.update(cx, |since, cx| {
+            *since = Some(widgets::now());
+            cx.notify();
+        });
+        // The word goes back when its time is up: the frame that follows it is asked for, and it reads the clock.
+        let copied = copied.clone();
+        cx.spawn(async move |cx| {
+            cx.background_executor().timer(super::cards::COPIED).await;
+            copied.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
+    });
+    named(button, move || format!("chat-copy-cells-{ix}-{at}")).into_any_element()
 }
 
 /// Whether a copy that was done lately still shows its check: `copied` is when it was done (`CopyButton`), and the check stays for `COPIED`.

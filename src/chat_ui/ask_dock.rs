@@ -38,6 +38,11 @@ fn place_of(ask: &Ask) -> Place {
     (ask.id, ask.shape.step.map_or(0, |(at, _)| at))
 }
 
+/// What the fold of the plan of this ask is called to the moves of the Thread (`motion::Disclosures`): one fold for each ask.
+fn plan_key(ask: &Ask) -> String {
+    format!("ask-plan-{}", ask.id)
+}
+
 /// What the window keeps of the card between frames.
 pub(super) struct AskState {
     /// The question that `draft` is of: a new one starts from what the program kept of it, or from nothing.
@@ -631,6 +636,7 @@ impl ChatView {
             wide,
             across,
             door: cx.entity().downgrade(),
+            plan_moving: self.plan_moving(&ask, &spec, &draft),
         };
         if draft.shut {
             return Some(div().w_full().pb(px(S2)).child(ask_card::pill(&spec, &look)).into_any_element());
@@ -692,6 +698,7 @@ impl ChatView {
             wide,
             across: self.ask_across(cx),
             door: cx.entity().downgrade(),
+            plan_moving: None,
         };
         let card = ask_card::card(&spec, &draft, look, "", cx);
         Some(div().id(("ask-dock", spec.id as usize)).w_full().pb(px(S2)).child(card).into_any_element())
@@ -701,6 +708,13 @@ impl ChatView {
     /// hand (`CURSIO_MOTION=step`) that clock does, since a timer of the wall is no time of that run.
     fn ask_lit(&self) -> Option<&Lit> {
         self.ask.lit.as_ref().filter(|lit| !widgets::step_mode() || widgets::now().saturating_duration_since(lit.since) < LIT_FOR)
+    }
+
+    /// The move that the fold of the plan of the card is in (b3411), when it is in one: `show all` or `show less` was pressed a moment ago (`Act::WholePlan`) and motion is wanted (`ask_moves`). Only a card that
+    /// has a plan looks: the others have no fold.
+    fn plan_moving(&self, ask: &Ask, spec: &Spec, draft: &Draft) -> Option<super::motion::Moving> {
+        spec.plan.as_ref()?;
+        self.moves.borrow_mut().look(&plan_key(ask), draft.whole_plan, widgets::Tempo::OPEN, widgets::now(), self.ask_moves())
     }
 
     /// Whether motion is wanted: what `widgets::moves` says, and in a test what the test says of its own window.
@@ -796,7 +810,11 @@ impl ChatView {
             }
             Act::WholeQuestion(whole) => self.ask.draft.whole_question = whole,
             Act::WholeCode(whole) => self.ask.draft.whole_code = whole,
-            Act::WholePlan(whole) => self.ask.draft.whole_plan = whole,
+            Act::WholePlan(whole) => {
+                // The press is what the change of the fold is a move of, whatever the time since the card was drawn last (`Disclosures::touched`).
+                self.moves.borrow_mut().touched(&plan_key(&ask), widgets::now());
+                self.ask.draft.whole_plan = whole;
+            }
             Act::Step(to) => self.ask_page(&ask, &spec, to, cx),
             // Looked at as large as the window goes. Nothing is answered; a picture that is only bytes is looked at too.
             Act::OpenPicture(at) => {

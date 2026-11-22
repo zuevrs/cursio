@@ -1053,6 +1053,8 @@ pub(crate) struct Look<'a> {
     pub across: Option<f32>,
     /// The Thread the card is in: the way the prose of a plan sets a link's menu (`prose_view_shared`).
     pub door: WeakEntity<ChatView>,
+    /// The move that the fold of the plan is in (b3411): `show all` or `show less` was pressed a moment ago and motion is wanted (`ChatView::plan_moving`). None otherwise: the fold is at its end at once.
+    pub(super) plan_moving: Option<motion::Moving>,
 }
 
 /// A button of the foot: what it says, how much it matters, what it is called for a script. `Quiet` is a tone with no line, `Ghost` a word.
@@ -2165,6 +2167,8 @@ mod sign_in_words_tests;
 mod key_hint_tests;
 #[cfg(test)]
 mod plan_ready_tests;
+#[cfg(test)]
+mod plan_fold_move_tests;
 #[cfg(test)]
 mod secret_to_tests;
 #[cfg(test)]

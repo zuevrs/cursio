@@ -16,6 +16,7 @@
 
 use super::plan_steps::{Step, Steps};
 use super::*;
+use crate::chat_ui::rows::{Folded, fold_whole};
 
 /// How many lines of the Thread's prose the first screenful of a plan is, as they are drawn (24 points each): twelve, a screen of a small window
 /// and not so many that the card's own buttons are a scroll away.
@@ -107,6 +108,27 @@ pub(super) fn block(spec: &Spec, draft: &Draft, look: &Look<'_>, plan: &str, ste
     }
 }
 
+/// What lets the words that run on past the cut go (b3411): a fade into `ground` over the last line that shows, as clear as `strength` says (all of it where the words are cut, less as the fold opens).
+fn fade(ground: gpui_kit::Hsla, strength: f32) -> Div {
+    div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .bottom_0()
+        .h(px(FADE))
+        .bg(gpui_kit::linear_gradient(180.0, gpui_kit::linear_color_stop(design::fade(ground, 0.0), 0.0), gpui_kit::linear_color_stop(ground, 1.0)))
+        .when(strength < 1.0, |this| this.opacity(strength))
+}
+
+/// The words, or the rows, of a plan that is long, in the box that holds them (`held`), in the state that the fold is in (b3411): cut at the height that `cut` is where it is shut, whole where it is open, and on its
+/// way between the two, over `Tempo::OPEN`, while it moves (`Look::plan_moving`, which is none where motion is not wanted: the fold is at its end at once). A plan that is not long has no fold, and is whole.
+fn fold_view(look: &Look<'_>, id: u64, long: bool, whole: bool, cut: f32, body: AnyElement, held: impl Fn(AnyElement, Folded) -> AnyElement + 'static) -> AnyElement {
+    match look.plan_moving.filter(|_| long) {
+        Some(moving) => fold_whole(body, ("ask-plan-fold", id as usize), moving, cut, held),
+        None => held(body, if long && !whole { Folded::Shut } else { Folded::Whole }),
+    }
+}
+
 /// The plan as words, in its well.
 fn well_block(spec: &Spec, draft: &Draft, look: &Look<'_>, plan: &str) -> AnyElement {
     let theme = look.theme;
@@ -114,29 +136,32 @@ fn well_block(spec: &Spec, draft: &Draft, look: &Look<'_>, plan: &str) -> AnyEle
     let fold = fold_height(look.cap);
     let long = is_long(plan, look.wide, fold);
     let whole = draft.whole_plan;
-    let shut = long && !whole;
     let well = design::fill(&theme, Tone::Sunken);
-    // The words that run on past the cut are not cut off at its edge but let go of: they fade into the well.
-    let fade = div().absolute().left_0().right_0().bottom_0().h(px(FADE)).bg(gpui_kit::linear_gradient(
-        180.0,
-        gpui_kit::linear_color_stop(design::fade(well, 0.0), 0.0),
-        gpui_kit::linear_color_stop(well, 1.0),
-    ));
-    let words = div()
-        .id(("ask-plan-words", id as usize))
-        .relative()
-        .w_full()
-        .py(px(design::SM))
-        .px(px(design::MD))
-        .rounded(px(R_CONTROL))
-        .overflow_hidden()
-        .tone(&theme, Tone::Sunken)
-        .text_size(px(PROSE))
-        .line_height(relative(PROSE_LINE))
-        .text_color(theme.text)
-        .when(shut, |this| this.max_h(px(fold)))
-        .child(div().w_full().child(prose_view_shared(("ask-plan", id as usize), SharedString::from(plan.to_string()), theme, &look.door)))
-        .when(shut, |this| this.child(fade));
+    // The box that holds the words is the same box cut, whole or on its way between. The words that run on past the cut are not cut off at its edge but let go of: they fade into the well.
+    let held = move |inside: AnyElement, at: Folded| -> AnyElement {
+        let frame = div()
+            .id(("ask-plan-words", id as usize))
+            .relative()
+            .w_full()
+            .py(px(design::SM))
+            .px(px(design::MD))
+            .rounded(px(R_CONTROL))
+            .overflow_hidden()
+            .tone(&theme, Tone::Sunken)
+            .text_size(px(PROSE))
+            .line_height(relative(PROSE_LINE))
+            .text_color(theme.text)
+            .child(inside);
+        let framed = match at {
+            Folded::Whole => frame,
+            Folded::Shut => frame.max_h(px(fold)).child(fade(well, 1.0)),
+            Folded::Between(way) => frame.child(fade(well, 1.0 - way)),
+        };
+        framed.into_any_element()
+    };
+    let prose = div().w_full().child(prose_view_shared(("ask-plan", id as usize), SharedString::from(plan.to_string()), theme, &look.door)).into_any_element();
+    // The box has the room of the well over and under the words, so the words are cut where the box is.
+    let words = fold_view(look, id, long, whole, fold - 2.0 * design::SM, prose, held);
     let block = div().w_full().flex().flex_col().gap(px(design::XS)).child(words).when(long, |this| this.child(show_all(id, look, whole)));
     named(block, move || format!("chat-ask-{id}-plan")).into_any_element()
 }
@@ -264,14 +289,7 @@ fn steps_block(spec: &Spec, draft: &Draft, look: &Look<'_>, steps: &Steps) -> An
     let fold = fold_height(look.cap);
     let long = steps_are_long(steps, look.wide, fold);
     let whole = draft.whole_plan;
-    let shut = long && !whole;
     let card = ground(theme);
-    // The rows that run on past the cut are let go of as the words of the well are: they fade into the card.
-    let fade = div().absolute().left_0().right_0().bottom_0().h(px(FADE)).bg(gpui_kit::linear_gradient(
-        180.0,
-        gpui_kit::linear_color_stop(design::fade(card, 0.0), 0.0),
-        gpui_kit::linear_color_stop(card, 1.0),
-    ));
     let title = steps.title.as_ref().map(|title| {
         div()
             .w_full()
@@ -286,17 +304,18 @@ fn steps_block(spec: &Spec, draft: &Draft, look: &Look<'_>, steps: &Steps) -> An
     let rows = steps.steps.iter().enumerate().map(|(ix, step)| step_row(id, look, ix, steps.steps.len(), step));
     // What was said after the steps stands at the card's edge, in the column of the heading and not in the steps' own, so that it is not read as a note of the last one.
     let after = (!steps.after.is_empty()).then(|| div().w_full().flex_none().pt(px(design::MD)).child(quiet_lines(id, steps.steps.len(), look, &steps.after)));
-    let words = div()
-        .id(("ask-plan-words", id as usize))
-        .relative()
-        .w_full()
-        .flex()
-        .flex_col()
-        .when(shut, |this| this.max_h(px(fold)).overflow_hidden())
-        .children(title)
-        .children(rows)
-        .children(after)
-        .when(shut, |this| this.child(fade));
+    // The box that holds the rows is the same box cut, whole or on its way between, as the well of the words is. The rows that run on past the cut are let go of as the words are: they fade into the card.
+    let held = move |inside: AnyElement, at: Folded| -> AnyElement {
+        let frame = div().id(("ask-plan-words", id as usize)).relative().w_full().flex().flex_col().child(inside);
+        let framed = match at {
+            Folded::Whole => frame,
+            Folded::Shut => frame.max_h(px(fold)).overflow_hidden().child(fade(card, 1.0)),
+            Folded::Between(way) => frame.overflow_hidden().child(fade(card, 1.0 - way)),
+        };
+        framed.into_any_element()
+    };
+    let content = div().w_full().flex_none().flex().flex_col().children(title).children(rows).children(after).into_any_element();
+    let words = fold_view(look, id, long, whole, fold, content, held);
     let block = div().w_full().flex().flex_col().gap(px(design::XS)).child(words).when(long, |this| this.child(show_all(id, look, whole)));
     named(block, move || format!("chat-ask-{id}-plan")).into_any_element()
 }

@@ -47,7 +47,7 @@ impl ChatView {
     ) {
         // A press on a diagram has its card tell the row (`visual::take_press`), whatever the message has besides: the menu has a line for it.
         let diagram = super::visual::take_press(at);
-        let Some((actions, can_edit)) = self.terminal.read(cx).chat().and_then(|log| {
+        let Some((actions, can_edit, request)) = self.terminal.read(cx).chat().and_then(|log| {
             let item = log.items.get(ix)?;
             let now = chat_msgs::Now::of(log);
             let mut actions = chat_msgs::actions(item, chat_msgs::in_flight(log, ix), now);
@@ -58,7 +58,9 @@ impl ChatView {
             // And the `Add to the Thread` that the button under a finished answer of a side has, in the same place after Copy (`cards::strip_facts`).
             self.offer_add_to_thread(&mut actions, item, chat_msgs::in_flight(log, ix), cx);
             let can_edit = matches!(item, Item::User { .. }) && edit_box::editable(item, &now);
-            (!actions.is_empty() || can_edit || diagram.is_some()).then_some((actions, can_edit))
+            // The turn that failed has a door to the id of its request in the menu of each of its messages, or says that the service gave none.
+            let request = chat_msgs::request_line(&log.items, ix, |at| log.author_of(at), crate::limits::now());
+            (!actions.is_empty() || can_edit || diagram.is_some() || request.is_some()).then_some((actions, can_edit, request))
         }) else {
             return;
         };
@@ -120,6 +122,32 @@ impl ChatView {
                         cards::do_action(&on, action, ix, at, window, cx);
                     }),
                 );
+            }
+            // The id of the request that failed: the line that copies it with what goes with it, or, where the service gave none, a line that says so and cannot be pressed.
+            if let Some(request) = request {
+                let words = request.words();
+                match request.copies().map(str::to_string) {
+                    Some(text) => {
+                        let on = view.clone();
+                        menu = menu.item(
+                            PopupMenuItem::element(move |_, _| {
+                                named(crate::controls::menu_line(words, crate::controls::MenuLook::default(), true, theme), move || format!("msg-menu-copy-request-id-{ix}"))
+                            })
+                            .on_click(move |_, window, cx| {
+                                on.update(cx, |this, cx| this.close_msg_menu(window, cx)).ok();
+                                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text.clone()));
+                            }),
+                        );
+                    }
+                    None => {
+                        menu = menu.item(
+                            PopupMenuItem::element(move |_, _| {
+                                named(crate::controls::menu_line(words, crate::controls::MenuLook::default(), false, theme), move || format!("msg-menu-no-request-id-{ix}"))
+                            })
+                            .disabled(true),
+                        );
+                    }
+                }
             }
             menu
         });

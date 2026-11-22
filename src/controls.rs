@@ -1968,6 +1968,12 @@ mod control_sign_tests;
 #[path = "controls/states_look_tests.rs"]
 mod states_look_tests;
 #[cfg(test)]
+#[path = "controls/failed_copy_tests.rs"]
+mod failed_copy_tests;
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "controls/failed_copy_window_tests.rs"]
+mod failed_copy_window_tests;
+#[cfg(test)]
 #[path = "controls/hostile_tests.rs"]
 mod hostile_tests;
 // The ink that an icon button of the frame wears at rest and once pointed at (build128, b674).
@@ -2384,12 +2390,14 @@ pub struct Why {
     line: SharedString,
     /// The font that a program's words are set in; none for the window's own.
     mono: Option<SharedString>,
+    /// All that a program said, whole: the line shows its first line only, and this is what the `Copy` beside it puts on the clipboard (`copy_text`). None for the window's own words, which the line says in full.
+    whole: Option<String>,
 }
 
 impl Why {
     /// The window's own words: what is wrong, or what to do about it. They may be as long as the room they are in.
     pub fn plain(line: impl Into<SharedString>) -> Self {
-        Why { line: line.into(), mono: None }
+        Why { line: line.into(), mono: None, whole: None }
     }
 
     /// What a program said, cut to its first line and to the length of a line (`reason_line`). A program that said nothing
@@ -2399,13 +2407,20 @@ impl Why {
         if line.is_empty() {
             return Why::plain(tr!(SAID_NOTHING));
         }
-        Why { line: line.into(), mono: Some(mono.into()) }
+        Why { line: line.into(), mono: Some(mono.into()), whole: Some(text.to_string()) }
     }
 
     /// The words of the line.
     #[cfg(test)]
     fn line(&self) -> &str {
         &self.line
+    }
+
+    /// What the `Copy` beside the reason puts on the clipboard (b3394): the sentence of the block, and under it all that the program said, not its first line only, with the secrets taken
+    /// out as every report has them (`report::redact`). The window's own words have no more to copy than the line says, and a program that said nothing has nothing: there is no `Copy` then.
+    pub fn copy_text(&self, title: &str) -> Option<String> {
+        let whole = self.whole.as_deref().map(str::trim).filter(|whole| !whole.is_empty())?;
+        Some(crate::report::redact(&format!("{title}\n{whole}")))
     }
 }
 
@@ -2574,10 +2589,12 @@ struct Parts {
     example: Option<(SharedString, SharedString)>,
     first: Option<Way>,
     second: Option<Way>,
+    /// What the `Copy` beside the reason of a failure that a program said puts on the clipboard (`Why::copy_text`).
+    copy: Option<String>,
 }
 
 impl RenderOnce for StateBlock {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = self.theme;
         let page = self.room == Room::Page;
         let size = if page { ICON_LARGE } else { ICON };
@@ -2593,7 +2610,7 @@ impl RenderOnce for StateBlock {
             })
         };
         let line = |text: SharedString| div().text_size(px(hint_size)).line_height(px(16.0)).text_color(theme.text_faint).child(text);
-        let Parts { picture, why, hint, example, first, second } =
+        let Parts { picture, why, hint, example, first, second, copy } =
             match self.body {
                 Body::Loading if widgets::moves() => {
                     // look-allow: the state block and its spinner take `ICON_LARGE` for a page and `ICON` for a card, both set in one place above
@@ -2620,7 +2637,8 @@ impl RenderOnce for StateBlock {
                     ..Parts::default()
                 },
                 Body::Failed { why, hint, way, also } => {
-                    let Why { line: text, mono } = why;
+                    let copy = why.copy_text(&self.title);
+                    let Why { line: text, mono, .. } = why;
                     let why = match mono {
                         // What a program said stays as the program said it, in the font of the terminal, and can be selected.
                         Some(mono) => said_words(&text, mono, 11.0, 15.0, theme.text_faint),
@@ -2635,6 +2653,7 @@ impl RenderOnce for StateBlock {
                         example: None,
                         first: Some(way),
                         second: also,
+                        copy,
                     }
                 }
             };
@@ -2658,6 +2677,35 @@ impl RenderOnce for StateBlock {
                 None => line,
             }
         };
+        // The `Copy` beside the reason of a failure that a program said (b3394): a quiet word that says `Copied` for a moment after the press, as the buttons that copy do. It puts the sentence of
+        // the block and all that the program said on the clipboard, where the line shows its first line only. It is known to the scripted runs as `NAME-copy`.
+        let copy = copy.map(|text| {
+            use std::hash::{Hash as _, Hasher as _};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            text.hash(&mut hasher);
+            let key = hasher.finish() as usize;
+            let copied = window.use_keyed_state(("state-block-copied", key), cx, |_, _| None::<Instant>);
+            let done = copied.read(cx).is_some_and(|since| widgets::now().saturating_duration_since(since) < widgets::Dur::CONFIRM);
+            let button = widgets::button(("state-block-copy", key), if done { tr!("Copied") } else { tr!("Copy") }, widgets::Kind::Quiet, theme)
+                .h(px(ICON_BUTTON))
+                .px(px(SM))
+                .text_size(px(hint_size))
+                .on_click(move |_: &gpui_kit::ClickEvent, _, cx| {
+                    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text.clone()));
+                    copied.update(cx, |since, cx| {
+                        *since = Some(widgets::now());
+                        cx.notify();
+                    });
+                    // The word goes back when its time is up: the frame that follows it is asked for, and it reads the clock.
+                    let copied = copied.clone();
+                    cx.spawn(async move |cx| {
+                        cx.background_executor().timer(widgets::Dur::CONFIRM).await;
+                        copied.update(cx, |_, cx| cx.notify());
+                    })
+                    .detach();
+                });
+            part("copy", div().flex_none().child(button))
+        });
         let words = div()
             .flex()
             .flex_col()
@@ -2666,7 +2714,14 @@ impl RenderOnce for StateBlock {
             .when(page, |words| words.items_center().max_w(px(340.0)))
             .when(!page, |words| words.flex_1())
             .child(part("title", div().text_size(px(title_size)).line_height(px(16.0)).text_color(theme.text_dim).child(self.title)))
-            .children(why.map(|why| part("why", why)))
+            .children(why.map(|why| {
+                let why = part("why", why);
+                match copy {
+                    // The reason takes the room that the word leaves, and the word stands at the right of it.
+                    Some(copy) => div().w_full().flex().items_center().gap(px(SM)).child(div().flex_1().min_w_0().child(why)).child(copy),
+                    None => why,
+                }
+            }))
             .children(hint.map(|hint| part("hint", line(hint))))
             .children(example.map(|(text, mono)| part("example", line(text).font_family(mono).text_color(theme.text_dim))))
             .children(buttons);

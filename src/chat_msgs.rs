@@ -7,7 +7,7 @@
 //! conversation is in, what it says as plain text and as Markdown, the quote, and how the window of rows moves when earlier ones are
 //! asked for.
 
-use crate::chat::{ChatLog, Item};
+use crate::chat::{ChatLog, How, Item};
 use std::ops::Range;
 
 // ---- what can be done with a message ------------------------------------------------------------
@@ -555,8 +555,84 @@ pub fn row_after(row: usize, old_from: usize, new_from: usize) -> usize {
     row.saturating_sub(before) + old_from.saturating_sub(new_from) + after
 }
 
+// ---- the id of the request that failed ------------------------------------------------------------
+
+/// What the menu of a message of a failed turn has for the id of the request (b3381).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RequestLine {
+    /// The service gave an id: the line copies it, with what goes with it (`failure_copy`).
+    Copy { text: String },
+    /// The service gave none: the line says so in words, and copies nothing.
+    NoId,
+}
+
+impl RequestLine {
+    /// What the line says.
+    pub fn words(&self) -> &'static str {
+        match self {
+            RequestLine::Copy { .. } => crate::chat_states::words::COPY_REQUEST_ID,
+            RequestLine::NoId => tr!("This error has no request ID"),
+        }
+    }
+
+    /// What a press of the line puts on the clipboard: nothing where there is no id.
+    pub fn copies(&self) -> Option<&str> {
+        match self {
+            RequestLine::Copy { text } => Some(text),
+            RequestLine::NoId => None,
+        }
+    }
+}
+
+/// What `Copy request ID` puts on the clipboard (b3381): the id first, so that a paste of the first line is the id; then which agent and when, what the card said of the failure, and what the
+/// service said, whole, for the person who sends the id on with what goes with it. All of it has the secrets taken out (`report::redact`). Where the service gave no id there is no line for
+/// one. `raw` is the words of the failed turn as the footer has them, and `at` is the time, in seconds since 1970.
+pub fn failure_copy(raw: &str, agent: &str, at: i64) -> String {
+    use crate::chat_states::{clean_error_words, extract_request_id, plain_error_with};
+    let said = clean_error_words(raw);
+    let plain = plain_error_with(raw, None, at);
+    let mut lines: Vec<String> = Vec::new();
+    lines.extend(extract_request_id(said).map(|id| format!("{}: {id}", tr!("Request ID"))));
+    if !agent.trim().is_empty() {
+        lines.push(format!("{}: {}", tr!("Agent"), agent.trim()));
+    }
+    lines.push(format!("{}: {}", tr!("Time"), crate::window_log::stamp(at)));
+    lines.push(plain.line.clone());
+    // What the service said as it said it and, where the card keeps something else behind its `more` (a start that was given up on), that too; what is already a line is not said twice.
+    for part in [said, plain.details.as_str()] {
+        if !part.is_empty() && !lines.iter().any(|line| line == part) {
+            lines.push(part.to_string());
+        }
+    }
+    crate::report::redact(&lines.join("\n"))
+}
+
+/// The line of the id of the request in the menu of the message at `at` (b3381): for a message of a turn that failed, `Copy request ID` where the service gave an id and the line that says there
+/// is none where it did not; no line for a message of a turn that did not fail, or that has not ended. The turn is the one the message is in: from what the person said to the line that
+/// ends it, so the id of an earlier turn is not the id of this one. `agent_of` says which agent said the message at an item (`ChatLog::author_of`), and `now` is the time of the copy.
+pub fn request_line<'a>(items: &[Item], at: usize, agent_of: impl Fn(usize) -> &'a str, now: i64) -> Option<RequestLine> {
+    let mut ended = None;
+    for (ix, item) in items.iter().enumerate().skip(at) {
+        match item {
+            Item::Footer { how: How::Failed, words, .. } => {
+                ended = Some(words.as_str());
+                break;
+            }
+            Item::Footer { .. } => break,
+            // The next thing the person said, with no line that ends this turn before it: the turn has not ended.
+            Item::User { .. } if ix > at => break,
+            _ => {}
+        }
+    }
+    let words = ended?;
+    let gave_an_id = crate::chat_states::extract_request_id(crate::chat_states::clean_error_words(words)).is_some();
+    Some(if gave_an_id { RequestLine::Copy { text: failure_copy(words, agent_of(at), now) } } else { RequestLine::NoId })
+}
+
 #[cfg(test)]
 mod plain_scan_tests;
+#[cfg(test)]
+mod request_line_tests;
 
 #[cfg(test)]
 mod tests {

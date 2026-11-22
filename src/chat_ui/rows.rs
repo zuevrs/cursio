@@ -200,6 +200,8 @@ pub(super) fn signature(item: &Item) -> u64 {
         Item::Tool(tool) => (
             3u8,
             &tool.title,
+            // The row says what the call is for in the place of its command line, and the words come while the call runs: a row of other words is measured again.
+            &tool.purpose,
             match tool.state {
                 ToolState::Running => 0u8,
                 ToolState::Done => 1,
@@ -2091,8 +2093,10 @@ pub(super) fn first_failed_command(items: &[Item], first: usize, end: usize, chi
 /// is as tall as the body in that frame, and the height of the body is kept from then on.
 struct Shrinking {
     id: gpui_kit::ElementId,
-    /// How much of the body shows: 1 for all of it, 0 for none.
+    /// How much of the body shows: 1 for all of it, 0 for none. For a body that has a cut (`fold`) it is how far on the road from the cut to the whole of it the box is.
     way: f32,
+    /// The height that the body is cut to where it is shut (b3411): the box is never lower than that, and goes between it and the whole of the body (`fold_whole`, `reach`).
+    fold: Option<f32>,
     child: Option<AnyElement>,
 }
 
@@ -2142,8 +2146,8 @@ impl gpui_kit::Element for Shrinking {
         let mut style = gpui_kit::Style::default();
         style.size.width = gpui_kit::relative(1.0).into();
         match natural {
-            Some(natural) => style.size.height = px(natural * self.way).into(),
-            None if self.way <= 0.0 => style.size.height = px(0.0).into(),
+            Some(natural) => style.size.height = px(reach(self.fold, natural, self.way)).into(),
+            None if self.way <= 0.0 => style.size.height = px(self.fold.unwrap_or(0.0)).into(),
             None => {}
         }
         (window.request_layout(style, [inside], cx), (child, inside))
@@ -2175,7 +2179,45 @@ pub(super) fn reveal_whole(body: impl IntoElement + 'static, place: (&'static st
         }
         let way = moving.way(done, tempo.curve);
         let shown = crate::probe::with_opacity(way, (0.0, 0.0), div().w_full().opacity(way).child(body));
-        Shrinking { id: gpui_kit::ElementId::from(place), way, child: Some(shown.into_any_element()) }.into_any_element()
+        Shrinking { id: gpui_kit::ElementId::from(place), way, fold: None, child: Some(shown.into_any_element()) }.into_any_element()
+    })
+}
+
+/// How tall what shows of a body is (b3411), of the `natural` height that it has: `way` of it; or, for a fold that has its cut, `way` of the road from the cut to the whole of it, and never less than the cut.
+pub(super) fn reach(fold: Option<f32>, natural: f32, way: f32) -> f32 {
+    match fold {
+        Some(cut) => cut + (natural.max(cut) - cut) * way,
+        None => natural * way,
+    }
+}
+
+/// How far on the road from the cut to the whole of the words a fold is (b3411), `done` of the way through its move: 0 at the cut and 1 at the whole, from where the move began (`Moving::from`: a fold that is
+/// turned round on its way goes on from where it is) to the end, which is the whole where it opens and the cut where it shuts. With no move (`moving` is none, as where motion is not wanted) it is where it rests.
+pub(super) fn fold_way(moving: Option<motion::Moving>, open: bool, done: f32) -> f32 {
+    moving.map_or(f32::from(u8::from(open)), |moving| moving.way(done, widgets::Tempo::OPEN.curve))
+}
+
+/// How a fold is at one moment: what `fold_whole` asks the box that holds the body to be drawn as.
+pub(super) enum Folded {
+    /// Cut at its height, with the fade over the words that run on.
+    Shut,
+    /// All of it.
+    Whole,
+    /// On its way between the two, this far on the road from the cut to the whole (`fold_way`): the fade is as clear as the road that is left.
+    Between(f32),
+}
+
+/// A body that is cut at `cut` while it is shut, whole while it is open, and, while `moving` says that its fold is on the move (`Disclosures::look`), between the two as `Tempo::OPEN` takes it (b3411). `held` draws
+/// what holds the body in each state (`Folded`): the box is the same box in all of them, so that what is cut, what moves and what is whole are one thing at three heights, and the end of a move is the state that it rests in.
+pub(super) fn fold_whole(body: AnyElement, place: (&'static str, usize), moving: motion::Moving, cut: f32, held: impl Fn(AnyElement, Folded) -> AnyElement + 'static) -> AnyElement {
+    let tempo = widgets::Tempo::OPEN;
+    let key = (place.0, fade_key(place.1, u64::from(moving.epoch)));
+    widgets::eased(true, body, key, tempo.time, move |body: AnyElement, done| {
+        if done >= 1.0 {
+            return held(body, if moving.open { Folded::Whole } else { Folded::Shut });
+        }
+        let way = fold_way(Some(moving), moving.open, done);
+        held(Shrinking { id: gpui_kit::ElementId::from(place), way, fold: Some(cut), child: Some(body) }.into_any_element(), Folded::Between(way))
     })
 }
 

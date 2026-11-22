@@ -51,7 +51,7 @@ fn shapes() -> Vec<Shape> {
 }
 
 /// The names that the fixtures give the causes, and for the two limits which one it is.
-const CAUSES: [(&str, Cause, Option<LimitKind>); 24] = [
+const CAUSES: [(&str, Cause, Option<LimitKind>); 27] = [
     ("no_reason", Cause::NoReason, None),
     ("told", Cause::Told, None),
     ("did_not_start", Cause::DidNotStart, None),
@@ -63,9 +63,12 @@ const CAUSES: [(&str, Cause, Option<LimitKind>); 24] = [
     ("plan_limit", Cause::Limit, Some(LimitKind::Plan)),
     ("no_balance", Cause::NoBalance, None),
     ("signing_in_failed", Cause::SigningInFailed, None),
+    ("proxy_sign_in", Cause::ProxySignIn, None),
+    ("proxy_blocked", Cause::ProxyBlocked, None),
     ("signed_out", Cause::SignedOut, None),
     ("no_access", Cause::NoAccess, None),
     ("too_long", Cause::TooLong, None),
+    ("disk_full", Cause::DiskFull, None),
     ("in_use", Cause::InUse, None),
     ("session_gone", Cause::SessionGone, None),
     ("not_loaded", Cause::NotLoaded, None),
@@ -83,8 +86,9 @@ fn cause_named(name: &str) -> (Cause, Option<LimitKind>) {
 }
 
 /// What each cause says as its line and as its button, as a person reads them. The line of a limit has a wait or a hint after it, and the line of the
-/// engine's own sentence is that sentence.
-const SAYS: [(&str, &str, &str); 19] = [
+/// engine's own sentence is that sentence. (`too_long` is not in it: the word of its button was pinned here and is the one that carries the summary now, b3401; the
+/// shapes below check what that cause is told as and what it offers.)
+const SAYS: [(&str, &str, &str); 18] = [
     ("no_reason", "The agent gave no reason", "Try again"),
     ("declined", "The agent declined to answer", "Try again"),
     ("no_model", "This model is not available", "Switch model"),
@@ -92,7 +96,6 @@ const SAYS: [(&str, &str, &str); 19] = [
     ("signing_in_failed", "Signing in failed", "Sign in"),
     ("signed_out", "You are not signed in", "Sign in"),
     ("no_access", "This account has no access to the model", "Switch model"),
-    ("too_long", "The messages are too long for this model", "New Thread"),
     ("in_use", "Another program has this Thread open", "Try again"),
     ("session_gone", "The agent no longer has the earlier messages", "Try again"),
     ("not_loaded", "The agent could not load the earlier messages", "Try again"),
@@ -134,7 +137,7 @@ fn calm(line: &str) -> Result<(), String> {
 
 /// Whether `line` is one that the table can say: the line of a cause, a limit's (with its wait), or the engine's own sentence whole.
 fn is_a_line_of_the_table(line: &str) -> bool {
-    let fixed = SAYS.iter().any(|(_, text, _)| *text == line);
+    let fixed = SAYS.iter().any(|(_, text, _)| *text == line) || line == Cause::TooLong.line(&parts_of(""));
     let limit = [words::RATE_LIMIT, words::PLAN_LIMIT].iter().any(|head| line == *head || line.starts_with(&format!("{head}. ")));
     let lower = line.to_ascii_lowercase();
     let own = OWN.iter().any(|own| lower.starts_with(own.lead) && lower.ends_with(own.end) && lower.len() >= own.lead.len() + own.end.len());
@@ -184,6 +187,10 @@ fn the_table_has_the_real_shapes_of_many_providers_and_each_is_told_as_its_cause
                 let head = if kind == Some(LimitKind::Plan) { words::PLAN_LIMIT } else { words::RATE_LIMIT };
                 assert!(plain.line.starts_with(head), "{context}: {:?}", plain.line);
                 assert_eq!(plain.action, Some(Action::TryAgain), "{context}: no account and no agent to go on with");
+            }
+            Cause::TooLong => {
+                assert_eq!(plain.line, Cause::TooLong.line(&parts_of("")), "{context}");
+                assert_eq!(plain.action, Some(Action::NewThread), "{context}: a new Thread, with the summary");
             }
             _ => {
                 assert_eq!(plain.line, line, "{context}");
@@ -276,9 +283,12 @@ const NEIGHBOURS: &[(&str, &str, &str)] = &[
     ("a limit of rate or of plan that the accounts read", "429 Too Many Requests", "Warning: you are approaching your usage limit"),
     ("an account of the provider with nothing left", "402 Payment Required", "Insufficient permissions to write the file"),
     ("a sign in that was tried and failed", "signing in failed: the browser was closed", "signing in is not needed"),
+    ("a proxy that wants a sign in of its own", "HTTP/1.1 407 Proxy Authentication Required", "Authentication failed for https://llm-proxy.corp.example/v1"),
+    ("a proxy that blocked the connection", "CONNECT api.example.com:443 blocked by proxy", "Connection reset by peer talking to https://proxy.example.com/v1/messages"),
     ("a login that is missing or has run out", "HTTP 401 Unauthorized", "The author of the file is not named"),
     ("an account that may not use it", "403 Forbidden", "Permission denied (publickey)."),
     ("what was asked is longer than the model takes", "prompt is too long: 215000 tokens > 200000 maximum", "The file is too long to show"),
+    ("a disk with no room left to write on", "ENOSPC: no space left on device, write", "Cannot allocate memory (os error 12)"),
     ("a session that another program has open", "Session abc is already in use by another process", "The port is in use"),
     ("a session that the agent no longer has", "Unknown sessionId: abc", "Unknown option --verbose"),
     ("a session that the agent could not load", "session load failed", "the session ended"),
@@ -331,7 +341,6 @@ fn what_each_cause_says_and_the_button_that_mends_it_are_the_words_of_the_table(
         assert_eq!(cause.action().label(), button, "{name}");
         assert_eq!(calm(&said), Ok(()), "{name}");
     }
-    assert_eq!(Action::NewThread.label(), "New Thread");
 }
 
 #[test]

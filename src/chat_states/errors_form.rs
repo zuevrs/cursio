@@ -32,7 +32,12 @@ pub(super) mod say {
     pub const TIMED_OUT: &str = tr_const!("The service did not answer in time");
     pub const NO_ADDRESS: &str = tr_const!("The address of the service was not found");
     pub const NOT_VERIFIED: &str = tr_const!("The certificate of the service was not accepted");
+    pub const PROXY_SIGN_IN: &str = tr_const!("The proxy on your network wants a sign-in first");
+    pub const PROXY_BLOCKED: &str = tr_const!("The proxy on your network blocked the connection");
+    pub const DISK_FULL: &str = tr_const!("The disk is full");
+    pub const FREE_SPACE: &str = tr_const!("Free some space, then try again");
     pub const NEW_THREAD: &str = tr_const!("New Thread");
+    pub const NEW_THREAD_WITH_SUMMARY: &str = tr_const!("New Thread with summary");
 }
 
 /// How much of a text is read: what comes after this many bytes is not looked at.
@@ -73,12 +78,19 @@ pub(super) enum Cause {
     NoBalance,
     /// A sign in that was tried and did not work.
     SigningInFailed,
+    /// A proxy between the agent and its provider wants a sign in of its own (`407 Proxy Authentication Required`, b3383): it is not the agent's sign in, which is what `SignedOut` would offer.
+    /// The proxy is signed in to outside, in a browser, and then the same message goes again.
+    ProxySignIn,
+    /// A proxy between the agent and its provider would not open the connection that the agent asked for (a `CONNECT` that it blocked, b3383): the account is not refused, and no other model is a way round it.
+    ProxyBlocked,
     /// Nothing is signed in, or what was has run out.
     SignedOut,
     /// The account may not use it.
     NoAccess,
     /// What was asked is longer than the model takes.
     TooLong,
+    /// The disk has no room left to write on (b3386): what the agent could not write is not lost for good, and what mends it is room, which is the person's to make. The line says both.
+    DiskFull,
     /// Another program has the session open.
     InUse,
     /// The agent no longer has the session.
@@ -116,9 +128,12 @@ impl Cause {
             Cause::Limit => words::limit(limit_kind(parts), None),
             Cause::NoBalance => tr!(words::NO_BALANCE).to_string(),
             Cause::SigningInFailed => tr!(words::SIGN_IN_FAILED).to_string(),
+            Cause::ProxySignIn => tr!(say::PROXY_SIGN_IN).to_string(),
+            Cause::ProxyBlocked => tr!(say::PROXY_BLOCKED).to_string(),
             Cause::SignedOut => tr!(words::NOT_SIGNED_IN).to_string(),
             Cause::NoAccess => tr!(say::NO_ACCESS).to_string(),
             Cause::TooLong => tr!(say::TOO_LONG).to_string(),
+            Cause::DiskFull => crate::io_words::with_next(tr!(say::DISK_FULL), tr!(say::FREE_SPACE)),
             Cause::InUse => tr!(words::IN_USE).to_string(),
             Cause::SessionGone => tr!(words::SESSION_GONE).to_string(),
             Cause::NotLoaded => tr!(words::NOT_LOADED).to_string(),
@@ -145,6 +160,9 @@ impl Cause {
             | Cause::SilentNote
             | Cause::Declined
             | Cause::Limit
+            | Cause::ProxySignIn
+            | Cause::ProxyBlocked
+            | Cause::DiskFull
             | Cause::InUse
             | Cause::SessionGone
             | Cause::NotLoaded
@@ -576,6 +594,9 @@ pub(super) const ROWS: &[Row] = &[
         ..NONE
     },
     Row { #[cfg(test)] stands_for: "a sign in that was tried and failed", cause: Cause::SigningInFailed, words: &["signing_in_failed", "sign_in_failed", "login_failed"], ..NONE },
+    // A proxy that speaks comes before the account: its 407 says `authentication` and its 403 says `forbidden`, which are the sign in and the access of the rows below.
+    Row { #[cfg(test)] stands_for: "a proxy that wants a sign in of its own", cause: Cause::ProxySignIn, status: &[(407, 407)], check: Some(is_proxy_sign_in), ..NONE },
+    Row { #[cfg(test)] stands_for: "a proxy that blocked the connection", cause: Cause::ProxyBlocked, check: Some(is_proxy_block), ..NONE },
     Row {
         #[cfg(test)]
         stands_for: "a login that is missing or has run out",
@@ -627,6 +648,14 @@ pub(super) const ROWS: &[Row] = &[
             "reduce_the_length",
             "exceeded_model_token_limit",
         ],
+        ..NONE
+    },
+    // A disk that is full is said by the system in its own words, whichever system it is: the Unix and the Node words, the number of the error, the Windows sentence, SQLite's, and the plain one.
+    Row {
+        #[cfg(test)]
+        stands_for: "a disk with no room left to write on",
+        cause: Cause::DiskFull,
+        words: &["no_space_left_on_device", "enospc", "os_error_28", "os_error_112", "not_enough_space_on_the_disk", "database_or_disk_is_full", "disk_is_full"],
         ..NONE
     },
     Row { #[cfg(test)] stands_for: "a session that another program has open", cause: Cause::InUse, check: Some(is_held), ..NONE },
@@ -786,6 +815,29 @@ fn is_limit(parts: &Parts) -> bool {
 
 fn is_held(parts: &Parts) -> bool {
     is_in_use(&parts.lower())
+}
+
+/// Whether `word` of a text is an address and not a word: it has a scheme (`https://`), begins `www.`, or is a host and a port (`api.example.com:443`).
+fn is_address(word: &str) -> bool {
+    let word = word.trim_matches(|ch: char| matches!(ch, '(' | ')' | '[' | ']' | '<' | '>' | '"' | '\'' | '`' | ',' | ';'));
+    word.contains("://") || word.starts_with("www.") || word.rsplit_once(':').is_some_and(|(host, port)| host.contains('.') && !port.is_empty() && port.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
+/// Whether a proxy speaks in the words and says one of `phrases`: the words are read once the addresses in them are taken out, for the word `proxy` in the name of a host
+/// (`https://llm-proxy.corp.example/v1`) says where the agent was going and not that a proxy answered.
+fn proxy_says(parts: &Parts, phrases: &[&str]) -> bool {
+    let bare = parts_of(&parts.whole.split_whitespace().filter(|word| !is_address(word)).collect::<Vec<_>>().join(" "));
+    bare.says("proxy") && phrases.iter().any(|phrase| bare.says(phrase))
+}
+
+/// A proxy that asks for its own sign in, in the words of its answer (`Proxy Authentication Required`, the header `Proxy-Authenticate`); its status 407 is a row's own.
+fn is_proxy_sign_in(parts: &Parts) -> bool {
+    proxy_says(parts, &["authentication", "authenticate"])
+}
+
+/// A proxy that blocked the connection: it says so (`blocked`, `forbidden`, `not allowed`, `access denied`), or it answered `403` to the `CONNECT` that opens the way through it.
+fn is_proxy_block(parts: &Parts) -> bool {
+    proxy_says(parts, &["blocked", "forbidden", "403", "not_allowed", "access_denied"])
 }
 
 fn is_gone(parts: &Parts) -> bool {
