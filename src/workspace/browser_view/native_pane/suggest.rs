@@ -17,7 +17,7 @@ pub(super) struct Suggest {
     open: Option<Open>,
     /// The field that is listened to, and the listening. The field is made when the pane is first drawn, so it is found when it is there and not given.
     heard: Option<(gpui_kit::EntityId, Subscription)>,
-    /// The top of the pane's body as the last frame drew it, in the window's points: the card hangs from there.
+    /// The bottom edge of the address field's box as the last frame drew it, in the window's points: the card hangs from there, as wide as the field.
     from: Rc<Cell<Option<gpui_kit::Bounds<gpui_kit::Pixels>>>>,
     _keys: Subscription,
 }
@@ -129,8 +129,9 @@ impl Workspace {
         }
     }
 
-    /// A line that takes no room at the top of the pane's body, where the card hangs from: it says where it stood, in the window's points, as it is drawn.
-    pub(super) fn native_suggest_anchor(&self) -> impl IntoElement {
+    /// A line that takes no room along the bottom of the address field's box, where the card hangs from: it says where it stood, in the window's points, as it is drawn. It is a child of the
+    /// field's box (`browser_address`) and not of the pane's body, so the card stands under the field and not at the left edge of the pane (his A1062).
+    pub(in crate::workspace::browser_view) fn native_suggest_anchor(&self) -> impl IntoElement {
         let from = self.browser.native.as_ref().map(|native| native.suggest.from.clone());
         canvas(
             move |bounds, _, _| {
@@ -141,7 +142,7 @@ impl Workspace {
             |_, _, _, _| {},
         )
         .absolute()
-        .top_0()
+        .bottom_0()
         .left_0()
         .w_full()
         .h(gpui_kit::px(0.0))
@@ -154,7 +155,7 @@ impl Workspace {
         let from = native.suggest.from.get()?;
         let theme = self.theme;
         let rows: Vec<gpui_kit::AnyElement> = open.rows.iter().enumerate().map(|(index, row)| self.native_suggest_row(index, row, index == open.lit, cx)).collect();
-        let width = (from.size.width - px(16.0)).max(px(160.0)).min(px(640.0));
+        let width = from.size.width.max(px(160.0)).min(px(640.0));
         let card = popover_kit::surface(theme)
             .w(width)
             .flex()
@@ -162,7 +163,7 @@ impl Workspace {
             // What is inside is not "anywhere else", and the page under the card is not pressed through it.
             .occlude()
             .children(rows);
-        Some(div().absolute().top(from.origin.y + px(2.0)).left(from.origin.x + px(8.0)).child(popover_kit::arrive(card, "native-suggest")).into_any_element())
+        Some(div().absolute().top(from.origin.y + px(4.0)).left(from.origin.x).child(popover_kit::arrive(card, "native-suggest")).into_any_element())
     }
 
     /// One row of the card, as a row of the palette looks: the picture of what Enter does there, its words, and what is said quietly after them. Pointing at it lights it, as the keys

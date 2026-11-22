@@ -2444,7 +2444,9 @@ impl Workspace {
                         .text_color(if address.is_empty() { theme.text_faint } else { theme.text })
                         .child(SharedString::from(if address.is_empty() { tr!("Type an address").to_string() } else { address }))
                         .into_any_element(),
-                }),
+                })
+                // The card of rows that typing makes hangs from the bottom edge of this box, as wide as it (`native_suggest_anchor`).
+                .children(editing.then(|| self.native_suggest_anchor())),
             || "browser-url".to_string(),
         )
     }
