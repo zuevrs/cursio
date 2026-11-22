@@ -15,7 +15,7 @@ use crate::welcome::Agent;
 use std::path::PathBuf;
 
 /// The nine agents of the first screen as the catalogue has them, each in the state that the test names (by its key) and Ready where it names none.
-fn nine(states: &[(&str, State)]) -> Vec<(Entry, State)> {
+pub(super) fn nine(states: &[(&str, State)]) -> Vec<(Entry, State)> {
     let titles: Vec<&str> = Agent::all().iter().map(|agent| agent.title()).collect();
     entries_named(&titles)
         .into_iter()

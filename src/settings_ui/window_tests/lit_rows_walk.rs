@@ -61,6 +61,9 @@ pub(super) fn start(cx: &mut TestAppContext, config: &Config, size: (f32, f32), 
 /// seconds alone (b1930): the lock is taken once for a walk, and a walk is only as long as its own work.
 fn open(cx: &mut TestAppContext, config: &Config, size: (f32, f32), project: bool) -> (AnyWindowHandle, Entity<SettingsView>) {
     let (handle, view) = settings_window_held(cx, Page::Appearance, config);
+    // The page of an agent has its frames only for an agent that is here, read from files that are there: a computer that has none of the nine
+    // drew no `What it has`, `Sessions`, `How it starts` or `Cursio in the agent`, so the nine stand in, ready, over a home of the test's own.
+    super::agent_list::put_in(cx, handle, &view, super::agent_page::nine(&[]), &super::agent_list::home_of("lit-rows-walk"));
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(size.0), px(size.1)));
         window.bounds_changed(cx);
