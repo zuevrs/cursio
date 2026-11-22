@@ -340,6 +340,8 @@ mod client_prompt_row;
 mod plugin_turn_on;
 mod plugin_remove;
 mod plugin_declares;
+// The line of the Turn on card that says the places a plugin may fill (b2702).
+mod plugin_places_card;
 mod plugin_engines;
 mod project_fold;
 mod project_tools_card;
@@ -493,6 +495,8 @@ mod diagnostics;
 mod thread_background_row;
 // The page `macOS permissions`: a row for each of Screen Recording, Accessibility, Microphone and Notifications, how macOS stands, and the button that asks and opens the pane (b2608).
 mod permissions;
+// The page `Places`: a block for each place of the table that the host checks, its rows in the order of the table, the search that finds them and the narrowest window (b2703).
+mod places_page;
 // The setup of the capture of the window in front under those rows: the switch that is off, the leave to record the screen, and the key (b2604).
 mod capture_setup;
 // The row `Threads working at once` behind More on the Agents page: off until a number is asked for, a stepper, and a search that finds it.

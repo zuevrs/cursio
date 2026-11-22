@@ -24,7 +24,11 @@ fn one_line_row() -> f32 {
 /// every page has a lead now, a sentence of one or two lines under its title (`rhythm::LEAD_*`), and it stands over the body, so the body of a window of 640 x 900 holds 384 points where
 /// it held 476, and two of the five pages that fitted it go down a little: Computers by 18.5 points and Dictation by 17. At 900 and 1000 points wide every page still fits. The numbers are
 /// what this tree measured when the pin was mended (`FITS`, read off the run); a page that goes down by more has something else on it.
-const GOES_DOWN_AT_640: [(Page, f32); 2] = [(Page::Computers, 18.5), (Page::Dictation, 17.0)];
+///
+/// Mended to the NEW fact (b2703): the page `Places` is a nineteenth chip in the strip over the page, and at 640 the strip takes FOUR lines where it took three, 28 points more, so the body of
+/// 640 x 900 holds 356 points where it held 384: Computers goes down by 46.5 and Dictation by 45, and Projects, which fitted, goes down by 22. The numbers are what the run of this tree
+/// measured (the Computers page is 402.5 points long with no names, and 402.5 - 356 is its 46.5); Schedules and Plugins still fit.
+const GOES_DOWN_AT_640: &[(Page, f32)] = &[(Page::Computers, 46.5), (Page::Dictation, 45.0), (Page::Projects, 22.0)];
 
 /// The points a page may go down at a window `width` wide: none, but for the pages of `GOES_DOWN_AT_640` at the narrowest.
 fn may_go_down(page: Page, width: f32) -> f32 {
@@ -43,6 +47,8 @@ fn a_page_whose_rows_all_fit_has_nothing_to_scroll_at_640_900_and_1000_points(cx
     // and went 16.5 points down once in a gate. The process keeps the names of ssh's files for all of its windows: the first window of a process
     // has none yet, so the test alone passes, and the next one has what the Mac of that gate has in `~/.ssh`. The test after this one says what
     // such rows do to the page.)
+    // Every page at every width is measured before the test fails, so that one run says all that has moved when the strip over the page grows by a line.
+    let mut faults = Vec::new();
     for page in [Page::Computers, Page::Schedules, Page::Dictation, Page::Projects, Page::Plugins] {
         for width in [640.0, 900.0, 1000.0] {
             let (_guard, handle, view) = settings_window(cx, page, &Config::default());
@@ -51,9 +57,12 @@ fn a_page_whose_rows_all_fit_has_nothing_to_scroll_at_640_900_and_1000_points(cx
             // The last thing a page lays out is in the body, so the page is shorter than the body when it fits.
             let over = can_go(cx, &view);
             let may = may_go_down(page, width);
-            assert!(over < may + 0.5, "the {page:?} page fits a body of {body:?} at {width} but for the {may} points that the lead of its head takes, and yet it goes {over} points down");
+            if over >= may + 0.5 {
+                faults.push(format!("the {page:?} page fits a body of {body:?} at {width} but for the {may} points that the lead of its head takes, and yet it goes {over} points down"));
+            }
         }
     }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
 }
 
 #[gpui_kit::test]
@@ -179,6 +188,9 @@ fn the_notifications_page_goes_down_by_its_grid_and_the_one_row_of_the_counts_an
     // Mended to the NEW fact (build242, item 3): General is a fourteenth chip in that row, and at 640 the row takes THREE lines where it took two, 28 points more, so the
     // body is 448 points and the page goes down by 28 more than it did: the bound is the old one with a line of the row added, `ONE_MORE_LINE_OF_CHIPS`, and no looser.
     const ONE_MORE_LINE_OF_CHIPS: f32 = 28.0;
+    // Mended to the NEW fact (b2703): the page `Places` is a nineteenth chip, and at 640 the row takes FOUR lines where it took three, 28 points more again (the body is 356 points and the
+    // page goes down by 922 at 640), so the bound has the line of chips twice, and is no looser.
+    const LINES_OF_CHIPS_MORE: f32 = 2.0 * ONE_MORE_LINE_OF_CHIPS;
     let (_guard, handle, view) = settings_window(cx, Page::Notifications, &Config::default());
     let boxes = narrow(cx, handle, 640.0, 900.0);
     let (body, first) = (boxes.at("settings-body"), boxes.at("settings-row-banners"));
@@ -186,7 +198,7 @@ fn the_notifications_page_goes_down_by_its_grid_and_the_one_row_of_the_counts_an
     // The lead may take another line at 640 than it does at 1,000: the body is shorter by that line, and the page goes down by it.
     let more_lead = grown(&boxes) - grown_at_1000;
     assert!(
-        over > by_the_grid && over <= by_the_grid + 116.0 + 44.0 + ONE_MORE_LINE_OF_CHIPS + more_lead,
+        over > by_the_grid && over <= by_the_grid + 116.0 + 44.0 + LINES_OF_CHIPS_MORE + more_lead,
         "the page of {body:?} goes {over} points down, and {by_the_grid} at 1000"
     );
     assert!(same(first.y - body.y, head_gap[0]), "the first row {first:?} is {} under the head of {body:?}, and {} at 900", first.y - body.y, head_gap[0]);

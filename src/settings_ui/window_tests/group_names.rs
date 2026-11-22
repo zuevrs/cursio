@@ -1,5 +1,5 @@
 //! The names over the groups of the list of pages (`build242_settings_names_icons_general`, item 2): the word of a group stands over its first page, it is
-//! a line and no row (a press on it does nothing), the rows are 26 high and 2 apart, and the whole list of seventeen pages stands in the biggest card, which
+//! a line and no row (a press on it does nothing), the rows are 24 high and 2 apart, and the whole list of eighteen pages stands in the biggest card, which
 //! is 680 high, with nothing to scroll. A lower window scrolls it, and brings the first page of a group in with its name.
 //! MENDED to the new fact (`build280_subscriptions_place`): the Subscriptions page is a row more, and with the names 20 high the list ended 10 points past the
 //! file link under it (the About row was cut by the fold in the default window), so the name is 16 high (`GROUP_NAME_HEIGHT`, 20 points back in all).
@@ -9,6 +9,8 @@
 //! MENDED again to the new fact (b2608): the page of macOS permissions is a row more, and with the rows 30 high the list ended 22 points past the file link, so the row is
 //! 28 high (`PAGE_ROW`, 34 points back in all, 12 to spare).
 //! With both pages in the list (the batch that brought the two together) the row is 26 high: seventeen rows of 26 and their gaps are 474 points, under the 478 that the fifteen of 30 took.
+//! MENDED again to the new fact (b2703): the page of the places that a plugin may fill is the eighteenth row, and eighteen rows of 26 and their gaps are 502 points, past the 478, so the row is 24 high
+//! (`PAGE_ROW`, the least that a hand needs: eighteen rows of 24 and their gaps are 466 points, 12 to spare). The pin is not loosened: the number in it is the row's new height.
 
 use super::welcome_settings::narrow;
 use super::*;
@@ -56,7 +58,7 @@ fn each_group_but_about_has_its_name_over_its_first_page_as_wide_as_the_rows_and
 }
 
 #[gpui_kit::test]
-fn the_rows_are_26_high_and_2_apart_and_a_name_takes_the_place_of_the_room_between_two_groups(cx: &mut TestAppContext) {
+fn the_rows_are_24_high_and_2_apart_and_a_name_takes_the_place_of_the_room_between_two_groups(cx: &mut TestAppContext) {
     let (_guard, handle, _view) = settings_window(cx, Page::General, &Config::default());
     let boxes = drawn(cx, handle);
     let listed = Page::listed_pages();

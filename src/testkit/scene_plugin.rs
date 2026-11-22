@@ -75,11 +75,14 @@ fn pictures() -> Vec<(&'static str, image::RgbaImage)> {
 /// no other without a program, since the window answers it itself (`plugin_scenes::FollowSetting`).
 pub const STEPS: &str = "[[settings]]\nkey = \"parallax\"\nkind = \"choice\"\ntitle = \"Parallax\"\nchoices = [\"off\", \"subtle\", \"normal\", \"deep\"]\ndefault = \"normal\"\n";
 
-/// The manifest of the plugin: both scenes, each with its layers from the back to the front, the shift of a layer one step deep, and what the scene does for a window that asks for less motion;
-/// then `settings`, the tables of its own `[[settings]]` that a test gives it.
+/// The word that the fixture declares to fill the ground behind an empty Thread (`plugin_host::places::PERMISSION`): a plugin that gives scenes must have it, and a test of the refusal takes the line out.
+pub const DECLARES: &str = "capabilities = [\"places\"]\n";
+
+/// The manifest of the plugin: the word `places` that it declares, both scenes, each with its layers from the back to the front, the shift of a layer one step deep, and what the scene does for a window
+/// that asks for less motion; then `settings`, the tables of its own `[[settings]]` that a test gives it.
 fn manifest(settings: &str) -> String {
     let scenes = format!(
-        "id = \"{PLUGIN}\"\nname = \"Scene fixture\"\nversion = \"0.1.0\"\nprotocol = 1\n[engines]\ncursio = \"{BACKGROUNDS_SINCE}\"\n\
+        "id = \"{PLUGIN}\"\nname = \"Scene fixture\"\nversion = \"0.1.0\"\nprotocol = 1\n{DECLARES}[engines]\ncursio = \"{BACKGROUNDS_SINCE}\"\n\
          [[backgrounds]]\nid = \"{PALE}\"\nname = \"Pale morning\"\nparallax = {{ x = 14, y = 9 }}\n\
          [[backgrounds.layers]]\npicture = 'pictures/pale-sky.png'\ndepth = 0\n\
          [[backgrounds.layers]]\npicture = 'pictures/pale-hills.png'\ndepth = 1\n\

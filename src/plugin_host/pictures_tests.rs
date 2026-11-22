@@ -11,9 +11,14 @@ pub(super) fn png(width: u32, height: u32) -> Vec<u8> {
     crate::term_images::encode_uncompressed_png(width, height, 6, &vec![120u8; (width * height * 4) as usize]).expect("a PNG")
 }
 
-/// An engine with one plugin, `demo`, that is running (its first run is 1), declares the panel `main` and the fence `kanban`, and has a PNG of 5 by 3 at `img/logo.png` in its folder.
-/// The scratch folder is the test's: it goes away when it is dropped.
+/// An engine with one plugin, `demo`, that is running (its first run is 1), declares the panel `main` and the fence `kanban` and the word `places` (so that it may fill the places of the
+/// window), and has a PNG of 5 by 3 at `img/logo.png` in its folder. The scratch folder is the test's: it goes away when it is dropped.
 pub(super) fn running_demo(name: &str, t0: Instant) -> (Engine, Scratch) {
+    running_demo_with(name, t0, "capabilities = [\"places\"]\n")
+}
+
+/// The same with the lines that stand above the first table of the manifest chosen by the test (`capabilities`, for a plugin that declares none or other words than the places').
+pub(super) fn running_demo_with(name: &str, t0: Instant, top: &str) -> (Engine, Scratch) {
     let scratch = Scratch::new(name);
     let root = scratch.create().to_path_buf();
     let (data, plugin) = (root.join("data"), root.join("plugin"));
@@ -22,7 +27,7 @@ pub(super) fn running_demo(name: &str, t0: Instant) -> (Engine, Scratch) {
     std::fs::write(plugin.join("img/logo.png"), png(5, 3)).expect("a picture");
     let mut engine = Engine::new(Budgets::default(), data, None, false);
     let manifest = parse_manifest(
-        "id = \"demo\"\nname = \"Demo\"\nversion = \"0.1.0\"\nrun = [\"sh\", \"-c\", \"true\"]\n[[panels]]\nid = \"main\"\ntitle = \"Main\"\n[[fences]]\nlang = \"kanban\"\n",
+        &format!("id = \"demo\"\nname = \"Demo\"\nversion = \"0.1.0\"\nrun = [\"sh\", \"-c\", \"true\"]\n{top}[[panels]]\nid = \"main\"\ntitle = \"Main\"\n[[fences]]\nlang = \"kanban\"\n"),
         "demo",
     )
     .expect("a manifest");

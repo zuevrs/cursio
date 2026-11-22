@@ -113,6 +113,8 @@ mod computer_order;
 mod diagnostics_page;
 // The page `macOS permissions`: what Cursio asks macOS for, whether it has it, and the button that opens the pane where it is switched on (b2608).
 mod permissions_page;
+// The page `Places`: the places of the window that a plugin may fill, written from the table that the host checks a plugin against (b2703).
+mod places_page;
 // The setup of the capture of the window in front, under the four rows of that page: the switch, the leave to record the screen and the key (b2604).
 mod permissions_capture;
 // What the scenes of a plugin add to the row `Empty Thread background`, a preview before each name, and the row of the steps under it (b2700).
@@ -380,11 +382,15 @@ pub enum Page {
     /// It is a Mac's page: a Windows window does not list it (`listed`). It stands after Computers in the list, in the group of the integrations; it is the last of the
     /// enum, after Diagnostics, so that no page moved its place in it.
     Permissions,
+    /// The places of the window that a plugin may fill, one block for each: what the place is, how a plugin fills it, the data it takes, the word it must declare and what holds it
+    /// (`places_page.rs`, b2703). It is written from the table that the host checks a plugin against (`plugin_host::places::TABLE`), so a place that is added there has its block here.
+    /// It is the last of the enum, after the page of macOS permissions, so that no page moved its place in it; the list has it right after the plugins, in the group of the automations.
+    Places,
 }
 
 impl Page {
     /// All of them, in the order the list shows them: the pages of a group are side by side (see `group`).
-    const ALL: [Page; 18] = [
+    const ALL: [Page; 19] = [
         Page::General,
         Page::Appearance,
         Page::Notifications,
@@ -401,6 +407,7 @@ impl Page {
         Page::Permissions,
         Page::Schedules,
         Page::Plugins,
+        Page::Places,
         Page::Diagnostics,
         Page::About,
     ];
@@ -433,7 +440,7 @@ impl Page {
             Page::Projects | Page::Terminal => tr_const!("Work"),
             Page::Agents | Page::Rail | Page::Customize | Page::Subscriptions => tr_const!("Agents"),
             Page::Tools | Page::Computers | Page::Permissions => tr_const!("Integrations"),
-            Page::Schedules | Page::Plugins => tr_const!("Automation"),
+            Page::Schedules | Page::Plugins | Page::Places => tr_const!("Automation"),
             // Diagnostics is listed with About (b2609): the two are the pages that say what this Cursio is and how it stands, and they are the group at the foot of the list.
             Page::About | Page::Diagnostics => tr_const!("About"),
         }
@@ -472,6 +479,8 @@ impl Page {
             Page::Diagnostics => assets::EYE,
             // The padlock: what macOS lets a program do is a leave that it gives (the glyph of a locked project is the same one, in another list).
             Page::Permissions => assets::LOCK,
+            // The pin: a place is where something is put (the pin of a tab is a different line of the window, and no other page wears it).
+            Page::Places => assets::PIN,
         }
     }
 
@@ -497,6 +506,7 @@ impl Page {
             Page::About => tr!("About"),
             Page::Diagnostics => tr!("Diagnostics"),
             Page::Permissions => tr!("macOS permissions"),
+            Page::Places => tr_const!("Places"),
         }
     }
 
@@ -528,6 +538,7 @@ impl Page {
             Page::Rail => "rail".to_string(),
             Page::About => "about".to_string(),
             Page::Diagnostics => "diagnostics".to_string(),
+            Page::Places => "places".to_string(),
         }
     }
 }
@@ -1789,6 +1800,7 @@ impl SettingsView {
             + &self.describe_links()
             + &self.subscriptions_describe()
             + &self.diagnostics_describe()
+            + &self.places_describe()
     }
 
     /// What the font section says, for tests: what is chosen, and what that comes to.
@@ -3752,6 +3764,7 @@ impl SettingsView {
             Page::About => self.about_items(cx),
             Page::Diagnostics => self.diagnostics_items(cx),
             Page::Permissions => self.permissions_items(cx),
+            Page::Places => self.places_items(cx),
         };
         mac_only::left_out(mac_only::hides_rows(), page, items)
     }
@@ -4729,6 +4742,7 @@ impl SettingsView {
             Page::About => self.about_searchable(),
             Page::Diagnostics => self.diagnostics_searchable(),
             Page::Permissions => self.permissions_searchable(),
+            Page::Places => self.places_searchable(),
         }
     }
 
@@ -5187,8 +5201,10 @@ fn over_each(listed: &[Page]) -> Vec<Option<Over>> {
 /// that the whole list, with the names of its groups, stands in the biggest card (`WIDTH` by 680) with no scroll; in a lower window it scrolls. A row was 30 high until the
 /// Diagnostics page (b2609) and the page of macOS permissions (b2608) each made the list one row longer (32 points with its gap): each alone was met by 28 (sixteen rows of 28 and
 /// their gaps are as long as the fifteen of 30 were), and with both on a Mac the seventeen rows are 26 high (seventeen rows of 26 and their gaps are 474, under the 478 that the
-/// fifteen of 30 took, and a row is still a hand tall: `controls::HIT` is 24). The list still stands in the card (`group_names.rs` pins it).
-const PAGE_ROW: f32 = 26.0;
+/// fifteen of 30 took, and a row is still a hand tall: `controls::HIT` is 24). The page of the places that a plugin may fill (b2703) is the eighteenth row on a Mac, and 18 rows of 26 and
+/// their gaps are 502, past the 478: the row is 24 now, which is the least that a hand needs (18 rows of 24 and their gaps are 466, 12 to spare: a nineteenth page would not
+/// fit, and the row cannot go below 24). The list still stands in the card (`group_names.rs` pins it).
+const PAGE_ROW: f32 = 24.0;
 const PAGE_GAP: f32 = 2.0;
 /// How tall the name over a group is, how big its words are (in the faint ink), and the room over a group that has no name. The name was 20 high until
 /// the Subscriptions page (`build280_subscriptions_place`) made the list a row longer (32 points): each of the five names gave 4 back, so that the whole

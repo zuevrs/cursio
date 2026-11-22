@@ -38,6 +38,7 @@ pub(super) fn lead_of(page: Page) -> &'static str {
         Page::Diagnostics => tr!("What Cursio finds on this computer: agents, session server, logs and plugins, and a report to copy."),
         Page::Customize => "",
         Page::Permissions => tr!("What macOS lets Cursio do, and what stops working where it does not."),
+        Page::Places => tr!("Where a plugin may put something in the window, what it may put there, and the limits that hold it."),
     }
 }
 

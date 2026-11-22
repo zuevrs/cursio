@@ -290,8 +290,12 @@ impl SettingsView {
                 if let Some(words) = &plugin.came_from {
                     out.push_str(&format!("  plugins asking from: {words}\n"));
                 }
-                if !plugin.capabilities.is_empty() {
-                    out.push_str(&format!("  plugins asking declares: {} ({})\n", plugin.capabilities.join(", "), crate::plugin_host::needs::NOT_ENFORCED));
+                let unkept = crate::plugin_host::needs::not_enforced(&plugin.capabilities);
+                if !unkept.is_empty() {
+                    out.push_str(&format!("  plugins asking declares: {} ({})\n", unkept.join(", "), crate::plugin_host::needs::NOT_ENFORCED));
+                }
+                if crate::plugin_host::needs::declares_places(&plugin.capabilities) {
+                    out.push_str(&format!("  plugins asking places: {} ({})\n", crate::plugin_host::places::words_of_places().join(", "), crate::plugin_host::needs::ENFORCED));
                 }
                 if plugin.checks_turns {
                     out.push_str(&format!("  plugins asking checks: {}\n", crate::turn_check::CHECKS_TURNS_LINE));
@@ -478,16 +482,29 @@ impl SettingsView {
                         .text_color(theme.text_dim)
                         .when_some(plugin.build_words.as_deref(), |lines, words| lines.child(line("plugin-confirm-build", "Build", words)))
                         .when_some(plugin.came_from.as_deref(), |lines, words| lines.child(line("plugin-confirm-from", "From", words)))
-                        .when(!plugin.capabilities.is_empty(), |lines| {
+                        .when(!crate::plugin_host::needs::not_enforced(&plugin.capabilities).is_empty(), |lines| {
                             // What it says it uses, and in quieter words that nothing of it is checked.
                             lines.child(named(
                                 div()
                                     .flex()
                                     .flex_wrap()
                                     .gap(px(6.0))
-                                    .child(SharedString::from(format!("Declares: {}", plugin.capabilities.join(", "))))
+                                    .child(SharedString::from(format!("Declares: {}", crate::plugin_host::needs::not_enforced(&plugin.capabilities).join(", "))))
                                     .child(div().text_color(theme.text_faint).child(SharedString::from(crate::plugin_host::needs::NOT_ENFORCED))),
                                 || "plugin-confirm-declares".to_string(),
+                            ))
+                        })
+                        .when(crate::plugin_host::needs::declares_places(&plugin.capabilities), |lines| {
+                            // The one word that Cursio keeps (b2702): the places it may fill, said from the table that the host checks, and in quieter words that this one is enforced.
+                            let places = crate::plugin_host::places::words_of_places().into_iter().map(|what| tr!(what)).collect::<Vec<_>>().join(", ");
+                            lines.child(named(
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .gap(px(6.0))
+                                    .child(SharedString::from(format!("{}: {places}", tr!("Places"))))
+                                    .child(div().text_color(theme.text_faint).child(SharedString::from(tr!(crate::plugin_host::needs::ENFORCED)))),
+                                || "plugin-confirm-places".to_string(),
                             ))
                         })
                         // A plugin that checks the end of a turn says what that lets it do and what it never does (b1508): it may hold Done with a reason, and allows nothing.

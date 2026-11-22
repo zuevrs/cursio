@@ -13,7 +13,7 @@
 //! - Requests have `{ "id": <number|string>, "method": "<name>", "params": { ... } }`.
 //! - Notifications omit `"id"`: `{ "method": "<name>", "params": { ... } }`.
 //! - Responses have `{ "id": <id>, "result": <value> }` or `{ "id": <id>, "error": { "code": "<word>", "message": "..." } }`.
-//! - Error codes are small words: `refused`, `busy_typing`, `cap_reached`, `unknown_method`, `bad_params`, `timeout`, `not_yours`.
+//! - Error codes are small words: `refused`, `busy_typing`, `cap_reached`, `unknown_method`, `bad_params`, `timeout`, `not_yours`, `permission_denied`.
 //! - **Version rule**: the host speaks `protocol = 1` (`PROTOCOL_VERSION`). A plugin whose manifest or `init`
 //!   reply declares a higher `protocol` than the host knows is refused with a clear status (`Invalid` or `Failed`).
 //!
@@ -155,6 +155,13 @@
 //! plugins that are on and approved on that computer: no `Reply::Plugins` carries a scene, no flag of a greeting, no picture goes over the wire, and a window that shows another
 //! Computer wears the scenes of THIS computer's plugins.
 //!
+//! ## The places, and the one permission that Cursio keeps (b2702)
+//!
+//! Every place of the window that a plugin may fill has a row in `places::TABLE` (its name, how it is filled, the shape of its data, its limits and the permission that it asks), and the
+//! Turn on card, `cursio plugin enable` and the page of Settings that lists the places are written from that table. The permission is the word `places` of `capabilities`, the first word
+//! that Cursio keeps and does not only show: a plugin that did not declare it is refused with `permission_denied` at each `ui.place.set` (taking a chip away too, and whatever place it
+//! names) and its scenes are left out when the window reads them (`plugin_scenes::read_pack`). It cannot give itself the word later: the manifest's bytes are what the person approved.
+//!
 //! ## Pictures and places (what a plugin PROCESS may send, b2696 and b2701)
 //!
 //! - A picture is `{ src }`, a PNG, JPEG or WebP file below the plugin's own folder (written as a scene's layer is: no `.` or `..`, no root, no link that leads out), or `{ data }`, its
@@ -165,7 +172,7 @@
 //! - The node `image` of a panel's document (or of a fence's or an `open`'s) is a picture: `{ k: "image", p: { src | data, alt?, w?, h? } }` (`w` and `h` are points; with one of them the
 //!   other follows the picture's proportions, with none the picture is drawn at its own size, brought down to 240 points on its longer side; no side is more than 640). A document with a
 //!   picture that is refused is refused whole (a budget refusal for a cap, a bad document for the rest) and the panel keeps the last good one.
-//! - `ui.place.set { place, data }` fills a place of the window. The one place there is, `pane.chip`, is a chip next to the title of a pane's head, the same on every head of the window:
+//! - `ui.place.set { place, data }` fills a place of the window (a plugin that declared `places`: see above). The one place that a call fills, `pane.chip`, is a chip next to the title of a pane's head, the same on every head of the window:
 //!   `data` is `{ text?, icon?, tone?, command?, tip?, picture? }` with at least one of `text`, `icon` and `picture`; `tone` is a word that `ui.rail.set` takes (`neutral`, `accent`, `good` or `ok`, `warn` or `warning`, `bad` or `error`, `info`), `command` the id of one of the
 //!   plugin's commands (a press runs it for the pane whose head it is on), `icon` a name that a pane action's icon may be, `picture` a picture as above. `data` of null takes the chip away. At
 //!   most ten sets a second go out for a place and the newest wins (a set that comes sooner waits for its turn and is checked then, as a panel's document is); an unknown place is `bad_params`.
@@ -203,6 +210,7 @@ mod run_files;
 pub(crate) mod run_names;
 pub mod backgrounds;
 pub mod needs;
+pub mod places;
 pub mod remove;
 mod turn_asks;
 
@@ -1396,6 +1404,8 @@ pub struct PluginSlot {
     pub strikes: crate::turn_check::Strikes,
     /// The turn of each place that this plugin has filled (`ui.place.set`).
     pub places: BTreeMap<String, PlaceFlow>,
+    /// Whether the log of this plugin has been told that it may not fill places (`places::Denied`): once, however many times it asks.
+    pub place_denial_logged: bool,
 }
 
 /// Active 20-second post-update health watch on a restarted plugin.
@@ -1465,6 +1475,7 @@ impl PluginSlot {
             turn_checks: BTreeMap::new(),
             strikes: crate::turn_check::Strikes::default(),
             places: BTreeMap::new(),
+            place_denial_logged: false,
         }
     }
 
@@ -1538,10 +1549,17 @@ impl PluginSlot {
 
     /// A plugin fills a place of the window, or takes what it put there away (`ui.place.set`). The first set, and any that comes after a quiet tenth of a second, is read and sent at
     /// once, and what is wrong with it is the plugin's answer; one that comes sooner is held for its turn (the newest wins), read when it is sent, and a chip that is then not taken is
-    /// only told by a toast. A place that is not one of `PLACES` is refused at once.
+    /// only told by a toast. A plugin that did not declare `places` is refused every set, taking a chip away too, with `permission_denied` and the words that say what to write
+    /// (`places::check_call`: it is asked first, so that the answer is the same whatever place is named); a place that a call does not fill (`places::TABLE`) is refused at once.
     fn set_place(&mut self, place: &str, data: Option<&PlaceSpec>, now: Instant, effects: &mut Vec<EngineEffect>) -> Result<(), (String, String)> {
-        if !PLACES.contains(&place) {
-            return Err((ERR_BAD_PARAMS.to_string(), format!("`{place}` is not a place of the window: the places are {}", PLACES.join(", "))));
+        if let Err(denied) = places::check_call(self.manifest.as_ref().ok(), place) {
+            if !std::mem::replace(&mut self.place_denial_logged, true) {
+                effects.push(EngineEffect::Log { id: self.id.clone(), line: format!("[host] place `{place}` not filled: {}", denied.words()) });
+            }
+            return Err((denied.code().to_string(), denied.words()));
+        }
+        if !places::Place::by_call().any(|row| row.id == place) {
+            return Err((ERR_BAD_PARAMS.to_string(), places::Place::not_by_call(place)));
         }
         let flow = self.places.entry(place.to_string()).or_default();
         if flow.last_sent.is_some_and(|at| now.saturating_duration_since(at) < PLACE_HOLD) {
@@ -4952,6 +4970,9 @@ mod pictures_tests;
 mod backgrounds_follow_tests;
 #[cfg(test)]
 mod places_tests;
+// The permission that the places ask, and the table that holds them (b2702).
+#[cfg(test)]
+mod places_guard_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
