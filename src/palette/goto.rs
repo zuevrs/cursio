@@ -292,7 +292,7 @@ impl Wanted {
 
     /// A query of several words that no field holds whole is looked for word by word, as Rex Beta's search takes its terms: every word is the title's (a name, a
     /// word or a run of its letters; the English name too, `key`, as `Look::of` reads it) or a word of the keywords or of the second line, in any order
-    /// (`tab new` is `New tab`).
+    /// (`tab new` is `New tab`). Such a row is listed last, after every row that a field holds the query whole (`Look::words`).
     fn holds_each_word(&self, cand: &Cand, key: &str) -> bool {
         !self.words.is_empty()
             && self.words.iter().all(|word| {
@@ -562,6 +562,9 @@ struct Look {
     run: Option<Run>,
     keywords: Option<i32>,
     detail: Option<i32>,
+    /// No field holds the query whole, but every word of it is somewhere in the row (`Wanted::holds_each_word`): the weakest match there is, listed
+    /// after every row that has the query as typed, even one whose title only has its letters strewn.
+    words: bool,
 }
 
 impl Look {
@@ -584,11 +587,9 @@ impl Look {
             run,
             keywords: if cand.keywords.is_empty() { None } else { loose(query, cand.keywords) },
             detail: if cand.detail.is_empty() { None } else { loose(query, cand.detail) },
+            words: false,
         };
-        // No field holds the query whole: a row that has every one of its words stands where a word of the keywords does, below any row that has the query as typed.
-        if look.title.is_none() && look.keywords.is_none() && look.detail.is_none() && wanted.holds_each_word(cand, key) {
-            look.keywords = Some(4);
-        }
+        look.words = look.title.is_none() && look.keywords.is_none() && look.detail.is_none() && wanted.holds_each_word(cand, key);
         look
     }
 
@@ -650,6 +651,9 @@ fn rank_with<'a, 'k>(query: &str, cands: impl Iterator<Item = (Cand<'a>, &'k str
         }
         if let Some(score) = look.detail {
             consider(90 + score);
+        }
+        if look.words && best.is_none() {
+            best = Some((0, false));
         }
         if let Some((score, in_title)) = best
             && (reach == Reach::Any || score >= MEANT_FROM)

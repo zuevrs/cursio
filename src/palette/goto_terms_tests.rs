@@ -44,3 +44,19 @@ fn the_english_name_of_a_row_that_wears_another_language_takes_the_words_in_any_
     let found = rank_keyed("tab new", rows.iter().copied(), 20, Reach::Any);
     assert_eq!(found.best.len(), 1, "the title that is shown has none of the words, the name the code gave it has both");
 }
+
+#[test]
+fn a_row_found_word_by_word_stands_after_a_title_that_has_the_query_even_when_only_its_letters_are_strewn() {
+    let rows = [
+        Cand { title: "Show the top buttons only on hover", detail: "", keywords: "always tab list" },
+        Cand { title: "Always show the tab list", detail: "", keywords: "" },
+    ];
+    assert_eq!(titles("always show tab list", &rows), ["Always show the tab list", "Show the top buttons only on hover"]);
+}
+
+#[test]
+fn a_list_of_what_is_meant_does_not_take_a_row_that_is_only_found_word_by_word() {
+    let rows = [(Cand { title: "New tab", detail: "", keywords: "" }, "")];
+    assert_eq!(rank_keyed("tab new", rows.iter().copied(), 20, Reach::Any).best.len(), 1);
+    assert!(rank_keyed("tab new", rows.iter().copied(), 20, Reach::Meant).best.is_empty());
+}
