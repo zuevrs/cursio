@@ -133,18 +133,32 @@ fn the_container_of_the_page_stays_where_the_card_put_it_before_the_pick_while_i
     assert!(before.size.width <= window.width && before.size.height <= window.height, "and it is smaller than the window: {before:?}");
 }
 
+/// The line that the description of a scripted run has for the card of rows, when it has one (a script reads the card there: after a press that changes nothing else the frame lists no controls).
+fn the_card_line(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> Option<String> {
+    cx.update(|cx| {
+        let mut out = String::new();
+        ws.read(cx).native_describe(&mut out);
+        out.lines().map(str::trim).find(|line| line.starts_with("native card:")).map(str::to_string)
+    })
+}
+
 #[gpui_kit::test]
 fn the_card_of_rows_is_put_away_by_escape_and_by_a_press_elsewhere(cx: &mut TestAppContext) {
     let (_guard, handle, ws, _) = with_pages_seen(cx, &SEEN);
     type_in_the_field(cx, handle, &ws, "rust");
     assert!(rows_now(cx, &ws).is_some(), "the card is up");
+    let rows = rows_now(cx, &ws).map_or(0, |(rows, _)| rows.len());
+    assert_eq!(the_card_line(cx, &ws), Some(format!("native card: {rows} rows, lit 0")), "and the description says so");
     press(cx, handle, "escape");
     assert_eq!(rows_now(cx, &ws), None, "Escape puts the card away");
+    assert_eq!(the_card_line(cx, &ws), None, "and the description has no card");
 
     // The same words again would change nothing in the field; other ones do.
     type_in_the_field(cx, handle, &ws, "rus");
     assert!(rows_now(cx, &ws).is_some(), "typing brings it back");
+    assert!(the_card_line(cx, &ws).is_some(), "and the description says so again");
     // A press on the page's own place, away from the card and from the field.
     kit::click(cx, handle, "browser-", "browser-page");
     assert_eq!(rows_now(cx, &ws), None, "a press elsewhere puts the card away");
+    assert_eq!(the_card_line(cx, &ws), None, "and the description has no card");
 }

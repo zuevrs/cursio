@@ -247,6 +247,12 @@ impl Workspace {
         }
     }
 
+    /// How many rows stand under the field and which one is lit, while there is a card: what the description of a scripted run says of it.
+    pub(super) fn native_card(&self) -> Option<(usize, usize)> {
+        let open = self.browser.native.as_ref()?.suggest.open.as_ref()?;
+        Some((open.rows.len(), open.lit))
+    }
+
     /// The rows that stand under the field and the one that is lit: what a window test looks at.
     #[cfg(all(test, feature = "offscreen"))]
     pub(super) fn native_suggested(&self) -> Option<(Vec<Row>, usize)> {

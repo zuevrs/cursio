@@ -1512,6 +1512,10 @@ impl Workspace {
             out.push_str(&format!("  native page: {} | {} | loading {} | failed {}\n", tab.page.url, tab.page.title, tab.page.loading, tab.page.failed.is_some()));
         }
         out.push_str(&format!("  native keyboard: {:?}, picking {}\n", native.host.holder(), native.picking));
+        // The card of rows under the address field, while there is one: a frame that nothing else changed lists no controls, so a script reads the card here.
+        if let Some((rows, lit)) = self.native_card() {
+            out.push_str(&format!("  native card: {rows} rows, lit {lit}\n"));
+        }
         // The line that the foot says, while it says one (the words of a pick that had no Thread to go to, a refused download).
         if let Some((said, _)) = self.browser.said.as_ref() {
             out.push_str(&format!("  native said: {said}\n"));
