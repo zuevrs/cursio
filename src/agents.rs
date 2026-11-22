@@ -966,14 +966,13 @@ pub fn codex_has_no_daemon() -> bool {
 }
 
 /// The flag (with its trailing space, or `""` for a positional argument) with which an agent's own
-/// terminal program takes its first prompt on the command line, or `None` when it has none.
+/// terminal program takes its first prompt on the command line, or `None` when it has none. It is the word of the card of the program
+/// (`initial_prompt_flag`), so that the two cannot differ and a card that is added needs no line here.
 pub fn first_words_flag(program: &str) -> Option<&'static str> {
-    match program {
-        "claude" | "codex" | "cursor-agent" | "droid" | "omp" | "pi" => Some(""),
-        "opencode" => Some("--prompt "),
-        "gemini" => Some("-i "),
-        _ => None,
+    if program.is_empty() {
+        return None;
     }
+    crate::vendors::all().iter().map(|vendor| vendor.spec()).find(|spec| spec.tui_binary == program)?.initial_prompt_flag
 }
 
 /// Only the lines that carry the marker count: a shell may print anything
@@ -1006,6 +1005,8 @@ mod thread_tools_tests;
 mod own_names_tests;
 #[cfg(test)]
 mod droid_rows_tests;
+#[cfg(test)]
+mod first_words_tests;
 
 #[cfg(test)]
 mod tests {

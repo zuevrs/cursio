@@ -74,14 +74,16 @@ fn the_level_of_a_thread_is_not_put_on_the_line_of_its_screen_for_the_help_lists
     assert_eq!(Product::Grok.terminal_with(None, &[pick("effort", "thought_level", "high")]), Product::Grok.terminal(None));
 }
 
-/// SEEN in `help.txt`: `Usage: grok [OPTIONS] [PROMPT] [COMMAND]` and `[PROMPT]  Initial prompt for the interactive session`, so the first words of a start can go on its line, as Claude
-/// Code's do (`Some("")`). The card says `None`, and so does `agents::first_words_flag`, the second place that holds the fact (`screen_door_tests` holds the two equal): that file is
-/// another worker's, so this pins what IS and says what the fact is. A prompt on the line does not go round the question of a folder that is new (the screen asks it first: see
-/// `grok_trust_screen_tests`), and an `Initial prompt` that begins with a dash is a flag, which `terminal_start_with_prompt` already keeps off a line.
+/// SEEN in `help.txt`: `Usage: grok [OPTIONS] [PROMPT] [COMMAND]` and `[PROMPT]  Initial prompt for the interactive session`, so the first words of a start go on its line, as Claude
+/// Code's do (`Some("")`), and `agents::first_words_flag`, which reads the card, says the same word (`first_words_tests`). A prompt on the line does not go round the question of a folder
+/// that is new (the screen asks it first: see `grok_trust_screen_tests`), and an `Initial prompt` that begins with a dash is a flag, which `terminal_start_with_prompt` already keeps off a line.
+///
+/// Mended to the new fact: this pinned `None` in both places and was called `known_gap_the_initial_prompt_is_an_argument_of_the_screen_and_the_card_does_not_say_so_yet`; the card
+/// says `Some("")` now, and the list of programs reads it.
 #[test]
-fn known_gap_the_initial_prompt_is_an_argument_of_the_screen_and_the_card_does_not_say_so_yet() {
-    assert_eq!(grok().initial_prompt_flag, None, "mended with `agents::first_words_flag`, to Some(\"\"), both at once");
-    assert_eq!(crate::agents::first_words_flag("grok"), None);
+fn the_initial_prompt_is_an_argument_of_the_screen_and_the_card_says_so() {
+    assert_eq!(grok().initial_prompt_flag, Some(""));
+    assert_eq!(crate::agents::first_words_flag("grok"), Some(""));
 }
 
 // ---- what a start line is allowed ---------------------------------------------------------------------------------------------------------------

@@ -1,7 +1,7 @@
 //! What a card says of the screen of its agent, read across all the cards at once, so that a card that is written without a part of it is a red test with its name in it.
 //!
-//! Two tables walk every card. The word that takes a first message on the command line is said in `initial_prompt_flag` and again by the list of programs of `agents::first_words_flag` (for the line that
-//! reads a long message from a file): one fact in two places. And the door to the screen: an agent whose card has a program for its screen (`tui_binary`) goes back to a session there by words of its
+//! Two tables walk every card. The word that takes a first message on the command line is said in `initial_prompt_flag`, and `agents::first_words_flag` (for the line that reads a long message from a
+//! file) reads it from the card: the walk holds the two equal. And the door to the screen: an agent whose card has a program for its screen (`tui_binary`) goes back to a session there by words of its
 //! card (`session.resume_words`, with the card a `Product`), or it is on a list that says why it does not yet.
 
 use super::*;
@@ -10,10 +10,11 @@ use crate::sessions::Product;
 /// The cards of which the two places do not say the same, each with what the card says and what `first_words_flag` says of its program. The list only shrinks: a card that is made to agree is taken
 /// off it (a row that still is on it while the two agree is a red test), and no row is ever added to hide a card that was written wrong.
 ///
-/// Devin and Antigravity are the two today. Their cards say a first message goes after `--` (`devin -- "query"`: the real help of 3000.14.30821 says `[PATH]... [-- <PROMPT>...]`, and a bare word is
-/// a path, so the row said `Some("")` until that help was read) and after `-i` (`agy -i "query"`), and the list of programs in `agents.rs` has no word for either, so a long first message for them is
-/// typed whole and not read from a file.
-const DISAGREE: &[(VendorId, Option<&str>, Option<&str>)] = &[(VendorId::Devin, Some("-- "), None), (VendorId::Antigravity, Some("-i "), None)];
+/// Mended to the new fact: `agents::first_words_flag` reads the card of the program, so no card is on the list. Devin and Antigravity were the two (their cards say a first message goes after `--`,
+/// `devin -- "query"`: the real help of 3000.14.30821 says `[PATH]... [-- <PROMPT>...]`, and a bare word is a path; and after `-i`, `agy -i "query"`), and the list of programs in `agents.rs` had no word
+/// for either, so a long first message for them was typed whole and not read from a file. Their rows went with the gap, and the walk below stays: it is red, with the name of the card, if the two places
+/// are ever made to say two things again.
+const DISAGREE: &[(VendorId, Option<&str>, Option<&str>)] = &[];
 
 #[test]
 fn the_card_and_the_list_of_programs_say_the_same_word_for_a_first_message_on_every_card_but_the_ones_listed() {
