@@ -26,6 +26,8 @@ use crate::config::BrowserView;
 use log::warn;
 
 mod suggest;
+#[cfg(all(test, windows, feature = "native-browser"))]
+mod chords_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod scene_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -633,11 +635,18 @@ impl Workspace {
         }
     }
 
-    /// The web view of Windows tells that a tab's page is made, that the mouse went down on it, that the cursor to show may be another, how the clearing of what the pages kept ended, and that it cannot go on: then the
-    /// pages are let go of, and the window keeps its pictures for the rest of its life, as it does where the host was not made.
+    /// The web view of Windows tells that a tab's page is made, that the mouse went down on it, that the cursor to show may be another, that a key was taken from the page (the browser's own, or a chord of the window's), how the
+    /// clearing of what the pages kept ended, and that it cannot go on: then the pages are let go of, and the window keeps its pictures for the rest of its life, as it does where the host was not made.
     #[cfg(all(windows, feature = "native-browser"))]
     fn native_hear(&mut self, event: web::Event, window: &mut Window, cx: &mut Context<Self>) {
         match event {
+            // A key of the browser's own (the address, reload, find, the size of the page, back to the terminal), which the web view showed to the window before the page and which was kept from the page: the window does what it says.
+            web::Event::Act(act) => self.native_act(act, window, cx),
+            // A chord of the window's, kept from the page: the window runs it as it runs one that came to it by itself, through its keymap. That is done when this update is over, as the keys that are given back to the window
+            // are (`keymap::listen`): a chord runs the handlers of the views, and this view is being updated now.
+            web::Event::Chord(stroke) => cx.defer_in(window, move |_, window, cx| {
+                window.dispatch_keystroke(Self::keystroke_of(&stroke), cx);
+            }),
             // `native_hears` draws the window again once it has heard everything, and the pages are laid out in that frame: the page that was made is shown there if its tab is in front.
             web::Event::Made { .. } => {}
             // The keyboard is the page's now, as on the Mac. The window's composition gives a press to the page's surface and to nothing under it, so the card that stands there never hears it (its own focus is what
@@ -666,6 +675,12 @@ impl Workspace {
     #[cfg(not(any(target_os = "macos", all(windows, feature = "native-browser"))))]
     fn native_hear(&mut self, event: web::Event, _window: &mut Window, _cx: &mut Context<Self>) {
         match event {}
+    }
+
+    /// The press that the window is given for a chord that the web view showed to it first: the key and the modifiers, and no text, since a chord is no typing.
+    #[cfg(all(windows, feature = "native-browser"))]
+    pub(super) fn keystroke_of(stroke: &model::Stroke) -> gpui_kit::Keystroke {
+        gpui_kit::Keystroke { modifiers: gpui_kit::Modifiers { control: stroke.ctrl, alt: stroke.alt, shift: stroke.shift, ..Default::default() }, key: stroke.key.clone(), key_char: None }
     }
 
     /// A tab's page said something of itself. Only the Mac's web view says anything (`native_hear`); a window test that stands in for a view says what its one page's address is.

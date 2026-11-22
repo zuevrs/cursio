@@ -4,18 +4,19 @@
 
 use super::super::{Event, Events};
 use futures::channel::mpsc::UnboundedReceiver;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
-    COREWEBVIEW2_MOUSE_EVENT_KIND, COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS, COREWEBVIEW2_POINTER_EVENT_KIND, ICoreWebView2CompositionController, ICoreWebView2CompositionController_Vtbl,
-    ICoreWebView2CursorChangedEventHandler, ICoreWebView2Environment, ICoreWebView2Environment_Vtbl,
+    COREWEBVIEW2_KEY_EVENT_KIND, COREWEBVIEW2_MOUSE_EVENT_KIND, COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS, COREWEBVIEW2_MOVE_FOCUS_REASON, COREWEBVIEW2_PHYSICAL_KEY_STATUS, COREWEBVIEW2_POINTER_EVENT_KIND,
+    ICoreWebView2AcceleratorKeyPressedEventArgs, ICoreWebView2AcceleratorKeyPressedEventArgs_Vtbl, ICoreWebView2AcceleratorKeyPressedEventHandler, ICoreWebView2CompositionController,
+    ICoreWebView2CompositionController_Vtbl, ICoreWebView2Controller, ICoreWebView2Controller_Vtbl, ICoreWebView2CursorChangedEventHandler, ICoreWebView2Environment, ICoreWebView2Environment_Vtbl,
 };
-use windows::Win32::Foundation::{E_FAIL, E_INVALIDARG, E_NOINTERFACE, E_NOTIMPL, E_POINTER, HWND, POINT, S_OK};
+use windows::Win32::Foundation::{E_FAIL, E_INVALIDARG, E_NOINTERFACE, E_NOTIMPL, E_POINTER, HWND, POINT, RECT, S_OK};
 use windows::Win32::UI::WindowsAndMessaging::HCURSOR;
-use windows::core::{GUID, HRESULT, IUnknown, IUnknown_Vtbl, Interface, PWSTR};
+use windows::core::{BOOL, GUID, HRESULT, IUnknown, IUnknown_Vtbl, Interface, PWSTR};
 
 /// The queue that the handlers fill and the wakes that the window is given, as the window makes them for a host: the events, and the receiver of the wakes (a wake that is read there is one that the window would
 /// have had).
@@ -33,6 +34,7 @@ pub(super) fn why_down(event: &Event) -> &str {
         Event::Pressed => "(the mouse went down on a page, which is no end of the web view)",
         Event::Cursor => "(the cursor that is shown may be another, which is no end of the web view)",
         Event::Cleared | Event::NotCleared { .. } => "(what the pages kept was cleared, or not, which is no end of the web view)",
+        Event::Chord(_) | Event::Act(_) => "(a key that the window keeps from the page, which is no end of the web view)",
     }
 }
 
@@ -291,6 +293,339 @@ unsafe extern "system" fn take_back_listener(this: *mut c_void, token: i64) -> H
     } else {
         E_INVALIDARG
     }
+}
+
+/// What a page's controller (the stand-in made by `controller`) was told: shared by the object and the test that made it.
+#[derive(Default)]
+pub(super) struct Keyed {
+    /// The handler that `add_AcceleratorKeyPressed` was given, with the registration that it answered, until `remove_AcceleratorKeyPressed` takes that back.
+    pub listener: RefCell<Option<(i64, ICoreWebView2AcceleratorKeyPressedEventHandler)>>,
+    /// Set to have `add_AcceleratorKeyPressed` refused.
+    pub listening_refused: AtomicBool,
+    /// Each registration that `remove_AcceleratorKeyPressed` was told to take back, in order (a number that was not given out is refused).
+    pub taken_back: Mutex<Vec<i64>>,
+}
+
+impl Keyed {
+    /// A key is raised, as the system does before the page has it: the handler that is registered is called with the controller as its sender. Whether there was a handler to call (an event that nobody listens to is
+    /// raised to nobody), and what it answered the system.
+    pub(super) fn raise(&self, controller: &ICoreWebView2Controller, arguments: &ICoreWebView2AcceleratorKeyPressedEventArgs) -> Option<windows::core::Result<()>> {
+        // The handler is cloned out, so that nothing of the stand-in is borrowed while the handler runs.
+        let handler = self.listener.borrow().as_ref().map(|(_, handler)| handler.clone())?;
+        // SAFETY: the handler, the controller and the arguments are live objects; this is the call that the system makes for each key of the page.
+        Some(unsafe { handler.Invoke(controller, arguments) })
+    }
+}
+
+/// What the controller's table points at: the count of the references to it and what it was told.
+#[repr(C)]
+struct Controller {
+    /// Read by COM, never by this file.
+    _vtable: &'static ICoreWebView2Controller_Vtbl,
+    count: AtomicU32,
+    seen: Rc<Keyed>,
+}
+
+static CONTROLLER: ICoreWebView2Controller_Vtbl = ICoreWebView2Controller_Vtbl {
+    base__: IUnknown_Vtbl { QueryInterface: query_controller, AddRef: add_ref_controller, Release: release_controller },
+    IsVisible: no_flag_out,
+    SetIsVisible: no_flag,
+    Bounds: no_bounds_out,
+    SetBounds: no_bounds,
+    ZoomFactor: no_number_out,
+    SetZoomFactor: no_number,
+    add_ZoomFactorChanged: listen,
+    remove_ZoomFactorChanged: stop_listening,
+    SetBoundsAndZoomFactor: no_bounds_and_zoom,
+    MoveFocus: no_move,
+    add_MoveFocusRequested: listen,
+    remove_MoveFocusRequested: stop_listening,
+    add_GotFocus: listen,
+    remove_GotFocus: stop_listening,
+    add_LostFocus: listen,
+    remove_LostFocus: stop_listening,
+    add_AcceleratorKeyPressed: take_keys_listener,
+    remove_AcceleratorKeyPressed: take_back_keys_listener,
+    ParentWindow: no_window_out,
+    SetParentWindow: no_window,
+    NotifyParentWindowPositionChanged: no_call,
+    Close: no_call,
+    CoreWebView2: no_view,
+};
+
+/// A page's controller that keeps the handler of the keys that it is given, and writes what it was told in the `Keyed` that comes with it; it answers nothing else.
+pub(super) fn controller() -> (ICoreWebView2Controller, Rc<Keyed>) {
+    let seen = Rc::new(Keyed::default());
+    let object = Box::new(Controller { _vtable: &CONTROLLER, count: AtomicU32::new(1), seen: seen.clone() });
+    // SAFETY: the block starts with the pointer to the table of the interface, as a COM object does, and it is given with the one reference that `count` says it has; `release_controller` frees it at the end of its last.
+    (unsafe { ICoreWebView2Controller::from_raw(Box::into_raw(object).cast()) }, seen)
+}
+
+unsafe extern "system" fn query_controller(this: *mut c_void, iid: *const GUID, object: *mut *mut c_void) -> HRESULT {
+    if iid.is_null() || object.is_null() {
+        return E_POINTER;
+    }
+    // SAFETY: both pointers are the caller's, and neither is null.
+    let (iid, object) = unsafe { (&*iid, &mut *object) };
+    if *iid == IUnknown::IID || *iid == ICoreWebView2Controller::IID {
+        // SAFETY: `this` is the block that `controller` made, which is there while a reference to it is.
+        unsafe { add_ref_controller(this) };
+        *object = this;
+        S_OK
+    } else {
+        *object = std::ptr::null_mut();
+        E_NOINTERFACE
+    }
+}
+
+unsafe extern "system" fn add_ref_controller(this: *mut c_void) -> u32 {
+    // SAFETY: as in `query_controller`.
+    unsafe { &*this.cast::<Controller>() }.count.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+unsafe extern "system" fn release_controller(this: *mut c_void) -> u32 {
+    // SAFETY: as in `query_controller`.
+    let left = unsafe { &*this.cast::<Controller>() }.count.fetch_sub(1, Ordering::AcqRel) - 1;
+    if left == 0 {
+        // SAFETY: that was the last reference, so nothing else reads the block, which `controller` made with a `Box`.
+        drop(unsafe { Box::from_raw(this.cast::<Controller>()) });
+    }
+    left
+}
+
+unsafe extern "system" fn no_flag_out(_this: *mut c_void, _flag: *mut BOOL) -> HRESULT {
+    E_NOTIMPL
+}
+
+unsafe extern "system" fn no_flag(_this: *mut c_void, _flag: BOOL) -> HRESULT {
+    E_NOTIMPL
+}
+
+unsafe extern "system" fn no_bounds_out(_this: *mut c_void, _bounds: *mut RECT) -> HRESULT {
+    E_NOTIMPL
+}
+
+unsafe extern "system" fn no_bounds(_this: *mut c_void, _bounds: RECT) -> HRESULT {
+    E_NOTIMPL
+}
+
+unsafe extern "system" fn no_number_out(_this: *mut c_void, _number: *mut f64) -> HRESULT {
+    E_NOTIMPL
+}
+
+unsafe extern "system" fn no_number(_this: *mut c_void, _number: f64) -> HRESULT {
+    E_NOTIMPL
+}
+
+unsafe extern "system" fn no_bounds_and_zoom(_this: *mut c_void, _bounds: RECT, _zoom: f64) -> HRESULT {
+    E_NOTIMPL
+}
+
+unsafe extern "system" fn no_move(_this: *mut c_void, _reason: COREWEBVIEW2_MOVE_FOCUS_REASON) -> HRESULT {
+    E_NOTIMPL
+}
+
+unsafe extern "system" fn no_window_out(_this: *mut c_void, _window: *mut HWND) -> HRESULT {
+    E_NOTIMPL
+}
+
+unsafe extern "system" fn no_window(_this: *mut c_void, _window: HWND) -> HRESULT {
+    E_NOTIMPL
+}
+
+unsafe extern "system" fn no_call(_this: *mut c_void) -> HRESULT {
+    E_NOTIMPL
+}
+
+unsafe extern "system" fn no_view(_this: *mut c_void, _view: *mut *mut c_void) -> HRESULT {
+    E_NOTIMPL
+}
+
+unsafe extern "system" fn take_keys_listener(this: *mut c_void, handler: *mut c_void, token: *mut i64) -> HRESULT {
+    if handler.is_null() || token.is_null() {
+        return E_POINTER;
+    }
+    // SAFETY: as in `query_controller`.
+    let seen = &unsafe { &*this.cast::<Controller>() }.seen;
+    if seen.listening_refused.load(Ordering::Relaxed) {
+        return E_FAIL;
+    }
+    // SAFETY: the handler is the caller's live object; borrowing it from its pointer takes no reference, and the clone is this stand-in's own (as the system takes its own reference to what it is given).
+    let Some(handler) = (unsafe { ICoreWebView2AcceleratorKeyPressedEventHandler::from_raw_borrowed(&handler) }).cloned() else {
+        return E_POINTER;
+    };
+    *seen.listener.borrow_mut() = Some((FIRST_REGISTRATION, handler));
+    // SAFETY: `token` is the caller's, and is not null.
+    unsafe { *token = FIRST_REGISTRATION };
+    S_OK
+}
+
+unsafe extern "system" fn take_back_keys_listener(this: *mut c_void, token: i64) -> HRESULT {
+    // SAFETY: as in `query_controller`.
+    let seen = &unsafe { &*this.cast::<Controller>() }.seen;
+    if let Ok(mut taken) = seen.taken_back.lock() {
+        taken.push(token);
+    }
+    let mut listener = seen.listener.borrow_mut();
+    if listener.as_ref().is_some_and(|(held, _)| *held == token) {
+        *listener = None;
+        S_OK
+    } else {
+        E_INVALIDARG
+    }
+}
+
+/// What the arguments of one key (the stand-in made by `key_args`) say, and what was done with them: the first fields are what the system says of the key, set by the test that makes them, and the last two are written by the
+/// handler's calls.
+#[derive(Default)]
+pub(super) struct Pressed {
+    /// The kind of event (`COREWEBVIEW2_KEY_EVENT_KIND`: 0 down, 1 up, 2 system key down, 3 system key up).
+    pub kind: i32,
+    pub vkey: u32,
+    pub scan: u32,
+    pub extended: bool,
+    /// The system's word that the Alt key is down for this event.
+    pub menu: bool,
+    /// The key was down already: a repeat.
+    pub was_down: bool,
+    /// Set to have `VirtualKey` answer a failure instead of the number.
+    pub unreadable: bool,
+    /// Set to have `SetHandled` refused.
+    pub refuses: bool,
+    /// What `SetHandled` was last told: whether the key is kept from the page.
+    pub handled: Cell<bool>,
+    /// How many times `SetHandled` was called.
+    pub marked: Cell<u32>,
+}
+
+/// What the key arguments' table points at: the count of the references to it and what it says of the key.
+#[repr(C)]
+struct Arguments {
+    /// Read by COM, never by this file.
+    _vtable: &'static ICoreWebView2AcceleratorKeyPressedEventArgs_Vtbl,
+    count: AtomicU32,
+    seen: Rc<Pressed>,
+}
+
+static ARGUMENTS: ICoreWebView2AcceleratorKeyPressedEventArgs_Vtbl = ICoreWebView2AcceleratorKeyPressedEventArgs_Vtbl {
+    base__: IUnknown_Vtbl { QueryInterface: query_arguments, AddRef: add_ref_arguments, Release: release_arguments },
+    KeyEventKind: say_kind,
+    VirtualKey: say_virtual_key,
+    KeyEventLParam: no_lparam,
+    PhysicalKeyStatus: say_status,
+    Handled: say_handled,
+    SetHandled: take_handled,
+};
+
+/// The arguments of a key that say what `seen` says, and write what the handler does with them in it.
+pub(super) fn key_args(seen: &Rc<Pressed>) -> ICoreWebView2AcceleratorKeyPressedEventArgs {
+    let object = Box::new(Arguments { _vtable: &ARGUMENTS, count: AtomicU32::new(1), seen: seen.clone() });
+    // SAFETY: the block starts with the pointer to the table of the interface, as a COM object does, and it is given with the one reference that `count` says it has; `release_arguments` frees it at the end of its last.
+    unsafe { ICoreWebView2AcceleratorKeyPressedEventArgs::from_raw(Box::into_raw(object).cast()) }
+}
+
+unsafe extern "system" fn query_arguments(this: *mut c_void, iid: *const GUID, object: *mut *mut c_void) -> HRESULT {
+    if iid.is_null() || object.is_null() {
+        return E_POINTER;
+    }
+    // SAFETY: both pointers are the caller's, and neither is null.
+    let (iid, object) = unsafe { (&*iid, &mut *object) };
+    if *iid == IUnknown::IID || *iid == ICoreWebView2AcceleratorKeyPressedEventArgs::IID {
+        // SAFETY: `this` is the block that `key_args` made, which is there while a reference to it is.
+        unsafe { add_ref_arguments(this) };
+        *object = this;
+        S_OK
+    } else {
+        *object = std::ptr::null_mut();
+        E_NOINTERFACE
+    }
+}
+
+unsafe extern "system" fn add_ref_arguments(this: *mut c_void) -> u32 {
+    // SAFETY: as in `query_arguments`.
+    unsafe { &*this.cast::<Arguments>() }.count.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+unsafe extern "system" fn release_arguments(this: *mut c_void) -> u32 {
+    // SAFETY: as in `query_arguments`.
+    let left = unsafe { &*this.cast::<Arguments>() }.count.fetch_sub(1, Ordering::AcqRel) - 1;
+    if left == 0 {
+        // SAFETY: that was the last reference, so nothing else reads the block, which `key_args` made with a `Box`.
+        drop(unsafe { Box::from_raw(this.cast::<Arguments>()) });
+    }
+    left
+}
+
+unsafe extern "system" fn say_kind(this: *mut c_void, kind: *mut COREWEBVIEW2_KEY_EVENT_KIND) -> HRESULT {
+    if kind.is_null() {
+        return E_POINTER;
+    }
+    // SAFETY: as in `query_arguments`.
+    let seen = &unsafe { &*this.cast::<Arguments>() }.seen;
+    // SAFETY: `kind` is the caller's and is not null.
+    unsafe { *kind = COREWEBVIEW2_KEY_EVENT_KIND(seen.kind) };
+    S_OK
+}
+
+unsafe extern "system" fn say_virtual_key(this: *mut c_void, vkey: *mut u32) -> HRESULT {
+    if vkey.is_null() {
+        return E_POINTER;
+    }
+    // SAFETY: as in `query_arguments`.
+    let seen = &unsafe { &*this.cast::<Arguments>() }.seen;
+    if seen.unreadable {
+        return E_FAIL;
+    }
+    // SAFETY: `vkey` is the caller's and is not null.
+    unsafe { *vkey = seen.vkey };
+    S_OK
+}
+
+unsafe extern "system" fn no_lparam(_this: *mut c_void, _lparam: *mut i32) -> HRESULT {
+    E_NOTIMPL
+}
+
+unsafe extern "system" fn say_status(this: *mut c_void, status: *mut COREWEBVIEW2_PHYSICAL_KEY_STATUS) -> HRESULT {
+    if status.is_null() {
+        return E_POINTER;
+    }
+    // SAFETY: as in `query_arguments`.
+    let seen = &unsafe { &*this.cast::<Arguments>() }.seen;
+    let released = seen.kind == 1 || seen.kind == 3;
+    // SAFETY: `status` is the caller's and is not null.
+    unsafe {
+        *status = COREWEBVIEW2_PHYSICAL_KEY_STATUS {
+            RepeatCount: 1,
+            ScanCode: seen.scan,
+            IsExtendedKey: seen.extended.into(),
+            IsMenuKeyDown: seen.menu.into(),
+            WasKeyDown: (seen.was_down || released).into(),
+            IsKeyReleased: released.into(),
+        };
+    }
+    S_OK
+}
+
+unsafe extern "system" fn say_handled(this: *mut c_void, handled: *mut BOOL) -> HRESULT {
+    if handled.is_null() {
+        return E_POINTER;
+    }
+    // SAFETY: as in `query_arguments`.
+    let seen = &unsafe { &*this.cast::<Arguments>() }.seen;
+    // SAFETY: `handled` is the caller's and is not null.
+    unsafe { *handled = seen.handled.get().into() };
+    S_OK
+}
+
+unsafe extern "system" fn take_handled(this: *mut c_void, handled: BOOL) -> HRESULT {
+    // SAFETY: as in `query_arguments`.
+    let seen = &unsafe { &*this.cast::<Arguments>() }.seen;
+    seen.marked.set(seen.marked.get() + 1);
+    if seen.refuses {
+        return E_FAIL;
+    }
+    seen.handled.set(handled.as_bool());
+    S_OK
 }
 
 #[cfg(test)]

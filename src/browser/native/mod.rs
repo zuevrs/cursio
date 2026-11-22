@@ -82,6 +82,11 @@ pub enum Event {
     Cleared,
     /// What the browser had kept is still there, for the reason that `why` says (it is for the log): the person is told so.
     NotCleared { why: String },
+    /// A key of the window's own (one of its chords) was pressed while the page had the keyboard: the web view showed it to the host before the page and the host took it from the page, so the window runs it as it
+    /// runs a key that came to it by itself.
+    Chord(model::Stroke),
+    /// A key of the browser's own (the address, reload, find, the size of the page, back to the Thread or the terminal) was pressed while the page had the keyboard, and was taken from the page: the window does what it says.
+    Act(model::Act),
 }
 
 /// The same on a system that has no web view (`create`): no event is made there, and an enum with no variant has no value, so `Events::take` is always empty and what the window does

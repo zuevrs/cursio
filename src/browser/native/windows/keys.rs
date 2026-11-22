@@ -1,5 +1,5 @@
 //! The keyboard of the pages: who has it, how it goes into the page that is shown and how it comes back to the window (row 21 of the plan for the Windows page). Which keys are the page's and which the window keeps
-//! (its chords) is row 22's and is not written yet.
+//! (its chords) is row 22's: `chords` says it, and `web` follows the web view's keys for it.
 //!
 //! WHERE THE KEYBOARD IS. The system keeps it in ONE window of a thread, the focus window (`GetFocus`), and the keys of the person go to that window. The window of the program is that window by itself (the system gives
 //! it the keyboard when it is made the active window, and GPUI's window leaves that as it is). The page of a tab, made for the window's composition, has a window of its own, a `Chrome_WidgetWin_0` child of the window

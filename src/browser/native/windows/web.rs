@@ -6,6 +6,7 @@
 //! and keeps the objects in the page that it makes, never in the window.
 
 use super::super::{Event, Events};
+use super::chords::{self, Chords, Held, Press, Verdict};
 use super::mouse::{Message, Pointed};
 use super::runtime::{self, Runtime};
 use super::state::Done;
@@ -15,10 +16,11 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
-    COREWEBVIEW2_MOUSE_EVENT_KIND, COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS, COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC, ICoreWebView2, ICoreWebView2_13, ICoreWebView2CompositionController, ICoreWebView2Controller,
-    ICoreWebView2Controller3, ICoreWebView2CreateCoreWebView2CompositionControllerCompletedHandler, ICoreWebView2Environment, ICoreWebView2Environment3, ICoreWebView2Profile2,
+    COREWEBVIEW2_KEY_EVENT_KIND, COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN, COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN, COREWEBVIEW2_MOUSE_EVENT_KIND, COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS,
+    COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC, COREWEBVIEW2_PHYSICAL_KEY_STATUS, ICoreWebView2, ICoreWebView2_13, ICoreWebView2AcceleratorKeyPressedEventArgs, ICoreWebView2CompositionController,
+    ICoreWebView2Controller, ICoreWebView2Controller3, ICoreWebView2CreateCoreWebView2CompositionControllerCompletedHandler, ICoreWebView2Environment, ICoreWebView2Environment3, ICoreWebView2Profile2,
 };
-use webview2_com::{ClearBrowsingDataCompletedHandler, CreateCoreWebView2CompositionControllerCompletedHandler, CursorChangedEventHandler};
+use webview2_com::{AcceleratorKeyPressedEventHandler, ClearBrowsingDataCompletedHandler, CreateCoreWebView2CompositionControllerCompletedHandler, CursorChangedEventHandler};
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::core::{HSTRING, IUnknown, Interface, PCWSTR};
 
@@ -102,6 +104,9 @@ pub(super) struct Web {
     cursor: Rc<Cell<u32>>,
     /// The registration of that handler, until it is taken back when the page is closed; none where the system refused it (the page then shows no cursor of its own: the window's is the one that is seen over it).
     following: Cell<Option<i64>>,
+    /// The registration of the handler of the page's keys (`follow_keys`), until it is taken back when the page is closed; none where the system refused it (the window's chords then work where the keyboard is the window's,
+    /// and not while the page has it).
+    keying: Cell<Option<i64>>,
 }
 
 impl Web {
@@ -120,7 +125,15 @@ impl Web {
                         None
                     }
                 };
-                Ok(Web { composition, controller, scaled, view, events, cursor, following: Cell::new(following) })
+                let keying = match follow_keys(&controller, &events, chords::held_now) {
+                    Ok(token) => Some(token),
+                    Err(why) => {
+                        // A page whose keys cannot be followed is a page all the same: it is typed in, and the window's chords work where the keyboard is the window's, and not while the page has it.
+                        log::warn!("the page's keys are not followed: {why}");
+                        None
+                    }
+                };
+                Ok(Web { composition, controller, scaled, view, events, cursor, following: Cell::new(following), keying: Cell::new(keying) })
             }
             Err(why) => {
                 // SAFETY: the controller is a live object, and this thread made it.
@@ -212,6 +225,9 @@ impl Made for Web {
         if let Some(token) = self.following.take() {
             unfollow_cursor(&self.composition, token);
         }
+        if let Some(token) = self.keying.take() {
+            unfollow_keys(&self.controller, token);
+        }
         // SAFETY: as above. After this the controller answers every call with an error, and the objects are let go of with the page.
         if let Err(why) = unsafe { self.controller.Close() } {
             log::warn!("the page could not be closed: {}", runtime::words(&why));
@@ -270,6 +286,62 @@ fn unfollow_cursor(composition: &ICoreWebView2CompositionController, token: i64)
     }
 }
 
+/// The key that the web view is handling, as plain numbers (`chords::Press`): none where the system cannot say one of them, and then the page has the key. `held` is given what the system says of the Alt key for this very
+/// event, and answers the modifiers that are held.
+fn read_press(arguments: &ICoreWebView2AcceleratorKeyPressedEventArgs, held: &impl Fn(bool) -> Held) -> Option<Press> {
+    let (mut kind, mut vkey, mut status) = (COREWEBVIEW2_KEY_EVENT_KIND::default(), 0_u32, COREWEBVIEW2_PHYSICAL_KEY_STATUS::default());
+    // SAFETY: calls on an interface that is alive, from the thread that made it; each answer is written to a place that is this function's.
+    unsafe {
+        arguments.KeyEventKind(&mut kind).ok()?;
+        arguments.VirtualKey(&mut vkey).ok()?;
+        arguments.PhysicalKeyStatus(&mut status).ok()?;
+    }
+    Some(Press {
+        vkey: u16::try_from(vkey).ok()?,
+        scan: status.ScanCode,
+        extended: status.IsExtendedKey.as_bool(),
+        held: held(status.IsMenuKeyDown.as_bool()),
+        // A key that is pressed with Alt is a system key (the kind that the system's own menu is opened by), and is one of the two kinds that go down.
+        down: kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN || kind == COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN,
+        repeat: status.WasKeyDown.as_bool(),
+    })
+}
+
+/// Has the page's keys told before the page has them (`AcceleratorKeyPressed`): the handler reads each key into numbers and judges whose it is (`chords`), and a key that is the window's or the browser's is marked handled, which
+/// keeps it from the page, and is told to the window (`Event::Act`, `Event::Chord`; a key that comes up is marked and told nothing). A key that is the page's is left alone, and so is one that cannot be read or that the system will
+/// not let be marked: the page has it, and the window is told nothing. The answer is the registration, which `unfollow_keys` takes back.
+fn follow_keys(controller: &ICoreWebView2Controller, events: &Arc<Events>, held: impl Fn(bool) -> Held + 'static) -> Result<i64, String> {
+    let events = events.clone();
+    let mut taken = Chords::default();
+    let handler = AcceleratorKeyPressedEventHandler::create(Box::new(move |_sender, arguments| {
+        wire::tell(&events, || {
+            let arguments = arguments.as_ref()?;
+            let press = read_press(arguments, &held)?;
+            let Verdict::Taken(event) = taken.judge(&press) else { return None };
+            // SAFETY: a call on an interface that is alive, from the thread that made it.
+            match unsafe { arguments.SetHandled(true) } {
+                Ok(()) => event,
+                Err(why) => {
+                    log::warn!("a key of the page was not taken from it: {}", runtime::words(&why));
+                    None
+                }
+            }
+        })
+    }));
+    let mut token = 0_i64;
+    // SAFETY: a call on an interface that is alive, from the thread that made it; the handler is a live object that the call takes its own reference to, and the registration is written to a place that is this function's.
+    unsafe { controller.add_AcceleratorKeyPressed(&handler, &mut token) }.map_err(its("add_AcceleratorKeyPressed"))?;
+    Ok(token)
+}
+
+/// Takes back the registration that `follow_keys` gave. A refusal is told in the log and nothing else: the page is being closed.
+fn unfollow_keys(controller: &ICoreWebView2Controller, token: i64) {
+    // SAFETY: a call on an interface that is alive, from the thread that made it; the registration is a number.
+    if let Err(why) = unsafe { controller.remove_AcceleratorKeyPressed(token) } {
+        log::warn!("the page's keys could not be let go of: {}", runtime::words(&why));
+    }
+}
+
 /// One message of the mouse is sent to the page through its composition controller: the page draws into a visual and has no window of its own that the system's mouse could reach, so what the person's hand does is
 /// sent to it. The kinds are the numbers of the messages of Windows and the keys are their `MK_` bits (`mouse` says which), and the point is in the page's own pixels.
 fn send(composition: &ICoreWebView2CompositionController, message: Message) -> Result<(), String> {
@@ -282,6 +354,7 @@ fn send(composition: &ICoreWebView2CompositionController, message: Message) -> R
 mod tests {
     use super::super::stand_in;
     use super::*;
+    use crate::browser::native::model::{Act, Stroke};
     use std::sync::atomic::Ordering;
     use windows::Win32::Foundation::S_OK;
     use windows::core::HRESULT;
@@ -496,6 +569,153 @@ mod tests {
         seen.cursor_unreadable.store(true, Ordering::Relaxed);
         let why = cursor_id(&composition).expect_err("unreadable");
         assert!(why.starts_with("SystemCursorId: "), "{why}");
+    }
+
+    /// A page's controller that is followed for its keys: what it was told, the modifiers that the handler is to read as held (a test sets them) and the answer that it was given for the Alt key of the last event, and the
+    /// window's queue with the wakes it is given.
+    struct Keyed {
+        controller: ICoreWebView2Controller,
+        seen: Rc<stand_in::Keyed>,
+        held: Rc<Cell<Held>>,
+        menu: Rc<Cell<Option<bool>>>,
+        events: Arc<Events>,
+        woken: futures::channel::mpsc::UnboundedReceiver<()>,
+        token: i64,
+    }
+
+    fn keyed() -> Keyed {
+        let (controller, seen) = stand_in::controller();
+        let (events, woken) = stand_in::listening();
+        let (held, menu) = (Rc::new(Cell::new(Held::default())), Rc::new(Cell::new(None)));
+        let reads = (held.clone(), menu.clone());
+        let token = follow_keys(&controller, &events, move |menu_down| {
+            reads.1.set(Some(menu_down));
+            reads.0.get()
+        })
+        .expect("the controller takes the handler");
+        Keyed { controller, seen, held, menu, events, woken, token }
+    }
+
+    impl Keyed {
+        /// The system raises the key that `key` says, with the modifiers `held`; whether the handler kept it from the page, and what the window was told.
+        fn press(&self, key: stand_in::Pressed, held: Held) -> (bool, Vec<Event>) {
+            self.held.set(held);
+            let key = Rc::new(key);
+            let arguments = stand_in::key_args(&key);
+            let answered = self.seen.raise(&self.controller, &arguments).expect("the handler is registered, so it is called");
+            assert!(answered.is_ok(), "what the handler answers is no failure of the system's own call");
+            (key.handled.get(), self.events.take())
+        }
+    }
+
+    fn key(kind: i32, vkey: u32) -> stand_in::Pressed {
+        stand_in::Pressed { kind, vkey, ..Default::default() }
+    }
+
+    const CTRL_SHIFT: Held = Held { ctrl: true, shift: true, alt: false, win: false };
+    const CTRL: Held = Held { ctrl: true, shift: false, alt: false, win: false };
+
+    #[test]
+    fn the_handler_of_the_keys_is_registered_with_the_controller_and_taken_back_with_the_registration_that_it_was_given() {
+        let keyed = keyed();
+        assert_eq!(keyed.token, stand_in::FIRST_REGISTRATION, "the registration is the number that the system answered");
+        assert_eq!(keyed.seen.listener.borrow().as_ref().map(|(held, _)| *held), Some(keyed.token), "the controller holds the handler under it");
+        unfollow_keys(&keyed.controller, keyed.token);
+        assert_eq!(*keyed.seen.taken_back.lock().expect("the stand-in's list"), [keyed.token], "that registration, and no other, was taken back");
+        assert!(keyed.seen.listener.borrow().is_none(), "and the controller holds the handler no more");
+        let pressed = Rc::new(key(0, 0x54));
+        assert!(keyed.seen.raise(&keyed.controller, &stand_in::key_args(&pressed)).is_none(), "the page's next key is raised to nobody");
+        assert!(!pressed.handled.get() && keyed.events.take().is_empty());
+    }
+
+    #[test]
+    fn a_chord_of_the_window_is_kept_from_the_page_and_told_and_so_is_its_release_but_that_is_told_to_nobody() {
+        let mut keyed = keyed();
+        let (kept, told) = keyed.press(key(0, 0x54), CTRL_SHIFT);
+        assert!(kept, "the page is not given the key");
+        assert_eq!(told, [Event::Chord(Stroke { key: "t".to_string(), ctrl: true, alt: false, shift: true })], "the window is told the chord, as it is named for its keymap");
+        assert!(keyed.woken.try_recv().is_ok(), "and is woken to run it");
+        let (kept, told) = keyed.press(key(1, 0x54), CTRL_SHIFT);
+        assert!(kept && told.is_empty(), "the page does not hear the key come up either, and the window has nothing to run for it");
+        assert!(keyed.woken.try_recv().is_err(), "once");
+    }
+
+    #[test]
+    fn a_key_of_the_page_is_left_to_it_and_the_window_is_told_nothing() {
+        let mut keyed = keyed();
+        // A letter, copy, a site's own shortcut (Ctrl+K), Escape, a letter that comes up, and a modifier by itself.
+        for (pressed, held) in [(key(0, 0x41), Held::default()), (key(0, 0x43), CTRL), (key(0, 0x4B), CTRL), (key(0, 0x1B), Held::default()), (key(1, 0x41), Held::default()), (key(0, 0x10), CTRL_SHIFT)] {
+            let (kept, told) = keyed.press(pressed, held);
+            assert!(!kept && told.is_empty(), "{held:?}");
+        }
+        assert!(keyed.woken.try_recv().is_err(), "the window is not woken for what is typed in a page");
+    }
+
+    #[test]
+    fn a_key_of_the_browser_is_kept_from_the_page_and_told_as_what_the_browser_does_and_a_held_one_is_done_once() {
+        let keyed = keyed();
+        assert_eq!(keyed.press(key(0, 0x4C), CTRL), (true, vec![Event::Act(Act::Address)]));
+        assert_eq!(keyed.press(key(0, 0x52), CTRL), (true, vec![Event::Act(Act::Reload)]));
+        let held = stand_in::Pressed { was_down: true, ..key(0, 0x52) };
+        assert_eq!(keyed.press(held, CTRL), (true, Vec::new()), "a key that is held is a repeat: kept from the page, and reload is not done again");
+        assert_eq!(keyed.press(key(1, 0x52), CTRL), (true, Vec::new()));
+    }
+
+    #[test]
+    fn a_key_pressed_with_alt_is_a_system_key_and_the_handler_is_told_that_the_alt_key_is_down_for_it() {
+        let keyed = keyed();
+        let alt_left = stand_in::Pressed { menu: true, ..key(2, 0x25) };
+        // The held state of the keyboard that the test gives has no Alt in it: the Alt key of the event itself is what the handler asks it with.
+        assert_eq!(keyed.press(alt_left, Held { alt: true, ..Held::default() }), (true, vec![Event::Chord(Stroke { key: "left".to_string(), ctrl: false, alt: true, shift: false })]));
+        assert_eq!(keyed.menu.get(), Some(true));
+        assert_eq!(keyed.press(key(0, 0x25), Held::default()), (false, Vec::new()), "an arrow by itself is the page's");
+        assert_eq!(keyed.menu.get(), Some(false));
+    }
+
+    #[test]
+    fn a_key_that_the_system_will_not_let_be_marked_is_the_pages_and_the_window_is_told_nothing_of_it() {
+        let keyed = keyed();
+        let refused = stand_in::Pressed { refuses: true, ..key(0, 0x54) };
+        let refused = Rc::new(refused);
+        let arguments = stand_in::key_args(&refused);
+        keyed.held.set(CTRL_SHIFT);
+        let answered = keyed.seen.raise(&keyed.controller, &arguments).expect("the handler is called");
+        assert!(answered.is_ok(), "the system is answered that all is well");
+        assert_eq!((refused.marked.get(), refused.handled.get()), (1, false), "the handler asked, and the key was not marked");
+        assert!(keyed.events.take().is_empty(), "the page has the key, so the window must not run it as well");
+    }
+
+    #[test]
+    fn a_key_that_cannot_be_read_is_the_pages_and_so_is_a_call_with_no_arguments() {
+        let keyed = keyed();
+        let unreadable = Rc::new(stand_in::Pressed { unreadable: true, ..key(0, 0x54) });
+        keyed.held.set(CTRL_SHIFT);
+        let answered = keyed.seen.raise(&keyed.controller, &stand_in::key_args(&unreadable)).expect("the handler is called");
+        assert!(answered.is_ok());
+        assert_eq!((unreadable.marked.get(), unreadable.handled.get(), keyed.events.take().len()), (0, false, 0));
+        let handler = keyed.seen.listener.borrow().as_ref().map(|(_, handler)| handler.clone()).expect("the handler is registered");
+        // SAFETY: the handler is a live object; this is the call that the system makes, with no sender and no arguments.
+        let answered = unsafe { handler.Invoke(None::<&ICoreWebView2Controller>, None::<&ICoreWebView2AcceleratorKeyPressedEventArgs>) };
+        assert!(answered.is_ok());
+        assert!(keyed.events.take().is_empty());
+    }
+
+    #[test]
+    fn a_controller_that_refuses_the_handler_of_the_keys_says_so_in_words_with_the_name_of_the_call_and_keeps_none() {
+        let (controller, seen) = stand_in::controller();
+        let (events, _woken) = stand_in::listening();
+        seen.listening_refused.store(true, Ordering::Relaxed);
+        let why = follow_keys(&controller, &events, |_| Held::default()).expect_err("refused");
+        assert!(why.starts_with("add_AcceleratorKeyPressed: "), "{why}");
+        assert!(seen.listener.borrow().is_none(), "no handler was kept");
+    }
+
+    #[test]
+    fn a_registration_of_the_keys_that_the_controller_does_not_know_is_refused_and_does_not_take_back_the_one_that_it_has() {
+        let keyed = keyed();
+        unfollow_keys(&keyed.controller, keyed.token + 1);
+        assert_eq!(*keyed.seen.taken_back.lock().expect("the stand-in's list"), [keyed.token + 1], "the call was made, with the number that it was given");
+        assert!(keyed.seen.listener.borrow().is_some(), "and the registration that the controller has is the one that stands");
     }
 
     #[test]

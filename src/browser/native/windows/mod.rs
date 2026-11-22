@@ -2,7 +2,8 @@
 //! says, as `macos.rs` does, against the same rules (`model`), and this file only delegates: each part of the work is in the file that is named for it. `layer` is the container that the pages
 //! stand in and `place` is where they stand in it; `runtime` is the web view's runtime that the pages need; `wire` is the one door of every handler that the system calls back (what a handler may do:
 //! put an event in the window's queue); `state` is what the pages keep (so far the person's store: one folder and one set of options); `tabs` is the tabs and what a tab is while its page is made, and `web` is the
-//! system's own web view of a tab and the calls that make it; `keys` is who has the keyboard and how it goes between the window and the page in front (which keys are the page's is not written yet); `mouse` is
+//! system's own web view of a tab and the calls that make it; `keys` is who has the keyboard and how it goes between the window and the page in front, and `chords` is which keys the window keeps from the page while the page
+//! has it (the browser's own keys and the window's chords: the web view shows each key to the host first, `web` follows them); `mouse` is
 //! what the person's hand does (the buttons, the wheel and the pointer) and how it is sent to the page in front, since a page gets none of it by itself, and `cursor` is the table that turns the cursor that a page
 //! asks for into one that the window can draw; the others (`nav`, `text`, `pick`) are declared here at once, and each says which part it is for until that part is written.
 //!
@@ -16,6 +17,7 @@
 //! yet: `caps()` looks for the web view's runtime (`runtime`: it is a system with none that keeps the pictures for good) and, where the runtime is there, still says that the system cannot keep a
 //! person's logins between runs (`SHOWN`), so `resolve` gives the pictures, as it does where no web view is made at all.
 
+mod chords;
 mod cursor;
 mod keys;
 mod layer;
