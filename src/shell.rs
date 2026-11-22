@@ -1072,6 +1072,12 @@ impl Shell {
                     settings.update(cx, |settings, cx| settings.show_cursor_blink_interval(window, cx));
                 }
             }
+            WorkspaceEvent::CursorStyle => {
+                self.open_settings(window, cx);
+                if let Some(settings) = &self.settings {
+                    settings.update(cx, |settings, cx| settings.show_cursor_style(window, cx));
+                }
+            }
             WorkspaceEvent::ChatAgents => {
                 self.open_settings(window, cx);
                 if let Some(settings) = &self.settings {

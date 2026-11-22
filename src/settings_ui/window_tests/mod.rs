@@ -522,3 +522,5 @@ mod scene_background_rows;
 mod scene_background_alike;
 // The third word `Hidden` of the row `Tab list`, the switch of the window's width and the switch `Only online` of the Computers page: drawn where they belong, and a press picks the key (his A1046a-c).
 mod rex_shape_choices_rows;
+// The palette's `Change cursor style` takes the Terminal page to the row of the cursor's shape and lights it, as `Change cursor blink interval` does for its row.
+mod cursor_style_door;

@@ -1374,6 +1374,11 @@ impl SettingsView {
         self.show_row(Page::Terminal, tr!("Blink interval"), window, cx);
     }
 
+    /// The Terminal page, taken to the row of the cursor's shape and lit (the palette's `Change cursor style`).
+    pub fn show_cursor_style(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_row(Page::Terminal, tr!("Shape"), window, cx);
+    }
+
     /// A page open at one of its rows, which is lit for a moment where it is, as `open_result` does for a row that was picked from what a search
     /// found: the doors of the palette's commands that change one setting.
     fn show_row(&mut self, page: Page, title: &'static str, window: &mut Window, cx: &mut Context<Self>) {
