@@ -759,10 +759,14 @@ pub(super) fn command_rows_said() -> std::collections::BTreeMap<String, (String,
     COMMAND_ROWS.with(|rows| rows.borrow().clone())
 }
 
+/// The runs of colour of one command: where each begins and ends in it, and its colour. Named so that the table of them below is not one very complex type (clippy).
+#[cfg(test)]
+type RunsOfColour = Vec<(usize, usize, gpui_kit::Hsla)>;
+
 #[cfg(test)]
 thread_local! {
     /// The runs of colour that the command of each card was last drawn with, by the name of its words: where each begins and ends in the command, and its colour.
-    static COMMAND_RUNS: std::cell::RefCell<std::collections::BTreeMap<String, Vec<(usize, usize, gpui_kit::Hsla)>>> = const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
+    static COMMAND_RUNS: std::cell::RefCell<std::collections::BTreeMap<String, RunsOfColour>> = const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
 }
 
 /// What the runs of colour of a card's command were, as the window drew them (`command_runs_drawn`); in the app it is nothing.
