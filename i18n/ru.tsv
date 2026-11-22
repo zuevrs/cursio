@@ -80,6 +80,10 @@ Hide Sessions	Скрыть Sessions
 {path} was written whole in this turn, and what it held before is not in the changes: it is left as it is	{path} записан целиком за этот ход, а то, что в нём было раньше, не сохранилось в изменениях: он оставлен как есть
 Taking {path} away failed: {why}	Не удалось убрать {path}: {why}
 
+# What the question of an archive says of the programs that the agents of a task left running and that taking the task away stops: how many, the first three, and the rest counted (src/workspace/tasks/sheet.rs)
+It also stops {n} program:	Также остановит {n} программу:	Также остановит {n} программы:	Также остановит {n} программ:
+and {rest} more.	и ещё {rest}.
+
 # The heads of the parts of the `/` menu that the agent's screen has and a Thread has not, and the note of such a row (src/chat_offer.rs, b2593)
 In terminal	В терминале
 Commits	Коммиты

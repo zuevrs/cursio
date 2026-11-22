@@ -9,6 +9,8 @@ use gpui_kit::Div;
 
 mod cleanup;
 mod merge;
+#[cfg(test)]
+mod programs_tests;
 
 pub(in crate::workspace) use cleanup::CleanSheet;
 
@@ -82,6 +84,30 @@ pub(super) fn archive_words_for(state: &worktree::State, agent_working: bool, me
     (words, Line::Good)
 }
 
+/// How many of the programs that go with a task the question names; the rest it counts.
+const PROGRAMS_NAMED: usize = 3;
+
+/// What the question says of the programs that the Threads of a task left running, which end with the task's panes: how many, and the first `PROGRAMS_NAMED` by
+/// name in the order they are given (oldest first); a longer list is counted for the rest. None where no program runs, and the question then says no more than it did.
+pub(super) fn programs_words(programs: &[String]) -> Option<String> {
+    if programs.is_empty() {
+        return None;
+    }
+    let head = tr_n!(programs.len(), "It also stops {n} program:", "It also stops {n} programs:");
+    let names = programs.iter().take(PROGRAMS_NAMED).map(String::as_str).collect::<Vec<_>>().join(", ");
+    Some(match programs.len().saturating_sub(PROGRAMS_NAMED) {
+        0 => format!("{head} {names}."),
+        rest => format!("{head} {names} {}", tr_f!("and {rest} more.", rest = rest)),
+    })
+}
+
+/// The lines of the question of an archive: what is lost (`archive_words_for`), and under it, when programs run, the line that names them (`programs_words`).
+pub(super) fn archive_lines(state: &worktree::State, agent_working: bool, merged_pr: Option<u64>, programs: &[String]) -> Vec<(String, Line)> {
+    let mut lines = vec![archive_words_for(state, agent_working, merged_pr)];
+    lines.extend(programs_words(programs).map(|words| (words, Line::Plain)));
+    lines
+}
+
 /// Whether taking the task away would lose work, as the question puts it: what is not committed, and commits that no remote has, unless
 /// GitHub merged the pull request (then those are the branch that was deleted over there, and the branch here keeps them). A status that git could not give
 /// is a risk too: what is in the folder is not known.
@@ -133,7 +159,7 @@ impl Workspace {
         match &ask.standing {
             None => (vec![("Looking at what is in it\u{2026}".to_string(), Line::Plain)], false),
             Some(Err(problem)) => (vec![(sentence(problem), Line::Bad)], false),
-            Some(Ok((state, _))) => (vec![archive_words_for(state, working, ask.merged_pr)], archive_risky(state, ask.merged_pr)),
+            Some(Ok((state, _))) => (archive_lines(state, working, ask.merged_pr, &self.task_programs(&ask.here.root, cx)), archive_risky(state, ask.merged_pr)),
         }
     }
 
