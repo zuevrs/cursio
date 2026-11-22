@@ -200,6 +200,19 @@ impl Workspace {
         self.move_pane_to(id, None, Place::Alone, false, window, cx);
     }
 
+    /// The pane `id` taken out into a tab of its own that stands at `at` among the tabs that there were: before the one that was there, and `at` as many as there were tabs for the end. A drop on
+    /// the strip or the list says where (`pane_place.rs`); the menu's `Break pane out to a tab` has its tab after the pane's own (`break_pane_out`). A pane that is alone in its tab has one already,
+    /// and nothing moves.
+    pub(super) fn break_pane_out_at(&mut self, id: PaneId, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let before = self.tabs.len();
+        self.break_pane_out(id, window, cx);
+        if self.tabs.len() == before + 1
+            && let Some(made) = self.tabs.get(self.active).map(|tab| tab.id)
+        {
+            self.move_tab(made, at.min(before), cx);
+        }
+    }
+
     /// The pane of the tab at `ix` that another pane of this window began, which stands in another tab, and the pane that began it: the tab of a helper, and
     /// its Manager (`Show beside` in the tab's menu). None for a tab that is not a helper's.
     pub(super) fn helper_of_tab(&self, ix: usize) -> Option<(PaneId, PaneId)> {

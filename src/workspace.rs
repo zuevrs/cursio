@@ -53,6 +53,7 @@ mod tabs_hidden;
 mod tab_ops;
 mod tab_title;
 mod strip_hold;
+mod pane_place;
 mod tasks;
 mod move_pane;
 pub(crate) mod name_and_rest;
@@ -717,6 +718,9 @@ mod strip_pull_tests;
 // The widths that the strip holds after a tab is closed by its x with the mouse, and what ends the hold.
 #[cfg(all(test, feature = "offscreen"))]
 mod strip_hold_tests;
+// Where a pane that is carried to the strip or to the list puts its tab: the line in the strip, the gap in the list, and the drop that puts the tab there.
+#[cfg(all(test, feature = "offscreen"))]
+mod pane_place_tests;
 // The list of what goes on in two orders, by session or with what needs the person first (`eye_group`, `build129` t4).
 #[cfg(all(test, feature = "offscreen"))]
 mod eye_group_tests;
@@ -2052,6 +2056,8 @@ pub struct Workspace {
     spare: Rc<Cell<f32>>,
     /// The width that the tabs keep after one was closed by its x, until the pointer leaves the strip (`strip_hold.rs`).
     strip_hold: strip_hold::Hold,
+    /// Where a pane that is carried to the strip or the list would put its tab, and what the last frame drew of the two rows to tell it by (`pane_place.rs`).
+    pane_place: pane_place::PanePlace,
     /// Whether the last frame folded the strip to no width (`tabs::strip_is_folded`): the room it measured then has a gap in it that
     /// the strip took back, and the list of all tabs in it, which are told from the room of a strip that stands.
     strip_folded: Cell<bool>,
@@ -2728,6 +2734,8 @@ impl Render for Workspace {
                     cx.set_active_drag_cursor_style(gpui_kit::CursorStyle::ClosedHand, window);
                 }
                 this.carry_over(event.event.position, cx);
+                // Over the strip or the list the pane's tab has a place, which they show (`pane_place.rs`).
+                this.pane_over_rows(event.event.position, window, cx);
             }))
             // A row of an earlier session that is carried: the pane that the pointer is over shows the box that says what a drop does.
             .on_drag_move::<card::DraggedSession>(cx.listener(|this, event: &gpui_kit::DragMoveEvent<card::DraggedSession>, _, cx| {

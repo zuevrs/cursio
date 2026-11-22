@@ -486,6 +486,9 @@ impl Workspace {
 
             // The lines between the tabs are not drawn while one is carried: the gap it opens says where it goes.
             let carrying = self.tab_gap.is_some() || self.sidebar.carry.is_some();
+            // A pane that is carried over the strip would have a tab of its own: the line of its place stands in the gap before the chip that says it, or after the last (`pane_place.rs`).
+            self.forget_pane_place();
+            let place_line = self.pane_place.strip_line();
             let built: Vec<gpui_kit::AnyElement> = items.iter().enumerate().map(|(at, item)| {
                 #[cfg(test)]
                 STRIP_CHIPS_BUILT.with(|count| count.set(count.get() + 1));
@@ -562,6 +565,9 @@ impl Workspace {
                         _ => None,
                     })
                     .map(|before_picked| tab_divider(&theme, chip_h, before_picked || active || selected));
+                // The line of the place stands where the divider would, and takes its place.
+                let place = place_line.filter(|(item, _)| *item == at).map(|(_, after)| after);
+                let divider = divider.filter(|_| place != Some(false));
                 // A tab that is muted wears a crossed bell after its tile (`tab_mute.rs`).
                 let muted = self.muted.is(tab.id);
                 // The close shows on the tab that is pointed at, in the room that it keeps after the title; a pinned tab has none.
@@ -664,6 +670,7 @@ impl Workspace {
                         this.child(div().absolute().top_0().bottom_0().left(px(EDGE_IN)).w(px(0.0)).child(edge))
                     })
                     .when_some(divider, |this, line| this.child(line))
+                    .when_some(place, |this, after| this.child(Self::place_line(&theme, chip_h, after)))
                     // A right click opens the menu of the tab (the tile in it still marks its pane at once).
                     .when(!renaming, |this| {
                         let id = tab.id;
@@ -795,7 +802,9 @@ impl Workspace {
             // would put it, which `spacer_at` finds: the row and the place in it.
             let gap = live_gap.clone().filter(|gap| self.tabs.get(gap.from).is_some_and(|tab| tab.id == gap.carried));
             let mut spacer_at: Option<(bool, usize)> = None;
-            for (item, chip) in items.iter().zip(built) {
+            // Where the chips of the strip stand among its children, for the pointer of a carried pane to be told from (`pane_place.rs`).
+            let mut strip_chips: Vec<pane_place::Chip> = Vec::new();
+            for (at, (item, chip)) in items.iter().zip(built).enumerate() {
                 let (first, pinned) = first_of(item);
                 let row = if pinned { &mut pinned_row } else { &mut strip_row };
                 if let (tabs::Item::Tab(ix), Some(gap)) = (item, &gap)
@@ -816,6 +825,11 @@ impl Workspace {
                 }
                 if !pinned {
                     strip_items_vec.push(item.clone());
+                    let tab = match item {
+                        tabs::Item::Tab(ix) => *ix,
+                        tabs::Item::Folded { tabs: members, .. } => members[0],
+                    };
+                    strip_chips.push(pane_place::Chip { slot: row.len(), item: at, tab });
                 }
                 row.push(chip);
             }
@@ -863,6 +877,11 @@ impl Workspace {
                 let row = if pinned { &mut pinned_row } else { &mut strip_row };
                 row.insert(at.min(row.len()), self.gap_spacer(gap, cx));
             }
+            // A row that was cut short or has a gap in it has its chips at other places than the ones noted: it tells nothing of a carried pane (a tab that is carried has the gap).
+            if folded_out || gap.is_some() {
+                strip_chips.clear();
+            }
+            self.pane_place.note_chips(strip_chips);
             let has_pins = !pinned_row.is_empty();
 
             // A strip with no room for a tab that keeps about nine letters of its name draws none: what it could show is a pill that says
@@ -888,6 +907,7 @@ impl Workspace {
             (host, pinned_row, strip_row, has_pins, no_room, hidden, more_before, more_after)
         } else {
             self.strip_listed.set(false);
+            self.pane_place.note_chips(Vec::new());
             (None, Vec::new(), Vec::new(), false, false, false, false, false)
         };
         let count = self.tabs.len();
@@ -1081,6 +1101,8 @@ impl Workspace {
                                             cx.stop_propagation();
                                             this.drop_paths_on_strip(dropped.paths(), window, cx);
                                         }))
+                                        // A pane let go between two chips (the chips take it into their tabs) has a tab of its own where the line stands (`pane_place.rs`).
+                                        .on_drop(cx.listener(|this, carried: &DraggedPane, window, cx| this.drop_pane_between(carried.id, window, cx)))
                                         .children(strip_row)
                                         // The name of the strip is at the strip's own place, inside the room: a mark that filled the whole box would be a child as wide as the box, and
                                         // the scroll counts a box's padding again on top of the extent of its children (it would say the strip scrolls by the room).
@@ -1135,13 +1157,13 @@ impl Workspace {
                                 let last = this.tabs.len().saturating_sub(1);
                                 this.move_tab(carried.id, last, cx);
                             }))
-                            // A pane carried here has a tab of its own, unless it is alone in its own: then nothing would happen and nothing lights.
+                            // A pane carried here has a tab of its own, unless it is alone in its own: then nothing would happen and nothing lights. The tab stands after the last (`pane_place.rs`).
                             .drag_over::<DraggedPane>({
                                 let lights = self.pane_would_break_out();
                                 move |style, _, _, _| if lights { tab_drop::lit_for_carried(style, &theme) } else { style }
                             })
                             .on_drop(cx.listener(|this, carried: &DraggedPane, window, cx| {
-                                this.break_pane_out(carried.id, window, cx);
+                                this.drop_pane_on_plus(carried.id, window, cx);
                             }))
                             // Folders carried from Finder open a tab for each.
                             .drag_over::<ExternalPaths>(move |style, dropped, _, _| tab_drop::style_strip_drop(style, dropped, &theme))
@@ -1174,13 +1196,13 @@ impl Workspace {
                                     let last = this.tabs.len().saturating_sub(1);
                                     this.move_tab(carried.id, last, cx);
                                 }))
-                                // A pane carried to the free space of the strip has a tab of its own, as on the plus.
+                                // A pane carried to the free space of the strip has a tab of its own, as on the plus, after the last.
                                 .drag_over::<DraggedPane>({
                                     let lights = self.pane_would_break_out();
                                     move |style, _, _, _| if lights { tab_drop::lit_for_carried(style, &theme) } else { style }
                                 })
                                 .on_drop(cx.listener(|this, carried: &DraggedPane, window, cx| {
-                                    this.break_pane_out(carried.id, window, cx);
+                                    this.drop_pane_on_plus(carried.id, window, cx);
                                 }))
                                 // Folders carried from Finder to the free space of the strip open a tab for each.
                                 .drag_over::<ExternalPaths>(move |style, dropped, _, _| tab_drop::style_strip_drop(style, dropped, &theme))

@@ -120,6 +120,18 @@ pub fn tab_divider(theme: &Theme, beside_picked: bool) -> Hsla {
     theme.text.opacity(step.max(line_step(crate::access::increase_contrast())))
 }
 
+/// How wide the line is that says where a pane that is carried would put its tab, in the strip (in the gap between two tabs, or at an end of the row) and in the list (in the gap that
+/// the list holds open): two points, the one weight of the lines that mark a place (`workspace/tab_hook.rs`'s is the same).
+pub const PLACE_LINE: f32 = 2.0;
+
+/// How far the line of the strip stands in from the top and from the bottom of a chip, so that it is shorter than the chip and does not touch the bar's edge.
+pub const PLACE_LINE_INSET: f32 = 4.0;
+
+/// The colour of that line: the colour of every place that takes what is carried, whole (`drop_fill`).
+pub fn place_line(theme: &Theme) -> Hsla {
+    drop_fill(theme)
+}
+
 // ---- the rhythm of the frame -------------------------------------------------------------------------------------------
 
 /// How tall everything that is pressed in the window's top bar stands, and the gaps between those things (`build133`, t3; the owner's «не ровно» of 2026-11-04:
