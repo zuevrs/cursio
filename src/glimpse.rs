@@ -38,10 +38,12 @@ pub struct Glimpse {
     pub text: Option<String>,
 }
 
-/// One line of at most `most` characters: whitespace of any kind is one space, and what is no character that a person reads is gone. A cut says so.
+/// One line of at most `most` characters: whitespace of any kind is one space, and what is no character that a person reads is gone: a control, and a mark that turns the line round or
+/// takes no room (`graphemes::is_unseen`), but not the two joiners (U+200C, U+200D) that hold a family of emoji or the letters of some scripts together. A cut says so.
 #[cfg(any(not(windows), test))]
 fn short_line(text: &str, most: usize) -> String {
-    let flat: String = text.chars().map(|ch| if ch.is_control() { ' ' } else { ch }).collect();
+    let unseen = |ch: char| graphemes::is_unseen(ch) && !matches!(ch, '\u{200c}' | '\u{200d}');
+    let flat: String = text.chars().filter(|&ch| !unseen(ch)).map(|ch| if ch.is_control() { ' ' } else { ch }).collect();
     let flat = flat.split_whitespace().collect::<Vec<_>>().join(" ");
     cut(&flat, most)
 }
@@ -117,3 +119,6 @@ impl Glimpse {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod unseen_tests;

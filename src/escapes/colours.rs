@@ -128,7 +128,8 @@ impl Style {
 
 /// The numbers of a colour sequence (`ESC [ 1;31 m`): none is the same as `0`. A number that has parts after colons (`38:5:196`, `38:2::255:0:0`, `4:3`) is read as the
 /// terminals that have them read it: a colour is the same colour as with the semicolons, with or without the number of the colour space in it, and the style of an underline
-/// is an underline, none being the end of it.
+/// is an underline, none being the end of it. A number with more digits than a number holds (`99999999999`) is a code that no terminal has, `u32::MAX`, and not `0`, which ends the style:
+/// a terminal that reads such a number keeps it as the largest it can and does nothing for it, so the colours round it go on as they were.
 fn numbers_of(sequence: &str) -> Vec<u32> {
     let body = sequence.trim_start_matches("\u{1b}[").trim_end_matches('m');
     if body.is_empty() {
@@ -136,7 +137,8 @@ fn numbers_of(sequence: &str) -> Vec<u32> {
     }
     let mut out = Vec::new();
     for group in body.split(';').take(MOST_NUMBERS) {
-        let mut parts = group.split(':').map(|part| part.parse::<u32>().unwrap_or(0));
+        // A part with nothing in it is `0`; one that is only digits and does not fit is the largest number (`is_colour` lets nothing else through).
+        let mut parts = group.split(':').map(|part| if part.is_empty() { 0 } else { part.parse::<u32>().unwrap_or(u32::MAX) });
         let first = parts.next().unwrap_or(0);
         if !group.contains(':') {
             out.push(first);
@@ -298,3 +300,7 @@ fn inked_line(line: &str) -> Option<Inked> {
 #[cfg(test)]
 #[path = "colours_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "colour_number_tests.rs"]
+mod number_tests;

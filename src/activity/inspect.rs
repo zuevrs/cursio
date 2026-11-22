@@ -211,12 +211,16 @@ fn find_look(args: &[(String, bool)]) -> Option<(Looks, String)> {
 
 /// Whether a line is one command and plain: outside quotes it has no pipe, `&`, `;`, redirection, bracket, substitution, brace, backtick or line
 /// break, and inside double quotes no substitution (`$name`, `$(`, a backtick). A `$` that ends a pattern in quotes (`"fn main$"`) is a pattern.
+/// A backslash outside quotes in front of what a name begins with (a letter, a digit, `_` or `.`) is no plain line either: it is the separator of a PC's path
+/// (`src\main.rs`, `src\.env`), which a shell takes for an escape and drops (`srcmain.rs`) and the PC's own shells do not, so the line is left whole and the row
+/// does not name a file that nothing named. A backslash that escapes a space, a quote, a backslash or a character of the shell's own is read as it was.
 fn is_plain(line: &str) -> bool {
     let mut quote: Option<char> = None;
     let mut chars = line.chars().peekable();
     while let Some(ch) = chars.next() {
         match (quote, ch) {
             (Some(open), _) if ch == open => quote = None,
+            (None, '\\') if chars.peek().is_some_and(|next| next.is_alphanumeric() || matches!(next, '_' | '.')) => return false,
             (Some('"') | None, '\\') => {
                 chars.next();
             }

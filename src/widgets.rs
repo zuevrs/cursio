@@ -3414,6 +3414,8 @@ impl RoundButton {
 // The voyage of a card that follows another, and the card's size and place on the way (`src/widgets/tip_travel_tests.rs`).
 #[cfg(test)]
 mod tip_travel_tests;
+#[cfg(test)]
+mod tip_travel_lock_tests;
 
 // The card of a tooltip, its rows and the run of tooltips (`src/widgets/tip_tests.rs`).
 #[cfg(test)]

@@ -17,27 +17,41 @@ pub const FAST: f32 = 5.0;
 /// How long between two frames of an eased step: the history moves once for each.
 pub const EASE_FRAME: Duration = Duration::from_millis(16);
 
+/// The most lines that one wheel event asks for, whatever it says. A wheel that Windows is set to turn "one screen at a time" says `u32::MAX` lines for a notch
+/// (`WHEEL_PAGESCROLL`), which the window's backend hands on as a number of lines, and the loops that send a program one wheel report or one arrow for each line would go round
+/// four billion times for it. No hand and no setting asks for as many as this: 100 lines to a notch is the most that the system's own setting takes, and with Option held and the
+/// largest speed that is 2 500.
+pub const MOST_LINES: f32 = 10_000.0;
+
+/// `value` held to `most` either way; what is no number asks for nothing, so that it is not what the view carries over from one event to the next.
+fn held(value: f32, most: f32) -> f32 {
+    if value.is_nan() { 0.0 } else { value.clamp(-most, most) }
+}
+
 /// What one wheel event asks for, in lines and the fractions of one that the view carries over to the next event: the
 /// distance the event says (a notched wheel says lines, a trackpad says points, `cell_height` of them to a line) times
-/// `speed` (`scroll_speed`, already held to its range by the config), and `FAST` times more with `fast`. A speed of 1
+/// `speed` (`scroll_speed`, already held to its range by the config), and `FAST` times more with `fast`, held to `MOST_LINES`. A speed of 1
 /// without Option is the distance itself, to the last bit, so that a pane that was never told otherwise scrolls as it always did.
 pub fn lines(delta: ScrollDelta, cell_height: f32, speed: f32, fast: bool) -> f32 {
     let distance = match delta {
         ScrollDelta::Lines(by) => by.y,
         ScrollDelta::Pixels(by) => f32::from(by.y) / cell_height.max(1.0),
     };
-    distance * speed * if fast { FAST } else { 1.0 }
+    held(distance * speed * if fast { FAST } else { 1.0 }, MOST_LINES)
 }
 
 /// What one wheel event asks for in points, for a pane that scrolls by the pixel: a trackpad's points as they are, a notch as the
 /// height of a row, each times `speed` and `FAST` with `fast` (the factors of `lines`, so that the two never disagree about how far
-/// a turn goes). Positive is back into the history.
+/// a turn goes), held to `MOST_LINES` rows. Positive is back into the history.
 pub fn pixels(delta: ScrollDelta, cell_height: f32, speed: f32, fast: bool) -> f32 {
-    let factor = speed * if fast { FAST } else { 1.0 };
-    match delta {
-        ScrollDelta::Lines(by) => by.y * cell_height.max(1.0) * factor,
-        ScrollDelta::Pixels(by) => f32::from(by.y) * factor,
-    }
+    let (factor, row) = (speed * if fast { FAST } else { 1.0 }, cell_height.max(1.0));
+    held(
+        match delta {
+            ScrollDelta::Lines(by) => by.y * row * factor,
+            ScrollDelta::Pixels(by) => f32::from(by.y) * factor,
+        },
+        MOST_LINES * row,
+    )
 }
 
 /// Whether the step that an event asks for is eased: only a notched wheel's (a trackpad is the hand's own motion, and
@@ -161,3 +175,6 @@ mod tests {
         assert_eq!(ease_step(i32::MIN), -715_827_883, "the farthest step does not overflow");
     }
 }
+
+#[cfg(test)]
+mod page_scroll_tests;

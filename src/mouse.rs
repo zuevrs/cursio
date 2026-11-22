@@ -89,8 +89,8 @@ pub fn encode(
         return Some(format!("\x1b[<{code};{x};{y}{last}").into_bytes());
     }
 
-    // The old encoding is one byte per number, offset by 32.
-    if x > 222 || y > 222 {
+    // The old encoding is one byte per number, offset by 32: the last that a byte can name is the 223rd (32 + 223 is 255).
+    if x > 223 || y > 223 {
         return None;
     }
     Some(vec![
@@ -148,3 +148,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod old_edge_tests;

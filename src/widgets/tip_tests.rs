@@ -270,8 +270,9 @@ mod drawn {
     /// second built just after the first went, the third after a pause.
     #[gpui_kit::test]
     fn a_second_tooltip_within_the_warm_window_has_no_delay_and_one_after_a_pause_has_it(cx: &mut TestAppContext) {
-        assert!(moves(), "a tooltip waits only where motion is wanted, and the test binary wants it");
+        // The window lock first: a window test that holds it may have motion turned off for a while (`tip_travel_lock_tests.rs`).
         let _guard = crate::probe::lock_window();
+        assert!(moves(), "a tooltip waits only where motion is wanted, and the test binary wants it");
         cx.update(gpui_kit::init);
         let (_, cx) = cx.add_window_view(|_, _| Blank);
         let theme = Theme::new(crate::theme::Appearance::Dark);

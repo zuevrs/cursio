@@ -1530,6 +1530,8 @@ mod windows_paths_tests;
 #[cfg(test)]
 mod wire_tests;
 #[cfg(test)]
+mod windows_commands_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::chat::Ask;
