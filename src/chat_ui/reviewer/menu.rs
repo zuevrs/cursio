@@ -17,15 +17,15 @@ const WIDTH: f32 = 264.0;
 /// front of every row (as the list of agents has it).
 const INNER: f32 = WIDTH - 24.0 - 18.0;
 /// What the heading says.
-pub(super) const HEADING: &str = "Review with";
+pub(super) const HEADING: &str = tr_const!("Review with");
 /// What the heading says of a turn that was reviewed.
-pub(super) const ALREADY: &str = "Reviewed already";
+pub(super) const ALREADY: &str = tr_const!("Reviewed already");
 /// What the heading says of a turn whose review is still reading.
-pub(super) const UNDER_WAY: &str = "Review under way";
+pub(super) const UNDER_WAY: &str = tr_const!("Review under way");
 /// What the list says where no agent is ready.
-pub(super) const NONE_READY: &str = "No agent is ready to review; Settings, Agents shows which are installed and signed in";
+pub(super) const NONE_READY: &str = tr_const!("No agent is ready to review; Settings, Agents shows which are installed and signed in");
 /// What the row of an agent whose card stands under the turn says at its right.
-pub(super) const REVIEWED: &str = "reviewed";
+pub(super) const REVIEWED: &str = tr_const!("reviewed");
 
 /// What a choice does: which agent was picked. The menu is put away first.
 pub(super) type Pick = Rc<dyn Fn(Candidate, &mut Window, &mut App)>;
@@ -75,27 +75,32 @@ pub(super) fn plan(list: Vec<Candidate>, asked: &Asked) -> Plan {
         if let Some(why) = &candidate.refused {
             Way::Refused(why.clone())
         } else if reviewed.iter().any(|(agent, _)| *agent == candidate.id) {
-            Way::Reviewed(format!("{} reviewed this turn already: its card is under the answer. Dismiss the card to ask it again.", candidate.name))
+            Way::Reviewed(tr_f!("{} reviewed this turn already: its card is under the answer. Dismiss the card to ask it again.", candidate.name))
         } else {
             Way::Open
         }
     };
     let none = list.is_empty();
     match asked {
-        Asked::Not => Plan { heading: HEADING, state: None, note: None, rows: list.into_iter().map(|candidate| Row { way: way_of(&candidate, &[]), candidate }).collect(), none },
+        Asked::Not => Plan { heading: tr!(HEADING), state: None, note: None, rows: list.into_iter().map(|candidate| Row { way: way_of(&candidate, &[]), candidate }).collect(), none },
         Asked::Reading(names) => Plan {
-            heading: UNDER_WAY,
+            heading: tr!(UNDER_WAY),
             state: Some("chat-review-busy"),
-            note: Some(format!("{} {} this turn. One review at a time: wait for its card, or dismiss it.", names_of(names), if names.len() == 1 { "is reading" } else { "are reading" })),
+            note: Some(tr_n!(
+                names.len(),
+                "{names} is reading this turn. One review at a time: wait for its card, or dismiss it.",
+                "{names} are reading this turn. One review at a time: wait for its card, or dismiss it.",
+                names = names_of(names)
+            )),
             rows: Vec::new(),
             none: false,
         },
         Asked::Done(done) => {
             let names: Vec<String> = done.iter().map(|(_, name)| name.clone()).collect();
             Plan {
-                heading: ALREADY,
+                heading: tr!(ALREADY),
                 state: Some("chat-review-already"),
-                note: Some(format!("{} reviewed this turn. Ask another agent, and its card stands under the first.", names_of(&names))),
+                note: Some(tr_f!("{} reviewed this turn. Ask another agent, and its card stands under the first.", names_of(&names))),
                 rows: list.into_iter().map(|candidate| Row { way: way_of(&candidate, done), candidate }).collect(),
                 none,
             }
@@ -128,8 +133,8 @@ fn row(ix: usize, row: &Row, theme: Theme) -> AnyElement {
         Way::Refused(why) | Way::Reviewed(why) => (theme.text_faint, Some(widgets::tip_of(why.clone(), None, theme))),
     };
     let tag = match &row.way {
-        Way::Reviewed(_) => Some(REVIEWED),
-        _ => candidate.same.then_some(SAME_AGENT),
+        Way::Reviewed(_) => Some(tr!(REVIEWED)),
+        _ => candidate.same.then_some(tr!(SAME_AGENT)),
     };
     let tag = tag.map(|words| div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(words));
     named(
@@ -158,7 +163,7 @@ pub(super) fn fill(menu: PopupMenu, plan: Plan, pick: Pick, theme: Theme) -> Pop
         menu = menu.item(PopupMenuItem::element(move |_, _| note(sentence.clone(), "chat-review-note", theme)).disabled(true));
     }
     if none {
-        return menu.item(PopupMenuItem::element(move |_, _| note(NONE_READY.to_string(), "chat-review-none", theme)).disabled(true));
+        return menu.item(PopupMenuItem::element(move |_, _| note(tr!(NONE_READY).to_string(), "chat-review-none", theme)).disabled(true));
     }
     for (ix, each) in rows.into_iter().enumerate() {
         let shown = each.clone();

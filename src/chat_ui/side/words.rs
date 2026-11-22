@@ -37,12 +37,12 @@ enum Known {
 impl Known {
     fn line(self, who: &str) -> String {
         let who = who.trim();
-        let who = if who.is_empty() { "The agent" } else { who };
+        let who = if who.is_empty() { tr!("The agent") } else { who };
         match self {
-            Known::Copy => format!("{who} could not copy this Thread. Try again after its next message."),
-            Known::Find => format!("{who} could not find the session of this Thread. Try again after its next message."),
-            Known::NoWay => format!("{who} cannot be asked on the side: it has no way to only read."),
-            Known::Open => format!("{who} could not open a session for this side. Try again after its next message."),
+            Known::Copy => tr_f!("{who} could not copy this Thread. Try again after its next message.", who = who),
+            Known::Find => tr_f!("{who} could not find the session of this Thread. Try again after its next message.", who = who),
+            Known::NoWay => tr_f!("{who} cannot be asked on the side: it has no way to only read.", who = who),
+            Known::Open => tr_f!("{who} could not open a session for this side. Try again after its next message.", who = who),
         }
     }
 }

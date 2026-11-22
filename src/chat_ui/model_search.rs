@@ -128,7 +128,7 @@ pub(super) fn with_field(
     walk: Option<usize>,
     fill: impl Fn(PopupMenu, &str) -> PopupMenu + 'static,
 ) -> PopupMenu {
-    let field = cx.new(|cx| Field::new("Search models", live.get(), 12.5, window, cx));
+    let field = cx.new(|cx| Field::new(tr!("Search models"), live.get(), 12.5, window, cx));
     let focus = field.read(cx).focus.clone();
     let known = field.downgrade();
     // The walk is made once, by the first draw of the field's row: it is the first time that the menu is on the screen to take the presses.

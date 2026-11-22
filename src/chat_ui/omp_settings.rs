@@ -25,21 +25,21 @@ pub(crate) use sheet::stand_in_for_omp;
 /// omp's tabs in the order its own screen lists them, each with the name that is shown. `internal` is not one of them: omp's screen
 /// does not show those settings, and neither does this sheet.
 pub const TABS: [(&str, &str); 10] = [
-    ("appearance", "Appearance"),
-    ("context", "Context"),
-    ("files", "Files"),
-    ("interaction", "Interaction"),
-    ("memory", "Memory"),
-    ("model", "Model"),
-    ("providers", "Providers"),
-    ("shell", "Shell"),
-    ("tasks", "Tasks"),
-    ("tools", "Tools"),
+    ("appearance", tr_const!("Appearance")),
+    ("context", tr_const!("Context")),
+    ("files", tr_const!("Files")),
+    ("interaction", tr_const!("Interaction")),
+    ("memory", tr_const!("Memory")),
+    ("model", tr_const!("Model")),
+    ("providers", tr_const!("Providers")),
+    ("shell", tr_const!("Shell")),
+    ("tasks", tr_const!("Tasks")),
+    ("tools", tr_const!("Tools")),
 ];
 
 /// What the Appearance tab says of itself: these settings are for omp's own screen, and a thread that Cursio draws does not look
 /// like them.
-pub const APPEARANCE_NOTE: &str = "These change omp in Terminal, not this Thread.";
+pub const APPEARANCE_NOTE: &str = tr_const!("These change omp in Terminal, not this Thread.");
 
 thread_local! {
     /// The tab that the sheet of each form was last left on, for the rest of this run of the app: a Thread's, then a Terminal's. A window
@@ -209,7 +209,7 @@ impl Model {
             Some(found) => found.iter().filter(|&&at| self.settings[at].tab == tab).count(),
             None => self.settings.iter().filter(|setting| setting.tab == tab).count(),
         };
-        let mut tabs: Vec<Tab> = TABS.iter().map(|(id, name)| Tab { id: id.to_string(), name: name.to_string(), count: count(id) }).collect();
+        let mut tabs: Vec<Tab> = TABS.iter().map(|(id, name)| Tab { id: id.to_string(), name: tr!(*name).to_string(), count: count(id) }).collect();
         for setting in &self.settings {
             if !tabs.iter().any(|tab| tab.id == setting.tab) {
                 tabs.push(Tab { id: setting.tab.clone(), name: capitalised(&setting.tab), count: count(&setting.tab) });
@@ -333,14 +333,14 @@ impl Model {
     /// way, and after the ones that are when one is. A value that cannot be right is refused here and omp is not asked.
     pub fn request(&mut self, id: &str, text: &str) -> Request {
         let Some(setting) = self.setting(id).cloned() else {
-            return Request::Refused(format!("Unknown setting: {id}"));
+            return Request::Refused(tr_f!("Unknown setting: {id}", id = id));
         };
         // A role is given a model. omp's file has no way of un-giving one that this sheet could call, so a role that is emptied is
         // refused here, and what was there stays.
         let role = role_of(id).is_some();
         let text = if role { text.trim() } else { text };
         if role && text.is_empty() {
-            let why = "A role keeps its model until another is picked".to_string();
+            let why = tr!("A role keeps its model until another is picked").to_string();
             self.stand(id).change = Change::Failed(why.clone());
             return Request::Refused(why);
         }
@@ -556,10 +556,10 @@ impl Winner {
     /// What the line under the row says: who decides, and for an environment variable its name, never what it holds.
     pub fn words(&self) -> String {
         match self {
-            Winner::Project => "This project's settings win here".to_string(),
-            Winner::Overlay => "An overlay of omp's settings wins here".to_string(),
-            Winner::Runtime => "A value given to this run of omp wins here".to_string(),
-            Winner::Env(name) => format!("An environment variable decides this one: {name}"),
+            Winner::Project => tr!("This project's settings win here").to_string(),
+            Winner::Overlay => tr!("An overlay of omp's settings wins here").to_string(),
+            Winner::Runtime => tr!("A value given to this run of omp wins here").to_string(),
+            Winner::Env(name) => tr_f!("An environment variable decides this one: {name}", name = name),
         }
     }
 }
@@ -576,7 +576,7 @@ fn first_line(text: &str) -> String {
 /// What a refusal says under the row: omp's own words where it spoke (`Valid values: ...`), plain ones where it did not.
 pub fn failure(error: &Error) -> String {
     match error {
-        Error::Ssh(text) => format!("The computer did not answer: {}", first_line(text)),
+        Error::Ssh(text) => tr_f!("The computer did not answer: {}", first_line(text)),
         other => first_line(other.message()),
     }
 }
@@ -584,25 +584,25 @@ pub fn failure(error: &Error) -> String {
 /// What a place that could not be read says, and why: the sentence, and the reason in the words of what failed.
 pub fn read_failed(error: &Error, machine: Option<&str>) -> (String, String) {
     let what = match error {
-        Error::NoOmp(_) => "omp was not found".to_string(),
-        Error::Ssh(_) => format!("{} did not answer", machine.unwrap_or("The computer")),
-        Error::Timeout(_) => "omp took too long to answer".to_string(),
-        _ => "omp's settings could not be read".to_string(),
+        Error::NoOmp(_) => tr!("omp was not found").to_string(),
+        Error::Ssh(_) => tr_f!("{} did not answer", machine.unwrap_or(tr!("The computer"))),
+        Error::Timeout(_) => tr!("omp took too long to answer").to_string(),
+        _ => tr!("omp's settings could not be read").to_string(),
     };
     (what, first_line(error.message()))
 }
 
 /// What the control of a value says when there is none.
-pub const NOT_SET: &str = "Not set";
+pub const NOT_SET: &str = tr_const!("Not set");
 
 /// What a control says of a value: the value as it is (a model that the Thread did not offer is shown by its id), or the plain words.
 pub fn shown_of(text: &str) -> &str {
-    if text.is_empty() { NOT_SET } else { text }
+    if text.is_empty() { tr!(NOT_SET) } else { text }
 }
 
 /// What the Model tab calls its two parts: the five roles of omp's models, and under them the settings that omp lists.
-pub const ROLES_HEAD: &str = "Model roles";
-pub const SETTINGS_HEAD: &str = "Settings";
+pub const ROLES_HEAD: &str = tr_const!("Model roles");
+pub const SETTINGS_HEAD: &str = tr_const!("Settings");
 
 /// The ids of the role rows begin with this: `modelRoles` is the record of the profile's `config.yml` that a role is written in.
 const ROLE_PREFIX: &str = "modelRoles.";
@@ -615,11 +615,11 @@ pub fn role_of(id: &str) -> Option<&str> {
 /// What a role is called in the sheet and what it is for. The names are omp's own; the words of what each is for are not omp's.
 fn role_words(role: &str) -> (&'static str, &'static str) {
     match role {
-        "default" => ("Default", "The model omp starts with."),
-        "smol" => ("Smol", "A fast, cheap model for small jobs."),
-        "slow" => ("Slow", "A model that takes its time over hard problems."),
-        "plan" => ("Plan", "The model omp plans with."),
-        "commit" => ("Commit", "The model omp writes commit messages with."),
+        "default" => (tr!("Default"), tr!("The model omp starts with.")),
+        "smol" => (tr!("Smol"), tr!("A fast, cheap model for small jobs.")),
+        "slow" => (tr!("Slow"), tr!("A model that takes its time over hard problems.")),
+        "plan" => (tr!("Plan"), tr!("The model omp plans with.")),
+        "commit" => (tr!("Commit"), tr!("The model omp writes commit messages with.")),
         _ => ("", ""),
     }
 }
@@ -650,10 +650,10 @@ pub fn role_settings(roles: &BTreeMap<String, String>, models: &[String]) -> Vec
 /// Writes one role into the `config.yml` of the profile in `dir`: the same call that `/role`, `/smol` and `/slow` make, so that what is
 /// written here is what they read (and what the Preset chip of a Thread is worked out from) the next time.
 pub fn write_role(dir: Option<&Path>, role: &str, model: &str) -> Result<Saved, Error> {
-    let dir = dir.ok_or_else(|| Error::Failed("omp's folder is not known here, so the role was not written".to_string()))?;
+    let dir = dir.ok_or_else(|| Error::Failed(tr!("omp's folder is not known here, so the role was not written").to_string()))?;
     OmpModelConfig::set_role_in_dir(dir, role, model)
         .map(|_| Saved { value: Some(Value::String(model.to_string())), overridden_by: None })
-        .map_err(|why| Error::Failed(format!("omp's config.yml was not updated: {}", crate::io_words::why(&why))))
+        .map_err(|why| Error::Failed(tr_f!("omp's config.yml was not updated: {}", crate::io_words::why(&why))))
 }
 
 /// The folder the settings are written in, as the foot names it: the profile's when omp runs under an account, and omp's own otherwise.
@@ -670,15 +670,15 @@ fn saved_in(profile: Option<&Path>, home: Option<&Path>) -> String {
 /// When a program that is running has a change, in words.
 fn when(picks_up: PicksUp) -> &'static str {
     match picks_up {
-        PicksUp::Live => "at once",
-        PicksUp::Next => "from the next Thread",
+        PicksUp::Live => tr!("at once"),
+        PicksUp::Next => tr!("from the next Thread"),
     }
 }
 
 /// The line at the foot of the sheet: where the settings are written, on which computer, and when a Thread has them. The folder is
 /// the profile's when the Thread runs under an account, and omp's own otherwise.
 pub fn foot(profile: Option<&Path>, home: Option<&Path>, machine: Option<&str>, picks_up: PicksUp) -> String {
-    format!("Saved in {} on {}; a running Thread picks changes up {}", saved_in(profile, home), machine.unwrap_or("this computer"), when(picks_up))
+    tr_f!("Saved in {} on {}; a running Thread picks changes up {}", saved_in(profile, home), machine.unwrap_or(tr!("this computer")), when(picks_up))
 }
 
 /// The foot of a sheet by the form it was opened over. Over a Thread it is `foot`, and `thread` says when that Thread has a change.
@@ -688,7 +688,7 @@ pub fn foot_by(form: Form, profile: Option<&Path>, home: Option<&Path>, machine:
     match form {
         Form::Chat => foot(profile, home, machine, thread),
         Form::Terminal => {
-            format!("Saved in {} on {}; a running omp picks changes up {}", saved_in(profile, home), machine.unwrap_or("this computer"), when(PicksUp::Live))
+            tr_f!("Saved in {} on {}; a running omp picks changes up {}", saved_in(profile, home), machine.unwrap_or(tr!("this computer")), when(PicksUp::Live))
         }
     }
 }

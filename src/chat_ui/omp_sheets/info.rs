@@ -80,24 +80,24 @@ pub(in crate::chat_ui) enum FileFact {
 /// palette's line where the key is unbound as well. A line that names an icon that is not there sends a person to look for it (build137, t4).
 fn its_screen(way: ScreenWay) -> String {
     match way {
-        ScreenWay::Button => "the Terminal icon at the top of the pane".to_string(),
+        ScreenWay::Button => tr!("the Terminal icon at the top of the pane").to_string(),
         ScreenWay::Key(key) => key.to_string(),
-        ScreenWay::Palette => "Switch omp to Terminal, in the palette".to_string(),
+        ScreenWay::Palette => tr!("Switch omp to Terminal, in the palette").to_string(),
     }
 }
 
 /// What is said when a table has nothing to list, and the line under the head of each window.
-pub(super) const NO_USAGE: &str = "omp has not said yet how full its context is";
-pub(super) const NO_JOBS: &str = "No jobs that omp has told this Thread about";
-pub(super) const NO_ID: &str = "not said yet";
-pub(super) const SESSION_LOOKING: &str = "Looking for the file of this session\u{2026}";
-pub(super) const SESSION_MISSING: &str = "The file of this session was not found on this computer. omp writes it with the first message.";
-pub(super) const SESSION_ELSEWHERE: &str = "This session is on another computer: its file is there.";
-pub(super) const HOTKEYS_NOTE: &str = "omp's keys are the keys of omp's own composer, and this Thread does not use them, so it does not list them.";
+pub(super) const NO_USAGE: &str = tr_const!("omp has not said yet how full its context is");
+pub(super) const NO_JOBS: &str = tr_const!("No jobs that omp has told this Thread about");
+pub(super) const NO_ID: &str = tr_const!("not said yet");
+pub(super) const SESSION_LOOKING: &str = tr_const!("Looking for the file of this session\u{2026}");
+pub(super) const SESSION_MISSING: &str = tr_const!("The file of this session was not found on this computer. omp writes it with the first message.");
+pub(super) const SESSION_ELSEWHERE: &str = tr_const!("This session is on another computer: its file is there.");
+pub(super) const HOTKEYS_NOTE: &str = tr_const!("omp's keys are the keys of omp's own composer, and this Thread does not use them, so it does not list them.");
 
 /// The line under the head of `/usage`: what the table cannot give and where omp says it.
 pub(super) fn usage_note(way: ScreenWay) -> String {
-    format!(
+    tr_f!(
         "The limits of the providers and when they reset are not read here. Ask omp for them with the last button, or look in omp's own screen ({}, then /usage).",
         its_screen(way)
     )
@@ -105,7 +105,7 @@ pub(super) fn usage_note(way: ScreenWay) -> String {
 
 /// The line under the head of `/jobs`.
 pub(super) fn jobs_note(way: ScreenWay) -> String {
-    format!(
+    tr_f!(
         "Only what omp has told this Thread about is listed. Ask omp for its own list with the last button, or look in omp's own screen ({}, then /jobs).",
         its_screen(way)
     )
@@ -117,12 +117,12 @@ fn line(name: &str, value: &str, mono: bool) -> Item {
 }
 
 fn close() -> Action {
-    Action { what: Do::Close, label: "Close".to_string(), key: "Esc", primary: false, left: false, off: None }
+    Action { what: Do::Close, label: tr!("Close").to_string(), key: tr!("Esc"), primary: false, left: false, off: None }
 }
 
 /// The button that asks omp for its own words for the command: they come into the Thread as a note, as they did before the window.
 fn ask() -> Action {
-    Action { what: Do::Ask, label: "Ask omp".to_string(), key: "", primary: false, left: false, off: None }
+    Action { what: Do::Ask, label: tr!("Ask omp").to_string(), key: "", primary: false, left: false, off: None }
 }
 
 /// What every one of the windows has the same: no search, a table that only tells, the size of a small sheet.
@@ -131,7 +131,7 @@ fn base(title: &str, subtitle: &str, icon: &'static str, items: Vec<Item>, empty
         title: title.to_string(),
         subtitle: subtitle.to_string(),
         icon,
-        noun: "lines",
+        noun: tr_const!("lines"),
         size: Size::Md,
         layout: Layout::Info,
         // One group with no heading: the rows are listed only through their group.
@@ -175,59 +175,59 @@ fn refused_words(refused: &[(String, u64)]) -> String {
 
 /// `/session`: the ids, the file, the folder and the counts of this session, with a button for the id and one for the path.
 pub(super) fn session_props(facts: &SessionFacts, now: SystemTime) -> Props {
-    let mut rows = vec![line("Session ID", facts.id.unwrap_or(NO_ID), facts.id.is_some())];
+    let mut rows = vec![line(tr!("Session ID"), facts.id.unwrap_or(tr!(NO_ID)), facts.id.is_some())];
     if let Some(title) = facts.title.filter(|title| !title.trim().is_empty()) {
-        rows.push(line("Title", title, false));
+        rows.push(line(tr!("Title"), title, false));
     }
-    rows.push(line("Folder", facts.folder, true));
+    rows.push(line(tr!("Folder"), facts.folder, true));
     let (path, note) = match facts.file {
         FileFact::Found { path, bytes, written } => {
-            rows.push(line("File", path, true));
-            rows.push(line("Size", &crate::chat_tools::size_words(*bytes as usize), false));
+            rows.push(line(tr!("File"), path, true));
+            rows.push(line(tr!("Size"), &crate::chat_tools::size_words(*bytes as usize), false));
             if let Some(written) = written {
-                rows.push(line("Last written", &elapsed::ago_at(now, *written), false));
+                rows.push(line(tr!("Last written"), &elapsed::ago_at(now, *written), false));
             }
             (Some(path.clone()), "")
         }
         FileFact::Looking => {
-            rows.push(line("File", "looking\u{2026}", false));
-            (None, SESSION_LOOKING)
+            rows.push(line(tr!("File"), tr!("looking\u{2026}"), false));
+            (None, tr!(SESSION_LOOKING))
         }
         FileFact::Elsewhere => {
-            rows.push(line("File", "on the other computer", false));
-            (None, SESSION_ELSEWHERE)
+            rows.push(line(tr!("File"), tr!("on the other computer"), false));
+            (None, tr!(SESSION_ELSEWHERE))
         }
         FileFact::Missing => {
-            rows.push(line("File", "not found", false));
-            (None, SESSION_MISSING)
+            rows.push(line(tr!("File"), tr!("not found"), false));
+            (None, tr!(SESSION_MISSING))
         }
     };
-    rows.push(line("Your messages", &facts.you.to_string(), false));
-    rows.push(line("Answers", &facts.answers.to_string(), false));
-    rows.push(line("Tool calls", &facts.tools.to_string(), false));
+    rows.push(line(tr!("Your messages"), &facts.you.to_string(), false));
+    rows.push(line(tr!("Answers"), &facts.answers.to_string(), false));
+    rows.push(line(tr!("Tool calls"), &facts.tools.to_string(), false));
     if !facts.served.is_empty() {
-        rows.push(line("Served by", &served_words(facts.served), false));
+        rows.push(line(tr!("Served by"), &served_words(facts.served), false));
     }
     if !facts.refused.is_empty() {
-        rows.push(line("Edits refused", &refused_words(facts.refused), false));
+        rows.push(line(tr!("Edits refused"), &refused_words(facts.refused), false));
     }
     let copy_id = Action {
         what: Do::Copy(0),
-        label: "Copy session ID".to_string(),
+        label: tr!("Copy session ID").to_string(),
         key: "",
         primary: false,
         left: false,
-        off: facts.id.is_none().then_some("omp has not said the ID of this session yet"),
+        off: facts.id.is_none().then_some(tr!("omp has not said the ID of this session yet")),
     };
     let copy_path = Action {
         what: Do::Copy(1),
-        label: "Copy file path".to_string(),
+        label: tr!("Copy file path").to_string(),
         key: "",
         primary: false,
         left: false,
-        off: path.is_none().then_some("The file of this session is not known"),
+        off: path.is_none().then_some(tr!("The file of this session is not known")),
     };
-    let mut props = base("Session info", "This session of omp", assets::FILE_TEXT, rows, "", note, vec![copy_id, copy_path, ask(), close()]);
+    let mut props = base(tr!("Session info"), tr!("This session of omp"), assets::FILE_TEXT, rows, "", note, vec![copy_id, copy_path, ask(), close()]);
     props.copies = vec![facts.id.unwrap_or_default().to_string(), path.unwrap_or_default()];
     props
 }
@@ -236,34 +236,34 @@ pub(super) fn session_props(facts: &SessionFacts, now: SystemTime) -> Props {
 pub(super) fn usage_props(usage: Option<&Usage>, way: ScreenWay) -> Props {
     let mut rows = Vec::new();
     if let Some(usage) = usage {
-        let tokens = format!("{} tokens", crate::diff::thousands(usage.used as usize));
+        let tokens = tr_f!("{} tokens", crate::diff::thousands(usage.used as usize));
         match usage.context_words() {
             // The window is known: how full it is, and what is left of it.
             Some(context) => {
-                rows.push(line("Context", &context, false));
-                rows.push(line("In the context", &tokens, false));
-                rows.push(line("Window", &format!("{} tokens", crate::diff::thousands(usage.size as usize)), false));
+                rows.push(line(tr!("Context"), &context, false));
+                rows.push(line(tr!("In the context"), &tokens, false));
+                rows.push(line(tr!("Window"), &tr_f!("{} tokens", crate::diff::thousands(usage.size as usize)), false));
                 let left = 100u64.saturating_sub(usage.percent().unwrap_or(0));
-                rows.push(line("Left", &format!("{} tokens ({left}%)", crate::diff::thousands(usage.size.saturating_sub(usage.used) as usize)), false));
+                rows.push(line(tr!("Left"), &tr_f!("{} tokens ({left}%)", crate::diff::thousands(usage.size.saturating_sub(usage.used) as usize), left = left), false));
             }
             // It is not: only what is in it.
-            None => rows.push(line("In the context", &tokens, false)),
+            None => rows.push(line(tr!("In the context"), &tokens, false)),
         }
         if let Some(cost) = usage.cost.as_ref().and_then(Cost::words) {
-            rows.push(line("Cost so far", &cost, false));
+            rows.push(line(tr!("Cost so far"), &cost, false));
         }
     }
-    base("Usage", "What this session has used", assets::ZAP, rows, NO_USAGE, &usage_note(way), vec![ask(), close()])
+    base(tr!("Usage"), tr!("What this session has used"), assets::ZAP, rows, tr!(NO_USAGE), &usage_note(way), vec![ask(), close()])
 }
 
 /// How a job is doing, in words.
 fn status_words(status: AgentStatus) -> &'static str {
     match status {
-        AgentStatus::Pending => "Waiting",
-        AgentStatus::Running => "Running",
-        AgentStatus::Completed => "Done",
-        AgentStatus::Failed => "Failed",
-        AgentStatus::Aborted => "Stopped",
+        AgentStatus::Pending => tr!("Waiting"),
+        AgentStatus::Running => tr!("Running"),
+        AgentStatus::Completed => tr!("Done"),
+        AgentStatus::Failed => tr!("Failed"),
+        AgentStatus::Aborted => tr!("Stopped"),
     }
 }
 
@@ -279,25 +279,25 @@ pub(super) fn jobs_props(jobs: &[Subagent], way: ScreenWay) -> Props {
         .iter()
         .take(super::picker::MOST_ROWS)
         .map(|job| {
-            let place = if job.detached { "in the background" } else { "part of a task" };
+            let place = if job.detached { tr!("in the background") } else { tr!("part of a task") };
             let kind = if job.agent.trim().is_empty() { place.to_string() } else { format!("{}, {place}", job.agent.trim()) };
             let mut row = line(&job_name(job), &format!("{} \u{b7} {kind}", status_words(job.status)), false);
             row.id = job.id.clone();
             row
         })
         .collect();
-    base("Jobs", "What omp runs besides this Thread", assets::LIST, rows, NO_JOBS, &jobs_note(way), vec![ask(), close()])
+    base(tr!("Jobs"), tr!("What omp runs besides this Thread"), assets::LIST, rows, tr!(NO_JOBS), &jobs_note(way), vec![ask(), close()])
 }
 
 /// `/hotkeys`: omp's keys are the keys of omp's own composer and the Thread does not use them, so the window says where they are, and tells the two keys
 /// that this Thread has for omp.
 pub(super) fn hotkeys_props(way: ScreenWay) -> Props {
     let rows = vec![
-        line("omp's keys", "belong to omp's own screen", false),
-        line("To see them", &format!("omp's own screen: {}, then /hotkeys", its_screen(way)), false),
-        line("In this Thread", "ctrl+r is the History, and Escape twice on an empty field is the Rewind", false),
+        line(tr!("omp's keys"), tr!("belong to omp's own screen"), false),
+        line(tr!("To see them"), &tr_f!("omp's own screen: {}, then /hotkeys", its_screen(way)), false),
+        line(tr!("In this Thread"), tr!("ctrl+r is the History, and Escape twice on an empty field is the Rewind"), false),
     ];
-    base("Keys of omp", "Where they are", assets::COMMAND, rows, "", HOTKEYS_NOTE, vec![close()])
+    base(tr!("Keys of omp"), tr!("Where they are"), assets::COMMAND, rows, "", tr!(HOTKEYS_NOTE), vec![close()])
 }
 
 /// The file of omp's session `id`: `<time>_<id>.jsonl` in a folder of `home/sessions` (one for each project). Reads folders and one file's facts: it is

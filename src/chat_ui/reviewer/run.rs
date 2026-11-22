@@ -94,9 +94,9 @@ pub(super) fn next(phase: &Phase, brief_made: bool, sent: bool, ended: Option<&(
     }
     match ended {
         None => Move::Wait,
-        Some((How::Fine, _)) if answer.trim().is_empty() => Move::Failed("it said nothing".to_string()),
+        Some((How::Fine, _)) if answer.trim().is_empty() => Move::Failed(tr!("it said nothing").to_string()),
         Some((How::Fine, _)) => Move::Answered,
-        Some((How::Stopped, words)) => Move::Failed(if words.is_empty() { "it stopped before it was done".to_string() } else { words.trim_end_matches('.').to_string() }),
+        Some((How::Stopped, words)) => Move::Failed(if words.is_empty() { tr!("it stopped before it was done").to_string() } else { words.trim_end_matches('.').to_string() }),
         Some((How::Failed, words)) => Move::Failed(failed_words(words)),
     }
 }
@@ -109,7 +109,7 @@ fn failed_words(said: &str) -> String {
 }
 
 /// What a review says where the window cannot start the reviewer's pane at all.
-const NO_PANE: &str = "this window cannot start a reviewer here";
+const NO_PANE: &str = tr_const!("this window cannot start a reviewer here");
 
 impl ChatView {
     /// The reviews that are going on, for the tests: each one's number and the word of its phase.
@@ -164,17 +164,17 @@ impl ChatView {
     fn start_reviewer(&mut self, id: u64, key: TurnKey, ix: usize, candidate: &Candidate, cx: &mut Context<Self>) -> Result<(), String> {
         // Only the line that holds the agent to reading starts it: an agent that has none was refused where the list was made, and is never started by another.
         let line = candidate.line.clone().ok_or_else(|| candidate.refused.clone().unwrap_or_else(|| line::no_line_words(&candidate.name)))?;
-        let maker = self.side_maker().ok_or_else(|| NO_PANE.to_string())?;
+        let maker = self.side_maker().ok_or_else(|| tr!(NO_PANE).to_string())?;
         let (folder, turn, kept) = {
-            let log = self.terminal.read(cx).chat().ok_or_else(|| "the Thread has nothing to review".to_string())?;
+            let log = self.terminal.read(cx).chat().ok_or_else(|| tr!("the Thread has nothing to review").to_string())?;
             // The reviewer runs in the Thread's own folder, as a path of the disk, so that it reads the files the turn changed.
             let folder = log.folder().filter(|folder| self.local && folder.is_dir()).ok_or_else(crate::chat_ui::side::folder_missing_words)?;
             let idle = !chat_msgs::Now::of(log).busy;
-            let end = cards::turn_end(&log.items, log.history, idle, ix).ok_or_else(|| "that turn is not over".to_string())?;
+            let end = cards::turn_end(&log.items, log.history, idle, ix).ok_or_else(|| tr!("that turn is not over").to_string())?;
             let cwd = crate::chat_ui::govern::folder_of(&log.cwd);
             (folder, gather::turn_of_rows(&log.items, end, &cwd), gather::kept_turn(&log.items, end))
         };
-        let Made { terminal, mark } = maker(cx, Start { line, cwd: Some(folder) }).ok_or_else(|| NO_PANE.to_string())?;
+        let Made { terminal, mark } = maker(cx, Start { line, cwd: Some(folder) }).ok_or_else(|| tr!(NO_PANE).to_string())?;
         let watching = terminal.clone();
         let watch = cx.observe(&watching, move |this, _, cx| this.review_poll(id, None, cx));
         let wake = cx.spawn(async move |this, cx| {
@@ -263,7 +263,7 @@ impl ChatView {
                 if self.tell_reviewer(&terminal, &Input::Say { text, files: Vec::new() }, cx) {
                     self.reviewer.runs[at].sent = true;
                 } else {
-                    self.end_run(at, Outcome::Failed("it could not be reached".to_string()), cx);
+                    self.end_run(at, Outcome::Failed(tr!("it could not be reached").to_string()), cx);
                 }
             }
             Move::Answered => self.end_run(at, Outcome::Answered(answer), cx),

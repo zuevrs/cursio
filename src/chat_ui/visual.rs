@@ -101,10 +101,10 @@ impl Visual {
     /// The word at the left of the head.
     fn title(self) -> &'static str {
         match self {
-            Visual::Mermaid => "Mermaid",
-            Visual::Svg => "SVG",
-            Visual::Table => "Table",
-            Visual::Plugin => "Plugin",
+            Visual::Mermaid => tr!("Mermaid"),
+            Visual::Svg => tr!("SVG"),
+            Visual::Table => tr!("Table"),
+            Visual::Plugin => tr!("Plugin"),
             Visual::Html => tr!("Visual"),
         }
     }
@@ -147,7 +147,7 @@ impl Preview {
         match self {
             Preview::Figure(figure) => figure.about.clone(),
             Preview::Table(table) => table.about(),
-            Preview::Plugin(drawn) => format!("drawn by {}", drawn.plugin),
+            Preview::Plugin(drawn) => tr_f!("drawn by {plugin}", plugin = drawn.plugin),
             #[cfg(target_os = "macos")]
             Preview::Html(_) => tr!("drawn here, with no network").to_string(),
             Preview::Off(why) => why.clone(),
@@ -188,8 +188,8 @@ pub(super) fn take_press(at: gpui_kit::Point<gpui_kit::Pixels>) -> Option<String
 /// What the copy button of a card, and for a diagram the line of its right-click menu, say they copy: a diagram's source is named, the others are not.
 pub(super) fn copy_source_words(kind: Visual) -> &'static str {
     match kind {
-        Visual::Mermaid => "Copy Mermaid source",
-        Visual::Svg | Visual::Table | Visual::Plugin | Visual::Html => "Copy the source",
+        Visual::Mermaid => tr!("Copy Mermaid source"),
+        Visual::Svg | Visual::Table | Visual::Plugin | Visual::Html => tr!("Copy the source"),
     }
 }
 
@@ -221,13 +221,23 @@ pub(super) fn preview(kind: Visual, code: &str, theme: Theme) -> Preview {
 fn make(kind: Visual, code: &str, colors: Option<&mermaid::Colors>) -> Preview {
     match kind {
         Visual::Mermaid => {
-            let Some(colors) = colors else { return Preview::Off("No colours to draw in".to_string()) };
+            let Some(colors) = colors else { return Preview::Off(tr!("No colours to draw in").to_string()) };
             match mermaid::draw(code, colors) {
                 Ok(drawing) => {
                     let counts = if drawing.kind == "sequence diagram" {
-                        format!("{} \u{b7} {} \u{b7} {}", drawing.kind, count_words(drawing.nodes, "person", "people"), count_words(drawing.edges, "message", "messages"))
+                        format!(
+                            "{} \u{b7} {} \u{b7} {}",
+                            drawing.kind,
+                            tr_n!(drawing.nodes, "{count} person", "{count} people", count = crate::diff::thousands(drawing.nodes)),
+                            tr_n!(drawing.edges, "{count} message", "{count} messages", count = crate::diff::thousands(drawing.edges))
+                        )
                     } else {
-                        format!("{} \u{b7} {} \u{b7} {}", drawing.kind, count_words(drawing.nodes, "node", "nodes"), count_words(drawing.edges, "link", "links"))
+                        format!(
+                            "{} \u{b7} {} \u{b7} {}",
+                            drawing.kind,
+                            tr_n!(drawing.nodes, "{count} node", "{count} nodes", count = crate::diff::thousands(drawing.nodes)),
+                            tr_n!(drawing.edges, "{count} link", "{count} links", count = crate::diff::thousands(drawing.edges))
+                        )
                     };
                     figure_of(&drawing.svg, counts).map_or_else(Preview::Off, Preview::Figure)
                 }
@@ -235,25 +245,25 @@ fn make(kind: Visual, code: &str, colors: Option<&mermaid::Colors>) -> Preview {
             }
         }
         Visual::Svg => match safe_svg(code) {
-            Ok((svg, width, height)) => Preview::Figure(make_figure(svg, width, height, "picture".to_string())),
+            Ok((svg, width, height)) => Preview::Figure(make_figure(svg, width, height, tr!("picture").to_string())),
             Err(why) => Preview::Off(why),
         },
-        Visual::Table => Table::parse(code).map_or_else(|| Preview::Off("Nothing to lay out".to_string()), |table| Preview::Table(Arc::new(table))),
+        Visual::Table => Table::parse(code).map_or_else(|| Preview::Off(tr!("Nothing to lay out").to_string()), |table| Preview::Table(Arc::new(table))),
         // A plugin draws these, and is asked by `fence::preview`: nothing is made here.
-        Visual::Plugin => Preview::Off("Drawn by a plugin".to_string()),
+        Visual::Plugin => Preview::Off(tr!("Drawn by a plugin").to_string()),
         // A page needs a web view laid over the window, which this window does not have.
         Visual::Html => Preview::Off(tr!("This window cannot show a web view").to_string()),
     }
 }
 
-fn count_words(n: usize, one: &str, many: &str) -> String {
-    format!("{} {}", crate::diff::thousands(n), if n == 1 { one } else { many })
-}
-
 /// What the head of a table says: how many rows (with a plus where the table was cut) and how many columns, `2 rows · 3 columns`.
 pub(super) fn about_words(rows: usize, cut: bool, columns: usize) -> String {
     let more = if cut { "+" } else { "" };
-    format!("{}{more} row{} \u{b7} {}", crate::diff::thousands(rows), if rows == 1 { "" } else { "s" }, count_words(columns, "column", "columns"))
+    format!(
+        "{} \u{b7} {}",
+        tr_n!(rows, "{count}{more} row", "{count}{more} rows", count = crate::diff::thousands(rows), more = more),
+        tr_n!(columns, "{count} column", "{count} columns", count = crate::diff::thousands(columns))
+    )
 }
 
 fn figure_of(svg: &str, about: String) -> Result<Arc<Figure>, String> {
@@ -304,14 +314,14 @@ const MOST_SIDE: f32 = 1200.0;
 fn safe_svg(source: &str) -> Result<(String, f32, f32), String> {
     let (svg, width, height) = normalise_svg(source)?;
     if svg.matches('<').count() > MOST_PARTS || svg.matches("<use").count() > MOST_USES {
-        return Err("It has too many parts to draw".to_string());
+        return Err(tr!("It has too many parts to draw").to_string());
     }
     // The renderer that the window draws with reads it once now, so that a picture that it cannot read is not offered.
     static RENDERER: OnceLock<gpui_kit::SvgRenderer> = OnceLock::new();
     let renderer = RENDERER.get_or_init(|| gpui_kit::SvgRenderer::new(Arc::new(())));
     match renderer.parse_svg(svg.as_bytes()) {
         Ok(_) => Ok((svg, width, height)),
-        Err(why) => Err(format!("It cannot be read as a picture: {why}")),
+        Err(why) => Err(tr_f!("It cannot be read as a picture: {why}", why = why)),
     }
 }
 
@@ -320,15 +330,15 @@ fn safe_svg(source: &str) -> Result<(String, f32, f32), String> {
 /// picture is left as it was.
 fn normalise_svg(source: &str) -> Result<(String, f32, f32), String> {
     if source.len() > MOST_SVG {
-        return Err("It is too large to draw".to_string());
+        return Err(tr!("It is too large to draw").to_string());
     }
     if source.contains("<!DOCTYPE") || source.contains("<!doctype") || source.contains("<!ENTITY") {
-        return Err("It declares entities, which are not drawn".to_string());
+        return Err(tr!("It declares entities, which are not drawn").to_string());
     }
     if refers_outside(source) {
-        return Err("It refers to something outside itself, which is not drawn".to_string());
+        return Err(tr!("It refers to something outside itself, which is not drawn").to_string());
     }
-    let start = source.find("<svg").ok_or_else(|| "There is no svg in it".to_string())?;
+    let start = source.find("<svg").ok_or_else(|| tr!("There is no svg in it").to_string())?;
     let bytes = source.as_bytes();
     let mut at = start + 4;
     let mut quote: Option<u8> = None;
@@ -352,7 +362,7 @@ fn normalise_svg(source: &str) -> Result<(String, f32, f32), String> {
         }
         at += 1;
     }
-    let end = end.ok_or_else(|| "The svg tag does not end".to_string())?;
+    let end = end.ok_or_else(|| tr!("The svg tag does not end").to_string())?;
     let self_closing = bytes[end - 1] == b'/';
     let attrs = attributes(&source[start + 4..if self_closing { end - 1 } else { end }]);
     let find = |name: &str| attrs.iter().find(|(held, _)| held == name).map(|(_, value)| value.as_str());
@@ -362,10 +372,10 @@ fn normalise_svg(source: &str) -> Result<(String, f32, f32), String> {
         ((Some(w), None), Some(vb)) => (w, w * vb.3 / vb.2),
         ((None, Some(h)), Some(vb)) => (h * vb.2 / vb.3, h),
         (_, Some(vb)) => (vb.2, vb.3),
-        _ => return Err("It has no size: it needs a width and a height, or a viewBox".to_string()),
+        _ => return Err(tr!("It has no size: it needs a width and a height, or a viewBox").to_string()),
     };
     if !(width.is_finite() && height.is_finite()) || width < 1.0 || height < 1.0 {
-        return Err("Its size is not one that can be drawn".to_string());
+        return Err(tr!("Its size is not one that can be drawn").to_string());
     }
     let vb = view_box.unwrap_or((0.0, 0.0, width, height));
     let scale = (MOST_SIDE / width.max(height)).min(1.0);
@@ -658,7 +668,7 @@ pub(super) fn ends_open(text: &str) -> bool {
 pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: bool, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let dim = dim(theme);
     let made = if writing {
-        Preview::Off("writing\u{2026}".to_string())
+        Preview::Off(tr!("writing\u{2026}").to_string())
     } else if kind == Visual::Plugin {
         fence::preview(lang, code, row_of_part(id), view)
     } else if kind == Visual::Html {
@@ -716,13 +726,13 @@ pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: boo
         Preview::Off(why) => why.clone(),
         _ => String::new(),
     };
-    let source_pill = segment("visual-source", "Source", source, true, "What was written".to_string(), true);
+    let source_pill = segment("visual-source", tr!("Source"), source, true, tr!("What was written").to_string(), true);
     let preview_pill = segment(
         "visual-preview",
-        "Preview",
+        tr!("Preview"),
         !source,
         drawable,
-        if drawable { format!("The {} as it is drawn", title.to_lowercase()) } else { why_not.clone() },
+        if drawable { tr_f!("The {} as it is drawn", title.to_lowercase()) } else { why_not.clone() },
         false,
     );
     let save = {
@@ -740,7 +750,7 @@ pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: boo
                 .text_color(dim)
                 .cursor_pointer()
                 .hover(|style| style.bg(theme.pill_hover))
-                .tooltip(widgets::tip_with("Save".to_string(), format!("Keep {save_name} as a file"), theme))
+                .tooltip(widgets::tip_with(tr!("Save").to_string(), tr_f!("Keep {save_name} as a file", save_name = save_name), theme))
                 .on_click({
                     let (name, bytes) = (save_name.clone(), save_bytes.clone());
                     move |_: &ClickEvent, _, cx| {
@@ -748,7 +758,7 @@ pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: boo
                         view.update(cx, |this, cx| this.save_visual(name, bytes, cx)).ok();
                     }
                 })
-                .child("Save"),
+                .child(tr!("Save")),
             move || format!("chat-visual-save-{id}"),
         )
     };
@@ -823,7 +833,7 @@ fn figure_view(figure: &Figure, kind: Visual, id: usize, theme: Theme) -> AnyEle
     let picture = img(ImageSource::Image(figure.image.clone()))
         .size_full()
         .object_fit(ObjectFit::Contain)
-        .with_fallback(move || div().size_full().flex().items_center().justify_center().text_size(px(THREAD_META)).text_color(dim).child("The picture could not be drawn").into_any_element());
+        .with_fallback(move || div().size_full().flex().items_center().justify_center().text_size(px(THREAD_META)).text_color(dim).child(tr!("The picture could not be drawn")).into_any_element());
     let paper = gpui_kit::hsla(0.0, 0.0, 0.97, 1.0);
     div()
         .id(("visual-picture", id))
@@ -882,7 +892,7 @@ fn table_view(table: &Table, id: usize, theme: Theme, view: &WeakEntity<ChatView
     let more = (left > 0).then(|| {
         let toggle = view.clone();
         let key = format!("visual-{id}-more-{}", steps + 1);
-        let words = format!("Show {} more row{}", left.min(ROWS_STEP), if left.min(ROWS_STEP) == 1 { "" } else { "s" });
+        let words = tr_n!(left.min(ROWS_STEP), "Show {n} more row", "Show {n} more rows");
         named(
             div()
                 .id(("visual-more", id))
@@ -914,7 +924,7 @@ fn table_view(table: &Table, id: usize, theme: Theme, view: &WeakEntity<ChatView
                 .cursor_pointer()
                 .text_color(dim)
                 .hover(|style| style.bg(theme.pill_hover))
-                .child("Show fewer rows")
+                .child(tr!("Show fewer rows"))
                 .on_click(move |_: &ClickEvent, _, cx| {
                     toggle
                         .update(cx, |this, cx| {
@@ -973,8 +983,8 @@ impl ChatView {
     /// Says in the conversation that a file was kept, or why not.
     fn saved_visual(&mut self, wrote: std::io::Result<PathBuf>, cx: &mut Context<Self>) {
         let item = match wrote {
-            Ok(path) => Item::Note { text: format!("Saved {}", path.display()), bad: false },
-            Err(error) => Item::Note { text: format!("The file was not saved: {}", crate::io_words::why(&error)), bad: true },
+            Ok(path) => Item::Note { text: tr_f!("Saved {}", path.display()), bad: false },
+            Err(error) => Item::Note { text: tr_f!("The file was not saved: {}", crate::io_words::why(&error)), bad: true },
         };
         self.terminal.update(cx, |terminal, cx| terminal.chat_put(item, cx));
     }

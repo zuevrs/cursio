@@ -10,11 +10,11 @@ use super::phase::Phase;
 use crate::chat::Item;
 
 /// What the field says while it waits for a question.
-pub(super) const ASK: &str = "Ask on the side";
+pub(super) const ASK: &str = tr_const!("Ask on the side");
 /// What the field says from the moment a question has gone until the answer is over.
-pub(super) const WAITING: &str = "Waiting for the answer\u{2026}";
+pub(super) const WAITING: &str = tr_const!("Waiting for the answer\u{2026}");
 /// What the field says while a second question is already waiting for its turn: short, because the field is a card's width.
-pub(super) const NEXT_WAITS: &str = "Next question waits\u{2026}";
+pub(super) const NEXT_WAITS: &str = tr_const!("Next question waits\u{2026}");
 
 /// The round button at the end of the field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,9 +64,9 @@ pub(super) fn busy(phase: &Phase, facts: &Facts) -> bool {
 pub(super) fn say(phase: &Phase, facts: Facts) -> Say {
     let on_its_way = busy(phase, &facts);
     let placeholder = match (on_its_way, facts.queued) {
-        (false, _) => ASK,
-        (true, false) => WAITING,
-        (true, true) => NEXT_WAITS,
+        (false, _) => tr!(ASK),
+        (true, false) => tr!(WAITING),
+        (true, true) => tr!(NEXT_WAITS),
     };
     let button = if on_its_way && !facts.words { Button::Stop { stopping: facts.stopping } } else { Button::Send { lit: facts.words } };
     Say { placeholder, button }
@@ -103,7 +103,7 @@ pub(super) fn last_question(items: &[Item]) -> Option<&str> {
 pub(super) const NO_ANSWER_AFTER: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// What the card says under the question once `NO_ANSWER_AFTER` has gone by with no word of the answer.
-pub(super) const NO_ANSWER: &str = "No answer yet";
+pub(super) const NO_ANSWER: &str = tr_const!("No answer yet");
 
 /// Whether a question of the person waits for its turn behind the one that is on its way.
 pub(super) fn queued(items: &[Item]) -> bool {

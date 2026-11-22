@@ -66,7 +66,7 @@ impl ChatView {
         // A command that was typed says so in a plain note, and nothing is sent.
         if let Some(forced) = self.forced_level_of(id, cx) {
             if typed {
-                let words = format!("The level stays at {}. {}.", forced.name, forced.words);
+                let words = tr_f!("The level stays at {}. {}.", forced.name, forced.words);
                 self.terminal.update(cx, |terminal, cx| terminal.note_plainly(&words, cx));
             }
             return false;

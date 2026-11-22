@@ -51,15 +51,15 @@ pub(super) fn has_more(answer: &str) -> bool {
 
 /// The words that go into the field when the findings are sent to the Thread's own agent: who reviewed, and the findings quoted, every line behind `> `.
 pub(super) fn quote_of(who: &str, answer: &str) -> String {
-    format!("{who} reviewed this turn and found:\n\n{}", crate::chat_msgs::quote(answer.trim()))
+    tr_f!("{who} reviewed this turn and found:\n\n{}", crate::chat_msgs::quote(answer.trim()), who = who)
 }
 
 /// What a card calls itself: who reviewed, or is reviewing, or could not.
 pub(super) fn title_of(card: &Verdict) -> String {
     match &card.state {
-        State::Reading => format!("Reviewing with {}", card.who),
-        State::Said(_) => format!("Reviewed by {}", card.who),
-        State::Failed(_) => format!("{} could not review", card.who),
+        State::Reading => tr_f!("Reviewing with {}", card.who),
+        State::Said(_) => tr_f!("Reviewed by {}", card.who),
+        State::Failed(_) => tr_f!("{} could not review", card.who),
     }
 }
 
@@ -100,7 +100,7 @@ fn one(card: &Verdict, open: bool, main: &str, theme: Theme, view: &WeakEntity<C
     let id = card.id;
     let title = title_of(card);
     let line = match &card.state {
-        State::Reading => Some(anatomy::sub(theme.text_dim).child("Reading what this turn changed")),
+        State::Reading => Some(anatomy::sub(theme.text_dim).child(tr!("Reading what this turn changed"))),
         State::Failed(why) => Some(anatomy::sub(theme.danger).child(SharedString::from(why.clone()))),
         State::Said(_) => None,
     };
@@ -119,12 +119,12 @@ fn one(card: &Verdict, open: bool, main: &str, theme: Theme, view: &WeakEntity<C
         )
     });
     let more = card.answer().is_some_and(has_more);
-    let mut actions = vec![button(format!("chat-review-dismiss-{id}"), "Dismiss".to_string(), Act::Dismiss, id, theme, view)];
+    let mut actions = vec![button(format!("chat-review-dismiss-{id}"), tr!("Dismiss").to_string(), Act::Dismiss, id, theme, view)];
     if more {
-        actions.push(button(format!("chat-review-open-{id}"), if open { "Close" } else { "Open" }.to_string(), Act::Open, id, theme, view));
+        actions.push(button(format!("chat-review-open-{id}"), if open { tr!("Close") } else { tr!("Open") }.to_string(), Act::Open, id, theme, view));
     }
     if card.answer().is_some() && !main.is_empty() {
-        actions.push(button(format!("chat-review-send-{id}"), format!("Send to {main}"), Act::Send, id, theme, view));
+        actions.push(button(format!("chat-review-send-{id}"), tr_f!("Send to {main}", main = main), Act::Send, id, theme, view));
     }
     named(
         anatomy::frame(&theme, Tone::Raised)

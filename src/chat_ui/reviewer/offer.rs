@@ -4,7 +4,7 @@
 use crate::chat::Item;
 
 /// What the row of the Thread's own agent says at its right, quietly.
-pub(crate) const SAME_AGENT: &str = "same agent";
+pub(crate) const SAME_AGENT: &str = tr_const!("same agent");
 
 /// One agent of the list.
 #[derive(Clone, Debug, PartialEq, Eq)]

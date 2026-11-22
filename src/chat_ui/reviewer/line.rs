@@ -10,12 +10,12 @@ use crate::vendors::VendorSpec;
 
 /// Why an agent whose card has no way that only reads is not offered, for the tip of its row. `who` is the agent's name.
 pub(crate) fn no_way_words(who: &str) -> String {
-    format!("{who} has no way that only reads, so it is not asked to review")
+    tr_f!("{who} has no way that only reads, so it is not asked to review", who = who)
 }
 
 /// Why an agent whose line cannot be held to reading is not offered.
 pub(crate) fn no_line_words(who: &str) -> String {
-    format!("{who} cannot be started so that it only reads, so it is not asked to review")
+    tr_f!("{who} cannot be started so that it only reads, so it is not asked to review", who = who)
 }
 
 /// The line that starts the reviewer of the agent called `who`, whose card is `card` and whose line as a Thread is `command` (the catalogue's `start_line`): a SIDE that is

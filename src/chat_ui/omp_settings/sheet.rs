@@ -170,7 +170,7 @@ fn is_menu(setting: &Setting) -> bool {
 
 impl Sheet {
     fn new(theme: Theme, mono: SharedString, setup: Setup, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search = cx.new(|cx| Field::new("Search omp's settings", theme, 12.5, window, cx));
+        let search = cx.new(|cx| Field::new(tr!("Search omp's settings"), theme, 12.5, window, cx));
         let changes = cx.subscribe_in(&search, window, |this, _, _: &FieldEvent, _, cx| this.searched(cx));
         let Setup { runner, machine, foot, form, models, roles } = setup;
         let mut sheet = Sheet {
@@ -543,7 +543,7 @@ impl Sheet {
         model.forget(id);
         let text = model.text(id);
         let theme = self.theme;
-        let field = cx.new(|cx| Field::new(NOT_SET, theme, 12.5, window, cx));
+        let field = cx.new(|cx| Field::new(tr!(NOT_SET), theme, 12.5, window, cx));
         field.update(cx, |field, cx| {
             field.preset(&text, window, cx);
             field.select_all(window, cx);
@@ -816,7 +816,7 @@ impl Sheet {
         let close = named(
             controls::icon_button("omp-close", assets::CLOSE, theme)
                 .on(Tone::Floating)
-                .tip("Close", Some("Esc"))
+                .tip(tr!("Close"), Some(tr!("Esc")))
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SheetEvent::Close))),
             || "omp-close".to_string(),
         );
@@ -855,7 +855,7 @@ impl Sheet {
             ),
             // While the settings are read, or could not be, the tab that the sheet will be on is the one that shows.
             _ => (
-                TABS.iter().map(|(id, name)| (id.to_string(), name.to_string(), None)).collect(),
+                TABS.iter().map(|(id, name)| (id.to_string(), tr!(*name).to_string(), None)).collect(),
                 start_tab(self.form, last_tab(self.form).as_deref()).to_string(),
                 false,
             ),
@@ -940,7 +940,7 @@ impl Sheet {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(controls::state_block(controls::Phase::Loading, controls::Room::Page, "Reading omp's settings\u{2026}", &theme).named("omp-reading"))
+                    .child(controls::state_block(controls::Phase::Loading, controls::Room::Page, tr!("Reading omp's settings\u{2026}"), &theme).named("omp-reading"))
                     .into_any_element();
             }
             Load::Failed { title, why } => {
@@ -953,7 +953,7 @@ impl Sheet {
                 );
                 // Over omp's own screen the way to omp's own screen is the one the person is on.
                 let block = if self.form == Form::Chat {
-                    block.also("omp-open-terminal", "Open omp in Terminal", cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SheetEvent::OpenTerminal)))
+                    block.also("omp-open-terminal", tr!("Open omp in Terminal"), cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SheetEvent::OpenTerminal)))
                 } else {
                     block
                 };
@@ -971,9 +971,9 @@ impl Sheet {
         let rows = model.rows();
         if rows.is_empty() {
             let (title, hint) = if model.searching() {
-                ("No setting matches", "Try another word, or look through the tabs.")
+                (tr!("No setting matches"), tr!("Try another word, or look through the tabs."))
             } else {
-                ("Nothing in this tab", "Another tab of omp's has settings.")
+                (tr!("Nothing in this tab"), tr!("Another tab of omp's has settings."))
             };
             return div()
                 .flex_1()
@@ -986,7 +986,7 @@ impl Sheet {
         }
         let note = self.shows_note(model).then(|| {
             named(
-                div().w_full().flex_none().px(px(controls::MD)).pb(px(controls::SM)).text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(APPEARANCE_NOTE),
+                div().w_full().flex_none().px(px(controls::MD)).pb(px(controls::SM)).text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(tr!(APPEARANCE_NOTE)),
                 || "omp-note".to_string(),
             )
         });
@@ -997,9 +997,9 @@ impl Sheet {
         let mut after_roles = false;
         for (at, row) in rows.iter().take(MOST_ROWS).enumerate() {
             if row.role && at == 0 {
-                lines.push(self.head(ROLES_HEAD, "omp-roles-head"));
+                lines.push(self.head(tr!(ROLES_HEAD), "omp-roles-head"));
             } else if after_roles && !row.role {
-                lines.push(self.head(SETTINGS_HEAD, "omp-settings-head"));
+                lines.push(self.head(tr!(SETTINGS_HEAD), "omp-settings-head"));
             }
             after_roles = row.role;
             lines.push(self.row(at, row, model, keyboard, stacked, cx));
@@ -1025,7 +1025,7 @@ impl Sheet {
                         .py(px(controls::SM))
                         .text_size(px(12.0))
                         .text_color(theme.text_faint)
-                        .child(SharedString::from(format!("{more} more. Type more of the word to narrow them."))),
+                        .child(SharedString::from(tr_f!("{more} more. Type more of the word to narrow them.", more = more))),
                 )
             });
         named(widgets::scrolling(list, &self.scroll), || "omp-page".to_string()).into_any_element()
@@ -1190,17 +1190,17 @@ impl Sheet {
         let text = model.text(&id);
         let quiet = |words: &'static str| div().flex_none().text_size(px(12.5)).text_color(theme.text_faint).child(words);
         if setting.redacted {
-            return named(quiet("Set (hidden)"), move || format!("omp-set-{key}")).into_any_element();
+            return named(quiet(tr!("Set (hidden)")), move || format!("omp-set-{key}")).into_any_element();
         }
         match &setting.kind {
             Kind::List | Kind::Record => {
                 let tip = widgets::tip_with(
-                    "Not editable here".to_string(),
-                    "Edit this one in omp, in Terminal: type /settings there.".to_string(),
+                    tr!("Not editable here").to_string(),
+                    tr!("Edit this one in omp, in Terminal: type /settings there.").to_string(),
                     theme,
                 );
                 named(
-                    div().id(("omp-plain", at)).flex_none().text_size(px(12.5)).text_color(theme.text_faint).tooltip(tip).child("Not editable here"),
+                    div().id(("omp-plain", at)).flex_none().text_size(px(12.5)).text_color(theme.text_faint).tooltip(tip).child(tr!("Not editable here")),
                     move || format!("omp-set-{key}"),
                 )
                 .into_any_element()

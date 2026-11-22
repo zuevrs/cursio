@@ -119,17 +119,17 @@ pub(super) const BRIEFLY: Duration = Duration::from_millis(500);
 pub(super) fn thought_words(thinking: bool, took: Option<Duration>, title: Option<&str>) -> String {
     if thinking {
         return match title {
-            Some(title) => format!("Thinking \u{b7} {title}"),
-            None => "Thinking".to_string(),
+            Some(title) => tr_f!("Thinking \u{b7} {title}", title = title),
+            None => tr!("Thinking").to_string(),
         };
     }
     let time = thought_time(took);
     match (title, time, took) {
         (Some(title), Some(time), _) => format!("{title} {time}"),
         (Some(title), None, _) => title.to_string(),
-        (None, Some(time), _) => format!("Thought {time}"),
-        (None, None, Some(_)) => "Thought briefly".to_string(),
-        (None, None, None) => "Thought".to_string(),
+        (None, Some(time), _) => tr_f!("Thought {time}", time = time),
+        (None, None, Some(_)) => tr!("Thought briefly").to_string(),
+        (None, None, None) => tr!("Thought").to_string(),
     }
 }
 
@@ -369,14 +369,14 @@ pub(super) fn queued_summary(text: &str, files: usize) -> String {
     if !text.trim().is_empty() {
         text.lines().next().unwrap_or_default().trim().to_string()
     } else {
-        format!("{files} attached {}", if files == 1 { "file" } else { "files" })
+        tr_n!(files, "{n} attached file", "{n} attached files")
     }
 }
 
 /// What the line of a queued message says of the files that go along with its words: the message had them in its card of the conversation,
 /// which it has no more while it waits. A message of files alone says how many in its summary.
 pub(super) fn queued_files(text: &str, files: usize) -> Option<String> {
-    (files > 0 && !text.trim().is_empty()).then(|| format!("{files} {}", if files == 1 { "file" } else { "files" }))
+    (files > 0 && !text.trim().is_empty()).then(|| tr_n!(files, "{n} file", "{n} files"))
 }
 
 /// How many of the last rows are messages that wait for their turn: only those can be taken back.
@@ -427,7 +427,7 @@ pub(super) fn earlier_row(earlier: Option<chat_msgs::Earlier>, theme: Theme, vie
             .pb(px(S3))
             // Also known by how many rows are left out, which is what a script reads to see that the window moved.
             .child(named(pill("chat-earlier", earlier.words(), false), move || format!("chat-earlier-of-{}", earlier.hidden)))
-            .when(earlier.all, |this| this.child(pill("chat-earlier-all", "Show all".to_string(), true))),
+            .when(earlier.all, |this| this.child(pill("chat-earlier-all", tr!("Show all").to_string(), true))),
     )
     .into_any_element()
 }
@@ -445,14 +445,14 @@ pub(super) fn ended(how: How, theme: Theme) -> (&'static str, gpui_kit::Hsla) {
 /// The head of an agent's turn, once for the turn: its face and its name. It is known by the place of the row it stands over and by the
 /// name it says (`chat-head-4-claude-code`), which is what a script and a test read to tell whose turn it heads.
 pub(super) fn head_row(ix: usize, who: &str, theme: Theme) -> AnyElement {
-    let name = if who.is_empty() { "Agent" } else { who };
+    let name = if who.is_empty() { tr!("Agent") } else { who };
     let known = crate::probe::slug(name, || "agent".to_string());
     head_of(who, theme, false, move || format!("chat-head-{ix}-{known}"))
 }
 
 /// How the sender of a prompt that another agent sent is called: as its pane is (`lead`), or `pane 2` where the pane has no name.
 pub(super) fn sender_name(sender: &crate::control::Sender<'_>) -> String {
-    sender.name.map_or_else(|| format!("pane {}", sender.pane), str::to_string)
+    sender.name.map_or_else(|| tr_f!("pane {pane}", pane = sender.pane), str::to_string)
 }
 
 /// The head of a prompt that another agent sent (`control::tagged`, read back by `control::untagged`), over the card of its words: the sender's face and its
@@ -476,7 +476,7 @@ pub(super) fn sender_head(ix: usize, sender: &crate::control::Sender<'_>, theme:
         .cursor_pointer()
         // The name keeps its quiet ink; what shows that it can be pressed is the line under it while the pointer is on the head.
         .hover(|style| style.underline())
-        .tooltip(widgets::tip_of(format!("Open {who}"), None, theme))
+        .tooltip(widgets::tip_of(tr_f!("Open {who}", who = who), None, theme))
         .on_click(move |_: &ClickEvent, _, cx| {
             asked.update(cx, |_, cx| cx.emit(ChatEvent::FamilyOpen(pane))).ok();
         });
@@ -500,7 +500,7 @@ fn head_of(who: &str, theme: Theme, right: bool, probe_name: impl FnOnce() -> St
 
 /// The line of a head, before it is given a name for a script or a press: the face, and the name beside it.
 fn head_div(who: &str, theme: Theme, right: bool) -> Div {
-    let name = if who.is_empty() { "Agent" } else { who };
+    let name = if who.is_empty() { tr!("Agent") } else { who };
     div()
         .w_full()
         .h(px(20.0))
@@ -741,7 +741,7 @@ pub(super) fn new_line_row(theme: Theme) -> AnyElement {
             .gap(px(S2))
             .child(rule())
             .child(named(
-                div().flex_none().text_size(px(THREAD_META)).font_weight(FontWeight::MEDIUM).line_height(relative(1.0)).text_color(word).child("New"),
+                div().flex_none().text_size(px(THREAD_META)).font_weight(FontWeight::MEDIUM).line_height(relative(1.0)).text_color(word).child(tr!("New")),
                 || "chat-new-line-word".to_string(),
             ))
             .child(rule()),
@@ -918,7 +918,7 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
         .gap(px(S1))
         .when_some(answer, |this, (at, text)| {
             this.child(named(
-                div().child(Clipboard::new(("copy-said", at)).value(SharedString::from(text)).tooltip("Copy the answer")),
+                div().child(Clipboard::new(("copy-said", at)).value(SharedString::from(text)).tooltip(tr!("Copy the answer"))),
                 move || format!("chat-copy-{at}"),
             ))
         })
@@ -1022,7 +1022,7 @@ fn empty_turn_line(ix: usize, words: String, theme: Theme) -> AnyElement {
 
 /// How long the agent worked, as the line of its work says it: `Worked for 6m 34s`.
 pub(super) fn worked_words(secs: u64) -> String {
-    format!("Worked for {}", crate::elapsed::took_secs(secs.max(1)))
+    tr_f!("Worked for {}", crate::elapsed::took_secs(secs.max(1)))
 }
 
 /// What the buttons of a message say of the moment `at` it was said, by the 24-hour clock of the person: the time of day, `14:53`, when that moment is of
@@ -2280,7 +2280,7 @@ pub(super) fn details_ink(lines: &[Detail], most: usize, theme: Theme, mono: &Sh
                 Detail::Same(text) => (" ", text.clone(), dim, None, dim),
                 Detail::Skip(_) | Detail::More(_) | Detail::Left(_) | Detail::Cut { .. } => ("\u{2026}", gap_words(line).unwrap_or_default(), dim, None, dim),
                 // The code that a command ended with is a line of what it printed, in the colour of the rest of it (Cursor's way: no red).
-                Detail::Exit(code) => (" ", format!("exit {code}"), dim, None, dim),
+                Detail::Exit(code) => (" ", tr_f!("exit {code}", code = code), dim, None, dim),
             };
             // What a file's own lines say is read in the colour of the text, and its words in theirs.
             let body: AnyElement = match (line, reading.as_mut()) {
@@ -2368,9 +2368,9 @@ pub(super) fn opens_to_more(shown: &[Detail], whole: &[Detail], cut: usize) -> b
 /// every count is, with its thousands told apart (`diff::thousands`).
 pub(super) fn gap_words(line: &Detail) -> Option<String> {
     match line {
-        Detail::Skip(count) => Some(format!("{} unchanged lines", crate::diff::thousands(*count))),
-        Detail::More(count) => Some(format!("{} more lines", crate::diff::thousands(*count))),
-        Detail::Left(count) => Some(format!("{} lines left out", crate::diff::thousands(*count))),
+        Detail::Skip(count) => Some(tr_f!("{} unchanged lines", crate::diff::thousands(*count))),
+        Detail::More(count) => Some(tr_f!("{} more lines", crate::diff::thousands(*count))),
+        Detail::Left(count) => Some(tr_f!("{} lines left out", crate::diff::thousands(*count))),
         Detail::Cut { .. } => line.cut_words(),
         _ => None,
     }
@@ -2380,9 +2380,9 @@ pub(super) fn gap_words(line: &Detail) -> Option<String> {
 /// when it cannot hold them all.
 pub(super) fn all_words(kept: usize, left: usize) -> String {
     if left == 0 {
-        format!("Show all {} lines", crate::diff::thousands(kept))
+        tr_f!("Show all {} lines", crate::diff::thousands(kept))
     } else {
-        format!("Show {} of {} lines", crate::diff::thousands(kept), crate::diff::thousands(kept + left))
+        tr_f!("Show {} of {} lines", crate::diff::thousands(kept), crate::diff::thousands(kept + left))
     }
 }
 
@@ -2462,7 +2462,7 @@ pub(super) fn plan_row(steps: &[Step], ix: usize, theme: Theme, view: &WeakEntit
         // its own; the quiet ink tells it from the word. Named `chat-line-…` for the test that reads that they share a top and a height. The line is the one of a row of work
         // (`rich::TOOL_LINE`, 24), given and not left to the line that the words inherit: at 14 that was the 22.4 of the prose's 1.6, drawn 22.5, half a point off the whole points.
         .child(named(
-            div().text_size(px(THREAD_ROW)).line_height(px(rich::TOOL_LINE)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child("Plan"),
+            div().text_size(px(THREAD_ROW)).line_height(px(rich::TOOL_LINE)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(tr!("Plan")),
             move || format!("chat-line-plan-title-{ix}"),
         ))
         .child(named(

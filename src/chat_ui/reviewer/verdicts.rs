@@ -16,7 +16,7 @@ pub const MOST_CARDS: usize = 40;
 /// The most characters of an answer that a card keeps and shows (a reviewer's answer is words; what is over is cut at a whole letter and the card says so).
 pub const MOST_ANSWER_CHARS: usize = 24_000;
 /// What a card says of an answer that was cut.
-pub const CUT_WORDS: &str = "\n\n(The rest of the answer was not kept.)";
+pub const CUT_WORDS: &str = tr_const!("\n\n(The rest of the answer was not kept.)");
 /// How many characters of the request count in a turn's key.
 const KEY_CHARS: usize = 120;
 
@@ -192,7 +192,7 @@ impl Verdicts {
     /// The reviewer answered: the card says what it found. An answer longer than `MOST_ANSWER_CHARS` is cut at a whole letter and says so. Whether there was a card.
     pub fn say(&mut self, id: u64, answer: &str) -> bool {
         let kept = crate::graphemes::head(answer, MOST_ANSWER_CHARS);
-        let words = if kept.len() < answer.len() { format!("{kept}{CUT_WORDS}") } else { answer.to_string() };
+        let words = if kept.len() < answer.len() { format!("{kept}{}", tr!(CUT_WORDS)) } else { answer.to_string() };
         self.set(id, State::Said(words))
     }
 

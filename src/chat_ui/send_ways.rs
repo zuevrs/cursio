@@ -33,9 +33,9 @@ impl SendAs {
     /// The word of the key's row in the tip, and the name of the button to a screen reader.
     pub(super) fn word(self) -> &'static str {
         match self {
-            SendAs::Send => "Send",
-            SendAs::Queue => "Queue",
-            SendAs::Steer => "Steer",
+            SendAs::Send => tr!("Send"),
+            SendAs::Queue => tr!("Queue"),
+            SendAs::Steer => tr!("Steer"),
         }
     }
 }
@@ -159,13 +159,13 @@ pub(super) fn why_it_waits(facts: SendFacts) -> Option<&'static str> {
     if facts.choice.with == SendWith::CommandReturn && facts.choice.at_work == SendWhileWorking::Queue {
         return None;
     }
-    Some(if facts.steers { FILES_WAIT } else { TURN_END_ONLY })
+    Some(if facts.steers { tr!(FILES_WAIT) } else { tr!(TURN_END_ONLY) })
 }
 
 /// For an agent that has no way to take a message into a turn.
-pub(super) const TURN_END_ONLY: &str = "This agent takes it only when its turn ends";
+pub(super) const TURN_END_ONLY: &str = tr_const!("This agent takes it only when its turn ends");
 /// For an agent that takes words into a turn and not files (Codex, omp).
-pub(super) const FILES_WAIT: &str = "Files wait for the turn to end";
+pub(super) const FILES_WAIT: &str = tr_const!("Files wait for the turn to end");
 
 /// The keys of the tip, as the system says them: a Mac's glyphs, and on a PC the chord that the field takes there (`keymap::live::chord_or`). The field reads Return, Command and
 /// Return (the library's secondary key: Control on a PC) and Shift and Return.

@@ -35,21 +35,21 @@ impl Scope {
     }
 
     pub(super) fn folder_label(self) -> &'static str {
-        "This folder"
+        tr!("This folder")
     }
 
     pub(super) fn all_label(self) -> &'static str {
-        "All projects"
+        tr!("All projects")
     }
 
     /// The same two choices one step shorter, for a sheet that has not the room for the whole words (`foot.rs`, `fix200` t1): words the window already uses for them,
     /// `Folder` and `All` (the Sessions panel's own chip), kept beside the whole ones so that no list of the foot's own is made.
     pub(super) fn folder_short(self) -> &'static str {
-        "Folder"
+        tr!("Folder")
     }
 
     pub(super) fn all_short(self) -> &'static str {
-        "All"
+        tr!("All")
     }
 }
 
@@ -60,7 +60,7 @@ pub(super) const MOST_SESSIONS: usize = 200;
 pub(super) const PREVIEW_CHARS: usize = 1200;
 
 /// The groups of the list, by the day a session was last written to.
-pub(super) const DAYS: [&str; 4] = ["Today", "Yesterday", "This week", "Earlier"];
+pub(super) const DAYS: [&str; 4] = [tr_const!("Today"), tr_const!("Yesterday"), tr_const!("This week"), tr_const!("Earlier")];
 
 /// Which of `DAYS` a session of `at` is in, by the calendar days of the person's clock (`offset` is seconds east of UTC): the same day is
 /// Today, the one before Yesterday, the five before that This week, and anything older Earlier. A time that is ahead of this clock (two
@@ -99,7 +99,7 @@ fn row(past: &Past, scope: Scope, current: Option<&str>, now: SystemTime, offset
     let opens = past.opening_from(thread);
     let mut badges = Vec::new();
     if is_current {
-        badges.push(Badge::new("current", Mood::Good, "This Thread is in this session"));
+        badges.push(Badge::new(tr!("current"), Mood::Good, tr!("This Thread is in this session")));
     }
     Item {
         id: id_of(past),
@@ -160,27 +160,27 @@ pub(super) fn props_in(
         .map(|past| row(past, scope, current, now, offset, home, thread))
         .collect();
     let placeholder = match scope {
-        Scope::Folder => format!("Search sessions in {folder}\u{2026}"),
-        Scope::All => "Search all sessions\u{2026}".to_string(),
+        Scope::Folder => tr_f!("Search sessions in {folder}\u{2026}", folder = folder),
+        Scope::All => tr!("Search all sessions\u{2026}").to_string(),
     };
     Props {
-        title: "Resume a session".to_string(),
+        title: tr!("Resume a session").to_string(),
         subtitle: match scope {
-            Scope::Folder => "Sessions of omp in this folder".to_string(),
-            Scope::All => "Sessions of omp in every folder".to_string(),
+            Scope::Folder => tr!("Sessions of omp in this folder").to_string(),
+            Scope::All => tr!("Sessions of omp in every folder").to_string(),
         },
         placeholder,
         icon: assets::HISTORY,
-        noun: "sessions",
+        noun: tr_const!("sessions"),
         size: Size::Lg,
         layout: Layout::Cards,
         columns: Vec::new(),
-        groups: DAYS.iter().map(|day| Group { label: (*day).to_string() }).collect(),
+        groups: DAYS.iter().map(|day| Group { label: tr!(*day).to_string() }).collect(),
         items,
         actions: actions(scope),
         empty: match scope {
-            Scope::Folder => "No sessions in this folder yet".to_string(),
-            Scope::All => "No sessions yet".to_string(),
+            Scope::Folder => tr!("No sessions in this folder yet").to_string(),
+            Scope::All => tr!("No sessions yet").to_string(),
         },
         ..Props::default()
     }
@@ -197,10 +197,10 @@ pub(super) fn id_of(past: &Past) -> String {
 pub(super) fn actions(scope: Scope) -> Vec<Action> {
     let _ = scope;
     vec![
-        Action { what: Do::Scope, label: "Scope".to_string(), key: "Tab", primary: false, left: true, off: None },
-        Action { what: Do::Close, label: "Close".to_string(), key: "Esc", primary: false, left: false, off: None },
-        Action { what: Do::PickOther, label: "New tab".to_string(), key: crate::keymap::live::chord_or("\u{2318}\u{21b5}", "ctrl-enter"), primary: false, left: false, off: None },
-        Action { what: Do::Pick, label: "Resume".to_string(), key: "\u{21b5}", primary: true, left: false, off: None },
+        Action { what: Do::Scope, label: tr!("Scope").to_string(), key: tr!("Tab"), primary: false, left: true, off: None },
+        Action { what: Do::Close, label: tr!("Close").to_string(), key: tr!("Esc"), primary: false, left: false, off: None },
+        Action { what: Do::PickOther, label: tr!("New tab").to_string(), key: crate::keymap::live::chord_or("\u{2318}\u{21b5}", "ctrl-enter"), primary: false, left: false, off: None },
+        Action { what: Do::Pick, label: tr!("Resume").to_string(), key: "\u{21b5}", primary: true, left: false, off: None },
     ]
 }
 
@@ -315,22 +315,22 @@ pub(super) fn glance_of(past: &Past, now: SystemTime, home: Option<&Path>) -> Gl
 /// `glance_of` with the file read already: what the pane says, as data.
 pub(super) fn glance_from(past: &Past, preview: &Preview, size: Option<u64>, now: SystemTime, home: Option<&Path>) -> Glance {
     let mut facts = vec![
-        ("Folder".to_string(), folder_words(&past.cwd, home)),
-        ("Last used".to_string(), elapsed::ago_at(now, past.at)),
+        (tr!("Folder").to_string(), folder_words(&past.cwd, home)),
+        (tr!("Last used").to_string(), elapsed::ago_at(now, past.at)),
     ];
     if let Some(bytes) = size {
-        facts.push(("Size".to_string(), crate::chat_tools::size_words(bytes as usize)));
+        facts.push((tr!("Size").to_string(), crate::chat_tools::size_words(bytes as usize)));
     }
-    facts.push(("Session".to_string(), crate::graphemes::head(&past.id, 8).to_string()));
+    facts.push((tr!("Session").to_string(), crate::graphemes::head(&past.id, 8).to_string()));
     let mut turns = Vec::new();
     if preview.unreadable {
-        turns.push(("".to_string(), "This session's file could not be read.".to_string()));
+        turns.push(("".to_string(), tr!("This session's file could not be read.").to_string()));
     } else {
         if !preview.first.is_empty() {
-            turns.push(("You asked".to_string(), preview.first.clone()));
+            turns.push((tr!("You asked").to_string(), preview.first.clone()));
         }
         if !preview.last.is_empty() {
-            turns.push(("omp said last".to_string(), preview.last.clone()));
+            turns.push((tr!("omp said last").to_string(), preview.last.clone()));
         }
     }
     Glance { title: past.title.clone(), facts, turns, chips: Vec::new(), warn: String::new() }

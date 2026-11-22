@@ -8,18 +8,18 @@ use crate::assets;
 use crate::chat::LoginProvider;
 
 /// What the list says when there is nothing in it, and when the words that were typed find nothing of it.
-pub(super) const EMPTY: &str = "omp has no provider to sign in to";
-pub(super) const NO_MATCH: &str = "No matching providers";
+pub(super) const EMPTY: &str = tr_const!("omp has no provider to sign in to");
+pub(super) const NO_MATCH: &str = tr_const!("No matching providers");
 
 /// The line under the head while nothing else is to be said: what a pick does.
-pub(super) const WHAT_IT_DOES: &str = "Pick a provider: its page opens in your browser, and a code that omp asks for comes as a question in the Thread.";
+pub(super) const WHAT_IT_DOES: &str = tr_const!("Pick a provider: its page opens in your browser, and a code that omp asks for comes as a question in the Thread.");
 /// The line while the providers are on their way.
-pub(super) const READING: &str = "Asking omp which providers it can sign in to\u{2026}";
+pub(super) const READING: &str = tr_const!("Asking omp which providers it can sign in to\u{2026}");
 /// What the window says when omp does not answer: omp takes no other command while a sign-in waits for its browser, so a list that is asked for then comes
 /// after it.
-pub(super) const NO_ANSWER: &str = "omp has not answered. If a sign-in is still waiting for its browser, omp answers when it ends.";
+pub(super) const NO_ANSWER: &str = tr_const!("omp has not answered. If a sign-in is still waiting for its browser, omp answers when it ends.");
 /// What the line under the head says when a pick names a provider that the list no longer has.
-pub(super) const GONE: &str = "That provider is no longer in the list. Open the window again.";
+pub(super) const GONE: &str = tr_const!("That provider is no longer in the list. Open the window again.");
 
 /// What the window knows when its rows are made.
 #[derive(Default)]
@@ -33,18 +33,18 @@ pub(super) struct Facts<'a> {
 /// What a window of the providers lists.
 pub(super) fn props(facts: &Facts) -> Props {
     Props {
-        title: "Sign in".to_string(),
-        subtitle: "Pick a provider".to_string(),
-        placeholder: "Search providers\u{2026}".to_string(),
+        title: tr!("Sign in").to_string(),
+        subtitle: tr!("Pick a provider").to_string(),
+        placeholder: tr!("Search providers\u{2026}").to_string(),
         icon: assets::LOCK_OPEN,
-        noun: "providers",
+        noun: tr_const!("providers"),
         size: Size::Md,
         layout: Layout::Plain,
         groups: vec![Group { label: String::new() }],
         items: facts.providers.map(rows).unwrap_or_default(),
         actions: actions(),
-        empty: EMPTY.to_string(),
-        no_match: NO_MATCH,
+        empty: tr!(EMPTY).to_string(),
+        no_match: tr!(NO_MATCH),
         note: note(facts),
         ..Props::default()
     }
@@ -54,16 +54,16 @@ pub(super) fn props(facts: &Facts) -> Props {
 fn note(facts: &Facts) -> String {
     match (facts.said, facts.providers) {
         (Some(said), _) => said.to_string(),
-        (None, Some(_)) => WHAT_IT_DOES.to_string(),
-        (None, None) => READING.to_string(),
+        (None, Some(_)) => tr!(WHAT_IT_DOES).to_string(),
+        (None, None) => tr!(READING).to_string(),
     }
 }
 
 /// The buttons of the foot: Close, and the main one, last.
 fn actions() -> Vec<Action> {
     vec![
-        Action { what: Do::Close, label: "Close".to_string(), key: "Esc", primary: false, left: false, off: None },
-        Action { what: Do::Pick, label: "Sign in".to_string(), key: "\u{21b5}", primary: true, left: false, off: None },
+        Action { what: Do::Close, label: tr!("Close").to_string(), key: tr!("Esc"), primary: false, left: false, off: None },
+        Action { what: Do::Pick, label: tr!("Sign in").to_string(), key: "\u{21b5}", primary: true, left: false, off: None },
     ]
 }
 
@@ -76,10 +76,10 @@ fn rows(providers: &[LoginProvider]) -> Vec<Item> {
 fn row(provider: &LoginProvider) -> Item {
     let mut badges = Vec::new();
     if provider.authenticated {
-        badges.push(Badge::new("signed in", Mood::Good, "omp has a login for this provider already"));
+        badges.push(Badge::new(tr!("signed in"), Mood::Good, tr!("omp has a login for this provider already")));
     }
     if !provider.available {
-        badges.push(Badge::new("not available", Mood::Plain, "omp lists this provider as not available to sign in to; a pick asks it all the same and says what it answers"));
+        badges.push(Badge::new(tr!("not available"), Mood::Plain, tr!("omp lists this provider as not available to sign in to; a pick asks it all the same and says what it answers")));
     }
     Item {
         id: provider.id.clone(),

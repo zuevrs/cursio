@@ -192,7 +192,7 @@ impl ChatView {
         }
         let view = cx.weak_entity();
         // The size of the pill that it stands in, and of the words in it (`edge`).
-        let button = widgets::button("chat-back-to-terminal", "Back to Terminal", widgets::Kind::Quiet, self.theme)
+        let button = widgets::button("chat-back-to-terminal", tr!("Back to Terminal"), widgets::Kind::Quiet, self.theme)
             .h(px(CHIP))
             .px(px(S2))
             .text_size(px(META))

@@ -114,23 +114,23 @@ pub(super) fn read_in(folder: &Path, session: &str, now: u64) -> Result<Vec<Verd
     let Some(file) = whole.then(|| serde_json::from_slice::<File>(&bytes).ok()).flatten() else {
         let newer = serde_json::from_slice::<serde_json::Value>(&bytes).ok().and_then(|value| value.get("version")?.as_u64()).is_some_and(|version| version > u64::from(VERSION));
         if newer {
-            return Err(Left::Why("the cards of the reviews kept for a Thread are of a newer build and were left out"));
+            return Err(Left::Why(tr!("the cards of the reviews kept for a Thread are of a newer build and were left out")));
         }
         let _ = atomic_file::set_aside(&path, atomic_file::Aside::Move);
-        return Err(Left::Why("the cards of the reviews kept for a Thread could not be read and were put aside"));
+        return Err(Left::Why(tr!("the cards of the reviews kept for a Thread could not be read and were put aside")));
     };
     if file.version != VERSION {
         return Err(Left::Why(if file.version > VERSION {
-            "the cards of the reviews kept for a Thread are of a newer build and were left out"
+            tr!("the cards of the reviews kept for a Thread are of a newer build and were left out")
         } else {
-            "the cards of the reviews kept for a Thread are of an older build and were left out"
+            tr!("the cards of the reviews kept for a Thread are of an older build and were left out")
         }));
     }
     if file.session != session {
-        return Err(Left::Why("the cards of the reviews kept for a Thread are of another session and were left out"));
+        return Err(Left::Why(tr!("the cards of the reviews kept for a Thread are of another session and were left out")));
     }
     if now.saturating_sub(file.at) > MOST_AGE_SECS {
-        return Err(Left::Why("the cards of the reviews kept for a Thread are too old and were left out"));
+        return Err(Left::Why(tr!("the cards of the reviews kept for a Thread are too old and were left out")));
     }
     // A card that is still reading was never written, and an answer over the most that a card holds was not written by this code.
     Ok(file

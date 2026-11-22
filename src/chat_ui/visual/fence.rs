@@ -198,14 +198,14 @@ pub(super) fn preview(lang: &str, code: &str, row: usize, view: &WeakEntity<Chat
         let (look, ask) = book.look(lang, code, now, Some((view.clone(), row)))?;
         Some((plugin, look, ask, book.sender.clone()))
     });
-    let Some((plugin, look, ask, sender)) = found else { return Preview::Off("No plugin draws this".to_string()) };
+    let Some((plugin, look, ask, sender)) = found else { return Preview::Off(tr!("No plugin draws this").to_string()) };
     if let (Some(ask), Some(send)) = (ask, sender) {
         send(ask);
     }
     match look {
         Look::Drawn(drawn) => Preview::Plugin(drawn),
-        Look::Waiting => Preview::Off(format!("{plugin} is drawing\u{2026}")),
-        Look::Failed => Preview::Off(format!("{plugin} could not draw this")),
+        Look::Waiting => Preview::Off(tr_f!("{plugin} is drawing\u{2026}", plugin = plugin)),
+        Look::Failed => Preview::Off(tr_f!("{plugin} could not draw this", plugin = plugin)),
     }
 }
 
@@ -213,7 +213,7 @@ pub(super) fn preview(lang: &str, code: &str, row: usize, view: &WeakEntity<Chat
 pub(crate) fn answered(id: u64, doc: Option<Native>, error: Option<String>) -> Vec<Watcher> {
     let result = match (doc, error) {
         (Some(doc), _) => Ok(doc),
-        (None, error) => Err(error.unwrap_or_else(|| "no answer".to_string())),
+        (None, error) => Err(error.unwrap_or_else(|| tr!("no answer").to_string())),
     };
     BOOK.with(|book| book.borrow_mut().answered(id, result))
 }

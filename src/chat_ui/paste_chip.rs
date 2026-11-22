@@ -93,7 +93,7 @@ pub(super) fn tip(words: &str) -> Option<String> {
 /// What the last line of the chip's tooltip says in the field: what a press does, and the key that pastes the same words as text, for the
 /// paste with that key is never folded. The keys are said as the menus say them (`⇧⌘V`, and on a PC `Ctrl+Shift+V`, the chord that `field_keys` binds there).
 pub(super) fn hint() -> String {
-    format!("Show in field \u{b7} {} pastes as text", crate::keymap::live::chord_or("\u{21e7}\u{2318}V", "ctrl-shift-v"))
+    tr_f!("Show in field \u{b7} {} pastes as text", crate::keymap::live::chord_or("\u{21e7}\u{2318}V", "ctrl-shift-v"))
 }
 
 /// What the chip says when it is rested on in the field: the first lines of its words, where they are known, and then the hint.
@@ -257,7 +257,7 @@ impl ChatView {
         let kept = match keep(words, &context_dir()) {
             Ok(kept) => kept,
             Err(why) => {
-                self.terminal.update(cx, |terminal, cx| terminal.note(&format!("{lead}: it could not be kept for the message: {}", crate::io_words::why(&why)), cx));
+                self.terminal.update(cx, |terminal, cx| terminal.note(&tr_f!("{lead}: it could not be kept for the message: {}", crate::io_words::why(&why), lead = lead), cx));
                 return None;
             }
         };
@@ -266,7 +266,7 @@ impl ChatView {
         }
         // The elements that were picked on a page are not files of the project: they have a most of their own (`annotation_chip`).
         if held.iter().filter(|path| !crate::browser::annotate::is_file(path, &context_dir())).count() >= MOST_FILES {
-            self.terminal.update(cx, |terminal, cx| terminal.note(&format!("{lead}: {MOST_FILES} files are the most that go along with a message"), cx));
+            self.terminal.update(cx, |terminal, cx| terminal.note(&tr_f!("{lead}: {most} files are the most that go along with a message", lead = lead, most = MOST_FILES), cx));
             return None;
         }
         Some(kept)
@@ -278,7 +278,7 @@ impl ChatView {
             Ok(words) => Some(words),
             Err(why) => {
                 let lead = Kind::Paste.lead();
-                self.terminal.update(cx, |terminal, cx| terminal.note(&format!("{lead} is not there to show: {}", crate::io_words::why_at(std::path::Path::new(path), &why)), cx));
+                self.terminal.update(cx, |terminal, cx| terminal.note(&tr_f!("{lead} is not there to show: {}", crate::io_words::why_at(std::path::Path::new(path), &why), lead = lead), cx));
                 None
             }
         }

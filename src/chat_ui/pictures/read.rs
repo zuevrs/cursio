@@ -109,7 +109,7 @@ pub(crate) fn read_pictures(
     let own = |path: &Path| crate::vendors::own_files::is_agents_own(&path.display().to_string(), "");
     let thumbs = names.iter().take(MOST).enumerate().map(|(at, name)| match judge(name, folder, home.as_deref(), here, &own) {
         Verdict::Draw(path) => tool_thumb_file(path, ix, at, theme, door),
-        Verdict::TooBig => tool_said(format!("chat-toolpic-{ix}-{at}-toobig"), "Picture too large to show", theme),
+        Verdict::TooBig => tool_said(format!("chat-toolpic-{ix}-{at}-toobig"), tr!("Picture too large to show"), theme),
         Verdict::Unavailable => tool_unavailable(format!("chat-toolpic-{ix}-{at}-unavailable"), theme),
     });
     let above = if after_words { S2 } else { 0.0 };

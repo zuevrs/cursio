@@ -129,7 +129,7 @@ impl ChatView {
             return;
         }
         if !self.local {
-            self.quiet("Sessions are read from files on this computer. Resume them from omp's own screen on the other one.", cx);
+            self.quiet(tr!("Sessions are read from files on this computer. Resume them from omp's own screen on the other one."), cx);
             return;
         }
         self.close_settings(window, cx);
@@ -160,7 +160,7 @@ impl ChatView {
             return;
         }
         let Some(props) = self.model_props(&[], cx) else {
-            self.quiet("This Thread has no model to switch.", cx);
+            self.quiet(tr!("This Thread has no model to switch."), cx);
             return;
         };
         self.close_settings(window, cx);
@@ -346,7 +346,7 @@ impl ChatView {
             return;
         }
         if self.tell(&chat::Input::Set { id: setting, value: value.to_string() }, cx) {
-            self.quiet(&format!("Model set to {title} for this session."), cx);
+            self.quiet(&tr_f!("Model set to {title} for this session.", title = title), cx);
         }
     }
 
@@ -356,7 +356,7 @@ impl ChatView {
     /// would refuse it: it opens in a new tab where it was made, as the other button does, and this Thread stays exactly as it is, at work or not (`fix198`).
     fn resume_here(&mut self, past: &Past, cx: &mut Context<Self>) {
         if self.terminal.read(cx).session().is_some_and(|session| session == past.id) {
-            self.quiet("This Thread is already in that session.", cx);
+            self.quiet(tr!("This Thread is already in that session."), cx);
             return;
         }
         if self.session_opening(past, cx) == Opening::NewTab {
@@ -364,13 +364,13 @@ impl ChatView {
             return;
         }
         if self.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || log.asked().is_some()) {
-            self.quiet("Stop what the agent is doing, or answer it, and then open another session.", cx);
+            self.quiet(tr!("Stop what the agent is doing, or answer it, and then open another session."), cx);
             return;
         }
         // Kept for the button of the note that may come back in place of the session (`notes/new_tab.rs`).
         self.remember_refusal(past, cx);
         if self.tell(&chat::Input::OpenSession { session: resume::id_of(past) }, cx) {
-            self.quiet(crate::chat_ui::notes::ON_ITS_WAY, cx);
+            self.quiet(tr!(crate::chat_ui::notes::ON_ITS_WAY), cx);
         }
     }
 }

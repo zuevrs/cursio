@@ -145,7 +145,7 @@ pub(super) fn with_star(row: gpui::Stateful<Div>, stars: &StarList, value: &str,
     let slug = crate::probe::slug(value, || "value".to_string());
     let on = stars.has(value);
     let group = SharedString::from(format!("model-row-{slug}"));
-    let words = if on { format!("Remove the star from {title}") } else { format!("Star {title}") };
+    let words = if on { tr_f!("Remove the star from {title}", title = title) } else { tr_f!("Star {title}", title = title) };
     let drawn = glyph(if on { assets::STAR_FILLED } else { assets::STAR }, crate::controls::ICON_SMALL, if on { theme.text_dim } else { theme.text_faint });
     // A starred row says so to a script by a part of its own, so that the order of the rows and the marks are read from one dump.
     let drawn = if on { named(div().flex_none().child(drawn), { let slug = slug.clone(); move || format!("chat-model-star-on-{slug}") }).into_any_element() } else { drawn.into_any_element() };

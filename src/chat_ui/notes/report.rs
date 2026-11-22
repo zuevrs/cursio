@@ -129,7 +129,7 @@ fn name_button(ix: usize, pane: u32, name: &str, bad: bool, there: bool, theme: 
         .underline()
         .rounded(px(crate::design::R_SMALL))
         .hover(move |style| style.text_color(lit))
-        .tooltip(widgets::tip_of(format!("Open {name}"), None, theme))
+        .tooltip(widgets::tip_of(tr_f!("Open {name}", name = name), None, theme))
         .on_click(move |_: &ClickEvent, _, cx| {
             asked.update(cx, |_, cx| cx.emit(ChatEvent::FamilyOpen(pane))).ok();
         });
@@ -154,7 +154,7 @@ fn fold_button(ix: usize, open: bool, theme: Theme, view: &WeakEntity<ChatView>,
         .rounded(px(crate::design::R_SMALL))
         .hover_tone(&theme, Tone::Raised)
         .child(rich::chevron(open, None, ("chat-report-chevron", ix), theme))
-        .tooltip(widgets::tip_of(if open { "Show less" } else { "Show all of it" }.to_string(), None, theme))
+        .tooltip(widgets::tip_of(if open { tr!("Show less") } else { tr!("Show all of it") }.to_string(), None, theme))
         .on_click(move |_: &ClickEvent, _, cx| {
             toggled.update(cx, |this, cx| this.toggle(&key(ix), ix, cx)).ok();
         });

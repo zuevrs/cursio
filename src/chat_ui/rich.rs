@@ -139,20 +139,19 @@ fn row_counts(counts: (usize, usize), theme: Theme, mono: &SharedString) -> Div 
 /// What the chip of a search says of how many places it found: `No results`, `1 result`, `1,234 results`.
 pub(super) fn results_words(total: usize) -> String {
     match total {
-        0 => "No results".to_string(),
-        1 => "1 result".to_string(),
-        n => format!("{} results", crate::diff::thousands(n)),
+        0 => tr!("No results").to_string(),
+        n => tr_n!(n, "{count} result", "{count} results", count = crate::diff::thousands(n)),
     }
 }
 
 /// The last line of a list of places that the card cuts short: `… 12 more places`.
 pub(super) fn more_places_words(hidden: usize) -> String {
-    format!("\u{2026} {} more places", crate::diff::thousands(hidden))
+    tr_f!("\u{2026} {} more places", crate::diff::thousands(hidden))
 }
 
 /// What the head of a hunk says when lines of the file lie between it and the hunk before it: `+120 lines`.
 pub(super) fn skip_words(skip: usize) -> String {
-    format!("+{} lines", crate::diff::thousands(skip))
+    tr_f!("+{} lines", crate::diff::thousands(skip))
 }
 
 /// How many letters the head of a hunk has room for in all, the file and the words after it (` · Hunk 3`): the line between its picture and its
@@ -187,7 +186,7 @@ pub(super) fn head_words(forms: &chat::folder_forms::Forms, path: Option<&str>, 
 /// need cuts first (at their end, with the ellipsis the renderer puts there), and the name of the file with the words after it, which it keeps whole while it can. A file
 /// that sits in the folder itself, and a hunk of no file, have no folders: the first piece is empty. The pieces put together are `head_words`.
 pub(super) fn head_parts(forms: &chat::folder_forms::Forms, path: Option<&str>, skipped_before: Option<usize>, hunk: usize) -> (String, String) {
-    let after = skipped_before.map_or_else(|| format!("Hunk {}", hunk + 1), skip_words);
+    let after = skipped_before.map_or_else(|| tr_f!("Hunk {}", hunk + 1), skip_words);
     match (path, skipped_before) {
         (Some(path), _) => {
             // The words after the file and the dot between them come off the room; the file keeps at least `HEAD_FILE_LEAST` whatever they are.
@@ -197,14 +196,14 @@ pub(super) fn head_parts(forms: &chat::folder_forms::Forms, path: Option<&str>, 
             let at = file.rfind(crate::os_paths::separators()).map_or(0, |slash| slash + 1);
             (file[..at].to_string(), format!("{} \u{b7} {after}", &file[at..]))
         }
-        (None, Some(_)) => (String::new(), format!("Hunk {} \u{b7} {after}", hunk + 1)),
+        (None, Some(_)) => (String::new(), tr_f!("Hunk {} \u{b7} {after}", hunk + 1, after = after)),
         (None, None) => (String::new(), after),
     }
 }
 
 /// What the row of a helper that works under the agent says it has done so far: `3 tools · 12,345 tokens`.
 pub(super) fn metrics_words(tools: u64, tokens: u64) -> String {
-    format!("{} tools \u{b7} {} tokens", crate::diff::thousands(tools as usize), crate::diff::thousands(tokens as usize))
+    tr_f!("{} tools \u{b7} {} tokens", crate::diff::thousands(tools as usize), crate::diff::thousands(tokens as usize))
 }
 
 /// What the verb of a row says in place of its own when the call failed, as Cursor says it: `Read attempted` of a read that did not come
@@ -212,8 +211,8 @@ pub(super) fn metrics_words(tools: u64, tokens: u64) -> String {
 /// command, drawn as the others are), and nothing of one that was stopped or that went well.
 pub(super) fn attempted_words(kind: &str, state: ToolState) -> Option<&'static str> {
     match (kind, state) {
-        ("read", ToolState::Failed) => Some("Read attempted"),
-        ("edit" | "write", ToolState::Failed) => Some("Edit attempted"),
+        ("read", ToolState::Failed) => Some(tr!("Read attempted")),
+        ("edit" | "write", ToolState::Failed) => Some(tr!("Edit attempted")),
         _ => None,
     }
 }
@@ -421,7 +420,7 @@ pub(super) fn time_words(state: ToolState, took: Option<Duration>) -> Option<Str
 /// before this a row that failed and one that went well looked alike until one was pressed, and a Thread of forty rows was read by opening them.
 pub(super) fn exit_words(details: &[Detail], state: ToolState) -> Option<String> {
     match (state, details.last()) {
-        (ToolState::Done | ToolState::Failed, Some(Detail::Exit(code))) if *code != 0 => Some(format!("exit {code}")),
+        (ToolState::Done | ToolState::Failed, Some(Detail::Exit(code))) if *code != 0 => Some(tr_f!("exit {code}", code = code)),
         _ => None,
     }
 }
@@ -662,7 +661,7 @@ fn frame_with(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyEl
     } else {
         forget_named(&format!("chat-tool-body-{ix}"));
     }
-    let words = if all_open { "Show less".to_string() } else { words };
+    let words = if all_open { tr!("Show less").to_string() } else { words };
     card.children(all_control(ix, root, open && can, all_open, words, quiet, theme, look.view)).into_any_element()
 }
 
@@ -1017,7 +1016,7 @@ fn read(look: &Look, cx: &App) -> AnyElement {
     let (printed, _) = tools::printed(lines);
     let mut chips = Vec::new();
     if let Some((from, to)) = tools::range(&printed) {
-        chips.push(chip(if from == to { format!("L{from}") } else { format!("L{from}\u{2013}{to}") }, thing_ink(look.theme), Some(look.mono)));
+        chips.push(chip(if from == to { tr_f!("L{from}", from = from) } else { tr_f!("L{from}\u{2013}{to}", from = from, to = to) }, thing_ink(look.theme), Some(look.mono)));
     }
     // A file when the title says one; what is not one (`agent_start docs`) is words, in one run.
     let object = object_el(&object_of(&said, None), look);
@@ -1058,7 +1057,7 @@ pub(super) fn files_words(lines: &[Detail]) -> Option<String> {
     let named: HashSet<&str> = lines.iter().filter_map(|detail| if let Detail::File(path) = detail { Some(path.as_str()) } else { None }).collect();
     let left_out: usize = lines.iter().map(|detail| if let Detail::Cut { files, .. } = detail { *files } else { 0 }).sum();
     let files = named.len() + left_out;
-    (files > 1).then(|| format!("{} files", crate::diff::thousands(files)))
+    (files > 1).then(|| tr_f!("{} files", crate::diff::thousands(files)))
 }
 
 /// A change of a file: the file, how many lines it added and took away; it opens to the diff, with the lines that did not change
@@ -1151,18 +1150,18 @@ fn hunk_cards(
                 tools::HunkState::Pending => None,
                 tools::HunkState::Accepted => {
                     let ground = mix(bar_fill, theme.ok, 0.16);
-                    Some(("Accepted", legible_on(theme.ok, ground, theme), ground))
+                    Some((tr!("Accepted"), legible_on(theme.ok, ground, theme), ground))
                 }
                 tools::HunkState::Rejected => {
                     let ground = mix(bar_fill, theme.warn, 0.16);
-                    Some(("Reverted", legible_on(theme.warn, ground, theme), ground))
+                    Some((tr!("Reverted"), legible_on(theme.warn, ground, theme), ground))
                 }
             };
             let accept_active = state == tools::HunkState::Accepted;
             let reject_active = state == tools::HunkState::Rejected;
             let accept_btn = named(
                 Button::new(SharedString::from(format!("hunk-accept-{id_prefix}-{h}")))
-                    .label(if accept_active { "Accepted" } else { "Accept" })
+                    .label(if accept_active { tr!("Accepted") } else { tr!("Accept") })
                     .ghost()
                     .compact()
                     .with_size(Size::XSmall)
@@ -1180,7 +1179,7 @@ fn hunk_cards(
             );
             let reject_btn = named(
                 Button::new(SharedString::from(format!("hunk-reject-{id_prefix}-{h}")))
-                    .label(if reject_active { "Reverted" } else { "Reject" })
+                    .label(if reject_active { tr!("Reverted") } else { tr!("Reject") })
                     .ghost()
                     .compact()
                     .with_size(Size::XSmall)
@@ -1261,7 +1260,7 @@ fn search(look: &Look, cx: &App) -> AnyElement {
     }
     let object = code_el(&said, look.mono);
     let can_all = found.len() > PLACES;
-    let all = Some((can_all, if left > 0 { format!("Show {} of {}", found.len().min(MOST_PLACES), found.len() + left) } else { format!("Show all {}", found.len()) }, PLACES));
+    let all = Some((can_all, if left > 0 { tr_f!("Show {} of {}", found.len().min(MOST_PLACES), found.len() + left) } else { tr_f!("Show all {}", found.len()) }, PLACES));
     let parts = Parts { verb, object, chips, usual: turn::opens(&tool.details).then_some(false), line: None };
     let (theme, mono) = (look.theme, look.mono.clone());
     frame(
@@ -1357,7 +1356,7 @@ fn fetch(look: &Look, cx: &App) -> AnyElement {
             let heading = page.as_ref().and_then(|page| page.title.clone());
             let link = url.map(|url| {
                 let door = look.view.clone();
-                let words = format!("Open {}", url.trim_start_matches("https://").trim_start_matches("http://"));
+                let words = tr_f!("Open {}", url.trim_start_matches("https://").trim_start_matches("http://"));
                 let control = div()
                     .id(("tool-link", ix))
                     .flex_none()
@@ -1408,7 +1407,7 @@ fn web_search(look: &Look, cx: &App) -> AnyElement {
         chips.push(chip(results_words(found.len()), thing_ink(look.theme), None));
     }
     let object = object_el(&Object::Words(said), look);
-    let all = Some((found.len() > PLACES, format!("Show all {}", found.len()), PLACES));
+    let all = Some((found.len() > PLACES, tr_f!("Show all {}", found.len()), PLACES));
     let parts = Parts { verb, object, chips, usual: (turn::opens(&tool.details) || !found.is_empty()).then_some(false), line: None };
     let (theme, ix) = (look.theme, look.ix);
     let whole = tool.whole.clone();
@@ -1483,10 +1482,10 @@ pub(super) enum ServerRow {
 /// The words of the row of a call of a tool of a server: by its title (`mcp__cursio__ask_user_question` or `Tool: cursio/ask_user_question`), what it
 /// was given in a few words and how it stands.
 pub(super) fn server_row(title: &str, args: Option<&str>, state: ToolState) -> ServerRow {
-    let calling = if state == ToolState::Running { "Calling" } else { "Called" };
+    let calling = if state == ToolState::Running { tr!("Calling") } else { tr!("Called") };
     match tools::server_of(title) {
         Some((server, name)) if server == crate::mcp_setup::NAME && name == crate::mcp::ask::NAME => ServerRow::Question {
-            verb: if state == ToolState::Running { "Asking" } else { "Asked" },
+            verb: if state == ToolState::Running { tr!("Asking") } else { tr!("Asked") },
             names: match args.map(str::trim).filter(|args| !args.is_empty()) {
                 Some(args) => format!("{server} {name} {args}"),
                 None => format!("{server} {name}"),
@@ -1512,7 +1511,7 @@ fn by_server(look: &Look, cx: &App) -> AnyElement {
     let (verb, object) = match row {
         ServerRow::Question { verb, .. } => (
             verb.to_string(),
-            named(div().min_w_0().truncate().text_size(px(THREAD_ROW)).child("you"), move || format!("chat-line-asked-{ix}")).into_any_element(),
+            named(div().min_w_0().truncate().text_size(px(THREAD_ROW)).child(tr!("you")), move || format!("chat-line-asked-{ix}")).into_any_element(),
         ),
         ServerRow::Tool { verb, server, name } => (
             verb.to_string(),
@@ -1624,7 +1623,7 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
                         cx.stop_propagation();
                         stop_view.update(cx, |this, cx| this.cancel_subagent(stop_id.clone(), stop_agent.clone(), cx)).ok();
                     })
-                    .child("Stop"),
+                    .child(tr!("Stop")),
                 move || format!("chat-subagent-tree-stop-{stop_probe}"),
             )
             .into_any_element(),
@@ -1654,7 +1653,7 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
                         cx.stop_propagation();
                         read_view.update(cx, |this, cx| this.read_helper(read_id.clone(), read_card.clone(), cx)).ok();
                     })
-                    .child("Transcript"),
+                    .child(tr!("Transcript")),
                 move || format!("chat-subagent-transcript-{read_probe}"),
             )
             .into_any_element(),
@@ -1752,7 +1751,7 @@ fn steps_body(steps: &[usize], cut: Option<usize>, lines: &[Detail], family: &to
     // The line that counts the calls that are left out stands where the first of them would have: the last words of a helper that made many
     // calls stay below it, in the order that they came.
     let more_line = |more: usize| {
-        div().px(px(S2)).text_size(px(THREAD_META)).text_color(dim).child(SharedString::from(format!("\u{2026} and {more} more calls"))).into_any_element()
+        div().px(px(S2)).text_size(px(THREAD_META)).text_color(dim).child(SharedString::from(tr_f!("\u{2026} and {more} more calls", more = more))).into_any_element()
     };
     let mut more_at_end = more > 0;
     if more > 0
@@ -1769,7 +1768,7 @@ fn steps_body(steps: &[usize], cut: Option<usize>, lines: &[Detail], family: &to
             .gap(px(S1))
             .ml(px(S3))
             .pl(px(S2))
-            .when(waiting, |this| this.child(div().px(px(S2)).text_size(px(THREAD_META)).text_color(dim).child("Working\u{2026}")))
+            .when(waiting, |this| this.child(div().px(px(S2)).text_size(px(THREAD_META)).text_color(dim).child(tr!("Working\u{2026}"))))
             .children(rows)
             .when(more_at_end, |this| this.child(more_line(more)))
             .children((!lines.is_empty()).then(|| div().w_full().child(details_lit(&plain(lines), MOST_DETAIL, theme, mono, None)).into_any_element()))
@@ -1840,7 +1839,7 @@ fn has_words(items: &[Item], steps: &[usize]) -> bool {
 /// the quiet ink, a line for each paragraph (`tools::paragraphs`). It has no icon and no title, it is not pressed, and it is named for a script.
 fn helper_words(tool: &Tool, at: usize, theme: Theme) -> Option<AnyElement> {
     // A read that goes on says so; a row that has ended with nothing in it has nothing to say.
-    let paragraphs = if reading_now(tool) { vec!["Reading\u{2026}".to_string()] } else { tools::paragraphs(&tool.details) };
+    let paragraphs = if reading_now(tool) { vec![tr!("Reading\u{2026}").to_string()] } else { tools::paragraphs(&tool.details) };
     if paragraphs.is_empty() {
         return None;
     }
@@ -1905,25 +1904,25 @@ fn delegation_words(title: &str, agent: Option<&str>, state: ToolState, own: &st
     let running = state == ToolState::Running;
     if let Some((stage, name)) = crate::acp::stage_of(title) {
         let verb = match (stage, running) {
-            (Stage::Started, true) => "Starting",
-            (Stage::Started, false) => "Started",
-            (Stage::Interacted, true) => "Messaging",
-            (Stage::Interacted, false) => "Messaged",
-            (Stage::Interrupted, true) => "Interrupting",
-            (Stage::Interrupted, false) => "Interrupted",
-            (Stage::Completed, true) => "Finishing",
-            (Stage::Completed, false) => "Finished",
+            (Stage::Started, true) => tr!("Starting"),
+            (Stage::Started, false) => tr!("Started"),
+            (Stage::Interacted, true) => tr!("Messaging"),
+            (Stage::Interacted, false) => tr!("Messaged"),
+            (Stage::Interrupted, true) => tr!("Interrupting"),
+            (Stage::Interrupted, false) => tr!("Interrupted"),
+            (Stage::Completed, true) => tr!("Finishing"),
+            (Stage::Completed, false) => tr!("Finished"),
         };
         let object = match (tells(name, own), stage) {
-            (true, _) => format!("subagent {}", name.trim()),
-            (false, Stage::Started) => "a subagent".to_string(),
-            (false, _) => "the subagent".to_string(),
+            (true, _) => tr_f!("subagent {name}", name = name.trim()),
+            (false, Stage::Started) => tr!("a subagent").to_string(),
+            (false, _) => tr!("the subagent").to_string(),
         };
         return Words { verb: verb.to_string(), object, chip: None };
     }
-    let object = if names_a_tool(title) { "a subagent".to_string() } else { title.trim().to_string() };
+    let object = if names_a_tool(title) { tr!("a subagent").to_string() } else { title.trim().to_string() };
     let chip = agent.map(str::trim).filter(|kind| tells(kind, own) && !object.to_lowercase().contains(&kind.to_lowercase())).map(str::to_string);
-    Words { verb: if running { "Delegating" } else { "Delegated" }.to_string(), object, chip }
+    Words { verb: if running { tr!("Delegating") } else { tr!("Delegated") }.to_string(), object, chip }
 }
 
 /// What a row of a child agent has at its right: how long it has been at work once that is worth saying (a clock that reads 0 s at every
@@ -1974,9 +1973,9 @@ pub(super) fn goal_row(words: &strip::GoalWords, theme: Theme, mono: &SharedStri
     };
     let button = |way: GoalWay| -> AnyElement {
         let (id, probe, label, op) = match way {
-            GoalWay::Pause => ("chat-goal-pause-btn", "chat-goal-pause", "Pause", "pause"),
-            GoalWay::Resume => ("chat-goal-resume-btn", "chat-goal-resume", "Resume", "resume"),
-            GoalWay::Clear => ("chat-goal-clear-btn", "chat-goal-clear", "Clear", "drop"),
+            GoalWay::Pause => ("chat-goal-pause-btn", "chat-goal-pause", tr!("Pause"), "pause"),
+            GoalWay::Resume => ("chat-goal-resume-btn", "chat-goal-resume", tr!("Resume"), "resume"),
+            GoalWay::Clear => ("chat-goal-clear-btn", "chat-goal-clear", tr!("Clear"), "drop"),
         };
         let view = view.clone();
         let button = div()
@@ -2055,7 +2054,7 @@ fn plan_lines(card: thread_card::ThreadCard, plan: PlanParts<'_>, theme: Theme, 
             move |_: &ClickEvent, _, cx| {
                 toggle.update(cx, |this, cx| this.toggle_strip(cx)).ok();
             },
-            widgets::tip("Plan", None, crate::keymap::live::mac_only("\u{2325}\u{2318}P").map(str::to_string), theme),
+            widgets::tip(tr!("Plan"), None, crate::keymap::live::mac_only("\u{2325}\u{2318}P").map(str::to_string), theme),
         )
         .actions([glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_UP }, 12.0, theme.text_faint).into_any_element()])
         .mark("plan-toggle");
@@ -2222,8 +2221,8 @@ fn phase_rows(phases: &[crate::acp::plan::Phase], theme: Theme, mono: &SharedStr
                 let blocker_badge = is_blocked.then(|| {
                     let warn_fg = legible(theme.warn, theme);
                     let label = match task.blocker.as_deref().filter(|s| !s.trim().is_empty()) {
-                        Some(b) => format!("blocked: {b}"),
-                        None => "blocked".to_string(),
+                        Some(b) => tr_f!("blocked: {b}", b = b),
+                        None => tr!("blocked").to_string(),
                     };
                     div()
                         .flex_none()
@@ -2241,7 +2240,7 @@ fn phase_rows(phases: &[crate::acp::plan::Phase], theme: Theme, mono: &SharedStr
                         .pl(px(26.0))
                         .text_size(px(META))
                         .text_color(dim)
-                        .child(SharedString::from(format!("note: {note}")))
+                        .child(SharedString::from(tr_f!("note: {note}", note = note)))
                 });
                 let detail = task.details.as_ref().filter(|d| !d.trim().is_empty()).map(|d| {
                     div()
@@ -2356,7 +2355,7 @@ pub(super) fn todos_drawer(
                 .text_size(px(META))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(theme.text)
-                .child(SharedString::from(format!("{} of {} To-dos Completed", counts.done, counts.total))),
+                .child(SharedString::from(tr_f!("{} of {} To-dos Completed", counts.done, counts.total))),
         )
         .children(blocked_badge)
         .when_some(active_task, |this, doing| {
@@ -2450,10 +2449,10 @@ pub(super) fn subagent_row(sub: &crate::acp::plan::Subagent) -> agent_row::Row {
     use crate::acp::plan::AgentStatus;
     use crate::rail::Look;
     let (look, word) = match sub.status {
-        AgentStatus::Pending | AgentStatus::Running => (Look::Working, "Working"),
-        AgentStatus::Completed => (Look::Done, "Done"),
-        AgentStatus::Failed => (Look::Error, "Failed"),
-        AgentStatus::Aborted => (Look::Idle, "Stopped"),
+        AgentStatus::Pending | AgentStatus::Running => (Look::Working, tr!("Working")),
+        AgentStatus::Completed => (Look::Done, tr!("Done")),
+        AgentStatus::Failed => (Look::Error, tr!("Failed")),
+        AgentStatus::Aborted => (Look::Idle, tr!("Stopped")),
     };
     let mut row = agent_row::Row::standing(subagent_asked(sub), look, false);
     row.word = Some(word.to_string());
@@ -2577,7 +2576,7 @@ pub(super) fn subagents_roster(
                         .font_family(mono_font.clone())
                         .text_size(px(META))
                         .text_color(accent)
-                        .child(SharedString::from(format!("at {now}")))
+                        .child(SharedString::from(tr_f!("at {now}", now = now)))
                 });
                 // Steer and Cancel are offered only by an agent that takes them (`Event::Steerable`): for any other the row says how its
                 // subagent is, and a button that did nothing would say that it had done something.
@@ -2603,7 +2602,7 @@ pub(super) fn subagents_roster(
                             .hover(move |s| s.bg(theme.pill_hover))
                             .text_size(px(META))
                             .text_color(accent)
-                            .child("Steer")
+                            .child(tr!("Steer"))
                             .on_click(move |_: &ClickEvent, window, cx| {
                                 v_steer
                                     .update(cx, |this, cx| this.steer_subagent(id_steer.clone(), agent_steer.clone(), window, cx))
@@ -2624,7 +2623,7 @@ pub(super) fn subagents_roster(
                             .hover(move |s| s.bg(theme.pill_hover))
                             .text_size(px(META))
                             .text_color(legible(theme.danger, theme))
-                            .child("Cancel")
+                            .child(tr!("Cancel"))
                             .on_click(move |_: &ClickEvent, _, cx| {
                                 v_cancel
                                     .update(cx, |this, cx| this.cancel_subagent(id_cancel.clone(), agent_cancel.clone(), cx))

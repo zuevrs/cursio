@@ -27,11 +27,11 @@ impl ChatView {
             return;
         }
         if !self.local {
-            self.quiet("Sign in on the computer where omp runs: use /login in omp's own screen there.", cx);
+            self.quiet(tr!("Sign in on the computer where omp runs: use /login in omp's own screen there."), cx);
             return;
         }
         if !self.terminal.read(cx).chat().is_some_and(|log| log.ready) {
-            self.quiet("omp is not ready yet. Open the sign-in again in a moment.", cx);
+            self.quiet(tr!("omp is not ready yet. Open the sign-in again in a moment."), cx);
             return;
         }
         self.close_settings(window, cx);
@@ -82,7 +82,7 @@ impl ChatView {
         open.login.seen = seq;
         let sheet = open.sheet.clone();
         match nothing {
-            Some(why) => sheet.update(cx, |sheet, cx| sheet.fail(format!("omp could not list its providers: {why}"), cx)),
+            Some(why) => sheet.update(cx, |sheet, cx| sheet.fail(tr_f!("omp could not list its providers: {why}", why = why), cx)),
             None => sheet.update(cx, |sheet, cx| sheet.set_props(props, Scope::Folder, cx)),
         }
     }
@@ -93,7 +93,7 @@ impl ChatView {
         let (start, sheet) = (open.login.start, open.sheet.clone());
         let heard = self.terminal.read(cx).chat().and_then(|log| log.login_providers.as_ref()).is_some_and(|told| told.seq > start);
         if !heard {
-            sheet.update(cx, |sheet, cx| sheet.fail(login::NO_ANSWER.to_string(), cx));
+            sheet.update(cx, |sheet, cx| sheet.fail(tr!(login::NO_ANSWER).to_string(), cx));
         }
     }
 
@@ -111,7 +111,7 @@ impl ChatView {
             .unwrap_or_default();
         if !providers.iter().any(|provider| provider.id == id) {
             let Some(open) = &mut self.picker_sheet else { return };
-            open.login.said = Some(login::GONE.to_string());
+            open.login.said = Some(tr!(login::GONE).to_string());
             let sheet = open.sheet.clone();
             if let Some(props) = self.login_props(cx) {
                 sheet.update(cx, |sheet, cx| sheet.set_props(props, Scope::Folder, cx));

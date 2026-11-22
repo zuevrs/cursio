@@ -9,18 +9,18 @@ const TITLE_MOST: usize = 48;
 
 /// What the line at the end of a turn calls what the turn changed, in Cursor's words: `1 File Changed`, `3 Files Changed`.
 pub(super) fn changed_words(files: usize) -> String {
-    format!("{} {} Changed", crate::diff::thousands(files), if files == 1 { "File" } else { "Files" })
+    tr_n!(files, "{count} File Changed", "{count} Files Changed", count = crate::diff::thousands(files))
 }
 
 /// What the last line of a card that is opened up to its cap says about the files it does not list, and where they are (`Review` has
 /// them all): `and 120 more in Review`.
 pub(super) fn more_words(more: usize) -> String {
-    format!("and {} more in Review", crate::diff::thousands(more))
+    tr_f!("and {} more in Review", crate::diff::thousands(more))
 }
 
 /// What the row that opens the rest of a card says, in Cursor's words: `Show 2 more`.
 pub(super) fn show_more_words(more: usize) -> String {
-    format!("Show {} more", crate::diff::thousands(more))
+    tr_f!("Show {} more", crate::diff::thousands(more))
 }
 
 /// How many files a card lists whole, without a row that opens the rest (Cursor's `CWh`).
@@ -53,12 +53,12 @@ pub(super) fn card_rows(files: usize, expanded: bool, cap: usize) -> Rows {
 pub(super) fn status_line(agent: Option<&str>, state: ToolState, aborted: bool, calls: Option<String>, at_work: usize, args: Option<&str>) -> String {
     let mut parts: Vec<String> = agent.filter(|agent| !agent.is_empty()).map(str::to_string).into_iter().collect();
     match state {
-        ToolState::Failed => parts.push("failed".to_string()),
-        ToolState::Stopped => parts.push(if aborted { "aborted" } else { "stopped" }.to_string()),
+        ToolState::Failed => parts.push(tr!("failed").to_string()),
+        ToolState::Stopped => parts.push(if aborted { tr!("aborted") } else { tr!("stopped") }.to_string()),
         ToolState::Running | ToolState::Done => {}
     }
     if let Some(calls) = calls {
-        parts.push(if at_work > 0 { format!("{calls}, {at_work} at work") } else { calls });
+        parts.push(if at_work > 0 { tr_f!("{calls}, {at_work} at work", calls = calls, at_work = at_work) } else { calls });
     }
     for part in args.unwrap_or_default().split(" \u{b7} ").filter(|part| !part.is_empty() && *part != "aborted") {
         parts.push(part.to_string());

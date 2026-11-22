@@ -198,16 +198,17 @@ pub fn block(thread: &Thread, excerpt: Option<&Excerpt>, tools: bool) -> String 
 
 /// The chip over the field says what is in it, and what is not.
 pub fn label_of(thread: &Thread) -> String {
-    format!("Thread: {}", thread.name)
+    tr_f!("Thread: {name}", name = thread.name)
 }
 
 /// What the chip says when it is rested on: the whole of the Thread's name, which the card cuts at its width, and for a Thread that cannot be
 /// read, that only its name goes along.
 fn tip_words(name: &str, agent: &str, day: &str, said_only: bool) -> String {
     if said_only {
-        format!("{name} \u{b7} {agent} {CANNOT_READ}: only its name goes along")
+        // The words after the agent are `CANNOT_READ`, which the block says in English and `tip_in` reads back: the sentence says the same.
+        tr_f!("{name} \u{b7} {agent} keeps this Thread where Cursio cannot read it: only its name goes along", name = name, agent = agent)
     } else {
-        format!("{name} \u{b7} {agent}, {day}: its first message, its last answer and the files it changed go along")
+        tr_f!("{name} \u{b7} {agent}, {day}: its first message, its last answer and the files it changed go along", name = name, agent = agent, day = day)
     }
 }
 
@@ -257,7 +258,7 @@ pub fn sent_words(path: &str) -> Option<(String, Option<String>)> {
         file.take(HEAD_READ as u64).read_to_end(&mut head).ok()?;
         let words = String::from_utf8_lossy(&head);
         let (name, _, _) = head_in(&words)?;
-        Some((format!("Thread: {name}"), tip_in(&words)))
+        Some((tr_f!("Thread: {name}", name = name), tip_in(&words)))
     });
     SENT.with(|seen| {
         let mut seen = seen.borrow_mut();
@@ -281,22 +282,22 @@ pub fn gather(root: &Path, own: Option<&str>) -> Vec<Thread> {
 /// A Thread that was chosen to go along with a message and cannot: what is wrong with it (said with the Thread's name as its subject), and what a
 /// person does about it.
 fn thread_failed_words(said: String) -> String {
-    crate::io_words::with_next(&said, "Choose another Thread, or send the message without it")
+    crate::io_words::with_next(&said, tr!("Choose another Thread, or send the message without it"))
 }
 
 /// What is chosen, read: the block that goes along with the message. A Thread of another project is refused, and so is one that cannot be
 /// opened or has no words of the person's in it; a Thread of an agent that keeps no files has only its name to give.
 pub fn read(thread: &Thread, root: &Path, tools: bool) -> Result<String, String> {
     if !in_project(&thread.cwd, root) {
-        return Err(format!("{} is a Thread of another project: only this project's Threads go along", thread.name));
+        return Err(tr_f!("{} is a Thread of another project: only this project's Threads go along", thread.name));
     }
     let Some(file) = thread.file.as_deref() else { return Ok(block(thread, None, tools)) };
     let origin = Origin { product: thread.product.name().to_string(), session: Some(thread.id.clone()), folder: thread.cwd.to_string_lossy().into_owned(), branch: None };
     let Some(brief) = handoff::read_file(thread.product, file, origin, &[]) else {
-        return Err(thread_failed_words(format!("{} could not be opened: its agent does not keep it there any more", thread.name)));
+        return Err(thread_failed_words(tr_f!("{} could not be opened: its agent does not keep it there any more", thread.name)));
     };
     if brief.asks == 0 {
-        return Err(thread_failed_words(format!("{} has nothing in it that could be read", thread.name)));
+        return Err(thread_failed_words(tr_f!("{} has nothing in it that could be read", thread.name)));
     }
     Ok(block(thread, Some(&excerpt_of(&brief)), tools))
 }

@@ -167,7 +167,7 @@ impl ChatView {
                 if any_exists {
                     if !force_overwrite {
                         if let Err(err) = chat_tools::revert_turn_hunks(&cwd, &patch_hunks) {
-                            self.revert_confirm = Some((ix, keep, vec![format!("{err} (Go back in the Thread only)")]));
+                            self.revert_confirm = Some((ix, keep, vec![tr_f!("{err} (Go back in the Thread only)", err = err)]));
                             cx.notify();
                             return None;
                         }

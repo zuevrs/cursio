@@ -42,7 +42,20 @@ pub(super) fn wall() -> SystemTime {
 }
 
 /// The names of the months, as a date is written in the label and in the line between two days.
-const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTHS: [&str; 12] = [
+    tr_const!("Jan"),
+    tr_const!("Feb"),
+    tr_const!("Mar"),
+    tr_const!("Apr"),
+    tr_const!("May"),
+    tr_const!("Jun"),
+    tr_const!("Jul"),
+    tr_const!("Aug"),
+    tr_const!("Sep"),
+    tr_const!("Oct"),
+    tr_const!("Nov"),
+    tr_const!("Dec"),
+];
 
 /// Whether an item is a message of the conversation: what the user said (not what waits for its turn) and what the agent said.
 pub(super) fn is_message(item: &Item) -> bool {
@@ -86,16 +99,16 @@ pub(super) fn day_of(at: SystemTime, offset_of: &dyn Fn(SystemTime) -> i64) -> i
 /// (`rows::clock_words`) says its day in the same words.
 pub(super) fn date_words(day: i64, today: i64) -> String {
     let (year, month, date) = zone::civil_from_days(day);
-    let month = MONTHS[usize::try_from(month.clamp(1, 12) - 1).unwrap_or(0)];
-    if year == zone::civil_from_days(today).0 { format!("{month} {date}") } else { format!("{month} {date}, {year}") }
+    let month = tr!(MONTHS[usize::try_from(month.clamp(1, 12) - 1).unwrap_or(0)]);
+    if year == zone::civil_from_days(today).0 { tr_f!("{month} {date}", month = month, date = date) } else { tr_f!("{month} {date}, {year}", month = month, date = date, year = year) }
 }
 
 /// What the line between two days says: `Today`, `Yesterday`, or the date.
 pub(super) fn day_words(at: SystemTime, now: SystemTime, offset_of: &dyn Fn(SystemTime) -> i64) -> String {
     let (day, today) = (day_of(at, offset_of), day_of(now, offset_of));
     match today - day {
-        0 => "Today".to_string(),
-        1 => "Yesterday".to_string(),
+        0 => tr!("Today").to_string(),
+        1 => tr!("Yesterday").to_string(),
         _ => date_words(day, today),
     }
 }

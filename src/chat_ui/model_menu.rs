@@ -61,10 +61,10 @@ impl Part {
     /// What the row says it is.
     pub(super) fn label(self) -> &'static str {
         match self {
-            Part::Context => "Context",
-            Part::Effort => "Effort",
-            Part::Model => "Model",
-            Part::Agent => "Agent",
+            Part::Context => tr!("Context"),
+            Part::Effort => tr!("Effort"),
+            Part::Model => tr!("Model"),
+            Part::Agent => tr!("Agent"),
         }
     }
 
@@ -275,7 +275,7 @@ fn list_items(
                 Some(row) => row,
                 None => continue,
             },
-            Line::Nothing => quiet_label("No model matches", "chat-model-nothing".to_string(), live.clone()),
+            Line::Nothing => quiet_label(tr!("No model matches"), "chat-model-nothing".to_string(), live.clone()),
         };
         menu = menu.item(item);
     }

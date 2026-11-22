@@ -45,7 +45,7 @@ const QUIET_PROBE: &str = "chat-start-quiet";
 const DOT_PREFIX: &str = "chat-start-dot-";
 const WORD_PREFIX: &str = "chat-start-word-";
 /// What the page calls itself, and what its tab, its head and the palette call it until a cell is chosen.
-pub(crate) const NEW_TAB: &str = "New tab";
+pub(crate) const NEW_TAB: &str = tr_const!("New tab");
 
 // ---- the numbers of the page ----------------------------------------------------------------------------------------------------
 //
@@ -273,11 +273,15 @@ pub(crate) struct Tile {
 
 /// What a quiet word of a row of the list of agents means, said as the first row of the tile's tip: the one thing that the person could do about the dim tile.
 fn reason_of(word: &str) -> Option<&'static str> {
-    match word {
-        "Sign in" => Some("Needs a sign-in before it can answer"),
-        "Failed" => Some("The last check of it failed"),
-        "Not installed" => Some("It is not installed any more"),
-        _ => None,
+    // The word is as the list says it: in the window's language where the list asks the layer for it, and else as the agent's health words it first.
+    if word == "Sign in" || word == tr!("Sign in") {
+        Some(tr!("Needs a sign-in before it can answer"))
+    } else if word == "Failed" || word == tr!("Failed") {
+        Some(tr!("The last check of it failed"))
+    } else if word == "Not installed" || word == tr!("Not installed") {
+        Some(tr!("It is not installed any more"))
+    } else {
+        None
     }
 }
 
@@ -312,7 +316,7 @@ impl Tile {
     fn of_browser() -> Tile {
         Tile {
             id: agent_list::BROWSER.to_string(),
-            name: "Browser".to_string(),
+            name: tr!("Browser").to_string(),
             lit: false,
             dim: false,
             status: String::new(),
@@ -334,7 +338,7 @@ impl Tile {
         let keys = agent_list::terminal_keys();
         Tile {
             id: agent_list::TERMINAL.to_string(),
-            name: "Terminal".to_string(),
+            name: tr!("Terminal").to_string(),
             lit: false,
             dim: false,
             status: String::new(),
@@ -932,10 +936,10 @@ fn hint_element(theme: Theme) -> Div {
             .line_height(px(HINT_H))
             .text_color(dim(theme))
             .child(div().flex_none().flex().gap(px(S1)).children(["\u{2191}", "\u{2193}", "\u{2190}", "\u{2192}"].map(cap)))
-            .child(word("choose"))
+            .child(word(tr!("choose")))
             .child(div().flex_none().text_color(theme.text_faint).child("\u{b7}"))
-            .child(cap("Return"))
-            .child(word("starts")),
+            .child(cap(tr!("Return")))
+            .child(word(tr!("starts"))),
         || "chat-start-hint".to_string(),
     )
 }
@@ -975,7 +979,7 @@ impl Render for StartPage {
         let grid = div().flex_none().w(px(grid_w)).max_w_full().flex().flex_col().gap(px(GAP_CELLS)).children(rows);
         let wires = Wires { me: &me, at: &self.at, folder: self.stop_handle(FOLDER_CHIP, cx), place: self.stop_handle(WHERE_CHIP, cx) };
         let title = named(
-            div().h(px(TITLE_H)).whitespace_nowrap().text_size(px(TITLE)).line_height(px(TITLE_H)).font_weight(FontWeight::SEMIBOLD).text_color(theme.text).child(NEW_TAB),
+            div().h(px(TITLE_H)).whitespace_nowrap().text_size(px(TITLE)).line_height(px(TITLE_H)).font_weight(FontWeight::SEMIBOLD).text_color(theme.text).child(tr!(NEW_TAB)),
             || "chat-start-title".to_string(),
         );
         // The head stands where it is, whatever the column does: the title, and in the one-line head the two chips beside it. The row of the chips under the quiet line is the
@@ -989,7 +993,7 @@ impl Render for StartPage {
                     .items_center()
                     .gap(px(GAP_TITLE))
                     .child(title)
-                    .child(named(div().h(px(BODY_H)).text_size(px(BODY)).line_height(px(BODY_H)).text_color(dim(theme)).child("Choose what runs in it"), || QUIET_PROBE.to_string())),
+                    .child(named(div().h(px(BODY_H)).text_size(px(BODY)).line_height(px(BODY_H)).text_color(dim(theme)).child(tr!("Choose what runs in it")), || QUIET_PROBE.to_string())),
                 Some(pickers_row(&chips, theme, wires).w(px(grid_w)).max_w_full().mb(px(GAP_GRID)).into_any_element()),
             ),
             Head::Line => (

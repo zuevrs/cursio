@@ -837,7 +837,7 @@ impl MessageScroller {
             jump_button_renderer: None,
             jump_button_transition: JUMP_BUTTON_TRANSITION,
             jump_button: true,
-            jump_button_label: "Jump to latest".into(),
+            jump_button_label: tr!("Jump to latest").into(),
             foot: None,
             kind: None,
         }
