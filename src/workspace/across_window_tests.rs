@@ -261,3 +261,6 @@ fn an_agent_that_moves_its_own_process_does_not_move_the_threads_folder(cx: &mut
 
 /// The places that show a title, after a quiet switch that the agent named after the pointer (`fix181_agents_by_hand`, t3).
 mod pointer_title_tests;
+
+/// What the badge, the agent of the rail and the first row of the list say of a pane whose Thread went on with another agent in it (his A1062c).
+mod row_identity_tests;
