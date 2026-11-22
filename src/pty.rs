@@ -75,9 +75,9 @@ impl Size {
     }
 }
 
-/// The user's shell: `$SHELL`, else the one in the password file.
+/// The user's shell: `$SHELL`, else the one in the password file. The server reads it too (`os_shell::start_line`: a prompt is spelt for the shell of the pane), as it does on Windows.
 #[cfg(unix)]
-fn user_shell() -> String {
+pub(crate) fn user_shell() -> String {
     if let Some(shell) = std::env::var_os("SHELL").filter(|shell| !shell.is_empty()) {
         return shell.to_string_lossy().into_owned();
     }
