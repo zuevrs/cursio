@@ -58,10 +58,15 @@ impl Workspace {
     /// The place, among the tabs, of the tab that stands `step` rows from the tab in front inside the group that tab is listed in: none at the
     /// end of the group, and none when the list does not show the tab (the eye leaves it out, or its project is folded).
     pub(super) fn row_beside_front(&self, step: isize, cx: &gpui_kit::App) -> Option<usize> {
+        self.row_beside(self.active, step, cx)
+    }
+
+    /// The same for the tab at `place`, whichever tab it is (the menu of a tab moves the one it was asked on).
+    pub(super) fn row_beside(&self, place: usize, step: isize, cx: &gpui_kit::App) -> Option<usize> {
         let rows = self.sidebar_rows(cx);
         let sections = model::sections(&rows, self.sidebar.activity, &[]);
-        let group = sections.iter().flat_map(|section| &section.groups).find(|group| group.rows.iter().any(|at| rows[*at].place == self.active))?;
-        let here = group.rows.iter().position(|at| rows[*at].place == self.active)?;
+        let group = sections.iter().flat_map(|section| &section.groups).find(|group| group.rows.iter().any(|at| rows[*at].place == place))?;
+        let here = group.rows.iter().position(|at| rows[*at].place == place)?;
         group.rows.get(here.checked_add_signed(step)?).map(|at| rows[*at].place)
     }
 
@@ -88,7 +93,7 @@ impl Workspace {
     }
 
     /// Two tabs change places and nothing else moves; the one in front stays in front.
-    fn swap_tabs(&mut self, one: usize, other: usize, cx: &mut Context<Self>) {
+    pub(super) fn swap_tabs(&mut self, one: usize, other: usize, cx: &mut Context<Self>) {
         if one == other || one >= self.tabs.len() || other >= self.tabs.len() {
             return;
         }
