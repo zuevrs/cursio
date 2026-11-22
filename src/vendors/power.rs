@@ -217,7 +217,10 @@ impl Bare {
     }
 }
 
-/// The card of an agent of which our code says nothing, so that every start of it is `Unknown` and is never refused.
+/// The card of an agent of which our code says nothing, so that every start of it is `Unknown` and is never refused. Every card of an agent has a table now (the last one that said nothing,
+/// Hermes Agent's, was read on 2026-11-21), so only a test build holds this: the card of the tests and the tests that ask what a card that says nothing means. A card of a new agent that has
+/// read nothing yet takes the `cfg(test)` off and uses it again.
+#[cfg(test)]
 pub const NO_POWER: PowerTable = PowerTable { floor: Level::Unknown, words: &[], mode_power: &[], bare: None };
 
 /// The row of a card for the mode that a Thread says it is in; none for a mode that no row names. The id is compared whole and with its case
