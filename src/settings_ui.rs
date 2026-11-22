@@ -564,6 +564,9 @@ struct Row {
     /// The name of the box of the words under the title (`probe::named`), for the test or script that looks for that one line: only the row that asks
     /// has one (the About page's `Version` row, `about-update-by-hand`).
     detail_name: Option<&'static str>,
+    /// The room the words under the title need before the control may stand beside them, where that is more than `ROW_WORDS_LEAST`: in a narrow window the control goes under the words when it
+    /// would leave them less (`row_line`). A row whose words were cut for a column of their own says it (`words_room`).
+    words_least: Option<f32>,
 }
 
 /// The row, with the box of the words under its title named `name` (`Row::detail_name`): for the test that says how many lines those words are (his A1013d: a row is not a wall of text).
@@ -571,6 +574,15 @@ struct Row {
 fn words_named(item: Item, name: &'static str) -> Item {
     match item {
         Item::Row(row) => Item::Row(Row { detail_name: Some(name), ..row }),
+        other => other,
+    }
+}
+
+/// The row, with the room its words need before its control may stand beside them (`Row::words_least`): the words under a title are two lines at most (his A1013d), and a control that is wider than the
+/// column it leaves them makes them more. Any other item is as it was.
+fn words_room(item: Item, least: f32) -> Item {
+    match item {
+        Item::Row(row) => Item::Row(Row { words_least: Some(least), ..row }),
         other => other,
     }
 }
@@ -2896,6 +2908,7 @@ impl SettingsView {
             differs: project_scope::Differs::Never,
             pointed: None,
             detail_name: None,
+            words_least: None,
         })
     }
 
@@ -2980,6 +2993,7 @@ impl SettingsView {
         let tall = row.fit == RowFit::Tall;
         // The words keep their room in a narrow window and in the column beside the list of agents: the control goes under them there when it would leave them less.
         let wrap = self.rows_wrap.get() || self.rows_in_column.get();
+        let words_least = row.words_least.unwrap_or(ROW_WORDS_LEAST);
         let (title, flip, pointed, detail_name) = (row.title, row.flip.clone(), row.pointed.clone(), row.detail_name);
         // Where `This project` is chosen: the row of a setting that no project may say is dimmed and says so, and the row of one that the
         // project says itself carries the mark that takes it away (`project_scope`). Everywhere else the row is drawn as it always was.
@@ -3009,7 +3023,7 @@ impl SettingsView {
                     .flex_1()
                     .min_w_0()
                     // The chips take what the words leave and not the other way, in a wide window too.
-                    .when(wrap || chips, |words| words.min_w(px(ROW_WORDS_LEAST)))
+                    .when(wrap || chips, |words| words.min_w(px(words_least)))
                     // The first line of chips is a chip high and the title a line: the title is centred on it.
                     .when(chips, |words| words.pt(px((CHIP_LINE - TITLE_LINE) / 2.0)))
                     .flex()
@@ -4170,7 +4184,7 @@ impl SettingsView {
                 (
                     tr!("Tab list"),
                     terminal_page::tab_list_sentence(crate::config::TabsPlace::of(&self.config), self.config.tabs_hide),
-                    terminal_page::TAB_LIST_WORDS,
+                    terminal_page::tab_list_keywords(),
                     None,
                 ),
                 // The row `Resize the window with the tab list` stands right after `Tab list` (his A1046a; the page's order, `terminal_page.rs`).
