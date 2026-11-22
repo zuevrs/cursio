@@ -291,6 +291,9 @@ mod devin_modes_tests;
 // `cursio mcp install` for Devin, against a stand-in program that writes what the real one wrote.
 #[cfg(test)]
 mod devin_mcp_tests;
+// The same for Droid, Antigravity and Gemini CLI (A1061b item 2): the commands that were run against the real programs, given to a stand-in.
+#[cfg(test)]
+mod mcp_cli_cards_tests;
 // The words of the screens the real program drew, and what the card and the screen reader make of them.
 #[cfg(test)]
 mod devin_screens_tests;
@@ -578,8 +581,9 @@ pub struct VendorSpec {
     /// What the rest of Cursio asks of the card about its sessions (`session_facts::SessionFacts`; `NONE` where it keeps none): the words that go back to one,
     /// how its file is written, how its own screen forks one, whose skills folders it reads, and its word in the JSON of a list of sessions.
     pub session: session_facts::SessionFacts,
-    /// Whether `cursio mcp install` puts Cursio's tools on the agent's own list of servers (`mcp_setup::Agent`): true for the six agents it was
-    /// built and tried for. A card that says false has its list read by the library and never written to by this.
+    /// Whether `cursio mcp install` puts Cursio's tools on the agent's own list of servers (`mcp_setup::Agent`): true for the agents it was
+    /// built and tried for, each by a command or a file that was run against the real program. A card that says false has its list read by the
+    /// library and never written to by this, and its row on the Tools page says that the person adds the tools by hand (`mcp_setup::apart`).
     pub mcp_install: bool,
     /// The extension of Cursio's that the agent loads from a folder of its own (`extension::Extension`; `plugins::Which` is one for every card that
     /// has one): pi's and OpenCode's. None for an agent that has nothing of the kind to install.

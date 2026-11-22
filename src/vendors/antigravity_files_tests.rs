@@ -233,15 +233,17 @@ fn a_servers_file_of_no_bytes_is_a_list_of_none() {
 }
 
 #[test]
-fn cursios_own_tools_are_not_put_on_its_list_and_the_reason_is_in_the_card() {
+fn cursios_own_tools_are_put_on_its_list_by_its_own_command_and_the_card_says_what_was_run() {
+    // Mended to the new fact (A1061b item 2, 2026-11-22): it was off while the only way in was Cursio's own writer, whose `{"command","args"}` no run had shown to be taken. The orchestrator ran
+    // `agy mcp add cursio -- PROGRAM mcp` (it wrote `command`, `args` and `disabled`), `agy mcp list` (`cursio stdio enabled PROGRAM mcp`) and `agy mcp remove cursio` against a real 1.5.14 in a private home.
     let card = card();
-    assert!(!card.mcp_install && card.mcp_cli_setup.is_none(), "off: nothing seen says that an entry with fewer keys than `agy mcp add` writes is taken");
-    assert!(crate::mcp_setup::Agent::try_from(VendorId::Antigravity).is_err());
+    assert!(card.mcp_install, "on: the agent's own command writes the entry, and `agy mcp list` took it");
+    let cli = card.mcp_cli_setup.expect("the card says how a server is added and taken off");
+    assert_eq!(cli.add_prefix, ["mcp", "add", "cursio", "--"], "flags go before the name, and `--` ends them before the program");
+    assert_eq!(cli.remove_args, ["mcp", "remove", "cursio"]);
+    assert!(crate::mcp_setup::Agent::try_from(VendorId::Antigravity).is_ok());
     let source = include_str!("antigravity.rs");
-    assert!(source.contains("Off: the machinery that puts Cursio's tools on an agent's list"), "the card says why it is off");
+    assert!(source.contains("`agy mcp add cursio -- PROGRAM mcp`") && source.contains("SEEN, 2026-11-22"), "the card says what was run");
     assert!(source.contains("Whether `agy acp` takes `--tools`") && source.contains("is NOT seen"), "and that `--tools` is not seen");
-    // Its guide says that only `command` is required, which is for an entry of the machinery's own shape; the card says so and that one run of `agy mcp list` is what settles it.
-    assert!(source.contains("Its guide (SEEN in the binary) says `command` is the one key an entry must have and `args` and `env` are optional"));
-    assert!(source.contains("Off until one `agy mcp list` on a file with an entry of that shape shows it taken (owed)"));
     assert_eq!(card.tools_door, ToolsDoor::Stdio, "its `initialize` has no `mcpCapabilities`, and the door stays the protocol's baseline");
 }

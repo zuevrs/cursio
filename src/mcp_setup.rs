@@ -62,6 +62,35 @@ const ORDER: &[&str] = &["claude", "codex", "cursor", "omp", "pi", "opencode"];
 
 static LIST: crate::vendors::views::Derived<Agent> = crate::vendors::views::Derived::new();
 
+static EVERY: crate::vendors::views::Derived<crate::vendors::VendorId> = crate::vendors::views::Derived::new();
+
+/// Every card a person can run, in the one order of the Tools page: the six that were given tools first in the order `cursio mcp` names them, then
+/// the rest in the order of the registry. An agent that `Agent::all()` does not hold stands in it too, so that the page has a row for every agent
+/// and says why that one has no step, and one more card is one more row with no edit but its own.
+pub fn every_card() -> &'static [crate::vendors::VendorId] {
+    EVERY.get(|cards| crate::vendors::views::ordered(cards, ORDER, |_| true, |vendor| vendor))
+}
+
+/// Why Cursio does not put its tools on an agent's own list, as the agent's card shows it, for the row of the Tools page that has to say so
+/// in words a person can use. Read from what the card says of the list and not from the agent's name, so that a card that learns a way in
+/// (`mcp_install` true) is no longer one of these with no edit here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Apart {
+    /// The card names no file for the list, so Cursio has none to read back or to write.
+    NoPlace,
+    /// The card names the file, and nothing that Cursio runs or writes for it has been shown to work.
+    NoWay,
+}
+
+/// Why `vendor` is not an agent that Cursio puts tools on (`Agent::try_from` says no), or none for one that is.
+pub fn apart(vendor: crate::vendors::VendorId) -> Option<Apart> {
+    let spec = vendor.spec();
+    if spec.mcp_install {
+        return None;
+    }
+    Some(if spec.mcp_shape.is_some() && spec.mcp_config_rel.is_some() { Apart::NoWay } else { Apart::NoPlace })
+}
+
 impl Agent {
     /// Every agent that can have Cursio's tools put on its list (`VendorSpec::mcp_install`), in the order `cursio mcp` names them.
     pub fn all() -> &'static [Agent] {
@@ -289,7 +318,12 @@ pub fn listed(agent: Agent) -> Listed {
 
 /// Where an agent's program is, for running its own commands.
 fn program_of(agent: Agent) -> Option<PathBuf> {
-    agents::find(agent.word(), &agents::search_dirs())
+    program_of_card(agent.id())
+}
+
+/// Where the program of any card is: the Tools page asks it of the cards that are not `Agent`s too, for the word `Not installed`.
+pub fn program_of_card(vendor: crate::vendors::VendorId) -> Option<PathBuf> {
+    agents::find(vendor.spec().tui_binary, &agents::search_dirs())
 }
 
 /// Whether the agent is on this computer.
@@ -952,7 +986,9 @@ mod tests {
         assert_eq!(asked.serve, words(&["--screen", "--screen-only", "Cursio"]));
         assert!(read(&words(&["--screen-only"])).is_err());
 
-        assert!(read(&words(&["gemini"])).is_err());
+        // Mended to the new fact (A1061b item 2): Gemini CLI is an agent of mcp setup now (its own command was run), and dsh is a card that is still none.
+        assert_eq!(read(&words(&["gemini"])).unwrap().agents.iter().map(|agent| agent.spec().key).collect::<Vec<_>>(), ["gemini"]);
+        assert!(read(&words(&["dsh"])).is_err());
         assert!(read(&words(&["claude", "--bogus"])).is_err());
         assert!(read(&words(&["--profile"])).is_err());
     }

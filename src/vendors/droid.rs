@@ -410,9 +410,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     // SEEN on 1.17.0: `droid mcp add NAME URL_OR_COMMAND... [--type http|sse|stdio] [--env K=V]... [--header 'K: V']... [--no-oauth]` writes `<home>/.factory/mcp.json`:
     // `{"mcpServers":{"NAME":{"type":"stdio","command":"/bin/echo","args":["hi"],"disabled":false}}}` for a program, and `{"url":...,"oauth":false,"disabled":false,"type":"http"}` for a remote
     // one (`url` is the key of its address, and every entry has a `type`). That is what these facts say, and the Customize view reads the file through them (`servers`). The two commands of
-    // `mcp_cli_setup` are from the real `--help` of 1.17.0 (`mcp_help.txt`: `add [options] <name> <urlOrCommand...>` and `remove [name]`) and from the run of `add`; the `--` that ends the options before
-    // Cursio's program (as the lines of Claude Code, Codex and Devin have it) is commander's own way and was not tried, and `mcp_install` stays false for it (below). Cursio's own tools reach a
-    // Thread of Droid through the `mcpServers` of `session/new`, whatever this file says.
+    // `mcp_cli_setup` are from the real `--help` of 1.17.0 (`mcp_help.txt`: `add [options] <name> <urlOrCommand...>` and `remove [name]`) and were RUN (SEEN, 2026-11-22, A1061b item 2, a private home, the program a
+    // stand-in that exits 0, the argument `mcp`): `droid mcp add cursio -- PROGRAM mcp` ended 0 in 2.7 s and wrote the entry above with `args` of one word, and `droid mcp remove cursio` ended 0 and left `mcpServers`
+    // empty; its `list` CONNECTS to every server to say its status (5.5 s). The words of a level after `mcp` (`--read-only`) were not run behind the `--`. Cursio's own tools reach a Thread of Droid through
+    // the `mcpServers` of `session/new`, whatever this file says.
     mcp_config_rel: Some("mcp.json"),
     mcp_config_alt_rels: &[],
     mcp_config_in_home_root: false,
@@ -501,11 +502,11 @@ pub const SPEC: VendorSpec = VendorSpec {
         wire: "droid",
         in_a_thread: super::session_facts::InAThread::Never,
     },
-    // False, as Devin's is, and for the same reason: the two commands of `mcp_cli_setup` are written down and not used. With them a true here would make `cursio mcp install` RUN `droid mcp add cursio -- ...` on a
-    // person's own Droid, and nobody has run that line or `droid mcp remove cursio` against a real Droid (`add` was run with a name and a program, and `remove` is in the real `--help`). Were the entry
-    // written by Cursio's own writer instead (no `mcp_cli_setup`), it would be `{"type":"stdio","command":...,"args":[...]}`, and the entry that `droid mcp add` was SEEN to write has a `disabled` of
-    // `false` too, which no writer of that list gives; whether Droid takes an entry without it was not tried either.
-    mcp_install: false,
+    // True, as Devin's is: the two commands of `mcp_cli_setup` were RUN against the real program (SEEN, 2026-11-22, A1061b item 2: `droid mcp add cursio -- PROGRAM mcp` wrote `{"type":"stdio","command":...,
+    // "args":["mcp"],"disabled":false}` into `mcp.json`, and `droid mcp remove cursio` took it off), so `cursio mcp install` puts Cursio's tools on the list by Droid's own command and the entry is read back from
+    // the file that `mcp_config_rel` names; what is written is Droid's business, not a writer of Cursio's (which would give no `disabled`). Droid's `list` starts every program on the list, so nothing asks it.
+    // The words of a level after `mcp` were not run: the page reads the entry back, so a word that Droid dropped shows as another level and not as the one that was asked for.
+    mcp_install: true,
     extension: None,
     // `cursio hook droid` is the line that its hooks run (`HOOKS`), and its `SessionStart` is no event that gives the program a word of Cursio's back (`HookWords` has no object to wait for).
     hook_words: super::hook_words::HookWords { runs_hook_command: true, ..super::hook_words::HookWords::NONE },

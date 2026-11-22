@@ -20,6 +20,12 @@ fn line_of(set: config::ToolsSet) -> String {
     format!("Cursio adds {} tools, about {} tokens", served.tools, crate::diff::thousands(tokens))
 }
 
+/// Whether the page's line begins with the count that `set` makes. The words after the count say who is given it (A1061b item 4: each agent that takes them) and are the page's: what this
+/// test holds is the figures, which were held as one whole line before, words and all (that pin of a word is let go, as a pin of look is when a change breaks it).
+fn counts_as(says: Option<String>, set: config::ToolsSet) -> bool {
+    says.is_some_and(|line| line.starts_with(&line_of(set)))
+}
+
 #[gpui_kit::test]
 fn the_page_says_what_the_chosen_level_adds_by_the_count_of_the_budget_and_a_folder_with_no_tools_says_nothing(cx: &mut TestAppContext) {
     use config::ToolsSet::{Look, Panes, Screen};
@@ -29,7 +35,7 @@ fn the_page_says_what_the_chosen_level_adds_by_the_count_of_the_budget_and_a_fol
         let config = Config { tools: config::ToolsConfig { set }, ..Config::default() };
         let (_guard, handle, view) = tools_window(cx, &config);
         drawn(cx, handle);
-        assert_eq!(cost_says(cx, &view), Some(line_of(set)), "{set:?}: {}", said(cx, &view));
+        assert!(counts_as(cost_says(cx, &view), set), "{set:?}: {}", said(cx, &view));
         lines.extend(cost_says(cx, &view));
     }
     lines.sort();
@@ -41,10 +47,10 @@ fn the_page_says_what_the_chosen_level_adds_by_the_count_of_the_budget_and_a_fol
         let (_guard, handle, view) = tools_window(cx, &project_says("", "chat_tools = \"read\"\n"));
         front(cx, handle, &view, true);
         drawn(cx, handle);
-        assert_eq!(cost_says(cx, &view), Some(line_of(Panes)), "all projects: the general level's count");
+        assert!(counts_as(cost_says(cx, &view), Panes), "all projects: the general level's count: {}", said(cx, &view));
         click(cx, handle, "settings-scope-this");
         drawn(cx, handle);
-        assert_eq!(cost_says(cx, &view), Some(line_of(Look)), "this project: the count of the level that the folder's Threads are given");
+        assert!(counts_as(cost_says(cx, &view), Look), "this project: the count of the level that the folder's Threads are given: {}", said(cx, &view));
     }
     let (_guard, handle, view) = tools_window(cx, &project_says("", "chat_tools = \"none\"\n"));
     front(cx, handle, &view, true);

@@ -71,6 +71,17 @@ Show less	Показать меньше
 
 # The Tools page: the one line behind the row of pi, where pi is here (b2086)
 pi-acp keeps the tools that a Thread gives pi and does not hand them to pi, so pi says it has none.	pi-acp хранит инструменты, которые Thread даёт pi, но не передаёт их pi, поэтому pi говорит, что у него их нет.
+Gemini CLI uses these tools only in a folder you have told it to trust. It asks once for a new folder.	Gemini CLI использует эти инструменты только в папках, которым вы разрешили доверять. Для новой папки он спросит один раз.
+# The Tools page: a row for every agent. The word on the row of an agent that is here and whose own list Cursio does not change, and the one line under its name that says why (src/settings_ui/tools_page.rs, apart_words)
+Add by hand	Добавьте вручную
+Cursio does not know where {name} keeps its tools yet. You can add Cursio's MCP server in {name}'s own settings.	Cursio пока не знает, где {name} хранит свои инструменты. Вы можете добавить MCP-сервер Cursio в собственных настройках {name}.
+Cursio does not add its tools to {name}'s list yet. You can add Cursio's MCP server in {name}'s own settings.	Cursio пока не добавляет свои инструменты в список {name}. Вы можете добавить MCP-сервер Cursio в собственных настройках {name}.
+# The Tools page: what the tools come to for the agent whose row is open (tools_page.rs, count_line)
+Cursio adds {tools} tools, about {tokens} tokens, to each agent that takes them	Каждому агенту, который их принимает, Cursio добавляет инструментов: {tools}, около {tokens} токенов
+It has {tools} tools, about {tokens} tokens	Инструментов: {tools}, около {tokens} токенов
+It has {tools} tools, which it finds when it needs them	Инструментов: {tools}; агент находит их, когда они нужны
+It would have {tools} tools, about {tokens} tokens	Будет инструментов: {tools}, около {tokens} токенов
+It would have {tools} tools, which it finds when it needs them	Будет инструментов: {tools}; агент найдёт их, когда они понадобятся
 
 # The clock at the left of the strip along the top: the tooltip of the button that opens and puts away the Sessions panel (src/workspace/bar.rs, sessions_toggle)
 Show Sessions	Показать Sessions

@@ -24,13 +24,13 @@ fn droid_names_its_home_and_nothing_inside_it_that_no_saved_page_names() {
 fn it_names_its_file_for_mcp_servers_and_no_folder_of_skills() {
     let spec = droid();
     // Mended to the new fact (the real Droid 1.17.0, `droid mcp add` and its `--help`): its servers are in `.factory/mcp.json`, in the standard shape with a type on each entry, and the commands that add and
-    // take off a server are on the card (as Devin's are); the pin said that no file was named. Nothing is written to the list by Cursio all the same (`mcp_install` is false, `droid_seen_tests` says why).
+    // take off a server are on the card (as Devin's are); the pin said that no file was named. Mended again (A1061b item 2, 2026-11-22): the commands were run, so `mcp_install` is true and Droid's own command writes the list.
     assert!(spec.mcp_config_rel == Some("mcp.json") && spec.mcp_config_alt_rels.is_empty() && !spec.mcp_config_in_home_root);
     assert!(spec.mcp_shape == Some(McpConfigShape::StandardMcpServers { top_key: "mcpServers" }) && spec.mcp_entry_has_type, "seen: the standard `mcpServers` shape with a `type` on each entry");
-    assert!(spec.mcp_cli_setup.is_some() && !spec.mcp_install, "the commands are written down and nothing is written to its list of servers");
+    assert!(spec.mcp_cli_setup.is_some() && spec.mcp_install, "the commands are on the card and were run, so they put Cursio's tools on its list of servers");
     assert!(spec.mcp_project_discovery_rels.is_empty() && spec.mcp_home_discovery_rels.is_empty() && !spec.mcp_has_embedded_projects_table);
     assert!(spec.skills_subdir.is_none() && spec.no_skills_reason.is_none() && spec.prompt_folders.is_empty() && !spec.can_take_session_start_hint);
     // So the Library lists neither its skills nor its servers (it is no agent of the library), and Cursio's own tools reach it through `session/new`.
     assert!(crate::library::Agent::try_from(by_key("droid").unwrap()).is_err(), "a card that says nothing of skills is no agent of the library");
-    assert!(crate::mcp_setup::Agent::try_from(by_key("droid").unwrap()).is_err(), "a card whose commands were never run against a real Droid (`mcp_install` false) is no agent of mcp setup");
+    assert!(crate::mcp_setup::Agent::try_from(by_key("droid").unwrap()).is_ok(), "a card whose commands were run against a real Droid (`mcp_install` true) is an agent of mcp setup");
 }

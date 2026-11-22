@@ -20,7 +20,7 @@
 //!   (the window shows `Needs approval`), and then the screen runs `agy --conversation <the id of the Thread's session>` and shows the SAME turn, and the way back shows the same two lines.
 //!
 //! OWED to one more real run, each left `Unknown` or off until it is seen: the stdin of a hook of a screen run; a turn that calls one of Cursio's own tools through `--tools` (its
-//! `initialize` has no `mcpCapabilities`); whether an entry of only `command` and `args` is taken by `agy mcp list` (its guide says `args` and `env` are optional; `mcp_install` waits for it);
+//! `initialize` has no `mcpCapabilities`);
 //! `agy plugin install` and where a plugin is kept; the commands and the subagents of the Customize view; which route its sign-in takes and
 //! whether that sign-in writes `modelProvider` into its settings (it keeps the route in the system keyring, which is never read here); and a Thread that comes back after it was let go of
 //! while quiet (`wake`).
@@ -544,14 +544,17 @@ pub const SPEC: VendorSpec = VendorSpec {
     // not under the folder of the card. The file is ZERO bytes in a fresh home and `{"mcpServers": {}}` after a remove, so an empty file is a valid list. A server is
     // `{"command", "args", "env", "disabled": false}` (stdio) or `{"serverUrl", "headers", "disabled": false}` (http), keys sorted, NO `type` key. Its guide documents the address key as `url` and
     // `serverUrl` as legacy but accepted, while the command writes `serverUrl`: Cursio writes `url` and reads both. Its `initialize` has no `mcpCapabilities`.
+    // The two commands of `mcp_cli_setup` below were RUN (SEEN, 2026-11-22, A1061b item 2, a private home, the program a stand-in that exits 0, the argument `mcp`): `agy mcp add cursio -- PROGRAM mcp` ended 0 in
+    // 0.1 s (its help text is on STDERR) and wrote `{"mcpServers":{"cursio":{"command":...,"args":["mcp"],"disabled":false}}}` (no `env`, no `type`), `agy mcp list` printed `cursio stdio enabled PROGRAM mcp` (0.1 s,
+    // no connection: so an entry of only those keys is taken), and `agy mcp remove cursio` left `mcpServers` empty. The words of a level after `mcp` were not run behind the `--`.
     mcp_config_rel: Some(".gemini/config/mcp_config.json"),
     mcp_config_alt_rels: &[],
     mcp_config_in_home_root: true,
     mcp_shape: Some(super::McpConfigShape::StandardMcpServers { top_key: "mcpServers" }),
     mcp_entry_has_type: false,
     mcp_remote_url_key: "url",
-    // `agy mcp add` is no way that Cursio's own tools are put on its list: the machinery writes the file itself, and `mcp_install` below says why it is off.
-    mcp_cli_setup: None,
+    // Flags go BEFORE the name and `--` ends them before a command that begins with `-` (SEEN, above): the line that ran is `agy mcp add cursio -- PROGRAM mcp`.
+    mcp_cli_setup: Some(super::McpCliSetup { add_prefix: &["mcp", "add", "cursio", "--"], remove_args: &["mcp", "remove", "cursio"], deferred_description: false }),
     mcp_project_discovery_rels: &[],
     mcp_home_discovery_rels: &[],
     mcp_has_embedded_projects_table: false,
@@ -637,10 +640,10 @@ pub const SPEC: VendorSpec = VendorSpec {
         wire: "antigravity",
         in_a_thread: super::session_facts::InAThread::Never,
     },
-    // Off: the machinery that puts Cursio's tools on an agent's list (`mcp_setup`) writes `{"command", "args"}` and nothing more, and what this agent's `agy mcp add` writes has more keys
-    // (`env`, `disabled`). Its guide (SEEN in the binary) says `command` is the one key an entry must have and `args` and `env` are optional, which is for it, but no run read an entry with fewer keys, and
-    // a file that the agent skips is worse than no entry in a person's own list. Off until one `agy mcp list` on a file with an entry of that shape shows it taken (owed).
-    mcp_install: false,
+    // True (SEEN, 2026-11-22, A1061b item 2): Cursio's tools are put on its list by its own command, `agy mcp add cursio -- PROGRAM mcp`, which wrote the entry and which `agy mcp list` then showed as `enabled`, and
+    // taken off by `agy mcp remove cursio`; the entry is read back from the file that `mcp_config_rel` names. It was off while the only way in was Cursio's own writer, whose `{"command","args"}` no run had shown to be
+    // taken (the agent writes `disabled` too): with the agent's command writing the entry there is nothing of Cursio's to be taken.
+    mcp_install: true,
     extension: None,
     // `cursio hook antigravity` is run by the hook's command; its payload says the event in `hookEventName`, which the start of a session's hint never reads (that reads `hook_event_name`),
     // so no hint rides on its `SessionStart` and the card names no start word. Nothing is printed on standard output: SEEN, a probe hook that printed nothing and exited 0 let a turn go on,

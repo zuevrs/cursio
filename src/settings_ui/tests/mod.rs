@@ -12,6 +12,7 @@ mod terminal;
 mod agents_calm;
 mod agents_more;
 mod tools_calm;
+mod tools_every_agent;
 mod account_row;
 mod cursor_rows;
 mod project_choice;

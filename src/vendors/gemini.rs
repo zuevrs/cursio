@@ -85,7 +85,12 @@ pub const SPEC: VendorSpec = VendorSpec {
     mcp_shape: Some(McpConfigShape::StandardMcpServers { top_key: "mcpServers" }),
     mcp_entry_has_type: false,
     mcp_remote_url_key: "httpUrl",
-    mcp_cli_setup: None,
+    // The two commands were RUN (SEEN, 2026-11-22, A1061b item 2, a private home, a clean environment, the program a stand-in that exits 0, the argument `mcp`, Gemini CLI 0.68.0): `gemini mcp add -s user cursio
+    // PROGRAM mcp` ended 0 in 0.9 s, said `MCP server "cursio" added to user settings. (stdio)` on STDERR (all of its words are on STDERR) and wrote `{"mcpServers":{"cursio":{"command":...,"args":["mcp"]}}}` into
+    // `settings.json`; `gemini mcp remove -s user cursio` ended 0 and left `mcpServers` empty. The DEFAULT scope is the PROJECT's (`./.gemini/settings.json`), so `-s user` is in both lines; there was no `--`
+    // before the program, and the words of a level after `mcp` (`--read-only`) were not run. In a folder that is not trusted Gemini CLI turns user servers off (`○ cursio ... - Disabled`): that is its own rule and
+    // not a fault of the entry, and the row of the page says so.
+    mcp_cli_setup: Some(super::McpCliSetup { add_prefix: &["mcp", "add", "-s", "user", "cursio"], remove_args: &["mcp", "remove", "-s", "user", "cursio"], deferred_description: false }),
     mcp_project_discovery_rels: &[],
     mcp_home_discovery_rels: &[".gemini/settings.json"],
     mcp_has_embedded_projects_table: false,
@@ -193,7 +198,9 @@ pub const SPEC: VendorSpec = VendorSpec {
         wire: "gemini",
         in_a_thread: super::session_facts::InAThread::Never,
     },
-    mcp_install: false,
+    // True (SEEN, 2026-11-22, A1061b item 2: see `mcp_cli_setup`): `cursio mcp install` puts Cursio's tools on the list by Gemini CLI's own command and the entry is read back from `settings.json`, the file that
+    // `mcp_config_rel` names, in the folder that `GEMINI_CLI_HOME` or the home gives.
+    mcp_install: true,
     extension: None,
     // What its hooks say holds for its own screen, where a real 0.68.0 (2026-11-21) ran five of the six events that Cursio installs; over ACP only three of them ran (see `can_take_session_start_hint`), so
     // nothing of a Thread is read from hooks. Every hook answers with `{}` on standard output and the program accepted that; the answer that carries the hint is `hookSpecificOutput.additionalContext`, which was not

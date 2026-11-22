@@ -7,7 +7,8 @@
 use super::rows_keyboard::{keyboard_is, tab_to, tap};
 use super::welcome_settings::narrow;
 use super::*;
-use mcp_setup::{Agent, Standing};
+use crate::welcome::Agent;
+use mcp_setup::Standing;
 use std::collections::BTreeSet;
 
 /// The agents that the page lists, as their rows are named: the slug of what the row says.
