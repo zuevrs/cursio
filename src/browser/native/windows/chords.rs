@@ -1,8 +1,8 @@
 //! The window's keys while the page has the keyboard (row 22 of the plan for the Windows page): the keys that are the window's or the browser's, and not the page's, are taken before the page has them.
 //!
 //! The page's widget window is a window of its own, and the keyboard is in it once the page has it (`keys`), so the window's own key handling hears nothing of what is typed there. The web view tells the host of each key
-//! first (`AcceleratorKeyPressed`, which `web` follows) and lets it say that the key is handled, which keeps it from the page. This file is the decision and the name of the key, with no handler and no window: a key comes
-//! as numbers (`Press`) and is the page's or is taken (`Verdict`). What is taken is told to the window as an event (`Event::Act` for the browser's own keys, `Event::Chord` for any other chord of the window's) and the window
+//! first (`AcceleratorKeyPressed`, which `web` follows) and lets it say that the key is handled, which keeps it from the page. This file is the decision and the name of the key, with no handler and no window (it names the
+//! toolkit's `Modifiers`, which is plain data, to ask the keymap's own questions): a key comes as numbers (`Press`) and is the page's or is taken (`Verdict`). What is taken is told to the window as an event (`Event::Act` for the browser's own keys, `Event::Chord` for any other chord of the window's) and the window
 //! runs it.
 //!
 //! Whose a key is. The browser's own keys are `model::route`'s, with Control as the secondary modifier of a PC: `Ctrl+L` the address, `Ctrl+R` reload, `Ctrl+F` find, `Ctrl+=` and `Ctrl+-` and `Ctrl+0` the size of the page, `Ctrl+.`
@@ -340,6 +340,10 @@ mod tests {
         assert_eq!(judged(&sign("]", CTRL_SHIFT), Some("Russian")), chord("Ъ", true, false, false));
         assert_eq!(judged(&sign("]", CTRL_SHIFT), Some("US")), chord("}", true, false, false));
         assert_eq!(judged(&sign("[", CTRL_SHIFT), Some("US")), chord("{", true, false, false));
+        // The size of the page: the keys of `=`, `-` and `0` type the same there.
+        assert_eq!(judged(&sign("=", CTRL), Some("Russian")), act(Act::ZoomIn));
+        assert_eq!(judged(&sign("-", CTRL), Some("Russian")), act(Act::ZoomOut));
+        assert_eq!(judged(&sign("0", CTRL), Some("Russian")), act(Act::ZoomReset));
         // Digits: the tabs by number.
         assert_eq!(judged(&sign("1", CTRL), Some("Russian")), chord("1", true, false, false));
         assert_eq!(judged(&sign("9", CTRL), Some("US")), chord("9", true, false, false));
