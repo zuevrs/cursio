@@ -54,7 +54,7 @@ fn the_details_of_a_failed_side_stay_inside_a_card_and_inside_a_sheet(cx: &mut T
     for (width, height) in [(860.0, 700.0), (400.0, 600.0), (300.0, 500.0)] {
         let (_guard, handle, _terminal, view, standing) = thread(cx, true);
         assert!(open(cx, handle, &view));
-        let raw = format!("no session: omp could not copy the session {ID}: no file of it was found under /Users/zuevrs/.omp/agent/sessions");
+        let raw = format!("no session: omp could not copy the session {ID}: no file of it was found under /Users/ann/.omp/agent/sessions");
         side_hears(cx, &standing, vec![Event::Reset, Event::Note { text: raw, bad: true }, Event::Over]);
         drawn(cx, handle, &view, width, height);
         press_named(cx, handle, "chat-side-details");

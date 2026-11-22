@@ -264,7 +264,7 @@ fn a_path_is_one_word_that_every_shell_reads_as_it_stands_or_it_is_none() {
     let word = |path: &str| shell_safe_word(Path::new(path));
     assert_eq!(word(r"C:\Users\anna\AppData\Local\cursio\claude-settings\a.json").as_deref(), Some("C:/Users/anna/AppData/Local/cursio/claude-settings/a.json"));
     assert_eq!(word(r"C:\Users\Anna Smith\AppData\Local\cursio\a.json").as_deref(), Some(r#""C:/Users/Anna Smith/AppData/Local/cursio/a.json""#));
-    assert_eq!(word(r"C:\Users\RZUEV~1\AppData\Local\Temp\a.json").as_deref(), Some("C:/Users/RZUEV~1/AppData/Local/Temp/a.json"), "a short name has a tilde in the middle of it");
+    assert_eq!(word(r"C:\Users\ANNSMI~1\AppData\Local\Temp\a.json").as_deref(), Some("C:/Users/ANNSMI~1/AppData/Local/Temp/a.json"), "a short name has a tilde in the middle of it");
     assert_eq!(word("C:/Users/\u{418}\u{432}\u{430}\u{43d}/a.json").as_deref(), Some("C:/Users/\u{418}\u{432}\u{430}\u{43d}/a.json"), "letters of any alphabet are plain");
     assert_eq!(word("/home/me/.local/share/cursio/a.json").as_deref(), Some("/home/me/.local/share/cursio/a.json"));
     assert_eq!(word(r"C:\Users\anna_smith\AppData\Local\cursio\claude_settings\a_b.json").as_deref(), Some("C:/Users/anna_smith/AppData/Local/cursio/claude_settings/a_b.json"), "an underscore is plain");

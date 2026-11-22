@@ -7,7 +7,7 @@ use super::live::{has_content, past_of, written_of};
 use super::*;
 use std::io::Write;
 
-/// The session of his picture: a Thread of `/Users/zuevrs` that omp filed under `--private-tmp--`.
+/// The session of his picture: a Thread of `/Users/ann` that omp filed under `--private-tmp--`.
 pub(super) const ID: &str = "01a19dcf-67d4-73f2-8379-f6fc06616d7e";
 
 pub(super) fn home(name: &str) -> (PathBuf, Homes) {

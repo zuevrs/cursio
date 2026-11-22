@@ -1855,11 +1855,11 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_socket_has_the_name_that_codex_gave_it() {
-        // From the log of a real server: it listened at /private/tmp/codex-daemon-501/7d34..., which is the SHA-256 of
-        // the place that the socket has in its home.
-        let [named, natural] = sockets_of(Path::new("/Users/zuevrs/.codex"), Path::new("/tmp"), 501);
-        assert_eq!(named, Path::new("/tmp/codex-daemon-501/7d3410a06cbc5827f757375538ca6824f4cec4e15df0ff0454b1deb805cdbdd5"));
-        assert_eq!(natural, Path::new("/Users/zuevrs/.codex/app-server-control/app-server-control.sock"));
+        // What the log of a real server showed (it listened at /private/tmp/codex-daemon-501/7d34...) is the SHA-256 of the text of the place that the
+        // socket has in its home; the name below is that rule for the home of `ann`, in the place of the home that the log was of.
+        let [named, natural] = sockets_of(Path::new("/Users/ann/.codex"), Path::new("/tmp"), 501);
+        assert_eq!(named, Path::new("/tmp/codex-daemon-501/2a64508a291142e84ba3feaf2c1b984dbac03104bed1cbaab4661a5934b5753d"));
+        assert_eq!(natural, Path::new("/Users/ann/.codex/app-server-control/app-server-control.sock"));
         assert!(named.as_os_str().len() < 104, "it has to fit in a socket's address on a Mac");
     }
 

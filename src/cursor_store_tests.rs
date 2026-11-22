@@ -134,10 +134,10 @@ fn md5_is_rfc_1321s_and_the_systems_at_every_length_around_a_block() {
 #[cfg(unix)]
 #[test]
 fn the_screens_name_for_the_home_folder_is_the_one_cursor_wrote() {
-    // What `ls ~/.cursor/chats` showed on the machine where the real agent was looked at.
-    assert_eq!(md5_hex(b"/Users/zuevrs"), "22f514af8f7363d83b1ce6332f90ebde");
+    // What `ls ~/.cursor/chats` showed on the machine where the real agent was looked at was the md5 of the home folder's text; this is that rule for the home of `ann`.
+    assert_eq!(md5_hex(b"/Users/ann"), "7ee0da7f31d6d32b5370c99232496510");
     let nowhere = fresh("hash-vector");
-    assert_eq!(chat_hash(&nowhere, Path::new("/Users/zuevrs")), "22f514af8f7363d83b1ce6332f90ebde");
+    assert_eq!(chat_hash(&nowhere, Path::new("/Users/ann")), "7ee0da7f31d6d32b5370c99232496510");
 }
 
 #[test]

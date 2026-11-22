@@ -112,6 +112,22 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// The lock of `mutex`, waited for until `within` is over: none when somebody still holds it by then.
+fn lock_within<T>(mutex: &Mutex<T>, within: Duration) -> Option<std::sync::MutexGuard<'_, T>> {
+    let until = Instant::now() + within;
+    loop {
+        match mutex.try_lock() {
+            Ok(guard) => return Some(guard),
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => return Some(poisoned.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) => {}
+        }
+        if Instant::now() >= until {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 impl Cdp {
     /// Starts reading from the browser. `to` is where it is written to, `from`
     /// where it is read.
@@ -486,7 +502,19 @@ pub fn start_within(profile: &str, within: Duration) -> Result<(), String> {
 #[cfg(all(feature = "gui", not(test)))]
 pub fn product(profile: &str) -> Result<String, String> {
     let answer = send(profile, &Cmd::Status).map_err(|error| format!("the browser did not answer: {}", crate::io_words::why(&error)))?;
-    if answer.ok { Ok(product_in(&answer.text).to_string()) } else { Err(answer.text) }
+    product_of(answer)
+}
+
+/// What a person is told by the answer of `status`: which browser it is; that it works, without saying which, when it is at work for an agent (`BUSY`); or why it does not.
+#[cfg(any(test, feature = "gui"))]
+fn product_of(answer: Answer) -> Result<String, String> {
+    if answer.ok {
+        Ok(product_in(&answer.text).to_string())
+    } else if answer.text.starts_with(BUSY) {
+        Ok(String::new())
+    } else {
+        Err(answer.text)
+    }
 }
 
 /// The product at the head of the line that `status` gives: `Chrome/131.0.6778.204`, and then the profile, the process and the tabs.
@@ -1663,19 +1691,21 @@ impl Host {
         Ok(Tab { target: target.to_string(), session })
     }
 
-    /// The tab that is being used: the first there is if none has been.
+    /// The tab that is being used: the first there is if none has been. The lock of `state` is not held while the browser is asked anything: a call that is never answered (it is given up on
+    /// after its time, and a tab takes several) would keep everything else that needs `state` from it for as long.
     fn tab(&self) -> Result<(String, String), String> {
-        let mut state = lock(&self.state);
-        if let Some(tab) = &state.tab {
+        let used = lock(&self.state).tab.as_ref().map(|tab| (tab.target.clone(), tab.session.clone()));
+        if let Some((target, session)) = used {
             // A tab that was closed by its page is not one any more.
-            let alive = self
-                .cdp
-                .call_within(Some(&tab.session), "Runtime.evaluate", json!({"expression": "1"}), Duration::from_secs(5))
-                .is_ok();
+            let alive = self.cdp.call_within(Some(&session), "Runtime.evaluate", json!({"expression": "1"}), Duration::from_secs(5)).is_ok();
             if alive {
-                return Ok((tab.target.clone(), tab.session.clone()));
+                return Ok((target, session));
             }
-            state.tab = None;
+            let mut state = lock(&self.state);
+            // Unless the tab that is used was changed meanwhile: that is a tab that somebody chose since.
+            if state.tab.as_ref().is_some_and(|tab| tab.session == session) {
+                state.tab = None;
+            }
         }
         let pages = self.pages()?;
         let target = match pages.first().and_then(|page| page.get("targetId")?.as_str()) {
@@ -1690,6 +1720,14 @@ impl Host {
         };
         let tab = self.attach(&target)?;
         let found = (tab.target.clone(), tab.session.clone());
+        let mut state = lock(&self.state);
+        if let Some(chosen) = &state.tab {
+            // Another thread chose a tab while this one was asking the browser: that is the tab that is used, and the session that this one made is let go of.
+            let chosen = (chosen.target.clone(), chosen.session.clone());
+            drop(state);
+            let _ = self.cdp.call(None, "Target.detachFromTarget", json!({"sessionId": found.1}));
+            return Ok(chosen);
+        }
         if !state.seen.iter().any(|seen| seen == &tab.target) {
             state.seen.push(tab.target.clone());
         }
@@ -2591,21 +2629,40 @@ fn handle(host: &Arc<Host>, mut stream: UnixStream, stopping: &mpsc::Sender<Unix
                 return;
             }
         }
-        Ok(Ok(cmd)) => {
-            let _turn = lock(&host.turn);
-            host.working.fetch_add(1, Ordering::SeqCst);
-            let (ok, text) = match host.run_as_agent(cmd) {
-                Ok(text) => (true, text),
-                Err(text) => (false, text),
-            };
-            host.working.fetch_sub(1, Ordering::SeqCst);
-            host.touch();
-            Answer { ok, text }
-        }
+        Ok(Ok(cmd)) => answer_within(host, cmd, TURN_WITHIN),
         Ok(Err(error)) => Answer { ok: false, text: format!("not understood: {error}") },
         Err(_) => Answer { ok: false, text: "nothing was said".to_string() },
     };
     let _ = write_answer(&mut stream, &answer);
+}
+
+/// How long a `status` waits for the command of an agent that is being run (the host does one at a time) before it says that the browser is busy.
+const TURN_WITHIN: Duration = Duration::from_secs(2);
+
+/// What a `ping` answers, and what a `status` that was not given its turn begins with, while a command of an agent is being run: the browser is there, and is at work.
+const BUSY: &str = "busy";
+
+/// What the host says to a command of the socket. A command of an agent waits for its turn as long as it takes, one at a time. A `ping` and a `status` are not a turn of an agent's: the
+/// one says at once that the browser is there, and `busy` when a command is being run, and the other waits for the turn for `within` and says that the browser is busy when it was not free
+/// by then, so that a window that asks how the browser is does not wait for as long as a `wait` of an agent lasts.
+fn answer_within(host: &Host, cmd: Cmd, within: Duration) -> Answer {
+    if cmd == Cmd::Ping {
+        let busy = matches!(host.turn.try_lock(), Err(std::sync::TryLockError::WouldBlock));
+        host.touch();
+        return Answer { ok: true, text: if busy { BUSY } else { "here" }.to_string() };
+    }
+    let turn = if cmd == Cmd::Status { lock_within(&host.turn, within) } else { Some(lock(&host.turn)) };
+    let Some(_turn) = turn else {
+        return Answer { ok: false, text: format!("{BUSY}: a command of an agent is being run; ask again when it is done") };
+    };
+    host.working.fetch_add(1, Ordering::SeqCst);
+    let (ok, text) = match host.run_as_agent(cmd) {
+        Ok(text) => (true, text),
+        Err(text) => (false, text),
+    };
+    host.working.fetch_sub(1, Ordering::SeqCst);
+    host.touch();
+    Answer { ok, text }
 }
 
 fn write_answer(stream: &mut UnixStream, answer: &Answer) -> std::io::Result<()> {
@@ -2880,36 +2937,56 @@ fn ensure_within(profile: &str, headed: bool, idle: f64, within: Duration) -> Re
     if send(profile, &Cmd::Ping).is_ok() {
         return Ok(());
     }
-    let _ = std::fs::remove_file(socket_for(profile));
     if let Some(problem) = standing().problem() {
         return Err(problem);
     }
+    start_once(profile, within, |dir, log_file| {
+        let log = dir.join("host.log");
+        let exe = std::env::current_exe().map_err(|error| crate::io_words::cannot("find", "this program", &error))?;
+        let mut command = host_command(exe, profile, idle, headed, dir);
+        command
+            .stdin(Stdio::null())
+            .stdout(log_file.try_clone().map_err(|error| format!("{}: {}", log.display(), crate::io_words::why(&error)))?)
+            .stderr(log_file);
+        // SAFETY: only starts a session of its own, so that the browser outlives
+        // whatever it was started from.
+        #[cfg(unix)]
+        unsafe {
+            command.pre_exec(|| {
+                libc::setsid();
+                Ok(())
+            });
+        }
+        // Windows has no session to start: the host there is detached by creation flags, and holds nothing of what started it. The standard handles of
+        // `cursio browser open` are not handed on to it (`spawn_detached`), for a command that an agent runs reads what the command says until the last holder
+        // of its pipe has gone, and a host that stays would be that holder for as long as it lives.
+        #[cfg(windows)]
+        let host = crate::os_process::spawn_detached(&mut command).map_err(|error| crate::io_words::not_started("the browser", &error))?;
+        #[cfg(not(windows))]
+        let host = command.spawn().map_err(|error| crate::io_words::not_started("the browser", &error))?;
+        Ok(host)
+    })
+}
+
+/// The start of the host of `profile`, once nothing answered: `spawn` makes the process, given the profile's folder and the file for what it says, and this waits until `within` for the
+/// host to answer, and says what the process printed when it ended before it did. Only one start of a profile is at it at a time (`StartClaim`): a start that comes while another is at it waits
+/// for it for as long as it was given, and finds the host up when it comes, where two of them made a host each, and the second took away the socket of the first.
+fn start_once(profile: &str, within: Duration, spawn: impl FnOnce(&Path, std::fs::File) -> Result<Child, String>) -> Result<(), String> {
     let dir = data_for(profile);
     std::fs::create_dir_all(&dir).map_err(|error| format!("{}: {}", dir.display(), crate::io_words::why_at(&dir, &error)))?;
+    let _claim = match claim_start(profile, &dir, within)? {
+        Claim::Held(claim) => claim,
+        Claim::Up => return Ok(()),
+        Claim::Late => return Err("the browser did not start: another start of it did not end in time".to_string()),
+    };
+    // The start that held the claim before may have made the host in the moment between the first ask of this one and the claim.
+    if send(profile, &Cmd::Ping).is_ok() {
+        return Ok(());
+    }
+    let _ = std::fs::remove_file(socket_for(profile));
     let log = dir.join("host.log");
     let log_file = std::fs::File::create(&log).map_err(|error| format!("{}: {}", log.display(), crate::io_words::why_at(&log, &error)))?;
-    let exe = std::env::current_exe().map_err(|error| crate::io_words::cannot("find", "this program", &error))?;
-    let mut command = host_command(exe, profile, idle, headed, &dir);
-    command
-        .stdin(Stdio::null())
-        .stdout(log_file.try_clone().map_err(|error| format!("{}: {}", log.display(), crate::io_words::why(&error)))?)
-        .stderr(log_file);
-    // SAFETY: only starts a session of its own, so that the browser outlives
-    // whatever it was started from.
-    #[cfg(unix)]
-    unsafe {
-        command.pre_exec(|| {
-            libc::setsid();
-            Ok(())
-        });
-    }
-    // Windows has no session to start: the host there is detached by creation flags, and holds nothing of what started it. The standard handles of
-    // `cursio browser open` are not handed on to it (`spawn_detached`), for a command that an agent runs reads what the command says until the last holder
-    // of its pipe has gone, and a host that stays would be that holder for as long as it lives.
-    #[cfg(windows)]
-    let mut host = crate::os_process::spawn_detached(&mut command).map_err(|error| crate::io_words::not_started("the browser", &error))?;
-    #[cfg(not(windows))]
-    let mut host = command.spawn().map_err(|error| crate::io_words::not_started("the browser", &error))?;
+    let mut host = spawn(&dir, log_file)?;
     let until = Instant::now() + within;
     while Instant::now() < until {
         if send(profile, &Cmd::Ping).is_ok() {
@@ -2925,6 +3002,52 @@ fn ensure_within(profile: &str, headed: bool, idle: f64, within: Duration) -> Re
     let _ = host.kill();
     let _ = host.wait();
     Err(if within >= START_WITHIN { "the browser did not start in a minute".to_string() } else { format!("the browser did not start in {} seconds", within.as_secs()) })
+}
+
+/// What waiting for the claim on a start came to.
+enum Claim {
+    /// This start holds it. A place that has no locks gives none (`None`), and the start goes on as it did, with no claim.
+    Held(Option<StartClaim>),
+    /// The browser answered while the claim was waited for: another start made it, and there is nothing left to do.
+    Up,
+    /// The claim was not free by the time that the start was given.
+    Late,
+}
+
+/// The claim on the start of a profile's host: a lock on `start.lock` in the profile's own folder, held until it is dropped. The system lets go of it when the process ends, however it ends,
+/// so that a start that was killed leaves nobody waiting for ever.
+struct StartClaim(std::fs::File);
+
+impl Drop for StartClaim {
+    fn drop(&mut self) {
+        crate::os_socket::unlock(&self.0);
+    }
+}
+
+/// The claim on the start of `profile`, waited for until `within` is over. Whoever holds it is at the start, so while it is waited for the host is asked for, and a host that answers ends the wait.
+fn claim_start(profile: &str, dir: &Path, within: Duration) -> Result<Claim, String> {
+    let path = dir.join("start.lock");
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)
+        .map_err(|error| format!("{}: {}", path.display(), crate::io_words::why_at(&path, &error)))?;
+    let until = Instant::now() + within;
+    loop {
+        match crate::os_socket::try_lock(&file) {
+            crate::os_socket::Lock::Taken => return Ok(Claim::Held(Some(StartClaim(file)))),
+            crate::os_socket::Lock::Unknown => return Ok(Claim::Held(None)),
+            crate::os_socket::Lock::Busy => {}
+        }
+        if send(profile, &Cmd::Ping).is_ok() {
+            return Ok(Claim::Up);
+        }
+        if Instant::now() >= until {
+            return Ok(Claim::Late);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 /// `cursio browser`.
@@ -3001,6 +3124,8 @@ mod address_tests;
 mod win_tests;
 #[cfg(test)]
 mod standing_tests;
+#[cfg(test)]
+mod start_tests;
 #[cfg(test)]
 #[path = "browser_bounds_tests.rs"]
 mod bounds_tests;
