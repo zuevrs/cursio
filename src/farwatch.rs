@@ -87,7 +87,7 @@ pub fn parse(said: &str) -> Result<Vec<Row>, String> {
             }
         }
     }
-    Err(first.unwrap_or_else(|| "it did not say what panes it has".to_string()))
+    Err(first.unwrap_or_else(|| tr!("it did not say what panes it has").to_string()))
 }
 
 /// What is said from each place that a list may begin at: the start of it when it opens a list, then each line that does.
@@ -101,10 +101,10 @@ fn rows_at(from: &str) -> Result<Vec<Row>, String> {
     let value = serde_json::Deserializer::from_str(from)
         .into_iter::<Value>()
         .next()
-        .ok_or_else(|| "it did not say what panes it has".to_string())?
-        .map_err(|error| format!("what it said of its panes cannot be read ({error})"))?;
+        .ok_or_else(|| tr!("it did not say what panes it has").to_string())?
+        .map_err(|error| tr_f!("what it said of its panes cannot be read ({error})", error = error))?;
     let Value::Array(panes) = value else {
-        return Err("what it said of its panes is not a list".to_string());
+        return Err(tr!("what it said of its panes is not a list").to_string());
     };
     let text = |pane: &Value, key: &str| pane.get(key).and_then(Value::as_str).map(str::to_string).filter(|text| !text.is_empty());
     let mut rows = panes
@@ -112,7 +112,7 @@ fn rows_at(from: &str) -> Result<Vec<Row>, String> {
         .map(|pane| {
             let number = pane.get("pane").and_then(Value::as_u64).and_then(|number| u32::try_from(number).ok());
             let Some(number) = number else {
-                return Err("a pane it listed has no number".to_string());
+                return Err(tr!("a pane it listed has no number").to_string());
             };
             Ok(Row {
                 pane: number,
@@ -161,7 +161,7 @@ impl Row {
             (Some(said), _) => said.clone(),
             (None, Some(known)) => known.title().to_string(),
             (None, None) if !self.program.is_empty() => self.program.clone(),
-            (None, None) => "Agent".to_string(),
+            (None, None) => tr!("Agent").to_string(),
         }
     }
 

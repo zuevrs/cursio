@@ -609,9 +609,9 @@ pub fn auto(ask: &Ask, found: &[Found]) -> Option<(Found, Why)> {
 /// What the row of the settings says Auto does: `Auto: Cursor, the one you opened last`.
 pub fn auto_line(editor: Editor, why: Why) -> String {
     match why {
-        Why::Last => format!("Auto: {}, the one you opened last", editor.name()),
-        Why::Env(name) => format!("Auto: {}, the one ${name} names", editor.name()),
-        Why::First => format!("Auto: {}, the first found", editor.name()),
+        Why::Last => tr_f!("Auto: {}, the one you opened last", editor.name()),
+        Why::Env(name) => tr_f!("Auto: {}, the one ${name} names", editor.name(), name = name),
+        Why::First => tr_f!("Auto: {}, the first found", editor.name()),
     }
 }
 
@@ -699,7 +699,9 @@ pub fn plan<'a>(which: Which, ask: impl Into<Ask<'a>>, found: &[Found], place: &
         Some(there) if !there.up => return Err(not_connected(&there.machine.name)),
         Some(there) => Target::remote(&there.machine, place.path.clone(), place.line),
         None if !place.path.exists() => {
-            return Err(format!("That {} is not there any more", if place.line.is_some() { "file" } else { "folder" }));
+            // Two whole sentences and no noun put into one: a language that inflects the noun needs both.
+            let gone = if place.line.is_some() { tr!("That file is not there any more") } else { tr!("That folder is not there any more") };
+            return Err(gone.to_string());
         }
         None => Target::Local { path: place.path.clone(), line: place.line },
     };
@@ -725,48 +727,48 @@ pub fn go<'a>(which: Which, ask: impl Into<Ask<'a>>, found: &[Found], place: &Pl
 /// The editor that was asked for is not installed: it says so and what a person does, which is to install it or to choose one that is here (the
 /// Editor row of the Projects page lists the ones that are).
 pub fn absent(editor: Editor) -> String {
-    crate::io_words::with_next(&format!("{} was not found", editor.name()), "Install it, or choose another editor in Settings, Projects")
+    crate::io_words::with_next(&tr_f!("{} was not found", editor.name()), tr!("Install it, or choose another editor in Settings, Projects"))
 }
 
 pub fn not_remote(editor: Editor) -> String {
-    format!("{} cannot open a folder of another computer: Cursor, VS Code and Zed can", editor.name())
+    tr_f!("{} cannot open a folder of another computer: Cursor, VS Code and Zed can", editor.name())
 }
 
 /// None of the three is installed: the line names them and says that one of them is the way on. `Open scrollback in editor` is greyed with the same words.
 pub fn nobody() -> String {
-    crate::io_words::with_next("No editor was found: Cursor, Zed or VS Code", "Install one of them, then try again")
+    crate::io_words::with_next(tr!("No editor was found: Cursor, Zed or VS Code"), tr!("Install one of them, then try again"))
 }
 
 /// The editor was found and did not start: why, and that it can be tried by hand or another can be chosen.
 pub fn failed(editor: Editor, error: &std::io::Error) -> String {
-    let said = format!("{} did not start: {}", editor.name(), crate::io_words::why(error));
-    crate::io_words::with_next(&said, "Try opening it yourself, or choose another editor in Settings, Projects")
+    let said = tr_f!("{} did not start: {}", editor.name(), crate::io_words::why(error));
+    crate::io_words::with_next(&said, tr!("Try opening it yourself, or choose another editor in Settings, Projects"))
 }
 
 /// A project of another computer is asked for while the window is not connected to that computer.
 pub fn not_connected(machine: &str) -> String {
-    crate::io_words::with_next(&format!("{machine} is not connected"), "Try again when it is back; Settings, Computers says how it stands")
+    crate::io_words::with_next(&tr_f!("{machine} is not connected", machine = machine), tr!("Try again when it is back; Settings, Computers says how it stands"))
 }
 
 /// What a door is called: "Open in Zed", and "Open in Zed on devbox" for a project of another computer.
 pub fn door_title(editor: Editor, machine: Option<&str>) -> String {
     match machine {
-        Some(machine) => format!("Open in {} on {machine}", editor.name()),
-        None => format!("Open in {}", editor.name()),
+        Some(machine) => tr_f!("Open in {} on {machine}", editor.name(), machine = machine),
+        None => tr_f!("Open in {}", editor.name()),
     }
 }
 
 /// The line under it.
 pub fn door_hint(editor: Editor, machine: Option<&str>) -> String {
     match machine {
-        Some(machine) => format!("{} reaches {machine} over ssh and opens it there", editor.name()),
-        None => format!("Opens it in {} on this Mac", editor.name()),
+        Some(machine) => tr_f!("{} reaches {machine} over ssh and opens it there", editor.name(), machine = machine),
+        None => tr_f!("Opens it in {} on this Mac", editor.name()),
     }
 }
 
 /// What the settings say about a project of another computer, in one sentence.
 pub const REMOTE_LINE: &str =
-    "A project on another computer is opened over ssh: Zed connects to it by itself, Cursor and VS Code through their Remote - SSH extension.";
+    tr_const!("A project on another computer is opened over ssh: Zed connects to it by itself, Cursor and VS Code through their Remote - SSH extension.");
 
 /// Starts a program, and does not wait for it. A test cannot start one: it catches (`catching`) what would have been started.
 pub fn start(program: &Path, args: &[OsString]) -> std::io::Result<()> {
@@ -836,6 +838,8 @@ mod auto_tests;
 mod environment_tests;
 #[cfg(all(test, unix))]
 mod find_tests;
+#[cfg(test)]
+mod language_tests;
 #[cfg(test)]
 mod table_tests;
 

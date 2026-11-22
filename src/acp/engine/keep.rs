@@ -673,7 +673,7 @@ impl Engine {
         let state = undo_state(error);
         if lost && !std::mem::replace(&mut self.keeping.lost_said, true) {
             let more = [state.reason.as_str(), state.details.as_str()].into_iter().filter(|line| !line.is_empty()).collect::<Vec<_>>();
-            self.window(out, chat::Event::Note { text: format!("This turn cannot be undone\n{}", more.join("\n")), bad: true });
+            self.window(out, chat::Event::Note { text: format!("{}\n{}", tr!("This turn cannot be undone"), more.join("\n")), bad: true });
         }
         self.set_quiet(out, chat::QuietKey::Undo, Some(state));
     }
@@ -690,9 +690,9 @@ impl Engine {
 /// is of this turn alone. It is no row of `undo_state`, for it is no `checkpoint::Error`: nothing failed, the folder was only slow to read.
 pub(super) fn slow_state() -> chat::Quiet {
     chat::Quiet {
-        word: "Undo off".to_string(),
-        reason: "Undo is off for this turn: the folder was slow to read.".to_string(),
-        what_to_do: "Nothing is needed: the next turn tries again.".to_string(),
+        word: tr!("Undo off").to_string(),
+        reason: tr!("Undo is off for this turn: the folder was slow to read.").to_string(),
+        what_to_do: tr!("Nothing is needed: the next turn tries again.").to_string(),
         details: String::new(),
     }
 }
@@ -707,55 +707,60 @@ pub(super) fn undo_state(error: &checkpoint::Error) -> chat::Quiet {
     use checkpoint::Error;
     let (reason, what_to_do, details) = match error {
         Error::NoGit => (
-            "Cursio keeps the files as they were before each turn with git, and git is not installed on this computer.".to_string(),
-            "Install git, then open a new Thread.".to_string(),
+            tr!("Cursio keeps the files as they were before each turn with git, and git is not installed on this computer.").to_string(),
+            tr!("Install git, then open a new Thread.").to_string(),
             String::new(),
         ),
         Error::NotARepo(said) if said.contains("bare repository") => (
-            "This folder is a bare git repository, which has no files to keep.".to_string(),
-            "Open the Thread in a folder that has the files.".to_string(),
+            tr!("This folder is a bare git repository, which has no files to keep.").to_string(),
+            tr!("Open the Thread in a folder that has the files.").to_string(),
             String::new(),
         ),
         Error::NotARepo(said) if said.ends_with("is not a folder") => (
-            "The folder of this Thread is not there any more.".to_string(),
-            "Open the Thread in a folder that exists.".to_string(),
+            tr!("The folder of this Thread is not there any more.").to_string(),
+            tr!("Open the Thread in a folder that exists.").to_string(),
             said.clone(),
         ),
         Error::NotARepo(said) => (
-            "Cursio could not open this folder to keep its files for undo.".to_string(),
-            "Open the Thread in a folder with a git repository, or none.".to_string(),
+            tr!("Cursio could not open this folder to keep its files for undo.").to_string(),
+            tr!("Open the Thread in a folder with a git repository, or none.").to_string(),
             said.trim_end_matches('.').to_string(),
         ),
         // `what` is the limit that was passed, as `more than 50000 files` or `more than 2.0 GiB of files`: which of the two it is says which
         // key of the config file raises it.
         Error::TooBig { what, .. } => {
-            let (key, much) = if what.ends_with(" of files") { ("checkpoints_max_mib", "much") } else { ("checkpoints_max_files", "many") };
+            // Two whole sentences, and never the word for how much put into one: a language that inflects it needs both whole.
+            let (key, reason) = if what.ends_with(" of files") {
+                ("checkpoints_max_mib", tr_f!("This folder has {what}, which is too much for undo to keep.", what = what))
+            } else {
+                ("checkpoints_max_files", tr_f!("This folder has {what}, which is too many for undo to keep.", what = what))
+            };
             (
-                format!("This folder has {what}, which is too {much} for undo to keep."),
-                "Open the Thread in a smaller folder.".to_string(),
-                format!("To keep more, raise {key} in the config file."),
+                reason,
+                tr!("Open the Thread in a smaller folder.").to_string(),
+                tr_f!("To keep more, raise {key} in the config file.", key = key),
             )
         }
         Error::BadName(name) => (
-            "The name of this Thread cannot be used to keep its files.".to_string(),
-            "Open a new Thread.".to_string(),
-            format!("The name is {name}"),
+            tr!("The name of this Thread cannot be used to keep its files.").to_string(),
+            tr!("Open a new Thread.").to_string(),
+            tr_f!("The name is {name}", name = name),
         ),
         Error::Missing(what) => (
-            "Cursio lost the place where it keeps the files for undo.".to_string(),
-            "Open a new Thread.".to_string(),
+            tr!("Cursio lost the place where it keeps the files for undo.").to_string(),
+            tr!("Open a new Thread.").to_string(),
             what.trim_end_matches('.').to_string(),
         ),
         Error::Git(said) => {
-            let first = said.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("it said nothing");
+            let first = said.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or(tr!("it said nothing"));
             (
-                "Git could not save the files for undo.".to_string(),
-                "Try again in the next turn. If it stays, check that git works in this folder.".to_string(),
-                format!("git said: {}", crate::graphemes::head(first.trim_end_matches('.'), 160)),
+                tr!("Git could not save the files for undo.").to_string(),
+                tr!("Try again in the next turn. If it stays, check that git works in this folder.").to_string(),
+                tr_f!("git said: {}", crate::graphemes::head(first.trim_end_matches('.'), 160)),
             )
         }
     };
-    chat::Quiet { word: "Undo off".to_string(), reason, what_to_do, details }
+    chat::Quiet { word: tr!("Undo off").to_string(), reason, what_to_do, details }
 }
 
 /// A snapshot that waits for a test to let it go (fix156): a test that needs a slow project holds the folder, runs the engine on a given
@@ -870,6 +875,8 @@ pub(in crate::acp) mod gate {
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod language_tests;
 #[cfg(test)]
 mod turn_starts_tests;
 #[cfg(test)]

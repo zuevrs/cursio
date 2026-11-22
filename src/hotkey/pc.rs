@@ -70,9 +70,9 @@ pub(super) fn modifier_bits(modifiers: u32) -> u32 {
 /// refusal what the system said, with no number.
 pub(super) fn refusal(error: u32) -> String {
     if error == ALREADY_HELD {
-        return "another program already uses that shortcut".to_string();
+        return tr!("another program already uses that shortcut").to_string();
     }
-    format!("Windows refused the shortcut ({})", crate::io_words::why(&std::io::Error::from_raw_os_error(error as i32)))
+    tr_f!("Windows refused the shortcut ({})", crate::io_words::why(&std::io::Error::from_raw_os_error(error as i32)))
 }
 
 /// What is asked of the system, so that a test can say what it answers.
@@ -106,7 +106,7 @@ impl<O: Os> Keys<O> {
     /// `release` asks for: the one that was let go of cannot let go of the one that replaced it.
     pub(super) fn register(&mut self, slot: Slot, hotkey: Hotkey, on_key: fn(bool)) -> Result<u64, String> {
         let Some(key) = virtual_key(hotkey.code) else {
-            return Err("Windows has no such key".to_string());
+            return Err(tr!("Windows has no such key").to_string());
         };
         if self.held[slot as usize].take().is_some() {
             self.os.unregister(slot as i32);

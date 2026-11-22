@@ -181,7 +181,7 @@ impl Row {
             .into_iter()
             .map(|text| form_safe(text))
             .find(|name| catalogue::check_name(name).is_ok())
-            .unwrap_or_else(|| "Registry agent".to_string())
+            .unwrap_or_else(|| tr!("Registry agent").to_string())
     }
 }
 

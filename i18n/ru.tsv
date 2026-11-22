@@ -184,3 +184,18 @@ It did not stop: {why}	Процесс не остановился: {why}
 Agents	Агенты
 {name} {working} of {total} working	{name}: в работе {working} из {total}
 {n} working	{n} в работе
+# The editor's lines (src/editor.rs): the door of a project's menu with the name of a computer in it, and the sentence of the settings about a project of another computer (`i18n_other_a`)
+Open in {} on {machine}	Открыть в {} на {machine}
+A project on another computer is opened over ssh: Zed connects to it by itself, Cursor and VS Code through their Remote - SSH extension.	Проект на другом компьютере открывается по ssh: Zed подключается к нему сам, а Cursor и VS Code — через расширение Remote - SSH.
+
+# The words of a shortcut and of the hint of a prefix (src/hotkey.rs, src/keymap/chains.rs; `i18n_other_a`)
+Space	Пробел
+`{key}` is not a key Cursio knows	`{key}`: такой клавиши Cursio не знает
+Focus pane	Фокус на панель
+
+# What undo says of a folder it cannot keep (src/acp/engine/keep.rs) and how the browser stands (src/browser/standing.rs; `i18n_other_a`)
+No Chromium browser was found on this computer	Браузер на основе Chromium на этом компьютере не найден
+The browser you chose is used: {}	Используется выбранный вами браузер: {}
+This folder has {what}, which is too many for undo to keep.	В этой папке {what}: это слишком много файлов, чтобы отмена могла их сохранить.
+This folder has {what}, which is too much for undo to keep.	В этой папке {what}: это слишком большой объём, чтобы отмена могла его сохранить.
+To keep more, raise {key} in the config file.	Чтобы сохранять больше, увеличьте {key} в файле настроек.
