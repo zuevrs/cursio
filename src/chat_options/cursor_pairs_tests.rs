@@ -3,7 +3,7 @@
 //! the two ids (`twins_in`, `footer`): choosing one is choosing the model, so nothing but the model's id is ever asked of the agent. The
 //! payloads are what `cursor-agent acp` answers to `session/new` and `session/load`, read the way the engine reads them.
 
-use super::{ModelControl, fixtures, footer, model_chip_label};
+use super::{CHIP_WORDS, ModelControl, fixtures, footer, model_chip_label};
 use serde_json::{Value, json};
 
 /// The models of the list, in the order that Cursor Agent has them: one that is listed twice, a thinking id that has no model of its own
@@ -126,7 +126,7 @@ fn a_thinking_id_with_no_model_of_its_own_in_the_list_stays_a_row_and_has_no_swi
     let control = control_of("Cursor Agent", &variants("claude-4.1-opus-thinking"));
     assert!(control.levels.is_empty() && control.levels_id.is_none(), "{control:?}");
     // Its chip is its own name, with the thinking in it, cut where every chip is cut.
-    assert_eq!(control.chip, model_chip_label("Claude 4.1 Opus Thinking"));
+    assert_eq!(control.chip, model_chip_label("Claude 4.1 Opus Thinking", CHIP_WORDS));
     assert!(control.rows.iter().any(|row| row.value == "claude-4.1-opus-thinking" && row.current), "{:?}", rows(&control));
 }
 
@@ -136,7 +136,7 @@ fn only_cursor_agent_lists_thinking_as_a_model_and_the_ids_of_another_agent_are_
         let control = control_of(who, &variants("claude-4.5-sonnet-thinking"));
         assert_eq!(control.rows.len(), MODELS.len(), "{who:?}: every id is a row");
         assert!(control.levels.is_empty() && control.levels_id.is_none(), "{who:?}: {control:?}");
-        assert_eq!(control.chip, model_chip_label("Claude 4.5 Sonnet Thinking"), "{who:?}: the chip is the id's own name");
+        assert_eq!(control.chip, model_chip_label("Claude 4.5 Sonnet Thinking", CHIP_WORDS), "{who:?}: the chip is the id's own name");
     }
 }
 

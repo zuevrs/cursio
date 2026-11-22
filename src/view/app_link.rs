@@ -75,6 +75,8 @@ impl TerminalView {
             return None;
         };
         let theme = self.theme;
+        // The two buttons that are not the answer have no fill at rest: they stand on the sheet, which is what floats, so their edge is that fill's.
+        let rim = design::edge_on(&theme, design::fill(&theme, Tone::Floating));
         let kind = SharedString::from(tr_f!("{}: links open another program on this Mac.", pending.scheme));
         let address = SharedString::from(apps::shown(&pending.uri));
         let cancel = probe::named(
@@ -84,7 +86,7 @@ impl TerminalView {
                 .py(px(5.0))
                 .rounded(px(design::R_SMALL))
                 .border_1()
-                .border_color(theme.card_border)
+                .border_color(rim)
                 .text_size(px(12.5))
                 .text_color(theme.text)
                 .cursor_pointer()
@@ -106,7 +108,7 @@ impl TerminalView {
                 .py(px(5.0))
                 .rounded(px(design::R_SMALL))
                 .border_1()
-                .border_color(theme.card_border)
+                .border_color(rim)
                 .text_size(px(12.5))
                 .text_color(theme.text)
                 .cursor_pointer()

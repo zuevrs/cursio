@@ -50,6 +50,8 @@ impl Engine {
             || self.transcript.command_runs()
             // A program that a command of the agent left running is in the agent's group, and letting the agent go ends it.
             || self.tray.any()
+            // A wakeup or a cron that the agent made lives in its program, and letting the agent go ends it: the turn that it was to begin would never come.
+            || self.wakeups.pending(self.now)
             || self
                 .chat
                 .roster

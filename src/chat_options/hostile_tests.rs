@@ -48,7 +48,7 @@ fn every_hostile_text_is_the_name_of_a_level_and_no_panic() {
         let _ = chip_level_of(&setting("x", &[("x", text)]));
         let _ = capitalize_first(said);
         hostile::assert_cut_whole(text, width, &short(text, width));
-        let _ = model_chip_label(text);
-        let _ = model_chip_label(&format!("{text} (auto, off-peak)"));
+        let _ = model_chip_label(text, width);
+        let _ = model_chip_label(&format!("{text} (auto, off-peak)"), width);
     });
 }

@@ -2490,7 +2490,8 @@ impl TerminalView {
                 .py(px(5.0))
                 .rounded(px(design::R_SMALL))
                 .border_1()
-                .border_color(theme.card_border)
+                // The button has no fill at rest: it stands on the card, which is what floats, so its edge is that fill's.
+                .border_color(design::edge_on(&theme, design::fill(&theme, Tone::Floating)))
                 .text_size(px(12.5))
                 .text_color(theme.text)
                 .cursor_pointer()

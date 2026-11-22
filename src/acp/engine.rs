@@ -39,6 +39,8 @@ mod subagent_update;
 mod room;
 mod secret_ask;
 mod helper_record;
+// What the agent asked of itself to be woken for (`ScheduleWakeup`, `CronCreate`): a Thread that has one to come is not let go of.
+mod wakeups;
 #[cfg(unix)]
 pub(super) use self::client_terminal::end_all_from_signal;
 
@@ -1010,6 +1012,8 @@ pub struct Engine {
     tray: tray::Tray,
     /// The rows that the words of the helpers of an agent that keeps them in a file of its own were given, as they are numbered from one read to the next (`helper_record.rs`).
     helper_words: super::omp_helper::Words,
+    /// What the agent asked of itself to be woken for, and has not had yet (`wakeups.rs`): a Thread that has something to come is not let go of.
+    wakeups: wakeups::Wakeups,
 }
 
 /// A sign-in that is run at the terminal: what it is called, and what the engine was at when it began (which is what it is
@@ -1169,6 +1173,7 @@ impl Engine {
             text_only: text_only::TextOnly::default(),
             tray: tray::Tray::default(),
             helper_words: super::omp_helper::Words::default(),
+            wakeups: wakeups::Wakeups::default(),
         };
         // The card of the agent says which words stand in front of a title and name no kind (`kindless_title_words`, b782).
         let kindless = engine.vendor().map_or(&[][..], |card| card.acp_quirks.kindless_title_words());

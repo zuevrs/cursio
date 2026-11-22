@@ -66,3 +66,6 @@ mod flags_tests;
 mod says_tests;
 #[cfg(test)]
 mod grips_tests;
+// What the guide says of the side card is what the card does: its button, its chip and its Escape, by the words they wear.
+#[cfg(test)]
+mod guide_tests;

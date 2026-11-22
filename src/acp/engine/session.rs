@@ -137,6 +137,8 @@ impl Engine {
         self.enter(Phase::Init(id));
         // A connection that is new has not been said not to read yet.
         self.not_read_said = false;
+        // Nor has it the wakeups and the crons of the program before it: they lived in that program.
+        self.wakeups.forget();
         out.push(Out::Agent(request(id, "initialize", initialize_params(self.vendor(), self.opts.interactive, self.serves_terminals()))));
     }
 
