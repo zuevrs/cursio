@@ -2,7 +2,8 @@
 //! goes back, and what the bridge does with it. THE COMMON FORM comes first, as the fixture: the one that omp makes of the older shape of questions
 //! (`legacyQuestionsHtml`: a `fieldset` and a `legend` for each question, a radio or a checkbox in a `label` for each option, a `textarea` for a question with no options),
 //! and every shape of answer is made from it. The shape of omp's own check is what `answered` keeps to (omp throws at an answer that breaks a rule, and the person's turn is
-//! lost), so a rule that is broken is a card asked again, never a `data` that omp refuses. No real omp is run: the frames are the ones that omp's types say.
+//! lost), so a rule that is broken is a card asked again, never a `data` that omp refuses. No real omp is run by a test: `MODEL_FORM` and `LEGACY` are two pages word for word from a
+//! capture of the real omp 19.1.0 (with the `data` that it took), and the other frames are the ones that omp's types say.
 
 use super::*;
 use crate::acp::omp_form::{Answered, Retry, answered, card};
@@ -403,8 +404,8 @@ fn fields_that_share_a_name_are_asked_once_and_not_twice() {
     let asked = properties(page);
     let mut keys: Vec<&str> = asked.keys().map(String::as_str).collect();
     keys.sort_unstable();
-    assert_eq!(keys, ["q0", "q0__other", "q3"], "one card for each name");
-    let data = data_of(page, json!({"q0": "1", "q3": "why"}));
+    assert_eq!(keys, ["q0", "q0__other", "q2"], "one card for each name: the places are those of the fields, and the second `y` is the fourth");
+    let data = data_of(page, json!({"q0": "1", "q2": "why"}));
     assert_eq!(data["x"], "b", "the text of the same name takes the entry too and has no rule that it breaks");
     assert_eq!(data["y"], "why");
 }
@@ -429,8 +430,8 @@ fn only_the_first_form_of_a_page_is_read_and_a_page_with_none_is_read_whole() {
     let page = "<p>Before</p><form><input name=\"in\"></form><form><input name=\"second\"></form><input name=\"after\">";
     assert_eq!(properties(page).len(), 1);
     assert_eq!(properties("<div><input name=\"a\"><input name=\"b\"></div>").len(), 2);
-    // A form inside a form is the form that is open already.
-    assert_eq!(properties("<form><input name=\"a\"><form><input name=\"b\"></form><input name=\"c\"></form>").len(), 3);
+    // A form inside a form is the form that is open already, and the first `</form>` closes it, as a browser reads it: what stands after is no part of the form.
+    assert_eq!(properties("<form><input name=\"a\"><form><input name=\"b\"></form><input name=\"c\"></form>").len(), 2);
     // A page that is only part of a form is read as far as it goes.
     assert_eq!(properties("<form><fieldset><legend>Which").len(), 0);
     assert_eq!(properties("<form><input name=\"a\"><input name=\"b").len(), 1, "a tag that was not finished is no tag");
