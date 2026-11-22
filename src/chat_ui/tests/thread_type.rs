@@ -68,12 +68,10 @@ fn the_row_of_a_tool_is_a_box_of_its_line_and_two_points_that_takes_one_line_of_
 }
 
 /// A heading is set on a line of whole points, so that the rows under it stand on the grid that the lines of the prose and of a row of work stand on: GPUI draws a line at the half
-/// point at the finest, and 1.3 of 19 is 24.7 (drawn 24.5), of 16.5 21.45 (drawn 21.5), of 15 19.5.
+/// point at the finest, and 1.3 of a size that is not whole is not.
 #[test]
 fn a_heading_is_set_on_a_line_of_whole_points_and_the_head_of_a_plan_on_the_line_of_a_row_of_work() {
     assert_eq!(code_blocks::HEADING_LINE, 1.3, "Cursor glass's line of a heading");
-    let lines: Vec<f32> = (1..=6).map(code_blocks::heading_line).collect();
-    assert_eq!(lines, [31.0, 25.0, 21.0, 20.0, 20.0, 20.0], "the line of each level, in whole points");
     for level in 1..=6u8 {
         let (size, line) = (code_blocks::heading_size(level), code_blocks::heading_line(level));
         assert_eq!(line.fract(), 0.0, "level {level}: a whole number of points");
@@ -90,8 +88,25 @@ fn a_heading_is_set_on_a_line_of_whole_points_and_the_head_of_a_plan_on_the_line
 #[test]
 fn the_headings_step_down_to_the_size_of_the_prose() {
     let sizes: Vec<f32> = (1..=6).map(code_blocks::heading_size).collect();
-    assert_eq!(sizes[..3], [24.0, 19.0, 16.5], "Cursor glass's three heading steps");
     assert!(sizes.windows(2).all(|pair| pair[0] >= pair[1]), "a lower heading is never bigger: {sizes:?}");
     assert_eq!(sizes[3], PROSE, "the fourth level and the rest are the size of the words they stand over");
     assert!(sizes[2] > PROSE, "even the third is a step over the prose");
+}
+
+/// The size of each of the first three headings is a multiple of the Thread's text, so that a heading follows the text where the text changes; the lines they are set on are whole
+/// points that step down from one level to the next, and no heading is smaller, or on a shorter line, than one that is set in the text's own size would be.
+#[test]
+fn the_headings_are_multiples_of_the_prose_on_whole_lines_that_step_down_and_none_is_under_the_text() {
+    for (at, step) in code_blocks::HEADING_STEPS.iter().enumerate() {
+        let level = u8::try_from(at + 1).expect("a level of heading");
+        assert_eq!(code_blocks::heading_size(level), PROSE * step, "level {level} is {step} of the text");
+        assert!(*step > 1.0, "level {level} is a step over the text");
+    }
+    assert!(code_blocks::HEADING_STEPS.windows(2).all(|pair| pair[0] > pair[1]), "each level is a smaller multiple than the one before it: {:?}", code_blocks::HEADING_STEPS);
+    let lines: Vec<f32> = (1..=6).map(code_blocks::heading_line).collect();
+    assert!(lines.iter().all(|line| line.fract() == 0.0), "every line is whole points: {lines:?}");
+    assert!(lines.windows(2).all(|pair| pair[0] >= pair[1]), "a lower heading is never on a taller line: {lines:?}");
+    let own_line = (PROSE * code_blocks::HEADING_LINE + 0.5).floor();
+    assert!(lines.iter().all(|line| *line >= own_line), "no heading is on a shorter line than a heading in the text's own size: {lines:?} against {own_line}");
+    assert!((1..=6).map(code_blocks::heading_size).all(|size| size >= PROSE), "none is smaller than the text");
 }
