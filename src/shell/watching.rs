@@ -103,7 +103,7 @@ fn far_exec(spec: &MachineConfig, args: &[&str]) -> Result<remote::Executed, Str
     match hear.recv_timeout(LIMIT) {
         Ok(Ok(done)) => Ok(done),
         Ok(Err(error)) => Err(error.to_string()),
-        Err(_) => Err(format!("no answer in {}", crate::elapsed::span(LIMIT.as_secs()))),
+        Err(_) => Err(tr_f!("no answer in {time}", time = crate::elapsed::span(LIMIT.as_secs()))),
     }
 }
 
@@ -133,7 +133,7 @@ fn why_of(done: &remote::Executed) -> String {
     let said = if done.stderr.trim().is_empty() { &done.stdout } else { &done.stderr };
     let line = line_of(said);
     let line = line.strip_prefix("cursio: ").unwrap_or(line);
-    let exit = format!(" (exit {})", done.code);
+    let exit = tr_f!(" (exit {code})", code = done.code);
     format!("{}{exit}", crate::graphemes::head(line, MOST_LINE - exit.chars().count()))
 }
 
@@ -188,10 +188,10 @@ fn send_by(there: &mut dyn FnMut(&[&str]) -> Result<remote::Executed, String>, p
             let done = there(&["answer", "--label", label, &pane, &(option + 1).to_string()]).map_err(NotSent::away)?;
             match done.code {
                 0 => Ok(()),
-                1 if done.stderr.contains("nothing is being asked") => Err(NotSent::refused("nothing is being asked there any more")),
-                1 => Err(NotSent::refused("it asks something else now")),
+                1 if done.stderr.contains("nothing is being asked") => Err(NotSent::refused(tr!("nothing is being asked there any more"))),
+                1 => Err(NotSent::refused(tr!("it asks something else now"))),
                 // A Cursio there from before `--label` does not know the word, and presses nothing: it is not asked again as two calls.
-                _ if done.stderr.contains("--label") => Err(NotSent::refused("update Cursio there")),
+                _ if done.stderr.contains("--label") => Err(NotSent::refused(tr!("update Cursio there"))),
                 _ => Err(NotSent::refused(why_of(&done))),
             }
         }
@@ -533,8 +533,8 @@ impl Shell {
                         Some(held) => held.stage = rail::Stage::Failed(why),
                         // Another answer was picked meanwhile, and the card has nothing to show this on: it is said anyway.
                         None => {
-                            let machine = key.0.as_deref().unwrap_or("this computer");
-                            self.notifier.announce("Cursio", &format!("Not sent to {machine}: {why}"), cx);
+                            let machine = key.0.as_deref().unwrap_or(tr!("this computer"));
+                            self.notifier.announce(tr!("Cursio"), &tr_f!("Not sent to {machine}: {why}", machine = machine, why = why), cx);
                         }
                     }
                 }
@@ -549,7 +549,7 @@ impl Shell {
         let title = self.rail.state.read(cx).agents.iter().find(|agent| &agent.key == key).map(|agent| agent.title().to_string());
         let held = rail::Pending {
             key: key.clone(),
-            title: title.unwrap_or_else(|| "the agent".to_string()),
+            title: title.unwrap_or_else(|| tr!("the agent").to_string()),
             option: 0,
             label: text.to_string(),
             hold: 0.0,
@@ -565,9 +565,9 @@ impl Shell {
         let title = self.rail.state.read(cx).agents.iter().find(|agent| &agent.key == key).map(|agent| agent.title().to_string());
         let held = rail::Pending {
             key: key.clone(),
-            title: title.unwrap_or_else(|| "the agent".to_string()),
+            title: title.unwrap_or_else(|| tr!("the agent").to_string()),
             option: 0,
-            label: "Stop".to_string(),
+            label: tr!("Stop").to_string(),
             hold: 0.0,
             serial: self.rail_answers,
             stage: rail::Stage::Sending,

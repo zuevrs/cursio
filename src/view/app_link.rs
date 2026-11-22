@@ -10,11 +10,11 @@ use super::*;
 use crate::links::apps::{self, Door};
 
 /// What the sheet says over the address.
-pub(crate) const TITLE: &str = "Open this link in another program?";
+pub(crate) const TITLE: &str = tr_const!("Open this link in another program?");
 /// The three answers.
-pub(crate) const OPEN: &str = "Open";
-pub(crate) const ALWAYS: &str = "Always open this kind";
-pub(crate) const CANCEL: &str = "Cancel";
+pub(crate) const OPEN: &str = tr_const!("Open");
+pub(crate) const ALWAYS: &str = tr_const!("Always open this kind");
+pub(crate) const CANCEL: &str = tr_const!("Cancel");
 
 /// A link that a press asked to open, waiting for an answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -75,7 +75,7 @@ impl TerminalView {
             return None;
         };
         let theme = self.theme;
-        let kind = SharedString::from(format!("{}: links open another program on this Mac.", pending.scheme));
+        let kind = SharedString::from(tr_f!("{}: links open another program on this Mac.", pending.scheme));
         let address = SharedString::from(apps::shown(&pending.uri));
         let cancel = probe::named(
             div()
@@ -96,7 +96,7 @@ impl TerminalView {
                         this.cancel_link(cx);
                     }),
                 )
-                .child(CANCEL),
+                .child(tr!(CANCEL)),
             || "app-link-cancel".to_string(),
         );
         let always = probe::named(
@@ -118,7 +118,7 @@ impl TerminalView {
                         this.confirm_link(true, cx);
                     }),
                 )
-                .child(ALWAYS),
+                .child(tr!(ALWAYS)),
             || "app-link-always".to_string(),
         );
         let open = probe::named(
@@ -138,7 +138,7 @@ impl TerminalView {
                         this.confirm_link(false, cx);
                     }),
                 )
-                .child(OPEN),
+                .child(tr!(OPEN)),
             || "app-link-open".to_string(),
         );
         let card = div()
@@ -154,7 +154,7 @@ impl TerminalView {
             .text_size(px(13.0))
             .text_color(theme.text)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(div().font_weight(FontWeight::BOLD).child(TITLE))
+            .child(div().font_weight(FontWeight::BOLD).child(tr!(TITLE)))
             .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(kind))
             .child(
                 div()
@@ -173,7 +173,7 @@ impl TerminalView {
                     .items_center()
                     .justify_between()
                     .pt(px(2.0))
-                    .child(div().text_size(px(11.0)).text_color(theme.text_faint).child("Enter to open \u{b7} Esc to cancel"))
+                    .child(div().text_size(px(11.0)).text_color(theme.text_faint).child(tr!("Enter to open \u{b7} Esc to cancel")))
                     .child(div().flex().gap(px(8.0)).child(cancel).child(always).child(open)),
             );
         Some(

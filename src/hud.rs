@@ -30,7 +30,7 @@ pub enum Dot {
 pub fn look(caption: &Caption) -> Look {
     match caption {
         Caption::Listening(words) if words.trim().is_empty() => Look {
-            text: "Listening…".to_string(),
+            text: tr!("Listening…").to_string(),
             muted: true,
             dot: Dot::Red,
         },

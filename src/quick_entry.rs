@@ -60,7 +60,7 @@ impl Target {
         }
         match &agent.ask {
             Some(ask) => Target::Waiting { pane, name, place, ask: ask.question.clone(), choices: ask.choices.clone(), words: ask.words },
-            None => Target::Waiting { pane, name, place, ask: "Needs you".to_string(), choices: Vec::new(), words: true },
+            None => Target::Waiting { pane, name, place, ask: tr!("Needs you").to_string(), choices: Vec::new(), words: true },
         }
     }
 
@@ -79,9 +79,9 @@ impl Target {
     pub fn label(&self) -> String {
         match self {
             Target::Agent { name, .. } | Target::Waiting { name, .. } => name.clone(),
-            Target::NewChat { project: Some(project) } => format!("New Thread in {project}"),
-            Target::NewChat { project: None } => "New Thread".to_string(),
-            Target::NewTask => "New Task\u{2026}".to_string(),
+            Target::NewChat { project: Some(project) } => tr_f!("New Thread in {project}", project = project),
+            Target::NewChat { project: None } => tr!("New Thread").to_string(),
+            Target::NewTask => tr!("New Task\u{2026}").to_string(),
         }
     }
 
@@ -96,8 +96,8 @@ impl Target {
     /// What the empty field says.
     pub fn placeholder(&self) -> String {
         match self {
-            Target::Waiting { name, .. } => format!("Reply to {name}\u{2026}"),
-            _ => "Ask an agent, reply to an ask, or start a new Thread\u{2026}".to_string(),
+            Target::Waiting { name, .. } => tr_f!("Reply to {name}\u{2026}", name = name),
+            _ => tr!("Ask an agent, reply to an ask, or start a new Thread\u{2026}").to_string(),
         }
     }
 }
@@ -241,9 +241,9 @@ impl Chip {
     /// The chip of a file on this Mac. A folder is not one (only files go with a message), nor is what is not there.
     pub fn of(path: &Path) -> Result<Chip, String> {
         let name = name_of(path);
-        let meta = std::fs::metadata(path).map_err(|_| format!("{name} is not there"))?;
+        let meta = std::fs::metadata(path).map_err(|_| tr_f!("{name} is not there", name = name))?;
         if !meta.is_file() {
-            return Err(format!("{name} is not a file: only files go with a message"));
+            return Err(tr_f!("{name} is not a file: only files go with a message", name = name));
         }
         Ok(Chip { path: path.to_path_buf(), picture: crate::chat_ui::is_picture(path), size: meta.len() })
     }
@@ -341,14 +341,14 @@ pub fn carry(lands: Lands, far: bool, who: &str, chips: &Chips) -> Result<Carry,
         return Ok(Carry::default());
     }
     if far {
-        return Err(format!("{who} is on another computer, which cannot read a file from this one: take the files off to send"));
+        return Err(tr_f!("{who} is on another computer, which cannot read a file from this one: take the files off to send", who = who));
     }
     let mut out = Carry::default();
     for chip in chips.iter() {
         match lands {
             Lands::Chat { pictures } => {
                 if chip.size > crate::chat::MOST_FILE {
-                    return Err(format!("{} is larger than {} MB: take it off to send", chip.name(), crate::chat::MOST_FILE >> 20));
+                    return Err(tr_f!("{} is larger than {} MB: take it off to send", chip.name(), crate::chat::MOST_FILE >> 20));
                 }
                 // An agent that takes no pictures is given the path of one in words, as the chat's own field offers it.
                 if chip.picture && !pictures {
@@ -548,7 +548,7 @@ fn open_keys() -> &'static str {
 
 /// What the foot of the bar says of its two keys: `Return send, ⌘Return send and open` on a Mac, and on a PC the same in a PC's words (`Enter send, Ctrl+Enter send and open`).
 pub fn foot_words() -> String {
-    format!("{} send, {} send and open", crate::keymap::live::chord_or("Return", "enter"), open_keys())
+    tr_f!("{} send, {} send and open", crate::keymap::live::chord_or("Return", "enter"), open_keys())
 }
 
 /// What a send of `text` comes to for `target`; `files` is that files are on the bar, which can go alone, without words.
@@ -561,16 +561,16 @@ pub fn plan(target: &Target, text: &str, files: bool) -> Plan {
         Target::Agent { pane, .. } => Plan::Say { pane: pane.clone(), text },
         // What an agent asks is answered in words (or by a choice): a file is no answer, and does not go with one.
         Target::Waiting { name, .. } if files => {
-            Plan::Refuse(format!("A reply to {name} takes words only: take the files off to answer, or send them when it has answered"))
+            Plan::Refuse(tr_f!("A reply to {name} takes words only: take the files off to answer, or send them when it has answered", name = name))
         }
         Target::Waiting { pane, name, choices, words, .. } => {
             if *words {
                 Plan::Reply { pane: pane.clone(), text }
             } else if choices.is_empty() {
-                Plan::Refuse(format!("{name} asks in its Thread: open it with {} to answer", open_keys()))
+                Plan::Refuse(tr_f!("{name} asks in its Thread: open it with {} to answer", open_keys(), name = name))
             } else {
                 let from_to = if choices.len() == 1 { "1".to_string() } else { format!("1-{}", choices.len()) };
-                Plan::Refuse(format!("{name} asks to choose: press {from_to}, or answer in Cursio"))
+                Plan::Refuse(tr_f!("{name} asks to choose: press {from_to}, or answer in Cursio", name = name, from_to = from_to))
             }
         }
         Target::NewChat { .. } => Plan::NewChat { text },
@@ -618,8 +618,8 @@ pub fn wanted_key(spec: &str) -> WantedKey {
 pub fn key_problem(key: &WantedKey, error: &str) -> Option<String> {
     match key {
         WantedKey::None => None,
-        WantedKey::Key(key) => Some(format!("Quick Entry: {} is not available: {error}", key.describe())),
-        WantedKey::Invalid(why) => Some(format!("Quick Entry: the shortcut in the settings is not valid: {why}")),
+        WantedKey::Key(key) => Some(tr_f!("Quick Entry: {} is not available: {error}", key.describe(), error = error)),
+        WantedKey::Invalid(why) => Some(tr_f!("Quick Entry: the shortcut in the settings is not valid: {why}", why = why)),
     }
 }
 

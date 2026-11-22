@@ -254,7 +254,7 @@ impl Shell {
             .filter(|title| !title.is_empty())
             .or_else(|| menu.as_ref().and_then(|menu| menu.question.clone()))
             .or_else(|| agent.message.clone())
-            .unwrap_or_else(|| "Needs you".to_string());
+            .unwrap_or_else(|| tr!("Needs you").to_string());
         let words = quick_entry::words_answer(way, &choices, typed, waiting.is_some_and(|waiting| waiting.free_text));
         Ask { question, choices, words }
     }
@@ -404,7 +404,7 @@ impl Shell {
     /// program in a terminal is typed their paths (`quick_entry::carry` decides). An agent on another computer cannot read them.
     fn quick_say(&mut self, key: &rail::Key, text: &str, who: &str, chips: &Chips, cx: &mut Context<Self>) -> Result<(), String> {
         let Some(workspace) = self.workspace_of(&key.0) else {
-            return Err("That computer is not open".to_string());
+            return Err(tr!("That computer is not open").to_string());
         };
         let lands = workspace.read(cx).quick_lands(key.1, cx);
         let carry = quick_entry::carry(lands, key.0.is_some(), who, chips)?;
@@ -415,7 +415,7 @@ impl Shell {
     /// a moment ago, or an ask that is gone, is not typed over.
     fn quick_reply(&mut self, key: &rail::Key, text: &str, cx: &mut Context<Self>) -> Result<(), String> {
         let Some(workspace) = self.workspace_of(&key.0) else {
-            return Err("That computer is not open".to_string());
+            return Err(tr!("That computer is not open").to_string());
         };
         // A chat's question is answered through the chat (the rail's reply is typed into a terminal and would not answer it). The queue is
         // told after, so that a send that failed uses nothing of the ask up and the words can be sent again.
@@ -428,7 +428,7 @@ impl Shell {
         }
         self.asks_refused = None;
         if !self.take_reply(key, text, cx) {
-            return Err(self.asks_refused.take().map_or_else(|| "That is not asked any more".to_string(), |refused| refused.words()));
+            return Err(self.asks_refused.take().map_or_else(|| tr!("That is not asked any more").to_string(), |refused| refused.words()));
         }
         workspace.update(cx, |workspace, cx| workspace.reply_to(key.1, text, cx));
         self.move_on(key, cx);
@@ -473,7 +473,7 @@ impl Shell {
             return;
         };
         if self.quick_menu(pane, cx).is_none_or(|menu| menu.options.get(option).is_none()) {
-            self.quick_says("That question is not on its screen any more".to_string(), cx);
+            self.quick_says(tr!("That question is not on its screen any more").to_string(), cx);
             return;
         }
         self.asks_refused = None;

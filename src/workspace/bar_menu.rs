@@ -102,17 +102,17 @@ pub(super) fn more_lines(facts: &MoreFacts) -> Vec<MoreLine> {
         lines.push(made);
     }
     let mut rest = vec![
-        line("Automations", "bar-schedules", MoreDo::Schedules, assets::CALENDAR_CLOCK, true, Some(facts.schedules.clone()), None),
+        line(tr!("Automations"), "bar-schedules", MoreDo::Schedules, assets::CALENDAR_CLOCK, true, Some(facts.schedules.clone()), None),
         // Where the Usage foot of the Sessions panel went: what each agent says of its plan, and what the agents used (called `Usage and limits` since fix417, his A852: he did not
         // know what `Subscriptions` was for). The probe name stays.
-        line("Usage and limits", "bar-subscriptions", MoreDo::Subscriptions, assets::SPARKLES, true, None, None),
+        line(tr!("Usage and limits"), "bar-subscriptions", MoreDo::Subscriptions, assets::SPARKLES, true, None, None),
     ];
     if facts.computers {
-        rest.push(line("Computers\u{2026}", "bar-computers", MoreDo::Computers, assets::SERVER, true, None, None));
+        rest.push(line(tr!("Computers\u{2026}"), "bar-computers", MoreDo::Computers, assets::SERVER, true, None, None));
     }
     // Where the window's settings are. Customize view is no line of this menu (fix417, his A852: the settings have all of it); the View menu and the palette open it.
     let mut own = vec![
-        line("Settings", "settings", MoreDo::Settings, assets::SETTINGS, true, None, crate::keymap::live::hint("open-settings")),
+        line(tr!("Settings"), "settings", MoreDo::Settings, assets::SETTINGS, true, None, crate::keymap::live::hint("open-settings")),
     ];
     rest[0].rule = !lines.is_empty();
     own[0].rule = true;
@@ -148,7 +148,7 @@ impl Workspace {
             controls::bar_button(name, assets::MORE, theme)
                 .selected(menu_open)
                 .opens_list(menu_open)
-                .tooltip(widgets::tip("More", None, None, theme))
+                .tooltip(widgets::tip(tr!("More"), None, None, theme))
                 .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                     if in_foot {
                         this.open_foot_menu(event.position(), window, cx);

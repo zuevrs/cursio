@@ -97,11 +97,11 @@ impl Shell {
         }
         let config = &self.config;
         let wanted: [(bool, hotkey::Slot, &str, Pressed, &str); 4] = [
-            (config.hotkey.enabled, hotkey::Slot::Window, &config.hotkey.key, summon::shortcut, "Show Cursio"),
-            (config.rail.show != Show::Never && !config.rail.key.trim().is_empty(), hotkey::Slot::Rail, &config.rail.key, summon::inbox_key, "Answer agents"),
-            (!config.next_waiting.trim().is_empty(), hotkey::Slot::NextWaiting, &config.next_waiting, summon::next_waiting_key, "Next agent that waits"),
+            (config.hotkey.enabled, hotkey::Slot::Window, &config.hotkey.key, summon::shortcut, tr!("Show Cursio")),
+            (config.rail.show != Show::Never && !config.rail.key.trim().is_empty(), hotkey::Slot::Rail, &config.rail.key, summon::inbox_key, tr!("Answer agents")),
+            (!config.next_waiting.trim().is_empty(), hotkey::Slot::NextWaiting, &config.next_waiting, summon::next_waiting_key, tr!("Next agent that waits")),
             // The small bar over every window (`quick.rs`), which the key brings and takes away.
-            (!config.quick_entry.key.trim().is_empty(), hotkey::Slot::QuickEntry, &config.quick_entry.key, summon::quick_entry_key, "Quick Entry"),
+            (!config.quick_entry.key.trim().is_empty(), hotkey::Slot::QuickEntry, &config.quick_entry.key, summon::quick_entry_key, tr!("Quick Entry")),
         ];
         let mut problems: [Option<String>; 4] = [None, None, None, None];
         let mut keys = Vec::new();
@@ -114,12 +114,12 @@ impl Shell {
                     Ok(held) => keys.push(held),
                     Err(error) => {
                         eprintln!("cursio: the shortcut {} is not available: {error}", key.describe());
-                        problems[at] = Some(format!("{name}: {} is not available: {error}", key.describe()));
+                        problems[at] = Some(tr_f!("{name}: {} is not available: {error}", key.describe(), name = name, error = error));
                     }
                 },
                 Err(error) => {
                     eprintln!("cursio: the shortcut of {name} in the settings is not valid: {error}");
-                    problems[at] = Some(format!("{name}: the shortcut in the settings is not valid: {error}"));
+                    problems[at] = Some(tr_f!("{name}: the shortcut in the settings is not valid: {error}", name = name, error = error));
                 }
             }
         }

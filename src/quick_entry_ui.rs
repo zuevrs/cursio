@@ -170,7 +170,7 @@ impl QuickEntryView {
             match Chip::of(&path) {
                 Ok(chip) => {
                     if self.chips.add(chip) == Added::Full {
-                        self.note = Some(format!("{} files are the most that go with a message", quick_entry::MOST_CHIPS));
+                        self.note = Some(tr_n!(quick_entry::MOST_CHIPS, "{n} file is the most that goes with a message", "{n} files are the most that go with a message"));
                     }
                 }
                 Err(why) => self.note = Some(why),
@@ -194,7 +194,7 @@ impl QuickEntryView {
         if !self.scripted {
             cx.activate(true);
         }
-        let asked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some("Add".into()) });
+        let asked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some(tr!("Add").into()) });
         cx.spawn_in(window, async move |this, cx| {
             let picked = asked.await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -487,11 +487,11 @@ impl QuickEntryView {
     fn state_words(&self, target: &Target) -> Option<String> {
         let agent = self.agents.iter().find(|agent| Some(&agent.pane) == target.pane())?;
         Some(match agent.look {
-            Look::Waiting => format!("Waiting {}", crate::elapsed::span(agent.secs)),
-            Look::Working => "Working".to_string(),
-            Look::Done => "Done".to_string(),
-            Look::Error => "Failed".to_string(),
-            Look::Idle => "Idle".to_string(),
+            Look::Waiting => tr_f!("Waiting {}", crate::elapsed::span(agent.secs)),
+            Look::Working => tr!("Working").to_string(),
+            Look::Done => tr!("Done").to_string(),
+            Look::Error => tr!("Failed").to_string(),
+            Look::Idle => tr!("Idle").to_string(),
         })
     }
 
@@ -544,7 +544,7 @@ impl QuickEntryView {
                         .truncate()
                         .text_size(px(13.0))
                         .text_color(theme.warn)
-                        .child(div().font_weight(FontWeight::SEMIBOLD).child(format!("{name} asks: {ask}"))),
+                        .child(div().font_weight(FontWeight::SEMIBOLD).child(tr_f!("{name} asks: {ask}", name = name, ask = ask))),
                 )
                 .children(buttons)
                 .into_any_element(),
@@ -606,7 +606,7 @@ impl QuickEntryView {
         let theme = self.theme;
         probe::named(
             widgets::round_button("quick-entry-attach", assets::PLUS, theme, 26.0)
-                .tooltip(widgets::tip("Add files", None, None, theme))
+                .tooltip(widgets::tip(tr!("Add files"), None, None, theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.pick_files(window, cx))),
             || "quick-entry-attach".to_string(),
         )
@@ -618,7 +618,7 @@ impl QuickEntryView {
         let theme = self.theme;
         probe::named(
             widgets::round_button("quick-entry-frame", assets::SCAN, theme, 26.0)
-                .tooltip(widgets::tip(FRAME_TIP, None, None, theme))
+                .tooltip(widgets::tip(tr!(FRAME_TIP), None, None, theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     let (text, chips) = this.draft(cx);
                     cx.emit(QuickEvent::Frame { text, chips });
@@ -639,7 +639,7 @@ impl QuickEntryView {
                 widgets::round_button("quick-entry-voice", assets::MIC, theme, 26.0)
                     // accent: transient — the fill of the voice button while it listens
                     .when(listening, |button| button.bg(mix(theme.chip, theme.accent, 0.45)))
-                    .tooltip(widgets::tip(if listening { "Stop dictating" } else { "Dictate" }, None, None, theme))
+                    .tooltip(widgets::tip(if listening { tr!("Stop dictating") } else { tr!("Dictate") }, None, None, theme))
                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(QuickEvent::Dictate))),
                 || "quick-entry-voice".to_string(),
             )
@@ -701,7 +701,7 @@ impl QuickEntryView {
         let groups = self.groups();
         let mut rows: Vec<AnyElement> = Vec::new();
         let mut at = 0usize;
-        for (heading, group) in [("Waiting for you", &groups.waiting), ("Running or idle", &groups.running), ("Start new", &groups.fresh)] {
+        for (heading, group) in [(tr!("Waiting for you"), &groups.waiting), (tr!("Running or idle"), &groups.running), (tr!("Start new"), &groups.fresh)] {
             if group.is_empty() {
                 continue;
             }
@@ -912,7 +912,7 @@ impl Render for QuickEntryView {
 }
 
 /// The one name of the screen pointer on the Quick Entry frame button, matching the palette and Settings.
-const FRAME_TIP: &str = "Point at the screen";
+const FRAME_TIP: &str = tr_const!("Point at the screen");
 
 #[cfg(test)]
 mod tests {

@@ -163,3 +163,8 @@ the agent	агент
 Only whitespace changed: the letters are the same.	Изменились только пробелы: буквы те же.
 # The cross of the first card, said when it is rested on (`welcome_ui` first moments)
 Skip	Пропустить
+# The Workspace area, first slice (i18n_workspace_a, his A1033): one row for each kind of text that was mended by hand, which its tests read (src/workspace/language_a_tests.rs):
+# the tip of a folded chip (src/tabs.rs, fold_tip), a sentence of the agents' catalogue with a hole (src/catalogue.rs, check_env_name) and the hint of a field that renames a tab (src/tabs.rs, tab_name_hint).
+{n} tabs	{n} вкладка	{n} вкладки	{n} вкладок
+{name} is not the name of a variable: capital letters, digits and _, like MY_AGENT_API_KEY	{name} — не имя переменной: заглавные буквы, цифры и _, например MY_AGENT_API_KEY
+Empty: automatic name	Пусто: автоматическое имя

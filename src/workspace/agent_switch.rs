@@ -25,12 +25,12 @@ use crate::sessions::Product;
 pub(super) fn agent_missing_words(name: &str, install: Option<&str>) -> String {
     match install {
         Some(line) => crate::io_words::with_next(
-            &format!("{name} is not installed"),
-            &format!("The line that installs it is copied; paste it in a Terminal, then choose {name} again: {line}"),
+            &tr_f!("{name} is not installed", name = name),
+            &tr_f!("The line that installs it is copied; paste it in a Terminal, then choose {name} again: {line}", name = name, line = line),
         ),
         None => crate::io_words::with_next(
-            &format!("{name} is not installed, and Cursio does not know a line that installs it"),
-            "Install it the way its own page says, then choose it again; Settings, Agents lists the agents that Cursio can find",
+            &tr_f!("{name} is not installed, and Cursio does not know a line that installs it", name = name),
+            tr!("Install it the way its own page says, then choose it again; Settings, Agents lists the agents that Cursio can find"),
         ),
     }
 }
@@ -196,10 +196,10 @@ pub(super) fn as_asked(entry: &catalogue::Entry, seen: catalogue::State, signed_
 }
 
 /// What a Thread that is a Manager says when it is asked to go on with another agent: its helpers were started from it and report to it.
-pub(super) const MANAGER_LINE: &str = "This Thread is a Manager and stays with its agent: its helpers report to it. Open a new Thread to work with another agent";
+pub(super) const MANAGER_LINE: &str = tr_const!("This Thread is a Manager and stays with its agent: its helpers report to it. Open a new Thread to work with another agent");
 
 /// What the line that says an agent is at work asks for: a turn that goes on is not cut by a choice, and the Thread's Stop is the one way to end it.
-pub(super) const STOP_FIRST: &str = "Stop the agent first, then choose another";
+pub(super) const STOP_FIRST: &str = tr_const!("Stop the agent first, then choose another");
 
 /// Whether the Thread is at work in the sense of a choice of another agent (`chat_is_working`): a turn that goes on, or a question of the agent's that waits for
 /// its answer. The card that says the agent is not signed in is a question with nobody behind it, and the way out of it is another agent (`Continue with` on the
@@ -241,9 +241,9 @@ pub(super) fn is_a_row(entry: &catalogue::Entry, state: &catalogue::State) -> bo
 /// found. The Automation form's chips say every state (`State::short_word`) and are not this.
 fn word_of(state: &catalogue::State) -> &'static str {
     match state {
-        catalogue::State::NeedsSignIn => "Sign in",
-        catalogue::State::Failed(_) => "Failed",
-        catalogue::State::NotFound => "Not installed",
+        catalogue::State::NeedsSignIn => tr!("Sign in"),
+        catalogue::State::Failed(_) => tr!("Failed"),
+        catalogue::State::NotFound => tr!("Not installed"),
         catalogue::State::Ready | catalogue::State::Found => "",
     }
 }
@@ -279,7 +279,7 @@ pub(super) fn agent_rows(
         // What the row's tip says under the command: that it is the default, how much of its plan it has told it has left, why its check failed.
         let mut notes: Vec<String> = Vec::new();
         if default {
-            notes.push("The default".to_string());
+            notes.push(tr!("The default").to_string());
         }
         notes.extend(left_of(entry));
         if let catalogue::State::Failed(why) = &state {
@@ -738,12 +738,12 @@ impl Workspace {
             return;
         }
         if self.session.is_manager(pane) {
-            self.say_why(pane, MANAGER_LINE.to_string(), true, cx);
+            self.say_why(pane, tr!(MANAGER_LINE).to_string(), true, cx);
             return;
         }
         if working {
-            let at_work = if who.trim().is_empty() { "This agent".to_string() } else { who.trim().to_string() };
-            self.say_why(pane, format!("{at_work} is at work. {STOP_FIRST}"), true, cx);
+            let at_work = if who.trim().is_empty() { tr!("This agent").to_string() } else { who.trim().to_string() };
+            self.say_why(pane, tr_f!("{at_work} is at work. {STOP_FIRST}", at_work = at_work, STOP_FIRST = tr!(STOP_FIRST)), true, cx);
             return;
         }
         // The alt key asks for a new tab, as the hand-off door always did: where that cannot be done (an agent that has no session of its own read here)
@@ -810,12 +810,12 @@ impl Workspace {
     #[allow(clippy::too_many_arguments)]
     fn pick_shell_kind(&mut self, pane: PaneId, who: &str, working: bool, said: bool, cwd: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId> {
         if self.session.is_manager(pane) {
-            self.say_why(pane, MANAGER_LINE.to_string(), true, cx);
+            self.say_why(pane, tr!(MANAGER_LINE).to_string(), true, cx);
             return None;
         }
         if working {
-            let at_work = if who.trim().is_empty() { "This agent".to_string() } else { who.trim().to_string() };
-            self.say_why(pane, format!("{at_work} is at work. {STOP_FIRST}"), true, cx);
+            let at_work = if who.trim().is_empty() { tr!("This agent").to_string() } else { who.trim().to_string() };
+            self.say_why(pane, tr_f!("{at_work} is at work. {STOP_FIRST}", at_work = at_work, STOP_FIRST = tr!(STOP_FIRST)), true, cx);
             return None;
         }
         if said || !self.folder_is_there(cwd.as_deref(), cx) {
@@ -897,7 +897,7 @@ impl Workspace {
             .source_of_pane(pane, cx)
             .map(|source| source.product.name().to_string())
             .filter(|name| !name.is_empty())
-            .unwrap_or_else(|| if who.trim().is_empty() { "This agent".to_string() } else { who.trim().to_string() });
+            .unwrap_or_else(|| if who.trim().is_empty() { tr!("This agent").to_string() } else { who.trim().to_string() });
         let folder = cwd.as_ref().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
         let (mode, extras) = self.handoff_choice(pane, cx);
         let extras = handoff::Extras { reads_threads: self.thread_reads_threads(&line, cwd.as_deref()), ..extras };
@@ -954,7 +954,7 @@ impl Workspace {
         match self.panes.get(&pane).and_then(|held| held.terminal.read(cx).chat()) {
             None => return,
             Some(log) if is_at_work(log) => {
-                self.say_why(pane, format!("{from_name} is at work. {STOP_FIRST}"), true, cx);
+                self.say_why(pane, tr_f!("{from_name} is at work. {STOP_FIRST}", from_name = from_name, STOP_FIRST = tr!(STOP_FIRST)), true, cx);
                 return;
             }
             Some(_) => {}

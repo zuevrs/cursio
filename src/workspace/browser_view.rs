@@ -93,13 +93,13 @@ const WHEEL_LINE: f32 = 40.0;
 
 /// What "No browser to show" says under its sentence, in view: what to install, or that a browser that is there can be chosen. The pane looks again
 /// by itself (`looks_again`), so there is no button to try again.
-const NO_BROWSER_LINE: &str = "Install Google Chrome, Chromium, Brave or Edge, or choose one that is installed";
+const NO_BROWSER_LINE: &str = tr_const!("Install Google Chrome, Chromium, Brave or Edge, or choose one that is installed");
 
 /// The other way out of "No browser to show", for a person who has a browser that is not looked for: a second quiet line under the first.
-const NO_BROWSER_NAMED: &str = "Or name one with CURSIO_BROWSER=/path/to/it";
+const NO_BROWSER_NAMED: &str = tr_const!("Or name one with CURSIO_BROWSER=/path/to/it");
 
 /// The same for one that `CURSIO_BROWSER` names: the variable is the person's, so the line says where to change it.
-const NO_BROWSER_VARIABLE: &str = "CURSIO_BROWSER names it: change that, or choose another browser here";
+const NO_BROWSER_VARIABLE: &str = tr_const!("CURSIO_BROWSER names it: change that, or choose another browser here");
 
 /// Whether a card that says there is no browser is to look for one again: it is when the browser stands another way than it showed, which is
 /// the person's doing (a browser installed, chosen or taken out) or none's. A card that has a browser, or is looking, is left to its own state.
@@ -108,7 +108,7 @@ fn looks_again(conn: &Conn, now: &browser::Standing) -> bool {
 }
 
 /// What the browser says when its process ended or closed its connection: it is the line under "The browser stopped".
-const BROWSER_STOPPED: &str = "The browser process ended or closed its connection";
+const BROWSER_STOPPED: &str = tr_const!("The browser process ended or closed its connection");
 
 /// What the back and forward buttons of a mouse ask of the browser (the toolbar's arrows ask the same), and nothing for any other button.
 fn navigation_cmd(button: MouseButton) -> Option<Cmd> {
@@ -428,7 +428,7 @@ fn tab_label(tab: &TabInfo) -> String {
         return title.to_string();
     }
     let place = shown_address(&tab.url);
-    if place.is_empty() { "New tab".to_string() } else { place }
+    if place.is_empty() { tr!("New tab").to_string() } else { place }
 }
 
 /// Whether the strip of tabs is drawn under the head: where there is more than one tab to choose among, or the chip that goes to the agent's browser. One tab is the page that the head's
@@ -721,7 +721,7 @@ fn inspect_button_look(
         InspectState::Ready => (theme.text_dim, default_help),
         InspectState::NeedsPage => (
             theme.text_faint,
-            ("Open a page first", "Then Inspect picks an element for the agent"),
+            (tr!("Open a page first"), tr!("Then Inspect picks an element for the agent")),
         ),
     }
 }
@@ -743,12 +743,15 @@ fn merge_frame_at(current: &At, incoming: At) -> At {
 
 /// What is said once an inspected element, a part of the page or the console errors are on the prompt of an agent (`browser_deliver_to_agent`
 /// adds whose it is, and that it was copied). They are ADDED, and nothing is sent: the words wait on the line for the person's own, so the
-/// notices begin with `Added ` (`is_info_notice` reads that), the way the one name of the act (`Add to prompt`) does.
+/// notices begin with `Added ` (`is_info_notice` reads that), the way the one name of the act (`Add to prompt`) does. Because the beginning is what
+/// tells information from a refusal, the notices that `is_info_notice` reads (these, `errors_added`, the ones of `Hover to highlight`, `Open a page first`,
+/// `Drag over the page`, `Cutting out`, `Inspecting element` and `No agent open`) are kept as English in the code, with no row for another language
+/// (a translated one would be drawn as a refusal): to ask them, a notice has to carry its own kind first.
 const ELEMENT_ADDED: &str = "Added the element to the prompt";
 const AREA_ADDED: &str = "Added the area screenshot to the prompt";
 /// What is said when the prompt of a Thread cannot take the element as a chip: it already has all the files that go along with a message.
 /// Its words are on the clipboard, as the others' are, and the Thread says how many files are the most.
-const ELEMENT_NO_ROOM: &str = "No room for the element in the prompt";
+const ELEMENT_NO_ROOM: &str = tr_const!("No room for the element in the prompt");
 
 /// What the browser hands to an agent: words as they are (the console errors, a part of the page), or an element that was picked on a
 /// page, which a Thread takes as a chip (and its picture as another) and a Terminal takes as the words.
@@ -774,8 +777,9 @@ fn errors_added(count: usize) -> String {
 }
 
 /// The title and the line of the tip of the Inspect button and of the Area button: what they do ends on a prompt, and sends nothing.
-const INSPECT_HELP: (&str, &str) = ("Inspect element for agent", "Click an element to add it to the prompt");
-const AREA_HELP: (&str, &str) = ("Add part of the page to the prompt", "Drag over the page to add that part to the prompt");
+const INSPECT_HELP: (&str, &str) = (tr_const!("Inspect element for agent"), tr_const!("Click an element to add it to the prompt"));
+const AREA_HELP: (&str, &str) =
+    (tr_const!("Add part of the page to the prompt"), tr_const!("Drag over the page to add that part to the prompt"));
 
 /// Whether a line said in the foot is information (what to do next, what was added) and not a refusal: it is not drawn as a trouble.
 fn is_info_notice(text: &str) -> bool {
@@ -929,7 +933,7 @@ impl Workspace {
         let pixels = (u32::try_from(size.width.0).unwrap_or(0), u32::try_from(size.height.0).unwrap_or(0));
         let Some(crop) = area::pixels_of(rect, (width, height), pixels) else {
             self.browser.pick = Pick::Armed;
-            self.browser_say("That part is too small: drag over a larger part of the page".to_string(), cx);
+            self.browser_say(tr!("That part is too small: drag over a larger part of the page").to_string(), cx);
             return;
         };
         self.browser.pick = Pick::Off;
@@ -943,7 +947,7 @@ impl Workspace {
                     let text = area::report(&path, size, &url, &title, &errors);
                     this.browser_deliver_to_agent(text, AREA_ADDED, None, cx);
                 }
-                Err(error) => this.browser_say(format!("The picture was not kept: {error}"), cx),
+                Err(error) => this.browser_say(tr_f!("The picture was not kept: {error}", error = error), cx),
             });
         })
         .detach();
@@ -1024,13 +1028,13 @@ impl Workspace {
                     }
                     Handed::Element(element) => chat.add_element(element, window, cx),
                 });
-                let delivered = format!("{} ({agent_name})", if added { notice } else { ELEMENT_NO_ROOM });
+                let delivered = format!("{} ({agent_name})", if added { notice } else { tr!(ELEMENT_NO_ROOM) });
                 browser::viewer::cursio_log(format!(
                     "browser_deliver: target=chat pane={} agent={:?} notice={:?}",
                     pane_id, agent_name, delivered
                 ));
                 self.browser_say(delivered.clone(), cx);
-                self.say_for(pane_id, format!("{delivered} (copied to clipboard)"), false, SAID_FOR, cx);
+                self.say_for(pane_id, tr_f!("{delivered} (copied to clipboard)", delivered = delivered), false, SAID_FOR, cx);
                 return;
             }
             if let Some(held) = self.panes.get(pane_id)
@@ -1057,7 +1061,7 @@ impl Workspace {
                     pane_id, agent_name, delivered
                 ));
                 self.browser_say(delivered.clone(), cx);
-                self.say_for(pane_id, format!("{delivered} (copied to clipboard)"), false, SAID_FOR, cx);
+                self.say_for(pane_id, tr_f!("{delivered} (copied to clipboard)", delivered = delivered), false, SAID_FOR, cx);
                 return;
             }
         }
@@ -1482,7 +1486,7 @@ impl Workspace {
         let texts: Option<Vec<String>> = paths.iter().map(|path| path.to_str().map(str::to_string)).collect();
         match texts {
             Some(paths) => self.browser_send(Cmd::SetFiles { node, paths }),
-            None => self.browser_say("A file with that name cannot be given to a page".to_string(), cx),
+            None => self.browser_say(tr!("A file with that name cannot be given to a page").to_string(), cx),
         }
     }
 
@@ -1643,7 +1647,7 @@ impl Workspace {
             return field.clone();
         }
         let theme = self.theme;
-        let field = cx.new(|cx| Field::new("Type an address", theme, 12.5, window, cx));
+        let field = cx.new(|cx| Field::new(tr!("Type an address"), theme, 12.5, window, cx));
         self.browser.field = Some(field.clone());
         field
     }
@@ -1761,7 +1765,7 @@ impl Workspace {
         let url = match self.machine.as_deref() {
             Some(name) => match self.config.machine(name) {
                 Some(machine) => crate::forward::local_url_for_remote_port(machine, remote_port, &self.config.forwards),
-                None => Err(format!("{name} is not in the config any more.")),
+                None => Err(tr_f!("{name} is not in the config any more.", name = name)),
             },
             None => Ok(crate::forward::browser_url(remote_port)),
         };
@@ -2160,7 +2164,7 @@ impl Workspace {
                 .children(self.browser_remote_ports_bar(cx))
                 .children(self.browser_local_ports_bar(cx))
                 .child(page(
-                    StateBlock::failed(Room::Page, "The browser did not open", Why::said(why, mono), again(true, cx), &theme)
+                    StateBlock::failed(Room::Page, tr!("The browser did not open"), Why::said(why, mono), again(true, cx), &theme)
                         .named("state-browser-failed"),
                 ))
                 .child(self.browser_status(cx))
@@ -2169,29 +2173,29 @@ impl Workspace {
                 .children(self.browser_remote_ports_bar(cx))
                 .children(self.browser_local_ports_bar(cx))
                 .child(page(
-                    StateBlock::failed(Room::Page, "The browser stopped", Why::plain(BROWSER_STOPPED), again(true, cx), &theme)
+                    StateBlock::failed(Room::Page, tr!("The browser stopped"), Why::plain(tr!(BROWSER_STOPPED)), again(true, cx), &theme)
                         .named("state-browser-stopped"),
                 ))
                 .child(self.browser_status(cx))
                 .into_any_element(),
             Conn::Starting => seat()
-                .child(page(block(Phase::Loading, "Looking for the browser\u{2026}".to_string())))
+                .child(page(block(Phase::Loading, tr!("Looking for the browser\u{2026}").to_string())))
                 .child(self.browser_status(cx))
                 .into_any_element(),
             Conn::Off | Conn::Idle => {
                 let has_local_port = !self.browser_local_ports(cx).is_empty();
                 let how = if self.machine.is_some() {
-                    "Type an address above, or localhost:PORT to forward it"
+                    tr!("Type an address above, or localhost:PORT to forward it")
                 } else if has_local_port {
-                    "Type an address or click a port above"
+                    tr!("Type an address or click a port above")
                 } else {
-                    "Type an address above, or let an agent open one"
+                    tr!("Type an address above, or let an agent open one")
                 };
                 seat()
                     .children(self.browser_remote_ports_bar(cx))
                     .children(self.browser_local_ports_bar(cx))
                     // Two lines and no picture, as the empty room of a Thread says its words (b2357): the head over it has the globe already.
-                    .child(page(block(Phase::Empty, "Open a page".to_string()).hint(how).named("state-browser-idle")))
+                    .child(page(block(Phase::Empty, tr!("Open a page").to_string()).hint(how).named("state-browser-idle")))
                     .child(self.browser_status(cx))
                     .into_any_element()
             }
@@ -2271,11 +2275,11 @@ impl Workspace {
                 .items_center()
                 .gap(px(4.0))
                 .child(probe::named(
-                    controls::chip("browser-open-in-panel", format!("Open in the Browser (:{first_remote})"), theme)
+                    controls::chip("browser-open-in-panel", tr_f!("Open in the Browser (:{first_remote})", first_remote = first_remote), theme)
                         .bright(true)
                         .tooltip(widgets::tip(
-                            "Open in the Browser",
-                            Some("Opens the remote port here"),
+                            tr!("Open in the Browser"),
+                            Some(tr!("Opens the remote port here")),
                             None,
                             theme,
                         ))
@@ -2295,14 +2299,14 @@ impl Workspace {
                     };
                     let tip_detail = match entry.local {
                         Some(local) => format!("http://127.0.0.1:{local} \u{2190} 127.0.0.1:{remote}"),
-                        None => format!("Forwards 127.0.0.1:{remote} over SSH and opens it here"),
+                        None => tr_f!("Forwards 127.0.0.1:{remote} over SSH and opens it here", remote = remote),
                     };
                     // What listens is lit with the accent, and what does not is dim: the chip says no more than the port.
                     let chip = controls::chip(("browser-open-port", remote as usize), text, theme);
                     probe::named(
                         // accent: transient — the port chip while it listens
                         (if listening { chip.tint(theme.accent) } else { chip })
-                            .tooltip(widgets::tip_with("Open in the Browser".to_string(), tip_detail, theme))
+                            .tooltip(widgets::tip_with(tr!("Open in the Browser").to_string(), tip_detail, theme))
                             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                 this.browser_open_remote_port(remote, window, cx);
                             })),
@@ -2330,9 +2334,9 @@ impl Workspace {
                 .items_center()
                 .gap(px(4.0))
                 .child(probe::named(
-                    controls::chip("browser-open-local-port", format!("Open localhost:{first_port}"), theme)
+                    controls::chip("browser-open-local-port", tr_f!("Open localhost:{first_port}", first_port = first_port), theme)
                         .bright(true)
-                        .tooltip(widgets::tip("Open local dev server", None, None, theme))
+                        .tooltip(widgets::tip(tr!("Open local dev server"), None, None, theme))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             this.browser_open_url(&format!("http://localhost:{first_port}"), window, cx);
                         })),
@@ -2341,7 +2345,7 @@ impl Workspace {
                 .children(ports.into_iter().map(|port| {
                     probe::named(
                         controls::chip(("browser-open-port", port as usize), format!(":{port}"), theme)
-                            .tooltip(widgets::tip_with("Open in Browser".to_string(), format!("http://localhost:{port}"), theme))
+                            .tooltip(widgets::tip_with(tr!("Open in Browser").to_string(), format!("http://localhost:{port}"), theme))
                             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                 this.browser_open_url(&format!("http://localhost:{port}"), window, cx);
                             })),
@@ -2361,7 +2365,7 @@ impl Workspace {
             probe::named(
                 controls::icon_button("browser-reload", assets::CLOSE, theme)
                     .chrome()
-                    .tooltip(widgets::tip("Stop loading", None, None, theme))
+                    .tooltip(widgets::tip(tr!("Stop loading"), None, None, theme))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.browser_send(Cmd::InputStop))),
                 || "browser-reload".to_string(),
             )
@@ -2369,7 +2373,7 @@ impl Workspace {
             probe::named(
                 controls::icon_button("browser-reload", assets::RELOAD, theme)
                     .chrome()
-                    .tooltip(widgets::tip("Reload", None, None, theme))
+                    .tooltip(widgets::tip(tr!("Reload"), None, None, theme))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.browser_send(Cmd::Reload))),
                 || "browser-reload".to_string(),
             )
@@ -2378,7 +2382,7 @@ impl Workspace {
             probe::named(
                 controls::icon_button("browser-back", assets::ARROW_LEFT, theme)
                     .chrome()
-                    .tooltip(widgets::tip("Back", None, None, theme))
+                    .tooltip(widgets::tip(tr!("Back"), None, None, theme))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.browser_send(Cmd::Back))),
                 || "browser-back".to_string(),
             )
@@ -2386,7 +2390,7 @@ impl Workspace {
             probe::named(
                 controls::icon_button("browser-forward", assets::ARROW_RIGHT, theme)
                     .chrome()
-                    .tooltip(widgets::tip("Forward", None, None, theme))
+                    .tooltip(widgets::tip(tr!("Forward"), None, None, theme))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.browser_send(Cmd::Forward))),
                 || "browser-forward".to_string(),
             )
@@ -2434,7 +2438,7 @@ impl Workspace {
                         .text_center()
                         .text_size(px(12.5))
                         .text_color(if address.is_empty() { theme.text_faint } else { theme.text })
-                        .child(SharedString::from(if address.is_empty() { "Type an address".to_string() } else { address }))
+                        .child(SharedString::from(if address.is_empty() { tr!("Type an address").to_string() } else { address }))
                         .into_any_element(),
                 }),
             || "browser-url".to_string(),
@@ -2468,7 +2472,7 @@ impl Workspace {
                         self.browser.pending.as_deref(),
                         self.browser.inspect_mode,
                     ),
-                    INSPECT_HELP,
+                    (tr!(INSPECT_HELP.0), tr!(INSPECT_HELP.1)),
                     |this, window, cx| this.toggle_browser_inspect(window, cx),
                     cx,
                 )
@@ -2478,7 +2482,7 @@ impl Workspace {
                     "browser-area-shot",
                     assets::MAXIMIZE,
                     if self.browser.pick.is_on() { InspectState::On } else { InspectState::Ready },
-                    AREA_HELP,
+                    (tr!(AREA_HELP.0), tr!(AREA_HELP.1)),
                     |this, window, cx| this.toggle_browser_area(window, cx),
                     cx,
                 )
@@ -2489,7 +2493,7 @@ impl Workspace {
                 probe::named(
                     controls::icon_button("browser-open-outside", assets::OPEN, theme)
                         .chrome()
-                        .tooltip(widgets::tip("Open this page in your browser", Some("Where your passkeys, security keys and saved passwords work"), None, theme))
+                        .tooltip(widgets::tip(tr!("Open this page in your browser"), Some(tr!("Where your passkeys, security keys and saved passwords work")), None, theme))
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.browser_open_page_outside(cx))),
                     || "browser-open-outside".to_string(),
                 )
@@ -2519,16 +2523,16 @@ impl Workspace {
                 .gap(px(8.0))
                 .text_size(px(12.0))
                 .text_color(theme.text)
-                .child(div().flex_1().min_w_0().child("Passkeys and security keys do not work in this block"))
+                .child(div().flex_1().min_w_0().child(tr!("Passkeys and security keys do not work in this block")))
                 .child(probe::named(
-                    controls::chip("browser-passkey-open", "Open in your browser", theme)
+                    controls::chip("browser-passkey-open", tr!("Open in your browser"), theme)
                         .bright(true)
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.browser_open_page_outside(cx))),
                     || "browser-passkey-open".to_string(),
                 ))
                 .child(probe::named(
                     controls::icon_button("browser-passkey-dismiss", assets::CLOSE, theme)
-                        .tooltip(widgets::tip("Dismiss", None, None, theme))
+                        .tooltip(widgets::tip(tr!("Dismiss"), None, None, theme))
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.browser_passkey_dismiss(cx))),
                     || "browser-passkey-dismiss".to_string(),
                 )),
@@ -2676,7 +2680,7 @@ impl Workspace {
     fn browser_newtab(&self, group: Option<SharedString>, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let button = controls::icon_button("browser-newtab", assets::PLUS, theme)
-            .tooltip(widgets::tip("New tab", None, None, theme))
+            .tooltip(widgets::tip(tr!("New tab"), None, None, theme))
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                 this.browser_send(Cmd::NewTab { url: None });
                 this.browser_edit_address(window, cx);
@@ -2873,15 +2877,15 @@ impl Workspace {
                     if blank {
                         page.child(
                             div().size_full().flex().flex_col().child(
-                                state_block(Phase::Empty, Room::Page, "Open a page", &theme)
+                                state_block(Phase::Empty, Room::Page, tr!("Open a page"), &theme)
                                     .icon(assets::GLOBE)
-                                    .hint("Type an address above, or let an agent open one"),
+                                    .hint(tr!("Type an address above, or let an agent open one")),
                             ),
                         )
                     } else {
                         page.child(
                             div().size_full().flex().flex_col().child(
-                                state_block(Phase::Loading, Room::Page, "Loading the page\u{2026}", &theme),
+                                state_block(Phase::Loading, Room::Page, tr!("Loading the page\u{2026}"), &theme),
                             ),
                         )
                     }
@@ -2889,7 +2893,7 @@ impl Workspace {
                 .when(self.browser.inspect_mode, |page| {
                     page.child(browser_banner(
                         "browser-inspect-banner",
-                        "Click an element to add it to the prompt (Esc cancels)",
+                        tr!("Click an element to add it to the prompt (Esc cancels)"),
                         &theme,
                     ))
                 })
@@ -2897,7 +2901,7 @@ impl Workspace {
                 .when(self.browser.pick.is_on(), |page| {
                     page.child(browser_banner(
                         "browser-area-banner",
-                        "Drag over the page to add that part to the prompt (Esc cancels)",
+                        tr!("Drag over the page to add that part to the prompt (Esc cancels)"),
                         &theme,
                     ))
                 })
@@ -2949,8 +2953,8 @@ impl Workspace {
                     .text_color(theme.text_dim)
                     .hover_tone(&theme, Tone::Raised)
                     .tooltip(widgets::tip(
-                        "Take over browser control",
-                        Some("Pauses the agent's browser actions while you use the page"),
+                        tr!("Take over browser control"),
+                        Some(tr!("Pauses the agent's browser actions while you use the page")),
                         None,
                         theme,
                     ))
@@ -2958,7 +2962,7 @@ impl Workspace {
                         this.browser_take_over(cx);
                         this.native_took_over(window, cx);
                     }))
-                    .child("Take over"),
+                    .child(tr!("Take over")),
                 || "browser-take-over".to_string(),
             )
             .into_any_element()
@@ -2977,15 +2981,15 @@ impl Workspace {
                     .selected_tone(&theme, Tone::Raised)
                     .hover_tone(&theme, Tone::Raised)
                     .tooltip(widgets::tip(
-                        "Hand control back to the agent",
-                        Some("Lets the agent drive the browser again"),
+                        tr!("Hand control back to the agent"),
+                        Some(tr!("Lets the agent drive the browser again")),
                         None,
                         theme,
                     ))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                         this.browser_hand_back(window, cx);
                     }))
-                    .child("Hand back"),
+                    .child(tr!("Hand back")),
                 || "browser-hand-back".to_string(),
             )
             .into_any_element()
@@ -3034,7 +3038,7 @@ impl Workspace {
                     .child(line(
                         widgets::dot(theme.text_dim, 6.0).into_any_element(),
                         theme.text,
-                        "You have control".into(),
+                        tr!("You have control").into(),
                         None,
                         Some(hand_back_btn()),
                     )),
@@ -3073,7 +3077,7 @@ impl Workspace {
                         } else {
                             widgets::dot(theme.text_faint, 6.0).into_any_element()
                         };
-                        strip.child(line(dot, theme.text_dim, "The agent is driving".into(), None, Some(take_over_btn())))
+                        strip.child(line(dot, theme.text_dim, tr!("The agent is driving").into(), None, Some(take_over_btn())))
                     }),
                 || "browser-agent".to_string(),
             ))
@@ -3095,17 +3099,13 @@ impl Workspace {
         let title = at.title.trim();
         let standing = match (&said, at.loading) {
             (Some(text), _) => text.clone(),
-            (None, true) if title.is_empty() => "Loading\u{2026}".to_string(),
-            (None, true) => format!("Loading\u{2026} {title}"),
+            (None, true) if title.is_empty() => tr!("Loading\u{2026}").to_string(),
+            (None, true) => tr_f!("Loading\u{2026} {title}", title = title),
             (None, false) if title.is_empty() => shown_address(&at.url),
             (None, false) => title.to_string(),
         };
         let error_count = self.browser.errors.len();
-        let error_label = if error_count == 1 {
-            "1 error".to_string()
-        } else {
-            format!("{error_count} errors")
-        };
+        let error_label = tr_n!(error_count, "{n} error", "{n} errors");
         let is_info_notice = said.as_deref().is_some_and(is_info_notice) || (said.is_some() && self.native_said_info());
         div()
             .flex_none()
@@ -3145,7 +3145,7 @@ impl Workspace {
                         .text_color(theme.danger)
                         .hover_tone(&theme, Tone::Raised)
                         .tooltip(widgets::tip(
-                            "Add console errors to the prompt",
+                            tr!("Add console errors to the prompt"),
                             None,
                             None,
                             theme,
@@ -3171,36 +3171,36 @@ impl Workspace {
         let choose = cx.listener(|this, _: &ClickEvent, _, cx| this.browser_choose(cx));
         match standing {
             browser::Standing::NotOnThisSystemYet => {
-                state_block(Phase::Empty, Room::Page, "The Browser is not on Windows yet", &theme)
+                state_block(Phase::Empty, Room::Page, tr!("The Browser is not on Windows yet"), &theme)
                     .icon(assets::GLOBE)
-                    .hint("It comes in a later build")
+                    .hint(tr!("It comes in a later build"))
                     .named("state-browser-nobrowser")
             }
             browser::Standing::ChosenMissing { path } => {
                 let block = StateBlock::failed(
                     Room::Page,
-                    "The browser you chose is not there",
+                    tr!("The browser you chose is not there"),
                     Why::said(&browser::place_of(path), mono),
-                    Way::new("browser-choose", "Choose a browser\u{2026}", choose),
+                    Way::new("browser-choose", tr!("Choose a browser\u{2026}"), choose),
                     &theme,
                 );
                 // A choice that is the config's own can be taken out here; one that `CURSIO_BROWSER` names is the variable's, and the line says so.
                 let block = match self.config.browser_path.is_some() {
                     // (No line under the buttons for it: `Use the one Cursio finds` says that the choice is taken out and Cursio looks by itself, his A1013d.)
-                    true => block.also("browser-use-found", "Use the one Cursio finds", cx.listener(|this, _: &ClickEvent, _, cx| this.browser_write_path(String::new(), cx))),
-                    false => block.hint(NO_BROWSER_VARIABLE),
+                    true => block.also("browser-use-found", tr!("Use the one Cursio finds"), cx.listener(|this, _: &ClickEvent, _, cx| this.browser_write_path(String::new(), cx))),
+                    false => block.hint(tr!(NO_BROWSER_VARIABLE)),
                 };
                 block.named("state-browser-nobrowser")
             }
             _ => StateBlock::failed(
                 Room::Page,
-                "No browser to show",
-                Why::plain(NO_BROWSER_LINE),
-                Way::new("browser-install", "Install Chrome", cx.listener(|_, _: &ClickEvent, _, cx| crate::links::open(browser::CHROME_PAGE, cx))),
+                tr!("No browser to show"),
+                Why::plain(tr!(NO_BROWSER_LINE)),
+                Way::new("browser-install", tr!("Install Chrome"), cx.listener(|_, _: &ClickEvent, _, cx| crate::links::open(browser::CHROME_PAGE, cx))),
                 &theme,
             )
-            .also("browser-choose", "Choose a browser\u{2026}", choose)
-            .hint(NO_BROWSER_NAMED)
+            .also("browser-choose", tr!("Choose a browser\u{2026}"), choose)
+            .hint(tr!(NO_BROWSER_NAMED))
             .named("state-browser-nobrowser"),
         }
     }
@@ -3208,7 +3208,7 @@ impl Workspace {
     /// `Choose a browser…`: the system's file picker (a script answers it with `answer_paths`) for a program or, on a Mac, an app, written as the key
     /// `browser_path`.
     fn browser_choose(&mut self, cx: &mut Context<Self>) {
-        let asked = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Choose".into()) });
+        let asked = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(tr!("Choose").into()) });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = asked.await
                 && let Some(path) = paths.into_iter().next()

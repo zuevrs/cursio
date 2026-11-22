@@ -156,7 +156,7 @@ pub(super) fn files_sign(at_left: bool) -> &'static str {
 /// where it stands at the right of the panes, and what a press does where it stands at the left, as the list's buttons say it.
 pub(super) fn files_tip(at_left: bool, open: bool) -> &'static str {
     if !at_left {
-        "Files and changes"
+        tr!("Files and changes")
     } else if open {
         tr!("Hide Files and Changes")
     } else {
@@ -305,7 +305,7 @@ impl Workspace {
             .pressed_tone(&theme, Tone::Ground)
             .when_some(cell, |this, cell| this.w(px(cell)).min_w(px(cell)).max_w(px(cell)))
             .flex_none()
-            .tooltip(widgets::tip_with(format!("Unfold {named}"), tip, theme))
+            .tooltip(widgets::tip_with(tr_f!("Unfold {named}", named = named), tip, theme))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 this.unfold_project(&root, cx);
@@ -602,7 +602,7 @@ impl Workspace {
                 let card = (!renaming && !menu_open).then(|| self.facts_card(ix, label.clone(), folder.clone(), cx)).flatten();
                 // A compact chip has no name to read: it says it when it is rested on, unless it has a card that says more.
                 let says = (compact && !menu_open).then(|| {
-                    widgets::tip_with(label.clone(), folder.clone().unwrap_or_else(|| if muted { "Pinned tab, muted" } else { "Pinned tab" }.to_string()), theme)
+                    widgets::tip_with(label.clone(), folder.clone().unwrap_or_else(|| if muted { tr!("Pinned tab, muted") } else { tr!("Pinned tab") }.to_string()), theme)
                 });
                 let chip = chip
                     .when_some(says.filter(|_| card.is_none()), |this, tip| this.tooltip(tip))
@@ -1292,7 +1292,7 @@ impl Workspace {
             controls::bar_button(name, assets::SEARCH, self.theme)
                 // Where the bar's own search lies over a head it comes with that head, as the Files button does (`reveal_over_the_head`); the list's `side-search` never lies over one.
                 .when_some(self.reveal_over_the_head().filter(|_| name == "palette"), |btn, group| btn.shown_with(group))
-                .tooltip(widgets::tip("Search", None, tip_keys("command-palette", "\u{2318}P"), self.theme))
+                .tooltip(widgets::tip(tr!("Search"), None, tip_keys("command-palette", "\u{2318}P"), self.theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                     this.toggle_palette(window, cx);
                 }))
@@ -1464,7 +1464,7 @@ impl Workspace {
             return false;
         }
         if self.tabs.iter().enumerate().all(|(ix, _)| of_it(self, ix)) {
-            self.say_here("Nothing to fold it into: all the tabs are of this project".to_string(), true, cx);
+            self.say_here(tr!("Nothing to fold it into: all the tabs are of this project").to_string(), true, cx);
             return false;
         }
         if of_it(self, self.active) {
@@ -1494,7 +1494,7 @@ impl Workspace {
             Some(root) => {
                 self.fold_project(&root, window, cx);
             }
-            None => self.say_here("This tab is not in a project: there is nothing to fold it with".to_string(), true, cx),
+            None => self.say_here(tr!("This tab is not in a project: there is nothing to fold it with").to_string(), true, cx),
         }
     }
 
@@ -1511,7 +1511,7 @@ impl Workspace {
             }
         }
         if others.is_empty() {
-            self.say_here("There is no other project to fold".to_string(), false, cx);
+            self.say_here(tr!("There is no other project to fold").to_string(), false, cx);
             return;
         }
         for root in others {
@@ -1654,7 +1654,7 @@ impl Workspace {
         let colour = self.project_mark(root.as_deref(), "projects-chip-colour".to_string());
         let (name, branch) = match found {
             Some(found) => (projects::name_of(&found.root), found.branch),
-            None => ("Projects".to_string(), None),
+            None => (tr!("Projects").to_string(), None),
         };
         probe::named(
             controls::chip("projects-chip", name, theme)
@@ -1682,8 +1682,8 @@ impl Workspace {
                     )
                 })
                 .tooltip(widgets::tip(
-                    "Projects",
-                    Some("Go to another project"),
+                    tr!("Projects"),
+                    Some(tr!("Go to another project")),
                     tip_keys("go-to-project", "\u{2318}O"),
                     theme,
                 ))
@@ -1729,13 +1729,13 @@ const BOARD_ICON: &str = assets::KANBAN;
 /// What the door's tip says under the name of the Board: what waits for the person when something does, or else what the Board is. The number
 /// is on the glyph as well.
 fn door_line(alerts: Alerts) -> String {
-    if alerts.total() == 0 { "Agents by state".to_string() } else { alerts.words() }
+    if alerts.total() == 0 { tr!("Agents by state").to_string() } else { alerts.words() }
 }
 
 /// The tip of the door.
 fn door_tip(alerts: Alerts, theme: Theme) -> impl Fn(&mut Window, &mut gpui_kit::App) -> gpui_kit::AnyView + 'static {
     let line = door_line(alerts);
-    move |window, cx| widgets::tip_with("Board".to_string(), line.clone(), theme)(window, cx)
+    move |window, cx| widgets::tip_with(tr!("Board").to_string(), line.clone(), theme)(window, cx)
 }
 
 /// What the strip of tabs lies on, which is the colour its edge fades must end in. The bar paints nothing of its own, so the strip lies on what the window is laid on, which is `header`

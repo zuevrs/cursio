@@ -189,21 +189,21 @@ fn config_stamp() -> Option<Stamp> {
 pub(crate) fn for_next_time(old: &Config, new: &Config) -> Vec<&'static str> {
     let mut later = Vec::new();
     if old.terminal.swap_ctrl_cmd != new.terminal.swap_ctrl_cmd {
-        later.push("the swap of Control and Command");
+        later.push(tr!("the swap of Control and Command"));
     }
     // The system's Reduce transparency and Increase contrast are read once, at the start, and the glass and the edges follow them
     // then; `reduce_motion` is applied at once (`apply_config`).
     if old.font.family != new.font.family {
-        later.push("the font");
+        later.push(tr!("the font"));
     }
     if old.terminal.scrollback != new.terminal.scrollback {
-        later.push("the scrollback");
+        later.push(tr!("the scrollback"));
     }
     if old.window.width != new.window.width || old.window.height != new.window.height {
-        later.push("the window size");
+        later.push(tr!("the window size"));
     }
     if old.hotkey.over_fullscreen != new.hotkey.over_fullscreen {
-        later.push("showing over full-screen apps");
+        later.push(tr!("showing over full-screen apps"));
     }
     later
 }
@@ -855,7 +855,7 @@ impl Shell {
     fn upload_dropped(&mut self, machine: &str, files: &[PathBuf], folder: &str, cx: &mut Context<Self>) {
         let Some(spec) = self.config.machines.iter().find(|spec| spec.name == machine).cloned() else { return };
         let (files, folder) = (files.to_vec(), folder.to_string());
-        self.notifier.announce("Cursio", &format!("Sending to {machine}..."), cx);
+        self.notifier.announce(tr!("Cursio"), &tr_f!("Sending to {machine}...", machine = machine), cx);
         cx.spawn(async move |this, cx| {
             let said = cx
                 .background_executor()
@@ -864,7 +864,7 @@ impl Shell {
                     crate::transfer::upload_dropped(&crate::remote::over(&spec), &spec.host, &files, &folder, &never)
                 })
                 .await;
-            let _ = this.update(cx, |this, cx| this.notifier.announce("Cursio", &said, cx));
+            let _ = this.update(cx, |this, cx| this.notifier.announce(tr!("Cursio"), &said, cx));
         })
         .detach();
     }
@@ -1034,7 +1034,7 @@ impl Shell {
             }
             WorkspaceEvent::OpenMachine(name) => self.open_machine(name, true, window, cx),
             WorkspaceEvent::Tell(text) => {
-                self.notifier.announce("Cursio", text, cx);
+                self.notifier.announce(tr!("Cursio"), text, cx);
                 // A banner is easy to miss and can be switched off: the window says it too, in the workspace that told it when that is
                 // the one in front and the person is in the window. With the window away there is nobody to tell, and the banner is all.
                 if notify::window_active(window) && self.workspace().as_ref() == Some(source) {
@@ -1287,7 +1287,7 @@ impl Shell {
                 if let Some((pane, terminal)) = opened {
                     self.watch_sign_in(*agent, left, pane, &terminal, window, cx);
                 }
-                self.notifier.announce("Cursio", &crate::firstrun::sign_in_note(*agent), cx);
+                self.notifier.announce(tr!("Cursio"), &crate::firstrun::sign_in_note(*agent), cx);
             }
             WelcomeEvent::TypeInNewTab(line) => {
                 // What the same control of Settings, Agents does (`SettingsEvent::TypeInNewTab`): a new shell tab with the line typed and not
@@ -2022,7 +2022,7 @@ impl Shell {
         let text = match std::fs::read_to_string(&path) {
             Ok(text) => text,
             Err(error) => {
-                self.config_trouble(format!("cannot read config.toml: {}; the settings in use stay", crate::io_words::why(&error)), cx);
+                self.config_trouble(tr_f!("cannot read config.toml: {}; the settings in use stay", crate::io_words::why(&error)), cx);
                 return;
             }
         };
@@ -2030,7 +2030,7 @@ impl Shell {
             Ok(config) => config,
             Err(error) => {
                 let at = Config::mistake_in(&text, &error);
-                self.config_trouble(format!("config.toml has a mistake at {at}; the settings in use stay"), cx);
+                self.config_trouble(tr_f!("config.toml has a mistake at {at}; the settings in use stay", at = at), cx);
                 return;
             }
         };
@@ -2043,11 +2043,11 @@ impl Shell {
         // Keys that changed (an agent or a hand wrote them) are told in a line of their own: how many were read and how many were left out.
         let keys_said = (fresh.keys != self.config.keys).then(|| crate::keymap::presets::read_line(&fresh.keys));
         self.apply_config(fresh, window, cx);
-        let first = keys_said.unwrap_or_else(|| "config.toml taken up".to_string());
+        let first = keys_said.unwrap_or_else(|| tr!("config.toml taken up").to_string());
         let said = if later.is_empty() {
             first
         } else {
-            format!("{first}; {} {} for the next time", later.join(" and "), if later.len() == 1 { "is" } else { "are" })
+            tr_n!(later.len(), "{first}; {list} is for the next time", "{first}; {list} are for the next time", first = first, list = later.join(tr!(" and ")))
         };
         if let Some(workspace) = self.workspace() {
             workspace.update(cx, |workspace, cx| workspace.say_here(said, false, cx));
@@ -2063,7 +2063,7 @@ impl Shell {
             workspace.update(cx, |workspace, cx| workspace.say_here(problem.clone(), true, cx));
         }
         if self.config.notifications.enabled {
-            self.notifier.announce("Cursio", &problem, cx);
+            self.notifier.announce(tr!("Cursio"), &problem, cx);
         }
     }
 
@@ -2158,7 +2158,7 @@ impl Shell {
                 // Nobody looks at the log of a program that was started from
                 // the Dock; the menu bar menu says it too.
                 if self.config.notifications.enabled {
-                    self.notifier.announce("Cursio", &problems.join("\n"), cx);
+                    self.notifier.announce(tr!("Cursio"), &problems.join("\n"), cx);
                 }
             }
             if self.style == SummonStyle::Dropdown {
@@ -2215,12 +2215,12 @@ impl Shell {
                     Err(error) => {
                         eprintln!("cursio: the shortcut {} is not available: {error}", hotkey.describe());
                         self.hotkey_problem =
-                            Some(format!("{} is not available: {error}", hotkey.describe()));
+                            Some(tr_f!("{} is not available: {error}", hotkey.describe(), error = error));
                     }
                 },
                 Err(error) => {
                     eprintln!("cursio: [hotkey] key: {error}");
-                    self.hotkey_problem = Some(format!("The shortcut in the settings is not valid: {error}"));
+                    self.hotkey_problem = Some(tr_f!("The shortcut in the settings is not valid: {error}", error = error));
                 }
             }
         }
@@ -2234,12 +2234,12 @@ impl Shell {
                     Err(error) => {
                         eprintln!("cursio: the dictation shortcut {} is not available: {error}", key.describe());
                         self.voice_problem =
-                            Some(format!("Dictation: {} is not available: {error}", key.describe()));
+                            Some(tr_f!("Dictation: {} is not available: {error}", key.describe(), error = error));
                     }
                 },
                 Err(error) => {
                     eprintln!("cursio: [voice] key: {error}");
-                    self.voice_problem = Some(format!("Dictation: the shortcut in the settings is not valid: {error}"));
+                    self.voice_problem = Some(tr_f!("Dictation: the shortcut in the settings is not valid: {error}", error = error));
                 }
             }
         }
@@ -2253,13 +2253,13 @@ impl Shell {
                     Err(error) => {
                         eprintln!("cursio: the shortcut {} is not available: {error}", key.describe());
                         self.inbox_problem =
-                            Some(format!("Answering agents: {} is not available: {error}", key.describe()));
+                            Some(tr_f!("Answering agents: {} is not available: {error}", key.describe(), error = error));
                     }
                 },
                 Err(error) => {
                     eprintln!("cursio: [rail] key: {error}");
                     self.inbox_problem =
-                        Some(format!("Answering agents: the shortcut in the settings is not valid: {error}"));
+                        Some(tr_f!("Answering agents: the shortcut in the settings is not valid: {error}", error = error));
                 }
             }
         }
@@ -2273,13 +2273,13 @@ impl Shell {
                     Err(error) => {
                         eprintln!("cursio: the shortcut {} is not available: {error}", key.describe());
                         self.region_problem =
-                            Some(format!("Pointing at the screen: {} is not available: {error}", key.describe()));
+                            Some(tr_f!("Pointing at the screen: {} is not available: {error}", key.describe(), error = error));
                     }
                 },
                 Err(error) => {
                     eprintln!("cursio: [region] key: {error}");
                     self.region_problem =
-                        Some(format!("Pointing at the screen: the shortcut in the settings is not valid: {error}"));
+                        Some(tr_f!("Pointing at the screen: the shortcut in the settings is not valid: {error}", error = error));
                 }
             }
         }
@@ -2308,13 +2308,13 @@ impl Shell {
                     Err(error) => {
                         eprintln!("cursio: the shortcut {} is not available: {error}", key.describe());
                         self.waiting_problem =
-                            Some(format!("Next agent that waits: {} is not available: {error}", key.describe()));
+                            Some(tr_f!("Next agent that waits: {} is not available: {error}", key.describe(), error = error));
                     }
                 },
                 Err(error) => {
                     eprintln!("cursio: next_waiting: {error}");
                     self.waiting_problem =
-                        Some(format!("Next agent that waits: the shortcut in the settings is not valid: {error}"));
+                        Some(tr_f!("Next agent that waits: the shortcut in the settings is not valid: {error}", error = error));
                 }
             }
         }
@@ -4046,9 +4046,9 @@ impl Shell {
         let on = !self.over_fullscreen;
         self.set_over_fullscreen(on, window, cx);
         let words = if on {
-            "Over full-screen apps: on. The Dock icon is gone; Cursio is in the menu bar"
+            tr!("Over full-screen apps: on. The Dock icon is gone; Cursio is in the menu bar")
         } else {
-            "Over full-screen apps: off. The Dock icon is back"
+            tr!("Over full-screen apps: off. The Dock icon is back")
         };
         self.voice.notice(words.to_string(), Instant::now());
         self.voice_moved(None, window, cx);
@@ -4133,22 +4133,22 @@ impl Shell {
         // its scripts frame again at once.)
         if !self.scripted && self.region_taking.is_some_and(|since| since.elapsed() < Duration::from_secs(5)) {
             if for_bar {
-                self.region_refused("The last picture is still being taken: try again in a moment".to_string(), true, window, cx);
+                self.region_refused(tr!("The last picture is still being taken: try again in a moment").to_string(), true, window, cx);
             }
             return;
         }
         if !cfg!(target_os = "macos") {
-            self.region_refused("Pointing at the screen is for the Mac".to_string(), for_bar, window, cx);
+            self.region_refused(tr!("Pointing at the screen is for the Mac").to_string(), for_bar, window, cx);
             return;
         }
         // The picture is a file on this Mac: a pane on another computer cannot read it.
         if !for_bar && self.list.get(self.active).is_some_and(|machine| machine.spec.is_some()) {
-            self.region_refused("That pane is on another computer: it cannot read a picture from this Mac".to_string(), false, window, cx);
+            self.region_refused(tr!("That pane is on another computer: it cannot read a picture from this Mac").to_string(), false, window, cx);
             return;
         }
         // The picture is for a pane: there is to be one.
         if !for_bar && self.workspace().is_none() {
-            self.region_refused("There is no pane to show the picture to".to_string(), false, window, cx);
+            self.region_refused(tr!("There is no pane to show the picture to").to_string(), false, window, cx);
             return;
         }
         let mode = if region::may_record() { RegionMode::Frame } else { RegionMode::Access };
@@ -4165,7 +4165,7 @@ impl Shell {
             Ok(opened) => opened,
             Err(error) => {
                 eprintln!("cursio: could not draw the frame over the screen: {error:#}");
-                self.region_refused("The frame could not be drawn over the screen".to_string(), for_bar, window, cx);
+                self.region_refused(tr!("The frame could not be drawn over the screen").to_string(), for_bar, window, cx);
                 return;
             }
         };
@@ -4282,7 +4282,7 @@ impl Shell {
                 Err(why) => {
                     let why = region::explain(&why, region::may_record());
                     self.region_note = Some(format!("no picture: {why}"));
-                    crate::quick_entry::Framed::Failed(format!("The picture could not be taken: {why}"))
+                    crate::quick_entry::Framed::Failed(tr_f!("The picture could not be taken: {why}", why = why))
                 }
             };
             self.quick_comes_back(ended, window, cx);
@@ -4292,7 +4292,7 @@ impl Shell {
             Err(why) => {
                 let why = region::explain(&why, region::may_record());
                 self.region_note = Some(format!("no picture: {why}"));
-                self.voice.trouble(format!("The picture could not be taken: {why}"), now);
+                self.voice.trouble(tr_f!("The picture could not be taken: {why}", why = why), now);
                 self.voice_moved(None, window, cx);
             }
             Ok(path) => {
@@ -4308,7 +4308,7 @@ impl Shell {
                 match &at {
                     Shown::Nowhere => {
                         self.region_note = Some("no pane to put the picture in".to_string());
-                        self.voice.trouble("There was no pane to show the picture to".to_string(), now);
+                        self.voice.trouble(tr!("There was no pane to show the picture to").to_string(), now);
                         self.voice_moved(None, window, cx);
                         return;
                     }
@@ -4322,7 +4322,7 @@ impl Shell {
                     }
                     Shown::Asking => {
                         self.region_note = Some(format!("picture of {size}: the agent is to be picked"));
-                        self.voice.notice(format!("Pick the agent for the picture \u{b7} {size}"), now);
+                        self.voice.notice(tr_f!("Pick the agent for the picture \u{b7} {size}", size = size), now);
                     }
                 }
                 self.voice_moved(None, window, cx);
@@ -4599,9 +4599,9 @@ impl Shell {
             .map(|spec| spec.host.clone())
             .unwrap_or_default();
         let title = if failure.is_some() {
-            format!("Couldn’t reach {}", machine.name)
+            tr_f!("Couldn’t reach {}", machine.name)
         } else {
-            format!("Connecting to {}", machine.name)
+            tr_f!("Connecting to {}", machine.name)
         };
         let mono = SharedString::from(self.config.font.family.clone());
 
@@ -4667,18 +4667,18 @@ impl Shell {
         let buttons = if matches!(machine.slot, Slot::Failed(_)) {
             buttons
                 .child(
-                    widgets::button("machine-close", "Close", Kind::Secondary, theme).on_click(cx.listener(
+                    widgets::button("machine-close", tr!("Close"), Kind::Secondary, theme).on_click(cx.listener(
                         move |this, _: &ClickEvent, window, cx| this.close_machine(ix, window, cx),
                     )),
                 )
                 .child(
-                    widgets::button("machine-retry", "Try again", Kind::Primary, theme).on_click(cx.listener(
+                    widgets::button("machine-retry", tr!("Try again"), Kind::Primary, theme).on_click(cx.listener(
                         move |this, _: &ClickEvent, window, cx| this.retry(ix, window, cx),
                     )),
                 )
         } else {
             buttons.child(
-                widgets::button("machine-cancel", "Cancel", Kind::Secondary, theme).on_click(cx.listener(
+                widgets::button("machine-cancel", tr!("Cancel"), Kind::Secondary, theme).on_click(cx.listener(
                     move |this, _: &ClickEvent, window, cx| this.close_machine(ix, window, cx),
                 )),
             )

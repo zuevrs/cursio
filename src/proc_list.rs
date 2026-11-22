@@ -177,7 +177,7 @@ pub(crate) fn row(
         .child(first)
         .children(tail)
         .children(said)
-        .when(item.helper, |el| el.tooltip(widgets::tip("Includes Cursio's helper", None, None, theme)));
+        .when(item.helper, |el| el.tooltip(widgets::tip(tr!("Includes Cursio's helper"), None, None, theme)));
     named_as(line, names, "row", pid)
 }
 

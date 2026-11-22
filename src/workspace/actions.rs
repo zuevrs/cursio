@@ -237,12 +237,12 @@ impl Workspace {
             Command::FoldLongOutput => {
                 let folded = self.focused_pane().map(|pane| pane.view.clone()).is_some_and(|view| view.update(cx, |view, cx| view.fold_long_output(cx)));
                 if !folded {
-                    self.say_here("No long output here".to_string(), false, cx);
+                    self.say_here(tr!("No long output here").to_string(), false, cx);
                 }
             }
             // The tree and the table of a command of a program that prints one: the pane in front does it, and the window says so when the pane has none.
-            Command::TreeLens => self.use_command_lens(crate::blocks::OutputLens::Tree, "No tree here", cx),
-            Command::ListingLens => self.use_command_lens(crate::blocks::OutputLens::Listing, "No listing here", cx),
+            Command::TreeLens => self.use_command_lens(crate::blocks::OutputLens::Tree, tr!("No tree here"), cx),
+            Command::ListingLens => self.use_command_lens(crate::blocks::OutputLens::Listing, tr!("No listing here"), cx),
             Command::ReportProblem => self.report_problem(cx),
             Command::ForwardPort => self.computer_do(crate::settings_ui::Computing::Forward, cx),
             Command::UpdateThere => self.computer_do(crate::settings_ui::Computing::Update, cx),
@@ -306,8 +306,8 @@ impl Workspace {
                     Some((id, session_id))
                 }) {
                     cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(session_id));
-                    self.say(id, "Session ID copied".to_string(), false, cx);
-                    cx.emit(WorkspaceEvent::Tell("Session ID copied".to_string()));
+                    self.say(id, tr!("Session ID copied").to_string(), false, cx);
+                    cx.emit(WorkspaceEvent::Tell(tr!("Session ID copied").to_string()));
                 }
             }
             Command::CopyPaneNumber => {
@@ -381,7 +381,7 @@ impl Workspace {
             Command::PreviousComputer => window.dispatch_action(Box::new(PreviousMachine), cx),
             Command::OpenConfigFile => {
                 if let Err(error) = crate::config::open_settings() {
-                    cx.emit(WorkspaceEvent::Tell(format!("The settings file could not be opened: {}", crate::io_words::why(&error))));
+                    cx.emit(WorkspaceEvent::Tell(tr_f!("The settings file could not be opened: {}", crate::io_words::why(&error))));
                 }
             }
             Command::ToggleFullScreen => window.toggle_fullscreen(),

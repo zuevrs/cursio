@@ -18,9 +18,13 @@ pub(super) struct Listening {
 /// How a mistake that is new is told, in the corner of the pane that has the keyboard: where in the file, and that the look is still
 /// what it was when there was one.
 fn told(mistake: &theme::custom::Mistake) -> String {
-    let at = if mistake.text.starts_with("line ") { "has a mistake at" } else { "has a mistake:" };
-    let kept = if mistake.kept { "; the look stays as it was" } else { "" };
-    format!("{}.toml {at} {}{kept}", mistake.stem, mistake.text)
+    let (stem, text) = (&mistake.stem, &mistake.text);
+    match (text.starts_with("line "), mistake.kept) {
+        (true, true) => tr_f!("{stem}.toml has a mistake at {text}; the look stays as it was", stem = stem, text = text),
+        (true, false) => tr_f!("{stem}.toml has a mistake at {text}", stem = stem, text = text),
+        (false, true) => tr_f!("{stem}.toml has a mistake: {text}; the look stays as it was", stem = stem, text = text),
+        (false, false) => tr_f!("{stem}.toml has a mistake: {text}", stem = stem, text = text),
+    }
 }
 
 impl Shell {
@@ -77,7 +81,7 @@ impl Shell {
         if let Some(first) = new.first() {
             let said = match new.len() {
                 1 => told(first),
-                more => format!("{}; and {} more looks have a mistake", told(first), more - 1),
+                more => tr_n!(more - 1, "{first}; and {n} more looks have a mistake", "{first}; and {n} more looks have a mistake", first = told(first)),
             };
             if let Some(workspace) = self.workspace() {
                 workspace.update(cx, |workspace, cx| workspace.say_here(said, true, cx));

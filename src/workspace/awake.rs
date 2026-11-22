@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 pub const TAIL: Duration = Duration::from_secs(20);
 
 /// What the hold is called to the system: it is what Activity Monitor and `pmset -g assertions` show beside Cursio.
-const REASON: &str = "An agent is working in Cursio";
+const REASON: &str = tr_const!("An agent is working in Cursio");
 
 /// How many of its last moves a `Trail` keeps: a scripted run beats for as long as it lasts, and what a test reads is the latest.
 const KEPT: usize = 64;
@@ -176,7 +176,7 @@ impl Awake {
     /// Tells the rule how many agents work, the time and whether the setting is on, and does what it says through `door`.
     pub fn tell(&mut self, working: usize, now: Instant, wanted: bool, door: &dyn Door) {
         match self.standing.tell(working, now, wanted) {
-            Verdict::Hold => match door.begin(REASON) {
+            Verdict::Hold => match door.begin(tr!(REASON)) {
                 Some(guard) => self.guard = Some(guard),
                 None => self.standing.refused(),
             },

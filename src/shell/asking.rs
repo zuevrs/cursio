@@ -349,7 +349,7 @@ impl Shell {
             self.rail_answers += 1;
             let held = rail::Pending {
                 key,
-                title: title.unwrap_or_else(|| "the agent".to_string()),
+                title: title.unwrap_or_else(|| tr!("the agent").to_string()),
                 option,
                 label: kept.label.clone(),
                 hold: 0.0,
@@ -425,7 +425,7 @@ fn ask_note(waiting: &waiting::Waiting) -> notify::Note {
         machine: waiting.machine().map(str::to_string),
         pane: waiting.pane(),
         kind: notify::Kind::Waiting,
-        title: if title.is_empty() { "Cursio".to_string() } else { title.join(" \u{b7} ") },
+        title: if title.is_empty() { tr!("Cursio").to_string() } else { title.join(" \u{b7} ") },
         body,
     }
 }

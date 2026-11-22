@@ -162,7 +162,7 @@ const THE_END: f32 = 1.0e9;
 
 /// What a pane of another Computer says while its first screen is on the way (`TerminalView::loading_line`).
 pub(crate) fn loading_words(machine: &str) -> String {
-    format!("Loading from {machine}")
+    tr_f!("Loading from {machine}", machine = machine)
 }
 
 /// How far, in rows, the top of what the pane shows is from the top of the
@@ -2502,7 +2502,7 @@ impl TerminalView {
                         this.cancel_paste(cx);
                     }),
                 )
-                .child("Cancel"),
+                .child(tr!("Cancel")),
             || "paste-confirm-cancel".to_string(),
         );
         let ok_btn = probe::named(
@@ -2522,7 +2522,7 @@ impl TerminalView {
                         this.confirm_paste(cx);
                     }),
                 )
-                .child(PASTE_ANYWAY),
+                .child(tr!(PASTE_ANYWAY)),
             || "paste-confirm-ok".to_string(),
         );
         let card = div()
@@ -2541,13 +2541,13 @@ impl TerminalView {
             .child(
                 div()
                     .font_weight(FontWeight::BOLD)
-                    .child(SharedString::from(format!("Paste {lines} lines into the terminal?"))),
+                    .child(SharedString::from(tr_n!(*lines, "Paste {n} line into the terminal?", "Paste {n} lines into the terminal?"))),
             )
             .child(
                 div()
                     .text_size(px(12.0))
                     .text_color(theme.text_dim)
-                    .child(PASTE_DANGER),
+                    .child(tr!(PASTE_DANGER)),
             )
             .child(
                 div()
@@ -2566,7 +2566,7 @@ impl TerminalView {
                     .items_center()
                     .justify_between()
                     .pt(px(2.0))
-                    .child(div().text_size(px(11.0)).text_color(theme.text_faint).child("Enter to paste · Esc to cancel"))
+                    .child(div().text_size(px(11.0)).text_color(theme.text_faint).child(tr!("Enter to paste · Esc to cancel")))
                     .child(div().flex().gap(px(8.0)).child(cancel_btn).child(ok_btn)),
             );
         Some(
@@ -3869,7 +3869,7 @@ impl gpui_kit::EntityInputHandler for TerminalView {
 }
 
 /// What a pane says when a name was not typed into it because it holds a control character (see `shell_quote`).
-pub(crate) const NOT_TYPED: &str = "That name holds a control character: it is not typed";
+pub(crate) const NOT_TYPED: &str = tr_const!("That name holds a control character: it is not typed");
 
 /// Quotes text for the shell that a new pane starts (`os_shell::typed_form`: POSIX on a Unix, and on Windows the quotes of PowerShell or of
 /// `cmd`); plain paths stay as they are. A name with a control character in it (a byte below 0x20, or 0x7f) gets none: no quotes make it
@@ -3917,11 +3917,11 @@ fn preview_line(line: &str) -> String {
 
 /// What the card of a paste says of the danger, in one sentence: with bracketed paste off the program cannot tell a paste from typing, so a
 /// newline in it is an Enter and each line runs at once.
-pub(crate) const PASTE_DANGER: &str = "Bracketed paste is off in this pane, so each line will run as it arrives.";
+pub(crate) const PASTE_DANGER: &str = tr_const!("Bracketed paste is off in this pane, so each line will run as it arrives.");
 
 /// The button of that card that goes on despite what the sentence above says (`build134_rex_small_words`, row 9 of Rex's 40 small things: its
 /// card asks `Paste it anyway?`): it says so, where a bare `Paste` read as if nothing was in the way.
-pub(crate) const PASTE_ANYWAY: &str = "Paste anyway";
+pub(crate) const PASTE_ANYWAY: &str = tr_const!("Paste anyway");
 
 /// Whether a paste needs confirmation: when `paste_confirm` is on and `bracketed_paste` is off, a paste of two or more
 /// lines returns the number of lines so the pane can ask first.

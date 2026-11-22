@@ -48,10 +48,11 @@ enum Kind {
     Hint,
 }
 
-/// The string literal that starts `rest` (after an optional `format!(` and spaces), as written.
+/// The string literal that starts `rest` (after an optional `format!(` or the language layer's `tr!(` and `tr_f!(`, and spaces), as written:
+/// a state whose words are asked for through the language layer is still a state with words, and the lint must read them.
 fn literal(rest: &str) -> Option<String> {
     let rest = rest.trim_start();
-    let rest = rest.strip_prefix("format!(").map(str::trim_start).unwrap_or(rest);
+    let rest = ["format!(", "tr!(", "tr_f!("].iter().find_map(|open| rest.strip_prefix(open)).map(str::trim_start).unwrap_or(rest);
     let body = rest.strip_prefix('"')?;
     let mut escaped = false;
     for (ix, ch) in body.char_indices() {
@@ -202,6 +203,18 @@ fn the_words_of_every_state_follow_the_same_rules() {
     assert!(count(Kind::Empty) >= 5 && count(Kind::Loading) >= 4 && count(Kind::Failed) >= 3 && count(Kind::Hint) >= 6, "{said:#?}");
     let faults = faults_in(&said);
     assert!(faults.is_empty(), "{} words of states break the rules:\n{}", faults.len(), faults.join("\n"));
+}
+
+#[test]
+fn the_words_of_a_state_are_read_through_the_language_layer_as_they_are_through_a_bare_literal() {
+    // Asking for the words through `tr!` or `tr_f!` does not hide them from the lint: the slices that put the window behind the
+    // language layer wrapped five of these and the lint found too few states to be a lint at all (`i18n_settings_a`, 2026-11-21).
+    assert_eq!(literal(" \"Nothing here\", &theme)"), Some("Nothing here".to_string()));
+    assert_eq!(literal(" tr!(\"Nothing here\"), &theme)"), Some("Nothing here".to_string()));
+    assert_eq!(literal("tr_f!( \"{n} found\", n = n)"), Some("{n} found".to_string()));
+    assert_eq!(literal("format!(\"{}\", x)"), Some("{}".to_string()));
+    // A line that asks for its words by a name, not by a literal, has no words to read.
+    assert_eq!(literal(" tr!(title), &theme)"), None);
 }
 
 #[test]

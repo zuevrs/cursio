@@ -1053,6 +1053,10 @@ mod switch_agents_door_tests;
 // The head of a pane at rest is one rule for every card: a Thread of each card of the registry is walked through one table of states.
 #[cfg(all(test, feature = "offscreen"))]
 mod head_at_rest_cards_tests;
+// The first slice of the Workspace area behind the language layer (`i18n_workspace_a`, his A1033): a counted noun, a sentence with a hole and a const key found in the
+// Russian table, and no name that a machine reads put behind the language in the slice's 38 files.
+#[cfg(test)]
+mod language_a_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1224,11 +1228,11 @@ pub(crate) fn window_title(project: Option<&str>, tab: Option<&str>) -> String {
     let project = project.and_then(|p| truncate_title_part(p, TITLE_PART_MAX));
     let tab = tab.and_then(|t| truncate_title_part(t, TITLE_PART_MAX));
     match (project, tab) {
-        (Some(p), Some(t)) if p == t => format!("Cursio \u{b7} {p}"),
-        (Some(p), Some(t)) => format!("Cursio \u{b7} {p} \u{b7} {t}"),
-        (Some(p), None) => format!("Cursio \u{b7} {p}"),
-        (None, Some(t)) => format!("Cursio \u{b7} {t}"),
-        (None, None) => "Cursio".to_string(),
+        (Some(p), Some(t)) if p == t => tr_f!("Cursio \u{b7} {p}", p = p),
+        (Some(p), Some(t)) => tr_f!("Cursio \u{b7} {p} \u{b7} {t}", p = p, t = t),
+        (Some(p), None) => tr_f!("Cursio \u{b7} {p}", p = p),
+        (None, Some(t)) => tr_f!("Cursio \u{b7} {t}", t = t),
+        (None, None) => tr!("Cursio").to_string(),
     }
 }
 const FONT_STEP: f32 = 1.0;
@@ -1904,21 +1908,21 @@ impl Send {
         match self {
             // The one act of putting a file, some lines, a piece of a change or the comments on an agent's prompt has the one name
             // (`card::ADD_TO_PROMPT`) here and where it is said afterwards: nothing is sent, the text lands on the input line.
-            Send::Ask(_) | Send::Mention(_) | Send::Hunk(_) | Send::Review(_) => "Add to which agent\u{2019}s prompt?",
-            Send::Picture(..) => "Show the picture to which agent?",
-            Send::Adopt(_) => "Add to which manager?",
+            Send::Ask(_) | Send::Mention(_) | Send::Hunk(_) | Send::Review(_) => tr!("Add to which agent\u{2019}s prompt?"),
+            Send::Picture(..) => tr!("Show the picture to which agent?"),
+            Send::Adopt(_) => tr!("Add to which manager?"),
         }
     }
 
     /// What is said where it was put.
     fn said(&self) -> &'static str {
         match self {
-            Send::Ask(_) => "Added to the prompt: add your question, then send it",
-            Send::Mention(_) => "Name added to the prompt",
-            Send::Hunk(_) => "Added to the prompt: add to it, then send it",
-            Send::Review(_) => "Comments added to the prompt: add to them, then send",
-            Send::Picture(..) => "Picture put on the line: say what about it",
-            Send::Adopt(_) => "Added to the manager",
+            Send::Ask(_) => tr!("Added to the prompt: add your question, then send it"),
+            Send::Mention(_) => tr!("Name added to the prompt"),
+            Send::Hunk(_) => tr!("Added to the prompt: add to it, then send it"),
+            Send::Review(_) => tr!("Comments added to the prompt: add to them, then send"),
+            Send::Picture(..) => tr!("Picture put on the line: say what about it"),
+            Send::Adopt(_) => tr!("Added to the manager"),
         }
     }
 }
