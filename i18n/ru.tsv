@@ -132,6 +132,9 @@ The agent is at work. Stop it first, then start a new Thread.	Агент раб�
 # What a Thread says of a start that gave no session when all that the agent printed was its own log of what it was doing (src/acp/engine/session.rs)
 {name} did not finish starting; press Resume Thread to try again	{name}: запуск не завершился; нажмите Resume Thread, чтобы повторить
 The agent	Агент
+# The scheme sheet: whether the colours make a light or a dark look, said beside the background (src/theme_editor_ui.rs, b3357)
+Light	Светлая
+Dark	Тёмная
 
 # The rail, the families, the Board and the managers (i18n_rail_a): the rows that `src/family/language_tests.rs` and `src/workspace/overview/board/language_tests.rs` ask for, one of each kind of text
 {n} agent started	Запущен {n} агент	Запущено {n} агента	Запущено {n} агентов

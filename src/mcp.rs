@@ -27,14 +27,15 @@ mod hold;
 mod tool_names;
 pub mod secret;
 
+/// The usage text with `{agents}` where the cards name the agents (`usage` says it whole).
 pub const USAGE: &str = "\
 usage: cursio mcp [--read-only] [--panes] [--browser] [--project] [--screen [--screen-only APP]]
                   [--publish] [--plugins] [--all] [--scope SET] [--profile NAME]
                               Cursio's tools for an agent, over standard input and
                               output (the Model Context Protocol: what an agent
                               starts; `cursio mcp install` tells it to)
-       cursio mcp install [claude|codex|omp|pi|opencode|all] [the options above] [--dry-run]
-       cursio mcp uninstall [claude|codex|omp|pi|opencode|all] [--dry-run]
+       cursio mcp install [{agents}] [the options above] [--dry-run]
+       cursio mcp uninstall [{agents}] [--dry-run]
        cursio mcp status      which agents have the tools
        cursio mcp tools       the tools, and what each is for
        cursio mcp config      the lines for an agent that is set up by hand
@@ -59,6 +60,12 @@ usage: cursio mcp [--read-only] [--panes] [--browser] [--project] [--screen [--s
   --profile NAME is the browser's profile (`cursio browser --help`).
   CURSIO_MCP_LOG=FILE records what is said, for finding out what went wrong.
 ";
+
+/// The usage text, as it is printed: the agents that the two lines of `install` and `uninstall` name (`{agents}` in `USAGE`) are the cards that can have Cursio's
+/// tools put on their list, and `all` (`completions::mcp_agents`), so that a card that gains the door is named here with no edit of the text.
+pub fn usage() -> String {
+    USAGE.replace("{agents}", &crate::completions::mcp_agents().join("|"))
+}
 
 /// The versions of the protocol that are spoken, newest first. What the tools
 /// need of it is the same in all of them.
@@ -3871,7 +3878,7 @@ pub fn serve(server: &Arc<Server>, mut input: impl BufRead, output: Box<dyn Writ
 pub fn command(args: &[String]) -> i32 {
     match args.first().map(String::as_str) {
         Some("--help" | "-h" | "help") => {
-            print!("{USAGE}");
+            print!("{}", usage());
             0
         }
         Some("install") => crate::mcp_setup::change(false, &args[1..]),
@@ -3923,7 +3930,7 @@ pub fn command(args: &[String]) -> i32 {
                 }
             },
             Err(message) => {
-                eprintln!("cursio: mcp: {message}\n\n{USAGE}");
+                eprintln!("cursio: mcp: {message}\n\n{}", usage());
                 2
             }
         },

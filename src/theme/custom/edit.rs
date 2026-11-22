@@ -16,7 +16,7 @@ use super::by_hand::{Hand, accent_of, made_of};
 use super::Scheme;
 use crate::graphemes;
 use crate::import;
-use crate::theme::{over, to_hsla, to_rgb};
+use crate::theme::{Appearance, over, to_hsla, to_rgb};
 use alacritty_terminal::vte::ansi::Rgb;
 
 mod worry;
@@ -280,6 +280,12 @@ impl Draft {
         look.term.selection =
             if untouched { self.base.term.selection } else { to_hsla(to_rgb(over(look.term.selection, to_hsla(look.term.bg)))) };
         look
+    }
+
+    /// Whether the colours as they stand make a light or a dark look: the family that the background says, as `look` has it. The sheet tells it beside the
+    /// background, and it follows the field as the colour is typed.
+    pub fn family(&self) -> Appearance {
+        self.look(TRYING_ID, TRYING_NAME).family
     }
 
     /// What the window wears while the sheet is open: the look the sheet began with while nothing is different from it (so that the window

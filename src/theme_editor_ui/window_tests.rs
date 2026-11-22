@@ -221,3 +221,21 @@ fn the_field_that_a_script_names_is_the_one_typed_into_and_a_word_that_is_no_fie
     let said = says(cx, &sheet);
     assert!(said.contains("says: Write it as #rrggbb, six digits"), "{said}");
 }
+
+#[gpui_kit::test]
+fn the_sheet_says_whether_the_colours_make_a_light_or_a_dark_look_and_follows_the_background_as_it_is_typed(cx: &mut TestAppContext) {
+    let sheet = sheet_over(cx, nord(), false);
+    assert!(says(cx, &sheet).contains("  family: dark\n"), "Nord is a dark look:\n{}", says(cx, &sheet));
+    draw(cx, &sheet);
+    assert!(probe::drawn_of("theme-editor-family").is_some(), "the word is drawn beside the background");
+    for (typed, family) in [("#fdf6e3", "light"), ("#101820", "dark"), ("#f8f4ec", "light")] {
+        ask(cx, &sheet, |view, window, cx| view.type_in(Well::Background, typed, window, cx));
+        assert!(says(cx, &sheet).contains(&format!("  family: {family}\n")), "{typed} makes a {family} look:\n{}", says(cx, &sheet));
+    }
+    // Half a colour is no colour yet: the word stays as the last whole one made it.
+    ask(cx, &sheet, |view, window, cx| view.type_in(Well::Background, "#10", window, cx));
+    assert!(says(cx, &sheet).contains("  family: light\n"), "{}", says(cx, &sheet));
+    // The text and the other colours do not decide it.
+    ask(cx, &sheet, |view, window, cx| view.type_in(Well::Text, "#000000", window, cx));
+    assert!(says(cx, &sheet).contains("  family: light\n"), "{}", says(cx, &sheet));
+}

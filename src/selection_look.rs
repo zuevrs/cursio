@@ -9,7 +9,9 @@
 //! (`SELECTION_LEAST`, "the selection on the terminal") and the words on it have to read at the floor of its row "text in the selection"
 //! (`SELECTION_TEXT_LEAST`): the pane's text where `selection_fg` is not said (or is itself left out), the person's own where it is. The one
 //! that is left out says how it read (`LeftOut`), and the Settings page tells it beside the field. What is left out is what it was before:
-//! the look's own selection. The cells are never changed: this is only what is drawn under them and over them.
+//! the look's own selection. A look may say the colour of its selected text as well (`TermPalette::selection_text`): it is used where it reads
+//! on the fill that is drawn, a `selection_fg` that reads wins over it, and a look that says none leaves the text its own colours.
+//! The cells are never changed: this is only what is drawn under them and over them.
 
 use crate::config::TerminalConfig;
 use crate::theme::{SELECTION_LEAST, SELECTION_TEXT_LEAST, TermPalette, contrast, over, to_hsla};
@@ -82,7 +84,8 @@ impl LeftOut {
 pub struct Verdict {
     /// The fill of the selection: the person's where it was said and reads, and the look's own where not.
     pub fill: Hsla,
-    /// The colour of the selected text, none where it keeps its own.
+    /// The colour of the selected text, none where it keeps its own: the person's where it was said and reads, else the look's where it says one and
+    /// it reads.
     pub text: Option<Hsla>,
     /// Why `selection_bg` is not used, when it was said and is not.
     pub fill_left_out: Option<LeftOut>,
@@ -102,8 +105,9 @@ pub fn verdict(keys: &Keys, palette: &TermPalette) -> Verdict {
         if on_pane < SELECTION_LEAST {
             said.fill_left_out = Some(LeftOut { read: on_pane, least: SELECTION_LEAST, against: Against::Pane });
         } else {
-            // The words that are drawn on it: the person's own where they read, and where they do not (or are not said) the pane's text.
-            let drawn = keys.text.filter(|text| contrast(*text, under) >= SELECTION_TEXT_LEAST).unwrap_or(words);
+            // The words that are drawn on it: the person's own where they read, then the look's own for selected text where it says them and they read,
+            // and where neither (or none is said) the pane's text.
+            let drawn = keys.text.into_iter().chain(palette.selection_text).find(|text| contrast(*text, under) >= SELECTION_TEXT_LEAST).unwrap_or(words);
             let read = contrast(drawn, under);
             if read < SELECTION_TEXT_LEAST {
                 said.fill_left_out = Some(LeftOut { read, least: SELECTION_TEXT_LEAST, against: Against::PaneText });
@@ -112,6 +116,8 @@ pub fn verdict(keys: &Keys, palette: &TermPalette) -> Verdict {
             }
         }
     }
+    // The look's own letters for a selection, where it says them and they read on the fill that is used; the person's win over them where they read.
+    said.text = palette.selection_text.filter(|text| contrast(*text, over(said.fill, ground)) >= SELECTION_TEXT_LEAST);
     if let Some(text) = keys.text {
         let read = contrast(text, over(said.fill, ground));
         if read >= SELECTION_TEXT_LEAST {
@@ -314,5 +320,55 @@ mod tests {
         let config = Config::parse("[terminal]\nselection_round = true\nselection_bg = \"#264f78\"\nselection_fg = \"ffffff\"\n").unwrap();
         let keys = Keys::of(&config.terminal);
         assert_eq!((keys.round, keys.fill, keys.text), (true, Some(colour(0x264f78)), Some(colour(0xffffff))));
+    }
+
+    /// The terminal colours of a look that a file made: a dark ground, pale text and a dark blue selection, then `extra` lines of the file.
+    fn made_by_a_file(extra: &str) -> TermPalette {
+        let ansi = ["\"#202020\""; 16].join(", ");
+        let text = format!(
+            "name = \"Selected text\"\nfamily = \"dark\"\nbackground = \"#101820\"\nforeground = \"#d0d8e0\"\ncursor = \"#d0d8e0\"\nselection = \"#304860\"\naccent = \"#4090d0\"\n{extra}ansi = [{ansi}]\n"
+        );
+        let file = crate::import::SchemeFile::parse("imported-test-selected-text", &text).expect("a file of a look");
+        crate::theme::custom::scheme_of(&file).expect("a look of the window").term
+    }
+
+    #[test]
+    fn a_scheme_that_says_the_colour_of_selected_text_makes_the_selected_letters_take_it() {
+        let term = made_by_a_file("selection_text = \"#fff5d0\"\n");
+        let said = verdict(&Keys::default(), &term);
+        assert_eq!((said.fill, said.text), (term.selection, Some(colour(0xfff5d0))), "the look's own fill and the look's own letters");
+        assert_eq!((said.fill_left_out, said.text_left_out), (None, None));
+    }
+
+    #[test]
+    fn the_persons_selection_fg_wins_over_the_scheme_s_colour_and_where_it_does_not_read_the_scheme_s_is_what_is_left() {
+        let term = made_by_a_file("selection_text = \"#fff5d0\"\n");
+        let said = verdict(&Keys { text: Some(colour(0xffffff)), ..Keys::default() }, &term);
+        assert_eq!((said.text, said.text_left_out), (Some(colour(0xffffff)), None), "what the person says is used where it reads");
+        // The colour of the selection itself does not read on it: it is left out, and the letters are what the look says, as they were before the person wrote.
+        let said = verdict(&Keys { text: Some(to_hsla(term.bg)), ..Keys::default() }, &term);
+        assert_eq!(said.text, Some(colour(0xfff5d0)));
+        assert_eq!(said.text_left_out.map(|left| left.against), Some(Against::Fill));
+    }
+
+    #[test]
+    fn a_scheme_colour_for_selected_text_that_does_not_read_on_the_fill_is_not_used() {
+        let term = made_by_a_file("selection_text = \"#304860\"\n");
+        let said = verdict(&Keys::default(), &term);
+        assert_eq!(said.text, None, "the letters keep their own colours");
+        // On a fill of the person's own that it does read on, it is used again.
+        let said = verdict(&Keys { fill: Some(colour(0xf0f0f0)), ..Keys::default() }, &term);
+        assert_eq!((said.fill, said.text), (colour(0xf0f0f0), Some(colour(0x304860))));
+    }
+
+    #[test]
+    fn a_scheme_that_says_nothing_of_selected_text_behaves_as_before() {
+        let term = made_by_a_file("");
+        let said = verdict(&Keys::default(), &term);
+        assert_eq!((said.fill, said.text, said.fill_left_out, said.text_left_out), (term.selection, None, None, None));
+        for scheme in crate::theme::schemes::all() {
+            let said = verdict(&Keys::default(), &scheme.term);
+            assert_eq!((said.fill, said.text), (scheme.term.selection, None), "{}: its letters keep their own colours", scheme.id);
+        }
     }
 }

@@ -52,7 +52,21 @@ struct Numbers {
     ansi: [u32; 16],
 }
 
+/// What a scheme says of its letters where it has to: the colour of the letter under the block of the cursor, and the colour of the letters in a selection. Most
+/// say nothing: the cursor's letter is the background, and the selected letters keep their own colours. A scheme has its own cursor letter where the background does
+/// not read on its cursor (`cursor_letter_tests` names the schemes that need one, and none does), and its own selected letters where the ones that it has do not read
+/// on its selection (the table of `scheme_contrast`, which every scheme passes).
+#[derive(Default)]
+struct Letters {
+    cursor_text: Option<u32>,
+    selection_text: Option<u32>,
+}
+
 fn scheme(id: &'static str, name: &'static str, family: Appearance, n: Numbers) -> Scheme {
+    scheme_with(id, name, family, n, Letters::default())
+}
+
+fn scheme_with(id: &'static str, name: &'static str, family: Appearance, n: Numbers, letters: Letters) -> Scheme {
     Scheme {
         id,
         name,
@@ -61,9 +75,10 @@ fn scheme(id: &'static str, name: &'static str, family: Appearance, n: Numbers) 
             fg: c(n.fg),
             bg: c(n.bg),
             cursor: c(n.cursor),
-            cursor_text: c(n.bg),
+            cursor_text: c(letters.cursor_text.unwrap_or(n.bg)),
             extended: None,
             selection: to_hsla(c(n.selection)),
+            selection_text: letters.selection_text.map(|text| to_hsla(c(text))),
             ansi: n.ansi.map(c),
         },
         chrome: Chrome::Derived { accent: c(n.accent) },
@@ -310,6 +325,16 @@ mod tests {
     use super::*;
     use crate::theme::contrast;
     use std::collections::HashSet;
+
+    #[test]
+    fn a_scheme_made_with_letters_has_them_and_one_made_without_has_the_background_and_the_cells_own_colours() {
+        let numbers = || Numbers { bg: 0x101820, fg: 0xe0e0e0, cursor: 0x80c0ff, selection: 0x304860, accent: 0x4090d0, ansi: [0x202020; 16] };
+        let plain = scheme("test-plain", "Plain", Appearance::Dark, numbers());
+        assert_eq!((plain.term.cursor_text, plain.term.selection_text), (plain.term.bg, None), "nothing said is the background, and the letters of a selection keep their own");
+        let own = scheme_with("test-own", "Own", Appearance::Dark, numbers(), Letters { cursor_text: Some(0x000000), selection_text: Some(0xfff5d0) });
+        assert_eq!((own.term.cursor_text, own.term.selection_text), (c(0x000000), Some(to_hsla(c(0xfff5d0)))));
+        assert_eq!((own.term.bg, own.term.cursor, own.term.selection), (plain.term.bg, plain.term.cursor, plain.term.selection), "the rest is as it was");
+    }
 
     #[test]
     fn there_are_the_two_of_cursio_and_a_dozen_more() {
