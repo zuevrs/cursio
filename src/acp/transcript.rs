@@ -296,6 +296,9 @@ pub struct Transcript {
     /// What the user said, as the agent tells it again (see `Draw::Asked`): in pieces, until it is whole. Its id, its words and the files
     /// of its pictures.
     asked: Option<(Option<String>, String, Vec<String>)>,
+    /// Whether the chunks of what the user said that this transcript was told are Gemini CLI's replay of a saved session: its own context preamble was among them (`is_gemini_context_preamble`).
+    /// That program tells each record of a session as ONE chunk and gives none an id, so after it a chunk with no id is a message of its own and not the next piece of the one before.
+    gemini_replay: bool,
     /// The words that the agent's card says name no kind where one stands in front of a title (`dialect::is_kindless_echo`, b782). The engine gives
     /// the card's words when it is made and a swap of the session keeps them; a transcript that is read back or made by a test has none.
     pub(super) kindless: &'static [&'static str],
@@ -1301,9 +1304,21 @@ impl Transcript {
         }
         let words = matches!(content.and_then(|content| text(content, "type")), Some("text") | None);
         // The context that Gemini CLI writes at the head of its own sessions is no message of the person (`is_gemini_context_preamble`), and with no id on
-        // its chunks it would be glued to the words of the first message that is.
+        // its chunks it would be glued to the words of the first message that is. Seeing it says whose replay this is.
         if words && is_gemini_context_preamble(&piece) {
+            self.gemini_replay = true;
             return draws;
+        }
+        // What the same program writes for a part of a record that is no words, the answer of a tool (`is_gemini_tool_answer`), is no message of the person either, and
+        // the words before it are whole: they were typed, and the answer came after them.
+        if words && is_gemini_tool_answer(&piece) {
+            draws.extend(self.whole_asked());
+            return draws;
+        }
+        // A record of that program's replay is one chunk with no id, so a chunk with none that follows another is another message: two that the person typed one after the other
+        // (a Stop before the answer, a second line while a tool ran) were joined into one.
+        if words && id.is_none() && self.gemini_replay {
+            draws.extend(self.whole_asked());
         }
         let (_, said, _) = self.asked.get_or_insert((id, String::new(), Vec::new()));
         // What is not words (a picture, a file) is on a line of its own.
@@ -2068,6 +2083,32 @@ fn strip_dropped_suffix(text: &str) -> &str {
 fn is_gemini_context_preamble(text: &str) -> bool {
     let text = text.trim();
     text.starts_with("<session_context>") && text.ends_with("</session_context>")
+}
+
+/// The longest name of a tool that `is_gemini_tool_answer` takes for one: the names of Gemini CLI's tools and of the tools of MCP servers are a few words.
+const MOST_TOOL_NAME: usize = 128;
+
+/// Whether `text` is what Gemini CLI writes where it tells a record of the user again whose parts are the answers of tools: `[Function Response: read_file]` for each, run together or
+/// apart (its own text of a part that is no words). Nobody typed it. The whole text must be such placeholders, each with a name that is one word of letters, digits and `_-.:`: words that
+/// only mention one, one with no name, one that is cut and one that has words after it are the person's.
+fn is_gemini_tool_answer(text: &str) -> bool {
+    let mut rest = text.trim();
+    if rest.is_empty() {
+        return false;
+    }
+    while !rest.is_empty() {
+        let Some(after) = rest.strip_prefix("[Function Response: ") else {
+            return false;
+        };
+        let Some((name, tail)) = after.split_once(']') else {
+            return false;
+        };
+        if name.is_empty() || name.len() > MOST_TOOL_NAME || !name.chars().all(|ch| ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.' | ':')) {
+            return false;
+        }
+        rest = tail.trim_start();
+    }
+    true
 }
 
 #[cfg(test)]

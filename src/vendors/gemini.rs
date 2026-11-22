@@ -141,9 +141,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     )),
     // Not with certainty. A real `gemini --acp` 0.68.0 (2026-11-21) says `loadSession: true` and lists no `sessionCapabilities`; its `session/load` of a session that it had saved answered in 2.0 s with `models` and `modes`
     // and replayed the history: a `user_message_chunk` of the program's own `<session_context>` preamble (about 10 KB, with no `messageId`), then the person's words as another, then an `agent_message_chunk`, and an
-    // `available_commands_update` a second later. So the handshake's `loadSession` is no claim only. But no turn was run after a load, and the replay hands the preamble to the transcript as a message of the person,
-    // so a go-back that works is not seen and the card does not wake a Thread by loading it.
-    wake: super::wake::Wake::Never("its `session/load` replays the history (0.68.0), but with its own context preamble as a message of the person, and no turn after a load was seen"),
+    // `available_commands_update` a second later. So the handshake's `loadSession` is no claim only. The transcript leaves that preamble out, and the placeholder that the program writes for the answer of a tool
+    // (`[Function Response: NAME]`), and tells two records of the user in a row as two messages (`acp::transcript`, the `replay_context` tests). But no turn was run after a load, so a go-back that works is not seen and
+    // the card does not wake a Thread by loading it.
+    wake: super::wake::Wake::Never("its `session/load` replays the history (0.68.0), and no turn after a load was seen"),
     tools_door: super::ToolsDoor::Stdio,
     lacks_question_tool: false,
     install: &[
