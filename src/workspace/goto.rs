@@ -474,7 +474,7 @@ impl Workspace {
             id: hit.id.clone(),
             title: hit.title.clone(),
             cwd: PathBuf::from(&hit.cwd),
-            at: UNIX_EPOCH + Duration::from_secs(hit.at),
+            at: crate::asked::time_of_secs(hit.at).unwrap_or(UNIX_EPOCH),
             file: Some(hit.file.clone()),
             archived: false,
             named: false,
@@ -632,4 +632,7 @@ mod goto_words_tests;
 #[cfg(test)]
 #[path = "goto_recent_tab_tests.rs"]
 mod goto_recent_tab_tests;
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "goto_time_tests.rs"]
+mod goto_time_tests;
 

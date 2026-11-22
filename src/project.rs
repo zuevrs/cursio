@@ -25,6 +25,10 @@ mod stop_tests;
 #[cfg(test)]
 mod text_folding_tests;
 #[cfg(test)]
+mod utf16_tests;
+#[cfg(test)]
+mod rss_rounding_tests;
+#[cfg(test)]
 mod own_services_tests;
 #[cfg(test)]
 mod merge_services_tests;
@@ -269,6 +273,20 @@ pub struct Page {
     pub text: String,
     /// There was more in the lines that were asked for than `most` bytes.
     pub cut: bool,
+    /// The file began with the byte order mark of UTF-16 and was read as that (`utf16_of`), and the text above is what it says.
+    pub utf16: bool,
+}
+
+/// The text of a file that begins with the byte order mark of UTF-16, without the mark: `FF FE` is the little end first, which is how Windows PowerShell 5.1 writes a file with
+/// `>`, and `FE FF` the big end first. A letter that is half there at the end is left off, and a unit that stands for no letter is `U+FFFD`. None for a file with no such mark.
+fn utf16_of(bytes: &[u8]) -> Option<String> {
+    let big_end = match bytes.get(..2)? {
+        [0xFF, 0xFE] => false,
+        [0xFE, 0xFF] => true,
+        _ => return None,
+    };
+    let units: Vec<u16> = bytes[2..].as_chunks::<2>().0.iter().map(|pair| if big_end { u16::from_be_bytes(*pair) } else { u16::from_le_bytes(*pair) }).collect();
+    Some(String::from_utf16_lossy(&units))
 }
 
 /// The lines `from`..=`to` of a text file (the whole of it by default), of at most `most` bytes: the lines that fit, or
@@ -284,15 +302,21 @@ pub fn page(file: &Path, from: Option<usize>, to: Option<usize>, most: usize) ->
     }
     let mut bytes = Vec::new();
     std::fs::File::open(file).and_then(|mut open| open.read_to_end(&mut bytes)).map_err(|error| format!("it cannot be read: {}", crate::io_words::why(&error)))?;
-    if bytes.iter().take(8000).any(|byte| *byte == 0) {
-        return Err(format!("it is not a text file ({} bytes): its contents are not shown", meta.len()));
-    }
-    let text = String::from_utf8_lossy(&bytes);
+    // The zeros of a file in UTF-16 are no sign that it is not text: the mark in front of it says what it is.
+    let (text, utf16) = match utf16_of(&bytes) {
+        Some(text) => (std::borrow::Cow::Owned(text), true),
+        None => {
+            if bytes.iter().take(8000).any(|byte| *byte == 0) {
+                return Err(format!("it is not a text file ({} bytes): its contents are not shown", meta.len()));
+            }
+            (String::from_utf8_lossy(&bytes), false)
+        }
+    };
     let all: Vec<&str> = text.split_inclusive('\n').collect();
     let lines = all.len();
     let size = meta.len();
     if lines == 0 {
-        return Ok(Page { size, from: 1, to: 0, lines: 0, text: String::new(), cut: false });
+        return Ok(Page { size, from: 1, to: 0, lines: 0, text: String::new(), cut: false, utf16 });
     }
     let first = from.unwrap_or(1);
     if first == 0 {
@@ -324,7 +348,7 @@ pub fn page(file: &Path, from: Option<usize>, to: Option<usize>, most: usize) ->
         out.push_str(line);
         taken = first + at;
     }
-    Ok(Page { size, from: first, to: taken, lines, text: out, cut })
+    Ok(Page { size, from: first, to: taken, lines, text: out, cut, utf16 })
 }
 
 /// What a read says for a person or an agent: the text as it is when it is the whole file; else it begins with a line
@@ -333,10 +357,17 @@ fn page_text(page: &Page, path: &str, most: usize) -> String {
     if page.lines == 0 {
         return format!("[{path}: the file is empty]\n");
     }
-    if page.from == 1 && page.to == page.lines && !page.cut {
+    if page.from == 1 && page.to == page.lines && !page.cut && !page.utf16 {
         return page.text.clone();
     }
-    let mut text = format!("[{path}: lines {}-{} of {}]\n{}", page.from, page.to, page.lines, page.text);
+    // A file that was read as UTF-16 says so in its first line, whole or not (the line is the head of a dump and ends in a newline, it is no sentence of the window).
+    let mut text = if page.utf16 {
+        let mut head = format!("[{path}: lines {}-{} of {}, read as UTF-16]\n", page.from, page.to, page.lines);
+        head.push_str(&page.text);
+        head
+    } else {
+        format!("[{path}: lines {}-{} of {}]\n{}", page.from, page.to, page.lines, page.text)
+    };
     if !text.ends_with('\n') {
         text.push('\n');
     }
@@ -761,9 +792,10 @@ pub fn format_rss(bytes: u64) -> String {
     const KB: u64 = 1024;
     const MB: u64 = 1024 * 1024;
     const GB: u64 = 1024 * 1024 * 1024;
-    if bytes >= GB {
+    // The unit is that of the number that is shown: a size that rounds up to 1024 of the unit below is said in the unit above (1,048,575 KB is `1.0 GB`, not `1024 MB`).
+    if bytes >= GB - MB / 2 {
         tr_f!("{gb} GB", gb = format!("{:.1}", bytes as f64 / GB as f64))
-    } else if bytes >= MB {
+    } else if bytes >= MB - KB / 2 {
         tr_f!("{} MB", (bytes + MB / 2) / MB)
     } else if bytes >= KB {
         tr_f!("{} KB", (bytes + KB / 2) / KB)
