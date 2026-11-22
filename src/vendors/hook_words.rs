@@ -5,7 +5,7 @@
 /// The facts of one card that `cursio hook` is read by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HookWords {
-    /// The agent's settings run `cursio hook KEY` (`hooks::hook_command`): Claude Code, Codex, Gemini CLI, Cursor Agent, Grok and dsh. False for
+    /// The agent's settings run `cursio hook KEY` (`hooks::hook_command`): Claude Code, Codex, Gemini CLI, Cursor Agent, Grok, dsh, Droid, Devin and Antigravity. False for
     /// the agents whose hooks are a file Cursio puts in their folder (pi, OpenCode) and for the one that tells Cursio by itself (omp).
     pub runs_hook_command: bool,
     /// What the agent calls the event that is the start of a session, in the report's `hook_event_name` (`SessionStart`; `sessionStart` for

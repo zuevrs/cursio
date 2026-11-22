@@ -1,7 +1,8 @@
-//! What the one real fact of Droid makes of a Thread: its answer to `initialize` (Droid 1.14.0, `droid exec --output-format acp-daemon`, read once on 2026-11-18 with no sign-in and no
-//! session), field for field, and what the engine does with a start, a sign-in that is wanted, a permission ask and a Stop when the agent says what Droid says. No real agent runs:
-//! the frames are typed here. What a signed-in Droid says after the handshake is not known (the shapes of its `session/new` and of its asks are the stand-in's own,
-//! `fake_acp_droid.py`, and each is marked ASSUMED there); the tests below name the options of an ask as the stand-in words them and read the engine's side only.
+//! What the real answers of Droid make of a Thread: its answer to `initialize` (Droid 1.14.0, `droid exec --output-format acp-daemon`, read on 2026-11-18 with no sign-in and no session),
+//! field for field, and what the engine does with a start, a sign-in that is wanted, a permission ask and a Stop when the agent says what Droid says. A real 1.17.0 (2026-11-21) answered `initialize` with
+//! the same capabilities and, with the switch that takes the sign-in away, accepted `session/new` with five modes (`normal`, `spec`, `auto-low`, `auto-medium`, `auto-high`) and ended a turn as `end_turn`; the `agentInfo` version below is 1.14.0's. No real agent runs: the frames are typed here. What a signed-in Droid
+//! says of a permission ask is not known (the shapes of its asks are the stand-in's own, `fake_acp_droid.py`, and each is marked ASSUMED there); the tests below name the options of an ask
+//! as the stand-in words them and read the engine's side only. Its Stop was seen once, in a real run of November 2026 (the version is not recorded): `session/cancel` is answered with `cancelled` and the process that a command had started stays.
 
 use super::steer_claude::{cancels, log_of};
 use super::*;

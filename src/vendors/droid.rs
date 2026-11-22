@@ -8,8 +8,8 @@
 //! `PreToolUse`, `PostToolUse`, `Stop`, `SessionEnd`); and `FACTORY_HOME_OVERRIDE=<dir>` moves the HOME of Droid, so that its folder is `<dir>/.factory` (`HOME_VARIABLE`). PAGES is what only Factory's pages
 //! and the registry's entry for Droid say: the fields of a hook's report, how its two files of hooks combine (`Spot`), the settings of a custom model, the flags of `droid exec`.
 //! What neither a look nor a page says is `None`, empty or `Unknown` on its own line and is never guessed. Where it keeps its sessions is known now
-//! (`~/.factory/sessions/<folder>/<id>.jsonl`, one UUID for each) and Cursio still reads none of those files: it goes back to a session by its id and asks Droid for
-//! its list (`asked_sessions`), as it asks Gemini CLI.
+//! (`~/.factory/sessions/<folder>/<id>.jsonl`, one UUID for each) and Cursio still reads none of those files: it goes back to a session by its id and takes its list from what Droid says
+//! when it is asked (`asked_sessions`). SEEN: its `initialize` advertises `session/list` (1.14.0 and 1.17.0, with `resume`, `close` and `fork`); no `session/list` was sent to a real Droid, so the shape of its answer is not seen.
 //!
 //! One switch of Droid's own is named here for the checks that need no account: with `FACTORY_AIRGAP_ENABLED=true` (the banner then reads `v1.17.0 - Airgap` and the
 //! identity is `airgapped-user`) the screen starts with no login wall and a custom model of the private home answers in it and over ACP (`droid exec --output-format
@@ -392,8 +392,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     default_acp_command: Some("droid exec --output-format acp-daemon"),
     starts_as_thread: false,
     requires_base_binary_on_path: false,
-    // Factory's page of the command line shows `droid "query"`: the screen started with a first prompt, which is a plain word after the program and no flag (`agents::first_words_flag`
-    // says the same). `droid exec [prompt]` is the one-shot run and is not the screen.
+    // SEEN on 1.17.0: the `--help` of the program begins `Usage: droid [options] [command] [prompt...]`, and Factory's page of the command line shows `droid "query"`: the screen takes a first prompt as plain
+    // words after the program and no flag, which is `Some("")` and what `agents::first_words_flag` says (`screen_door_tests` hold the two together). `droid exec [prompt]` is the one-shot run and is not the screen.
     initial_prompt_flag: Some(""),
     // SEEN on 1.17.0: `FACTORY_HOME_OVERRIDE=<dir>` makes Droid read `<dir>/.factory/settings.json`, so the variable names the HOME that holds its folder and not the folder
     // (`HOME_VARIABLE` says so, and `VendorSpec::home_given` reads it so). Cursio does not set it for an isolated account profile, which is what `config_env_var` is for, so that stays None.
@@ -439,7 +439,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     sessions: None,
     // Only what its Stop does (`DroidQuirks`): no saved trace of a turn shows a wording of a tool result that differs from the usual one.
     acp_quirks: &ACP_QUIRKS,
-    // Its sessions are the ones it says it has when it is asked, as Gemini CLI's are (`ASKED` above): the Sessions panel lists them and a row goes back to one by `session.resume_words`.
+    // Its sessions are the ones it says it has when it is asked (`ASKED` above; its `initialize` advertises `session/list`, SEEN on 1.17.0, and no `session/list` was sent to it): the Sessions panel lists them and a row goes back to one by `session.resume_words`.
     asked_sessions: Some(&ASKED),
     // Factory's own mark, converted (`assets/logos/droid.svg`): the pinwheel of its favicon (https://factory.ai/favicon.svg, fetched on 2026-11-20), without the square it stands
     // on there and with its fill made `currentColor`. It is Factory's trademark and is shown only to name the agent (`assets/logos/NOTICE`). The file is one path in one ink and
@@ -543,6 +543,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     session_picks: super::session_picks::NO_PICKS,
     #[cfg(feature = "gui")]
     running: None,
+    // Five modes were SEEN in the `session/new` of a real 1.17.0 under the airgap switch (2026-11-21): `normal`, `spec`, `auto-low`, `auto-medium` and `auto-high`; only their ids were kept, with no line of
+    // the agent's own that says what each one lets it do, and a kind is written only where the agent's words say it (`mode_look.rs`), so none is. Its screen's own words for one (`Auto (Med) · allow
+    // reversible commands`) are the screen's, not a mode's description over ACP.
     mode_look: super::mode_look::NO_MODE_LOOK,
     #[cfg(feature = "gui")]
     join: super::join::Door::Nothing { why: "a session that runs can only be opened again by starting another Droid on it" },
@@ -599,7 +602,8 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             why: "not raised: it turns off the skills that Factory supplies and nothing else (Factory's page for `droid exec`, read on 2026-11-18)",
         },
     ],
-    // The modes of an ACP session of Droid are not recorded: no row names one.
+    // The ids of its five modes were seen (`mode_look`) and nothing that says what each lets it do over ACP: a row of this list is written from the agent's own words for a mode or from a
+    // page that says what the mode of that id does, and neither was read, so no row names one. The words of `droid exec --auto` above are the flags of a start line, not the modes of a session.
     mode_power: &[],
     bare: None,
 };
