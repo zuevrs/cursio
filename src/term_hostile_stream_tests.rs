@@ -706,12 +706,18 @@ fn what_a_program_says_of_the_clipboard_is_written_never_read_and_never_longer_t
         assert!(stored.iter().all(|text| text.len() <= 8), "{bad:?}: {stored:?}");
         assert_prints_again(&mut pane, bad);
     }
-    // A write of ten megabytes of text is heard whole: the window decides what it does with it (`clipboard_write`).
-    let big = "QUFB".repeat(2_500_000);
+    // Mended to the NEW fact (b2683): the guard of `osc::guard` drops a string of more than 1 MiB whole, so a write under that bound (750 KB of text) is heard whole, and the window decides
+    // what it does with it (`clipboard_write`); one over it, ten megabytes of text as this test said it was heard before, is not copied, and the pane goes on.
+    let big = "QUFB".repeat(250_000);
     let mut pane = Pane::new(80, 24, 100, Osc52::OnlyCopy);
-    mutate::within("10 MB on the clipboard", 1, || pane.feed(format!("\x1b]52;c;{big}\x07").as_bytes()));
+    mutate::within("750 KB on the clipboard", 1, || pane.feed(format!("\x1b]52;c;{big}\x07").as_bytes()));
     let stored = pane.told().into_iter().find_map(|event| if let PtyEvent::ClipboardStore(_, text) = event { Some(text.len()) } else { None });
-    assert_eq!(stored, Some(7_500_000));
+    assert_eq!(stored, Some(750_000));
+    let too_big = "QUFB".repeat(2_500_000);
+    let mut pane = Pane::new(80, 24, 100, Osc52::OnlyCopy);
+    mutate::within("10 MB on the clipboard", 1, || pane.feed(format!("\x1b]52;c;{too_big}\x07").as_bytes()));
+    assert!(pane.told().iter().all(|event| !matches!(event, PtyEvent::ClipboardStore(..))), "a write over the bound was copied");
+    assert_prints_again(&mut pane, "10 MB on the clipboard");
     // Reads: the window's emulator does not let any of them through, and the server's answers each with an empty clipboard.
     for selection in ["c", "p", "s", "0", "7", "cp", "pc0", "", "x", "\u{e9}"] {
         let ask = format!("\x1b]52;{selection};?\x07");
