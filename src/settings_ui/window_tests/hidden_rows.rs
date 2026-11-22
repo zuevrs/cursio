@@ -73,6 +73,8 @@ fn a_search_for_the_menu_bar_or_the_lock_of_the_keyboard_finds_their_rows_on_a_m
     assert!(found_by(&plan, "secure keyboard").contains(&"Terminal: Secure Keyboard Entry".to_string()));
     assert!(found_by(&plan, "password prompts").contains(&"Terminal: Protect password prompts".to_string()));
     assert!(found_by(&plan, "login item").contains(&"General: Open Cursio at login".to_string()));
+    // The row that the View menu's line brings back is found by that menu on a Mac (a PC has none, so its words leave `menu` out, `terminal_page::TAB_LIST_WORDS_PC`).
+    assert!(found_by(&plan, "view menu").contains(&"Appearance: Tab list".to_string()), "a Mac finds the row that its View menu brings back by the name of that menu");
     let _windows = PretendWindows::on();
     // Mended to the NEW fact (build300, items 1 and 3): the row of the icon is drawn on Windows, as the `Tray icon` (so the plan is read as a PC's, where the words are), and the login item
     // is found there too; what a person looks for by the Mac's words (`menu bar`, `system settings`, `macos`) is still found in no row.

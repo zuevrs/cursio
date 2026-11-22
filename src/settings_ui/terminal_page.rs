@@ -158,7 +158,21 @@ pub(super) const LENS_LONG: (&str, &str) = (
 pub(super) const INTERFACE_STYLE_WORDS: &str = "interface style glass classic translucent window blur transparent frosted vibrancy desktop see through contrast text solid look panels sidebar controls";
 /// What the search is matched against for the row `Tab list` (`tabs_hide`), beside its title. The row took the place of two, `Sidebar swipe` (build118 t4) and `Auto-hide the tab list` (build124 t2, fix434), so the
 /// words of BOTH stay (`window_tests/sidebar_swipe_row.rs` holds the two old lists and asks for each word): a person who looks for the swipe, the trackpad, `hide` or the Dock finds the row where they went.
+/// These are a Mac's words: they name the View menu, whose line `Show or Hide Tab List` brings the tabs back (`app.rs`). A PC has no such menu, so it is given `TAB_LIST_WORDS_PC`.
 pub(super) const TAB_LIST_WORDS: &str = "tab list always shown hidden at the edge sidebar swipe gesture two fingers trackpad horizontal scroll left right edge vertical tabs show hide put away bring back open close toggle option alt always off natural scrolling direction heard last swipe works hide the tab list auto-hide autohide auto hide side column hot edge drawer hover pointer mouse reveal comes back slide room space panes wide never bar names front tab dock taskbar on hover strip top bottom foot hidden reveal the tabs palette view menu f6 never locked out key brings";
+/// The same words for a PC, without the View menu. A search is matched word by word, so with `menu` here and `bar` among the old words a search for the `menu bar` found this row, which a PC has no menu bar
+/// for (`window_tests/hidden_rows.rs`: nothing on a PC is found by it).
+const TAB_LIST_WORDS_PC: &str = "tab list always shown hidden at the edge sidebar swipe gesture two fingers trackpad horizontal scroll left right edge vertical tabs show hide put away bring back open close toggle option alt always off natural scrolling direction heard last swipe works hide the tab list auto-hide autohide auto hide side column hot edge drawer hover pointer mouse reveal comes back slide room space panes wide never bar names front tab dock taskbar on hover strip top bottom foot hidden reveal the tabs palette f6 never locked out key brings";
+
+/// The column that the sentences of the row `Tab list` were cut for: two lines of them in 202 points (`tab_list_words`). The row's track has three choices and is 222 points wide, so beside it a window 480 points
+/// wide left the sentence 133 and it was three lines; the track goes under the sentence there (`Row::words_least`), as the control of any row does when it would leave the words less.
+const TAB_LIST_WORDS_LEAST: f32 = 202.0;
+
+/// The keywords that find the row `Tab list`, in those of the system that the page is drawn for.
+pub(super) fn tab_list_keywords() -> &'static str {
+    if mac_only::windows_here() { TAB_LIST_WORDS_PC } else { TAB_LIST_WORDS }
+}
+
 /// What the row says under its title (his A980b): what `On hover` does at the place the tabs stand at (`TabsPlace`, his A1039f): the list slides out when the pointer touches its edge or when the
 /// fingers swipe in from it (the swipe is on whenever the list hides, `workspace::sidebar_swipe`), and the strip along the top comes back into the bar's row, the one along the bottom comes up over the panes, when the
 /// pointer touches their edge (`workspace::strip_hide`). The strip has no swipe. It is two lines at most in the column the two choices leave it, and does not begin with the words of the choice that stands
@@ -575,7 +589,7 @@ impl SettingsView {
             Some(heard) => format!("{says}\n{heard}"),
             None => says,
         };
-        words_named(self.row_told(tr!("Tab list"), Some((says.into(), self.theme.text_dim)), TAB_LIST_WORDS, control), "settings-words-tab-list")
+        words_room(words_named(self.row_told(tr!("Tab list"), Some((says.into(), self.theme.text_dim)), tab_list_keywords(), control), "settings-words-tab-list"), TAB_LIST_WORDS_LEAST)
     }
 
     /// Whether this page waits for a swipe: the list is hidden at the edge, where the swipe is on whatever the file's `sidebar_swipe` says (`Workspace::swipe_mode`), and the tabs are in the list, so there is one
