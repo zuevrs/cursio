@@ -384,11 +384,19 @@ pub(super) struct Rolling {
     natural: bool,
     /// The name that a script finds the line by, on its box (it stands for the roll too).
     probe: Option<String>,
+    /// The words shimmer while the line stands at rest (the status of a subagent at work, Cursor's `shimmer`): this tells the shimmer from the others of the window.
+    shimmer: Option<ElementId>,
 }
 
 impl Rolling {
     pub(super) fn new(id: impl Into<ElementId>, words: impl Into<SharedString>, size: f32, colour: gpui_kit::Hsla) -> Self {
-        Self { id: id.into(), words: words.into(), size, colour, count: false, natural: false, probe: None }
+        Self { id: id.into(), words: words.into(), size, colour, count: false, natural: false, probe: None, shimmer: None }
+    }
+
+    /// The words shimmer while the line is at rest (a roll to new words is plain), where motion is wanted: the sweep of `widgets::Shimmer`, named `id`.
+    pub(super) fn shimmered(mut self, id: impl Into<ElementId>) -> Self {
+        self.shimmer = Some(id.into());
+        self
     }
 
     /// The words are a count: tabular digits, and a roll only where a number moved.
@@ -413,6 +421,7 @@ impl Rolling {
 impl RenderOnce for Rolling {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let (size, colour, count, natural) = (self.size, self.colour, self.count, self.natural);
+        let shimmer = self.shimmer.clone().filter(|_| !count && !natural);
         let line = move |words: &str| {
             let line = div().text_size(px(size)).text_color(colour);
             let line = if natural { line.flex_none().whitespace_nowrap() } else { line.min_w_0().truncate() };
@@ -449,7 +458,11 @@ impl RenderOnce for Rolling {
         }
         let roll = state.read(cx);
         match roll.frame(now) {
-            Frame::Still(shown) => named_as(line(shown), false).into_any_element(),
+            Frame::Still(shown) => match shimmer {
+                // The same line, its words swept by the band: one more child in the box of the plain line, which keeps its ellipsis.
+                Some(id) => named_as(div().text_size(px(size)).text_color(colour).min_w_0().child(widgets::Shimmer::new(shown.to_string()).id(id).w_full().truncate()), false).into_any_element(),
+                None => named_as(line(shown), false).into_any_element(),
+            },
             Frame::Rolling { leaving, coming, done } => {
                 if !widgets::step_mode() {
                     window.request_animation_frame();

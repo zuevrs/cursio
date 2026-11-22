@@ -633,6 +633,7 @@ impl Tree {
                 tree.parent[at] = Some(parent);
             }
         }
+        pair_stages(items, 0, &mut tree.parent);
         // Calls that are steps of each other round and round are of no call: they are shown, where they are, one by one.
         for at in 0..items.len() {
             let (mut up, mut hops) = (tree.parent[at], 0);
@@ -731,6 +732,7 @@ impl Tree {
                 tree.parent[at] = Some(parent);
             }
         }
+        pair_stages(items, from, &mut tree.parent);
         for at in from..items.len() {
             let (mut up, mut hops) = (tree.parent[at], 0);
             while let Some(parent) = up {
@@ -763,6 +765,11 @@ impl Tree {
     /// The call that the item is a step of.
     pub fn parent(&self, at: usize) -> Option<usize> {
         self.parent.get(at).copied().flatten()
+    }
+
+    /// Whether the turn of the item is over: a footer stands after it.
+    pub fn is_over(&self, at: usize) -> bool {
+        self.over.get(at).copied().unwrap_or(false)
     }
 
     /// The steps of a call that started a child, in the order that they came.
@@ -842,6 +849,40 @@ impl Tree {
 /// Whether a call starts a child agent (the rule is the log's: `Tool::starts_child`).
 pub fn starts_child(tool: &Tool) -> bool {
     tool.starts_child()
+}
+
+/// Makes the stages that Codex's adapter tells of a child the steps of the call that spawned it, for the turns from the one that begins at `from` on. The adapter says a child as the
+/// call `spawnAgent`, which holds what the child was sent to do, and then one call for each stage of its life (`Start subagent NAME`, `Interact with`, `Interrupt`, `Complete subagent
+/// NAME`: `acp::stage_of`), none of which says which spawn it comes of. They are told in order, so the first start is of the first spawn that no start came of yet, and the stages after it
+/// are of the child that the start named. A stage that has no spawn before it in its turn (the child of an earlier turn) is nobody's step, and the calls that have a parent of their own
+/// are left as they are.
+fn pair_stages(items: &[Item], from: usize, parent: &mut [Option<usize>]) {
+    use crate::acp::Stage;
+    let mut free: std::collections::VecDeque<usize> = std::collections::VecDeque::new();
+    let mut named: HashMap<&str, usize> = HashMap::new();
+    for (at, item) in items.iter().enumerate().skip(from) {
+        match item {
+            Item::User { queued: false, .. } => {
+                free.clear();
+                named.clear();
+            }
+            Item::Tool(tool) if tool.kind == SUBAGENT && tool.parent.is_none() && parent[at].is_none() => match crate::acp::stage_of(&tool.title) {
+                None => free.push_back(at),
+                Some((Stage::Started, name)) => {
+                    if let Some(spawn) = free.pop_front() {
+                        named.insert(name, spawn);
+                        parent[at] = Some(spawn);
+                    }
+                }
+                Some((_, name)) => {
+                    if let Some(spawn) = named.get(name) {
+                        parent[at] = Some(*spawn);
+                    }
+                }
+            },
+            _ => {}
+        }
+    }
 }
 
 // ---- what a helper says in its card ----------------------------------------------------------------------------------------
