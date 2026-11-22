@@ -827,14 +827,17 @@ impl Workspace {
     /// A plain shell in the place of the pane: the same tab, the same room, the same neighbours and mark, the keyboard where it was, and the old one
     /// ended. It is `replace_pane` (`forms.rs`) with no line typed into the new shell: a line that is empty is still a line to the server, which
     /// would take the shell for an agent that was started from here (`started_as_agent`) and wait for its prompt to type nothing. The one thing
-    /// `replace_pane` does that this does not is to look for the session of an agent, which a shell has none of. The pane remembers the command of the
-    /// Thread it was (`remember_chat_command`), so that the head's `Show Thread` is the way back, as it is from any Terminal that was a Thread.
+    /// `replace_pane` does that this does not is to look for the session of an agent, which a shell has none of. Nor does the shell keep the command of
+    /// the Thread it was (`remember_chat_command`), as the pane that takes a Thread's place for an agent's own screen does: no program of that Thread
+    /// runs in it, and `Terminal::command_done` reads the first command that ends in a pane with such a line as the end of that Thread, so `devin`,
+    /// which is not installed, made the shell the card `omp is not installed`. A shell is a shell whatever is typed into it; an agent that is run in it
+    /// is met by the head's switch as in any other shell.
     fn replace_with_shell(&mut self, id: PaneId, cwd: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId> {
         let ix = self.tabs.iter().position(|tab| self.float.holds(tab, id))?;
-        let (mark, project, dims, chat_command) = {
+        let (mark, project, dims) = {
             let pane = self.panes.get(&id)?;
             let terminal = pane.terminal.read(cx);
-            (pane.mark, pane.project.clone(), terminal.dimensions(), terminal.chat_command().map(str::to_string))
+            (pane.mark, pane.project.clone(), terminal.dimensions())
         };
         let old_parent = self.session.parent_pane(id);
         let children: Vec<PaneId> = self.panes.keys().copied().filter(|&child| child != id && self.session.parent_pane(child) == Some(id)).collect();
@@ -850,10 +853,7 @@ impl Workspace {
         if let Some(created) = self.panes.get_mut(&new) {
             created.mark = mark;
             created.project = project;
-            created.terminal.update(cx, |terminal, _| {
-                terminal.copy_dimensions(dims);
-                terminal.remember_chat_command(chat_command);
-            });
+            created.terminal.update(cx, |terminal, _| terminal.copy_dimensions(dims));
         }
         self.session.replace_pane(id, new);
         if let Some(parent) = old_parent {

@@ -499,6 +499,33 @@ fn the_terminal_tile_makes_this_tab_a_shell_in_the_same_pane_and_folder(cx: &mut
     });
 }
 
+/// A Terminal is a Terminal whatever is typed into it: the shell that the tile makes takes no part of the Thread that was in the pane, so a command of the person's
+/// that ends in it (`devin`, which is not installed, says 127, the next one says 0) is not the end of that Thread and makes no card of it (`omp is not installed`).
+#[gpui_kit::test]
+fn a_command_that_ends_in_the_shell_of_the_terminal_tile_is_not_the_end_of_a_thread(cx: &mut TestAppContext) {
+    let home = TestHome::new("page-shell-ends");
+    let (_guard, handle, ws) = opened(cx, &home);
+    let page = new_tab(cx, handle, &ws);
+    // A pane that the server starts for a Thread keeps the line that started it; a stand-in pane is told it.
+    cx.update(|cx| {
+        let terminal = ws.read(cx).panes[&page].terminal.clone();
+        terminal.update(cx, |terminal, _| terminal.started_as("\"$CURSIO_BIN\" acp --name \"Alpha\" -- /bin/sh"));
+        assert!(terminal.read(cx).chat_command().is_some(), "the page's own pane holds the line of its Thread");
+    });
+    click(cx, handle, "chat-start-", "chat-start-tile-terminal");
+    cx.run_until_parked();
+    let now = front(cx, &ws);
+    cx.update(|cx| {
+        let terminal = ws.read(cx).panes[&now].terminal.clone();
+        for exit in [127, 0] {
+            terminal.update(cx, |terminal, cx| terminal.command_over(Some(exit), cx));
+            let terminal = terminal.read(cx);
+            assert!(terminal.chat().is_none(), "a command that ended with {exit} did not turn the shell into a Thread");
+            assert!(terminal.ended().is_none(), "and no Thread is told to have ended");
+        }
+    });
+}
+
 #[gpui_kit::test]
 fn option_opens_the_choice_in_a_new_tab_and_leaves_the_page_as_it_is(cx: &mut TestAppContext) {
     let home = TestHome::new("page-alt");
