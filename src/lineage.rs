@@ -59,12 +59,16 @@ fn held_for_a_moment(error: &std::io::Error) -> bool {
 }
 
 /// The bytes of the text in the file (`os_fs::read_text`: the mark that a Windows editor puts in front of the text is taken off), asked for again while another program
-/// holds it and `patience` lasts (none: once). The answer of the last ask is the answer.
+/// holds it and `patience` lasts (none: once). The answer of the last ask is the answer. A file that is there and is not text (bytes that are no UTF-8, or the UTF-16 that PowerShell
+/// saves) gives its raw bytes, which `Lineage::parse` tells damaged: it is a file whose words are not ours, set aside as it was before the file was read as text, and it is not
+/// the file that another program holds (`Read::Unreadable`). The squash of the two packs that met in this function (2026-11-22) had dropped that arm, and
+/// `files_that_are_not_ours_are_read_as_empty_and_never_stop_a_start` said so in the tail of f399.
 fn read_bytes(path: &Path, patience: Duration) -> std::io::Result<Vec<u8>> {
     let began = Instant::now();
     loop {
         match crate::os_fs::read_text(path) {
             Err(error) if held_for_a_moment(&error) && began.elapsed() < patience => std::thread::sleep(HELD_STEP),
+            Err(error) if error.kind() == std::io::ErrorKind::InvalidData => return std::fs::read(path),
             done => return done.map(String::into_bytes),
         }
     }
