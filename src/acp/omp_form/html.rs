@@ -350,7 +350,7 @@ fn tag_name(src: &str, from: usize) -> (String, usize) {
 /// Reads what begins with `<` at `open`, hands it to the tree, and gives the place where reading goes on.
 fn read_markup(src: &str, open: usize, build: &mut Build) -> usize {
     let rest = &src[open..];
-    if rest.starts_with("<!--") {
+    if let Some(inside) = rest.strip_prefix("<!--") {
         // `<!-->` and `<!--->` end at once; any other comment ends at `-->`, and one that has no end takes the rest of the page.
         if rest.starts_with("<!-->") {
             return open + 5;
@@ -358,7 +358,7 @@ fn read_markup(src: &str, open: usize, build: &mut Build) -> usize {
         if rest.starts_with("<!--->") {
             return open + 6;
         }
-        return rest[4..].find("-->").map_or(src.len(), |found| open + 4 + found + 3);
+        return inside.find("-->").map_or(src.len(), |found| open + 4 + found + 3);
     }
     if rest.starts_with("<!") || rest.starts_with("<?") {
         return after_gt(src, open);
