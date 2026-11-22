@@ -106,6 +106,15 @@ impl AgentNewer {
     pub(super) fn drawn(&self) -> String {
         format!("{} is out, you\u{a0}have\u{a0}{}", self.newest, self.installed)
     }
+
+    /// The agents of `record` that the look found a newer version of, in the order of the Agents page, each with the line that its card updates it by (none: it is told and
+    /// has no button). `About::read` takes them from the file of the check, and a test takes them from a record that a look of its own made.
+    pub(super) fn found_in(record: &Record) -> Vec<AgentNewer> {
+        update_check::agents::newer(record)
+            .into_iter()
+            .map(|found| AgentNewer { vendor: found.vendor, installed: found.installed, newest: found.newest, line: found.vendor.spec().update_line })
+            .collect()
+    }
 }
 
 /// How the build of the server stands against the build of this window, as far as the window KNOWS it (`server_row`).
@@ -238,10 +247,7 @@ impl About {
         }
         let record = Record::load(&Record::path());
         let newer = repo.as_deref().and_then(|repo| record.newer_than(&installed).map(|newest| (newest.to_string(), update_check::latest_url(repo))));
-        let agents = update_check::agents::newer(&record)
-            .into_iter()
-            .map(|found| AgentNewer { vendor: found.vendor, installed: found.installed, newest: found.newest, line: found.vendor.spec().update_line })
-            .collect();
+        let agents = AgentNewer::found_in(&record);
         let standing = match Record::path().parent() {
             Some(root) if repo.is_some() => download::standing(&record, &installed, root),
             _ => Standing::Nothing,

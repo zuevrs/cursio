@@ -28,7 +28,7 @@ const HERMES_REPO: &str = "NousResearch/hermes-agent";
 #[cfg(unix)]
 const DSH_LATEST: &str = "https://registry.npmjs.org/@deepseek-ai/dsh/latest";
 #[cfg(unix)]
-const DSH_BODY: &str = r#"{"name":"@deepseek-ai/dsh","version":"0.2.2-rc.5","license":"MIT","bin":{"dsh":"bin/dsh.js"},"dependencies":{"commander":"^12.0.0"}}"#;
+pub(crate) const DSH_BODY: &str = r#"{"name":"@deepseek-ai/dsh","version":"0.2.2-rc.5","license":"MIT","bin":{"dsh":"bin/dsh.js"},"dependencies":{"commander":"^12.0.0"}}"#;
 
 #[cfg(unix)]
 fn found(key: &str, installed: &str, newest: &str) -> AgentLook {
@@ -40,7 +40,7 @@ fn found(key: &str, installed: &str, newest: &str) -> AgentLook {
 #[cfg(unix)]
 const DEVIN_FILE: &str = "https://static.devin.ai/cli/current/manifest.json";
 #[cfg(unix)]
-const DEVIN_BODY: &str = r#"{"version":"3000.14.30821","platforms":{"darwin-arm64":{"url":"https://example.invalid/devin-darwin-arm64.tgz","sha256":"00"},"linux-x64":{"url":"https://example.invalid/devin-linux-x64.tgz","sha256":"00"}}}"#;
+pub(crate) const DEVIN_BODY: &str = r#"{"version":"3000.14.30821","platforms":{"darwin-arm64":{"url":"https://example.invalid/devin-darwin-arm64.tgz","sha256":"00"},"linux-x64":{"url":"https://example.invalid/devin-linux-x64.tgz","sha256":"00"}}}"#;
 
 /// Antigravity's file for the kind of computer whose word is `word` (SEEN: `darwin_arm64`, `darwin_amd64` and `linux_amd64` each answered 200 with `"version": "1.5.14"`).
 #[cfg(unix)]
@@ -52,7 +52,7 @@ const AGY_BODY: &str = "{\n  \"version\": \"1.5.14\",\n  \"files\": {}\n}\n";
 
 /// What GitHub says to a HEAD of `releases/latest`: a redirect to the page of the tag.
 #[cfg(unix)]
-fn tag_head(repo: &str, tag: &str) -> String {
+pub(crate) fn tag_head(repo: &str, tag: &str) -> String {
     format!("HTTP/2 302 \r\nserver: GitHub.com\r\nlocation: https://github.com/{repo}/releases/tag/{tag}\r\ncontent-length: 0\r\n\r\n")
 }
 

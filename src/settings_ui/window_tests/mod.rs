@@ -399,6 +399,8 @@ mod file_icons_row;
 mod schedule_once;
 // What the Agents page says of an update that the window follows, in the words of the notice's list (b918, b916).
 mod agents_update_said;
+// The page of a newer Droid, Devin CLI, Hermes Agent and dsh, one test for each kind of feed.
+mod agents_update_feeds;
 // The step of a script that types into a field of the form of an Automation (b893): the field is replaced, no text empties it, a field the form has not is refused.
 mod automation_field_step;
 // The kit's row and head (`build169_settings_kit_select`, k1): no control wider than 260 points at the right of a title, and one size of head on the Computers page.

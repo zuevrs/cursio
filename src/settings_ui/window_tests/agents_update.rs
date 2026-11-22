@@ -45,6 +45,12 @@ pub(super) fn the_page(cx: &mut TestAppContext, name: &str, agents: &[&str], new
     std::fs::create_dir_all(home.join(".claude")).unwrap();
     for entry in entries_named(agents) {
         if let Some(agent) = agents_page::follows(&entry) {
+            // Devin makes its settings file the first time it runs, and Cursio never makes it (`devin_command_at`): the home of a Devin that is here has the file.
+            if agent.id() == VendorId::Devin {
+                let folder = agent.spec().default_home_in(&home);
+                std::fs::create_dir_all(&folder).unwrap();
+                std::fs::write(folder.join("config.json"), "{\"version\": 1}\n").unwrap();
+            }
             assert!(agents_page::change(&places, agent, false).is_empty(), "{} is set up in the test's own home", entry.name);
         }
     }
