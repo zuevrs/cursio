@@ -51,6 +51,7 @@ mod sidebar_width;
 // The word `hidden` of `tabs_hide`: the tabs that no pointer brings (his A1046b).
 mod tabs_hidden;
 mod tab_ops;
+mod tab_title;
 mod tasks;
 mod move_pane;
 pub(crate) mod name_and_rest;

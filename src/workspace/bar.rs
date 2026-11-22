@@ -722,11 +722,11 @@ impl Workspace {
                             }))
                             .child(field)
                             .into_any_element(),
-                        // The name and the folder after it are one line in one size (`name_and_rest`): the folder was 11.5 points beside a
+                        // The name and the folder after it are one line in one size (`tab_title`, as `name_and_rest`): the folder was 11.5 points beside a
                         // name of 13 and stood half a point off it. The x follows the line (`CLOSE_GAP`), so it is as far from the last
                         // letter of a short name as of a long one; a tab of a fixed width (a cell, or a strip that fills) has it at its edge,
-                        // and a name that is cut is cut before it. A tab that hugs has a row as wide as its words and its x, which the chip
-                        // holds in its middle (`justify_center` above); the row still shrinks, so a long name is cut before the x.
+                        // and a name that is cut fades out before it. A tab that hugs has a row as wide as its words and its x, which the chip
+                        // holds in its middle (`justify_center` above); the row still shrinks, so a long name fades out before the x.
                         None => div()
                             .min_w_0()
                             .flex_shrink(1.0)
@@ -735,7 +735,7 @@ impl Workspace {
                             .gap(px(CLOSE_GAP))
                             .when(cell.is_some(), |this| this.flex_1().justify_between())
                             .child(
-                                super::name_and_rest::name_and_rest(
+                                super::tab_title::title(
                                     13.0,
                                     6.0,
                                     (SharedString::from(name), if active { theme.text } else { theme.text_dim }, gpui_kit::FontWeight::MEDIUM),
