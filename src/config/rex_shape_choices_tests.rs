@@ -7,8 +7,11 @@ use crate::config_edit::{Pick, apply};
 
 const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
 
+/// One key of the table: its name, how it is read from a config, and the choice that Settings writes for it (a named type, so that clippy's `type_complexity` has nothing to say).
+type KeyRow = (&'static str, fn(&Config) -> bool, fn(bool) -> Pick);
+
 /// The two keys, with how each is read from a config.
-const KEYS: [(&str, fn(&Config) -> bool, fn(bool) -> Pick); 2] = [
+const KEYS: [KeyRow; 2] = [
     ("window_follows_list", |config| config.window_follows_list, Pick::WindowFollowsList),
     ("computers_only_online", |config| config.computers_only_online, Pick::ComputersOnlyOnline),
 ];
