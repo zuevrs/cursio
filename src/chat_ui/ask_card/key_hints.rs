@@ -23,7 +23,7 @@ impl Key {
     /// What the cap writes: the word of Escape, and the sign that the palette's footer writes Return with.
     pub(crate) fn cap(self) -> &'static str {
         match self {
-            Key::Esc => "Esc",
+            Key::Esc => tr!("Esc"),
             Key::Return => "\u{21b5}",
         }
     }

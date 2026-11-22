@@ -154,14 +154,14 @@ pub(super) fn chain(facts: &ChainFacts) -> Option<Chain> {
     };
     let mut more = Vec::new();
     more.push(match computer {
-        Some(name) => format!("On {name}"),
-        None if facts.this_mac.trim().is_empty() => "On this Mac".to_string(),
-        None => format!("On {}", facts.this_mac.trim()),
+        Some(name) => tr_f!("On {name}", name = name),
+        None if facts.this_mac.trim().is_empty() => tr!("On this Mac").to_string(),
+        None => tr_f!("On {}", facts.this_mac.trim()),
     });
     if let Some(branch) = named {
-        more.push(if now.worktree { format!("Worktree on {branch}") } else { format!("Branch {branch}") });
+        more.push(if now.worktree { tr_f!("Worktree on {branch}", branch = branch) } else { tr_f!("Branch {branch}", branch = branch) });
     } else if now.worktree {
-        more.push("Worktree".to_string());
+        more.push(tr!("Worktree").to_string());
     }
     if let Some(pull_request) = facts.pull_request {
         more.push(pull_request.words.clone());
@@ -267,7 +267,7 @@ impl ChatView {
         // What the third part says: the branch's name, or `Worktree` where the folder is a worktree.
         let third = match &chain.third {
             Some(Third::Branch(branch)) => Some(branch.clone()),
-            Some(Third::Worktree) => Some("Worktree".to_string()),
+            Some(Third::Worktree) => Some(tr!("Worktree").to_string()),
             None => None,
         };
         let mut parts: Vec<AnyElement> = Vec::new();

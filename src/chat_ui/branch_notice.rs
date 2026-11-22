@@ -23,7 +23,7 @@ const MOST: usize = 40;
 impl Notice {
     /// The sentence, with the branch that the next message moves the Thread to.
     pub(super) fn words(&self) -> String {
-        format!("Sending a message will move this Thread to {}", chat_options::short(&self.to, MOST))
+        tr_f!("Sending a message will move this Thread to {}", chat_options::short(&self.to, MOST))
     }
 
     /// The two names as code: `feature/x -> main`.

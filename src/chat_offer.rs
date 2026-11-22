@@ -106,18 +106,18 @@ pub struct Hint {
 
 /// The words of `@` that wait for what follows them.
 pub const HINTS: [Hint; 3] = [
-    Hint { word: "folder:", about: "A folder of the project: type its name" },
-    Hint { word: "symbol:", about: "A function, a type or a constant: type its name" },
-    Hint { word: "url:", about: "A page of the web, summarised: paste its address" },
+    Hint { word: "folder:", about: tr_const!("A folder of the project: type its name") },
+    Hint { word: "symbol:", about: tr_const!("A function, a type or a constant: type its name") },
+    Hint { word: "url:", about: tr_const!("A page of the web, summarised: paste its address") },
 ];
 
 /// The word of `@` that names an earlier Thread of the project and lists only those. It is not among `HINTS`: the window offers it only where
 /// the project has earlier Threads, which this module cannot know, and an empty `@` shows the files first and the Threads behind them, out of
 /// sight of the eight rows that are shown, unless a row says they are there.
-pub const THREAD_HINT: Hint = Hint { word: "thread:", about: "An earlier Thread of this project: type its name" };
+pub const THREAD_HINT: Hint = Hint { word: "thread:", about: tr_const!("An earlier Thread of this project: type its name") };
 
 /// The word of `@` that names a commit or a branch of the clone and lists those. Like `THREAD_HINT` it is not among `HINTS`: `mentions` offers it only where the folder is a clone.
-pub const GIT_HINT: Hint = Hint { word: "git:", about: "A commit or a branch of this clone: type what it said, or its name" };
+pub const GIT_HINT: Hint = Hint { word: "git:", about: tr_const!("A commit or a branch of this clone: type what it said, or its name") };
 
 /// An earlier Thread of the project, as the `@` list says it: what `chat_ui::thread_refs` reads of it is not here, only what a row shows
 /// and what is needed to find it again when it is chosen.
@@ -250,13 +250,13 @@ impl Offer {
             },
             Offer::File(path) => path.rsplit_once('/').map_or_else(String::new, |(folder, _)| folder.to_string()),
             Offer::Folder(path) => path.trim_end_matches('/').rsplit_once('/').map_or_else(String::new, |(folder, _)| folder.to_string()),
-            Offer::Context(Context::Diff) => "What changed and is not committed, as a patch".to_string(),
-            Offer::Context(Context::BranchDiff) => "All that this branch changed since it left the trunk".to_string(),
-            Offer::Context(Context::Terminal) => "The last 80 lines of the nearest terminal".to_string(),
+            Offer::Context(Context::Diff) => tr!("What changed and is not committed, as a patch").to_string(),
+            Offer::Context(Context::BranchDiff) => tr!("All that this branch changed since it left the trunk").to_string(),
+            Offer::Context(Context::Terminal) => tr!("The last 80 lines of the nearest terminal").to_string(),
             Offer::Url(url) => url.clone(),
             Offer::Symbol(symbol) => format!("{} \u{b7} {}:{}", symbol.kind, symbol.path, symbol.line),
             Offer::Skill(skill) => skill.about.clone(),
-            Offer::Hint(hint) => hint.about.to_string(),
+            Offer::Hint(hint) => tr!(hint.about).to_string(),
             Offer::Settings(who) => settings_about(who),
             Offer::Builtin(own) => own.which.about().to_string(),
             Offer::Pick(pick) => pick.note.clone(),
@@ -265,7 +265,7 @@ impl Offer {
             Offer::Window(sheet) => sheet.about().to_string(),
             Offer::Thread(earlier) => format!("{} \u{b7} {}", earlier.product.name(), earlier.ago),
             Offer::Git(git) => {
-                let lead = if git.kind == GitKind::Commit { git.name.as_str() } else { "Branch" };
+                let lead = if git.kind == GitKind::Commit { git.name.as_str() } else { tr!("Branch") };
                 if git.about.is_empty() { lead.to_string() } else { format!("{lead} \u{b7} {}", git.about) }
             }
         }
@@ -276,9 +276,9 @@ impl Offer {
         match self {
             Offer::Skill(skill) => Some(skill.badge.as_str()),
             Offer::Builtin(own) => own.now.as_deref(),
-            Offer::Pick(pick) => pick.current.then_some("Current"),
+            Offer::Pick(pick) => pick.current.then_some(tr!("Current")),
             Offer::TerminalOnly(away) => away.terminal.then_some(away.door),
-            Offer::Git(git) => git.current.then_some("Current"),
+            Offer::Git(git) => git.current.then_some(tr!("Current")),
             _ => None,
         }
     }
@@ -316,10 +316,10 @@ pub enum Section {
 impl Section {
     pub fn words(self) -> &'static str {
         match self {
-            Section::Thread => "Thread",
+            Section::Thread => tr!("Thread"),
             Section::Agent => tr!("Agent"),
             Section::Terminal => tr!("In terminal"),
-            Section::Threads => "Threads",
+            Section::Threads => tr!("Threads"),
             Section::Commits => tr!("Commits"),
             Section::Branches => tr!("Branches"),
         }
@@ -379,7 +379,7 @@ pub fn slash(list: &[Command], skills: &[Skill], typed: &str, most: usize) -> Ve
 
 /// What the row of an agent's settings says of itself.
 fn settings_about(who: &str) -> String {
-    format!("Open {who}'s settings, in this Thread")
+    tr_f!("Open {who}'s settings, in this Thread", who = who)
 }
 
 /// The row of an agent's settings (`who`: its name) among the rows of a `/` that begins a message in a Thread of an agent that has a
@@ -496,18 +496,18 @@ impl Builtin {
     /// What the menu says of it.
     pub fn about(self) -> &'static str {
         match self {
-            Builtin::Model => "Switch model or thinking effort",
-            Builtin::Thinking => "Set how much it thinks",
-            Builtin::Mode => "Change how freely it acts",
-            Builtin::Plan => "Switch plan mode on or off",
-            Builtin::Fast => "Switch fast mode on or off",
-            Builtin::Compact => "Compact the context of this Thread",
-            Builtin::New => "Start a new Thread in this pane",
-            Builtin::Fork => "Branch this Thread into a new tab",
-            Builtin::Undo => "Go back to before your last message",
-            Builtin::Diff => "Open the changes of the project",
-            Builtin::Stage => "Stage the files this Thread changed",
-            Builtin::Commit => "Commit the files this Thread changed",
+            Builtin::Model => tr!("Switch model or thinking effort"),
+            Builtin::Thinking => tr!("Set how much it thinks"),
+            Builtin::Mode => tr!("Change how freely it acts"),
+            Builtin::Plan => tr!("Switch plan mode on or off"),
+            Builtin::Fast => tr!("Switch fast mode on or off"),
+            Builtin::Compact => tr!("Compact the context of this Thread"),
+            Builtin::New => tr!("Start a new Thread in this pane"),
+            Builtin::Fork => tr!("Branch this Thread into a new tab"),
+            Builtin::Undo => tr!("Go back to before your last message"),
+            Builtin::Diff => tr!("Open the changes of the project"),
+            Builtin::Stage => tr!("Stage the files this Thread changed"),
+            Builtin::Commit => tr!("Commit the files this Thread changed"),
             Builtin::Ask => tr!("Switch ask mode on or off"),
             Builtin::Side => tr!("Ask on the side"),
         }
@@ -591,11 +591,11 @@ pub struct Away {
 
 /// What the row of a command of the agent's screen says that choosing it does: the pane goes to the agent's Terminal, and nothing is typed
 /// into it, so the command is still to be typed there.
-const OPEN_IN_TERMINAL: &str = "Open in Terminal";
+const OPEN_IN_TERMINAL: &str = tr_const!("Open in Terminal");
 
 /// The same for omp, whose row names the Terminal that it leaves the Thread for: "in Terminal" read as a command that is run there and
 /// answered here, which it is not (b298). Until a command of omp's screen has a window of its own over the Thread (`Sheet`), its row is this.
-const OPEN_OMP_TERMINAL: &str = "Open omp's Terminal";
+const OPEN_OMP_TERMINAL: &str = tr_const!("Open omp's Terminal");
 
 /// The words of the row of a command of the agent's screen in this Thread (`Away::door`).
 fn door_of(talk: &Talk) -> &'static str {
@@ -604,7 +604,7 @@ fn door_of(talk: &Talk) -> &'static str {
 
 /// The same for the agent that a Thread is of, by the name it goes by: the words that send a person to the row (`away_words_by`) call it as the row is called.
 fn door_for(who: &str) -> &'static str {
-    if Product::named(who) == Some(Product::Omp) { OPEN_OMP_TERMINAL } else { OPEN_IN_TERMINAL }
+    if Product::named(who) == Some(Product::Omp) { tr!(OPEN_OMP_TERMINAL) } else { tr!(OPEN_IN_TERMINAL) }
 }
 
 /// A window of the agent's own screen that this Thread draws itself (`chat_ui::omp_sheets`): where omp opens a window for a command in its
@@ -681,16 +681,16 @@ impl Sheet {
     /// What the row of the `/` menu says of it.
     pub fn about(self) -> &'static str {
         match self {
-            Sheet::Resume => "Look through the sessions and go back to one",
-            Sheet::Settings => "Open omp's settings",
-            Sheet::History => "Look through your past prompts and put one in the field",
-            Sheet::Tree => "Look at the turns of this session and the ways it went",
-            Sheet::Branch => "Go back to an earlier turn of this session",
-            Sheet::Session => "Show the ID, the file and the counts of this session",
-            Sheet::Usage => "Show how full the context is and what it cost",
-            Sheet::Jobs => "Show what omp runs besides this Thread",
-            Sheet::Hotkeys => "Say where omp's keys are",
-            Sheet::Login => "Sign in to a provider",
+            Sheet::Resume => tr!("Look through the sessions and go back to one"),
+            Sheet::Settings => tr!("Open omp's settings"),
+            Sheet::History => tr!("Look through your past prompts and put one in the field"),
+            Sheet::Tree => tr!("Look at the turns of this session and the ways it went"),
+            Sheet::Branch => tr!("Go back to an earlier turn of this session"),
+            Sheet::Session => tr!("Show the ID, the file and the counts of this session"),
+            Sheet::Usage => tr!("Show how full the context is and what it cost"),
+            Sheet::Jobs => tr!("Show what omp runs besides this Thread"),
+            Sheet::Hotkeys => tr!("Say where omp's keys are"),
+            Sheet::Login => tr!("Sign in to a provider"),
         }
     }
 }
@@ -815,7 +815,7 @@ fn now_of(which: Builtin, footer: &Footer) -> Option<String> {
         }),
         Builtin::Thinking => footer.model.as_ref().and_then(level),
         Builtin::Mode => footer.mode.as_ref().map(|mode| mode.chip.clone()),
-        Builtin::Fast => fast_switch(footer).map(|fast| if fast.on { "On" } else { "Off" }.to_string()),
+        Builtin::Fast => fast_switch(footer).map(|fast| if fast.on { tr!("On") } else { tr!("Off") }.to_string()),
         _ => None,
     }
 }
@@ -1007,28 +1007,28 @@ pub fn said(talk: &Talk, skills: &[Skill], text: &str) -> Said {
 
 /// Why the thread cannot run a command of the window's own now, in words for the thread's own quiet note.
 fn cannot(which: Builtin, talk: &Talk) -> String {
-    let who = if talk.who.is_empty() { "This agent" } else { talk.who.as_str() };
+    let who = if talk.who.is_empty() { tr!("This agent") } else { talk.who.as_str() };
     if !talk.ready {
-        return "The Thread is not ready yet.".to_string();
+        return tr!("The Thread is not ready yet.").to_string();
     }
     match which {
-        Builtin::Fork if talk.last_user.is_some() => format!("{who} cannot branch a Thread from here."),
-        Builtin::Fork => "There is no message yet to branch from.".to_string(),
-        Builtin::Undo => "There is no message yet to go back to.".to_string(),
-        Builtin::New => format!("{who} has no terminal to start a new Thread in."),
-        Builtin::Fast => format!("{who} has no fast mode to switch."),
-        Builtin::Plan => format!("{who} has no plan mode to switch."),
+        Builtin::Fork if talk.last_user.is_some() => tr_f!("{who} cannot branch a Thread from here.", who = who),
+        Builtin::Fork => tr!("There is no message yet to branch from.").to_string(),
+        Builtin::Undo => tr!("There is no message yet to go back to.").to_string(),
+        Builtin::New => tr_f!("{who} has no terminal to start a new Thread in.", who = who),
+        Builtin::Fast => tr_f!("{who} has no fast mode to switch.", who = who),
+        Builtin::Plan => tr_f!("{who} has no plan mode to switch.", who = who),
         Builtin::Ask => tr_f!("{who} has no ask mode to switch.", who = who),
-        Builtin::Model => format!("{who} has no model to switch."),
+        Builtin::Model => tr_f!("{who} has no model to switch.", who = who),
         // OpenCode's screen has a `/thinking` that shows or hides the thinking: the Thread has no level of it to set, and the words must not say that there is no such command.
         Builtin::Thinking if talk.terminal() == Some(Product::OpenCode) => {
             tr_f!("{who}'s /thinking shows or hides the thinking in its own screen; a Thread has no thinking level to set.", who = who)
         }
-        Builtin::Thinking => format!("{who} has no thinking level to set."),
-        Builtin::Mode => format!("{who} has no mode to change."),
-        Builtin::Stage => "This folder has no git repository to stage in.".to_string(),
-        Builtin::Commit => "This folder has no git repository to commit in.".to_string(),
-        Builtin::Compact | Builtin::Diff | Builtin::Side => format!("/{} is not available in this Thread.", which.names()[0]),
+        Builtin::Thinking => tr_f!("{who} has no thinking level to set.", who = who),
+        Builtin::Mode => tr_f!("{who} has no mode to change.", who = who),
+        Builtin::Stage => tr!("This folder has no git repository to stage in.").to_string(),
+        Builtin::Commit => tr!("This folder has no git repository to commit in.").to_string(),
+        Builtin::Compact | Builtin::Diff | Builtin::Side => tr_f!("/{name} is not available in this Thread.", name = which.names()[0]),
     }
 }
 
@@ -1257,9 +1257,9 @@ pub fn away_words_by(who: &str, name: &str, terminal: bool, way: ScreenWay) -> S
     match (terminal, who.is_empty()) {
         // The one name that a Thread also seems to have, as a Mode that says Plan: it is said as it is, not as a list's command (fix170).
         (true, false) if name == "plan" => match way {
-            ScreenWay::Button => format!("{who}'s Plan mode is in its own screen: Show Terminal opens it."),
-            ScreenWay::Key(key) => format!("{who}'s Plan mode is in its own screen: {key} opens it."),
-            ScreenWay::Palette => format!("{who}'s Plan mode is in its own screen: Switch {who} to Terminal, in the palette, opens it."),
+            ScreenWay::Button => tr_f!("{who}'s Plan mode is in its own screen: Show Terminal opens it.", who = who),
+            ScreenWay::Key(key) => tr_f!("{who}'s Plan mode is in its own screen: {key} opens it.", who = who, key = key),
+            ScreenWay::Palette => tr_f!("{who}'s Plan mode is in its own screen: Switch {who} to Terminal, in the palette, opens it.", who = who),
         },
         // The row of the command is in the menu once a prefix of its name is typed, not before: the words say what to type, which row to pick (as that row is
         // called), and the other way, which is the one that the window names where the Plan words name it (b2393).
@@ -1270,8 +1270,8 @@ pub fn away_words_by(who: &str, name: &str, terminal: bool, way: ScreenWay) -> S
             door = door_for(who),
             way = way_to_screen(who, way)
         ),
-        (false, false) => format!("/{name} is not available in a Thread with {who}."),
-        (false, true) => format!("/{name} is not available in a Thread."),
+        (false, false) => tr_f!("/{name} is not available in a Thread with {who}.", name = name, who = who),
+        (false, true) => tr_f!("/{name} is not available in a Thread.", name = name),
     }
 }
 

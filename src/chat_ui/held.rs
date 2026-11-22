@@ -36,7 +36,7 @@ pub(crate) struct Held {
 }
 
 /// The one thing that a command of the window's own says before the agent is up (`chat_offer::said` says it for the commands it knows).
-pub(super) const NOT_READY: &str = "The Thread is not ready yet.";
+pub(super) const NOT_READY: &str = tr_const!("The Thread is not ready yet.");
 
 /// How many messages wait in the engine's own queue: the places that the messages held here come after.
 pub(super) fn engine_waiting(log: &chat::ChatLog) -> usize {
@@ -242,7 +242,7 @@ impl ChatView {
             chat_offer::Said::Agent if text.trim() == "/settings" => {}
             _ => return false,
         }
-        self.quiet(NOT_READY, cx);
+        self.quiet(tr!(NOT_READY), cx);
         // Where files are attached nothing was done with the words (as `hold_screen_command` leaves them): they stay, with the files.
         if self.files.is_empty() {
             self.recall.push(text, &[]);

@@ -135,7 +135,7 @@ impl ChatView {
             .tab_stop(true)
             .key_context(crate::controls::stop_context("chat-limits"))
             .child(div().flex().items_center().gap(px(S2)).child(meter).child(words));
-        let tip = widgets::tip_with("Subscription".to_string(), left.tip.clone(), theme);
+        let tip = widgets::tip_with(tr!("Subscription").to_string(), left.tip.clone(), theme);
         let chip = widgets::list_button("chat-limits", button, Anchor::BottomLeft, calm_rows::left_menu(left, self.card_theme.clone(), CARD), tip);
         Some(named(chip, || "chat-limits".to_string()).into_any_element())
     }

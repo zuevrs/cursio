@@ -132,7 +132,7 @@ impl EventEmitter<AskFieldEvent> for AskField {}
 
 impl AskField {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let input = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).auto_grow(1, ask_card::FIELD_LINES).submit_on_enter(true).placeholder("Type your answer\u{2026}"));
+        let input = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).auto_grow(1, ask_card::FIELD_LINES).submit_on_enter(true).placeholder(tr!("Type your answer\u{2026}")));
         let focus = gpui_kit::Focusable::focus_handle(&input, cx);
         let listening = cx.subscribe_in(&input, window, |this, input, event: &InputEvent, _, cx| {
             // What the line that is not the field says is not heard.
@@ -150,7 +150,7 @@ impl AskField {
                 _ => {}
             }
         });
-        let line = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("Type your answer\u{2026}"));
+        let line = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(tr!("Type your answer\u{2026}")));
         let listening_line = cx.subscribe_in(&line, window, |this, line, event: &InputEvent, _, cx| {
             if !this.secret {
                 return;
@@ -172,7 +172,7 @@ impl AskField {
             secret: false,
             focus,
             text: String::new(),
-            placeholder: "Type your answer\u{2026}".to_string(),
+            placeholder: tr!("Type your answer\u{2026}").to_string(),
             _listening: listening,
             _listening_line: listening_line,
         }
@@ -431,11 +431,11 @@ impl ChatView {
             .then(|| self.allowance(ix, cx))
             .flatten()
             .map(|(key, _)| Always {
-                scope: format!("Allow this and every later {} for this session, without asking", govern::words_of_key(&key)),
+                scope: tr_f!("Allow this and every later {} for this session, without asking", govern::words_of_key(&key)),
                 offer: None,
                 covers: Some(govern::words_of_key(&key)),
             });
-        let mut spec = ask_card::spec_of(ask, &kind, child.then(|| "Subagent".to_string()), always);
+        let mut spec = ask_card::spec_of(ask, &kind, child.then(|| tr!("Subagent").to_string()), always);
         // The file that the block names is said from the Thread's folder, as its rows say it; the title keeps the agent's words (b818).
         ask_card::files_from_folder(&mut spec.code, &self.folder_forms);
         // A plan that the agent said just before it asked is in the Thread as an answer already: the card does not set it a second time.
@@ -879,11 +879,11 @@ impl ChatView {
     /// Why what was said could not go: it is too long, the agent is signing in, or the link is down.
     pub(super) fn ask_not_sent_why(&self, input: &chat::Input, cx: &App) -> &'static str {
         if chat::too_long_to_say(input) {
-            "Not sent: too long"
+            tr!("Not sent: too long")
         } else if self.terminal.read(cx).signing_in() {
-            "Not sent: signing in"
+            tr!("Not sent: signing in")
         } else {
-            "Not sent: reconnecting"
+            tr!("Not sent: reconnecting")
         }
     }
 
@@ -1167,7 +1167,7 @@ impl ChatView {
         if self.say_again(limit_resume::CONTINUE.to_string(), Vec::new(), cx) {
             return Ok(());
         }
-        Err(Declined::NotSent(if self.terminal.read(cx).signing_in() { "Not sent: signing in" } else { "Not sent: reconnecting" }))
+        Err(Declined::NotSent(if self.terminal.read(cx).signing_in() { tr!("Not sent: signing in") } else { tr!("Not sent: reconnecting") }))
     }
 
     /// Where the keyboard is, for a test of the window that holds the thread: on the card, whether the keyboard has been used in the card (the

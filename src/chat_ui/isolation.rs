@@ -17,16 +17,16 @@ use std::rc::Rc;
 
 /// The names of the two ways (the rows of the menu, and what a script reads), what the chip says of each (`Isolation::chip_words`), and the line under the
 /// field while a worktree is made.
-pub const THIS_FOLDER: &str = "This folder";
-pub const NEW_WORKTREE: &str = "New worktree";
+pub const THIS_FOLDER: &str = tr_const!("This folder");
+pub const NEW_WORKTREE: &str = tr_const!("New worktree");
 /// What the chip says while the work stays in the folder: where it will run, and not the name of the way.
-pub const IN_THIS_FOLDER: &str = "In this folder";
+pub const IN_THIS_FOLDER: &str = tr_const!("In this folder");
 pub const MAKING: &str = "Making the worktree";
 /// The one line that the first Task says under its field, and a press on the chip is what it points at. The person asked what a Task does to their folders, and
 /// `worktree` told them nothing, so this says it in the plain words of what is made.
 // words-allow: the owner's question was whether a person is told that a Task makes a copy of the project; the line says it in those words, and not `worktree`
-pub const COPY_NOTE: &str = "A copy of this project is made for this task; a press on the chip keeps it in this folder";
-const CANCEL: &str = "Cancel";
+pub const COPY_NOTE: &str = tr_const!("A copy of this project is made for this task; a press on the chip keeps it in this folder");
+const CANCEL: &str = tr_const!("Cancel");
 
 /// How wide the menu of the chip is at the least and at the most: the two notes of its rows are a line or two of small print, and a branch's name is one line.
 const MENU_MIN: f32 = 260.0;
@@ -95,18 +95,18 @@ impl Isolation {
 
     /// The name of the way that is chosen: what a script reads, and the title of its row in the menu.
     pub fn words(&self) -> &'static str {
-        if self.worktree { NEW_WORKTREE } else { THIS_FOLDER }
+        if self.worktree { tr!(NEW_WORKTREE) } else { tr!(THIS_FOLDER) }
     }
 
     /// What the chip says of what is chosen: not the name of the way but what will happen. With a worktree it says that a copy of the project is made and where
     /// (`New worktree (a copy of this project, in ~/Projects/app-worktrees)`); with the work in the folder it says so.
     pub fn chip_words(&self) -> String {
         if !self.worktree {
-            return IN_THIS_FOLDER.to_string();
+            return tr!(IN_THIS_FOLDER).to_string();
         }
-        let kept = self.kept_in.as_ref().map(|folder| format!(", in {folder}")).unwrap_or_default();
+        let kept = self.kept_in.as_ref().map(|folder| tr_f!(", in {folder}", folder = folder)).unwrap_or_default();
         // words-allow: the owner asked for what a Task makes to be said in the plain words of a copy of the project, and the chip is where a person looks
-        format!("{NEW_WORKTREE} (a copy of this project{kept})")
+        tr_f!("{way} (a copy of this project{kept})", way = tr!(NEW_WORKTREE), kept = kept)
     }
 
     /// Whether the line under the field says, once, that a copy of the project is made: the first Task, with the worktree chosen and a chip to press. Where the
@@ -125,14 +125,14 @@ pub(super) fn stands(isolation: &Isolation, small: bool) -> bool {
 
 /// The note under `This folder` in the menu: where the agent works and where what it changes ends up.
 pub(super) fn folder_note(project: &str) -> String {
-    format!("Works in {project} itself: what it changes lands in your folder")
+    tr_f!("Works in {project} itself: what it changes lands in your folder", project = project)
 }
 
 /// The note under `New worktree` in the menu: what is made, and from what.
 pub(super) fn worktree_note(base: Option<&str>) -> String {
     match base {
-        Some(base) => format!("A branch and a folder of its own, made from {base}"),
-        None => "A branch and a folder of its own".to_string(),
+        Some(base) => tr_f!("A branch and a folder of its own, made from {base}", base = base),
+        None => tr!("A branch and a folder of its own").to_string(),
     }
 }
 
@@ -143,8 +143,8 @@ pub(super) const NOTE_LINE: f32 = rich::TOOL_LINE;
 /// How many lines the note takes in a column `line` points wide, set in the window's own font at the size of the Thread's rows and wrapped as the layout wraps it. The room is
 /// asked for this before the note is drawn: a note that is only measured by what it was drawn at the last time would be asked what it took in a pane that gave it none.
 pub(super) fn note_lines(window: &Window, line: f32) -> usize {
-    let run = window.text_style().to_run(COPY_NOTE.len());
-    let shaped = window.text_system().shape_text(SharedString::from(COPY_NOTE), px(THREAD_ROW), &[run], Some(px(line.max(1.0))), None);
+    let run = window.text_style().to_run(tr!(COPY_NOTE).len());
+    let shaped = window.text_system().shape_text(SharedString::from(tr!(COPY_NOTE)), px(THREAD_ROW), &[run], Some(px(line.max(1.0))), None);
     shaped.map_or(1, |lines| lines.iter().map(|one| one.wrap_boundaries().len() + 1).sum()).max(1)
 }
 
@@ -234,11 +234,11 @@ fn menu(isolation: Isolation, live: LiveTheme, view: WeakEntity<ChatView>) -> im
         menu = menu.min_w(px(MENU_MIN)).max_w(px(MENU_MAX)).max_h(px(360.0)).scrollable(true);
         let folder = folder_note(&isolation.project);
         let worktree = worktree_note(isolation.base_name());
-        menu = menu.item(way_item(&view, "chat-isolation-folder", THIS_FOLDER, folder, !isolation.worktree, Choice::Folder, live.clone()));
-        menu = menu.item(way_item(&view, "chat-isolation-worktree", NEW_WORKTREE, worktree, isolation.worktree, Choice::Worktree, live.clone()));
+        menu = menu.item(way_item(&view, "chat-isolation-folder", tr!(THIS_FOLDER), folder, !isolation.worktree, Choice::Folder, live.clone()));
+        menu = menu.item(way_item(&view, "chat-isolation-worktree", tr!(NEW_WORKTREE), worktree, isolation.worktree, Choice::Worktree, live.clone()));
         if isolation.worktree && isolation.bases.len() > 1 {
             menu = menu.item(PopupMenuItem::separator());
-            menu = menu.item(quiet_label("Start from", "chat-isolation-from".to_string(), live.clone()));
+            menu = menu.item(quiet_label(tr!("Start from"), "chat-isolation-from".to_string(), live.clone()));
             for (at, base) in isolation.bases.iter().enumerate() {
                 menu = menu.item(base_item(&view, at, base, at == isolation.base, live.clone()));
             }
@@ -361,7 +361,7 @@ impl ChatView {
             .hover(design::hover(&theme, Tone::Raised))
             .active(design::pressed(&theme, Tone::Raised));
         let cancel = Button::new(("isolation-cancel", 0usize))
-            .label(CANCEL)
+            .label(tr!(CANCEL))
             .custom(look)
             .compact()
             .with_size(Size::XSmall)
@@ -403,7 +403,7 @@ impl ChatView {
     /// nothing to press, so that a person who read it once has nothing more to do with it.
     fn isolation_note_view(&self) -> AnyElement {
         named(
-            div().text_size(px(THREAD_ROW)).line_height(px(NOTE_LINE)).text_color(dim(self.theme)).child(COPY_NOTE),
+            div().text_size(px(THREAD_ROW)).line_height(px(NOTE_LINE)).text_color(dim(self.theme)).child(tr!(COPY_NOTE)),
             || "chat-isolation-note".to_string(),
         )
         .into_any_element()

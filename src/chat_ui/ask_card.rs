@@ -44,7 +44,7 @@ pub(super) const ROW_HEIGHT: f32 = thread_card::ROW;
 /// padding above and below it.
 pub(super) const LINE_HEIGHT: f32 = thread_card::LINE;
 /// What a card that asks for a secret says under its question: where the value goes, and that it goes nowhere else.
-pub(crate) const SECRET_NOTE: &str = "What you type goes to the agent and is kept nowhere else.";
+pub(crate) const SECRET_NOTE: &str = tr_const!("What you type goes to the agent and is kept nowhere else.");
 
 /// The note of a card of a secret that Cursio writes itself (`Shape::path`, the tool `request_secret`): the file that the line goes to, and that the agent is
 /// not shown it. It says what is true of this card, which the words of `SECRET_NOTE` are not.
@@ -55,9 +55,9 @@ pub(crate) fn secret_to_note(file: &str) -> String {
 /// The words of the card that asks to sign in (`Shape::sign_in`, `build240`): the line under `NAME is not signed in` and the one button that goes. There is no
 /// button that lets it be: leaving is Escape (his word, A710: the Thread keeps the sentence and the one `Sign in`). The agent's own words are not these; what it
 /// said of why is behind `Details`.
-pub(crate) const SIGN_IN_NOTE: &str = "Sign in to use it here.";
-pub(crate) const SIGN_IN: &str = "Sign in";
-const DETAILS: &str = "Details";
+pub(crate) const SIGN_IN_NOTE: &str = tr_const!("Sign in to use it here.");
+pub(crate) const SIGN_IN: &str = tr_const!("Sign in");
+const DETAILS: &str = tr_const!("Details");
 /// How many lines the words of the last row grow to before they scroll in it.
 pub(super) const FIELD_LINES: usize = 5;
 /// What the text area keeps of its own at the left and the right of its words; the row lets it out by as much, so that the words begin where
@@ -597,12 +597,12 @@ impl Draft {
 /// that is asked alone.
 pub(crate) fn send_label(spec: &Spec) -> &'static str {
     if spec.sign_in {
-        return SIGN_IN;
+        return tr!(SIGN_IN);
     }
     match spec.pager() {
-        Some((at, of)) if at + 1 < of => "Next",
-        Some(_) => "Submit",
-        None => "Continue",
+        Some((at, of)) if at + 1 < of => tr!("Next"),
+        Some(_) => tr!("Submit"),
+        None => tr!("Continue"),
     }
 }
 
@@ -704,18 +704,18 @@ pub(crate) fn permission_question(kind: &str, title: &str, command: Option<&str>
     // A title that is no more than the name of the agent's tool (OpenCode's `bash`) says nothing of what is asked: the command is the question.
     if title.is_empty() || title == "a tool call" || (command.is_some() && is_tool_name(title)) {
         return match command {
-            Some(command) => format!("Run `{command}`?"),
+            Some(command) => tr_f!("Run `{command}`?", command = command),
             None => UNNAMED_CALL.to_string(),
         };
     }
     match (kind, command) {
-        ("execute", Some(command)) if title == command || title.trim_matches('`') == command => format!("Run `{command}`?"),
+        ("execute", Some(command)) if title == command || title.trim_matches('`') == command => tr_f!("Run `{command}`?", command = command),
         _ => format!("{title}?"),
     }
 }
 
 /// What the question over the block of a command says: `Run this command?`.
-const COMMAND_QUESTION: &str = "Run this command?";
+const COMMAND_QUESTION: &str = tr_const!("Run this command?");
 
 /// What a permission asks when the agent gave the call no words and no command (`Allow this action?`, build240's sweep of the words an adapter leaves to us: it said
 /// `Allow this tool call?`, and a person never meets a tool call). The banner that would carry the same question drops it (`notify_actions::banner_line`).
@@ -742,7 +742,7 @@ pub(crate) fn permission_head(kind: &str, title: &str, details: &[Detail]) -> St
         && command.map(|command| plain(first_line(command))).is_some_and(|command| {
             !command.is_empty() && command.chars().count() <= PERMISSION_HEAD && says_only_the_command(title, &command)
         });
-    if said_by_the_block { COMMAND_QUESTION.to_string() } else { permission_question(kind, title, command) }
+    if said_by_the_block { tr!(COMMAND_QUESTION).to_string() } else { permission_question(kind, title, command) }
 }
 
 /// Whether a title is the name of the agent's tool that runs a command and no more: `bash`, `Run`, `Terminal`, `Bash command`, in any case.
@@ -791,10 +791,10 @@ pub(crate) fn question_of(title: &str) -> (String, Vec<String>) {
 /// user chose, as the agent worded it (a label is the agent's text: it is said without the characters that turn a line round, fix107 s5).
 pub(crate) fn answer_words(ask: &Ask, answer: &chat::Answer) -> String {
     let Some(label) = answer.label.as_deref() else {
-        return "Not answered".to_string();
+        return tr!("Not answered").to_string();
     };
     if label == chat::SKIPPED {
-        return "Skipped".to_string();
+        return tr!("Skipped").to_string();
     }
     if ask.what != AskKind::Permission {
         return plain(label).into_owned();
@@ -804,24 +804,24 @@ pub(crate) fn answer_words(ask: &Ask, answer: &chat::Answer) -> String {
     // The select of an extension is a question: what was chosen is said as it was, and the offer that cancels it was a skip.
     if ask.shape.head.is_some() {
         return match way {
-            Some("reject_once" | "reject_always") => "Skipped".to_string(),
+            Some("reject_once" | "reject_always") => tr!("Skipped").to_string(),
             _ => plain(label).into_owned(),
         };
     }
     match way {
-        Some("allow_once") => "Allowed".to_string(),
-        Some("allow_always") => "Always allowed".to_string(),
-        Some("reject_once" | "reject_always") => "Rejected".to_string(),
-        _ if answer.ok && label.to_lowercase().contains("always") => "Always allowed".to_string(),
-        _ if answer.ok => "Allowed".to_string(),
-        _ => "Rejected".to_string(),
+        Some("allow_once") => tr!("Allowed").to_string(),
+        Some("allow_always") => tr!("Always allowed").to_string(),
+        Some("reject_once" | "reject_always") => tr!("Rejected").to_string(),
+        _ if answer.ok && label.to_lowercase().contains("always") => tr!("Always allowed").to_string(),
+        _ if answer.ok => tr!("Allowed").to_string(),
+        _ => tr!("Rejected").to_string(),
     }
 }
 
 /// What the line says of an answer, and where it was answered from when that was not here (the rail).
 pub(crate) fn line_words(said: &str, from: Option<String>) -> String {
     match from {
-        Some(from) => format!("{said} \u{b7} answered from {from}"),
+        Some(from) => tr_f!("{said} \u{b7} answered from {from}", said = said, from = from),
         None => said.to_string(),
     }
 }
@@ -832,12 +832,12 @@ pub(crate) fn line_question(ask: &Ask, kind: &str) -> String {
     if let (AskKind::Question, true, Some((_, of))) = (&ask.what, ask.shape.kept || ask.shape.paged, ask.shape.step)
         && of > 1
     {
-        return format!("{of} questions");
+        return tr_f!("{of} questions", of = of);
     }
     match ask.what {
         AskKind::Permission if ask.shape.head.is_some() => cut_to(first_line(&question_of(&ask.title).0), 100),
         AskKind::Permission => permission_question(kind, &ask.title, govern::command_of(&ask.details)),
-        AskKind::Plan => format!("Accept \u{201c}{}\u{201d}?", cut_to(first_line(&ask.title), 70)),
+        AskKind::Plan => tr_f!("Accept \u{201c}{}\u{201d}?", cut_to(first_line(&ask.title), 70)),
         AskKind::Question => cut_to(first_line(&question_of(&ask.title).0), 100),
     }
 }
@@ -908,8 +908,8 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
                     // dim line of the head, which is all that the card has for what an agent adds under the question.
                     spec.notes.extend(shape.path.as_deref().map(|path| cut_to(path, FILE_LINE)));
                     spec.foot = Foot::Permit {
-                        allow: Verb { label: "Allow".to_string(), offer: allow },
-                        reject: plan.reject.map(|offer| Verb { label: "Reject".to_string(), offer }),
+                        allow: Verb { label: tr!("Allow").to_string(), offer: allow },
+                        reject: plan.reject.map(|offer| Verb { label: tr!("Reject").to_string(), offer }),
                         always: always.or_else(|| plan.always.map(|offer| Always { scope: ask.offers[offer].clone(), offer: Some(offer), covers: None })),
                     };
                     // A permission has no rows, and no words of its own to write.
@@ -934,7 +934,7 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
         }
         AskKind::Plan => {
             let (question, notes) = question_of(&ask.title);
-            spec.question = format!("Accept \u{201c}{}\u{201d}?", cut_to(first_line(&question), 70));
+            spec.question = tr_f!("Accept \u{201c}{}\u{201d}?", cut_to(first_line(&question), 70));
             spec.notes = notes;
             spec.code = details;
             match (ask.offers.first(), ask.offers.get(1)) {
@@ -953,7 +953,7 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
         // One way is one button (its name is only a tip, for the agent's name for it may be a command); several are rows to choose from.
         AskKind::Question if shape.sign_in => {
             spec.question = first_line(&question_of(&ask.title).0).to_string();
-            spec.notes = vec![SIGN_IN_NOTE.to_string()];
+            spec.notes = vec![tr!(SIGN_IN_NOTE).to_string()];
             spec.sign_in = true;
             spec.code = details;
             spec.other = None;
@@ -962,7 +962,7 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
                 let offer = way.offer;
                 spec.sign_tip = way.note.clone();
                 spec.rows.clear();
-                spec.foot = Foot::Permit { allow: Verb { label: SIGN_IN.to_string(), offer }, reject: None, always: None };
+                spec.foot = Foot::Permit { allow: Verb { label: tr!(SIGN_IN).to_string(), offer }, reject: None, always: None };
             }
         }
         AskKind::Question => {
@@ -979,7 +979,7 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
                 spec.picked.clear();
                 spec.notes.push(match &shape.path {
                     Some(file) => secret_to_note(file),
-                    None => SECRET_NOTE.to_string(),
+                    None => tr!(SECRET_NOTE).to_string(),
                 });
             }
         }
@@ -1298,7 +1298,7 @@ fn code_block(lines: &[Detail], most: usize, theme: Theme, mono: &SharedString) 
                 Detail::Removed(text) => ("\u{2212}", drawn_line(text), theme.text, Some(mix(well, theme.danger, 0.18))),
                 Detail::Same(text) => (" ", drawn_line(text), dim, None),
                 Detail::Skip(_) | Detail::More(_) | Detail::Left(_) | Detail::Cut { .. } => ("\u{2026}", super::rows::gap_words(line).unwrap_or_default(), dim, None),
-                Detail::Exit(code) => (" ", format!("exit {code}"), legible_on(theme.danger, well, theme), None),
+                Detail::Exit(code) => (" ", tr_f!("exit {code}", code = code), legible_on(theme.danger, well, theme), None),
             };
             div()
                 .w_full()
@@ -1451,7 +1451,7 @@ fn choice_row(spec: &Spec, draft: &Draft, at: usize, choice: &Choice, look: &Loo
                 .gap(px(design::SM))
                 .text_color(theme.text)
                 .child(div().min_w_0().child(SharedString::from(choice.label.clone())))
-                .when(choice.best, |this| this.child(div().flex_none().text_size(px(THREAD_META)).text_color(dim(theme)).child("Recommended"))),
+                .when(choice.best, |this| this.child(div().flex_none().text_size(px(THREAD_META)).text_color(dim(theme)).child(tr!("Recommended")))),
         )
         .when_some(choice.note.clone(), |this, note| {
             this.child(div().text_size(px(THREAD_META)).line_height(relative(1.4)).text_color(dim(theme)).child(SharedString::from(note)))
@@ -1536,8 +1536,8 @@ fn page_key(spec: &Spec, draft: &Draft) -> usize {
 
 /// What the chevron of the head and the pill that the card shuts to are called, and the key that does the same from the keyboard
 /// (`build156_when_things_go_away`, D6; `ChatView::ask_toggle_shut`): the card is out of the way of what it covers and comes back, with no pointer.
-pub(crate) const HIDE: &str = "Hide";
-pub(crate) const SHOW: &str = "Show";
+pub(crate) const HIDE: &str = tr_const!("Hide");
+pub(crate) const SHOW: &str = tr_const!("Show");
 
 /// The key that does the same from the keyboard, in the words of the system: Option and H on a Mac, Alt and H on a PC (`ChatView::ask_toggle_shut` reads the `alt` modifier and `h`).
 pub(crate) fn shut_key() -> &'static str {
@@ -1556,7 +1556,7 @@ fn shut_button(id: u64, theme: Theme, on: On) -> AnyElement {
         .rounded(px(R_CONTROL))
         .cursor_pointer()
         .hover(move |style| style.bg(lit(theme, HOVER_STEP)))
-        .tooltip(widgets::tip(HIDE, None, Some(shut_key().to_string()), theme))
+        .tooltip(widgets::tip(tr!(HIDE), None, Some(shut_key().to_string()), theme))
         .child(glyph(assets::CHEVRON_DOWN, 12.0, theme.text_faint))
         .on_click(move |_: &ClickEvent, window, cx| on(Act::Shut(true), window, cx));
     named(button, move || format!("chat-ask-{id}-shut")).into_any_element()
@@ -1568,7 +1568,7 @@ fn pager_group(spec: &Spec, draft: &Draft, words: &str, theme: Theme, on: &On) -
     let (at, of) = spec.pager()?;
     let pages = draft.pages(spec, words)?;
     let id = spec.id;
-    let place = div().text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(format!("{} of {of}", at + 1)));
+    let place = div().text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(tr_f!("{} of {of}", at + 1, of = of)));
     Some(
         div()
             .flex_none()
@@ -1612,9 +1612,9 @@ fn pager_arrow(id: u64, back: bool, live: bool, to: usize, theme: Theme, on: On)
 /// its pill says that fact and counts nothing.
 fn pill_words(spec: &Spec) -> String {
     if spec.sign_in {
-        return "Not signed in".to_string();
+        return tr!("Not signed in").to_string();
     }
-    format!("{} ({})", if spec.permits() { "Approvals" } else { "Questions" }, spec.pending())
+    format!("{} ({})", if spec.permits() { tr!("Approvals") } else { tr!("Questions") }, spec.pending())
 }
 
 /// The card, shut to a pill that says how many are asked.
@@ -1637,7 +1637,7 @@ pub(crate) fn pill(spec: &Spec, look: &Look<'_>) -> AnyElement {
         .cursor_pointer()
         .text_size(px(12.5))
         .text_color(theme.text)
-        .tooltip(widgets::tip(SHOW, None, Some(shut_key().to_string()), theme))
+        .tooltip(widgets::tip(tr!(SHOW), None, Some(shut_key().to_string()), theme))
         .child(SharedString::from(words))
         .child(glyph(assets::CHEVRON_UP, 12.0, theme.text_faint))
         .on_click(move |_: &ClickEvent, window, cx| on(Act::Shut(false), window, cx));
@@ -1759,7 +1759,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
                         .px(px(design::SM))
                         .text_size(px(THREAD_META))
                         .text_color(dim(theme))
-                        .child(SharedString::from(if whole { "show less".to_string() } else { format!("show all {total} lines") }))
+                        .child(SharedString::from(if whole { tr!("show less").to_string() } else { tr_n!(total, "show all {n} line", "show all {n} lines") }))
                         .on_click(move |_: &ClickEvent, window, cx| on(Act::WholeCode(!whole), window, cx)),
                     move || format!("chat-ask-{id}-all"),
                 ))
@@ -1791,9 +1791,9 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
     // Where it is in a set of questions is said in words, between the two arrows that go back and on where the program keeps the answers
     // (`pager_group`); the fields of a form are asked one after the other, and have the words alone.
     let steps = pager_group(spec, draft, words, theme, &on).or_else(|| {
-        spec.step.map(|(at, of)| div().text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(format!("{} of {of}", at + 1))).into_any_element())
+        spec.step.map(|(at, of)| div().text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(tr_f!("{} of {of}", at + 1, of = of))).into_any_element())
     });
-    let pending = (spec.behind > 0).then(|| div().text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(format!("{} pending", spec.pending()))));
+    let pending = (spec.behind > 0).then(|| div().text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(tr_f!("{} pending", spec.pending()))));
     // A question that the agent asked and does not wait for says so, quietly: it can be answered when the person likes, and the turn goes on without it.
     let later = spec.later.then(|| {
         named(div().text_size(px(THREAD_META)).text_color(dim(theme)).child(tr!("The agent can keep working")), move || format!("chat-ask-{id}-later"))
@@ -1816,7 +1816,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
             let mut buttons = Vec::new();
             if !spec.sign_in {
                 buttons.push(foot_button(
-                    Btn { id: ("ask-skip", id as usize).into(), name: format!("chat-ask-{id}-skip"), label: "Skip".to_string(), weight: Weight::Ghost, tip: None, off, key: says(Act::Skip) },
+                    Btn { id: ("ask-skip", id as usize).into(), name: format!("chat-ask-{id}-skip"), label: tr!("Skip").to_string(), weight: Weight::Ghost, tip: None, off, key: says(Act::Skip) },
                     theme,
                     cx,
                     move |window, cx| skip(Act::Skip, window, cx),
@@ -1990,7 +1990,7 @@ fn details_of(spec: &Spec, draft: &Draft, theme: Theme, on: &On) -> Option<AnyEl
             .text_size(px(THREAD_META))
             .text_color(dim(theme))
             .hover(move |style| style.text_color(theme.text))
-            .child(if whole { HIDE } else { DETAILS })
+            .child(if whole { tr!(HIDE) } else { tr!(DETAILS) })
             .on_click(move |_: &ClickEvent, window, cx| on(Act::WholeCode(!whole), window, cx)),
         move || format!("chat-ask-{id}-details"),
     );
@@ -2030,7 +2030,7 @@ pub(crate) fn cap_of(window_height: f32, field: f32) -> f32 {
 }
 
 /// The word that the line of a refused permission begins with (`Skipped cargo test`), said here once: the line and the Find both say it.
-const SKIPPED_LINE: &str = "Skipped";
+const SKIPPED_LINE: &str = tr_const!("Skipped");
 
 /// What the Find looks for in the line that is left of an answered ask, as the line says it (`line`): `Skipped <command>` for a refused call, and `Plan Not
 /// approved \u{b7} No, keep planning` or `Plan Approved` for the approval of a plan, which `kind` (the kind of the call that the ask is about) says it is. Nothing
@@ -2041,7 +2041,7 @@ pub(crate) fn answered_find_words(ask: &Ask, answer: &chat::Answer, kind: &str) 
         return format!("{question} {said}");
     }
     if ask.what == AskKind::Permission && ask.shape.head.is_none() && !answer.ok {
-        return format!("{SKIPPED_LINE} {}", skipped_permission_command(ask));
+        return format!("{} {}", tr!(SKIPPED_LINE), skipped_permission_command(ask));
     }
     String::new()
 }
@@ -2072,7 +2072,7 @@ fn is_plan(ask: &Ask, kind: &str) -> bool {
 /// is the agent's text: the first line of it, without the characters that turn a line round and at most `LONGEST_CHOICE` letters, and the word that a turn
 /// that ended with no answer was left with (`Skipped`) is no choice.
 pub(crate) fn plan_verdict(answer: &chat::Answer) -> String {
-    let verdict = if answer.ok { "Approved" } else { "Not approved" };
+    let verdict = if answer.ok { tr!("Approved") } else { tr!("Not approved") };
     let chosen = answer.label.as_deref().filter(|label| *label != chat::SKIPPED).map(|label| cut_to(first_line(label), LONGEST_CHOICE)).filter(|label| !label.is_empty());
     match chosen {
         Some(label) => format!("{verdict} \u{b7} {label}"),
@@ -2085,7 +2085,7 @@ pub(crate) fn plan_verdict(answer: &chat::Answer) -> String {
 /// or what was chosen.
 pub(crate) fn line_texts(ask: &Ask, answer: &chat::Answer, kind: &str, from: Option<String>) -> (String, String) {
     if is_plan(ask, kind) {
-        return ("Plan".to_string(), line_words(&plan_verdict(answer), from));
+        return (tr!("Plan").to_string(), line_words(&plan_verdict(answer), from));
     }
     (line_question(ask, kind), line_words(&answer_words(ask, answer), from))
 }
@@ -2095,7 +2095,7 @@ pub(crate) fn line_texts(ask: &Ask, answer: &chat::Answer, kind: &str, from: Opt
 pub(crate) fn line(ask: &Ask, answer: &chat::Answer, kind: &str, from: Option<String>, names: Option<&[String]>, theme: Theme) -> AnyElement {
     let id = ask.id;
     if ask.what == AskKind::Permission && ask.shape.head.is_none() && !answer.ok && !is_plan(ask, kind) {
-        let skipped = line_words(SKIPPED_LINE, from);
+        let skipped = line_words(tr!(SKIPPED_LINE), from);
         let cmd = skipped_permission_command(ask);
         return named(
             div()

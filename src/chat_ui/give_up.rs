@@ -10,8 +10,8 @@
 use super::*;
 
 /// What the card says, and the label of its one button (the command's own name, as the palette and the pane's menu have it).
-pub(super) const TITLE: &str = "Needs more room";
-pub(super) const ZOOM: &str = "Zoom pane";
+pub(super) const TITLE: &str = tr_const!("Needs more room");
+pub(super) const ZOOM: &str = tr_const!("Zoom pane");
 
 impl ChatView {
     /// What the Thread is in a pane of the `Tiny` class: the card, and the canvas that measures the pane (`rest::pane_mark`), which has to be drawn too, or the
@@ -27,7 +27,7 @@ impl ChatView {
         let theme = self.theme;
         let view = cx.entity().downgrade();
         let button = self.can_zoom(cx).then(|| zoom_button(theme, &view, cx));
-        let words = div().text_size(px(ROW)).font_weight(FontWeight::MEDIUM).text_color(theme.text).text_center().child(TITLE);
+        let words = div().text_size(px(ROW)).font_weight(FontWeight::MEDIUM).text_color(theme.text).text_center().child(tr!(TITLE));
         // The card is as wide as the pane is: the words wrap there and the button stands in the middle, so that nothing is ever wider than the pane (the
         // narrowest the layout makes is 140 points, 116 for the Thread in it).
         let card = named(div().w_full().flex().flex_col().items_center().gap(px(S2)).px(px(S2)).child(words).children(button), || "chat-give-up".to_string());
@@ -45,7 +45,7 @@ fn zoom_button(theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElemen
         .active(crate::design::press(&theme));
     named(
         Button::new("chat-zoom-pane")
-            .label(ZOOM)
+            .label(tr!(ZOOM))
             .custom(look)
             .compact()
             .with_size(Size::XSmall)

@@ -23,9 +23,9 @@ impl GitStep {
     /// The word on the button.
     pub fn label(self) -> &'static str {
         match self {
-            GitStep::Commit => "Commit",
-            GitStep::Push => "Push",
-            GitStep::CreatePullRequest => "Create pull request",
+            GitStep::Commit => tr!("Commit"),
+            GitStep::Push => tr!("Push"),
+            GitStep::CreatePullRequest => tr!("Create pull request"),
         }
     }
 
@@ -41,10 +41,10 @@ impl GitStep {
     /// What the button says when it is rested on: a title and a line more.
     fn tip(self) -> (&'static str, Option<&'static str>) {
         match self {
-            GitStep::Commit => ("Commit what the agent changed", Some("Opens the commit box with its files in it")),
+            GitStep::Commit => (tr!("Commit what the agent changed"), Some(tr!("Opens the commit box with its files in it"))),
             // The words of the Changes panel's own push (`ship_view`): what the first push does is said once, here.
-            GitStep::Push => ("Push to the remote", Some("The first push sets what this branch follows")),
-            GitStep::CreatePullRequest => ("Make the pull request", Some("Opens the sheet to write it: nothing is made before you press Create")),
+            GitStep::Push => (tr!("Push to the remote"), Some(tr!("The first push sets what this branch follows"))),
+            GitStep::CreatePullRequest => (tr!("Make the pull request"), Some(tr!("Opens the sheet to write it: nothing is made before you press Create"))),
         }
     }
 }
@@ -119,30 +119,29 @@ pub fn plan(facts: &GitFacts) -> Option<GitBar> {
         return None;
     }
     if facts.uncommitted > 0 {
-        return if facts.handed { None } else { bar(GitStep::Commit, "Not committed".to_string()) };
+        return if facts.handed { None } else { bar(GitStep::Commit, tr!("Not committed").to_string()) };
     }
     // The line is about what the agent did here: a Thread that changed no file of the folder says nothing of the branch.
     if !facts.touched {
         return None;
     }
     if facts.pushing {
-        return Some(GitBar { step: GitStep::Push, words: "Pushing\u{2026}".to_string(), busy: true });
+        return Some(GitBar { step: GitStep::Push, words: tr!("Pushing\u{2026}").to_string(), busy: true });
     }
     if facts.pushable && facts.behind == 0 {
         if facts.follows && facts.ahead > 0 {
-            let word = if facts.ahead == 1 { "commit" } else { "commits" };
-            return bar(GitStep::Push, format!("{} {word} not pushed", crate::diff::thousands(facts.ahead)));
+            return bar(GitStep::Push, tr_n!(facts.ahead, "{shown} commit not pushed", "{shown} commits not pushed", shown = crate::diff::thousands(facts.ahead)));
         }
         // A pull request for the branch means GitHub has the branch already, and only the link to the local one is missing (the agent pushed it with a
         // plain `git push origin HEAD`): "not pushed yet" would be false, and the chip beside the line says the pull request. `remote` is true only once
         // GitHub has answered, so the answer about the pull request is in by then.
         if !facts.follows && facts.own_commits && facts.remote && facts.pr != PullRequest::Exists {
-            return bar(GitStep::Push, "Not pushed yet".to_string());
+            return bar(GitStep::Push, tr!("Not pushed yet").to_string());
         }
     }
     // Pushed, with commits of its own, and GitHub says that there is no pull request for it.
     if facts.follows && facts.ahead == 0 && facts.own_commits && facts.pr == PullRequest::Missing {
-        return bar(GitStep::CreatePullRequest, "No pull request yet".to_string());
+        return bar(GitStep::CreatePullRequest, tr!("No pull request yet").to_string());
     }
     None
 }

@@ -1,0 +1,161 @@
+//! The Thread in the language of the window (the first slice of the Thread, 47 files put behind `tr!`, `tr_f!`, `tr_n!` and `tr_const!`): one test for each
+//! kind of text that had to be put there by hand (a counted noun, a sentence with a hole, the text of a `tr_const!`), each read with English and then with Russian
+//! forced from the real `i18n/ru.tsv`, and one lint that no probe name, config key, word of a command line or name of a tool of these files is behind the language.
+
+use crate::chat_ui::agent_list;
+use crate::i18n::{self, Lang};
+use crate::words_test::{Literal, literals, root, without_test_items};
+
+#[test]
+fn a_counted_noun_of_the_thread_has_the_three_forms_of_russian_and_the_two_that_english_always_had() {
+    for (count, words) in [(0, "0 calls"), (1, "1 call"), (2, "2 calls"), (14, "14 calls"), (21, "21 calls")] {
+        assert_eq!(crate::chat_tools::calls_words(count), words);
+    }
+
+    let _speaking = i18n::forced::speak(Lang::Ru);
+    for (count, words) in [
+        (1, "1 вызов"),
+        (2, "2 вызова"),
+        (4, "4 вызова"),
+        (5, "5 вызовов"),
+        (0, "0 вызовов"),
+        (11, "11 вызовов"),
+        (14, "14 вызовов"),
+        (21, "21 вызов"),
+        (22, "22 вызова"),
+        (25, "25 вызовов"),
+        (101, "101 вызов"),
+    ] {
+        assert_eq!(crate::chat_tools::calls_words(count), words);
+    }
+    // A counted noun that the table has no row for is English still, in its two forms.
+    assert_eq!(crate::chat_tools::running_words(1).as_deref(), Some("1 subagent running"));
+    assert_eq!(crate::chat_tools::running_words(3).as_deref(), Some("3 subagents running"));
+}
+
+#[test]
+fn a_sentence_of_the_thread_with_a_hole_is_put_together_by_the_sentence_of_the_table_and_the_name_in_it_is_not_translated() {
+    use crate::chat_offer::away_words;
+    assert_eq!(away_words("", "compact", false), "/compact is not available in a Thread.");
+    assert_eq!(away_words("omp", "compact", false), "/compact is not available in a Thread with omp.");
+
+    let _speaking = i18n::forced::speak(Lang::Ru);
+    assert_eq!(away_words("", "compact", false), "Команда /compact недоступна в Thread.", "the hole is the name of the command, as the command line knows it");
+    // A sentence that the table has no words for is the English one with its holes filled, as it always was.
+    assert_eq!(away_words("omp", "compact", false), "/compact is not available in a Thread with omp.");
+}
+
+#[test]
+fn the_text_of_a_const_is_asked_for_where_it_is_shown_and_stays_the_english_key_of_its_row() {
+    const ENGLISH: &str = "No agent is installed yet.";
+    assert_eq!(agent_list::NONE_HERE, ENGLISH);
+    assert_eq!(tr!(agent_list::NONE_HERE), ENGLISH);
+
+    let _speaking = i18n::forced::speak(Lang::Ru);
+    assert_eq!(agent_list::NONE_HERE, ENGLISH, "the const is the key itself: what compares or looks up by it does not move with the language");
+    assert_eq!(tr!(agent_list::NONE_HERE), "Ни один агент ещё не установлен.");
+    // A const that the table has no row for is shown as it is.
+    assert_eq!(tr!(agent_list::TERMINAL_NOTE), "a plain shell, no agent");
+}
+
+/// The files of the Thread that were put behind the language by this slice.
+const FILES: [&str; 47] = [
+    "src/chat_checkpoint.rs",
+    "src/chat_msgs.rs",
+    "src/chat_offer.rs",
+    "src/chat_tools.rs",
+    "src/chat_ui.rs",
+    "src/chat_ui/access.rs",
+    "src/chat_ui/agent_list.rs",
+    "src/chat_ui/agent_tabs.rs",
+    "src/chat_ui/annotation_chip.rs",
+    "src/chat_ui/ask_card.rs",
+    "src/chat_ui/ask_card/always_words.rs",
+    "src/chat_ui/ask_card/key_hints.rs",
+    "src/chat_ui/ask_card/plan_body.rs",
+    "src/chat_ui/ask_dock.rs",
+    "src/chat_ui/ask_files.rs",
+    "src/chat_ui/assign_card.rs",
+    "src/chat_ui/branch_chip.rs",
+    "src/chat_ui/branch_notice.rs",
+    "src/chat_ui/calm.rs",
+    "src/chat_ui/cards.rs",
+    "src/chat_ui/carried.rs",
+    "src/chat_ui/carry_summary.rs",
+    "src/chat_ui/code_blocks.rs",
+    "src/chat_ui/context.rs",
+    "src/chat_ui/continue_where.rs",
+    "src/chat_ui/cursor.rs",
+    "src/chat_ui/effort_card/card.rs",
+    "src/chat_ui/element_chip.rs",
+    "src/chat_ui/find.rs",
+    "src/chat_ui/folds.rs",
+    "src/chat_ui/foot_row.rs",
+    "src/chat_ui/git_bar.rs",
+    "src/chat_ui/give_up.rs",
+    "src/chat_ui/glyph_field/engine.rs",
+    "src/chat_ui/govern.rs",
+    "src/chat_ui/held.rs",
+    "src/chat_ui/history_rail.rs",
+    "src/chat_ui/isolation.rs",
+    "src/chat_ui/issue_chip.rs",
+    "src/chat_ui/limits_strip.rs",
+    "src/chat_ui/link_menu.rs",
+    "src/chat_ui/list_slots.rs",
+    "src/chat_ui/live_line.rs",
+    "src/chat_ui/math_draw.rs",
+    "src/chat_ui/math_symbols.rs",
+    "src/chat_ui/math_tex.rs",
+    "src/chat_ui/mermaid.rs",
+];
+
+/// The literals of a file of `FILES`, with the `#[cfg(test)]` items blanked.
+fn literals_of(file: &str) -> Vec<Literal> {
+    let text = std::fs::read_to_string(root().join(file)).unwrap_or_else(|error| panic!("{file} is no longer where the slice read it: {error}"));
+    literals(&without_test_items(&text))
+}
+
+/// A text that is a name for a machine and no word for a person: a probe's name, a key that a file keeps, the name of an environment variable
+/// or of a tool, a word of a command line.
+fn is_a_name_for_a_machine(text: &str) -> bool {
+    const KEYS: [&str; 4] = ["chat-", "ask-", "agent-", "history-"];
+    let one_word = !text.contains(' ');
+    let made_of = |extra: char| text.chars().all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == extra);
+    KEYS.iter().any(|key| text.starts_with(key))
+        || text.contains("$CURSIO_BIN")
+        || text.starts_with("--")
+        || text.contains(" --")
+        || (one_word && text.contains('-') && made_of('-'))
+        || (one_word && text.contains('_') && made_of('_'))
+        || (one_word && text.starts_with("CURSIO_") && text.chars().all(|ch| ch.is_ascii_uppercase() || ch.is_ascii_digit() || ch == '_'))
+}
+
+#[test]
+fn no_probe_name_key_or_word_of_a_command_line_in_the_thread_is_put_behind_the_language() {
+    let mut wrapped = 0;
+    for file in FILES {
+        for lit in literals_of(file).iter().filter(|lit| lit.wrapped.is_some()) {
+            wrapped += 1;
+            assert!(!is_a_name_for_a_machine(&lit.text), "{file}:{}: {:?} is a name for a machine and stands behind the language", lit.line, lit.text);
+        }
+    }
+    assert!(wrapped > 250, "the lint reads the words that are behind the language of these files: {wrapped}");
+
+    // What this guards is where the lint looks for it, and none of it is wrapped (a move of the code fails here and does not pass for nothing).
+    for (file, name) in [
+        ("src/chat_ui/access.rs", "chat-more-mode"),
+        ("src/chat_ui/agent_list.rs", "agent-list-none"),
+        ("src/chat_ui/branch_notice.rs", "chat-where-notice"),
+        ("src/chat_ui/continue_where.rs", "chat-continue"),
+        ("src/chat_ui/cursor.rs", "chat-usage-window"),
+        ("src/chat_ui/history_rail.rs", "history-rail"),
+        ("src/chat_ui/limits_strip.rs", "chat-limits-pill"),
+        ("src/chat_ui/live_line.rs", "chat-live-verb"),
+        ("src/chat_ui/ask_card/plan_body.rs", "ask-plan-words"),
+    ] {
+        let lits = literals_of(file);
+        let places: Vec<&Literal> = lits.iter().filter(|lit| lit.text == name).collect();
+        assert!(!places.is_empty(), "{name:?} is no longer in {file}");
+        assert!(places.iter().all(|lit| lit.wrapped.is_none()), "{name:?} is behind the language in {file}");
+    }
+}

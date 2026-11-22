@@ -11,7 +11,7 @@ use crate::graphemes;
 use unicode_segmentation::UnicodeSegmentation as _;
 
 /// The words of the button where nothing is said of what it covers.
-pub(super) const PLAIN: &str = "Always allow";
+pub(super) const PLAIN: &str = tr_const!("Always allow");
 
 /// How long the words of what is covered may be before they are cut (a program with a long name), in letters.
 const MOST_COVERED: usize = 30;
@@ -22,11 +22,8 @@ const MOST_COVERED: usize = 30;
 /// in the line (`permit_buttons`) and is no harm either.
 const LETTER: f32 = 6.6;
 
-/// What the long label ends with: the reach of the allowance, which is the session of this Thread.
-const FOR_NOW: &str = "this session";
-
 /// What the tip says when the label has said what is covered: the one thing that the label has not.
-const TAKEN_BACK: &str = "Press Allowing under the field to be asked again.";
+const TAKEN_BACK: &str = tr_const!("Press Allowing under the field to be asked again.");
 
 /// The label and the tip of the button.
 #[derive(Clone, Debug, PartialEq)]
@@ -38,12 +35,12 @@ pub(super) struct Words {
 /// The words of the button of `always`, in a card whose inside is `across` points wide (none before a frame has measured it), with the buttons
 /// whose labels are `others` in its line.
 pub(super) fn words(always: &Always, others: &[&str], across: Option<f32>) -> Words {
-    let plain = Words { label: PLAIN.to_string(), tip: always.scope.clone() };
+    let plain = Words { label: tr!(PLAIN).to_string(), tip: always.scope.clone() };
     let (Some(covers), Some(across)) = (always.covers.as_deref(), across) else {
         return plain;
     };
-    let label = format!("{PLAIN} {} {FOR_NOW}", cut_covered(covers));
-    if one_line(&label, others, across) { Words { label, tip: TAKEN_BACK.to_string() } } else { plain }
+    let label = tr_f!("Always allow {covers} this session", covers = cut_covered(covers));
+    if one_line(&label, others, across) { Words { label, tip: tr!(TAKEN_BACK).to_string() } } else { plain }
 }
 
 /// What a button of the foot with this label is wide, at most: its letters and the fill that goes beyond them at each side.

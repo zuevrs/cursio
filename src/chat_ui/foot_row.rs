@@ -284,25 +284,25 @@ pub(super) fn chips(facts: &Facts) -> Vec<Chip> {
     let mut chips = Vec::new();
     let mut put = |kind: Kind, text: String, dot: Option<Dot>, lead: bool| chips.push(Chip { kind, text, dot, lead });
     if let Some(plan) = facts.plan {
-        put(Kind::Plan, format!("Plan {}/{}", plan.done, plan.of), None, false);
+        put(Kind::Plan, tr_f!("Plan {}/{}", plan.done, plan.of), None, false);
     } else if facts.goal {
-        put(Kind::Plan, "Goal".to_string(), None, false);
+        put(Kind::Plan, tr!("Goal").to_string(), None, false);
     }
     if facts.agents.started > 0 || facts.agents.refused {
         // The count is every helper that was started, the ones that are over too, and the dot is the state of the one that most wants a look (`agents_dot`).
-        let text = if facts.agents.started > 0 { format!("Agents {}", facts.agents.started) } else { "Agents".to_string() };
+        let text = if facts.agents.started > 0 { tr_f!("Agents {}", facts.agents.started) } else { tr!("Agents").to_string() };
         put(Kind::Agents, text, agents_dot(&facts.agents), false);
     }
     if let Some(dot) = facts.side {
         put(Kind::Side, tr!("Side answer").to_string(), Some(dot), false);
     }
     if facts.queued > 0 {
-        put(Kind::Queue, format!("Queue {}", facts.queued), None, false);
+        put(Kind::Queue, tr_f!("Queue {}", facts.queued), None, false);
     }
     if facts.files > 0 {
-        put(Kind::Files, format!("Files {}", facts.files), None, false);
+        put(Kind::Files, tr_f!("Files {}", facts.files), None, false);
     } else if facts.error {
-        put(Kind::Files, "Error".to_string(), None, false);
+        put(Kind::Files, tr!("Error").to_string(), None, false);
     }
     if let Some(text) = &facts.changes {
         put(Kind::Changes, text.clone(), None, false);
@@ -311,7 +311,7 @@ pub(super) fn chips(facts: &Facts) -> Vec<Chip> {
         put(Kind::Ports, text.clone(), None, true);
     }
     if facts.running > 0 {
-        put(Kind::Running, format!("Running {}", facts.running), None, false);
+        put(Kind::Running, tr_f!("Running {}", facts.running), None, false);
     }
     if facts.busy {
         put(Kind::Busy, tr!("Mac is busy").to_string(), Some(Dot::Waiting), false);

@@ -307,11 +307,11 @@ fn tex_button(id: usize, source: bool, theme: Theme, view: &WeakEntity<ChatView>
             .when(source, |this| this.bg(theme.pill_active))
             .cursor_pointer()
             .hover(|style| style.bg(theme.pill_hover))
-            .tooltip(widgets::tip_with("TeX".to_string(), if source { "The formula as it is typeset" } else { "What was written" }.to_string(), theme))
+            .tooltip(widgets::tip_with(tr!("TeX").to_string(), if source { tr!("The formula as it is typeset") } else { tr!("What was written") }.to_string(), theme))
             .on_click(move |_: &ClickEvent, _, cx| {
                 view.update(cx, |this, cx| this.show_math_source(id, !source, cx)).ok();
             })
-            .child("TeX"),
+            .child(tr!("TeX")),
         move || format!("chat-math-tex-{id}"),
     )
     .into_any_element()
@@ -326,7 +326,7 @@ pub(super) fn card(code: &str, id: usize, theme: Theme, mono: &SharedString, vie
     if source {
         forget_named(&format!("chat-math-formula-{id}"));
         let inside = code_inside("math", code, id, theme, mono, view, cx);
-        let copy = Clipboard::new(SharedString::from(format!("copy-math-{id}"))).with_size(Size::Small).value(SharedString::from(code.to_string())).tooltip("Copy the TeX");
+        let copy = Clipboard::new(SharedString::from(format!("copy-math-{id}"))).with_size(Size::Small).value(SharedString::from(code.to_string())).tooltip(tr!("Copy the TeX"));
         let head = div()
             .w_full()
             .h(px(28.0))

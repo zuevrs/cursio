@@ -371,9 +371,9 @@ pub(super) fn your_words(text: &str, files: &[String]) -> String {
     }
     let pictures = files.iter().filter(|file| is_picture(Path::new(file))).count();
     match (pictures, files.len()) {
-        (_, 0) => "Empty message".to_string(),
-        (1, 1) => "Image".to_string(),
-        (many, all) if many == all => format!("{many} images"),
+        (_, 0) => tr!("Empty message").to_string(),
+        (1, 1) => tr!("Image").to_string(),
+        (many, all) if many == all => tr_n!(many, "{n} image", "{n} images"),
         (_, all) => cursor::prompt_words("", all),
     }
 }

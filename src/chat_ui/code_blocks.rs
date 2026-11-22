@@ -1355,7 +1355,7 @@ fn prose_view_with(id: (&'static str, usize), words: SharedString, theme: Theme,
                 let code = block.code();
                 let mut hasher = DefaultHasher::new();
                 code.hash(&mut hasher);
-                Clipboard::new(SharedString::from(format!("copy-code-{ix}-{:x}", hasher.finish()))).value(code).tooltip("Copy the code")
+                Clipboard::new(SharedString::from(format!("copy-code-{ix}-{:x}", hasher.finish()))).value(code).tooltip(tr!("Copy the code"))
             })
             // One quiet sign under each table: the table as Markdown, as the library reads it back, and not the words of its cells.
             .table_actions(move |table, _, _| {
@@ -1363,7 +1363,7 @@ fn prose_view_with(id: (&'static str, usize), words: SharedString, theme: Theme,
                 let sign = Clipboard::new(SharedString::from(format!("copy-table-{ix}-{at}")))
                     .with_size(Size::Small)
                     .value(SharedString::from(table.markdown.clone()))
-                    .tooltip("Copy the table");
+                    .tooltip(tr!("Copy the table"));
                 // Named among the copies (`chat-copy-`): the list forgets those at each frame, so a table that has scrolled away leaves no sign behind, and the
                 // layout lint of the scripts lets a control of a row stand below the window.
                 let holder = named(div().flex_none().child(sign), move || format!("chat-copy-table-{ix}-{at}"));
@@ -1456,13 +1456,13 @@ pub(super) const LENGTH_FROM: usize = 12;
 
 /// What the head of a block of `lines` lines says of its length, after the language (`41 lines`), or nothing for a short block.
 pub(super) fn length_words(lines: usize) -> Option<String> {
-    (lines >= LENGTH_FROM).then(|| format!("{lines} lines"))
+    (lines >= LENGTH_FROM).then(|| tr_n!(lines, "{n} line", "{n} lines"))
 }
 
 /// What the control for more says: how many lines the next step brings.
 pub(super) fn code_more_words(left: usize) -> String {
     let next = left.min(CODE_STEP);
-    format!("Show {next} more line{}", if next == 1 { "" } else { "s" })
+    tr_n!(next, "Show {n} more line", "Show {n} more lines")
 }
 
 /// A line of a block of code, ready to be drawn: its text (a tab is four spaces), the colours of its words as runs of that text, and
@@ -1658,7 +1658,7 @@ pub(super) fn code_inside(lang: &str, code: &str, id: usize, theme: Theme, mono:
             .cursor_pointer()
             .text_color(dim)
             .hover(|style| style.bg(theme.pill_hover))
-            .child("Show fewer lines")
+            .child(tr!("Show fewer lines"))
             .on_click(move |_: &ClickEvent, _, cx| {
                 toggle
                     .update(cx, |this, cx| {
@@ -1884,7 +1884,7 @@ impl RenderOnce for CodeButtons {
         let run_button = run_stop.as_ref().map(|stop| {
             let asked = view.clone();
             let code = code.clone();
-            let word = div().when(!shown.is_empty(), |word| word.invisible().group_hover(shown.clone(), |style| style.visible())).child("Run");
+            let word = div().when(!shown.is_empty(), |word| word.invisible().group_hover(shown.clone(), |style| style.visible())).child(tr!("Run"));
             #[cfg(test)]
             let word = word.id(("code-run-word", id)).test_support();
             let control = div()
@@ -1898,7 +1898,7 @@ impl RenderOnce for CodeButtons {
                 .cursor_pointer()
                 .text_color(dim(theme))
                 .hover(|style| style.bg(theme.pill_hover))
-                .tooltip(widgets::tip("Run in a new Terminal tab", None, None, theme))
+                .tooltip(widgets::tip(tr!("Run in a new Terminal tab"), None, None, theme))
                 .child(word)
                 .on_click(move |_: &ClickEvent, _, cx| {
                     let code = code.clone();
@@ -1926,7 +1926,7 @@ fn call_view(words: &str, id: usize, theme: Theme, mono: &SharedString, view: &W
     let copy = Clipboard::new(SharedString::from(format!("copy-call-{id}")))
         .with_size(Size::Small)
         .value(SharedString::from(words.to_string()))
-        .tooltip("Copy the text");
+        .tooltip(tr!("Copy the text"));
     let head = div()
         .id(("call-head", id))
         .w_full()
@@ -1943,7 +1943,7 @@ fn call_view(words: &str, id: usize, theme: Theme, mono: &SharedString, view: &W
             toggle.update(cx, |this, cx| this.toggle(&key, row, cx)).ok();
         })
         .child(rich::chevron(open, None, ("call-chevron", id), theme))
-        .child(div().flex_1().min_w_0().truncate().child("A call printed as text, not run"))
+        .child(div().flex_1().min_w_0().truncate().child(tr!("A call printed as text, not run")))
         .when(open, |this| this.child(named(div().flex_none().child(copy), move || format!("chat-call-copy-{id}"))));
     // The head is a stop of the Tab key like the rows of a tool: Enter and Space open it.
     let head = crate::controls::key_stop(head, &stop, format!("call-open-{id}"), &theme);

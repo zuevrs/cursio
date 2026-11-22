@@ -180,12 +180,12 @@ pub(super) fn row_words(lower: Lower, facts: &Facts) -> Option<RowWords> {
         Lower::Other(place) => {
             let other = footer.others.get(place)?;
             let value = match &other.kind {
-                chat_options::OtherKind::Switch { on, .. } => if *on { "On" } else { "Off" }.to_string(),
+                chat_options::OtherKind::Switch { on, .. } => if *on { tr!("On") } else { tr!("Off") }.to_string(),
                 chat_options::OtherKind::Values => other.rows.iter().find(|row| row.current).map(|row| row.title.clone()).unwrap_or_default(),
             };
             made(&crate::probe::slug(&other.id, || format!("option-{place}")), None, &other.name, &value)
         }
-        Lower::Left => made("left", Some("chat-plan-left"), "Plan", &facts.left?.words),
+        Lower::Left => made("left", Some("chat-plan-left"), tr!("Plan"), &facts.left?.words),
         Lower::Door => made("omp-settings", Some("chat-omp-settings"), facts.door?, ""),
         Lower::Plugin(place) => {
             let action = facts.plugins.get(place)?;

@@ -101,8 +101,7 @@ pub(super) fn finished_children(items: &[Item], footer: usize) -> usize {
 pub(super) fn finished_words(count: usize) -> Option<String> {
     match count {
         0 => None,
-        1 => Some("Finished 1 background task".to_string()),
-        many => Some(format!("Finished {many} background tasks")),
+        many => Some(tr_n!(many, "Finished {n} background task", "Finished {n} background tasks")),
     }
 }
 
@@ -170,8 +169,7 @@ pub(super) fn prompt_words(text: &str, files: usize) -> String {
     match (words.is_empty(), files) {
         (false, _) => words.to_string(),
         (true, 0) => String::new(),
-        (true, 1) => "1 attached file".to_string(),
-        (true, many) => format!("{many} attached files"),
+        (true, many) => tr_n!(many, "{n} attached file", "{n} attached files"),
     }
 }
 
@@ -1174,14 +1172,14 @@ impl Pills {
 /// What the menu of the commit pill offers, as what the agent is asked: the label, the name that a script knows it by, and the words.
 const COMMIT_ASKS: [(&str, &str, &str); 2] = [
     (
-        "Create branch and commit",
+        tr_const!("Create branch and commit"),
         "chat-above-commit-branch",
-        "Create a new git branch for the changes you made in this Thread, and commit them there with a clear message.",
+        tr_const!("Create a new git branch for the changes you made in this Thread, and commit them there with a clear message."),
     ),
     (
-        "Commit to this branch",
+        tr_const!("Commit to this branch"),
         "chat-above-commit-here",
-        "Commit the changes you made in this Thread to the current branch with a clear message.",
+        tr_const!("Commit the changes you made in this Thread to the current branch with a clear message."),
     ),
 ];
 
@@ -1193,11 +1191,11 @@ fn commit_menu(theme: Theme, view: WeakEntity<ChatView>) -> impl Fn(PopupMenu, &
         for (label, key, words) in COMMIT_ASKS {
             let view = view.clone();
             menu = menu.item(
-                PopupMenuItem::element(move |_, _| named(div().w_full().text_size(px(12.5)).text_color(theme.text).child(label), move || key.to_string())).on_click(
+                PopupMenuItem::element(move |_, _| named(div().w_full().text_size(px(12.5)).text_color(theme.text).child(tr!(label)), move || key.to_string())).on_click(
                     move |_, _, cx| {
                         view.update(cx, |this, cx| {
                             this.pills.ask();
-                            this.say_again(words.to_string(), Vec::new(), cx);
+                            this.say_again(tr!(words).to_string(), Vec::new(), cx);
                         })
                         .ok();
                     },
@@ -1207,7 +1205,7 @@ fn commit_menu(theme: Theme, view: WeakEntity<ChatView>) -> impl Fn(PopupMenu, &
         menu = menu.item(PopupMenuItem::separator());
         let view = view.clone();
         menu.item(
-            PopupMenuItem::element(move |_, _| named(div().w_full().text_size(px(12.5)).text_color(dim(theme)).child("Review changes first"), || "chat-above-commit-review".to_string()))
+            PopupMenuItem::element(move |_, _| named(div().w_full().text_size(px(12.5)).text_color(dim(theme)).child(tr!("Review changes first")), || "chat-above-commit-review".to_string()))
                 .on_click(move |_, _, cx| {
                     view.update(cx, |_, cx| cx.emit(ChatEvent::Review)).ok();
                 }),
@@ -1221,7 +1219,7 @@ fn commit_menu(theme: Theme, view: WeakEntity<ChatView>) -> impl Fn(PopupMenu, &
 /// the name is not known. The strip has this chip only for a session that is NOT on this Mac (`strip::strip_items`), so there is no word here for
 /// this Mac (b962: its arm had no caller); where a Thread runs here the row over the field says it (`newroom::room_row`).
 pub(super) fn computer_words(machine: Option<&str>) -> String {
-    machine.map(str::trim).filter(|name| !name.is_empty()).unwrap_or("Remote").to_string()
+    machine.map(str::trim).filter(|name| !name.is_empty()).unwrap_or(tr!("Remote")).to_string()
 }
 
 /// Where the session works and how it is doing: what the strip under the field says.
@@ -1249,7 +1247,8 @@ pub(super) fn tools_words(level: crate::config::ChatTools) -> Option<String> {
             Group::Plugins => "plugins",
         })
         .collect();
-    Some(format!("{}{}", groups.join(", "), if options.read_only { " (read only)" } else { "" }))
+    let groups = groups.join(", ");
+    Some(if options.read_only { tr_f!("{groups} (read only)", groups = groups) } else { groups })
 }
 
 /// The popover of the Tools chip: the MCP servers the chat has used so far, with `cursio mcp` first when the chat was started with tools.
@@ -1259,7 +1258,7 @@ fn tools_menu(
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     move |mut menu, _, _| {
         menu = menu.min_w(px(220.0)).max_w(px(320.0)).max_h(px(360.0)).scrollable(true);
-        menu = menu.item(PopupMenuItem::label("MCP servers"));
+        menu = menu.item(PopupMenuItem::label(tr!("MCP servers")));
         menu.item(PopupMenuItem::element(tools_row(servers.clone(), live.clone())))
     }
 }
@@ -1295,15 +1294,15 @@ fn tools_list(servers: &[String], theme: Theme) -> Div {
 /// how many the window holds and what it cost; how much of it is the cache's, and when a quota begins again, they do not say, and
 /// nothing is made up in their place.
 fn usage_rows(usage: &chat::Usage) -> Vec<(&'static str, String, &'static str)> {
-    let mut rows = vec![("Used", format!("{} tokens", crate::diff::thousands(usage.used as usize)), "chat-usage-used")];
+    let mut rows = vec![(tr!("Used"), tr_f!("{} tokens", crate::diff::thousands(usage.used as usize)), "chat-usage-used")];
     if usage.size > 0 {
-        rows.push(("Window", format!("{} tokens", crate::diff::thousands(usage.size as usize)), "chat-usage-window"));
+        rows.push((tr!("Window"), tr_f!("{} tokens", crate::diff::thousands(usage.size as usize)), "chat-usage-window"));
         if let Some(percent) = usage.percent() {
-            rows.push(("Full", format!("{percent}%"), "chat-usage-full"));
+            rows.push((tr!("Full"), format!("{percent}%"), "chat-usage-full"));
         }
     }
     if let Some(cost) = usage.cost.as_ref().and_then(chat::Cost::words) {
-        rows.push(("Cost so far", cost, "chat-usage-cost"));
+        rows.push((tr!("Cost so far"), cost, "chat-usage-cost"));
     }
     rows
 }
@@ -1354,7 +1353,7 @@ pub(super) fn usage_breakdown_row(
                             .items_center()
                             .gap(px(4.0))
                             .child(div().size(px(6.0)).rounded_full().bg(theme.working()))
-                            .child(format!("Messages {msg_pct}%")),
+                            .child(tr_f!("Messages {msg_pct}%", msg_pct = msg_pct)),
                     )
                     .child(
                         div()
@@ -1362,7 +1361,7 @@ pub(super) fn usage_breakdown_row(
                             .items_center()
                             .gap(px(4.0))
                             .child(div().size(px(6.0)).rounded_full().bg(theme.warn))
-                            .child(format!("Tools {tool_pct}%")),
+                            .child(tr_f!("Tools {tool_pct}%", tool_pct = tool_pct)),
                     )
                     .child(
                         div()
@@ -1370,7 +1369,7 @@ pub(super) fn usage_breakdown_row(
                             .items_center()
                             .gap(px(4.0))
                             .child(div().size(px(6.0)).rounded_full().bg(theme.ok))
-                            .child(format!("System {sys_pct}%")),
+                            .child(tr_f!("System {sys_pct}%", sys_pct = sys_pct)),
                     ),
             )
     }
@@ -1404,7 +1403,7 @@ pub(super) fn usage_value_row(
 pub(super) fn usage_compact_row(live: LiveTheme) -> impl Fn(&mut Window, &mut App) -> Div + 'static {
     move |_, _| {
         let theme = live.get();
-        named(div().w_full().text_size(px(12.5)).text_color(theme.text).child("Compact context (/compact)"), || "chat-usage-compact".to_string())
+        named(div().w_full().text_size(px(12.5)).text_color(theme.text).child(tr!("Compact context (/compact)")), || "chat-usage-compact".to_string())
     }
 }
 
@@ -1420,7 +1419,7 @@ pub(super) fn usage_menu(
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     move |mut menu, _, _| {
         menu = menu.min_w(px(270.0)).max_w(px(330.0));
-        menu = menu.item(PopupMenuItem::label("Context window"));
+        menu = menu.item(PopupMenuItem::label(tr!("Context window")));
         if usage.size > 0 {
             let used_pct = usage.percent().unwrap_or(0).min(100) as f32;
             menu = menu.item(PopupMenuItem::element(usage_breakdown_row(breakdown, used_pct, live.clone())));
@@ -1743,21 +1742,21 @@ impl ChatView {
                         .id("chat-above-commit-off")
                         .opacity(crate::controls::DISABLED)
                         .cursor_default()
-                        .tooltip(widgets::tip_with(why, "The note in the Changes panel has the command that puts the files back".to_string(), theme))
-                        .child(pill.disabled(true).child("Commit")),
+                        .tooltip(widgets::tip_with(why, tr!("The note in the Changes panel has the command that puts the files back").to_string(), theme))
+                        .child(pill.disabled(true).child(tr!("Commit"))),
                     || "chat-above-commit-off".to_string(),
                 )
                 .into_any_element(),
                 None => pill
                     .tab_stop(true)
                     .key_context(crate::controls::stop_context("chat-above-commit"))
-                    .child("Commit")
+                    .child(tr!("Commit"))
                     .dropdown_framed(Anchor::BottomLeft, commit_menu(theme, view.clone()))
                     .into_any_element(),
             };
             let commit = named(div().flex_none().child(commit), || "chat-above-commit".to_string());
             if acts.changes.is_none() {
-                acts.changes = Some(("Commit".to_string(), commit.into_any_element()));
+                acts.changes = Some((tr!("Commit").to_string(), commit.into_any_element()));
             }
         }
         if let Some((url, host_port)) = localhost {
@@ -1780,7 +1779,7 @@ impl ChatView {
                     .text_color(theme.text)
                     .cursor_pointer()
                     .hover(|style| style.bg(theme.pill_hover))
-                    .tooltip(widgets::tip_with("Open in built-in Browser".to_string(), url.clone(), theme))
+                    .tooltip(widgets::tip_with(tr!("Open in built-in Browser").to_string(), url.clone(), theme))
                     .on_click(move |_: &ClickEvent, _, cx| {
                         let url = url.clone();
                         open_browser.update(cx, |_, cx| cx.emit(ChatEvent::OpenBrowser(url))).ok();
@@ -1788,10 +1787,10 @@ impl ChatView {
                     .child(glyph(assets::GLOBE, 12.0, theme.text_dim))
                     .child(SharedString::from(host_port.clone()))
                     // accent: press — the Open word of a browser line
-                    .child(div().text_size(px(11.0)).text_color(theme.accent).font_weight(FontWeight::MEDIUM).child("Open")),
+                    .child(div().text_size(px(11.0)).text_color(theme.accent).font_weight(FontWeight::MEDIUM).child(tr!("Open"))),
                 || "chat-above-localhost".to_string(),
             );
-            acts.ports = Some((format!("{host_port} Open"), preview.into_any_element()));
+            acts.ports = Some((tr_f!("{host_port} Open", host_port = host_port), preview.into_any_element()));
         }
         acts
     }
@@ -1858,7 +1857,7 @@ impl ChatView {
                     chips.push(chip.into_any_element());
                 }
                 super::strip::StripItem::Tools => {
-                    let words = self.tools.clone().unwrap_or_else(|| "off for this Thread".to_string());
+                    let words = self.tools.clone().unwrap_or_else(|| tr!("off for this Thread").to_string());
                     let look = ButtonCustomVariant::new(cx).color(theme.chip).foreground(dim).hover(theme.pill_hover).active(crate::design::press(&theme));
                     let button = Button::new("chat-footer-tools-pill")
                         .custom(look)
@@ -1876,11 +1875,11 @@ impl ChatView {
                                 .items_center()
                                 .gap(px(S1))
                                 .child(glyph(assets::WRENCH, crate::controls::ICON_SMALL, dim))
-                                .child("Tools"),
+                                .child(tr!("Tools")),
                         );
                     let menu = tools_menu(mcp_servers.clone(), self.card_theme.clone());
                     let chip = named(
-                        widgets::list_button("chat-footer-tools", button, Anchor::BottomLeft, menu, widgets::tip_with("Cursio tools".to_string(), words, theme)),
+                        widgets::list_button("chat-footer-tools", button, Anchor::BottomLeft, menu, widgets::tip_with(tr!("Cursio tools").to_string(), words, theme)),
                         || "chat-footer-tools".to_string(),
                     );
                     chips.push(chip.into_any_element());

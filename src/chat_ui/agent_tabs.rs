@@ -23,9 +23,9 @@ use std::time::{Duration, Instant};
 /// What a tab of an agent that has told no models says on its one row, before the agent's name.
 pub(super) const CONTINUE_WITH: &str = "Continue with";
 /// What the star tab says while nothing is starred in the lists that are known.
-pub(super) const NO_STARS: &str = "Star a model to keep it here";
+pub(super) const NO_STARS: &str = tr_const!("Star a model to keep it here");
 /// What the lit tab says where its agent has no model to choose.
-pub(super) const NO_MODELS: &str = "No model to choose";
+pub(super) const NO_MODELS: &str = tr_const!("No model to choose");
 
 /// How many rows of the lit tab's list the menu shows before the list scrolls: the rows under the field, which are as many as a hand can reach without the list
 /// taking more than half of a pane that is not tall.
@@ -131,9 +131,9 @@ impl Tabs {
     /// What the field of the lit tab says while it is empty.
     pub(super) fn placeholder(&self, at: usize) -> String {
         match self.items.get(at) {
-            Some(Tab::Agent(who)) => format!("Search {} models\u{2026}", who.name),
-            Some(Tab::More) => "Search agents\u{2026}".to_string(),
-            _ => "Search starred models\u{2026}".to_string(),
+            Some(Tab::Agent(who)) => tr_f!("Search {} models\u{2026}", who.name),
+            Some(Tab::More) => tr!("Search agents\u{2026}").to_string(),
+            _ => tr!("Search starred models\u{2026}").to_string(),
         }
     }
 
@@ -213,8 +213,8 @@ impl Door {
     fn words(&self) -> &str {
         match self {
             Door::Agent { who, .. } => &who.name,
-            Door::Terminal => "Terminal",
-            Door::Add => "Add an agent",
+            Door::Terminal => tr!("Terminal"),
+            Door::Add => tr!("Add an agent"),
         }
     }
 }
@@ -270,7 +270,7 @@ fn own(who: &Who, query: &str, facts: &Facts<'_>) -> Vec<Entry> {
             Line::Level(_) | Line::Context(_) | Line::Note(_) => None,
         })
         .collect();
-    if out.is_empty() { vec![Entry::Quiet(NO_MODELS)] } else { out }
+    if out.is_empty() { vec![Entry::Quiet(tr!(NO_MODELS))] } else { out }
 }
 
 fn other(who: &Who, query: &str, facts: &Facts<'_>) -> Vec<Entry> {
@@ -299,7 +299,7 @@ fn other(who: &Who, query: &str, facts: &Facts<'_>) -> Vec<Entry> {
     // The starred models stand first, each side in the order the agent gave its rows (`model_stars::starred_first`).
     let (first, rest): (Vec<&ModelRow>, Vec<&ModelRow>) = rows.iter().partition(|row| stars.contains(&row.value));
     // A list from an earlier run says when it was seen: the agent may list other models now.
-    let dated = who.key.and_then(|key| (facts.when)(key)).map(|ago| Entry::Said { words: format!("As {} listed them {ago}", who.name), probe: "chat-model-dated" });
+    let dated = who.key.and_then(|key| (facts.when)(key)).map(|ago| Entry::Said { words: tr_f!("As {} listed them {ago}", who.name, ago = ago), probe: "chat-model-dated" });
     dated.into_iter().chain(first.into_iter().chain(rest).map(|row| Entry::Model(pick_of(who, row)))).collect()
 }
 
@@ -348,7 +348,7 @@ fn starred(tabs: &Tabs, query: &str, facts: &Facts<'_>) -> Vec<Entry> {
         }
     }
     if out.is_empty() {
-        return vec![if words.is_empty() { Entry::Quiet(NO_STARS) } else { Entry::Nothing }];
+        return vec![if words.is_empty() { Entry::Quiet(tr!(NO_STARS)) } else { Entry::Nothing }];
     }
     out
 }

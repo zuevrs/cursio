@@ -91,7 +91,7 @@ fn show_all(id: u64, look: &Look<'_>, whole: bool) -> AnyElement {
             .px(px(design::SM))
             .text_size(px(THREAD_META))
             .text_color(dim(theme))
-            .child(if whole { "show less" } else { "show all" })
+            .child(if whole { tr!("show less") } else { tr!("show all") })
             .on_click(move |_: &ClickEvent, window, cx| on(Act::WholePlan(!whole), window, cx)),
         move || format!("chat-ask-{id}-plan-all"),
     )
@@ -160,7 +160,7 @@ const NOTE_LEAST: f32 = 16.0;
 
 /// What the count in the head of the card says: `1 step`, `3 steps`.
 pub(super) fn count_words(count: usize) -> String {
-    if count == 1 { "1 step".to_string() } else { format!("{count} steps") }
+    tr_n!(count, "{n} step", "{n} steps")
 }
 
 /// The count of the steps, quiet, at the right of the head of the card, on the line of its first words. `chat-ask-plan-count-N` (a name that is no part of the
