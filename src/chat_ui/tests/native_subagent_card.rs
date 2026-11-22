@@ -80,7 +80,7 @@ fn a_status_that_is_too_long_is_cut_at_a_whole_cluster_of_a_bound_of_160() {
     let long = family.repeat(400);
     let words = status_of(Phase::Working, Some(&long), None, None).words;
     assert!(words.chars().count() <= 160, "{} chars", words.chars().count());
-    assert!(long.starts_with(&words) && words.len() % family.len() == 0, "the cut is between two whole families, never inside one");
+    assert!(long.starts_with(&words) && words.len().is_multiple_of(family.len()), "the cut is between two whole families, never inside one");
 }
 
 #[test]
@@ -122,10 +122,11 @@ fn a_title_is_what_it_was_sent_to_do_then_the_first_line_of_what_it_was_given_th
 #[test]
 fn the_model_label_is_the_model_with_a_hover_else_the_kind_with_none() {
     let line = model_line(Some("explore"), Some("anthropic/claude-sonnet-4-5"), "omp", "Map the loaders").expect("a model is a label");
-    assert_eq!(line.label, "claude-sonnet-4-5", "the short name, after the last slash");
+    assert_eq!(line.label, crate::pricing::short_name("anthropic/claude-sonnet-4-5"), "the short name that the lists give a model, with no word of where it was reached by");
+    assert!(!line.label.contains('/'), "{}", line.label);
     assert_eq!(line.hover, Some(Hover { model: "anthropic/claude-sonnet-4-5".into(), kind: Some("explore".into()) }), "the hover has the whole name and the kind");
     let line = model_line(None, Some("gpt-5"), "codex", "t").expect("a model with no kind");
-    assert_eq!((line.label.as_str(), line.hover), ("gpt-5", Some(Hover { model: "gpt-5".into(), kind: None })));
+    assert_eq!((line.label.as_str(), line.hover), (crate::pricing::short_name("gpt-5").as_str(), Some(Hover { model: "gpt-5".into(), kind: None })));
     let line = model_line(Some("explore"), None, "omp", "Map the loaders").expect("a kind with no model");
     assert_eq!((line.label.as_str(), line.hover), ("explore", None), "there is nothing more to say of a kind, so it has no hover");
     assert_eq!(model_line(Some("explore"), None, "omp", "Explore the loaders"), None, "a kind that the title says already is not said twice");

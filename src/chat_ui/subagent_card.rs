@@ -194,7 +194,8 @@ pub(super) fn model_line(kind: Option<&str>, model: Option<&str>, own: &str, tit
     let model = model.map(str::trim).filter(|model| !model.is_empty());
     match model {
         Some(model) => Some(ModelLine {
-            label: model.rsplit('/').next().filter(|short| !short.is_empty()).unwrap_or(model).to_string(),
+            // The same short name that the lists of the window give a model; the hover has the whole of it.
+            label: Some(crate::pricing::short_name(model)).filter(|short| !short.is_empty()).unwrap_or_else(|| model.to_string()),
             hover: Some(Hover { model: model.to_string(), kind: kind.map(str::to_string) }),
         }),
         None => kind.filter(|kind| !title.to_lowercase().contains(&kind.to_lowercase())).map(|kind| ModelLine { label: kind.to_string(), hover: None }),
@@ -282,6 +283,9 @@ pub(super) fn doing_now(items: &[Item], tree: &tools::Tree, at: usize, own: &str
         _ => None,
     })
 }
+
+/// What builds a hover card for the label of the model: the two shapes of it (the kind over the model, or the model alone) are different closures.
+type Tip = Box<dyn Fn(&mut Window, &mut App) -> gpui_kit::AnyView>;
 
 /// A card, as the window reads it for one frame.
 struct Read {
@@ -412,7 +416,7 @@ fn face(tool: &Tool, (ix, root, depth): (usize, usize, usize), nested: bool, sta
         // The hover is what Cursor's has, the kind and the model, and no `Edit`: no agent of ours lets the model of a running subagent be changed.
         let label = match model.hover {
             Some(hover) => {
-                let tip: Box<dyn Fn(&mut Window, &mut App) -> gpui_kit::AnyView> = match hover.kind {
+                let tip: Tip = match hover.kind {
                     Some(kind) => Box::new(widgets::tip_with(hover.model, kind, theme)),
                     None => Box::new(widgets::tip_of(hover.model, None, theme)),
                 };
