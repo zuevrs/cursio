@@ -466,6 +466,8 @@ impl Workspace {
                 })
                 .flatten();
             let cell = cell.or(fill);
+            // After a tab was closed by its x with the mouse the tabs keep the width they had until the pointer leaves the strip, so the next x is where the pointer is (`strip_hold`).
+            let cell = self.strip_hold.width(cell, self.tabs.len(), self.tabs.get(self.active).map_or(0, |tab| tab.id), room);
             // The gap of a carried tab is as wide as the tabs are while the strip fills, so it follows them as the window is made wider or narrower.
             let live_gap = self.tab_gap.clone().map(|mut gap| {
                 if let Some(width) = fill {
@@ -573,7 +575,7 @@ impl Workspace {
                     probe::named(
                         close.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             cx.stop_propagation();
-                            this.close_by_x(ix, window, cx);
+                            this.close_by_mouse(ix, window, cx);
                         })),
                         move || format!("tab-close-{ix}"),
                     )
@@ -1072,6 +1074,8 @@ impl Workspace {
                                         .track_scroll(&self.tab_scroll)
                                         .when(tab_drop::script_drag_over_strip(), |el| el.bg(design::selected(&theme, Tone::Ground)))
                                         .hover(|style| style)
+                                        // The pointer going out of the strip's row ends what a close by the mouse holds (`strip_hold`).
+                                        .on_hover(cx.listener(|this, hovered: &bool, window, cx| this.strip_hovered(*hovered, window, cx)))
                                         .drag_over::<ExternalPaths>(move |style, dropped, _, _| tab_drop::style_strip_drop(style, dropped, &theme))
                                         .on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| {
                                             cx.stop_propagation();
@@ -1149,6 +1153,7 @@ impl Workspace {
                     )))
                     .child({
                         let spare = self.spare.clone();
+                        let row_end = self.strip_hold.right.clone();
                         probe::named(
                             div()
                                 .id("strip-free")
@@ -1183,11 +1188,17 @@ impl Workspace {
                                     cx.stop_propagation();
                                     this.drop_paths_on_strip(dropped.paths(), window, cx);
                                 }))
-                                // Takes no room: it is how wide the free space is.
+                                // Takes no room: it is how wide the free space is, and where it ends (the end of the strip's row).
                                 .child(
-                                    canvas(move |bounds, _, _| spare.set(f32::from(bounds.size.width)), |_, _, _, _| {})
-                                        .absolute()
-                                        .size_full(),
+                                    canvas(
+                                        move |bounds, _, _| {
+                                            spare.set(f32::from(bounds.size.width));
+                                            row_end.set(f32::from(bounds.origin.x + bounds.size.width));
+                                        },
+                                        |_, _, _, _| {},
+                                    )
+                                    .absolute()
+                                    .size_full(),
                                 ),
                             || "strip-free".to_string(),
                         )

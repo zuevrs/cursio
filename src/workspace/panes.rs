@@ -156,6 +156,7 @@ impl Workspace {
             closing_project: Default::default(),
             leaving: Vec::new(),
             spare: Rc::default(),
+            strip_hold: Default::default(),
             strip_folded: Default::default(),
             strip_listed: Default::default(),
             full_screen: Default::default(),
