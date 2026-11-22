@@ -170,3 +170,23 @@ fn the_links_between_the_documents_lead_to_files() {
         }
     }
 }
+
+/// The page of the agents has a section on hooks, and its heading names every agent whose card has hooks and no other: a card that is added with hooks is named there, and one with none is not.
+/// Devin keeps its hooks in a file that Cursio does not make, so its bullet says where the file is and that Devin makes it itself.
+#[test]
+fn the_section_of_the_agents_page_on_hooks_names_every_agent_whose_card_has_hooks_and_says_where_devin_keeps_its_own() {
+    let (_, page) = documents().into_iter().find(|(path, _)| path.ends_with("docs/agents.md")).expect("docs/agents.md is one of the documents");
+    let page = page.replace("\r\n", "\n");
+    let heading = page.lines().find_map(|line| line.strip_prefix("## Hooks: ")).expect("the section of docs/agents.md on hooks").trim();
+    let named: Vec<&str> = heading.split(", ").collect();
+    for vendor in crate::vendors::all() {
+        let spec = vendor.spec();
+        let has = spec.hooks.is_some();
+        assert_eq!(named.contains(&spec.display_name), has, "{}: its card {} hooks, and the heading of the section on hooks says {named:?}", spec.display_name, if has { "has" } else { "has no" });
+    }
+    let hooks = section(&page, &format!("Hooks: {heading}"));
+    let devin = hooks.lines().find(|line| line.starts_with("- Devin ")).expect("a bullet of the section on hooks that says where Devin keeps its hooks");
+    for said in ["`config.json`", "first time it runs"] {
+        assert!(devin.contains(said), "the bullet of Devin does not say {said}: {devin}");
+    }
+}

@@ -9,7 +9,7 @@ cursio doctor
 cursio hooks look
 ```
 
-## Hooks: Claude Code, Codex, Gemini CLI, Cursor Agent, Grok, Droid, Antigravity, pi, OpenCode, dsh
+## Hooks: Claude Code, Codex, Gemini CLI, Cursor Agent, Grok, Droid, Antigravity, Devin, pi, OpenCode, dsh
 
 You get the exact state of these agents on their tabs and on the rail, set up with one click. Press **Continue** on the setup screen (the palette's `Set up agents` shows it again), or `Set up` on the agent's page in Settings, Agents. `What exactly?` lists each file first, and `Take Cursio out of it` puts everything back.
 
@@ -30,6 +30,7 @@ cursio hooks uninstall claude
 - dsh has no hook that runs a command, so `cursio hooks install dsh` adds a small plugin to the patch file that dsh reads (`cordis.patch.yml`), and `uninstall` takes it out again.
 - Droid reads `hooks.json` and `settings.json` in its `.factory` folder, and an event in `hooks.json` takes the place of the same event in `settings.json`. Cursio puts its commands in `hooks.json`; where your own `settings.json` already has hooks and `hooks.json` has none for an event, it puts that event's command in `settings.json`, so what you had keeps running.
 - Antigravity reads its hooks from `hooks.json` in its `config` folder (`~/.gemini/config`), where each hook has a name of its own. Cursio adds one named `cursio`, leaves yours alone, and `uninstall` takes out only that one. Its hooks were seen at work in a Thread; how they run in a terminal pane is not seen yet.
+- Devin keeps its hooks in `config.json` in its own folder (`~/.config/devin`, and `%APPDATA%\devin` on Windows), in the shape that Claude Code's have. Cursio does not make that file: Devin makes it the first time it runs, so start Devin once and then set it up. A `config.json` that has a comment in it is left as it is, because Cursio reads plain JSON. Devin also runs the hooks that are in Claude Code's settings, so Cursio tells one Devin session once, by Devin's own entry, and not a second time by that copy.
 
 Most agents have a variable that moves their settings, and Cursio follows it: `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `CURSOR_CONFIG_DIR`, `OMP_CODING_AGENT_DIR` (omp also reads `PI_CODING_AGENT_DIR`, as pi does), `OPENCODE_CONFIG_DIR`, `GEMINI_CLI_HOME`, `GROK_HOME`, `HERMES_HOME`, `FACTORY_HOME_OVERRIDE` (Droid's: it names the home folder that holds `.factory`, not `.factory` itself). Antigravity and Devin follow none. dsh's card looks in `~/.dsh` only: its `DSH_HOME` moves the sessions and the plugin that Cursio reads, and not its card.
 
