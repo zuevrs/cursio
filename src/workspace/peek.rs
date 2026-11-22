@@ -1403,11 +1403,15 @@ impl Workspace {
     }
 
     /// `n` and `p` in the body that Cursio draws: the view goes to the start of the next piece of the change, or of the one that is read and then of the
-    /// one before it (`piece_hop`). The places are read off the scroll, whose blocks are the pieces and one more.
+    /// one before it (`piece_hop`). The places are read off the scroll, whose first blocks are the pieces one for one, with one more under the last. The
+    /// count of the pieces is the change's (as `more::piece_in_view` goes by it), never the count of the scroll's children: an offscreen build puts the
+    /// probe's mark (`probe::named`) after the blocks, drawn over the whole body, and its top is the top of the view, so it would be taken for the block
+    /// that is read and `n` would have nowhere to go.
     fn peek_hop(&self, forward: bool) {
         let Some(peek) = self.files.card.peek.as_ref() else { return };
+        let Looked::Shown(shown) = &peek.state else { return };
         let scroll = &peek.scroll;
-        let tops: Vec<f32> = (0..scroll.children_count()).filter_map(|ix| scroll.bounds_for_item(ix)).map(|block| f32::from(block.top())).collect();
+        let tops: Vec<f32> = (0..=shown.hunks.len()).map_while(|ix| scroll.bounds_for_item(ix)).map(|block| f32::from(block.top())).collect();
         let (top, into) = block_at(&tops, f32::from(scroll.bounds().top() - scroll.offset().y));
         if let Some(to) = piece_hop(top, into, tops.len().saturating_sub(1), forward) {
             scroll.scroll_to_top_of_item(to);
