@@ -548,4 +548,5 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Devin's page gives a one-time code that a person pasted into a Thread and the agent never saw (the owner's words, 2026-11-21): `Sign in` runs `devin auth login` at the terminal
     // of the pane, whose screen has a way to paste a token. The one way that its handshake lists is the browser's.
     sign_in_route: super::SignInRoute::AtTerminal(&["devin-browser"]),
+    initialize_within_secs: None,
 };

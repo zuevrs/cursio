@@ -644,6 +644,8 @@ pub fn discover_native_agent_mcp(
     };
     let parse_file = |text: &str| match shape {
         McpConfigShape::CodexToml => parse_codex_toml_entries(text),
+        // Names only, read by the lines of the YAML: a server that is named is never shadowed, and none is started from a file that is not read as a whole.
+        McpConfigShape::YamlMcpServers => (Vec::new(), crate::vendors::yaml_mcp::names(text).unwrap_or_default().into_iter().collect()),
         McpConfigShape::OpenCodeMcp => parse_mcp_json_entries(text, true, None),
         McpConfigShape::StandardMcpServers { .. } => {
             parse_mcp_json_entries(text, false, spec.mcp_has_embedded_projects_table.then_some(project_root).flatten())

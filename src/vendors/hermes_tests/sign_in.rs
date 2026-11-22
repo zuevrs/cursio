@@ -38,16 +38,19 @@ fn nothing_says_it_is_signed_in_because_check_verifies_its_protocol_parts_and_no
 }
 
 #[test]
-fn it_tells_cursio_by_itself_because_it_has_no_hooks_and_its_thread_carries_its_asks() {
+// Mended to the new fact (its hooks, 2026-11-22): the name said `it_tells_cursio_by_itself_because_it_has_no_hooks...`, and the test pinned the pair `welcome/one_source_tests.rs` has: no hooks, tells by itself. It has
+// hooks now (the block of its `config.yaml` and the pairs of its allowlist), so it is the other half of the pair: it is set up by Cursio, the first screen's pill is offered for its pane until they are in, and what the
+// plan gives it is its hooks and no skill. No event of its hooks says that it asks, so a question on its screen is read off the screen; a Thread asks exactly over its protocol.
+fn with_its_hooks_it_is_set_up_by_cursio_and_a_question_on_its_screen_is_read_off_the_screen() {
     let spec = hermes();
-    assert!(spec.hooks.is_none());
-    assert!(spec.first_screen.tells_by_itself, "the pair that `welcome/one_source_tests.rs` pins: no hooks, tells by itself");
-    assert!(spec.first_screen.tells_when_it_asks);
+    assert!(spec.hooks.is_some());
+    assert!(!spec.first_screen.tells_by_itself, "the pair that `welcome/one_source_tests.rs` pins: hooks, does not tell by itself");
+    assert!(!spec.first_screen.tells_when_it_asks, "no event about an approval was seen in its hooks");
     assert!(!spec.first_screen.needs_its_program, "its folder is its own and not an editor's");
     let gets = crate::welcome::plan::Gets::of(agent());
-    assert_eq!(gets.watching, crate::welcome::plan::Watching::Itself);
+    assert_eq!(gets.watching, crate::welcome::plan::Watching::Writes);
     assert!(!gets.skill && !gets.note);
-    assert_eq!(gets.less(), [crate::welcome::plan::Less::TellsItself, crate::welcome::plan::Less::NoSkillsFolder], "the plan says why it is given less");
+    assert_eq!(gets.less(), [crate::welcome::plan::Less::NoSkillsFolder], "the plan says why it is given less");
 }
 
 // Mended to the new fact (the real look of 2026-11-21): the installer at `https://hermes-agent.nousresearch.com/install.sh` is the one line of the card (the test was `no_line_to_install_it_is_shown_anywhere_

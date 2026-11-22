@@ -304,9 +304,11 @@ fn from_entry(name: &str, entry: &Value, opencode: bool) -> Result<Server, Strin
 /// Cursio's own, which `cursio mcp install` looks after: it is left out.
 pub fn servers_in(agent: Agent, text: &str) -> Result<(Vec<FoundServer>, Vec<String>), String> {
     use crate::vendors::McpConfigShape;
-    let shape = agent.spec().mcp_shape.unwrap_or(McpConfigShape::StandardMcpServers { top_key: "mcpServers" });
+    // A card that names no shape is never read as JSON under `mcpServers`, and a file of YAML is not the library's to read (`library_mcp::shape_of`).
+    let Some(shape) = agent.spec().mcp_shape else { return Err("has no file of servers that Cursio knows how to read".to_string()) };
     let mut entries: Vec<(String, Value)> = Vec::new();
     match shape {
+        McpConfigShape::YamlMcpServers => return Err("keeps its servers in YAML, which the library does not read or write".to_string()),
         McpConfigShape::CodexToml => {
             let table = toml::from_str::<toml::Table>(text).map_err(|error| format!("is not valid TOML ({})", error.message()))?;
             if let Some(servers) = table.get(shape.top_key()).and_then(toml::Value::as_table) {

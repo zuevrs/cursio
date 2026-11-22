@@ -599,7 +599,18 @@ pub fn refresh(dir: &Path, command: Command, root: &Path, asker: &Asker, within:
         dsh_times(&dsh_sessions(), said);
         dsh_without_empty_logs(&dsh_sessions(), said);
     }
+    with_the_screens_sessions(asker, root, &mut said);
     keep(dir, None, root, asker, said)
+}
+
+/// What `session/list` leaves out, put into an answer that was given: Hermes lists only the sessions that a protocol run began, and the sessions that its own screen began are in the table of
+/// `hermes sessions list` (`hermes_sessions.rs`). Only an answer that was given is added to, so that a failure of the protocol is shown as it was and not as a shorter list.
+fn with_the_screens_sessions(asker: &Asker, root: &Path, said: &mut Result<Vec<Said>, String>) {
+    if let Ok(said) = said
+        && Product::named(&asker.name) == Some(Product::Hermes)
+    {
+        crate::vendors::hermes_sessions::add_screen_sessions(said, &asker.argv, root);
+    }
 }
 
 /// Asks `asker.argv` directly in `root` via [`acp::list_within`] (without spawning an intermediate `cursio` process) and
@@ -613,6 +624,7 @@ pub fn refresh_direct(dir: &Path, root: &Path, asker: &Asker, within: Duration) 
         dsh_times(&dsh_sessions(), said);
         dsh_without_empty_logs(&dsh_sessions(), said);
     }
+    with_the_screens_sessions(asker, root, &mut said);
     keep(dir, None, root, asker, said)
 }
 

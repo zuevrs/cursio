@@ -160,6 +160,7 @@ fn c6_the_names_cursio_hook_takes_are_the_ones_it_said_and_a_new_card_follows_th
     // Mended to the new fact: Devin runs `cursio hook devin` now (its settings carry the line), and a card that runs the command and is not in the order of the first seven stands after them.
     // Mended to the new fact (a real `agy` 1.5.11, 2026-11-21): Antigravity's hooks run `cursio hook antigravity` now, so its key follows dsh's, as every card that runs the command after the first seven does, in the
     // order of the registry.
-    assert_eq!(crate::hooks::hook_names(), ["claude", "codex", "gemini", "cursor", "grok", "warp", "dsh", "droid", "antigravity", "devin"]);
+    // Mended to the new fact (the real Hermes 0.23.2, 2026-11-21): Hermes's hooks run `cursio hook hermes` now, so its key follows Droid's in the order of the registry.
+    assert_eq!(crate::hooks::hook_names(), ["claude", "codex", "gemini", "cursor", "grok", "warp", "dsh", "droid", "hermes", "antigravity", "devin"]);
     with_tenth(|| assert_eq!(crate::hooks::hook_names().last(), Some(&"tenth")));
 }

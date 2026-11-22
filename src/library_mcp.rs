@@ -43,12 +43,24 @@ pub fn list_key(agent: Agent) -> &'static str {
     agent.spec().mcp_top_key()
 }
 
+/// How the agent's file is written, or why the library does not read or write it. A card that names a file and no shape (an agent whose file was seen and no reader of it was built) is
+/// never taken for JSON under `mcpServers`: its file would be called unreadable, or worse, written again as JSON. A file of YAML (Hermes) is not the library's to write: Cursio's own entry in it is
+/// `mcp_setup`'s, one block of lines, and the names in it are read by `customize`.
+fn shape_of(agent: Agent) -> Result<McpConfigShape, String> {
+    match agent.spec().mcp_shape {
+        Some(McpConfigShape::YamlMcpServers) => Err("keeps its servers in YAML, which the library does not read or write".to_string()),
+        Some(shape) => Ok(shape),
+        None => Err("has no file of servers that Cursio knows how to read".to_string()),
+    }
+}
+
 /// What the agent is given for a server: the entry as that agent writes it. Claude Code and omp say `type`; Gemini
 /// CLI calls the address of a server it reaches `httpUrl`; OpenCode puts the program and its args in one list and
 /// calls the environment `environment`; Codex writes its list in TOML and calls the headers `http_headers`; Cursor
 /// and pi take a `command` and `args`, or a `url`.
 pub fn entry_for(agent: Agent, server: &Server) -> Value {
     let spec = agent.spec();
+    // The style of the entry alone: no file is read or written by this, and what may be (`shape_of`) is asked before one is.
     let shape = spec.mcp_shape.unwrap_or(McpConfigShape::StandardMcpServers { top_key: "mcpServers" });
     let strings = |map: &BTreeMap<String, String>| -> Value {
         Value::Object(map.iter().map(|(key, value)| (key.clone(), Value::String(value.clone()))).collect())
@@ -151,7 +163,7 @@ pub fn masked_entry(entry: &Value) -> Value {
 /// What an agent's file lists, as JSON, by name. Nothing for a file that is not there or is empty.
 pub fn read_entries(agent: Agent, text: Option<&str>) -> Result<Vec<(String, Value)>, String> {
     let Some(text) = text.filter(|text| !text.trim().is_empty()) else { return Ok(Vec::new()) };
-    let shape = agent.spec().mcp_shape.unwrap_or(McpConfigShape::StandardMcpServers { top_key: "mcpServers" });
+    let shape = shape_of(agent)?;
     let key = shape.top_key();
     if shape == McpConfigShape::CodexToml {
         let table: toml::Table = toml::from_str(text).map_err(|error| format!("is not valid TOML ({})", error.message()))?;
@@ -210,7 +222,7 @@ fn json_to_toml(value: &Value) -> toml_edit::Value {
 /// its keys in the order they had, which is why a file with comments in it is refused rather than spoiled).
 fn edit_text(agent: Agent, before: Option<&str>, changes: &[Change]) -> Result<String, String> {
     let before = before.filter(|text| !text.trim().is_empty());
-    let shape = agent.spec().mcp_shape.unwrap_or(McpConfigShape::StandardMcpServers { top_key: "mcpServers" });
+    let shape = shape_of(agent)?;
     let key = shape.top_key();
     if shape == McpConfigShape::CodexToml {
         // A file that was saved with CRLF at every line end has them still (`toml_edit` prints every line end as LF).

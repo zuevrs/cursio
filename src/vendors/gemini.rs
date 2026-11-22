@@ -254,6 +254,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Antigravity's. Its key (`gemini-api-key`), Vertex AI and the gateway have no page: the real Gemini CLI 0.68.0 answered `authenticate` of its key with `{}` and the Thread went on, so
     // they stay with the agent.
     sign_in_route: super::SignInRoute::AtTerminal(&["oauth-personal"]),
+    initialize_within_secs: None,
 };
 
 /// What kind each of Gemini CLI's modes is (`mode_look`), from the words of its fixture (`chat_options.rs`), which a real `session/new` of 0.68.0 (2026-11-21) gives again id for id: Default "prompts for approval", Auto Edit `autoEdit` (the edits

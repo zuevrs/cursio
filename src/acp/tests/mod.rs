@@ -990,6 +990,10 @@ mod droid_env;
 mod droid_dialect;
 // Hermes Agent as its card and a stand-in of its handshake say it is: greeted, a read, a change asked about, a stop, a fork and its terminal sign-in.
 mod hermes_wire;
+// The Thread that the switch from a Hermes screen opens asks for the WHOLE id of the session that the screen's hook told, never the eight characters of its banner.
+mod hermes_screen_session;
+// How long a Thread waits for `initialize`: 30 s, and what a card that says its start is long is given (b3472: the launcher of Hermes Agent syncs a new data root first).
+mod first_start_wait;
 // A file that is no program is told in the words of Cursio and not by a window of the system, for a program that began as `main` does (b2823).
 mod start_error_mode;
 // The agent's own machinery, told apart from what its commands left: the engine keeps what began outside every command and tells it as its own (b2648).

@@ -226,6 +226,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     ],
     // omp signs in inside the Thread: its code to paste comes as the Thread's own question (`omp_rpc`'s `input` request), so there is nothing to send to a terminal.
     sign_in_route: super::SignInRoute::InThread,
+    initialize_within_secs: None,
 };
 
 /// What kind each of omp's two modes is (`mode_look`): `plan` is "read-only planning mode that drafts a plan to a markdown file before any code changes" (its own words,

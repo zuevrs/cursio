@@ -1210,10 +1210,12 @@ impl Engine {
             }
             // A launcher is past the window of a program on the disk and is given more: the terminal's own screen says so, once. The Thread is
             // told nothing, for any row of the log takes away its line of the start (`Starting NAME...` is drawn while the log is empty).
-            Phase::Init(_) if !self.fetching_said && self.launcher().is_some() && self.now.saturating_sub(self.since) > START_WITHIN => {
+            // The same for an agent whose card says that its start is long (`initialize_within_secs`): it is given more than the 30 s and says so at the 30th.
+            Phase::Init(_) if !self.fetching_said && self.start_within() > START_WITHIN && self.now.saturating_sub(self.since) > START_WITHIN => {
                 self.fetching_said = true;
-                let name = self.launcher().map(base_name).unwrap_or_default();
-                let shown = self.look.dim(&format!("still starting `{name}`: it may be downloading a new release"));
+                let name = self.opts.command.first().map(|program| base_name(program)).unwrap_or_default();
+                let why = if self.launcher().is_some() { "it may be downloading a new release" } else { "a first start can take a minute or two" };
+                let shown = self.look.dim(&format!("still starting `{name}`: {why}"));
                 self.note(out, &shown);
             }
             // Nobody is waited for, and the agent is silent: not a person who is choosing a way to sign in, and not an agent that
@@ -1282,9 +1284,11 @@ impl Engine {
         self.opts.command.first().map(String::as_str).filter(|program| crate::asked::fetches(program))
     }
 
-    /// How long the agent has to answer `initialize`: a launcher is given longer, for it asks the registry and downloads before it runs it.
+    /// How long the agent has to answer `initialize`: a launcher is given longer, for it asks the registry and downloads before it runs it, and so is an agent whose card says that its start is long
+    /// (`VendorSpec::initialize_within_secs`, b3472: one that syncs a new data root first). The engine names no agent: a card that says nothing keeps `START_WITHIN`.
     fn start_within(&self) -> Duration {
-        if self.launcher().is_some() { FETCHING_START_WITHIN } else { START_WITHIN }
+        let own = self.vendor().and_then(|card| card.initialize_within_secs).map_or(START_WITHIN, |secs| Duration::from_secs(secs).max(START_WITHIN));
+        if self.launcher().is_some() { FETCHING_START_WITHIN.max(own) } else { own }
     }
 
     /// How long the agent may say nothing after it is asked for a session: `SESSION_WITHIN`, and for the first session of a run that is made from nothing (the Thread has no session and

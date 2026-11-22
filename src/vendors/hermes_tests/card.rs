@@ -38,6 +38,9 @@ fn it_is_started_as_its_own_screen_and_as_a_thread_by_the_command_its_page_gives
     // A bound with room, not a mean: 5 to 12 s and 5 to 13 s on the first runs (25 s together, which the default of 20 s would tell as silent), 0.8 s and 2.5 s on a warm home.
     assert_eq!(spec.typical_start_secs, 45, "`initialize` took 5 to 12 s and a session 5 to 13 s, so the default wait of 20 s would tell a normal start as silent");
     assert_eq!(spec.first_session_within_secs, Some(300), "the first `session/new` of a new home took over 120 s, which is what every other session is given (b2793)");
+    // Mended to the new fact (b3472, a run against the real 0.23.2): the card had no word for the wait for `initialize`, so a start that syncs a new data root (20 to 26 s quiet, 59 to 82 s at a load of 20) was ended at
+    // the 30 s of a program on the disk. It says 120 s now, the wait that a package runner is given.
+    assert_eq!(spec.initialize_within_secs, Some(120), "its launcher syncs a new data root before it answers `initialize`, and 30 s ended that");
 }
 
 #[test]
@@ -83,6 +86,8 @@ fn the_first_screen_and_the_settings_page_list_it_as_a_card_in_the_order_of_the_
     assert!(place >= 9, "a card that the first screen's own order does not name stands after the nine it names: {words:?}");
     let agent = crate::welcome::Agent::all().iter().find(|agent| agent.word() == "hermes").expect("an agent of the first screen");
     assert_eq!(agent.title(), "Hermes Agent");
-    assert!(agent.tells_when_it_asks(), "its protocol carries its permission asks");
+    // Mended to the new fact (2026-11-22, its hooks): a Thread of it asks exactly over its protocol, but the hooks that Cursio sets up say that it works and that it stopped and none says that it asks, so
+    // a pane reads a question off its screen, as it does for Cursor Agent and Antigravity. The pin said that the card tells when it asks.
+    assert!(!agent.tells_when_it_asks(), "none of its hook events says that it asks the person");
     assert_eq!(crate::welcome::Agent::of_program("hermes"), Some(*agent));
 }

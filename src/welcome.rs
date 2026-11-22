@@ -337,9 +337,12 @@ mod tests {
         // The line before said that Droid was another, whose card had no hooks and told nothing of itself.
         // Mended to the new fact (a real `agy` 1.5.11, 2026-11-21, `antigravity_hooks_tests`): the six hook events of Antigravity say that it works and that it stopped, and none says that it asks the
         // person (its first ask of the run came over ACP, as a request of the protocol), so it too has no word for when it asks, as Cursor Agent has none: a pane reads a question off its screen.
+        // Mended to the new fact (the real Hermes 0.23.2, 2026-11-21, `hermes_hooks_tests`): the four events that Cursio sets up for Hermes Agent say that it works and that it stopped, and none says that it
+        // asks the person, so it has no word for when it asks either: a pane reads a question off its screen, and a Thread of it asks exactly over its protocol.
         let antigravity = Agent::of_program("agy").expect("Antigravity has a card");
+        let hermes = Agent::of_program("hermes").expect("Hermes Agent has a card");
         for &agent in Agent::all() {
-            assert_eq!(agent.tells_when_it_asks(), agent != Agent::Cursor && agent != antigravity, "{agent:?}");
+            assert_eq!(agent.tells_when_it_asks(), agent != Agent::Cursor && agent != antigravity && agent != hermes, "{agent:?}");
             // Mended to the new fact (the card of Devin CLI): the one folder of Devin's that a page names is a project folder, and its folder at home (`~/.config/devin`, seen) stays when
             // the program is taken off, so its program has to be here, as Cursor's has (the editor's folder is not the agent's).
             assert_eq!(agent.needs_its_program(), agent == Agent::Cursor || agent == Agent::from(crate::vendors::VendorId::Devin), "{agent:?}");

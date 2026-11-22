@@ -212,6 +212,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     ],
     // The agent drives the browser and a page of its own that comes back to a port of this Mac: nothing is pasted, so a Thread signs in by `authenticate` as it did.
     sign_in_route: super::SignInRoute::InThread,
+    initialize_within_secs: None,
 };
 
 /// What kind each of Codex's modes is (`mode_look`), from the words of its own presets (the adapter's options in `chat_options.rs`): Read-only, Workspace access "edit

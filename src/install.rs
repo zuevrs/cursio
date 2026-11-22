@@ -42,7 +42,8 @@ pub(crate) fn agent_folder_in(variable: Option<std::ffi::OsString>, home: Option
 
 /// Whether a hook command is Cursio's.
 pub(crate) fn ours(command: &str, agent: &str) -> bool {
-    command.contains("CURSIO_BIN") && command.contains(&format!("hook {agent}"))
+    // Hermes runs its hook with no shell, so its command is the program of Cursio and two words (`vendors::hermes_hooks`), with no `CURSIO_BIN` in it.
+    (command.contains("CURSIO_BIN") && command.contains(&format!("hook {agent}"))) || (agent == "hermes" && crate::vendors::hermes_hooks::is_ours_command(command))
 }
 
 // ---- hooks in a JSON file ----------------------------------------------------------
@@ -646,7 +647,7 @@ fn hooked_cards() -> Vec<&'static crate::vendors::VendorSpec> {
     crate::vendors::views::ordered(crate::vendors::all(), ORDER, |spec| spec.hooks.is_some(), |vendor| vendor.spec())
 }
 
-/// `cursio hooks install|uninstall|status [claude|codex|gemini|cursor|grok|droid|antigravity|pi|opencode|dsh|devin]`.
+/// `cursio hooks install|uninstall|status [claude|codex|gemini|cursor|grok|droid|antigravity|pi|opencode|dsh|devin|hermes]`.
 /// Without an agent named, the ones that are installed on this computer.
 pub fn command(verb: &str, args: &[String]) -> i32 {
     let which = args.iter().find(|arg| !arg.starts_with('-')).map(String::as_str);
@@ -767,10 +768,10 @@ fn silent_places() -> Vec<String> {
     }
 }
 
-/// Whether what is written for the agent `key` is the line of a hook that a shell runs, and not a plugin or an extension that the agent loads (pi, OpenCode and dsh): only the
-/// line has places in it that a shell reads.
+/// Whether what is written for the agent `key` is the line of a hook that a shell runs, and not a plugin or an extension that the agent loads (pi, OpenCode and dsh) or a line
+/// that is split into words and run with no shell (Hermes: `hermes_hooks.rs`): only the line for a shell has places in it that a shell reads.
 fn writes_the_hook_line(key: &str) -> bool {
-    !matches!(key, "pi" | "opencode" | "dsh")
+    !matches!(key, "pi" | "opencode" | "dsh" | "hermes")
 }
 
 /// What was done to an agent, as it is said; whether something went wrong.
@@ -1198,7 +1199,7 @@ const BUILD_FILE: &str = "cursio.exe";
 /// A Windows install has no link. It runs the file `cursio.exe` of a folder of its own for each build, which is what `exe` is whoever started it
 /// (`current_exe` is the file even when the launcher did), an update takes the folders of the old builds away, and what stays is the launcher
 /// beside them (`launcher_of`).
-fn stable_program(exe: &Path) -> PathBuf {
+pub(crate) fn stable_program(exe: &Path) -> PathBuf {
     let as_is = || exe.to_path_buf();
     let Some(name) = exe.file_name().map(|name| name.to_string_lossy()) else { return as_is() };
     if name.eq_ignore_ascii_case(BUILD_FILE) {
