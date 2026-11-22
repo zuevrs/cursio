@@ -38,6 +38,8 @@ mod menu_tests;
 mod suggest_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod pick_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod suggest_hangs_tests;
 
 /// Whose pages the pane shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1050,7 +1052,6 @@ impl Workspace {
                 .min_h_0()
                 .flex()
                 .flex_col()
-                .child(self.native_suggest_anchor())
                 .children(self.native_taken_strip(cx))
                 .children(self.native_tabs(cx))
                 .children(self.native_find_strip(cx))
