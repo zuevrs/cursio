@@ -260,6 +260,22 @@ fn text_in(table: Option<&Table>, key: &'static str) -> &'static str {
     table.and_then(|table| table.words.get(key)).copied().unwrap_or(key)
 }
 
+/// The English that a text on the screen was asked for with, when the window speaks another language and the text is the table's word for it. The names that scripts and tests press a
+/// control by are made of the English (`probe::slug`), so they do not change with the language of the window. A text that is no word of the table, or that more than one English text is
+/// told by, is its own source; in an English window every text is.
+pub fn source(shown: &str) -> &str {
+    let Some(table) = table() else { return shown };
+    static BACK: OnceLock<HashMap<&'static str, Option<&'static str>>> = OnceLock::new();
+    let back = BACK.get_or_init(|| {
+        let mut back: HashMap<&'static str, Option<&'static str>> = HashMap::new();
+        for (&key, &words) in &table.words {
+            back.entry(words).and_modify(|taken| *taken = None).or_insert(Some(key));
+        }
+        back
+    });
+    back.get(shown).copied().flatten().unwrap_or(shown)
+}
+
 /// A text with its holes filled, in the words of the table for another language: the values come in the order a `{}` takes them, by their number
 /// (`{0}`) or by their name (`{name}`). Where the table's words cannot be filled (a hole with a spec, a value that was not given) the English text is
 /// filled in their place, and where that cannot be either the English text is given as it stands: a line is never lost.
@@ -543,6 +559,16 @@ mod tests {
         assert_eq!(tr_n!(2usize, "{n} of {name}", "{n} of {name}", name = name), "2 of Codex");
         const KEPT: &str = tr_const!("Kept in a const");
         assert_eq!(tr!(KEPT), "Kept in a const");
+    }
+
+    #[test]
+    fn the_source_of_a_shown_word_is_the_english_it_was_asked_for_with_and_a_text_with_no_word_is_its_own() {
+        assert_eq!(source("Всегда"), "Всегда", "an English window has no other source than the text");
+        let _speaking = forced::speak(Lang::Ru);
+        assert_eq!(tr!("Always"), "Всегда");
+        assert_eq!(source("Всегда"), "Always", "the Russian word goes back to the English of its row");
+        assert_eq!(source("Always"), "Always", "a text that is no word of the table is its own source");
+        assert_eq!(source("Left over, with no row"), "Left over, with no row");
     }
 
     #[test]
