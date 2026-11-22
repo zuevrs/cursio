@@ -61,9 +61,14 @@ impl super::VendorAskedStore for DevinAsked {
 /// `~/.local/share/devin/credentials.toml`, its sessions in `~/.local/share/devin/cli/sessions.db` (SQLite) and its logs under `~/.local/share/devin/cli/logs`. `HOME` moves
 /// all of it (a run in a home of its own put every file there) and no variable of Devin's moves this folder alone (`--config PATH` moves its settings file only). The XDG
 /// variables were NOT tried, so a person who sets `XDG_CONFIG_HOME` may have the folder somewhere else and Cursio does not look there (its docs call `~/.config/devin` the "XDG
-/// path"). On Windows its docs name `%APPDATA%\devin` for `config.json` and for `mcp_config.json`, which this name is NOT: no PC has run Devin, the Windows slice of the card
-/// keeps no place for it, and the two have to change together (`devin_windows_tests`).
-const HOME_REL: &str = ".config/devin";
+/// path"). On Windows its docs name `%APPDATA%\devin` for `config.json` and for `mcp_config.json`, which is `AppData\Roaming\devin` below the profile, so that is the folder on a PC (a
+/// roaming folder that was moved elsewhere is not asked). That is the docs' word and not a run's: no PC has run Devin. The Windows slice of the card says the same place (`places`), and the
+/// card, the slice and what reads them are one thing (`devin_windows_tests`).
+const HOME_REL: &str = if cfg!(windows) { "AppData/Roaming/devin" } else { ".config/devin" };
+
+/// The list of its servers from the home (`mcp_config.json` in the folder above, `mcp_home_discovery_rels`): the same place as `HOME_REL`, written whole because a place that is a slice of a card
+/// is a constant of its own.
+const MCP_FILE_FROM_HOME: &str = if cfg!(windows) { "AppData/Roaming/devin/mcp_config.json" } else { ".config/devin/mcp_config.json" };
 
 /// The file of Devin's own settings in that folder. It holds the person's keys (`version`, `shell`, `theme_mode` ...) and, under `hooks`, their hooks. Its docs say it is JSON "with
 /// comment support"; a file that has a comment in it is not plain JSON, and what Cursio cannot read whole it does not write (`devin_command_at`).
@@ -293,7 +298,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         deferred_description: false,
     }),
     mcp_project_discovery_rels: &[".devin/mcp_config.json", ".devin/mcp_config.local.json"],
-    mcp_home_discovery_rels: &[".config/devin/mcp_config.json"],
+    mcp_home_discovery_rels: &[MCP_FILE_FROM_HOME],
     mcp_has_embedded_projects_table: false,
     skills_subdir: None,
     no_skills_reason: None,
@@ -522,9 +527,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     terminal_picks: super::terminal_picks::TerminalPicks { model: true, effort: None },
     forced_effort: None,
     // The list of Agent Client Protocol programs gives it a zip for each processor of Windows, with the program at `bin\devin.exe` and the word `acp` after it (read 2026-11-18); that
-    // is all it says, so no folder, no place and no need is written. Both of its lines are for a Unix shell, so a PC is told where its installer is and shown no line. SEEN 2026-11-21: that
-    // installer is the text at `https://cli.devin.ai/install.ps1`; the form that runs it (`irm URL | iex` is the usual one) is on no page that was read, so none is written.
+    // is all it says of the program, so no folder of it and no need is written. Its own docs name `%APPDATA%\devin` for the settings and the list of servers, which is the one place that
+    // is written, and the folder that `HOME_REL` is on a PC (not run: no PC has run Devin). Both of its lines are for a Unix shell, so a PC is told where its installer is and shown no line. SEEN
+    // 2026-11-21: that installer is the text at `https://cli.devin.ai/install.ps1`; the form that runs it (`irm URL | iex` is the usual one) is on no page that was read, so none is written.
     windows: super::windows::OnWindows {
+        places: &[r"AppData\Roaming\devin"],
         install_words: Some("Its installer for Windows is the script at https://cli.devin.ai/install.ps1."),
         ..super::windows::OnWindows::NATIVE
     },
