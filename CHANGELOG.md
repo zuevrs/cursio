@@ -2,6 +2,217 @@
 
 Cursio is in alpha, so a version can change how something works. These notes list what a person gets in each version, in the words of the window; what only the code can see is left out. Each version after the first begins with `In short`, a few lines that the card of an update in the window shows to a person who comes from an earlier version.
 
+## 0.1.0-alpha.5 - 2026-11-22
+
+### In short
+
+- Windows: `Update` and `Restart to update` on the update card, a tray icon and the PC's shells
+- A new window is `Glass` with the tab list down the left, and `Tab position` moves it
+- A Thread shows changes, a queue, a plan and a commit as cards with `Review` and `Steer`
+- A `Browser` tab shows web pages in the window, and its address offers pages you have been to
+
+### Windows
+
+- `Update` on the card of a newer build downloads the zip, checks it against the release's checksum and opens it in a folder beside the one that runs. `Restart to update` then opens the new build and closes the window, the old folder stays for a way back, and nothing restarts by itself.
+- On a window of your own, where `Bar when the list is away` is `On hover` (which it is at first), the three caption buttons are not drawn at rest, whatever the tabs are: minimise, maximise and close come as one pill over the top right corner while the pointer is on the top edge there. A window with no tab does the same, and `Always` and a maximised window keep the buttons drawn.
+- The plus menu and the palette list the shells of the PC as New Tab rows: PowerShell 7, Windows PowerShell, Command Prompt and Git Bash, as many as the PC has.
+- `Tray icon` in Settings: closing the window keeps Cursio running, a click on the icon brings the window back and a right click opens its menu. `Open Cursio at login` works on a PC too.
+- A PC starts with no key on `Ctrl+Alt+C`, `Ctrl+Alt+I` and `Ctrl+Alt+Q`, because on some keyboards `Ctrl+Alt` types a letter. The switch `Keys that work from any app` on the Keyboard page turns the three on, and a second Cursio that is started brings the first window forward.
+- `Import from another terminal` also reads Windows Terminal's settings: its font, the colours of its scheme, the cursor, the scrollback, the opacity and the keys it binds, and it says once what it left out and why. It finds Alacritty's settings where Alacritty keeps them on a PC, and `cursio import --undo` takes an import back.
+- The browser of the agents (`cursio browser`, and the browser tools of `cursio mcp`) runs in the Chrome, Edge, Brave, Chromium or Vivaldi that the PC has, and the Browser pane shows pictures of its page, since the system's own web view is a Mac's only.
+- A PC that finds none of the agents is shown a line that PowerShell can run: the `npm` line of Claude Code, and for Cursor Agent its page, https://cursor.com/cli, with the words that say to look there, because no line for it is known to work on Windows. Where a Thread of Claude Code, Codex or pi is offered and `node` is not found, the first screen says that the Thread needs Node.js and where to get it, and the rows of those three agents on the Agents page say so too; the state of a Thread and the card of a side say it where `npx` is what is missing.
+- On a PC, the cards of Claude Code, Codex and OpenCode offer their `npm` line, and so do those of Gemini CLI (which no longer offers its Homebrew line there), Grok and pi; the cards of Cursor Agent, Droid, Antigravity and Devin name their page and no line, because none that a Windows shell can run is known.
+- `Report a problem` makes one zip file on a PC too and says which Windows it was made on, `cursio completions powershell` prints a completer for PowerShell, and the grey hints in a pane read PowerShell's own history.
+- A new file or folder in the Files panel and `Save to file` of a plan refuse a name that Windows cannot hold (a colon, a device name such as `NUL`, one of `< > " | ? *`, a dot or a blank at the end) and say why.
+- A Task whose archive stops at a file that another program holds stays on the list as the Task it was, so that it is archived when the program has let go.
+
+### Thread
+
+- The changes of a turn, the queue and a plan are the Thread's cards. The card of the changes says `12 Files Changed` with what was added and taken away and `Review` at its right, lists the first four files at once with `Show 8 more` under them, and ends with `Undo all` and `Keep all`.
+- The queue is a card that says `2 Queued`, with one cut line for each message and `Steer` or `Send now` at its right. A line is taken by its grip and let go on another line, and `Move to side` is in its menu.
+- A message that is taken into the running turn stays your own row, with the quiet mark `Steered`, and does not become a second row.
+- A turn that committed ends with one card: `Committed 3f9a2c1` with the number of files and lines, `Copy hash` and `View commit`; with more commits it says `Committed 3 commits`.
+- When the checks of a pull request that an agent opened or pushed to end, the Thread says so in one quiet line, `CI green on #37 · 14 checks` or `CI failing on #37 · 2 of 14 checks`, with a `Fix` that puts what failed on the agent's line. `thread_ci_lines` turns it off.
+- A plan that the agent asks you to approve is answered in the field: the card says `Plan ready · 8 steps · 3 risks` with `Keep planning` and `Implement`. Return on the empty field implements, words you type tell the agent what to change, and the arrow of `Implement` offers `Implement here`, `Implement in a new Thread` and `Copy plan`.
+- Under a plan that is decided, `Implement in a new Thread` has an arrow that lists the other agents that are here (the same plan lands in the new Thread's field, nothing sent), and `Save to file…` writes the plan as Markdown into `plans/` of the Thread's folder.
+- A question that went away while you were answering it gives your words back: one quiet line over the field with `Restore answer` (the words go into the field, nothing is sent) and `Dismiss`, never for a secret and never after a Stop. A set of questions you answered is one card, `3 questions`, with a row for each.
+- A model that the agent changes by itself is said once in the Thread as a warm `Model fallback` line with `Dismiss`, and an effort that it changes as a quiet line.
+- A switch to another agent that would end what the old agent left running asks first, in one card over the field with `Keep` and `Switch anyway`.
+- A Stop that the agent has not heard for ten seconds becomes `Force stop`, and the line over the field says that the agent has not stopped.
+- A turn that stops or fails says how long it ran: `Stopped after 3m 12s`, `Failed after 3m 12s`.
+- A finished turn keeps a line for each batch of calls with its words, in place of the one closed line `Worked for 3m`, and how long the turn took is in the title of the stamp under its answer.
+- A failed turn says why in one calm sentence, whichever agent or provider said it, and the way out of the newest failed turn is a card over the field with the one button that mends it: `Switch model`, `Sign in`, `Try again`, or `New Thread` for a Thread that is too long. A shape of failure that Cursio does not know says that the agent stopped with an error, and the raw words stay whole behind `more`. A Cloudflare block page is sent again like the service's other failures and is no longer taken for a sign-in problem.
+- After your own Stop, the last `Stopped` line offers `Continue` beside `Try again`, and a press goes on from where the agent stopped. One press on `last command failed` opens the turn straight on the first command that failed, with its output open and in view.
+- A Thread whose session the agent no longer has offers `New Thread` beside `Try again`, and a program too old for the protocol, or a missing dsh, offers `Open Agents` beside `Try again`.
+- After a restart, a message typed in a Thread whose agent had ended resumes the Thread and goes when it is ready. A palette row and a second button on the strip, `Continue all 3`, continue every Thread that the restart cut, two seconds apart and never by themselves.
+- `Continue where it stopped` asks the agent to check before it repeats a step that its cut turn began and that may have taken effect, for every agent but omp.
+- The first model menu has a row of agent tabs, and a model under another agent's tab continues the Thread with that agent. Lighting the tab of an agent that no Thread has run reads its models at once (`Reading the models`), with a week-old list shown while it is asked again.
+- A card that asks you to sign in has `Continue with` the agent's name beside `Sign in`, and a new Thread or a split passes over an agent whose Thread asked to sign in.
+- A new Thread of an agent whose plan is full says so before the first message, with the button of an agent that is ready.
+- `/btw` and `/side` typed in a Thread open the side card with the question, or say why no side can be asked. `/copy` copies the last answer in a Thread of any agent, and `/help` shows a card of the commands of this Thread.
+- The `/` menu of a Claude Code Thread no longer offers the twelve commands that Claude Code's own screen hides; typing one by hand still goes to the agent.
+- `Copy Thread as markdown` in the head menu of a Thread pane puts the Thread on the clipboard as one document.
+- The right button on a Thread opens the menu of the pane; with words selected it offers `Copy` and `Ask agent`, and in the field it offers `Paste`.
+- Formulas in an answer are typeset: a display formula is a card with a `TeX` button, and a formula in a line is part of the line.
+- A block of shell code in an answer has `Run` before `Copy`, and a press types it into a new Terminal tab.
+- A Thread that is read away from its end comes back to the same message after a trip to the agent's own screen, and the wait of the switch is said in the pane's head, with `Esc` to go back, and covers nothing.
+- A Thread that goes back to an OpenCode session shows its last exchanges from the agent's own database at once.
+- The live line says what the agent does now in its own words (`Planning next moves` before its first word and between its steps, the title a thought gave itself beside `Thinking`), and a Manager's line names the helper that works.
+- The buttons of a question or a permission say their keys in a quiet cap where the line has room: `Allow` with `Return`, `Reject` with `Escape`, `Skip`, `Submit`. `Esc` and `Reject` are the same act.
+- A compaction of the agent's conversation is a hairline in the Thread with its numbers (`84k → 22k tokens`) and the time, and a failed one is one warm line with `Try again`.
+- The comments that you write on diff lines go to the agent as one named chip, `Review · 3 comments · 2 files`, in the field and in the message that is sent, and a hover lists `file:line · L/R · the words`. A note stays on its line after it went to the agent, says `sent to` and the agent's name, and an edit makes it ready again.
+- What the agent predicts that you write next shows grey in the empty field with a quiet `Tab`, which puts the words in the field and sends nothing. The empty field also says how the next message goes: `Send follow-up` after the first message, `Steer without interrupting` while a turn takes it in.
+- The plus of the field is a small menu: attach files, mention a file, commands. `@git:` in the `@` menu names a commit or a branch of the project's clone, which goes along as what git says of it.
+- The access chip is always in the bar for an agent with a mode (`Supervised`, `Auto-accept edits`, `Full access`), and the context ring is always there where the agent says its window: calm grey, a warning from 75 percent, red from 90, and a tip that says how much of how much.
+- One quiet line over the field says that a message will move the Thread when its folder is on another branch than the Thread's. It is told and never acted on.
+- A command that only looks is a `Read`, `Listed` or `Searched` row, and its shell and folder are not its words.
+- A message of yours of more than three and a half lines is cut with a fade, or with `Show more` where the pane lets the desktop through.
+- A restarted Thread asks the new session for the model, effort and mode that it had.
+- `Add to the Thread` under a finished answer of a side quotes it into the Thread's field as a draft. A side card that was put out of sight leaves a chip over the field that says how its answer stands (on its way, come or failed), and the card keeps its place and size.
+- A Terminal pane where an agent's name was typed offers that agent's Thread in the same pane, as one quiet line with one button.
+
+### Terminal
+
+- The find bar of a Terminal has `Aa` (match case) and `.*` (regular expression), says when a pattern does not parse, and the pane keeps the switches between openings. A Thread's find has the same three switches (Option with C, W and R).
+- `New floating pane` floats a new shell over the pane under the keyboard, in the next free corner.
+- `Cursor glow` in Settings, Terminal, Cursor (off until it is turned on) is a soft light in the cursor's colour behind a solid cursor, with a wider, brighter flash of it for half a second when the keyboard comes to a pane. Where the system is asked for less motion it is left out.
+- `Open web links in` in Settings, Terminal says where a click on a web link opens: the system browser, as it always did, or a tab of Cursio's own Browser. A Thread's links ask the same setting.
+- The arrow keys that move a divider move it a twentieth of its split and not 24 points, a divider dragged near the middle takes the middle, `Equalize panes` gives a row of three a third each, and a pane that is carried wears a closed hand.
+
+### Sessions and the one search
+
+- With the tab list on the screen, the sessions are its last group, `Earlier 12`: shut it is one row that says the count, open it holds the body of the Sessions panel in place (the filter with its funnel and the older sessions, paged in place), and the funnel's menu holds `This project`, `All folders` and `Show archived`. The panel at the left is not drawn beside such a list.
+- In the Sessions panel, where it is drawn (tabs along the top or at the foot, a list that is put away, a narrow window), the group `Running` lists the sessions that run on this computer right now and that no pane of this window holds, such as an agent you began in your own terminal. A row says what the agent says it does, and a press goes back to it as for an earlier session.
+- `Join a session...` in the palette and in the menu of the plus lists the sessions that run now and opens the agent's own screen on the one you pick, in a new pane, or says in one line why it cannot.
+- The one search looks into the text of the project's files: `%` and two letters or more list each file that says the words with the lines that say them, and Return opens the file at that line, on this computer or on the Computer it is on.
+- Sessions that Codex packed into compressed files are listed and read like the others.
+
+### Files and Changes
+
+- The Changes panel lists the stashes (`Stashes · 3`) and can put the changes aside, bring one back or drop it. It lists the tags too, names this commit and deletes a tag, and the menu of a file lists the commits that touched it.
+- `Create pull request` is offered beside a pull request that is over.
+- Files and Changes are one panel. Its head is one row, the tree has a root row with the folder and the branch that folds it, an empty folder says `Nothing here yet` and a folder with nothing changed says `No changes`, with its branch under it. With the tab list at the right the panel stands at the left of the panes, so that each edge has one sidebar.
+- Open in Editor finds 18 editors where they live, from Cursor and VS Code to Zed, Sublime Text, the JetBrains editors and Xcode. `Auto`, the first choice, is the editor that Open in Editor started last, else the one `$VISUAL` or `$EDITOR` names, else the first that is installed, and Settings, Projects has the row `Editor`.
+
+### Tasks and Worktrees
+
+- `Worktree for each new Task` in Settings, Projects says whether a Task gets a Worktree of its own: `Ask` starts each Task with the Worktree and a chip that turns it off for that Task, `Always` keeps it on and the Thread has no chip, `Never` starts the Task in the folder itself and the chip can turn a Worktree on. The first Task says once, in a line under its field, that a Worktree is made.
+
+### Settings
+
+- Settings has three new pages: `Usage and limits`, `Diagnostics` and, on a Mac, `macOS permissions`. A line of the page's own words stands under every title.
+- `Diagnostics` says in the window what `cursio doctor` and `cursio plugin doctor` say: for each agent whether its hooks are installed, silent or stale and its version against the newest one Cursio knows, whether the session server runs and which folder it keeps its panes in, where the logs are (with `Show folder`), and how each plugin stands. `Check again` reads it anew, and `Copy report` puts the whole of it, with no secret in it and your home folder as `~`, on the clipboard for an issue.
+- `macOS permissions` says, for Screen Recording, Accessibility, Microphone and Notifications, whether Cursio has it and what works because of it, and has a button that opens the pane of System Settings where it is switched on.
+- `Text contrast` in Settings, Appearance is `Normal` or `Higher`: `Higher` pulls the window's words further from what is behind them, most where a Glass look lies over a busy desktop.
+- `Sound volume` in Settings, Notifications is `Quiet` (half as loud), `Normal` or `Loud` (twice as loud), and a tone that the grid switches off stays off. `Stay quiet in a Focus`, on at first, keeps Cursio's own chime silent while a Focus of the Mac is on.
+- In Settings, Agents, More: `Hide calls` leaves out of a Thread's rows the calls that ended well, every call, or the calls and the thoughts, so that what the agent says and what you say is what is left (a call that failed or that asks is never left out); `Thread width` is `Narrow`, `Normal` or `Wide`; and `Wrap long lines` wraps code, a command's output and a diff.
+- In Settings, Agents, More: `Send a message with` is `Return` or `⌘Return`, and `While the agent works` says whether the key that sends queues the message or steers the turn.
+- `Custom instructions` in Settings, Agents, More is one text of up to 4,000 characters that is added to what every agent is told, and `Threads working at once` in Settings, Agents limits how many Threads work on this computer: a message past the limit waits in its Queue and says what it waits for.
+- The Tools page says what the level of Cursio's tools costs, for example `Cursio adds 44 tools, about 11,600 tokens`.
+- `Tell the agent where it runs` on the Tools page, on at first, gives Claude Code and Codex one short paragraph as the system prompt of a Thread: that the agent is in Cursio, in a tab with other panes where other agents may run, and which of Cursio's tools it has.
+- `Draw visuals in replies` in Settings, Agents, More (off at first) lets a reply draw a chart, a mockup or a demo in place: a code block whose language is `visual` becomes a card with a web view that has no network, no files, no clipboard and no cookies.
+- Hovering a look in Settings tries it on, a click keeps it and Escape puts it back.
+- `Settings, About` says which build the session server is. A server older than the window says so in one line, with a button that asks before it ends every pane and restarts the server.
+
+### Agents
+
+- Droid, Hermes Agent, Antigravity and Devin are agents Cursio knows, with a card and a mark each, so that there are thirteen. Each can go between a Thread and its own screen in the same session, and the first screen keeps the marks of all thirteen in one row.
+- `cursio hooks install` puts Cursio's hook commands into the settings of Droid, Antigravity and Devin, so that their tabs say when the agent works, waits or asks, and a pane of Droid or Antigravity that has none offers `Set up Droid` or `Set up Antigravity` on its head.
+- Settings, Agents has one page for each agent: a list of the agents at the left, and for the one you pick its version and where it was found, how it stands in one word and, only where it cannot be used as it is, the one button that mends that. The page has the frames `How it starts` (model, effort and mode), `Cursio in` the agent (its hooks and skill, the level of Cursio's tools, what a helper may do, how it opens, the default, the model for small jobs, the accounts), `What it has` (skills, servers, rules, commands, hooks, subagents and plugins, each with its names and a press to customize) and `Sessions`. It replaces the card that opened under a row and the sheet that a Thread opened over itself, and the doors of a Thread open this page.
+- `New Thread starts with` in the card of the Profiles names the profile that a New Thread starts, and each account of an agent has `Rename` and `Remove`.
+- The line `The adapter is 2.3.0, this Cursio uses 2.6.0` on an agent's row has one button, `Move now`, that moves the adapter in the background, and a window that starts moves a pinned adapter by itself.
+- omp: a Thread of omp signs omp in itself, over omp's own login; omp's IRC messages are quiet notes with who wrote and what, its tables are tables, and a slash reply such as `/context` is a card titled with the command. A multi-tick question of omp 19 is one card with its ticks, answered with `Send`, and an ask that omp 19.1.0 makes in a way this build does not know is cancelled and the Thread says so.
+- Where Cursio's tools are on for a Thread, Cursor Agent is given Cursio's own question tool at the Thread's address, so that a question with ticks and a line of your own comes as a card and not as a paragraph of its reply.
+
+### Browser
+
+- The Browser is a kind of tab, as the Terminal is: its tile on the new tab's page, or `New Browser tab` in the palette, makes one, with the address in its head. Beside a Thread it is a pane, and a link in a Thread opens the page there when the pane has the room for both, and in a tab of its own when it has not.
+- A page that an agent opens with its browser tools makes a Browser tab behind the one you are in and says so in a note with a way to it. It never takes the keyboard, and `browser_panel = "manual"` turns it off.
+- On a Mac, the pages you open yourself are drawn by the system's own web view, where your logins stay between runs, with tabs, find, zoom, history and settings in the `...` menu, and `Clear browsing data`. On a PC the Browser shows pictures of the page that the agent's browser draws, and `browser_view = "mirror"` asks a Mac for pictures too.
+- The address offers the pages you have been to and a search for the words, in a card under it while you type. The head at rest is the tile and the address only, and back, forward and reload come in at the left of the address with the pointer on the head.
+- The first line of the `...` menu says how far the page is zoomed, with `Zoom in`, `Zoom out` and `Actual size`. A page's alert, confirm and prompt are answered with a sheet of the window, and a file field opens the system's file panel.
+- `Select an element` on the Browser's head lets you point at an element of the page; it goes to the prompt of the Thread as a numbered chip that the agent is told as data. Shift-click picks more than one, and Escape ends the picking.
+- While an agent drives a page of its own, the pane says `Agent's browser`, and `Your browser` goes back to your pages.
+- `Choose a browser`, `Install Chrome`, `Test` and `Use the one Cursio finds` in Settings, Tools, Browser say how the browser of the agents stands, and a Browser pane with no browser says why in one sentence and has the same buttons.
+
+### Helpers and Managers
+
+- From three helpers on, the helpers that a turn started one after the other are one card where the first began: `Started 6 helpers` while any works and `Ran 6 helpers` when none does, `2 working · 12s`, a row for each helper with what it does now, `Stop all` and then `Confirm`, and the ones that are over folded under `2 more done`.
+- The strip under the field of a Thread has one chip, `Agents 3`, that counts every helper that was started, with one dot for the state that most wants a look, and the card of the helpers is its open state.
+- A helper opens as a tab of its own, listed one step in under its Manager's row in the tab list, where `Helpers open` in Settings, Agents is `In tabs`, which it is at first; folded, the Manager's row says how many helpers it has and how many ask. `Beside the Manager` keeps a helper beside it.
+- A helper's pane head says whose helper it is and a press goes to its Manager. A helper beside its Manager has `To tab`, which gives it a tab of its own, and the menu of a helper's tab has `Show beside` the Manager.
+- `Close finished helpers` in Settings, Agents closes the tab of a finished helper 5 minutes, 30 minutes or an hour after it finished and what it said was looked at; it never does by default, and never closes a tab that is pinned, in front, holds another pane, or whose helper still has something at work.
+- A helper that Codex tells of (`subagent_update`) is a card with the helper's role and title, with a place in the roster and in the rail, its calls as the steps of that card.
+- A helper's own Thread opens with `Helper of Claude Code`, the brief as a card, and ends with `Delivered to Claude Code · 14:02`.
+
+### Usage and limits
+
+- Usage left the foot of the Sessions panel: a line of limits stands under the field of a Thread whose agent told its limits, one card says how the plan stands, and `Usage and limits` in Settings has the rest.
+- `Show what is left` on that page turns every bar of a plan's limits from how much is used to how much is left. `Warn when a limit is near` in Settings, Notifications makes the Thread of Claude Code or Codex say once, in one plain line, that a window of its plan is 80 percent used.
+- The line of a limit offers `Resume at 18:40`, which makes this Thread go on by itself when its limit resets, and says `Resuming at 18:40` with `Cancel` while it waits.
+- A Claude Code Thread that you go back to after its prompt cache went cold (an hour or more since it was last written to) asks first, in one card over the field that says `Last used 3h ago`, with `Resume` and `Not now`; the question is asked once for a Thread and `Ask before an old Thread` in Settings, Agents, More turns it off. One quiet line over the field also says when the cache has run out where the context is large.
+- A command at work in a Claude Code Thread has `Move to background` in its row, which tells the agent to let it go on in the background.
+
+### Computers
+
+- Settings, Computers lets you put the Computers in the order you like, by hand, with `Move up` and `Move down` in the menu of a line.
+- `Only online` in Settings, Computers makes the tab list name only the Computers that are connected now (the Computer in front, and one that has a tab in this window, stay), and one quiet line at the foot says how many are left out, `2 computers hidden`. The palette has `Show only online computers` and `Show every computer`.
+- A Computer whose login only a person can make (a password, a passphrase, a yes to a new host key) has `Set up in a Terminal`, a tab that types its ssh line and leaves the Return to you.
+
+### Tools, plugins and Automations
+
+- A plugin can bring scenes of its own for the room of an empty Thread (data only: layers of pictures, with a parallax that follows the pointer). Settings, Appearance lists them with a small preview before each name, and `Scene parallax` stands under the background while one is chosen.
+- A plugin's panel can hold an image, and a plugin can put one chip beside the title of a pane's head.
+- `cursio plugin remove` and a `Remove` button take a plugin away for good, which only a person outside an agent pane may do.
+- A plugin can ask to check each turn at its end (`checks_turns` in its manifest): the server keeps `Done` while the plugins are asked, a hold is `Needs you` with its reason on the rail and in the Thread, and `Done anyway` is the one release. A plugin can say No, and only No, at a helper's permission ask, and its notice can carry a button that runs one of its commands once.
+- An agent with Cursio's tools can ask you for a secret with `request_secret`: a card takes each one in a hidden line and writes it to a `.env` file of the project, and the agent is told the names and never a value.
+
+### The window
+
+- With nothing said in your file, a window of your own opens as `Glass` with the tab list down the left. A file that says `classic` or `horizontal` keeps what it says.
+- `Tab position` in Settings, Appearance is one choice for where the tabs stand: `Top`, `Bottom`, `Left` or `Right`. At the foot the strip is the last row of the window and can hide until the pointer is at its edge, and at the left or the right the Files and Changes panel goes to the other edge.
+- `Tab list` in Settings, Appearance is `Always`, `On hover` or `Hidden`. `On hover` brings the list over the panes, as a drawer, when the pointer is at the left edge. `Hidden` keeps it away, and `Reveal the tabs` in the palette, `Show or Hide Tab List` in the View menu, `F6` and a swipe of two fingers bring it by hand.
+- `Bar when the list is away` in Settings, Appearance is `Always` or `On hover` (`On hover` at first) and says what the window's top buttons do while the tab list is put away. `On hover` draws the panes alone and brings the window's own buttons, the way back for the list and Sessions as a pill over the top left corner while the pointer is in the top row of the window (42 points high); a window in full screen, a window under 700 points wide and a window with the list shown and the tabs along the top keep them drawn.
+- `Resize the window with the tab list` in Settings, Appearance is off at first. On, a list that is put away takes its width off the window and a list that comes back gives it again.
+- The filter `Only what the agents do` is a funnel button at the left of the foot of the tab list, with the new-tab button at its right, and it is always drawn with the list.
+- A command takes the window to full screen and back: `Enter full screen`, `⌃⌘F`. `⌘N` also opens a new Thread, `⌘E` shows what changed, `⌥⌘Return` floats a pane, `⌃⌘I` types a recent path and `⌘Return` splits a Terminal pane along its longer side.
+- The row of a tab in the vertical list wears the mark of the pane that names the tab, and the list and the Sessions panel hold their order while the pointer is on them.
+- The breathing dot, the word that shimmers and the animations of the empty window draw half the frames on a Mac's battery and a quarter in Low Power Mode or when the Mac is hot.
+
+### The rail
+
+- At rest the rail is a thin sliver at the edge of the screen with one dot while an agent asks or has failed. Point at it and it opens into one plate with a mark and a dot for every coding agent that runs in Cursio.
+- When an agent finishes or asks while Cursio is behind, a small plate with its tile and name comes out of the rail for a few seconds; the pointer on it keeps it, and a click opens the card. `peeks` in the `[rail]` table turns it off.
+- Pull the plate away from the edge and let go far enough, and the rail stays out when the pointer leaves; pull it again and it goes back to rest. `haptics` (on) is the soft tap of the trackpad at the point where the pull counts and at the pin and the unpin.
+- `⌃⌥1` to `⌃⌥9` open the card of the first nine marks from any app, and `Keys for the tiles` in Settings, Rail turns them off.
+- Files dragged over a tile light it and say so, and files let go on it open its card with their paths in the reply, unsent.
+- The tile of an agent with helpers has one dot, and the number at its foot counts the helpers at work and their panes. Its card has one folded row, `3 helpers done`, that opens one list.
+
+### Capture
+
+- One key, `⌃⌥W`, takes a picture of the window in front, of any app, and puts it on the line of the Thread that has the focus, with the name of the app and the title of the window. Nothing is sent: you say what it is about. It is off until you switch it on in Settings, `macOS permissions`, which also asks macOS to let Cursio record the screen.
+- `Attach` the app and `Choose another window` are in the plus of the field. The words that the window shows can go with the picture for the agent to read, as a switch of their own that asks for Accessibility and leaves out the fields for passwords, and a short tone says that a picture is made where a sound is on in Notifications.
+
+### The empty Thread
+
+- `Thread background` in Settings, Appearance is now `Empty Thread background`, and its `Off` is called `Plain`. `Aurora` (three soft colours that drift very slowly), `Dot grid` (small dots that come up and grow near the pointer) and `Dusk` (a violet top that goes down to a warm foot) join the field of glyphs. Each is as quiet as the words over it allow in both looks, comes and goes as the field does, and is a still picture when the window asked for less motion.
+
+### Language
+
+- The window's words go through a language layer. `language` in the file is `auto`, `en` or `ru`: `auto` follows the system's list of languages and takes the first one that Cursio has words for. Russian is a first draft of about a hundred texts, and a text without Russian words stays English.
+
+### The first run and the update
+
+- After an update the card lists up to three lines of what changed since the version that ran last, the `In short` lines of this file.
+- The disk image opens with a picture behind the icons, drawn in Cursio's own look.
+- A one-line installer, `release/install.sh`, checks the release's disk image against its checksum and puts Cursio in Applications. Nothing serves it from a web address yet, so it runs from a clone of the repository: `sh release/install.sh`.
+
+### The command line
+
+- `cursio server status`, `start`, `stop` and `logs` look after the session server of this computer: `status` says in one line whether it runs and ends with 1 when it does not, `stop` ends it and everything it runs, and `logs` writes the last 40 lines of its log (`-n` for another number, `--follow` to go on).
+- `cursio git stash` saves, lists, applies and drops stashes, `cursio git tag` lists the tags, names a commit and deletes a tag, and `cursio git log FILE` gives the commits that touched a file as data.
+- `cursio sessions --find WORDS` lists the Threads, in every folder, in which you or an agent said all of the words (of three letters or more) in one message, each with the line that says them: the ones that the search of the window gives, with `--json`, and in a build with no window too.
+
 ## 0.1.0-alpha.4 - 2026-11-12
 
 ### In short
@@ -18,7 +229,7 @@ Cursio is in alpha, so a version can change how something works. These notes lis
 - A pane on Windows runs the shell that `SHELL` names, else the first of PowerShell 7, Windows PowerShell and `cmd` that is there; `terminal_command` names another program. Typing, output and `Ctrl+C` work in its pseudo-console, and its tab is called `Windows PowerShell`, `Command Prompt` or `Git Bash` until the program sets a title.
 - PowerShell, `cmd`, Git Bash and bash in WSL mark their prompts, so `Go to the previous prompt` (`Ctrl+Up`) finds the one before. `cmd` cannot say where a command starts or ends, and the marks of Git Bash and WSL were written and tested without those shells.
 - As on a Mac, closing the window leaves the session server and your programs running, and `Alt+Shift+Q` ends them too. A program that Cursio starts for an agent, a setup or a helper opens no console window and is ended with everything it started.
-- A Thread of omp, pi, OpenCode or Claude Code (installed with npm) starts, answers and stops on one PC that was tried, with a model behind a router of ours and not a person's own login; Codex's Thread starts and stops there with a made-up model, and the screens of omp and pi answer in a pane. Only omp tells its tab how it stands there, pi and OpenCode show no state yet, and the cards of Claude Code, Codex and OpenCode offer their `npm` line there.
+- A Thread of omp, pi, OpenCode or Claude Code (installed with npm) starts, answers and stops on one PC that was tried, with a model behind a router of ours and not a person's own login; Codex's Thread starts and stops there with a made-up model, and the screens of omp and pi answer in a pane. Only omp tells its tab how it stands there, pi and OpenCode show no state yet, and the cards of Codex and OpenCode offer their `npm` line there.
 - An agent that npm made a `.cmd` shim of is started through `cmd` in a PowerShell pane, so a computer that has not allowed scripts no longer refuses the `.ps1` beside it.
 - A PC has its own keys, as Windows Terminal has them: `Ctrl+Shift` where a Mac has ⌘, so `Ctrl+Shift+T` opens a tab and `Ctrl+Shift+P` the palette, `Ctrl+F4` closes a tab, and `Alt` with an arrow moves the keyboard to the pane on that side. The palette, the menus, the tips and the Keyboard page say these keys in a PC's words, the two commands that end the app say `Exit`, and a pane leaves `Alt+F4`, `Alt+Space`, `Alt+Esc` and `Ctrl+Esc` to Windows.
 - In a pane `Ctrl+C` copies while something is selected and otherwise interrupts the program, `Ctrl+V` pastes except in a program that has the whole screen, and `Ctrl+Shift+C` and `Ctrl+Shift+V` always copy and paste. A right click copies the selection or pastes when nothing is selected, and in a Thread `Ctrl+C` stops an agent at work.
@@ -35,7 +246,6 @@ Cursio is in alpha, so a version can change how something works. These notes lis
 - `cursio run`, and `cursio -e COMMAND` with `--wait` or `--close`, run in a pane of PowerShell too: the command is typed as a line of the shell that the pane itself runs, PowerShell or `cmd`, and a Git Bash and a pane of another computer are still typed the script of `sh`.
 - An agent that npm or its own installer put on the PATH of a PC as a script (`.cmd`, `.bat` or `.ps1`) is given ten seconds to say its version, a plain program three, so the version of one that starts slowly is no longer shown as unknown (the script of Cursor Agent takes over two seconds when it is warm). A Mac keeps three seconds for every program.
 - A bare `cursio` that starts the window, and any command that starts the session server, no longer keeps open the pipe of the shell or of an agent's tool that ran it, so `x=$(cursio ...)` comes back when the command ends and not when the window is closed. This was tried with stand-in programs.
-- A PC that finds none of the agents is shown a line that PowerShell can run: the `npm` line of Claude Code, and for Cursor Agent its page, https://cursor.com/cli, with the words that say to look there, because no line for it is known to work on Windows. Where a Thread of Claude Code, Codex or pi is offered and `node` is not found, the first screen says that the Thread needs Node.js and where to get it, and the rows of those three agents on the Agents page say so too.
 
 ### Thread
 
@@ -61,12 +271,11 @@ Cursio is in alpha, so a version can change how something works. These notes lis
 - A new Thread opens quietly: for its first two seconds nothing says that the agent is starting, and after that one line does (`Starting Claude Code…`). A start that takes too long is one sentence in the Thread, `Claude Code did not start in time`, with `Try again` and `Open in Terminal`, and what the agent printed stays behind `Details`. The card that asks you to sign in says `pi is not signed in` and has `Sign in` and no `Not now`; for a signed-out Claude Code or OpenCode `Sign in` now signs you in from the Thread, where it ran a line that signed no one in.
 - `Notices` in the `...` menu of a pane (also in the View menu and in the palette) keeps what the window told once and let go: what the line at the foot of the window said, what an agent said of the tool servers it was given (omp's `Connected to MCP servers: ...`, and a server that did not start), a command that ran long and ended in a pane you were not looking at, and how an agent's own update ended (`Claude Code is now on 2.1.3`). A problem that you have not seen puts its count in the row, `Notices (2)`, and a dot on the `...`, and a fact never does; a notice opens to its `Details`, `Dismiss` lets one go, `Clear all` empties the list, and an empty list says `Nothing to tell.`
 - A permission that the agent gave no words asks `Allow this action?`, a message that the agent did not take while it works says `Your message is back in the queue.` and why, an answer that picks a choice the question does not have says `That is not one of the choices`, and a command of a plugin that did not run says so and then why, in one plain sentence.
-- Behind the room of an empty Thread there is a field of letters and digits in the quietest ink, changing over time, in which a few soft rings light up and travel while you are at the window. A click on the bare room sends one big ring out from where you pressed, and moving the pointer, a drag or a press that a control took sends none. The first message dissolves it, it rests after 20 seconds without a key, the pointer or a scroll, and with reduced motion it is not drawn. `Empty Thread background` in Settings, Appearance (`thread_background` = `glyphs`, `off`, `aurora`, `dots` or `dusk`) is `Glyphs` at first, and has four others, all drawn by code: `Plain` (nothing behind the room), `Aurora` (three soft colours that drift very slowly), `Dot grid` (small dots that come up and grow near the pointer) and `Dusk` (a violet top that goes down to a warm foot). Each is as quiet as the words over it allow, in the dark look and the light one, takes its colours from the look, comes and goes as the field does, and is a still picture when the window asked for less motion.
+- Behind the room of an empty Thread there is a field of letters and digits in the quietest ink, changing over time, in which a few soft rings light up and travel while you are at the window. A click on the bare room sends one big ring out from where you pressed, and moving the pointer, a drag or a press that a control took sends none. The first message dissolves it, it rests after 20 seconds without a key, the pointer or a scroll, and with reduced motion it is not drawn. `Thread background` in Settings, Appearance (`thread_background`) is `Glyphs` at first, and `Off` is the plain ground.
 - `⌘↑` and `⌘↓` walk between your messages in a Thread with a short glide (`Go to your previous message` and `Go to your next message`, also in the palette; `Ctrl+Up` and `Ctrl+Down` on Windows) while the keyboard is on the Thread and not in its field, and the `⌘↓` that has no message after it goes to the end. The card that sticks to the top while you read an answer takes the list back to your message when you press it, and from above the way back to the end is the `Latest` pill.
 - `Review with…` stands in the strip under the last answer of a turn that changed a file or said code, and in the message's menu. It lists the agents that are ready, your Thread's own agent last and marked `same agent`; the one you pick reads the turn in a side Thread that only reads, and an agent with no way to only read is a row that cannot be chosen. The answer comes back as one card under the turn, `Reviewed by Codex`, with `Open`, `Send to Claude Code` (it puts the findings in the field and sends nothing) and `Dismiss`; a turn has one review at a time (`Review under way`), the agent that reviewed it shows `reviewed` until you dismiss its card, and the cards come back when the session is opened again.
 - `Ask on the side` answers the moment a question goes: its card has the Thread's own field with a round send button, the field empties and says `Waiting for the answer…` (`Next question waits…` for a second one typed meanwhile), the arrow becomes a stop square, the mark in the head breathes and one dim line under the question says what the side does, with its time. The answer streams into its own row under its thought with its copy button after it, and the card stays inside its pane at any width from 300 to 1200 points and ends above the Thread's own send button, as the sheet over a pane under 480 points does. A question with no answer for a minute says `No answer yet` with a `Stop` and goes on waiting, and a side that failed is one quiet card with its reason, the agent's own words behind `Details`, and `Try again`, which asks for another side with the last question held.
 - In an answer the block under a heading stands 4 points under it and a list 8 points under the paragraph that brings it in, where both stood a full block gap, and a heading is set on a line of whole points, so that no box of the Thread is half a point high. The words of the field begin 12 points in from the column's edge at every width, where the words of every row begin, and the `+` stands among the chips at the right of the text.
-- A Cloudflare block page (a 403 that says `cloudflare`, `cf-ray`, `attention required` or `just a moment`) is now sent again like the service's other failures, and is no longer taken for a sign-in problem.
 
 ### Terminal
 
@@ -102,7 +311,6 @@ Cursio is in alpha, so a version can change how something works. These notes lis
 - `Edit...` and `New scheme...` in Settings, Appearance open a sheet that edits a colour scheme, with the window as its live preview. A pair of colours that is hard to read is told (`Some text is hard to read`) and not refused, and `Save` writes the look as a file marked `Yours`.
 - `Tab list side` in Settings, Appearance (`tabs_side` = `left` or `right`) puts the vertical tab list at the right edge of the window, with its resize edge, drawer and swipe mirrored. Each side keeps the width it was given, and a pane's head stays in its card when the list is at the right.
 - `General` is the first page of Settings and holds the four startup rows that left Appearance (`New tab opens`, `Menu bar icon`, `Open Cursio at login`, `Keep the Mac awake`). Each page in the list wears a 16 point line icon, and the name of a group (`Personal`, `Work`, `Agents`, `Integrations`, `Automation`) stands in faint type over its first page.
-- `Diagnostics` in Settings (above About) says in the window what `cursio doctor` and `cursio plugin doctor` say: for each agent whether its hooks are installed, silent or stale and its version against the newest one Cursio knows, whether the session server runs and which folder it keeps its panes in, where the logs are (with `Show folder`), and how each plugin stands. `Check again` reads it anew, and `Copy report` puts the whole of it, with no secret in it and your home folder as `~`, on the clipboard for an issue. The rows of the list of pages are 28 points high, two less than they were, to make room for the new one.
 
 ### Agents
 
@@ -135,8 +343,6 @@ Cursio is in alpha, so a version can change how something works. These notes lis
 - The window has one ground: the rim round the cards is the colour of the sidebar, the list has one border line, and the system's glass no longer shows in the list, the bar or the gaps of `Classic`. The Board card that the keys are on gives its quiet button a fill, the primary pill of a pane's head no longer has dark words on grey, and a menu line that opens a list ends in a chevron.
 - Cursio is built on `gpui-kit` 0.8 and needs Rust 1.99.1 or newer to build from the source, where it was 1.95. In the Files tree a folder is selected and opened when the press is released.
 - On a Mac `Glass` and `Classic` lay the window out the same way: every card (a pane, Files, Changes, Sessions and the card of the Browser) has four corners rounded by 10 points and one gutter of 8 round it and between cards, with none where it meets the tab list, whose column is the ground. With the list at the left no row of the window stands over the cards: the bar's buttons stand at the right end of the head of the card at the window's right edge, and every pane keeps its head in its card; with the list at the right or away, or the tabs along the top, the same gutter and corners hold. The head of Files keeps room for its switch and its close, and a head with no room for the search gives it to the menu. `Glass` has no line round a card in a light look, only a fill one step off the ground, and a hairline in a dark one, and `Classic` keeps its solid fills and its hairline. The small pictures of `Interface style` in Settings, Appearance draw the same, and a window on Windows keeps its own ground.
-- The filter `Only what the agents do` is a funnel button at the left of the foot of the tab list, with the new-tab button at its right, and it is always drawn with the list: it no longer hides with the calm bar, and the old eye in the first row is gone. It is lit while the filter is on, and a right press on it still opens the menu of the order. The `...` menu has a line for it only while the list is put away or hides itself. The small dot on it that said a tab was waiting is gone: the rows say that.
-- `Bar when the list is away` in Settings, Appearance (`chrome_when_list_away`, `always` or `hover`) says what the window's top buttons do while the tab list is put away. `Always` keeps them as they were. `On hover` draws the panes alone and brings the window's own buttons, the way back for the list and Sessions as a pill over the top left corner while the pointer is in the top row there (44 points high, 160 points wide at least): it comes in 150 ms, stays while the pointer is there or a menu of its buttons is open, goes 1.2 seconds after the pointer has left and fades in 300 ms. A window in full screen or under 700 points wide keeps them drawn. The palette's `Show the top buttons only on hover while the tab list is away` writes the same key.
 
 ### The first run and the update
 
@@ -145,7 +351,6 @@ Cursio is in alpha, so a version can change how something works. These notes lis
 ### The command line
 
 - `--notify end|stuck|off` on `cursio agent start` says when a helper wakes its Manager, the line `Tell the Manager` on a helper's row says the same in the window, and `cursio whoami` says what is set.
-- `cursio sessions --find WORDS` lists the Threads, in every folder, in which you or an agent said all of the words (of three letters or more) in one message, each with the line that says them: the ones that the search of the window gives, with `--json`, and in a build with no window too.
 
 ## 0.1.0-alpha.3 - 2026-11-07
 
