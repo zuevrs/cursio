@@ -29,11 +29,17 @@ fn approve(plan: &str) -> Event {
     }
 }
 
-/// A window whose card asks to approve `plan`.
+/// A window whose card asks to approve `plan`, with no motion in the fold of the plan: a press on `show all` is the whole of the words in the next frame (the fold that moves is `the_fold_of_a_long_plan_moves...`).
 fn asked(cx: &mut TestAppContext, plan: &str) -> (WindowGuard, AnyWindowHandle, Entity<ChatView>) {
     let said = vec![Event::User { text: "plan it".into(), queued: false, files: Vec::new() }, Event::Working { doing: Some("thinking".into()), secs: 0 }, approve(plan)];
     let (guard, handle, _terminal, view) = chat_window(cx, true, said);
-    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.ask_sync(window, cx))).unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.ask.motion = Some(false);
+            view.ask_sync(window, cx)
+        })
+    })
+    .unwrap();
     (guard, handle, view)
 }
 
@@ -79,6 +85,41 @@ fn a_long_plan_is_cut_to_its_first_screenful_and_opens_whole_and_the_buttons_sta
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.ask_act(Act::WholePlan(false), window, cx))).unwrap();
     let again = cx.update_window(handle, |_, window, cx| drawn(window, cx, 700.0, 700.0)).unwrap();
     assert!((well_of(&again) - fold).abs() < 1.0, "cut again: {}", well_of(&again));
+}
+
+/// `show all` and `show less` where motion is wanted (b3411): the fold goes from the cut to the whole of the words and back over `Tempo::OPEN`, each press beginning where the fold was (a press is no jump). The clock is the
+/// test's own, so a frame is the instant that the test says; with no motion the press is the whole of the words at once (`a_long_plan_is_cut_to_its_first_screenful...`, which asks for none).
+#[gpui_kit::test]
+fn the_fold_of_a_long_plan_moves_between_the_cut_and_the_whole_where_motion_is_wanted(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, handle, view) = asked(cx, &numbered(60, 40));
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, _| view.ask.motion = Some(true))).unwrap();
+    let cut = cx.update_window(handle, |_, window, cx| drawn(window, cx, 700.0, 700.0)).unwrap();
+    let rest = well_of(&cut);
+    let time = crate::widgets::Tempo::OPEN.time;
+    let press = |cx: &mut TestAppContext, whole: bool| {
+        cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.ask_act(Act::WholePlan(whole), window, cx))).unwrap();
+    };
+    let well = |cx: &mut TestAppContext| well_of(&cx.update_window(handle, |_, window, cx| drawn(window, cx, 700.0, 700.0)).unwrap());
+    press(cx, true);
+    let start = well(cx);
+    assert!((start - rest).abs() < 1.0, "it begins where it was, at the cut: {start} after {rest}");
+    crate::widgets::advance_clock(time / 2);
+    let half = well(cx);
+    assert!(half > rest + 1.0, "it is on its way: {half} over the cut, {rest}");
+    crate::widgets::advance_clock(time * 2);
+    let whole = well(cx);
+    assert!(whole > half + 1.0 && whole > rest + 200.0, "it comes to the whole of the words: {whole}, after {half} of the way");
+    // Shut again, it goes back the same road: from the whole, through the middle, to the cut.
+    press(cx, false);
+    let back = well(cx);
+    assert!((back - whole).abs() < 1.0, "it begins where it was, at the whole: {back} after {whole}");
+    crate::widgets::advance_clock(time / 2);
+    let back_half = well(cx);
+    assert!(back_half < whole - 1.0 && back_half > rest + 1.0, "it is on its way back: {back_half} between {rest} and {whole}");
+    crate::widgets::advance_clock(time * 2);
+    let end = well(cx);
+    assert!((end - rest).abs() < 1.0, "it is cut again: {end} against {rest}");
 }
 
 /// The wheel turned over the card's middle, as a hand does: negative goes down the plan.

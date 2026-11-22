@@ -282,6 +282,7 @@ impl Find {
             Item::Failure(failure) => matcher.says(&super::notes::failure_words(failure)),
             Item::Tool(tool) => {
                 matcher.says(&tool.title)
+                    || tool.purpose.as_deref().is_some_and(|purpose| matcher.says(purpose))
                     || tool.args.as_deref().is_some_and(|args| matcher.says(args))
                     || tool
                         .details
@@ -347,6 +348,7 @@ impl Find {
         }
         let matcher = &self.matcher;
         let at_rest = matcher.says(&tool.title)
+            || tool.purpose.as_deref().is_some_and(|purpose| matcher.says(purpose))
             || tool.args.as_deref().is_some_and(|args| matcher.says(args))
             || tool.details.iter().take(shown).filter_map(printed).any(|text| matcher.says(text));
         !at_rest
@@ -407,7 +409,8 @@ fn quick_item_sig(item: &Item) -> u64 {
         Item::User { text, queued, files } => (0u8, text.len(), *queued, files.len()).hash(&mut hasher),
         Item::Said(text) => (1u8, text.len(), quick_str_hash(text)).hash(&mut hasher),
         Item::Thought(text) => (2u8, text.len()).hash(&mut hasher),
-        Item::Tool(tool) => (3u8, tool.id.len(), tool.title.len(), tool.details.len(), tool.whole.len()).hash(&mut hasher),
+        // The agent says what a call is for while it runs (`Event::Assigned`): nothing else of the row changes then, so the words are part of what the call is known by.
+        Item::Tool(tool) => (3u8, tool.id.len(), tool.title.len(), tool.details.len(), tool.whole.len(), tool.purpose.as_deref().map(|purpose| (purpose.len(), quick_str_hash(purpose)))).hash(&mut hasher),
         Item::Plan(steps) => (4u8, steps.len()).hash(&mut hasher),
         Item::Ask(ask) => (
             5u8,
@@ -473,6 +476,10 @@ fn words(item: &Item) -> String {
         Item::Report { name, state, said, .. } => out.push_str(&report_words(name, *state, said)),
         Item::Failure(failure) => out.push_str(&super::notes::failure_words(failure)),
         Item::Tool(tool) => {
+            // The row says what the call is for in the place of the command, and the card that the row opens begins with the command: the words are read in that order.
+            if let Some(purpose) = &tool.purpose {
+                line(&mut out, purpose);
+            }
             line(&mut out, &tool.title);
             if let Some(args) = &tool.args {
                 line(&mut out, args);
@@ -790,3 +797,6 @@ mod text_folding_tests;
 
 #[cfg(test)]
 mod note_words_tests;
+
+#[cfg(test)]
+mod purpose_words_tests;

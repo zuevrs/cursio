@@ -1571,7 +1571,8 @@ pub enum Action {
     SwitchAccount { profile: String },
     /// The agent is gone to in its own screen, where it signs in.
     SignIn,
-    /// A new Thread in this pane, with the agent's messages left behind: what was said is longer than the model takes, and the same would be refused again.
+    /// A new session of the agent in this pane, with a summary of this Thread in its field: what was said is longer than the model takes, and the same would be
+    /// refused again (`ChatView::new_thread_with_summary`).
     NewThread,
     /// A limit that no account of the agent gets round: the Thread goes on with this other agent that is ready, in the same pane, with the
     /// old messages above the note `Continued with ...` (`continue_with::next_ready_agent`, `Workspace::pick_agent`).
@@ -1587,7 +1588,7 @@ impl Action {
             Action::SwitchModel => Borrowed(tr!(words::SWITCH_MODEL)),
             Action::SwitchAccount { .. } => Borrowed(tr!(words::SWITCH_ACCOUNT)),
             Action::SignIn => Borrowed(tr!(words::SIGN_IN)),
-            Action::NewThread => Borrowed(tr!(errors_form::say::NEW_THREAD)),
+            Action::NewThread => Borrowed(tr!(errors_form::say::NEW_THREAD_WITH_SUMMARY)),
             Action::ContinueWith(agent) => Owned(tr_f!("Continue with {agent}", agent = agent.spec().display_name)),
         }
     }
@@ -1837,6 +1838,10 @@ impl Render for States {
 mod balance_tests;
 #[cfg(test)]
 mod errors_form_tests;
+#[cfg(test)]
+mod errors_form_proxy_tests;
+#[cfg(test)]
+mod errors_form_disk_tests;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]
@@ -2422,7 +2427,6 @@ mod tests {
         assert_eq!(Action::SwitchModel.label(), "Switch model");
         assert_eq!(Action::SwitchAccount { profile: "work".into() }.label(), "Switch account");
         assert_eq!(Action::SignIn.label(), "Sign in");
-        assert_eq!(Action::NewThread.label(), "New Thread");
         // The line of a stopped turn: always "Stopped", and the reason where the agent gave one.
         assert_eq!(stopped_line_words(""), "Stopped");
         assert_eq!(stopped_line_words("cancelled"), "Stopped");

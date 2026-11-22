@@ -8,7 +8,7 @@ use super::*;
 use crate::chat::{Detail, How};
 
 /// The beginnings of the names that those blocks make.
-const FAMILIES: [&str; 5] = ["chat-copy-table-", "chat-rule-", "chat-block-lines-", "chat-call-", "chat-web-place-"];
+const FAMILIES: [&str; 6] = ["chat-copy-table-", "chat-copy-cells-", "chat-rule-", "chat-block-lines-", "chat-call-", "chat-web-place-"];
 
 /// A first turn that has all of them (a search of the web with two places, and an answer with a table, a rule, a line of 600 letters and a printed call),
 /// then enough turns for the list to be scrolled away from it.

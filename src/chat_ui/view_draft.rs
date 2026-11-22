@@ -1274,14 +1274,8 @@ impl ChatView {
     /// of the Thread in its field, not sent. An account is the environment that a process is given when it STARTS, so the process that hit
     /// the limit cannot take another one: saying the failed turn again to it, as this used to do, ran it as the old account all the same.
     pub(super) fn switch_account_and_carry_on(&mut self, profile: String, cx: &mut Context<Self>) {
-        let terminal = self.terminal.read(cx);
-        let Some(log) = terminal.chat() else { return };
-        let who = log.who.clone();
-        let folder = terminal.cwd.clone().or_else(|| log.folder()).unwrap_or_default();
-        let mut facts = super::carry_summary::facts_of_rows(&log.items, &who, &folder);
-        // The limit that made the person switch is the old account's, not the new one's: it is not carried.
-        facts.error.clear();
-        let summary = super::carry_summary::summary_of(&facts).unwrap_or_default();
+        let Some(who) = self.terminal.read(cx).chat().map(|log| log.who.clone()) else { return };
+        let summary = self.summary_to_carry(cx).unwrap_or_default();
         let switched = crate::accounts::product_for_command(&[], &who)
             .ok_or_else(|| tr_f!("{who} has no accounts", who = who))
             .and_then(|product| crate::accounts::use_profile(product, &profile));
@@ -1290,6 +1284,25 @@ impl ChatView {
             return;
         }
         cx.emit(ChatEvent::CarryOn(summary));
+    }
+
+    /// `New Thread with summary` on the line of a Thread that is too long (b3401): what was said is longer than the model takes, so the same would be refused again, and the new Thread
+    /// that this was an empty one made the person tell the agent again what the work was. The window is asked to start this Thread's agent again in this pane's place, as a NEW
+    /// session, with the summary of the Thread in its field, not sent (`ChatEvent::CarryOn`, as `Switch account` does). Nothing is said to the agent here.
+    pub(super) fn new_thread_with_summary(&mut self, cx: &mut Context<Self>) {
+        let Some(summary) = self.summary_to_carry(cx) else { return };
+        cx.emit(ChatEvent::CarryOn(summary));
+    }
+
+    /// What a new session of this Thread's agent starts from (`carry_summary`): what was asked and said, and the files. The failure that ended the Thread is not in it: it is the old
+    /// Thread's (the limit of the old account, the refusal of a Thread that is too long), and not the new session's. None where the Thread has no log.
+    fn summary_to_carry(&self, cx: &App) -> Option<String> {
+        let terminal = self.terminal.read(cx);
+        let log = terminal.chat()?;
+        let folder = terminal.cwd.clone().or_else(|| log.folder()).unwrap_or_default();
+        let mut facts = super::carry_summary::facts_of_rows(&log.items, &log.who, &folder);
+        facts.error.clear();
+        Some(super::carry_summary::summary_of(&facts).unwrap_or_default())
     }
 
     /// Words and files that were told once are told again, as a new turn at the end of the conversation: nothing before it is rewritten
