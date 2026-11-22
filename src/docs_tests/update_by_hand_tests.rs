@@ -80,7 +80,8 @@ fn the_by_hand_steps_for_a_mac_are_the_ones_the_app_has() {
 
     // The menu item, the two keys and the verb are the app's own.
     let menu = read("src/app.rs");
-    assert!(menu.contains("MenuItem::action(\"Quit and End All Panes\", QuitAndEndSessions)"), "src/app.rs has no menu item `Quit and End All Panes`");
+    // MENDED to the new fact (2026-11-22, the orchestrator): the words of the menu stand behind the language layer, so the item is `tr!("...")` in the code; its words and its action are the same.
+    assert!(menu.contains("MenuItem::action(tr!(\"Quit and End All Panes\"), QuitAndEndSessions)"), "src/app.rs has no menu item `Quit and End All Panes`");
     let table = read("src/keymap/table.rs");
     assert!(line_of(&table, "src/keymap/table.rs", "row(\"quit-and-end-sessions\"").contains("\"alt-cmd-q\""), "Quit and End All Panes is no longer ⌥⌘Q");
     assert!(line_of(&table, "src/keymap/table.rs", "row(\"quit\"").contains("\"cmd-q\""), "Quit Cursio is no longer ⌘Q");
