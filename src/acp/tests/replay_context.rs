@@ -6,8 +6,9 @@
 //!
 //! The same load tells two more things that nobody typed or that the chunks do not keep apart (b3468): the placeholder that Gemini CLI writes for the answer of a tool
 //! (`[Function Response: NAME]`, which its own text of a record gives for a part that is no words), and the records of the user that follow each other with no answer
-//! between them (a Stop before the answer), which the transcript joined into one message because no chunk has an id. The wire of the row was not at hand: the placeholder
-//! is the row's own text, and the chunks are typed here in the order that the row describes.
+//! between them (a Stop before the answer), which the transcript joined into one message because no chunk has an id. No recorded replay of a turn that used a tool is kept
+//! (the one that was recorded has a typed message and its answer only): the placeholder is typed as the program writes it, and the chunks in the order of a saved record, a typed
+//! message, the answers of the tool it asked for, and the next typed message.
 
 use super::*;
 
