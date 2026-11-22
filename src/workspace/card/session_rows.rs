@@ -220,6 +220,19 @@ pub(super) fn seen_of_section(scroll_top: f32, viewport: f32, above: Option<f32>
     }
 }
 
+/// Where the list is to be scrolled for a row that stands `top` from the top of it and is `height` tall to be seen whole, with the least turn: `None` when it is
+/// seen already, the top of the row when it is above what is seen (or taller than the view), and the foot of the row at the foot of the view when it is under. All in one
+/// unit (design points); `scroll_top` is how far the list is scrolled and `viewport` how tall what is seen is.
+pub(super) fn scroll_to_show(scroll_top: f32, viewport: f32, top: f32, height: f32) -> Option<f32> {
+    if height >= viewport || top < scroll_top {
+        Some(top)
+    } else if top + height > scroll_top + viewport {
+        Some(top + height - viewport)
+    } else {
+        None
+    }
+}
+
 impl Card {
     /// How far down the list the section of the earlier sessions begins, in design points, with `before` children of the list over it. It
     /// is where the layout of the last frame put the child that stands at `before` (the first of the section, or what stood there), and it
@@ -1311,7 +1324,7 @@ impl Workspace {
         let row_h = calm::session_row_height();
         // What the window says (the scroll, the box of the list) is in real points; the rows are counted in design points. The list of tabs says its own
         // (`Sight`): the section is a part of its scroll area there, and the panel's scroll area is not drawn.
-        let (scroll_top, viewport_h) = match sight {
+        let (mut scroll_top, viewport_h) = match sight {
             Some(sight) => (sight.scroll_top, sight.viewport_h),
             None => {
                 let scroll_top = crate::scale::design((-f32::from(card.scroll_sessions.offset().y)).max(0.0));
@@ -1325,9 +1338,6 @@ impl Workspace {
             }
         };
         let overscan = 2.0 * row_h;
-        // The list is ONE scroll area and the rows that are at work stand over this section in it, so the part that is seen is `above` less
-        // than what the list was scrolled to, counted from the top of the section (`seen_of_section`).
-        let (vis_top, vis_bottom) = seen_of_section(scroll_top, viewport_h, above, overscan);
         // The pinned ones first (a quiet pin stands before their title), then the others newest first, as one run of rows of one height: the
         // rows out of sight are a space, not rows. Only the first of the others show until more are asked for, unless the filter is at
         // work: it looks through all.
@@ -1341,13 +1351,28 @@ impl Workspace {
             .iter()
             .any(|&at| self.note_room(&items[at].key) > 0.0 || model_room > 0.0)
             .then(|| listed.iter().map(|&at| row_h + model_room + self.note_room(&items[at].key)).collect());
-        let (first, last) = match &heights {
-            Some(heights) => session_note_rows::visible_run(heights, vis_top, vis_bottom),
-            None => ship_view::visible_group_rows(vis_top, vis_bottom, row_h, count),
-        };
         let room_of = |from: usize, to: usize| match &heights {
             Some(heights) => session_note_rows::run_height(heights, from, to),
             None => (to - from) as f32 * row_h,
+        };
+        // The row that a key walked to is turned into view, by the least that shows it whole. The rows out of sight are a space and not rows, so the list cannot be asked
+        // for the child as it is for a row at work (`card_sessions`): the place of the row is worked out here, from the heights that are laid out below, and the rows that are
+        // built are the ones of the place the list is turned to. The panel's own scroll area only: the list of tabs says its own (`Sight`).
+        if let Some(pick) = card.bring_pick.take()
+            && sight.is_none()
+            && let Some(row_ix) = pick.checked_sub(running_len).filter(|row_ix| *row_ix < count)
+            && let Some(above) = above
+            && let Some(to) = scroll_to_show(scroll_top, viewport_h, above + room_of(0, row_ix), room_of(row_ix, row_ix + 1))
+        {
+            card.scroll_sessions.set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(-to * crate::scale::factor())));
+            scroll_top = to;
+        }
+        // The list is ONE scroll area and the rows that are at work stand over this section in it, so the part that is seen is `above` less
+        // than what the list was scrolled to, counted from the top of the section (`seen_of_section`).
+        let (vis_top, vis_bottom) = seen_of_section(scroll_top, viewport_h, above, overscan);
+        let (first, last) = match &heights {
+            Some(heights) => session_note_rows::visible_run(heights, vis_top, vis_bottom),
+            None => ship_view::visible_group_rows(vis_top, vis_bottom, row_h, count),
         };
         if first > 0 {
             list = list.child(div().h(px(room_of(0, first))).flex_none());
@@ -1812,6 +1837,20 @@ impl Workspace {
         cx.notify();
     }
 
+    /// The walk of the keys went to stop `next` (`sessions` is how many stops are sessions: the stops after them are the foot's). The first stop is the top of the list and a
+    /// stop of the foot is its bottom, as far as the list goes; a session in between is brought into view by the frame that draws its row (`bring_pick`), because only that
+    /// frame knows where the row is. The list of tabs, where the sessions are its open group, has its own scroll area and its own keys.
+    fn walked_to(&mut self, next: usize, sessions: usize) {
+        self.files.card.session_pick = next;
+        match (next >= sessions, self.files.card.in_list.get()) {
+            (true, true) => self.sidebar.scroll.scroll_to_bottom(),
+            (true, false) => self.files.card.scroll_sessions.scroll_to_bottom(),
+            (false, true) => {}
+            (false, false) if next == 0 => self.files.card.scroll_sessions.set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0))),
+            (false, false) => self.files.card.bring_pick.set(Some(next)),
+        }
+    }
+
     /// Handles keyboard navigation inside the Sessions panel list (`Up`/`Down`/`Home`/`End`/`PageUp`/`PageDown`, `Left`/`Right` fold, `Return`/`Space` open, `Esc` back to pane).
     pub(super) fn sessions_list_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = event.keystroke.key.as_str();
@@ -1837,16 +1876,7 @@ impl Workspace {
             && let Some(next) = controls::walk(key, self.files.card.session_pick, total, event.is_held)
         {
             cx.stop_propagation();
-            self.files.card.session_pick = next;
-            // The foot is under what the list is scrolled to, as far as it goes: a stop there is brought into view.
-            if next >= sessions {
-                // The panel's own scroll area, or the list of tabs' where the sessions are its open group: the foot is the end of either.
-                if self.files.card.in_list.get() {
-                    self.sidebar.scroll.scroll_to_bottom();
-                } else {
-                    self.files.card.scroll_sessions.scroll_to_bottom();
-                }
-            }
+            self.walked_to(next, sessions);
             cx.notify();
             return;
         }
@@ -1854,11 +1884,8 @@ impl Workspace {
             cx.stop_propagation();
             if total > 0 {
                 let cur = self.files.card.session_pick.min(total - 1);
-                self.files.card.session_pick = if key == "pageup" {
-                    cur.saturating_sub(10)
-                } else {
-                    (cur + 10).min(total - 1)
-                };
+                let next = if key == "pageup" { cur.saturating_sub(10) } else { (cur + 10).min(total - 1) };
+                self.walked_to(next, sessions);
                 cx.notify();
             }
             return;
@@ -1882,7 +1909,7 @@ impl Workspace {
                         }
                         super::family_rows::Role::Kid { head, .. } if key == "left" => {
                             if let Some(head_ix) = running.iter().position(|item| &item.agent.key == head) {
-                                self.files.card.session_pick = head_ix;
+                                self.walked_to(head_ix, sessions);
                             }
                             self.files.card.family_open.insert(head.clone(), false);
                             cx.notify();
@@ -2642,6 +2669,11 @@ mod list_earlier_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_cover_tests.rs"]
 mod session_cover_tests;
+
+// The list follows the person: the agent in front is marked and brought into view, and the ring is never walked out of the list.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_follow_tests.rs"]
+mod session_follow_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_model_tests.rs"]
