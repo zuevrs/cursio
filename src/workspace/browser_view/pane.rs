@@ -117,8 +117,9 @@ struct Bar {
 /// The head of a pane of the Browser as it is drawn (his A1020, A1021a, the form's way B of 2026-11-19 and his A1039b, 2026-11-21: «адрес не должен прыгать»). At rest it is the tile and the
 /// address and nothing more; the page's tools, the pane's own buttons and the rest of the right group come with the pointer on the head (`pane_view::with_head`), and with the pointer the
 /// three arrows come in at the LEFT of the address. THE ADDRESS DOES NOT MOVE: it is fixed in the middle of the head at a place and a width that the head's own width decides (`HeadPlan`) and
-/// nothing the pointer does, so it stands at one x at rest and under the pointer. The arrows are laid beside it and fade in (the first draft pushed the address 84 points to the right); where the
-/// head is too narrow for them beside it they lie over its left end. They are not clear at rest, they are not drawn: a part that is only clear is a hole. They stay while the address is typed
+/// nothing the pointer does, so it stands at one x at rest and under the pointer. The arrows are laid beside it and fade in over 120 ms as the pointer comes and out over 120 ms as it leaves
+/// (`ArrowsFade`: the table's ease-out, and a fade that is turned round on its way goes on from the clearness it had; the first draft pushed the address 84 points to the right); where the
+/// head is too narrow for them beside it they lie over its left end. They are drawn while they are wanted and while they fade out, and at rest they are not drawn: a part that is only clear is a hole. They stay while the address is typed
 /// in and while a menu of the head is open (`keep`). Where the pointer is on the head is what GPUI says of the head's box (`on_hover`), held in a state that lives and ends with the head's own
 /// drawing: a head that was put away and drawn again does not come back with the arrows on a pointer that went in between.
 #[derive(IntoElement)]
@@ -136,20 +137,96 @@ struct BrowserHead {
     controls: gpui_kit::AnyElement,
     /// Where the address stands and what the head holds beside it.
     plan: HeadPlan,
-    /// The fill under arrows that lie over the address (where the head's own is not enough: the head has none).
+    /// The fill under arrows that lie over the address (`arrows_backing`): solid, so that the words under the arrows do not show.
     backing: Hsla,
+}
+
+/// The fill under arrows that lie over the left end of the address. It is solid in every look: the head has no fill of its own, and the pane's card is see-through on the Glass (a dark Glass of
+/// macOS 26 paints it with no alpha at all), so with the card's fill the address's words showed through the arrows and the two were drawn into one another (seen in a window 600 points wide).
+/// What floats above a pane is `Theme::overlay`, which nothing shows through, as a menu's fill.
+fn arrows_backing(theme: &Theme) -> Hsla {
+    theme.overlay
+}
+
+/// How the arrows come and go: the table's 120 ms ease-out, in and out alike (a part of a pane's head that comes with the pointer does the same in Rex, from the opacity it is shown at).
+const ARROWS_MOVE: widgets::Tempo = widgets::Tempo::FOLLOW_LONG;
+
+/// How clear the arrows of a head are, and the move that brings them to what the head wants of them. A move begins from the clearness that is shown in the frame it begins in, so one that is
+/// turned round on its way (the pointer comes back before the arrows are gone, or goes before they are whole) goes on from there and does not jump to whole or to gone first. Only the
+/// arrows' clearness moves: the address and the tools stand where they stand.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ArrowsFade {
+    from: f32,
+    to: f32,
+    since: std::time::Instant,
+}
+
+impl ArrowsFade {
+    /// Arrows that are gone: where a head begins, for a head begins with the pointer somewhere else.
+    fn gone(now: std::time::Instant) -> Self {
+        Self { from: 0.0, to: 0.0, since: now }
+    }
+
+    /// How far the move has gone, from 0 to 1.
+    fn done(self, now: std::time::Instant) -> f32 {
+        (now.saturating_duration_since(self.since).as_secs_f32() / ARROWS_MOVE.time.as_secs_f32()).min(1.0)
+    }
+
+    /// How clear the arrows are at `now`: exactly the end once the time of the move is gone, and the end at once where motion is not wanted.
+    fn shown(self, now: std::time::Instant, moves: bool) -> f32 {
+        let done = self.done(now);
+        if !moves || done >= 1.0 {
+            return self.to;
+        }
+        self.from + (self.to - self.from) * ARROWS_MOVE.curve.at(done)
+    }
+
+    /// What the head wants of the arrows at `now`: drawn or not. A want that is new begins a move from the clearness shown now, and the same want again changes nothing. Where motion is
+    /// not wanted the arrows are at the end of the move in this frame, and stay there when motion comes back.
+    fn aim(&mut self, wanted: bool, now: std::time::Instant, moves: bool) {
+        let to = if wanted { 1.0 } else { 0.0 };
+        if !moves {
+            *self = Self { from: to, to, since: now };
+        } else if to != self.to {
+            *self = Self { from: self.shown(now, moves), to, since: now };
+        }
+    }
+
+    /// Whether a move is on its way: the next frame is asked for while it is, and never at rest.
+    fn going(self, now: std::time::Instant, moves: bool) -> bool {
+        moves && self.from != self.to && self.done(now) < 1.0
+    }
+}
+
+/// How clear the arrows of the head of `pane` are in this frame, and whether the frame after it is wanted (a move is on its way). The library keeps the move from one frame to the next for as
+/// long as the head is drawn in each frame, so it is the head's own, and a head that was not drawn for a frame begins again with its arrows gone. A run that steps the clock by hand asks for no
+/// frame (it draws the next one itself), as every move of the window does (`widgets::Eased`).
+fn arrows_fade_of(pane: PaneId, wanted: bool, window: &mut Window) -> (f32, bool) {
+    let (now, moves) = (widgets::now(), widgets::moves());
+    window.with_global_id(("browser-arrows-fade", pane).into(), |id, window| {
+        window.with_element_state(id, |state: Option<ArrowsFade>, _| {
+            let mut fade = state.unwrap_or_else(|| ArrowsFade::gone(now));
+            fade.aim(wanted, now, moves);
+            ((fade.shown(now, moves), fade.going(now, moves) && !widgets::step_mode()), fade)
+        })
+    })
 }
 
 impl gpui_kit::RenderOnce for BrowserHead {
     fn render(self, window: &mut Window, cx: &mut gpui_kit::App) -> impl IntoElement {
         let BrowserHead { pane, head, before, bar, keep, height, controls, plan, backing } = self;
         let pointed = window.use_keyed_state(("browser-head-pointed", pane), cx, |_, _| false);
-        let drawn = keep || *pointed.read(cx);
+        let wanted = keep || *pointed.read(cx);
         let Bar { arrows, address, newtab, tools } = bar;
         let has_right = newtab.is_some() || tools.is_some();
+        // How clear the arrows are in this frame: they fade in as the pointer comes onto the head and out as it leaves, and the next frame is asked for while they are on their way.
+        let (shown, going) = arrows_fade_of(pane, wanted && !arrows.is_empty(), window);
+        if going {
+            window.request_animation_frame();
+        }
         // The address is laid at its own place, over the head's whole height, and the head's other parts are laid round it: nothing that comes and goes moves it.
         let address = div().absolute().top_0().left(px(plan.left)).w(px(plan.width)).h(px(height)).flex().items_center().child(address);
-        let arrows = (drawn && !arrows.is_empty()).then(|| {
+        let arrows = (!arrows.is_empty() && (wanted || shown > 0.0)).then(|| {
             let beside = plan.beside;
             let row = div()
                 .absolute()
@@ -162,7 +239,8 @@ impl gpui_kit::RenderOnce for BrowserHead {
                 // Over the address's left end the arrows have a fill of their own, so the words under them do not show through.
                 .when(!beside, |row| row.pr(px(APART)).rounded(px(crate::controls::RADIUS)).bg(backing))
                 .children(arrows);
-            widgets::eased(widgets::moves(), row, ("browser-arrows-in", pane), widgets::FADE, |row, done| row.opacity(widgets::settle(done)))
+            // Only their clearness moves. The window's probe is told how clear they are, since it does not see an opacity that is set plain.
+            crate::probe::with_opacity(shown, (0.0, 0.0), row.when(shown < 1.0, |row| row.opacity(shown)))
         });
         head.on_hover(move |on, _, cx| put_pointed(&pointed, *on, cx))
             .children(before)
@@ -586,7 +664,7 @@ impl Workspace {
             height,
             controls: controls.into_any_element(),
             plan,
-            backing: theme.card_on_ground(),
+            backing: arrows_backing(&theme),
         };
         // The head is the card's first child, or, in the bar's row, a box over the card (`head_row.rs`).
         let (inside, above) = if in_row.is_some() { (None, Some(header)) } else { (Some(header), None) };
@@ -681,6 +759,73 @@ mod tests {
             assert!(plan.left + plan.width <= head - least_right + 0.01, "{head}: clear of the buttons at the right: {plan:?}");
             head += 10.0;
         }
+    }
+
+    /// The instant `ms` milliseconds after `start`.
+    fn after(start: std::time::Instant, ms: u64) -> std::time::Instant {
+        start + std::time::Duration::from_millis(ms)
+    }
+
+    #[test]
+    fn the_arrows_fade_in_over_120_ms_and_out_over_120_ms_on_the_tables_ease_out_and_a_head_at_rest_asks_for_nothing() {
+        let t0 = std::time::Instant::now();
+        let mut fade = ArrowsFade::gone(t0);
+        fade.aim(false, after(t0, 500), true);
+        assert_eq!((fade.shown(after(t0, 500), true), fade.going(after(t0, 500), true)), (0.0, false), "gone, and nothing asked for");
+        fade.aim(true, after(t0, 1000), true);
+        assert_eq!(fade.shown(after(t0, 1000), true), 0.0, "clear in the frame that the pointer came in");
+        let half = fade.shown(after(t0, 1060), true);
+        assert!((half - ARROWS_MOVE.curve.at(0.5)).abs() < 1e-4 && half > 0.5 && half < 1.0, "an ease-out is past the middle of its way at half its time: {half}");
+        assert!(fade.going(after(t0, 1060), true), "and the next frame is asked for");
+        assert_eq!((fade.shown(after(t0, 1120), true), fade.going(after(t0, 1120), true)), (1.0, false), "whole at 120 ms, and nothing more is asked for");
+        assert_eq!(fade.shown(after(t0, 5000), true), 1.0, "and whole after it");
+        fade.aim(false, after(t0, 2000), true);
+        assert_eq!(fade.shown(after(t0, 2000), true), 1.0, "whole in the frame that the pointer left");
+        let half = fade.shown(after(t0, 2060), true);
+        assert!((half - (1.0 - ARROWS_MOVE.curve.at(0.5))).abs() < 1e-4 && half > 0.0 && half < 0.5, "out is the same move the other way: {half}");
+        assert!(fade.going(after(t0, 2060), true));
+        assert_eq!((fade.shown(after(t0, 2120), true), fade.going(after(t0, 2120), true)), (0.0, false), "gone at 120 ms");
+    }
+
+    #[test]
+    fn a_fade_that_is_turned_round_on_its_way_goes_on_from_the_clearness_that_was_shown_and_does_not_jump() {
+        let t0 = std::time::Instant::now();
+        // On its way in at 60 ms the pointer leaves.
+        let mut fade = ArrowsFade::gone(t0);
+        fade.aim(true, t0, true);
+        let shown = fade.shown(after(t0, 60), true);
+        assert!(shown > 0.5 && shown < 1.0, "on its way in: {shown}");
+        fade.aim(false, after(t0, 60), true);
+        assert_eq!(fade.shown(after(t0, 60), true), shown, "turned round, they are as clear as they were, not whole and not gone");
+        let next = fade.shown(after(t0, 70), true);
+        assert!(next < shown && next > 0.0, "and they go out from there: {shown} then {next}");
+        // On its way out at 60 ms the pointer comes back.
+        let mut fade = ArrowsFade { from: 1.0, to: 0.0, since: t0 };
+        let shown = fade.shown(after(t0, 60), true);
+        assert!(shown > 0.0 && shown < 0.5, "on its way out: {shown}");
+        fade.aim(true, after(t0, 60), true);
+        assert_eq!(fade.shown(after(t0, 60), true), shown, "turned round, they are as clear as they were, not gone and not whole");
+        let next = fade.shown(after(t0, 70), true);
+        assert!(next > shown && next < 1.0, "and they come in from there: {shown} then {next}");
+    }
+
+    #[test]
+    fn the_same_want_again_changes_nothing_and_where_motion_is_not_wanted_the_arrows_are_at_the_end_at_once_and_stay() {
+        let t0 = std::time::Instant::now();
+        let mut fade = ArrowsFade::gone(t0);
+        fade.aim(true, t0, true);
+        let begun = fade;
+        fade.aim(true, after(t0, 40), true);
+        assert_eq!(fade, begun, "the pointer still being on the head does not begin the move again");
+        // No motion: whole in the frame that they are wanted, gone in the frame that they are not, and nothing is asked for.
+        let mut fade = ArrowsFade::gone(t0);
+        fade.aim(true, t0, false);
+        assert_eq!((fade.shown(t0, false), fade.going(t0, false)), (1.0, false));
+        // When motion comes back they are where they were put and do not begin to come.
+        assert_eq!((fade.shown(after(t0, 10), true), fade.going(after(t0, 10), true)), (1.0, false));
+        fade.aim(false, after(t0, 20), false);
+        assert_eq!((fade.shown(after(t0, 20), false), fade.going(after(t0, 20), false)), (0.0, false));
+        assert_eq!((fade.shown(after(t0, 30), true), fade.going(after(t0, 30), true)), (0.0, false), "and they stay gone");
     }
 
     #[test]
