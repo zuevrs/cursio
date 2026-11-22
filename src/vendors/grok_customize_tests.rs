@@ -38,7 +38,8 @@ fn four_of_the_seven_cells_are_read_and_the_three_that_the_guide_leaves_open_say
     }
     // Skills have a folder on the guide's page (`~/.grok/skills/<name>/SKILL.md`, `.grok/skills/<name>/`), and the card does not read it: a card that reads a skills folder is
     // given Cursio's own skill by the setup screen (`skills_subdir`), and what that writes into the folder of a person's agent is not a thing that a cell may start. Servers are
-    // TOML (`[mcp_servers.NAME]` of `config.toml`), and the view reads the servers of a card that has no settings sheet as JSON only. Plugins have a folder and a marketplace on
+    // TOML (`[mcp_servers.NAME]` of `config.toml`): the view reads such a file as TOML where the card's shape says so (`customize/toml_servers_tests.rs`), and the cell stays open until the card names
+    // the file, because what a card with a file is told on the Tools page changes with it. Plugins have a folder and a marketplace on
     // the page (`09-plugins.md`) and nothing here reads either.
     let open: Vec<Kind> = Kind::ALL.into_iter().filter(|kind| matches!(card.customize.cell(*kind), Cell::Unknown)).collect();
     assert_eq!(open, [Kind::Skills, Kind::Servers, Kind::Plugins]);

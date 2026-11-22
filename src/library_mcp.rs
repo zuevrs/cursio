@@ -30,7 +30,7 @@ use crate::install::{backup_path, shown};
 use crate::library::{Agent, Folders, Library, Line, MASK, Server, State, write_atomic};
 use crate::mcp_setup::parse_lenient;
 use crate::sha256;
-use crate::vendors::McpConfigShape;
+use crate::vendors::{McpConfigShape, VendorSpec};
 
 /// The most of an agent's file that is read: Claude Code's `~/.claude.json` carries a person's whole history and is
 /// big, but not this big.
@@ -59,7 +59,11 @@ fn shape_of(agent: Agent) -> Result<McpConfigShape, String> {
 /// calls the environment `environment`; Codex writes its list in TOML and calls the headers `http_headers`; Cursor
 /// and pi take a `command` and `args`, or a `url`.
 pub fn entry_for(agent: Agent, server: &Server) -> Value {
-    let spec = agent.spec();
+    entry_of(agent.spec(), server)
+}
+
+/// `entry_for` for a card: what it writes depends on the card's facts only, so a card that is no `Agent` of the Library yet can be asked what it would be given.
+fn entry_of(spec: &VendorSpec, server: &Server) -> Value {
     // The style of the entry alone: no file is read or written by this, and what may be (`shape_of`) is asked before one is.
     let shape = spec.mcp_shape.unwrap_or(McpConfigShape::StandardMcpServers { top_key: "mcpServers" });
     let strings = |map: &BTreeMap<String, String>| -> Value {
@@ -96,8 +100,7 @@ pub fn entry_for(agent: Agent, server: &Server) -> Value {
             entry.insert(spec.mcp_remote_url_key.into(), json!(server.url));
         }
         if !server.headers.is_empty() {
-            let key = if shape == McpConfigShape::CodexToml { "http_headers" } else { "headers" };
-            entry.insert(key.into(), strings(&server.headers));
+            entry.insert(spec.mcp_headers_key().into(), strings(&server.headers));
         }
     }
     Value::Object(entry)
@@ -870,6 +873,8 @@ mod own_text_tests;
 mod windows_text_tests;
 #[cfg(test)]
 mod disk_failure_line_ends_tests;
+#[cfg(test)]
+mod toml_headers_tests;
 
 #[cfg(test)]
 mod tests {
