@@ -497,7 +497,7 @@ const SHEET: SettingsSheet = SettingsSheet {
 };
 
 /// How Antigravity lists its sessions: Cursio reads no file of its (the `.db` of each conversation is not read), and it says what it has when it is asked (ACP `session/list`, which its
-/// real `initialize` of 1.5.11 lists among its session capabilities as Gemini CLI's and Droid's do, and whose answer `asked` keeps).
+/// real `initialize` of 1.5.11 lists among its session capabilities and which answered six sessions as `{sessions: [{sessionId, cwd, title, updatedAt}]}`, SEEN on 2026-11-21, and whose answer `asked` keeps).
 pub struct AntigravityAsked;
 
 pub static ASKED: AntigravityAsked = AntigravityAsked;
@@ -570,7 +570,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // The words of its ACP tool results are the common ones, as far as one recorded turn says (`antigravity_seen_tests.rs` reads that turn's shape): a `read` came as a `tool_call` of kind `read`
     // titled `File notes.txt`, then an `execute` tool asked for a permission, and the answer came as 93 `agent_message_chunk`. A card that needs quirks says so in `impl`s, and this one has none.
     acp_quirks: &super::NO_QUIRKS,
-    // Its sessions are the ones it says it has when it is asked, as Gemini CLI's and Droid's are (`ASKED` above): the Sessions panel lists them and a row goes back to one by `session.resume_words`.
+    // Its sessions are the ones it says it has when it is asked (`ASKED` above; `session/list` answered six sessions on 1.5.11, SEEN 2026-11-21): the Sessions panel lists them and a row goes back to one by `session.resume_words`.
     asked_sessions: Some(&ASKED),
     // The mark of Google's Antigravity CLI (`assets/logos/antigravity.svg`): `antigravity.svg` of Lobe Icons (MIT) at commit 9752d967494e48d8f83f2808feb2b0207bf70997, its one path kept
     // as it is (`assets/logos/NOTICE`). The file is in one ink and has no hue of its own, so the card writes no colour for it.
