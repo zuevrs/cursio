@@ -398,6 +398,21 @@ impl Workspace {
         })
     }
 
+    /// The programs that the Threads in the folder of a task left running, by name, all panes together and oldest first: the list that the tray over a Thread's
+    /// field draws (`thread_programs`), so that the question counts as it does. Taking the task away closes those panes, and what they left goes with them.
+    fn task_programs(&self, root: &Path, cx: &gpui_kit::App) -> Vec<String> {
+        let told: Vec<crate::running::Left> = self
+            .panes
+            .iter()
+            .filter(|(_, pane)| pane_in(pane.terminal.read(cx).cwd.as_deref(), root))
+            .flat_map(|(id, _)| self.thread_programs(*id, cx).unwrap_or_default())
+            .collect();
+        crate::running::listed(&told)
+            .into_iter()
+            .map(|left| crate::running::label(left).unwrap_or_else(|| crate::words_running::PROCESSES.unnamed.to_string()))
+            .collect()
+    }
+
     // ---- for a script ---------------------------------------------------------
 
     /// What the question says, for a script: its title, the lines of words and its button.
