@@ -46,6 +46,8 @@ impl EventEmitter<QuickEvent> for QuickEntryView {}
 const SIDE: f32 = 14.0;
 const TEXT: f32 = 15.0;
 const SEND: f32 = 28.0;
+/// The least of the first line of the amber strip that the ask keeps, whatever the choices that follow it are: the rest of the line is theirs, and what does not fit in it wraps.
+const ASK_LEAST: f32 = 120.0;
 
 pub struct QuickEntryView {
     theme: Theme,
@@ -505,9 +507,11 @@ impl QuickEntryView {
         let buttons = choices.iter().take(9).enumerate().map(|(ix, choice)| {
             let n = ix + 1;
             let (rest, lit) = (mix(strip, theme.waiting, 0.16), mix(strip, theme.waiting, 0.30));
+            // A choice is as wide as its words, and no wider than the line it is on: one that is longer is cut with an ellipsis at the end of the line.
             let button = div()
                 .id(("quick-entry-choice", n))
                 .flex_none()
+                .max_w_full()
                 .h(px(22.0))
                 .px(px(8.0))
                 .flex()
@@ -519,33 +523,45 @@ impl QuickEntryView {
                 .cursor_pointer()
                 .text_size(px(12.0))
                 .text_color(theme.text)
-                .child(div().text_color(theme.text_dim).child(n.to_string()))
-                .child(choice.clone())
+                .child(div().flex_none().text_color(theme.text_dim).child(n.to_string()))
+                .child(div().min_w_0().truncate().child(choice.clone()))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let target = this.target();
                     cx.emit(QuickEvent::Choose { target, option: ix });
                 }));
             probe::named(button, || format!("quick-entry-choice-{n}"))
         });
+        // The ask comes first and keeps `ASK_LEAST` of the line; the choices follow it on the same line while they fit and go on under it when they do not (the card is as wide as it is
+        // made, and what is longer than it is not cut off at its edge). With few choices that fit, the line is one, as it was.
         Some(
             div()
                 .w_full()
                 .px(px(SIDE))
                 .py(px(8.0))
                 .flex()
+                .flex_wrap()
                 .items_center()
                 .gap(px(8.0))
                 .bg(strip)
-                .child(widgets::dot(theme.waiting, 8.0))
-                .child(
+                .child(probe::named(
                     div()
                         .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(px(13.0))
-                        .text_color(theme.warn)
-                        .child(div().font_weight(FontWeight::SEMIBOLD).child(tr_f!("{name} asks: {ask}", name = name, ask = ask))),
-                )
+                        .min_w(px(ASK_LEAST))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(widgets::dot(theme.waiting, 8.0))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(13.0))
+                                .text_color(theme.warn)
+                                .child(div().font_weight(FontWeight::SEMIBOLD).child(tr_f!("{name} asks: {ask}", name = name, ask = ask))),
+                        ),
+                    || "quick-entry-ask".to_string(),
+                ))
                 .children(buttons)
                 .into_any_element(),
         )
@@ -913,6 +929,9 @@ impl Render for QuickEntryView {
 
 /// The one name of the screen pointer on the Quick Entry frame button, matching the palette and Settings.
 const FRAME_TIP: &str = tr_const!("Point at the screen");
+
+#[cfg(all(test, feature = "offscreen"))]
+mod amber_wrap_tests;
 
 #[cfg(test)]
 mod tests {

@@ -6,7 +6,8 @@
 //! - the first time there is nothing to show and the view draws `Loading`; a later open keeps the list that was read before and draws it while a
 //!   new one is read (`Shelf::kept`);
 //! - the list is looked at again when the window comes to the front and, while the view is drawn, every `LOOK_EVERY`; a look compares the stamp
-//!   of what was read with what is there now (`customize::stamp_of`: sizes and times, no file opened) and reads only when it differs;
+//!   of what was read with what is there now (`customize::stamp_of`: sizes and times, no file opened) and reads only when it differs, or when a row
+//!   could not be read for a reason that can pass (a file that another program held for a moment: `Customize::is_stale`);
 //! - after a Give, a Take or an Add the view has changed the files itself and asks for a read at once (`Shelf::changed_by_us`), stamp or no stamp;
 //! - the folders are not watched (`watch.rs` listens to a project's files and is not used here: this view is drawn rarely).
 
@@ -23,7 +24,8 @@ pub const LOOK_EVERY: Duration = Duration::from_secs(60);
 pub enum Job {
     /// Read everything: there is nothing yet, or the view just changed the files itself.
     Read,
-    /// Compare the stamp of the list that is held with the one that is there now, and read only if they differ.
+    /// Compare the stamp of the list that is held with the one that is there now, and read only if they differ, or if a row of the list could not be read
+    /// for a reason that can pass (`Customize::is_stale`).
     Look,
 }
 

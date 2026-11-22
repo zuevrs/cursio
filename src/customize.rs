@@ -7,6 +7,9 @@
 //! The rules of reading, all of them pinned by `customize/tests.rs`:
 //! - A file is read at its HEAD only (`MOST_HEAD`, 4 KiB): a name and one line of what it says. The old scan read up to 256 KiB of every file
 //!   and kept it. A file that cannot be read, or is not text, is a row marked `unreadable`; it is never a panic and never leaves the list.
+//! - A row that could not be read for a reason that can pass (the system would not give the file: another program has it open for a moment, as a scanner or an
+//!   indexer does) is read again at every look, with no change of the stamp to wait for, since its size and time are the same after it is let go
+//!   (`Customize::is_stale`, `Reading::may_pass`). A file that is not text, is not a plain file or is not there is as it is until it changes, and its stamp shows when.
 //! - At most `MOST_PER_AGENT` things of one kind of one agent (500); the rest is told in a note and not listed. The old scan had one cap of 500.
 //! - A kind that an agent has and Cursio cannot read is NOT read here and gives no entry: the view draws a quiet line for it from the card's
 //!   `Unknown` cell (`vendors::customize::Cell::standing`), so a list that is not read is never taken for one that is empty.
@@ -74,6 +77,19 @@ pub enum Reading {
     Read,
     /// It could not, and why, in words that fit after the name (`is not text`, `is not there`).
     Unreadable(String),
+}
+
+impl Reading {
+    /// Whether it could not be read for a reason that can pass: the system would not give the file (another program has it open for a moment, a lock, a refusal
+    /// that the person lifts). Nothing in the stamp of a file shows that one that was held can be read now, so a list that has such a row is stale at every look
+    /// (`Customize::is_stale`). A file that is not text or not a plain file stays so until it is written, and one that is not there until it is: both show in the
+    /// stamp (its size and time, which a file that is not there has none of).
+    pub fn may_pass(&self) -> bool {
+        match self {
+            Reading::Read => false,
+            Reading::Unreadable(why) => why != NOT_TEXT && why != NOT_PLAIN && *why != crate::io_words::why(&std::io::Error::from(std::io::ErrorKind::NotFound)),
+        }
+    }
 }
 
 /// One thing found in one place.
@@ -394,17 +410,21 @@ fn find(world: &World, cards_here: &[&VendorSpec]) -> Finding {
 
 // ---- reading a head -----------------------------------------------------------------------------------------------------------------
 
+/// What `head` says of a file that is not a plain file and of one that holds a zero byte: it is said of the file, and not of the moment (`Reading::may_pass`).
+const NOT_PLAIN: &str = "is not a plain file";
+const NOT_TEXT: &str = "is not text";
+
 /// The head of a file: at most `MOST_HEAD` bytes, as text. Only a plain file is opened (a pipe would be waited for), and a file that holds a zero
 /// byte is no text.
 fn head(path: &Path) -> Result<String, String> {
     let meta = std::fs::metadata(path).map_err(|error| crate::io_words::why(&error))?;
     if !meta.is_file() {
-        return Err("is not a plain file".to_string());
+        return Err(NOT_PLAIN.to_string());
     }
     let mut bytes = Vec::with_capacity(MOST_HEAD);
     File::open(path).and_then(|file| file.take(MOST_HEAD as u64).read_to_end(&mut bytes)).map_err(|error| crate::io_words::why(&error))?;
     if bytes.contains(&0) {
-        return Err("is not text".to_string());
+        return Err(NOT_TEXT.to_string());
     }
     // A head that was cut inside a letter ends in the mark that says so; what is shown never does.
     Ok(String::from_utf8_lossy(&bytes).trim_end_matches('\u{fffd}').to_string())
@@ -982,9 +1002,11 @@ fn stamp_with(world: &World, cards_here: &[&VendorSpec], mut paths: Vec<PathBuf>
 }
 
 impl Customize {
-    /// Whether a read is worth asking for again: what it looked at is not what it is now.
+    /// Whether a read is worth asking for again: what it looked at is not what it is now, or a row could not be read for a reason that can pass
+    /// (`Reading::may_pass`): a file that another program held for a moment has the same size and time after it is let go, so no stamp shows that it can be read
+    /// now (b3109). Such a row is asked about at every look, until it is read or is gone.
     pub fn is_stale(&self, world: &World) -> bool {
-        self.stamp != stamp_of(world)
+        self.entries.iter().flatten().any(|entry| entry.reading.may_pass()) || self.stamp != stamp_of(world)
     }
 
     /// The rows of one pill: the entries that are one thing, by name.
@@ -1030,6 +1052,8 @@ pub mod policy;
 mod tests;
 #[cfg(test)]
 mod omp_tests;
+#[cfg(test)]
+mod stale_rows_tests;
 #[cfg(test)]
 mod cut_tests;
 #[cfg(all(test, windows))]

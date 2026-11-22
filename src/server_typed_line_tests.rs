@@ -380,5 +380,6 @@ fn a_piece_that_waits_too_long_is_refused_and_a_refused_piece_gives_the_right_to
     let began = Instant::now();
     assert_eq!(send(&seat, DANGER, false), Some(refusal()));
     assert_eq!(send(&seat, "echo hi", false), None, "the refused piece gave the right back");
-    assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_secs(10)), "and did not make the next one wait");
+    // Under the 30 seconds (`WAIT`, in `server_typed_line.rs`) that a piece waits for the right to write: a piece that waited them out must not pass.
+    assert!(began.elapsed() < crate::testkit::slack_below(Duration::from_secs(10), Duration::from_secs(30)), "and did not make the next one wait");
 }
