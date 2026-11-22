@@ -396,8 +396,9 @@ pub fn run(program: &OsStr, repo: &str, path: &Path, now: u64) -> Record {
 
 #[cfg(test)]
 mod tests;
+// The stand-ins of this module's tests (a `curl` that answers from files, programs that print a version) are also the ones that the windows' tests of the notices run the check with.
 #[cfg(test)]
-mod agents_tests;
+pub(crate) mod agents_tests;
 #[cfg(test)]
 mod script_feed_tests;
 #[cfg(test)]
@@ -422,5 +423,6 @@ mod follow_not_run_tests;
 mod asset_tests;
 #[cfg(test)]
 mod loopback_tests;
+// The bodies that were seen (and `tag_head`) are also what the windows' tests of the notices answer the check with.
 #[cfg(test)]
-mod real_feeds_tests;
+pub(crate) mod real_feeds_tests;

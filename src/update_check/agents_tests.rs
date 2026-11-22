@@ -26,7 +26,7 @@ const NOW: u64 = 1_800_000_000;
 const FIRST_LOOK: &str = "CURSIO_AGENT_FIRST_LOOK";
 
 /// A folder of this test's own: `bin` is where its agents are, `answers` is what its `curl` says.
-pub(super) fn folder(name: &str) -> PathBuf {
+pub(crate) fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("cursio-update-agents-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("bin")).unwrap();
@@ -44,7 +44,7 @@ fn answer_name(url: &str) -> String {
 /// A `curl` that writes down its arguments (a line for each, then `--end`) in `calls`, and says the content of `answers/ADDRESS` for the
 /// address it is asked (the last of its arguments), or ends in 22, the way `curl --fail` does for a page that is not there.
 #[cfg(unix)]
-pub(super) fn curl(dir: &Path) -> PathBuf {
+pub(crate) fn curl(dir: &Path) -> PathBuf {
     let here = dir.display();
     stage::executable(
         &dir.join("curl"),
@@ -57,7 +57,7 @@ pub(super) fn curl(dir: &Path) -> PathBuf {
 
 /// What `curl` will say for this address.
 #[cfg(unix)]
-pub(super) fn says(dir: &Path, url: &str, body: &str) {
+pub(crate) fn says(dir: &Path, url: &str, body: &str) {
     std::fs::write(dir.join("answers").join(answer_name(url)), body).unwrap();
 }
 
@@ -92,7 +92,7 @@ fn stand_in(dir: &Path, name: &str, line: &str) -> PathBuf {
 /// request of `curl`, and no row). The look is paid here, in the time of the test, and the five seconds are what they are for: the agent's own answer.
 /// An agent that is staged again (a new version of it) is a new file and is paid again. `curl` is not: nothing waits for it with a time.
 #[cfg(unix)]
-pub(super) fn agent(dir: &Path, name: &str, line: &str) {
+pub(crate) fn agent(dir: &Path, name: &str, line: &str) {
     let program = stand_in(dir, name, line);
     stage::first_run_with(&program, |command| {
         command.env(FIRST_LOOK, "1");
@@ -105,7 +105,7 @@ pub(super) fn bin(dir: &Path) -> Vec<PathBuf> {
 }
 
 #[cfg(unix)]
-fn feed_url(vendor: VendorId) -> String {
+pub(crate) fn feed_url(vendor: VendorId) -> String {
     match vendor.spec().update_feed {
         Feed::Text(url) => url.to_string(),
         Feed::GithubTag(repo) => latest_url(repo),

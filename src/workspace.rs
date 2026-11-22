@@ -232,6 +232,9 @@ mod update_card_tests;
 mod update_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod update_agents_tests;
+// A newer Droid, Devin CLI, Hermes Agent and dsh get their row, one test for each kind of feed (`Text`, `Manifest`, `GithubTag`, `Npm`).
+#[cfg(all(test, feature = "offscreen"))]
+mod update_feeds_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod update_rows_tests;
 // The chip of the update mark: the marks of what is newer, `+N`, the arrow (build285).
