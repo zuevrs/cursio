@@ -523,9 +523,13 @@ fn hostile_pages_are_read_to_their_end_and_never_panic() {
         json!({"q0": 5, "q1": "0", "q2": ["a"], "q3": {"a": 1}, "q4": null, "q5": true, "q6": -1.5e300}),
         json!({"q0": "99999999999999999999", "q1": ["-1", "1.5", ""], "q2": "\u{1f600}".repeat(500)}),
     ];
-    let started = std::time::Instant::now();
+    // Both bounds are the thread's own CPU time, not the wall clock: the pages are read on this thread and that is the work that a bound is for. A gate that
+    // shares its cores with other runs gave this thread a fraction of one, and the nesting page (`<div>` 20,000 times) took 21 s of the wall clock over a bound of
+    // 20 s. Alone, at the opt-level of the tests, the slowest page (220,017 bytes) takes 2.4 s of CPU time, the nesting one 1.7 s and the whole test 8 s, so a bound
+    // of 20 s and one of 120 s still catch a reader that grows faster than its page.
+    let started = crate::testkit::mutate::thread_cpu_time();
     for (at, page) in hostile_pages().iter().enumerate() {
-        let one = std::time::Instant::now();
+        let one = crate::testkit::mutate::thread_cpu_time();
         let asked = card(page, None);
         for content in &contents {
             let result = accept(content.clone());
@@ -537,9 +541,11 @@ fn hostile_pages_are_read_to_their_end_and_never_panic() {
             }
         }
         let _ = answered(page, None, &json!({"action": "cancel"}));
-        assert!(one.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(20)), "page {at} ({} bytes) took {:?}", page.len(), one.elapsed());
+        let took = crate::testkit::mutate::thread_cpu_time().saturating_sub(one);
+        assert!(took < crate::testkit::slack_for(std::time::Duration::from_secs(20)), "page {at} ({} bytes) took {took:?} of CPU time", page.len());
     }
-    assert!(started.elapsed() < std::time::Duration::from_secs(120), "{:?}", started.elapsed());
+    let whole = crate::testkit::mutate::thread_cpu_time().saturating_sub(started);
+    assert!(whole < crate::testkit::slack_for(std::time::Duration::from_secs(120)), "{whole:?} of CPU time");
 }
 
 #[test]
