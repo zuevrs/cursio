@@ -12,9 +12,12 @@ use std::sync::{Arc, Mutex};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_KEY_EVENT_KIND, COREWEBVIEW2_MOUSE_EVENT_KIND, COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS, COREWEBVIEW2_MOVE_FOCUS_REASON, COREWEBVIEW2_PHYSICAL_KEY_STATUS, COREWEBVIEW2_POINTER_EVENT_KIND,
     ICoreWebView2AcceleratorKeyPressedEventArgs, ICoreWebView2AcceleratorKeyPressedEventArgs_Vtbl, ICoreWebView2AcceleratorKeyPressedEventHandler, ICoreWebView2CompositionController,
-    ICoreWebView2CompositionController_Vtbl, ICoreWebView2Controller, ICoreWebView2Controller_Vtbl, ICoreWebView2CursorChangedEventHandler, ICoreWebView2Environment, ICoreWebView2Environment_Vtbl,
+    ICoreWebView2CompositionController2_Vtbl, ICoreWebView2CompositionController3, ICoreWebView2CompositionController3_Vtbl, ICoreWebView2CompositionController_Vtbl, ICoreWebView2Controller, ICoreWebView2Controller_Vtbl, ICoreWebView2CursorChangedEventHandler, ICoreWebView2Environment, ICoreWebView2Environment_Vtbl,
 };
-use windows::Win32::Foundation::{E_FAIL, E_INVALIDARG, E_NOINTERFACE, E_NOTIMPL, E_POINTER, HWND, POINT, RECT, S_OK};
+use windows::Win32::Foundation::{E_FAIL, E_INVALIDARG, E_NOINTERFACE, E_NOTIMPL, E_POINTER, HWND, POINT, POINTL, RECT, S_OK};
+use windows::Win32::System::Com::{FORMATETC, IDataObject, IDataObject_Vtbl, STGMEDIUM};
+use windows::Win32::System::Ole::{DROPEFFECT, IDropTarget, IDropTarget_Vtbl};
+use windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
 use windows::Win32::UI::WindowsAndMessaging::HCURSOR;
 use windows::core::{BOOL, GUID, HRESULT, IUnknown, IUnknown_Vtbl, Interface, PWSTR};
 
@@ -143,6 +146,12 @@ pub(super) struct Controlled {
     pub listening_refused: AtomicBool,
     /// Each registration that `remove_CursorChanged` was told to take back, in order (a number that was not given out is refused).
     pub taken_back: Mutex<Vec<i64>>,
+    /// Each step of a drag that the page took (`DragEnter`, `DragOver`, `DragLeave`, `Drop`), in order, as words: `enter 250,185 keys 0x1 data <the object's address> allowed 0x7`.
+    pub drags: Mutex<Vec<String>>,
+    /// The effect that the page answers the steps of a drag with: what `DragEnter`, `DragOver` and `Drop` write to their effect.
+    pub drag_effect: AtomicU32,
+    /// Set to have the steps of a drag refused.
+    pub drag_refused: AtomicBool,
 }
 
 /// The registration that the first `add_CursorChanged` answers: the system's own are other numbers, and a test that takes back the wrong one is refused.
@@ -164,21 +173,31 @@ impl Controlled {
 #[repr(C)]
 struct Composition {
     /// Read by COM, never by this file.
-    _vtable: &'static ICoreWebView2CompositionController_Vtbl,
+    _vtable: &'static ICoreWebView2CompositionController3_Vtbl,
     count: AtomicU32,
     seen: Rc<Controlled>,
 }
 
-static COMPOSITION: ICoreWebView2CompositionController_Vtbl = ICoreWebView2CompositionController_Vtbl {
-    base__: IUnknown_Vtbl { QueryInterface: query_composition, AddRef: add_ref_composition, Release: release_composition },
-    RootVisualTarget: no_visual,
-    SetRootVisualTarget: no_target,
-    SendMouseInput: take_mouse,
-    SendPointerInput: no_pointer,
-    Cursor: no_cursor,
-    SystemCursorId: say_cursor_id,
-    add_CursorChanged: take_listener,
-    remove_CursorChanged: take_back_listener,
+/// The table of the third version of the interface, which begins with the first version's: the one object answers for both, as the runtime's does.
+static COMPOSITION: ICoreWebView2CompositionController3_Vtbl = ICoreWebView2CompositionController3_Vtbl {
+    base__: ICoreWebView2CompositionController2_Vtbl {
+        base__: ICoreWebView2CompositionController_Vtbl {
+            base__: IUnknown_Vtbl { QueryInterface: query_composition, AddRef: add_ref_composition, Release: release_composition },
+            RootVisualTarget: no_visual,
+            SetRootVisualTarget: no_target,
+            SendMouseInput: take_mouse,
+            SendPointerInput: no_pointer,
+            Cursor: no_cursor,
+            SystemCursorId: say_cursor_id,
+            add_CursorChanged: take_listener,
+            remove_CursorChanged: take_back_listener,
+        },
+        AutomationProvider: no_provider,
+    },
+    DragEnter: take_drag_enter,
+    DragLeave: take_drag_leave,
+    DragOver: take_drag_over,
+    Drop: take_drop,
 };
 
 /// A composition controller that takes the mouse it is sent, says the cursor that it is told the page asks for, keeps the handler of the changes of cursor, and writes all of it in the `Controlled` that comes with
@@ -196,7 +215,7 @@ unsafe extern "system" fn query_composition(this: *mut c_void, iid: *const GUID,
     }
     // SAFETY: both pointers are the caller's, and neither is null.
     let (iid, object) = unsafe { (&*iid, &mut *object) };
-    if *iid == IUnknown::IID || *iid == ICoreWebView2CompositionController::IID {
+    if *iid == IUnknown::IID || *iid == ICoreWebView2CompositionController::IID || *iid == ICoreWebView2CompositionController3::IID {
         // SAFETY: `this` is the block that `composition` made, which is there while a reference to it is.
         unsafe { add_ref_composition(this) };
         *object = this;
@@ -245,6 +264,45 @@ unsafe extern "system" fn no_pointer(_this: *mut c_void, _kind: COREWEBVIEW2_POI
 
 unsafe extern "system" fn no_cursor(_this: *mut c_void, _cursor: *mut HCURSOR) -> HRESULT {
     E_NOTIMPL
+}
+
+unsafe extern "system" fn no_provider(_this: *mut c_void, _provider: *mut *mut c_void) -> HRESULT {
+    E_NOTIMPL
+}
+
+/// Writes one step of a drag in the record, and answers it: refused where the stand-in is told to refuse, else with the effect that it is told the page answers with (written to `effect`, where there is one).
+fn take_drag(this: *mut c_void, step: String, effect: *mut u32) -> HRESULT {
+    // SAFETY: as in `query_composition`.
+    let seen = &unsafe { &*this.cast::<Composition>() }.seen;
+    // SAFETY: `effect` is the caller's, and is read only where it is not null.
+    let allowed = if effect.is_null() { String::new() } else { format!(" allowed {:#x}", unsafe { *effect }) };
+    if let Ok(mut taken) = seen.drags.lock() {
+        taken.push(format!("{step}{allowed}"));
+    }
+    if seen.drag_refused.load(Ordering::Relaxed) {
+        return E_FAIL;
+    }
+    if !effect.is_null() {
+        // SAFETY: as above.
+        unsafe { *effect = seen.drag_effect.load(Ordering::Relaxed) };
+    }
+    S_OK
+}
+
+unsafe extern "system" fn take_drag_enter(this: *mut c_void, data: *mut c_void, keys: u32, point: POINT, effect: *mut u32) -> HRESULT {
+    take_drag(this, format!("enter {},{} keys {keys:#x} data {data:p}", point.x, point.y), effect)
+}
+
+unsafe extern "system" fn take_drag_leave(this: *mut c_void) -> HRESULT {
+    take_drag(this, "leave".to_string(), std::ptr::null_mut())
+}
+
+unsafe extern "system" fn take_drag_over(this: *mut c_void, keys: u32, point: POINT, effect: *mut u32) -> HRESULT {
+    take_drag(this, format!("over {},{} keys {keys:#x}", point.x, point.y), effect)
+}
+
+unsafe extern "system" fn take_drop(this: *mut c_void, data: *mut c_void, keys: u32, point: POINT, effect: *mut u32) -> HRESULT {
+    take_drag(this, format!("drop {},{} keys {keys:#x} data {data:p}", point.x, point.y), effect)
 }
 
 unsafe extern "system" fn say_cursor_id(this: *mut c_void, id: *mut u32) -> HRESULT {
@@ -651,6 +709,198 @@ unsafe extern "system" fn take_handled(this: *mut c_void, handled: BOOL) -> HRES
     }
     seen.handled.set(handled.as_bool());
     S_OK
+}
+
+/// What the data of a drag is, for the tests: the source's own object, which the page reads from and the host only holds between the steps of a drag and hands on. The stand-in answers for its interface only and
+/// has nothing to give; it is freed with its last reference, and the flag that comes with it says so.
+#[repr(C)]
+struct Data {
+    /// Read by COM, never by this file.
+    _vtable: &'static IDataObject_Vtbl,
+    count: AtomicU32,
+    released: Arc<AtomicBool>,
+}
+
+static DATA: IDataObject_Vtbl = IDataObject_Vtbl {
+    base__: IUnknown_Vtbl { QueryInterface: query_data, AddRef: add_ref_data, Release: release_data },
+    GetData: no_data,
+    GetDataHere: no_data,
+    QueryGetData: no_format,
+    GetCanonicalFormatEtc: no_canonical,
+    SetData: no_set,
+    EnumFormatEtc: no_formats,
+    DAdvise: no_advise,
+    DUnadvise: no_unadvise,
+    EnumDAdvise: no_advisers,
+};
+
+/// A data object that holds nothing, and the flag that is set when the last reference to it is let go of.
+pub(super) fn data_object() -> (IDataObject, Arc<AtomicBool>) {
+    let released = Arc::new(AtomicBool::new(false));
+    let object = Box::new(Data { _vtable: &DATA, count: AtomicU32::new(1), released: released.clone() });
+    // SAFETY: the block starts with the pointer to the table of the interface, as a COM object does, and it is given with the one reference that `count` says it has; `release_data` frees it at the end of its last.
+    (unsafe { IDataObject::from_raw(Box::into_raw(object).cast()) }, released)
+}
+
+unsafe extern "system" fn query_data(this: *mut c_void, iid: *const GUID, object: *mut *mut c_void) -> HRESULT {
+    if iid.is_null() || object.is_null() {
+        return E_POINTER;
+    }
+    // SAFETY: both pointers are the caller's, and neither is null.
+    let (iid, object) = unsafe { (&*iid, &mut *object) };
+    if *iid == IUnknown::IID || *iid == IDataObject::IID {
+        // SAFETY: `this` is the block that `data_object` made, which is there while a reference to it is.
+        unsafe { add_ref_data(this) };
+        *object = this;
+        S_OK
+    } else {
+        *object = std::ptr::null_mut();
+        E_NOINTERFACE
+    }
+}
+
+unsafe extern "system" fn add_ref_data(this: *mut c_void) -> u32 {
+    // SAFETY: as in `query_data`.
+    unsafe { &*this.cast::<Data>() }.count.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+unsafe extern "system" fn release_data(this: *mut c_void) -> u32 {
+    // SAFETY: as in `query_data`.
+    let left = unsafe { &*this.cast::<Data>() }.count.fetch_sub(1, Ordering::AcqRel) - 1;
+    if left == 0 {
+        // SAFETY: that was the last reference, so nothing else reads the block, which `data_object` made with a `Box`.
+        let gone = unsafe { Box::from_raw(this.cast::<Data>()) };
+        gone.released.store(true, Ordering::Release);
+    }
+    left
+}
+
+unsafe extern "system" fn no_data(_this: *mut c_void, _format: *const FORMATETC, _medium: *mut STGMEDIUM) -> HRESULT {
+    E_NOTIMPL
+}
+
+unsafe extern "system" fn no_format(_this: *mut c_void, _format: *const FORMATETC) -> HRESULT {
+    E_NOTIMPL
+}
+
+unsafe extern "system" fn no_canonical(_this: *mut c_void, _format: *const FORMATETC, _out: *mut FORMATETC) -> HRESULT {
+    E_NOTIMPL
+}
+
+unsafe extern "system" fn no_set(_this: *mut c_void, _format: *const FORMATETC, _medium: *const STGMEDIUM, _release: BOOL) -> HRESULT {
+    E_NOTIMPL
+}
+
+unsafe extern "system" fn no_formats(_this: *mut c_void, _direction: u32, _formats: *mut *mut c_void) -> HRESULT {
+    E_NOTIMPL
+}
+
+unsafe extern "system" fn no_advise(_this: *mut c_void, _format: *const FORMATETC, _flags: u32, _sink: *mut c_void, _connection: *mut u32) -> HRESULT {
+    E_NOTIMPL
+}
+
+unsafe extern "system" fn no_unadvise(_this: *mut c_void, _connection: u32) -> HRESULT {
+    E_NOTIMPL
+}
+
+unsafe extern "system" fn no_advisers(_this: *mut c_void, _advisers: *mut *mut c_void) -> HRESULT {
+    E_NOTIMPL
+}
+
+/// What a drop target (the stand-in for the window's own: GPUI Fast's, the one that the system calls for a drag over the window) was told, in order, as words, and what it answers.
+#[derive(Default)]
+pub(super) struct Targeted {
+    /// Each step it took: `enter 425,350 keys 0x1 data <the object's address> allowed 0x7`, `over ...`, `leave`, `drop ...`.
+    pub calls: RefCell<Vec<String>>,
+    /// The effect that `DragEnter`, `DragOver` and `Drop` write to their effect.
+    pub effect: Cell<u32>,
+}
+
+/// What the drop target's table points at: the count of the references to it and what it was told.
+#[repr(C)]
+struct Target {
+    /// Read by COM, never by this file.
+    _vtable: &'static IDropTarget_Vtbl,
+    count: AtomicU32,
+    seen: Rc<Targeted>,
+}
+
+static TARGET: IDropTarget_Vtbl = IDropTarget_Vtbl {
+    base__: IUnknown_Vtbl { QueryInterface: query_target, AddRef: add_ref_target, Release: release_target },
+    DragEnter: target_enter,
+    DragOver: target_over,
+    DragLeave: target_leave,
+    Drop: target_drop,
+};
+
+/// A drop target that writes the steps of a drag in the `Targeted` that comes with it, and answers each with the effect that it is told.
+pub(super) fn drop_target() -> (IDropTarget, Rc<Targeted>) {
+    let seen = Rc::new(Targeted::default());
+    let object = Box::new(Target { _vtable: &TARGET, count: AtomicU32::new(1), seen: seen.clone() });
+    // SAFETY: as in `data_object`; `release_target` frees the block at the end of its last reference.
+    (unsafe { IDropTarget::from_raw(Box::into_raw(object).cast()) }, seen)
+}
+
+unsafe extern "system" fn query_target(this: *mut c_void, iid: *const GUID, object: *mut *mut c_void) -> HRESULT {
+    if iid.is_null() || object.is_null() {
+        return E_POINTER;
+    }
+    // SAFETY: both pointers are the caller's, and neither is null.
+    let (iid, object) = unsafe { (&*iid, &mut *object) };
+    if *iid == IUnknown::IID || *iid == IDropTarget::IID {
+        // SAFETY: `this` is the block that `drop_target` made, which is there while a reference to it is.
+        unsafe { add_ref_target(this) };
+        *object = this;
+        S_OK
+    } else {
+        *object = std::ptr::null_mut();
+        E_NOINTERFACE
+    }
+}
+
+unsafe extern "system" fn add_ref_target(this: *mut c_void) -> u32 {
+    // SAFETY: as in `query_target`.
+    unsafe { &*this.cast::<Target>() }.count.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+unsafe extern "system" fn release_target(this: *mut c_void) -> u32 {
+    // SAFETY: as in `query_target`.
+    let left = unsafe { &*this.cast::<Target>() }.count.fetch_sub(1, Ordering::AcqRel) - 1;
+    if left == 0 {
+        // SAFETY: that was the last reference, so nothing else reads the block, which `drop_target` made with a `Box`.
+        drop(unsafe { Box::from_raw(this.cast::<Target>()) });
+    }
+    left
+}
+
+/// Writes a step in the record and says the effect that the target answers with, to `effect` where there is one.
+fn target_step(this: *mut c_void, step: String, effect: *mut DROPEFFECT) -> HRESULT {
+    // SAFETY: as in `query_target`.
+    let seen = &unsafe { &*this.cast::<Target>() }.seen;
+    // SAFETY: `effect` is the caller's, and is read only where it is not null.
+    let allowed = if effect.is_null() { String::new() } else { format!(" allowed {:#x}", unsafe { (*effect).0 }) };
+    seen.calls.borrow_mut().push(format!("{step}{allowed}"));
+    if !effect.is_null() {
+        // SAFETY: as above.
+        unsafe { *effect = DROPEFFECT(seen.effect.get()) };
+    }
+    S_OK
+}
+
+unsafe extern "system" fn target_enter(this: *mut c_void, data: *mut c_void, keys: MODIFIERKEYS_FLAGS, at: POINTL, effect: *mut DROPEFFECT) -> HRESULT {
+    target_step(this, format!("enter {},{} keys {:#x} data {data:p}", at.x, at.y, keys.0), effect)
+}
+
+unsafe extern "system" fn target_over(this: *mut c_void, keys: MODIFIERKEYS_FLAGS, at: POINTL, effect: *mut DROPEFFECT) -> HRESULT {
+    target_step(this, format!("over {},{} keys {:#x}", at.x, at.y, keys.0), effect)
+}
+
+unsafe extern "system" fn target_leave(this: *mut c_void) -> HRESULT {
+    target_step(this, "leave".to_string(), std::ptr::null_mut())
+}
+
+unsafe extern "system" fn target_drop(this: *mut c_void, data: *mut c_void, keys: MODIFIERKEYS_FLAGS, at: POINTL, effect: *mut DROPEFFECT) -> HRESULT {
+    target_step(this, format!("drop {},{} keys {:#x} data {data:p}", at.x, at.y, keys.0), effect)
 }
 
 #[cfg(test)]

@@ -7,7 +7,8 @@
 
 use super::super::{Event, Events};
 use super::chords::{self, Chords, Held, Press, Verdict};
-use super::mouse::{Message, Pointed};
+use super::drops;
+use super::mouse::{Drag, Message, Pointed};
 use super::runtime::{self, Runtime};
 use super::state::Done;
 use super::tabs::{Ask, Load, Made, System, Then};
@@ -18,7 +19,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_KEY_EVENT_KIND, COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN, COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN, COREWEBVIEW2_MOUSE_EVENT_KIND, COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS,
-    COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC, COREWEBVIEW2_PHYSICAL_KEY_STATUS, ICoreWebView2, ICoreWebView2_13, ICoreWebView2AcceleratorKeyPressedEventArgs, ICoreWebView2CompositionController,
+    COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC, COREWEBVIEW2_PHYSICAL_KEY_STATUS, ICoreWebView2, ICoreWebView2_13, ICoreWebView2AcceleratorKeyPressedEventArgs, ICoreWebView2CompositionController, ICoreWebView2CompositionController3,
     ICoreWebView2Controller, ICoreWebView2Controller3, ICoreWebView2CreateCoreWebView2CompositionControllerCompletedHandler, ICoreWebView2Environment, ICoreWebView2Environment3, ICoreWebView2Profile2,
 };
 use webview2_com::{AcceleratorKeyPressedEventHandler, ClearBrowsingDataCompletedHandler, CreateCoreWebView2CompositionControllerCompletedHandler, CursorChangedEventHandler};
@@ -96,6 +97,8 @@ pub(super) struct Web {
     /// The page's composition controller: what is drawn goes to the visual that it is hung on.
     composition: ICoreWebView2CompositionController,
     controller: ICoreWebView2Controller,
+    /// The composition controller's third version, which has the calls of a drag (`drops`): none where the runtime is older than those calls (the page then takes no drops, and is a page all the same).
+    drags: Option<ICoreWebView2CompositionController3>,
     /// The controller's scale and its own detection of it.
     scaled: ICoreWebView2Controller3,
     view: ICoreWebView2,
@@ -115,6 +118,13 @@ impl Web {
     /// that cannot be made ready is closed.
     fn dress(composition: ICoreWebView2CompositionController, events: Arc<Events>) -> Result<Web, String> {
         let controller: ICoreWebView2Controller = composition.cast().map_err(its("the page's controller"))?;
+        let drags = match composition.cast::<ICoreWebView2CompositionController3>() {
+            Ok(drags) => Some(drags),
+            Err(why) => {
+                log::warn!("the page takes no drops: {}", runtime::words(&why));
+                None
+            }
+        };
         match Self::ready(&controller) {
             Ok((scaled, view)) => {
                 let cursor = Rc::new(Cell::new(0));
@@ -134,7 +144,7 @@ impl Web {
                         None
                     }
                 };
-                Ok(Web { composition, controller, scaled, view, events, cursor, following: Cell::new(following), keying: Cell::new(keying) })
+                Ok(Web { composition, controller, drags, scaled, view, events, cursor, following: Cell::new(following), keying: Cell::new(keying) })
             }
             Err(why) => {
                 // SAFETY: the controller is a live object, and this thread made it.
@@ -246,6 +256,10 @@ impl Pointed for Web {
 
     fn cursor(&self) -> u32 {
         self.cursor.get()
+    }
+
+    fn drag(&self, step: Drag<'_>) -> Result<u32, String> {
+        drops::to_the_page(self.drags.as_ref(), step)
     }
 }
 

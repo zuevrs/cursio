@@ -23,7 +23,7 @@ use super::super::model::{TabId, allowed_page};
 use super::super::{Event, Go, Holder};
 use super::keys::Keys;
 use super::layer;
-use super::mouse::{Card, Message, Pointed};
+use super::mouse::{Card, Drag, Message, Pointed};
 use super::place::{Leaf, Placing};
 use super::state::{Clearing, Done};
 use gpui_kit::{Bounds, Pixels, PlatformSurfaceAttachment};
@@ -181,6 +181,10 @@ impl Pointed for Stood {
 
     fn cursor(&self) -> u32 {
         self.page.cursor()
+    }
+
+    fn drag(&self, step: Drag<'_>) -> Result<u32, String> {
+        self.page.drag(step)
     }
 }
 

@@ -165,6 +165,23 @@ fn native_cursor(host: &dyn Host, window: &mut Window) {
 #[cfg(not(all(windows, feature = "native-browser")))]
 fn native_cursor(_host: &dyn Host, _window: &mut Window) {}
 
+/// Whether the page stays where it stands although something is being dragged: a drag from outside the window is the page's when it is over the card, and the page has to be there to be given it (`Host::dragged_in`).
+#[cfg(all(windows, feature = "native-browser"))]
+fn native_drag_is_the_page_s(host: &dyn Host) -> bool {
+    host.dragged_in()
+}
+
+/// Where the web view is not Windows' (a Mac's view is a view of the window, and the system gives it a drag itself), a drag that is on makes the page stand aside.
+#[cfg(not(all(windows, feature = "native-browser")))]
+fn native_drag_is_the_page_s(_host: &dyn Host) -> bool {
+    false
+}
+
+/// Whether the card puts the page in its place in this frame: a page is drawn, and nothing is carried over the window, or what is carried is a drag from outside that the page is to be given (`native_drag_is_the_page_s`).
+fn page_stays(draws: bool, carried: bool, drag_is_the_page_s: bool) -> bool {
+    draws && (!carried || drag_is_the_page_s)
+}
+
 /// A colour as a page's style says it.
 fn css(colour: Hsla) -> String {
     let rgb = colour.to_rgb();
@@ -1292,8 +1309,9 @@ impl Workspace {
                     canvas(
                         move |bounds, window, cx| {
                             area.set((f32::from(bounds.origin.x), f32::from(bounds.origin.y), f32::from(bounds.size.width), f32::from(bounds.size.height)));
-                            // While a pane or a tab is carried the page stands aside: the drop places are drawn in the window and the pointer is the window's.
-                            if draws && !cx.has_active_drag() {
+                            // While a pane or a tab is carried the page stands aside: the drop places are drawn in the window and the pointer is the window's. A drag of files from outside the window that is in the window is the
+                            // page's where it is over the card, so the page stays (Windows only: `native_drag_is_the_page_s`).
+                            if page_stays(draws, cx.has_active_drag(), native_drag_is_the_page_s(host.as_ref())) {
                                 host.place(window, Some(bounds));
                                 placed.set(true);
                             }
@@ -1503,5 +1521,50 @@ mod tests {
         let (one, two) = (fresh_nonce(), fresh_nonce());
         assert!(one.starts_with("cp-") && one.len() >= 19, "{one}");
         assert_ne!(one, two);
+    }
+
+    #[test]
+    fn a_page_stands_aside_for_what_is_carried_unless_it_is_a_drag_from_outside_that_the_page_is_given() {
+        assert!(page_stays(true, false, false), "nothing is carried");
+        assert!(!page_stays(true, true, false), "a pane or a tab is carried: the drop places are the window's, and the page stands aside");
+        assert!(page_stays(true, true, true), "a drag from outside is in the window and the page is given what is over it: the page stays");
+        assert!(page_stays(true, false, true), "and a drag that is the page's while the window carries nothing is no reason to take it away");
+        assert!(!page_stays(false, false, false) && !page_stays(false, true, true), "a page that is not drawn is not placed, whatever is carried");
+    }
+
+    /// A host that has a drag from outside in it, or has none, and says nothing else.
+    #[cfg(all(windows, feature = "native-browser"))]
+    struct Dragged(bool);
+
+    #[cfg(all(windows, feature = "native-browser"))]
+    impl Host for Dragged {
+        fn place(&self, _window: &mut Window, _bounds: Option<gpui_kit::Bounds<gpui_kit::Pixels>>) {}
+        fn open(&self, _tab: TabId, _url: &str) -> Result<(), String> {
+            Ok(())
+        }
+        fn select(&self, _tab: TabId) {}
+        fn close(&self, _tab: TabId) {}
+        fn go(&self, _tab: TabId, _to: Go) {}
+        fn zoom(&self, _tab: TabId, _zoom: f64) {}
+        fn find(&self, _tab: TabId, _text: &str, _backwards: bool) {}
+        fn script(&self, _tab: TabId, _source: &str) {}
+        fn inspect(&self, _tab: TabId) -> bool {
+            false
+        }
+        fn focus(&self, _on: bool) {}
+        fn has_focus(&self) -> bool {
+            false
+        }
+        fn clear_data(&self) {}
+        fn dragged_in(&self) -> bool {
+            self.0
+        }
+    }
+
+    #[test]
+    #[cfg(all(windows, feature = "native-browser"))]
+    fn the_pane_asks_the_host_whether_a_drag_from_outside_is_in_the_window() {
+        assert!(native_drag_is_the_page_s(&Dragged(true)));
+        assert!(!native_drag_is_the_page_s(&Dragged(false)));
     }
 }

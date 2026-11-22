@@ -298,7 +298,7 @@ impl Placing {
             .filter(|card| card.size.width > px(LEAST) && card.size.height > px(LEAST))
             .map(|card| (layer::device_bounds(card, scale), exact(scale)));
         // The mouse's points are the window's divided by the scale as the window has it (32 bits), so the scale that is kept is that one and not `exact`'s.
-        self.card.set(card.map(|(device, _)| Card { left: device.origin.x.0, top: device.origin.y.0, scale }));
+        self.card.set(card.map(|(device, _)| Card { left: device.origin.x.0, top: device.origin.y.0, width: device.size.width.0, height: device.size.height.0, scale }));
         let front = self.front.get();
         let corner = self.corner.get();
         // The leaves are asked outside the borrow: a web view that answers by calling into the window must not find the list locked.
@@ -597,14 +597,14 @@ mod tests {
         placing.place(1.25, standard());
         lines(&log);
         let (leaf, card) = placing.front_card().expect("the leaf of tab 1 is in front");
-        assert_eq!(card, Card { left: 50, top: 50, scale: 1.25 }, "the corner of the card in the window's pixels, and the window's scale");
+        assert_eq!(card, Card { left: 50, top: 50, width: 700, height: 500, scale: 1.25 }, "the corner and the size of the card in the window's pixels, and the window's scale");
         say(leaf.as_ref());
         assert_eq!(lines(&log), ["a mouse 512 0x0 0 1,2"], "it is the leaf of tab 1");
         placing.select(2);
         placing.place(1.5, card_at(10.0, 20.0));
         lines(&log);
         let (leaf, card) = placing.front_card().expect("the leaf of tab 2 is in front");
-        assert_eq!(card, Card { left: 15, top: 30, scale: 1.5 });
+        assert_eq!(card, Card { left: 15, top: 30, width: 450, height: 300, scale: 1.5 });
         say(leaf.as_ref());
         assert_eq!(lines(&log), ["b mouse 512 0x0 0 1,2"], "it is the leaf of tab 2");
     }
