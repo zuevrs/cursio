@@ -1,5 +1,5 @@
-//! Tests only: the five agents whose hooks are in a JSON file that Cursio reads and writes again (Claude Code, Codex, Gemini CLI, Cursor Agent
-//! and Grok), each against every state a settings file can be found in (`states`), and the same asks of each cell (`exercise`).
+//! Tests only: the six agents whose hooks are in a JSON file that Cursio reads and writes again (Claude Code, Codex, Gemini CLI, Cursor Agent,
+//! Grok and Devin), each against every state a settings file can be found in (`states`), and the same asks of each cell (`exercise`).
 
 use serde_json::Value;
 
@@ -90,6 +90,11 @@ fn exercise(kind: &Kind, state: State) -> (Broken, String) {
     } else if state.may_refuse_to_write() {
         broken.ask("f", installed || after1 == start, || "a refused install changed something".into());
         if installed { "installed".into() } else { refused(&inst1) }
+    } else if !kind.makes_file && matches!(state, State::NoFolder | State::NoFile) {
+        // An agent that makes its own file the first time it runs is not given one: the install says so and writes nothing, and a dry run says the same.
+        broken.ask("f", !installed, || "made the file of an agent that makes it itself".into());
+        broken.ask("f", after1 == start, || "a refused install changed something".into());
+        refused(&inst1)
     } else if state == State::Bom {
         broken.ask("f", installed || after1 == start, || "a refused install changed something".into());
         broken.ask("f", installed == !matches!(hooked0.0, Hooked::Unreadable(_)), || format!("status says {:?} and install says {:?}", hooked0.0, inst1.1));
@@ -234,6 +239,45 @@ fn run_matrix(kind: &Kind) {
     matrix.end();
 }
 
+/// The cards whose hooks are in a JSON file that Cursio writes and that this table has no row for. The table is the shape of Claude Code's settings (`{"hooks": {EVENT: [{"hooks": [..]}]}}`), and
+/// each card here keeps its hooks in a file of another shape, so a row of the table would run a writer against cells that say things it does not mean: it is owed a table of its own. The list
+/// only shrinks (a card that has a row comes off it, and the test below says so), and a card that is added and keeps its hooks in a JSON file is on the table or on this list with its reason.
+const OWED: &[(&str, &str)] = &[
+    ("droid", "its `hooks.json` has the events at the top of the file with no `hooks` key, and an event that it has takes the place of the same event of the `settings.json` beside it"),
+    ("antigravity", "its `config/hooks.json`, in the root beside its folder, is a map of hooks by NAME (`cursio`), each with its events"),
+];
+
+/// The cards of the registry whose hooks are in a JSON file (the place their writer names ends in `.json`) and that are neither on the table nor owed.
+fn json_cards_without_a_row() -> Vec<&'static str> {
+    let scratch = Scratch::new("agent-files-json-cards");
+    let folder = scratch.create().to_path_buf();
+    let kinds = json_kinds();
+    crate::vendors::all()
+        .iter()
+        .map(|vendor| vendor.spec())
+        .filter(|spec| spec.hooks.is_some_and(|hooks| hooks.is_installed_in(&folder).1.ends_with(".json")))
+        .map(|spec| spec.key)
+        .filter(|key| !kinds.iter().any(|kind| kind.key == *key) && !OWED.iter().any(|(owed, _)| owed == key))
+        .collect()
+}
+
+#[test]
+fn every_card_that_keeps_its_hooks_in_a_json_file_has_a_row_in_the_table_or_a_reason_on_the_list_of_the_owed() {
+    assert_eq!(json_cards_without_a_row(), Vec::<&str>::new(), "a card that keeps its hooks in a JSON file has a row in `json_kinds`, or a reason in `OWED`");
+    // The list only shrinks, and every name on it is a card whose hooks are in such a file.
+    let kinds = json_kinds();
+    for (key, reason) in OWED {
+        assert!(!reason.is_empty(), "{key}: the reason");
+        assert!(kinds.iter().all(|kind| kind.key != *key), "{key} has a row now: take it off the list of the owed");
+        let card = crate::hooks::card_named(key).unwrap_or_else(|| panic!("{key} is not a card"));
+        let scratch = Scratch::new("agent-files-json-owed");
+        let place = card.hooks.map(|hooks| hooks.is_installed_in(scratch.create()).1).unwrap_or_default();
+        assert!(place.ends_with(".json"), "{key}: its hooks are in {place:?}, which is no JSON file: take it off the list of the owed");
+    }
+    // A card that is added is seen: the card of the tests that is not one of the real ones keeps its hooks in a JSON file too.
+    crate::vendors::with_tenth(|| assert_eq!(json_cards_without_a_row(), [crate::vendors::VendorId::Tenth.spec().key]));
+}
+
 #[test]
 fn claude_settings_json_against_every_state() {
     run_matrix(&json_kinds()[0]);
@@ -257,6 +301,11 @@ fn cursor_hooks_json_against_every_state() {
 #[test]
 fn grok_cursio_json_against_every_state() {
     run_matrix(&json_kinds()[4]);
+}
+
+#[test]
+fn devin_config_json_against_every_state() {
+    run_matrix(&json_kinds()[5]);
 }
 
 #[test]

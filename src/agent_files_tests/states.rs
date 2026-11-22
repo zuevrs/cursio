@@ -31,21 +31,28 @@ pub struct Kind {
     pub add: fn(Option<&str>) -> Added,
     /// What an earlier Cursio wrote for the command of a hook (it did not reach an agent that runs outside a pane).
     pub older: &'static str,
+    /// Whether Cursio makes the file when it is not there. An agent that makes its own file the first time it runs is not given one: Cursio says so in one line and writes nothing.
+    pub makes_file: bool,
 }
 
 /// A kind, by what it is called, where it is, what adds its hook and what an earlier Cursio wrote.
 fn kind(key: &'static str, folder: &'static str, file: &'static str, add: fn(Option<&str>) -> Added, older: &'static str) -> Kind {
-    Kind { key, folder, file, add, older }
+    Kind { key, folder, file, add, older, makes_file: true }
 }
 
+/// What Devin is set to run: nothing at all outside a Cursio pane, as the others' words are (`RUN_CLAUDE`; Devin's card keeps no copy of its own).
+const RUN_DEVIN: &str = r#"[ -z "$CURSIO_BIN" ] || "$CURSIO_BIN" hook devin"#;
+
 pub fn json_kinds() -> Vec<Kind> {
-    use crate::vendors::{claude, codex, cursor, gemini, grok};
+    use crate::vendors::{claude, codex, cursor, devin, gemini, grok};
     vec![
         kind("claude", ".claude", "settings.json", claude::claude_add, claude::RUN_CLAUDE),
         kind("codex", ".codex", "hooks.json", crate::codex_hooks::add, codex::RUN_CODEX),
         kind("gemini", ".gemini", "settings.json", gemini::gemini_add, gemini::RUN_GEMINI),
         kind("cursor", ".cursor", "hooks.json", cursor::cursor_add, cursor::RUN_CURSOR),
         kind("grok", ".grok", "hooks/cursio.json", grok::grok_add, grok::RUN_GROK),
+        // Devin's `config.json` is Devin's own: it makes the file when it first runs, so Cursio does not (`devin_command_at`).
+        Kind { makes_file: false, ..kind("devin", crate::vendors::VendorId::Devin.spec().default_home_rel, "config.json", devin::devin_add, RUN_DEVIN) },
     ]
 }
 
