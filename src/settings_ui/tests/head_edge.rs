@@ -1,7 +1,6 @@
 //! The edge under the head of a page, without a window: when the body has moved far enough to cast it and how dark its shadow starts. (What is painted is
 //! read on a picture; this host draws none.)
 
-use super::*;
 use crate::settings_ui::head_edge::head_shadow;
 
 #[test]
