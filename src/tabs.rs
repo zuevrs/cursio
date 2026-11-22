@@ -646,6 +646,38 @@ pub fn scroll_to_show(row_top: f32, row_height: f32, viewport_top: f32, viewport
     Some((current + moved).min(0.0))
 }
 
+/// How far from either end of the strip a tab that is carried begins to scroll it, in points: the last 36 of it (`edge_zone` takes a third of a strip that is narrower than 108).
+pub const EDGE_ZONE: f32 = 36.0;
+
+/// How fast a carried tab scrolls the strip with the pointer at its very end, in points a second; the nearer the end the faster, and none outside the zone.
+pub const EDGE_SPEED: f32 = 480.0;
+
+/// How wide the zone at each end of a strip `width` points wide is: `EDGE_ZONE`, or a third of the strip where that is less, so that the two zones never meet.
+pub fn edge_zone(width: f32) -> f32 {
+    EDGE_ZONE.min(width / 3.0).max(0.0)
+}
+
+/// How fast a carried tab scrolls the strip, in points a second, with the pointer `distance` points from the end that it is near (a pointer past the end is at a distance below
+/// nothing), where the zone of that end is `zone` wide: none outside the zone, `EDGE_SPEED` at the end and past it, and a straight line between, so the speed is the nearness.
+pub fn edge_speed(distance: f32, zone: f32) -> f32 {
+    if zone <= 0.0 || distance >= zone {
+        return 0.0;
+    }
+    EDGE_SPEED * (1.0 - distance.max(0.0) / zone)
+}
+
+/// What a carried tab asks of a strip that spans `left..right` (points, from one origin) with the pointer at `x`: how fast to scroll it, in points a second, negative toward the start of
+/// the strip and positive toward its end, none where the pointer is not in the zone of either end (`edge_zone`, `edge_speed`).
+pub fn edge_pull(x: f32, left: f32, right: f32) -> f32 {
+    let zone = edge_zone(right - left);
+    edge_speed(right - x, zone) - edge_speed(x - left, zone)
+}
+
+/// Where a strip that is `offset` points from its start (0 at the start, up to `most` at the end) is after it was scrolled `speed` points a second (`edge_pull`) for `seconds`.
+pub fn pulled_offset(offset: f32, speed: f32, seconds: f32, most: f32) -> f32 {
+    (offset + speed * seconds).clamp(0.0, most.max(0.0))
+}
+
 // ---- pinned tabs ------------------------------------------------------------------------------------------
 
 /// How wide a pinned tab is in the strip: the tile of its agent and the place of its pin, and no name (the name is in its tooltip). 8 before the tile
@@ -1651,3 +1683,6 @@ mod name_words_tests;
 // The tabs a strip shows with one project picked (`build311_horizontal_project_chip`).
 #[cfg(test)]
 mod scope_tests;
+// How fast a carried tab scrolls the strip at either end of it.
+#[cfg(test)]
+mod edge_tests;
