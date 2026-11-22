@@ -78,7 +78,7 @@ fn the_page_has_a_line_for_each_kind_that_the_agent_has_and_none_for_another(cx:
     let boxes = pick(cx, handle, "codex");
     assert!(!boxes.has("agent-page-has-subagents") && !boxes.has("agent-page-has-plugins"), "Cursio does not read these of Codex: {:?}", names(&boxes));
     let boxes = pick(cx, handle, "gemini");
-    assert!(!boxes.has("agent-page-has-skills"), "its skills are behind an experimental flag, and it has none to name: {:?}", names(&boxes));
+    assert!(!boxes.has("agent-page-has-skills"), "Cursio has not read where Gemini CLI keeps its skills, so it has none to name: {:?}", names(&boxes));
 }
 
 #[gpui_kit::test]

@@ -186,7 +186,7 @@ fn codexs_approve_for_me_is_edits_and_its_hook_trust_flag_and_the_yolo_it_has_no
 }
 
 #[test]
-fn geminis_approval_mode_raises_by_its_value_and_dash_y_is_the_old_spelling_of_yolo() {
+fn geminis_approval_mode_raises_by_its_value_and_dash_y_is_the_short_spelling_of_yolo() {
     all_ask(
         Level::Full,
         &[

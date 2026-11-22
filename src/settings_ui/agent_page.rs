@@ -847,7 +847,7 @@ impl SettingsView {
     }
 }
 
-/// A reason that a card words to follow the name of its agent (`its skills are behind an experimental flag`) stands alone as a line of the page, and a line begins with a capital.
+/// A reason that a card words to follow the name of its agent (`it manages its skills with its own gemini skills command, and Cursio has not read where it keeps them`) stands alone as a line of the page, and a line begins with a capital.
 fn with_a_capital(words: &str) -> String {
     let mut letters = words.chars();
     letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
