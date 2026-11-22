@@ -7,7 +7,7 @@
 //!
 //! Whose a key is. The browser's own keys are `model::route`'s, with Control as the secondary modifier of a PC: `Ctrl+L` the address, `Ctrl+R` reload, `Ctrl+F` find, `Ctrl+=` and `Ctrl+-` and `Ctrl+0` the size of the page, `Ctrl+.`
 //! back to the terminal. Of the rest, the window's are the chords that it binds on a PC in the contexts of a pane (`keymap::windows`: the table's chords, or the ones that a person's file gives, and the keys that stand for a chord
-//! on the layout in use, `Layout::twins_of`). Every other key is the page's, so what a site binds (`Ctrl+K`), the editing of its fields (`Ctrl+C`, `Ctrl+Z`) and what AltGr types reach it, and the window's `Ctrl+Shift+T` and
+//! on the layout in use, `Layout::twins_of`). Every other key is the page's, so what a site binds (`Ctrl+K`), the editing of its fields (`Ctrl+C`, `Ctrl+Z`), what AltGr types and every key that an input method took (`text`) reach it, and the window's `Ctrl+Shift+T` and
 //! `Alt+Left` do not. A chord that is the system's (`Alt+F4`, `Alt+Space`, a key with the Windows key held) is never taken. A key that was taken when it went down is taken when it comes up, so that the page never hears half
 //! of a press.
 //!
@@ -184,13 +184,25 @@ fn fixed(vkey: u16) -> Option<String> {
     }
 }
 
-/// Whether the key is named by the layout in use, and so the layout is read for it: a digit or a sign. Only one with Control or Alt held can be a chord of the window; a bare one or one with Shift is typing.
-fn wants_layout(press: &Press) -> bool {
-    (press.held.ctrl || press.held.alt) && fixed(press.vkey).is_none()
+/// Whether the virtual key is an input method's: the key that it composes with (`VK_PROCESSKEY`), a character that is typed as a key (`VK_PACKET`: a touch keyboard, the emoji panel, a program's `SendInput` of text) and the
+/// keys that switch its mode (`VK_HANGUL` or `VK_KANA` to `VK_MODECHANGE`, but Escape, which is between them). The scan code of such a press is the physical key's (or the character's, for `VK_PACKET`), so it would be named as
+/// the key that is there, and be a chord of the window that keeps the key from the input method that took it (THE IME RULE, `text`).
+fn of_an_input_method(vkey: u16) -> bool {
+    matches!(vkey, 0x15..=0x1A | 0x1C..=0x1F | 0xE5 | 0xE7)
 }
 
-/// The key as the toolkit names it with the modifiers that are held, where it has one: none for a modifier by itself, a key that is made of another (the input method's) and a sign when no layout is told.
+/// Whether the key is named by the layout in use, and so the layout is read for it: a digit or a sign. Only one with Control or Alt held can be a chord of the window; a bare one or one with Shift is typing. A key of an input
+/// method has no name of the layout's, and the layout is not read for it.
+fn wants_layout(press: &Press) -> bool {
+    (press.held.ctrl || press.held.alt) && fixed(press.vkey).is_none() && !of_an_input_method(press.vkey)
+}
+
+/// The key as the toolkit names it with the modifiers that are held, where it has one: none for a modifier by itself, a key that an input method took (`of_an_input_method`: whatever is held and wherever the key is, it is the
+/// page's) and a sign when no layout is told.
 fn stroke_of(press: &Press, layout: Option<&Layout>) -> Option<Stroke> {
+    if of_an_input_method(press.vkey) {
+        return None;
+    }
     let Held { ctrl, alt, shift, .. } = press.held;
     let (key, shift) = match fixed(press.vkey) {
         Some(key) => (key, shift),
@@ -397,6 +409,66 @@ mod tests {
             for held in [NONE, CTRL, CTRL_SHIFT, ALT] {
                 assert_eq!(judged(&down(vkey, 0x1D, held), Some("US")), Verdict::Page, "{vkey:#x} with {held:?}");
             }
+        }
+    }
+
+    /// The scan code of the key of the main block that has `legend` on a US keyboard: where the key is, which an input method's key keeps (the virtual key of such a press is the input method's, and its scan code is the physical key's).
+    fn scan_of(legend: &str) -> u32 {
+        let at = crate::keymap::layout::POSITIONS.iter().position(|(_, known)| *known == legend).expect("a key of the main block");
+        SCAN_CODES[at]
+    }
+
+    #[test]
+    fn a_key_that_an_input_method_took_is_the_pages_whatever_is_held_and_wherever_the_key_is() {
+        // The key itself: on the place of `T` with Control and Shift it is the window's new tab. The same press with the input method's virtual key (it composes with the key, or types a character, or switches its mode)
+        // has the same scan code and the same modifiers, and is not the window's: named by the scan code it would keep from the input method a key that it took.
+        assert_eq!(judged(&letter('t', CTRL_SHIFT), Some("US")), chord("t", true, false, true));
+        for (vkey, what) in [
+            (0xE5, "the key that an input method composes with"),
+            (0xE7, "a character that is typed as a key"),
+            (0x15, "the Kana or Hangul key"),
+            (0x16, "the input method on"),
+            (0x17, "the Junja key"),
+            (0x18, "the Final key"),
+            (0x19, "the Kanji or Hanja key"),
+            (0x1A, "the input method off"),
+            (0x1C, "the convert key"),
+            (0x1D, "the non-convert key"),
+            (0x1E, "the accept key"),
+            (0x1F, "the mode change key"),
+        ] {
+            for held in [NONE, CTRL, ALT, SHIFT, CTRL_SHIFT, ALT_SHIFT] {
+                for layout in [None, Some("US"), Some("Russian")] {
+                    for legend in ["t", "]", "="] {
+                        assert_eq!(judged(&down(vkey, scan_of(legend), held), layout), Verdict::Page, "{what} ({vkey:#x}) on the place of `{legend}` with {held:?}, over {layout:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_release_of_a_key_that_an_input_method_took_is_the_pages_too() {
+        let mut chords = Chords::default();
+        let mut press = down(0xE5, scan_of("t"), CTRL_SHIFT);
+        assert_eq!(chords.judge_with(&press, &|| Some(layout_named("US")), &|arrived, layout| bound(arrived, layout, &KeysConfig::default())), Verdict::Page);
+        press.down = false;
+        assert_eq!(chords.judge_with(&press, &|| Some(layout_named("US")), &|arrived, layout| bound(arrived, layout, &KeysConfig::default())), Verdict::Page, "it was not taken when it went down, so it is not taken when it comes up");
+    }
+
+    #[test]
+    fn a_dead_key_and_the_key_after_it_are_typing_and_the_pages_on_every_layout() {
+        // A dead key is a key like any other to the web view: the system makes the character of the two in the page's own window. Bare, with Shift, and with AltGr (Control and Alt) none of them is a chord of the window.
+        let altgr = Held { ctrl: true, alt: true, ..NONE };
+        for legend in ["'", "`", "[", "]", ";", "=", "6"] {
+            for held in [NONE, SHIFT, altgr] {
+                for layout in [None, Some("US"), Some("Russian")] {
+                    assert_eq!(judged(&sign(legend, held), layout), Verdict::Page, "the key of `{legend}` with {held:?}, over {layout:?}");
+                }
+            }
+        }
+        for held in [NONE, SHIFT, altgr] {
+            assert_eq!(judged(&letter('e', held), Some("US")), Verdict::Page, "the letter after a dead key, with {held:?}");
         }
     }
 

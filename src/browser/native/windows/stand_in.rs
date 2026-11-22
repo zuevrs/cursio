@@ -304,9 +304,22 @@ pub(super) struct Keyed {
     pub listening_refused: AtomicBool,
     /// Each registration that `remove_AcceleratorKeyPressed` was told to take back, in order (a number that was not given out is refused).
     pub taken_back: Mutex<Vec<i64>>,
+    /// Each `SetBounds` that it took, in order: the rectangle's left, top, right and bottom.
+    pub bounds: Mutex<Vec<(i32, i32, i32, i32)>>,
+    /// Set to have `SetBounds` refused, as a controller that is closing does.
+    pub bounds_refused: AtomicBool,
+    /// How many times `NotifyParentWindowPositionChanged` was called.
+    pub notified: AtomicU32,
+    /// Set to have `NotifyParentWindowPositionChanged` refused.
+    pub notice_refused: AtomicBool,
 }
 
 impl Keyed {
+    /// The rectangles that `SetBounds` was given so far, in order.
+    pub(super) fn stood_at(&self) -> Vec<(i32, i32, i32, i32)> {
+        self.bounds.lock().map(|taken| taken.clone()).unwrap_or_default()
+    }
+
     /// A key is raised, as the system does before the page has it: the handler that is registered is called with the controller as its sender. Whether there was a handler to call (an event that nobody listens to is
     /// raised to nobody), and what it answered the system.
     pub(super) fn raise(&self, controller: &ICoreWebView2Controller, arguments: &ICoreWebView2AcceleratorKeyPressedEventArgs) -> Option<windows::core::Result<()>> {
@@ -331,7 +344,7 @@ static CONTROLLER: ICoreWebView2Controller_Vtbl = ICoreWebView2Controller_Vtbl {
     IsVisible: no_flag_out,
     SetIsVisible: no_flag,
     Bounds: no_bounds_out,
-    SetBounds: no_bounds,
+    SetBounds: take_bounds,
     ZoomFactor: no_number_out,
     SetZoomFactor: no_number,
     add_ZoomFactorChanged: listen,
@@ -348,7 +361,7 @@ static CONTROLLER: ICoreWebView2Controller_Vtbl = ICoreWebView2Controller_Vtbl {
     remove_AcceleratorKeyPressed: take_back_keys_listener,
     ParentWindow: no_window_out,
     SetParentWindow: no_window,
-    NotifyParentWindowPositionChanged: no_call,
+    NotifyParentWindowPositionChanged: take_notice,
     Close: no_call,
     CoreWebView2: no_view,
 };
@@ -405,8 +418,20 @@ unsafe extern "system" fn no_bounds_out(_this: *mut c_void, _bounds: *mut RECT) 
     E_NOTIMPL
 }
 
-unsafe extern "system" fn no_bounds(_this: *mut c_void, _bounds: RECT) -> HRESULT {
-    E_NOTIMPL
+unsafe extern "system" fn take_bounds(this: *mut c_void, bounds: RECT) -> HRESULT {
+    // SAFETY: as in `query_controller`.
+    let seen = &unsafe { &*this.cast::<Controller>() }.seen;
+    if let Ok(mut taken) = seen.bounds.lock() {
+        taken.push((bounds.left, bounds.top, bounds.right, bounds.bottom));
+    }
+    if seen.bounds_refused.load(Ordering::Relaxed) { E_FAIL } else { S_OK }
+}
+
+unsafe extern "system" fn take_notice(this: *mut c_void) -> HRESULT {
+    // SAFETY: as in `query_controller`.
+    let seen = &unsafe { &*this.cast::<Controller>() }.seen;
+    seen.notified.fetch_add(1, Ordering::Relaxed);
+    if seen.notice_refused.load(Ordering::Relaxed) { E_FAIL } else { S_OK }
 }
 
 unsafe extern "system" fn no_number_out(_this: *mut c_void, _number: *mut f64) -> HRESULT {

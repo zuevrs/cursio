@@ -11,6 +11,7 @@ use super::mouse::{Message, Pointed};
 use super::runtime::{self, Runtime};
 use super::state::Done;
 use super::tabs::{Ask, Load, Made, System, Then};
+use super::text;
 use super::wire;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -21,14 +22,14 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2Controller, ICoreWebView2Controller3, ICoreWebView2CreateCoreWebView2CompositionControllerCompletedHandler, ICoreWebView2Environment, ICoreWebView2Environment3, ICoreWebView2Profile2,
 };
 use webview2_com::{AcceleratorKeyPressedEventHandler, ClearBrowsingDataCompletedHandler, CreateCoreWebView2CompositionControllerCompletedHandler, CursorChangedEventHandler};
-use windows::Win32::Foundation::{HWND, POINT, RECT};
+use windows::Win32::Foundation::{HWND, POINT};
 use windows::core::{HSTRING, IUnknown, Interface, PCWSTR};
 
 /// A page that has nothing to show yet: a page of the colour of the system's own, so that a new tab is not a white block in a dark window (the same words as the Mac's blank page).
 pub(super) const BLANK: &str = "<!doctype html><meta charset=utf-8><meta name=color-scheme content=\"light dark\"><body style=\"background:Canvas\"></body>";
 
 /// The words of a refused call, with the name of the call.
-fn its(what: &'static str) -> impl Fn(windows::core::Error) -> String {
+pub(super) fn its(what: &'static str) -> impl Fn(windows::core::Error) -> String {
     move |why| format!("{what}: {}", runtime::words(&why))
 }
 
@@ -155,12 +156,15 @@ impl Web {
 }
 
 impl Made for Web {
-    fn fit(&self, width: i32, height: i32, scale: f64) -> Result<(), String> {
-        // SAFETY: calls on interfaces that are alive, from the thread that made them. The scale is set first, so that the size is taken in the scale that the page is drawn at.
-        unsafe {
-            self.scaled.SetRasterizationScale(scale).map_err(its("SetRasterizationScale"))?;
-            self.controller.SetBounds(RECT { left: 0, top: 0, right: width, bottom: height }).map_err(its("SetBounds"))
-        }
+    fn fit(&self, left: i32, top: i32, width: i32, height: i32, scale: f64) -> Result<(), String> {
+        // SAFETY: a call on an interface that is alive, from the thread that made it. The scale is set first, so that the size is taken in the scale that the page is drawn at.
+        unsafe { self.scaled.SetRasterizationScale(scale) }.map_err(its("SetRasterizationScale"))?;
+        // The page stands where the card is, from the card's corner: the input method's windows and the page's menus are put by it (`text`).
+        text::stand(&self.controller, left, top, width, height)
+    }
+
+    fn moved(&self) -> Result<(), String> {
+        text::moved(&self.controller)
     }
 
     fn show(&self, shown: bool) -> Result<(), String> {
