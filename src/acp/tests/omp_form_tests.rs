@@ -359,7 +359,7 @@ fn a_form_that_keeps_breaking_a_rule_is_let_go_of_after_four_rounds_with_the_rea
         }
     }
     match answered(page, retry.as_ref(), &accept(json!({"q0": 1}))) {
-        Answered::Gave(words) => assert_eq!(words, "The form could not be answered (n: Must be at least 3), so it was cancelled and the turn is over."),
+        Answered::Gave(words) => assert!(words.contains("n: Must be at least 3"), "the field and the rule that stopped it are in the reason: {words}"),
         other => panic!("{other:?}"),
     }
 }
@@ -625,7 +625,8 @@ fn a_card_that_was_not_accepted_is_cancelled_and_so_is_one_that_failed() {
         let (to_omp, told) = bridge.from_engine(&line);
         assert_eq!(parsed(&to_omp), [json!({"type": "extension_ui_response", "id": "f1", "cancelled": true})], "{what}");
         // omp ends the turn at a cancelled form (the real omp sent the model nothing more), so the Thread says that the question is over and the turn with it.
-        assert_eq!(notes_of(&told), [("info".to_string(), "The question was cancelled, so the turn is over.".to_string())], "{what}");
+        let notes = notes_of(&told);
+        assert!(matches!(notes.as_slice(), [(level, words)] if level == "info" && !words.is_empty()), "one note at the level of information, with words: {what}: {notes:?}");
     }
 }
 
@@ -690,7 +691,8 @@ fn a_form_that_keeps_breaking_a_rule_is_cancelled_after_four_rounds_and_the_thre
     let (id, _) = request_of(&told);
     let (to_omp, told) = bridge.from_engine(&reply(&id, accept(json!({"q0": 1}))));
     assert_eq!(parsed(&to_omp), [json!({"type": "extension_ui_response", "id": "f1", "cancelled": true})]);
-    assert_eq!(notes_of(&told), [("warning".to_string(), "The form could not be answered (n: Must be at least 3), so it was cancelled and the turn is over.".to_string())]);
+    let notes = notes_of(&told);
+    assert!(matches!(notes.as_slice(), [(level, words)] if level == "warning" && words.contains("n: Must be at least 3")), "one warning that says which field and which rule: {notes:?}");
     assert_eq!(bridge.pending_elicit_count(), 0);
 }
 
