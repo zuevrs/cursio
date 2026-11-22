@@ -17,13 +17,15 @@
 //! person who has his own router; it hides the sign-in, so Cursio never sets it for anyone (`START_ENV` has no such word, and a pin says so). With that switch the signed-in screen was
 //! seen (a box shut by a rounded frame, with the mode over it and `? for help` under it: `draft_frame`) and so was `droid --resume <id>` opening the conversation that a Thread made (`session`). Not seen
 //! yet, and so written as nothing here: what the box holds while words are typed in it and a turn runs, a `Notification` hook, `SubagentStop` and `PreCompact`.
+//!
+//! What its Stop does was seen too, in a real run of November 2026 (`DroidQuirks`): `session/cancel` is answered with `cancelled` and the process that a command had started stays.
 
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
 use super::effort_look::DEFAULT_EFFORT_LOOK;
-use super::{VendorHooks, VendorId, VendorSpec};
+use super::{StoppedTurn, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
 use crate::hooks::{Told, Verdict, run_for, step, text};
 use crate::install::{Done, Hooked, change_keeping_first, hooks_add, hooks_remove, parse_json, pretty, read_for_status, shown, words_of};
 use crate::wire::AgentState;
@@ -76,6 +78,36 @@ pub const HOME_VARIABLE: super::HomeVariable = super::HomeVariable::Parent;
 /// Where Droid keeps its settings, its hooks and its list of servers: `.factory` below the home that `FACTORY_HOME_OVERRIDE` names, else below the person's home.
 pub fn droid_folder() -> PathBuf {
     SPEC.home_given(|name| std::env::var_os(name), crate::procinfo::home())
+}
+
+// ---- the Stop -------------------------------------------------------------------------------
+
+/// What Droid's Stop does with a command that is running, as a real run of November 2026 saw it (b3433): it
+/// answers `session/cancel` with `stopReason: cancelled` at once and keeps the process that the command had started, and nothing it says tells the person so. Nothing was tried against that process: no
+/// `session/close`, no message that asks Droid to end it. So Cursio does what it does for Codex and dsh, whose Stops leave a command too: the line of the Stop says that the command may still be running, and a moment
+/// after it Cursio ends the shells that the turn started (`stop_ends_commands`) and says what it ended; where it found none, the note says that the command goes on. Whether the command stands under the
+/// process that the Thread started is not seen either, which is why the note stays for an end that finds nothing.
+pub struct DroidQuirks;
+
+pub static ACP_QUIRKS: DroidQuirks = DroidQuirks;
+
+impl VendorAcpQuirks for DroidQuirks {
+    /// Its Stop leaves the command that the turn was running (seen in a real run of November 2026): the line that ends the turn says `Stopped, may still be running`.
+    fn stop_leaves_commands(&self) -> bool {
+        true
+    }
+
+    /// What the Thread says under such a Stop where nothing was ended: the same first sentence as the notes of Codex and Claude Code, which a narrow pane shows alone, and then the one way that was not ruled out,
+    /// to ask Droid. `or close this Thread`, which Codex's note has, is not said: closing a Thread of Droid was never seen to end what a command started.
+    fn stop_leaves_commands_note(&self, turn: &StoppedTurn<'_>) -> Option<&'static str> {
+        turn.command_ran.then_some("The command goes on. Ask Droid to end it.")
+    }
+
+    /// Its Stop leaves the command (`stop_leaves_commands`), so Cursio ends the shells that the turn started, a moment after the Stop (`engine/tree.rs`), as it does for Codex and dsh. That the command of Droid
+    /// is such a shell, under the process that the Thread started, is not seen: an end that finds nothing says nothing of its own and leaves the note above.
+    fn stop_ends_commands(&self) -> bool {
+        true
+    }
 }
 
 // ---- the hooks ------------------------------------------------------------------------------
@@ -405,8 +437,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     // None: Cursio reads no session file of Droid, though where they are is known (`keeps_local_session_files`). What it lists is what Droid says when it is asked
     // (`asked_sessions`): `session/list` is advertised by its `initialize` (`sessionCapabilities` has `close`, `fork`, `list` and `resume`).
     sessions: None,
-    // No saved trace of a turn shows a wording that differs from the usual one.
-    acp_quirks: &super::NO_QUIRKS,
+    // Only what its Stop does (`DroidQuirks`): no saved trace of a turn shows a wording of a tool result that differs from the usual one.
+    acp_quirks: &ACP_QUIRKS,
     // Its sessions are the ones it says it has when it is asked, as Gemini CLI's are (`ASKED` above): the Sessions panel lists them and a row goes back to one by `session.resume_words`.
     asked_sessions: Some(&ASKED),
     // Factory's own mark, converted (`assets/logos/droid.svg`): the pinwheel of its favicon (https://factory.ai/favicon.svg, fetched on 2026-11-20), without the square it stands

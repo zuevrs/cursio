@@ -78,8 +78,8 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
     (VendorId::OpenCode, &["steer_into_turn_request", "extract_task_subagent", "silent_start_note", "own_log", "warm_initialize", "warm_on_screen", "failure_in_answer"]),
     (VendorId::Gemini, &[]),
     (VendorId::Grok, &[]),
-    // The card of Droid overrides no method: a saved trace of how it words a tool result has not been looked at.
-    (VendorId::Droid, &[]),
+    // The card of Droid overrides the three methods of a Stop that leaves a command (b3433, a real run of November 2026: `session/cancel` answered `cancelled` and the process kept); a saved trace of how it words a tool result has not been looked at.
+    (VendorId::Droid, &["stop_leaves_commands_note", "stop_leaves_commands", "stop_ends_commands"]),
     // Mended to the new fact: `jobs_kept` is what a Stop in a later turn knows of a job that an earlier turn began (`stop_left_jobs` reads it).
     // Mended to the new fact (r259): `is_spelling_of_another` says that a model whose description begins `Same route as` is another spelling of a row
     // the list has (the window draws it in the quietest ink; nothing is hidden).

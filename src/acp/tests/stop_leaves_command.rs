@@ -82,14 +82,17 @@ fn notes_in(log: &chat::ChatLog) -> Vec<(String, bool)> {
 }
 
 #[test]
-fn only_codexs_card_says_that_its_stop_leaves_a_command_running() {
+fn only_codexs_and_droids_cards_say_that_their_stop_leaves_a_command_running() {
     // A command that ran as the Stop came and nothing moved: Claude Code's Stop ends that command, and its card says nothing for it.
     let saying: Vec<&str> = crate::vendors::all().iter().filter(|id| card_note(**id).is_some()).map(|id| id.spec().key).collect();
-    assert_eq!(saying, ["codex"], "the agents whose Stop does not end their commands: the others end them, or are not known to leave them");
+    // Mended to the new fact (b3433, 2026-11-22): Droid's card says it too, the pin said Codex alone. A real run of November 2026 saw Droid's Stop end the turn as
+    // `cancelled` and keep the process that the command had started.
+    assert_eq!(saying, ["codex", "droid"], "the agents whose Stop does not end their commands: the others end them, or are not known to leave them");
     let words = card_note(VendorId::Codex).expect("Codex's card says it");
     // The two ways that a real Codex's Thread was seen to end the command (2026-10-22): asked to, and closed. Not a `/stop` in a Terminal,
     // which is another Codex's.
     assert!(words.contains("Ask Codex") && words.contains("close this Thread") && !words.contains("/stop"), "{words}");
+    assert!(card_note(VendorId::Droid).is_some(), "Droid's card says it");
 }
 
 #[test]

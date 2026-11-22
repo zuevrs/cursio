@@ -1,8 +1,9 @@
 //! The line that ends a turn which a Stop cut short while a shell command ran (`fix192_real_sweep_faults`, t4, b816). The first real sweep (row 20,
 //! 2026-11-04) pressed Stop 15 s into a 30 s loop: Codex and dsh ended the turn in 0.1 s, and the Thread said `Stopped` (`footer stopped: cancelled`)
 //! while the command went on for 15 s more; Claude Code, OpenCode, omp and Cursor Agent end the command at the Stop. Cursio cannot end the command,
-//! and ends nothing: it stops saying that the command stopped. A card whose agent leaves the command (`stop_leaves_commands`: Codex and dsh) has
-//! the line of such a Stop say `Stopped, may still be running`; every other card, and every Stop that met no running command, keeps the old word.
+//! and ends nothing: it stops saying that the command stopped. A card whose agent leaves the command (`stop_leaves_commands`: Codex, dsh and, since the
+//! real run of November 2026 saw its Stop keep the process, Droid) has the line of such a Stop say `Stopped, may still be running`; every other card, and
+//! every Stop that met no running command, keeps the old word.
 
 use super::*;
 use crate::vendors::VendorId;
@@ -49,8 +50,8 @@ pub(super) fn is_stopped_with(told: &[chat::Event], words: &str) -> bool {
 }
 
 #[test]
-fn a_stop_while_codex_or_dsh_runs_a_command_says_that_it_may_still_be_running() {
-    for id in [VendorId::Codex, VendorId::Dsh] {
+fn a_stop_while_codex_dsh_or_droid_runs_a_command_says_that_it_may_still_be_running() {
+    for id in [VendorId::Codex, VendorId::Dsh, VendorId::Droid] {
         let mut talk = at_work(id, Some(running("c1")));
         let told = stopped(&mut talk, 3);
         assert!(is_stopped_with(&told, "Stopped, may still be running"), "{}: {:?}", id.spec().key, ended_with(&told));
@@ -64,9 +65,11 @@ fn a_stop_while_codex_or_dsh_runs_a_command_says_that_it_may_still_be_running() 
 }
 
 #[test]
-fn only_codex_and_dsh_say_that_their_stop_leaves_commands_running() {
+fn only_codex_dsh_and_droid_say_that_their_stop_leaves_commands_running() {
     let saying: Vec<&str> = crate::vendors::all().iter().filter(|id| id.spec().acp_quirks.stop_leaves_commands()).map(|id| id.spec().key).collect();
-    assert_eq!(saying, ["codex", "dsh"], "the agents that were seen to go on with a command after the Stop (row 20 of the first real sweep); the others end it");
+    // Mended to the new fact (b3433, 2026-11-22): Droid joined Codex and dsh, the pin said two. A real run of November 2026 saw its Stop end the turn as `cancelled`
+    // and keep the process that the command had started.
+    assert_eq!(saying, ["codex", "dsh", "droid"], "the agents that were seen to go on with a command after the Stop (row 20 of the first real sweep, and Droid's process); the others end it");
 }
 
 #[test]
