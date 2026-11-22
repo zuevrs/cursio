@@ -181,7 +181,7 @@ impl Engine {
         self.opts.command = acp_cmd;
         self.opts.omp_rpc = false;
         self.fork_fallback_note = Some(
-            "omp ended before it answered. This Thread starts it again with omp acp.".to_string(),
+            tr!("omp ended before it answered. This Thread starts it again with omp acp.").to_string(),
         );
         self.restart_start()
     }
@@ -191,7 +191,7 @@ impl Engine {
     /// (fix187).
     pub(crate) fn fallback_to_omp_plain(&mut self, plain_cmd: Vec<String>) -> Vec<Out> {
         self.opts.command = plain_cmd;
-        self.fork_fallback_note = Some("omp ended before it answered. This Thread starts it again in its plain mode, where omp cannot ask you questions.".to_string());
+        self.fork_fallback_note = Some(tr!("omp ended before it answered. This Thread starts it again in its plain mode, where omp cannot ask you questions.").to_string());
         self.restart_start()
     }
 
@@ -336,7 +336,7 @@ impl Engine {
 
     /// What the rail is told while the agent signs in, and while it is connected again after the person is back from signing in at the terminal: at work, in these words.
     fn signing_in_told() -> Told {
-        Told { state: Some(AgentState::Working), activity: Some("Signing in\u{2026}".to_string()), ..Told::default() }
+        Told { state: Some(AgentState::Working), activity: Some(tr!("Signing in\u{2026}").to_string()), ..Told::default() }
     }
 
     /// Signs in to the agent by one of the ways it offers. What comes of it is waited for as long as it takes: a way
@@ -398,13 +398,13 @@ impl Engine {
         self.window(out, chat::Event::Login { on: true });
         // The way was chosen a moment ago: its name (which may be a command, `Launch pi in the terminal`) is not said again.
         let said = match (by_card, first_screen) {
-            (false, _) => "Signing in at the terminal of this pane (Ctrl-C there gives it up)",
-            (true, false) => SIGNING_IN_HERE,
-            (true, true) => SIGNING_IN_ON_ITS_SCREEN,
+            (false, _) => tr!("Signing in at the terminal of this pane (Ctrl-C there gives it up)").to_string(),
+            (true, false) => SIGNING_IN_HERE.to_string(),
+            (true, true) => SIGNING_IN_ON_ITS_SCREEN.to_string(),
         };
-        self.window(out, chat::Event::Note { text: said.to_string(), bad: false });
+        self.window(out, chat::Event::Note { text: said.clone(), bad: false });
         if by_card {
-            let shown = self.look.dim(said);
+            let shown = self.look.dim(&said);
             self.note(out, &shown);
         }
         self.tell(Told { state: Some(AgentState::Waiting), message: Some(format!("Sign in: {name}")), ..Told::default() }, out);
@@ -500,7 +500,7 @@ impl Engine {
         match result {
             Ok(()) => {
                 self.signed_in = true;
-                let shown = format!("  {} {}", self.look.green("\u{2713}"), self.look.dim(&format!("signed in: {}", signing.name)));
+                let shown = format!("  {} {}", self.look.green("\u{2713}"), self.look.dim(&tr_f!("signed in: {}", signing.name)));
                 self.line(out, Block::Tool, &shown);
                 self.tell(Self::signing_in_told(), out);
                 self.initialize(out);
@@ -582,7 +582,7 @@ impl Engine {
             Picked::Option(at) if at < methods.len() => {
                 let way = methods[at].clone();
                 self.window(out, chat::Event::Answered { id: chat_id, label: Some(plain_names(&methods).swap_remove(at)), ok: true });
-                let shown = format!("  {} {}", self.look.green("\u{2713}"), self.look.dim(&format!("signing in: {}", way.name)));
+                let shown = format!("  {} {}", self.look.green("\u{2713}"), self.look.dim(&tr_f!("signing in: {}", way.name)));
                 self.line(out, Block::Tool, &shown);
                 self.sign_in(&way, out);
             }
@@ -609,7 +609,7 @@ impl Engine {
 
     /// The one line that says an agent has none of Cursio's tools because it does not take any (the screen's: a Terminal form has no footer).
     fn no_tools_words(&self) -> String {
-        format!("{} does not take tools, so this Thread has none of Cursio's tools", self.who)
+        tr_f!("{} does not take tools, so this Thread has none of Cursio's tools", self.who)
     }
 
     /// `pi` gets Cursio's tools from its `~/.pi/agent/extensions/cursio.ts` extension even though `pi-acp` refuses `mcpServers`
@@ -654,14 +654,14 @@ impl Engine {
                 if !self.can_fork {
                     if self.opts.prompt.is_some() {
                         self.opts.fork = None;
-                        let words = format!("{} cannot fork a session. Cursio starts a new session with what was said before\u{2026}", self.who);
+                        let words = tr_f!("{} cannot fork a session. Cursio starts a new session with what was said before\u{2026}", self.who);
                         out.push(Out::Screen(format!("{}\r\n", self.look.dim(&words))));
                         self.fork_fallback_note = Some(words);
                         self.enter(Phase::Session(id));
                         out.push(Out::Agent(request(id, "session/new", self.with_extra_dirs(json!({"cwd": cwd, "mcpServers": servers})))));
                         return;
                     }
-                    return self.fatal(format!("{} cannot fork a session", self.who), out);
+                    return self.fatal(tr_f!("{} cannot fork a session", self.who), out);
                 }
                 let method = self.fork_method.unwrap_or("session/fork");
                 let params = if method == "unstable_forkSession" && self.opts.mcp_servers.is_empty() && !self.servers_refused {
@@ -717,7 +717,7 @@ impl Engine {
                 if self.opts.prompt.is_none() && !source.is_empty() {
                     self.opts.prompt = Some(format!("Continue from session {source}."));
                 }
-                let words = "The agent made no fork. Cursio starts a new session with what was said before\u{2026}".to_string();
+                let words = tr!("The agent made no fork. Cursio starts a new session with what was said before\u{2026}").to_string();
                 out.push(Out::Screen(format!("{}\r\n", self.look.dim(&words))));
                 self.fork_fallback_note = Some(words);
                 return self.new_session(out);
@@ -929,7 +929,7 @@ impl Engine {
         // The fork was made and only going back to it failed: the chat is up in it all the same, with nothing of what was said shown.
         if let Some(made) = self.forked.clone().filter(|_| self.opts.fork.is_some()) {
             self.replaying = false;
-            let words = format!("Forked, but the agent would not show what was said in the new session: {}", failure.said());
+            let words = tr_f!("Forked, but the agent would not show what was said in the new session: {}", failure.said());
             let shown = self.look.dim(&words);
             self.note(out, &shown);
             self.fork_fallback_note = Some(words);
@@ -1009,7 +1009,7 @@ impl Engine {
             if self.opts.prompt.is_none() && !source.is_empty() {
                 self.opts.prompt = Some(format!("Continue from session {source}."));
             }
-            let words = format!("The fork failed ({}). Cursio starts a new session with what was said before\u{2026}", failure.said());
+            let words = tr_f!("The fork failed ({}). Cursio starts a new session with what was said before\u{2026}", failure.said());
             let shown = self.look.dim(&words);
             self.note(out, &shown);
             self.fork_fallback_note = Some(words);
@@ -1145,9 +1145,9 @@ fn steering_said(result: &Value) -> bool {
 /// nothing to do about it (it is how the agent works). The same words as the table of `keep::undo_state` is written in.
 pub(super) fn tools_state(who: &str) -> chat::Quiet {
     chat::Quiet {
-        word: "No tools".to_string(),
-        reason: format!("{who} does not take tools from other programs, so this Thread has none of Cursio's."),
-        what_to_do: "Nothing to do: this is how this agent works.".to_string(),
+        word: tr!("No tools").to_string(),
+        reason: tr_f!("{who} does not take tools from other programs, so this Thread has none of Cursio's.", who = who),
+        what_to_do: tr!("Nothing to do: this is how this agent works.").to_string(),
         details: String::new(),
     }
 }
@@ -1265,7 +1265,12 @@ impl Engine {
         };
         let requested = requested.as_str();
         let Some(setting) = self.settings.iter().find(|setting| is_it(setting)) else {
-            self.fatal(format!("{what} `{requested}` is not offered by {} (it offers no {what})", self.who), out);
+            // The word for the setting is part of whole sentences, one for each, and never a noun put into one: a language that inflects it needs each whole.
+            let words = match what {
+                "effort" => tr_f!("effort `{requested}` is not offered by {} (it offers no effort)", self.who, requested = requested),
+                _ => tr_f!("mode `{requested}` is not offered by {} (it offers no mode)", self.who, requested = requested),
+            };
+            self.fatal(words, out);
             return false;
         };
         let chosen = setting
@@ -1284,7 +1289,11 @@ impl Engine {
             }
             None => {
                 let offered: Vec<&str> = setting.choices.iter().map(|choice| choice.value.as_str()).collect();
-                self.fatal(format!("{what} `{requested}` is not offered by {} (offered: {})", self.who, offered.join(", ")), out);
+                let words = match what {
+                    "effort" => tr_f!("effort `{requested}` is not offered by {} (offered: {})", self.who, offered.join(", "), requested = requested),
+                    _ => tr_f!("mode `{requested}` is not offered by {} (offered: {})", self.who, offered.join(", "), requested = requested),
+                };
+                self.fatal(words, out);
                 false
             }
         }
@@ -1591,7 +1600,7 @@ impl Engine {
             for newer in self.changes.values_mut().filter(|other| other.id == id && !other.taken_back) {
                 newer.before.clone_from(&before);
             }
-            let failure = Failure { code: INTERNAL_ERROR, message: "no answer".to_string(), data: None };
+            let failure = Failure { code: INTERNAL_ERROR, message: tr!("no answer").to_string(), data: None };
             self.changed(&id, &before, &value, Err(failure), out);
         }
     }

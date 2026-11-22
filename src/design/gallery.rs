@@ -103,11 +103,11 @@ fn header(theme: &Theme) -> Div {
                 .flex()
                 .flex_col()
                 .gap(px(XS))
-                .child(div().text_size(px(20.0)).line_height(px(24.0)).font_weight(FontWeight::SEMIBOLD).child("Calm"))
+                .child(div().text_size(px(20.0)).line_height(px(24.0)).font_weight(FontWeight::SEMIBOLD).child(tr!("Calm")))
                 .child(
                     div()
                         .text_color(theme.text_dim)
-                        .child("Tone, not lines. Two layers. One accent, for what you can act on now."),
+                        .child(tr!("Tone, not lines. Two layers. One accent, for what you can act on now.")),
                 ),
         )
         .child(small(theme, scheme))
@@ -179,15 +179,15 @@ fn tab(theme: &Theme, id: usize, product: Product, title: &'static str, state: S
 
 fn tab_bar(theme: &Theme) -> Div {
     let tabs = [
-        ("rest", Product::Claude, "Refactor the parser", State::Rest, Mark::None),
-        ("hover", Product::Codex, "Fix the build on CI", State::Hover, Mark::None),
-        ("in front", Product::Claude, "Add tests for empty input", State::Active, Mark::None),
-        ("needs you", Product::Cursor, "Migrate users table", State::Rest, Mark::Dot(theme.waiting)),
-        ("at work", Product::Omp, "Weekly metrics digest", State::Rest, Mark::Spin(theme.working())),
+        ("rest", Product::Claude, tr!("Refactor the parser"), State::Rest, Mark::None),
+        ("hover", Product::Codex, tr!("Fix the build on CI"), State::Hover, Mark::None),
+        ("in front", Product::Claude, tr!("Add tests for empty input"), State::Active, Mark::None),
+        ("needs you", Product::Cursor, tr!("Migrate users table"), State::Rest, Mark::Dot(theme.waiting)),
+        ("at work", Product::Omp, tr!("Weekly metrics digest"), State::Rest, Mark::Spin(theme.working())),
     ];
     section(
         theme,
-        "Tab bar",
+        tr!("Tab bar"),
         div().flex().items_start().gap(px(SM)).children(tabs.into_iter().enumerate().map(|(id, (said, product, title, state, mark))| {
             div().flex().flex_col().gap(px(SM)).child(tab(theme, id, product, title, state, mark)).child(small(theme, said).pl(px(MD)))
         })),
@@ -225,15 +225,15 @@ fn vertical_row(theme: &Theme, id: usize, product: Product, title: &'static str,
 
 fn vertical_tabs(theme: &Theme) -> Div {
     let rows = [
-        ("Refactor the parser", "2m", State::Rest, Product::Claude, Mark::None),
-        ("Fix the build on CI", "9m", State::Hover, Product::Codex, Mark::None),
-        ("Add tests for empty input", "now", State::Active, Product::Claude, Mark::None),
-        ("Migrate users table", "4m", State::Rest, Product::Cursor, Mark::Dot(theme.waiting)),
-        ("Weekly metrics digest", "1h", State::Rest, Product::Omp, Mark::Spin(theme.working())),
+        (tr!("Refactor the parser"), "2m", State::Rest, Product::Claude, Mark::None),
+        (tr!("Fix the build on CI"), "9m", State::Hover, Product::Codex, Mark::None),
+        (tr!("Add tests for empty input"), "now", State::Active, Product::Claude, Mark::None),
+        (tr!("Migrate users table"), "4m", State::Rest, Product::Cursor, Mark::Dot(theme.waiting)),
+        (tr!("Weekly metrics digest"), "1h", State::Rest, Product::Omp, Mark::Spin(theme.working())),
     ];
     section(
         theme,
-        "Vertical tabs",
+        tr!("Vertical tabs"),
         div().flex().flex_col().gap(px(2.0)).w(px(280.0)).children(
             rows.into_iter().enumerate().map(|(id, (title, meta, state, product, mark))| vertical_row(theme, id, product, title, meta, state, mark)),
         ),
@@ -271,7 +271,7 @@ fn rail(theme: &Theme) -> Div {
     ];
     section(
         theme,
-        "Rail",
+        tr!("Rail"),
         div()
             .flex()
             .gap(px(LG))
@@ -332,7 +332,7 @@ fn list_row(theme: &Theme, id: usize, product: Product, title: &'static str, met
 fn list_rows(theme: &Theme) -> Div {
     section(
         theme,
-        "List rows",
+        tr!("List rows"),
         div()
             .w(px(380.0))
             .p(px(6.0))
@@ -340,10 +340,10 @@ fn list_rows(theme: &Theme) -> Div {
             .flex_col()
             .rounded(px(R_PANEL))
             .tone(theme, Tone::Raised)
-            .child(list_row(theme, 0, Product::Claude, "Refactor the parser so it keeps going", "2m", State::Rest))
-            .child(list_row(theme, 1, Product::Codex, "Add tests for the empty input", "9m", State::Hover))
-            .child(list_row(theme, 2, Product::Claude, "Rename parse to read_rows", "now", State::Active))
-            .child(list_row(theme, 3, Product::Pi, "Why is the build slow on CI", "1h", State::Rest)),
+            .child(list_row(theme, 0, Product::Claude, tr!("Refactor the parser so it keeps going"), "2m", State::Rest))
+            .child(list_row(theme, 1, Product::Codex, tr!("Add tests for the empty input"), "9m", State::Hover))
+            .child(list_row(theme, 2, Product::Claude, tr!("Rename parse to read_rows"), "now", State::Active))
+            .child(list_row(theme, 3, Product::Pi, tr!("Why is the build slow on CI"), "1h", State::Rest)),
     )
 }
 
@@ -369,10 +369,10 @@ fn count(theme: &Theme, number: &'static str) -> Div {
 /// A card of the board: raised on the tray, 14 of corner, the title on one line, the summary on two, and one line of how it stands.
 fn card(theme: &Theme, product: Product, title: &'static str, summary: &'static str, foot: Foot, open: bool) -> Div {
     let (mark, said, colour) = match foot {
-        Foot::Waiting => (Mark::None, "Waiting for you", theme.waiting),
-        Foot::Working => (Mark::None, "3m 41s", theme.working()),
+        Foot::Waiting => (Mark::None, tr!("Waiting for you"), theme.waiting),
+        Foot::Working => (Mark::None, tr!("3m 41s"), theme.working()),
     };
-    let steps = [("Read the schema", "6m ago"), ("Wrote migration 0042", "4m ago"), ("Dry run on staging", "2m ago"), ("Wants to run it", "1m ago")];
+    let steps = [(tr!("Read the schema"), tr!("6m ago")), (tr!("Wrote migration 0042"), tr!("4m ago")), (tr!("Dry run on staging"), tr!("2m ago")), (tr!("Wants to run it"), tr!("1m ago"))];
     div()
         .flex()
         .flex_col()
@@ -407,7 +407,7 @@ fn card(theme: &Theme, product: Product, title: &'static str, summary: &'static 
         )
         .when(open, |card| {
             card.child(design::divider(theme, Tone::Raised))
-                .child(small(theme, "Opus 5.5"))
+                .child(small(theme, tr!("Opus 5.5")))
                 .child(
                     div()
                         .relative()
@@ -431,8 +431,8 @@ fn card(theme: &Theme, product: Product, title: &'static str, summary: &'static 
                         .justify_end()
                         .gap(px(SM))
                         .pt(px(XS))
-                        .child(named(widgets::button("gallery-reject", "Reject", Kind::Secondary, *theme), "gallery-reject"))
-                        .child(named(widgets::button("gallery-approve", "Approve", Kind::Primary, *theme), "gallery-approve")),
+                        .child(named(widgets::button("gallery-reject", tr!("Reject"), Kind::Secondary, *theme), "gallery-reject"))
+                        .child(named(widgets::button("gallery-approve", tr!("Approve"), Kind::Primary, *theme), "gallery-approve")),
                 )
         })
 }
@@ -468,29 +468,29 @@ fn tray(theme: &Theme, name: &'static str, number: &'static str, cards: Vec<Div>
 }
 
 fn board_needs(theme: &Theme) -> Div {
-    let summary = "Split users into accounts and profiles on Postgres 17. The dry run passed; a yes starts it.";
+    let summary = tr!("Split users into accounts and profiles on Postgres 17. The dry run passed; a yes starts it.");
     section(
         theme,
-        "Board",
+        tr!("Board"),
         tray(
             theme,
-            "Needs you",
+            tr!("Needs you"),
             "2",
             vec![
-                card(theme, Product::Cursor, "Migrate users table", summary, Foot::Waiting, true),
-                card(theme, Product::Codex, "Clean up CRM contacts", "Matched 1,312 likely duplicates, then the merge hit the API rate limit.", Foot::Waiting, false),
+                card(theme, Product::Cursor, tr!("Migrate users table"), summary, Foot::Waiting, true),
+                card(theme, Product::Codex, tr!("Clean up CRM contacts"), tr!("Matched 1,312 likely duplicates, then the merge hit the API rate limit."), Foot::Waiting, false),
             ],
         ),
     )
 }
 
 fn board_running(theme: &Theme) -> Div {
-    let summary = "Grouping 23 merged pull requests into features and fixes for the release notes.";
+    let summary = tr!("Grouping 23 merged pull requests into features and fixes for the release notes.");
     // The caption of the other tray is not here: a blank line of its height keeps the two trays level.
     section(
         theme,
         "",
-        tray(theme, "Working", "1", vec![card(theme, Product::Claude, "Release notes v2.4", summary, Foot::Working, false)]),
+        tray(theme, tr!("Working"), "1", vec![card(theme, Product::Claude, tr!("Release notes v2.4"), summary, Foot::Working, false)]),
     )
 }
 
@@ -552,7 +552,7 @@ fn buttons(theme: &Theme) -> Div {
         ("keyboard", State::Rest, true),
         ("cannot", State::Disabled, false),
     ];
-    let kinds = [(Look::Primary, "Primary", "Approve"), (Look::Quiet, "Quiet", "Reject"), (Look::Ghost, "Ghost", "Details"), (Look::Danger, "Danger", "Delete")];
+    let kinds = [(Look::Primary, tr!("Primary"), tr!("Approve")), (Look::Quiet, tr!("Quiet"), tr!("Reject")), (Look::Ghost, tr!("Ghost"), tr!("Details")), (Look::Danger, tr!("Danger"), tr!("Delete"))];
     let grid = div()
         .flex()
         .flex_col()
@@ -577,43 +577,43 @@ fn buttons(theme: &Theme) -> Div {
                 .flex()
                 .items_center()
                 .gap(px(SM))
-                .child(div().w(px(LABEL)).flex_none().child(small(theme, "Small")))
-                .child(div().w(px(CELL)).flex_none().child(button_in(theme, Look::Primary, State::Rest, "Open", true, false)))
-                .child(div().w(px(CELL)).flex_none().child(button_in(theme, Look::Quiet, State::Rest, "Cancel", true, false)))
-                .child(div().w(px(CELL)).flex_none().child(button_in(theme, Look::Ghost, State::Rest, "Skip", true, false))),
+                .child(div().w(px(LABEL)).flex_none().child(small(theme, tr!("Small"))))
+                .child(div().w(px(CELL)).flex_none().child(button_in(theme, Look::Primary, State::Rest, tr!("Open"), true, false)))
+                .child(div().w(px(CELL)).flex_none().child(button_in(theme, Look::Quiet, State::Rest, tr!("Cancel"), true, false)))
+                .child(div().w(px(CELL)).flex_none().child(button_in(theme, Look::Ghost, State::Rest, tr!("Skip"), true, false))),
         )
         .child(
             div()
                 .flex()
                 .items_center()
                 .gap(px(SM))
-                .child(div().w(px(LABEL)).flex_none().child(small(theme, "In the app")))
-                .child(named(widgets::button("gallery-lib-primary", "Primary", Kind::Primary, *theme), "gallery-lib-primary"))
-                .child(named(widgets::button("gallery-lib-quiet", "Quiet", Kind::Secondary, *theme), "gallery-lib-quiet"))
-                .child(named(widgets::button("gallery-lib-ghost", "Ghost", Kind::Quiet, *theme), "gallery-lib-ghost")),
+                .child(div().w(px(LABEL)).flex_none().child(small(theme, tr!("In the app"))))
+                .child(named(widgets::button("gallery-lib-primary", tr!("Primary"), Kind::Primary, *theme), "gallery-lib-primary"))
+                .child(named(widgets::button("gallery-lib-quiet", tr!("Quiet"), Kind::Secondary, *theme), "gallery-lib-quiet"))
+                .child(named(widgets::button("gallery-lib-ghost", tr!("Ghost"), Kind::Quiet, *theme), "gallery-lib-ghost")),
         )
         .child(
             div()
                 .flex()
                 .items_center()
                 .gap(px(SM))
-                .child(div().w(px(LABEL)).flex_none().child(small(theme, "Icon buttons")))
+                .child(div().w(px(LABEL)).flex_none().child(small(theme, tr!("Icon buttons"))))
                 .child(named(controls::icon_button("gallery-icon-rest", assets::SPLIT_RIGHT, *theme), "gallery-icon-rest"))
                 .child(div().rounded(px(R_SMALL)).bg(design::hover(theme, Tone::Ground)).child(controls::icon_button("gallery-icon-hover", assets::SEARCH, *theme)))
                 .child(named(controls::icon_button("gallery-icon-picked", assets::PANEL_LEFT, *theme).selected(true), "gallery-icon-picked"))
                 .child(controls::icon_button("gallery-icon-off", assets::PLUS, *theme).disabled(true))
                 .child(controls::small_button("gallery-icon-small", assets::CLOSE, *theme)),
         );
-    section(theme, "Buttons", grid)
+    section(theme, tr!("Buttons"), grid)
 }
 
 // ---- choices, switches, fields ----------------------------------------------------------------------------------------
 
 fn choices(theme: &Theme) -> Div {
     let segmented = controls::segmented(*theme)
-        .child(named(controls::segment("gallery-seg-chat", "Thread", true, *theme), "gallery-seg-chat"))
-        .child(controls::segment("gallery-seg-terminal", "Terminal", false, *theme))
-        .child(controls::segment("gallery-seg-split", "Split", false, *theme));
+        .child(named(controls::segment("gallery-seg-chat", tr!("Thread"), true, *theme), "gallery-seg-chat"))
+        .child(controls::segment("gallery-seg-terminal", tr!("Terminal"), false, *theme))
+        .child(controls::segment("gallery-seg-split", tr!("Split"), false, *theme));
     let switches = div()
         .flex()
         .items_center()
@@ -632,22 +632,22 @@ fn choices(theme: &Theme) -> Div {
         .flex()
         .flex_col()
         .gap(px(SM))
-        .child(field(FieldState::Rest, assets::SEARCH, "Search sessions", true))
+        .child(field(FieldState::Rest, assets::SEARCH, tr!("Search sessions"), true))
         .child(field(FieldState::Focused, assets::SEARCH, "parser", false))
         .child(field(FieldState::Refused, assets::FOLDER, "~/projects/missing", false))
-        .child(div().text_size(px(12.0)).text_color(theme.danger).child("That folder does not exist."));
+        .child(div().text_size(px(12.0)).text_color(theme.danger).child(tr!("That folder does not exist.")));
     let chips = div()
         .flex()
         .items_center()
         .gap(px(SM))
-        .child(named(widgets::chip("gallery-chip-all", "All", true, *theme), "gallery-chip-all"))
-        .child(widgets::chip("gallery-chip-here", "This project", false, *theme))
-        .child(widgets::chip("gallery-chip-week", "This week", false, *theme))
+        .child(named(widgets::chip("gallery-chip-all", tr!("All"), true, *theme), "gallery-chip-all"))
+        .child(widgets::chip("gallery-chip-here", tr!("This project"), false, *theme))
+        .child(widgets::chip("gallery-chip-week", tr!("This week"), false, *theme))
         .child(controls::chip("gallery-chip-branch", "main", *theme).icon(assets::GIT_BRANCH).chevron().on(Tone::Ground))
         .child(count(theme, "12").bg(design::hover(theme, Tone::Ground)));
     section(
         theme,
-        "Choices, switches, fields",
+        tr!("Choices, switches, fields"),
         div()
             .flex()
             .flex_col()
@@ -678,10 +678,10 @@ fn menus(theme: &Theme) -> Div {
         .p(px(6.0))
         .rounded(px(R_CONTROL))
         .tone(theme, Tone::Floating)
-        .child(menu_row(theme, "New Thread", MenuLook { icon: Some(assets::CHAT), keys: tip_keys("new-thread", "\u{2318}N").map(Into::into), ..Default::default() }, false))
-        .child(menu_row(theme, "Split right", MenuLook { icon: Some(assets::SPLIT_RIGHT), keys: tip_keys("split-right", "\u{2318}D").map(Into::into), ..Default::default() }, true))
-        .child(menu_row(theme, "Rename", MenuLook { icon: Some(assets::PENCIL), keys: None, ..Default::default() }, false))
-        .child(menu_row(theme, "Close tab", MenuLook { icon: Some(assets::CLOSE), keys: tip_keys("close-pane", "\u{2318}W").map(Into::into), destructive: true, ..Default::default() }, false));
+        .child(menu_row(theme, tr!("New Thread"), MenuLook { icon: Some(assets::CHAT), keys: tip_keys("new-thread", "\u{2318}N").map(Into::into), ..Default::default() }, false))
+        .child(menu_row(theme, tr!("Split right"), MenuLook { icon: Some(assets::SPLIT_RIGHT), keys: tip_keys("split-right", "\u{2318}D").map(Into::into), ..Default::default() }, true))
+        .child(menu_row(theme, tr!("Rename"), MenuLook { icon: Some(assets::PENCIL), keys: None, ..Default::default() }, false))
+        .child(menu_row(theme, tr!("Close tab"), MenuLook { icon: Some(assets::CLOSE), keys: tip_keys("close-pane", "\u{2318}W").map(Into::into), destructive: true, ..Default::default() }, false));
     let popover = div()
         .w(px(220.0))
         .flex_none()
@@ -691,25 +691,25 @@ fn menus(theme: &Theme) -> Div {
         .p(px(MD))
         .rounded(px(R_CONTROL))
         .tone(theme, Tone::Floating)
-        .child(div().font_weight(FontWeight::MEDIUM).child("Archive this task?"))
-        .child(div().text_size(px(12.0)).text_color(theme.text_dim).child("Its worktree goes; the branch stays."))
+        .child(div().font_weight(FontWeight::MEDIUM).child(tr!("Archive this task?")))
+        .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(tr!("Its worktree goes; the branch stays.")))
         .child(
             div()
                 .flex()
                 .justify_end()
                 .gap(px(SM))
                 .pt(px(XS))
-                .child(button_in(theme, Look::Ghost, State::Rest, "Cancel", false, false))
-                .child(button_in(theme, Look::Primary, State::Rest, "Archive", false, false)),
+                .child(button_in(theme, Look::Ghost, State::Rest, tr!("Cancel"), false, false))
+                .child(button_in(theme, Look::Primary, State::Rest, tr!("Archive"), false, false)),
         );
-    section(theme, "Menu and popover", div().flex().items_start().gap(px(LG)).child(menu).child(popover))
+    section(theme, tr!("Menu and popover"), div().flex().items_start().gap(px(LG)).child(menu).child(popover))
 }
 
 fn tooltips(theme: &Theme) -> Div {
     let tip = |label: &'static str, key: Option<&'static str>| widgets::tip_box(*theme, label.into(), None, key.map(Into::into), false, 320.0);
     section(
         theme,
-        "Tooltip",
+        tr!("Tooltip"),
         div()
             .flex()
             .flex_col()
@@ -719,10 +719,10 @@ fn tooltips(theme: &Theme) -> Div {
                     .flex()
                     .items_center()
                     .gap(px(controls::LG))
-                    .child(div().rounded(px(R_SMALL)).bg(design::hover(theme, Tone::Ground)).child(named(controls::icon_button("gallery-tip-icon", assets::SPLIT_RIGHT, *theme).tip("Split right", keys_or("split-right", "\u{2318}D")), "gallery-tip-icon")))
-                    .child(tip("Split right", keys_or("split-right", "\u{2318}D"))),
+                    .child(div().rounded(px(R_SMALL)).bg(design::hover(theme, Tone::Ground)).child(named(controls::icon_button("gallery-tip-icon", assets::SPLIT_RIGHT, *theme).tip(tr!("Split right"), keys_or("split-right", "\u{2318}D")), "gallery-tip-icon")))
+                    .child(tip(tr!("Split right"), keys_or("split-right", "\u{2318}D"))),
             )
-            .child(small(theme, "For an icon with no words, or a cut title. 600 ms; beside it, 12 points away.")),
+            .child(small(theme, tr!("For an icon with no words, or a cut title. 600 ms; beside it, 12 points away."))),
     )
 }
 
@@ -731,16 +731,16 @@ fn tooltips(theme: &Theme) -> Div {
 fn states(theme: &Theme) -> Div {
     section(
         theme,
-        "Empty and failed",
+        tr!("Empty and failed"),
         div()
             .flex()
             .flex_col()
             .gap(px(LG))
-            .child(controls::state_block(Phase::Empty, Room::Page, "No sessions yet", theme).icon(assets::CHAT).hint("Start one with a new Thread"))
+            .child(controls::state_block(Phase::Empty, Room::Page, tr!("No sessions yet"), theme).icon(assets::CHAT).hint(tr!("Start one with a new Thread")))
             .child(
                 controls::StateBlock::failed(
                     Room::Page,
-                    "The session did not load",
+                    tr!("The session did not load"),
                     controls::Why::said("connection reset by peer", "Menlo"),
                     controls::Way::retry("gallery-retry", |_, _, _| {}),
                     theme,
@@ -766,7 +766,7 @@ fn products(theme: &Theme) -> Div {
     };
     section(
         theme,
-        "Agent tiles",
+        tr!("Agent tiles"),
         div()
             .flex()
             .flex_col()
@@ -805,7 +805,7 @@ fn marks(theme: &Theme) -> Div {
     };
     section(
         theme,
-        "Marks of the agents at 12, 14, 16, 20 and 24, in the two looks: Plain, then Colour",
+        tr!("Marks of the agents at 12, 14, 16, 20 and 24, in the two looks: Plain, then Colour"),
         div().flex().flex_col().gap(px(SM)).children(crate::vendors::all().iter().map(|vendor| row(vendor.spec()))),
     )
 }

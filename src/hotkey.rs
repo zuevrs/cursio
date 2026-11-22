@@ -76,7 +76,7 @@ const KEYS: &[(&str, u32, &str)] = &[
     ("m", 0x2E, "M"),
     (".", 0x2F, "."),
     ("tab", 0x30, "⇥"),
-    ("space", 0x31, "Space"),
+    ("space", 0x31, tr_const!("Space")),
     ("`", 0x32, "`"),
     ("backspace", 0x33, "⌫"),
     ("escape", 0x35, "⎋"),
@@ -154,9 +154,9 @@ pub fn parse(spec: &str) -> Result<Hotkey, String> {
     let (key, held) = words.split_last().expect("split gives at least one piece");
     if key.is_empty() {
         return Err(if spec.trim().is_empty() {
-            "no key is given".to_string()
+            tr!("no key is given").to_string()
         } else {
-            format!("`{spec}` ends without a key (a minus sign is written `minus`)")
+            tr_f!("`{spec}` ends without a key (a minus sign is written `minus`)", spec = spec)
         });
     }
     let name = ALIASES
@@ -164,15 +164,15 @@ pub fn parse(spec: &str) -> Result<Hotkey, String> {
         .find(|(alias, _)| alias == key)
         .map_or(key.as_str(), |(_, name)| name);
     let Some(&(_, code, _)) = KEYS.iter().find(|(known, ..)| *known == name) else {
-        return Err(format!("`{key}` is not a key Cursio knows"));
+        return Err(tr_f!("`{key}` is not a key Cursio knows", key = key));
     };
     let mut modifiers = 0;
     for word in held {
         match modifier(word) {
             Some(bit) => modifiers |= bit,
             None => {
-                return Err(format!(
-                    "`{word}` is not a modifier (ctrl, alt, shift or cmd)"
+                return Err(tr_f!(
+                    "`{word}` is not a modifier (ctrl, alt, shift or cmd)", word = word
                 ));
             }
         }
@@ -184,8 +184,8 @@ pub fn parse(spec: &str) -> Result<Hotkey, String> {
     // the line), and it is let through: no other key with option alone is.
     let launcher = name == "space" && modifiers == ALT;
     if modifiers & (CMD | CTRL) == 0 && !function_key && !launcher {
-        return Err(format!(
-            "`{spec}` would take ordinary typing from every program; add ctrl or cmd"
+        return Err(tr_f!(
+            "`{spec}` would take ordinary typing from every program; add ctrl or cmd", spec = spec
         ));
     }
     Ok(Hotkey { code, modifiers })
@@ -251,7 +251,7 @@ pub fn key_name(key: &str) -> Option<String> {
 /// modifiers: `ctrl-alt-i`. Or why it cannot be a shortcut.
 pub fn spec_for(key: &str, ctrl: bool, alt: bool, shift: bool, cmd: bool) -> Result<String, String> {
     let Some(name) = key_name(key) else {
-        return Err("That key cannot be a shortcut".to_string());
+        return Err(tr!("That key cannot be a shortcut").to_string());
     };
     spec_named(&name, ctrl, alt, shift, cmd)
 }
@@ -269,8 +269,8 @@ fn spec_named(name: &str, ctrl: bool, alt: bool, shift: bool, cmd: bool) -> Resu
     match parse(&spec) {
         Ok(_) => Ok(spec),
         // A PC has no Command: Control is the key to hold there (the Windows key is the system's, and few of its chords are free).
-        Err(_) if crate::keymap::windows::windows_keys() => Err("Hold Ctrl with the key, so that typing is left alone".to_string()),
-        Err(_) => Err("Hold \u{2303} or \u{2318} with the key, so that typing is left alone".to_string()),
+        Err(_) if crate::keymap::windows::windows_keys() => Err(tr!("Hold Ctrl with the key, so that typing is left alone").to_string()),
+        Err(_) => Err(tr!("Hold \u{2303} or \u{2318} with the key, so that typing is left alone").to_string()),
     }
 }
 
@@ -291,7 +291,7 @@ pub struct Press {
 /// keyboard types a comma. The key code is the same under every layout, and it is what the system is asked to listen for.
 pub fn spec_for_press(press: Press) -> Result<String, String> {
     let Some(&(name, ..)) = KEYS.iter().find(|(_, code, _)| *code == press.code) else {
-        return Err("That key cannot be a shortcut".to_string());
+        return Err(tr!("That key cannot be a shortcut").to_string());
     };
     spec_named(name, press.ctrl, press.alt, press.shift, press.cmd)
 }
@@ -339,6 +339,8 @@ fn spec_from(press: Option<Press>, key: &str, ctrl: bool, alt: bool, shift: bool
 }
 
 /// The word that a PC writes for a key of the table: its name where the Mac's mark would mean nothing to a PC's keyboard (Enter, not ↩), and the label of the table for the rest.
+/// The names are the caps as a PC's keyboard prints them, the same in every language (a Russian Windows says `Ctrl+Del`), and words like `Delete` and `Up` are also buttons of
+/// the window, which a row of the table for the button would change with the key: they are not asked of the table. The label of `Space` is, which a Russian keyboard prints in Russian.
 fn pc_label(name: &'static str, label: &'static str) -> &'static str {
     match name {
         "return" => "Enter",
@@ -354,7 +356,7 @@ fn pc_label(name: &'static str, label: &'static str) -> &'static str {
         "right" => "Right",
         "down" => "Down",
         "up" => "Up",
-        _ => label,
+        _ => tr!(label),
     }
 }
 
@@ -374,7 +376,7 @@ impl Hotkey {
             .iter()
             .find(|(_, code, _)| *code == self.code)
             .map_or("?", |(_, _, label)| label);
-        out.push_str(label);
+        out.push_str(tr!(label));
         out
     }
 
@@ -628,7 +630,7 @@ mod carbon {
             };
         });
         if failure != 0 {
-            return Err(format!("the system would not listen for keys (error {failure})"));
+            return Err(tr_f!("the system would not listen for keys (error {failure})", failure = failure));
         }
         let mut reference: *mut c_void = std::ptr::null_mut();
         // SAFETY: the arguments are what the call documents.
@@ -644,8 +646,8 @@ mod carbon {
         };
         match status {
             0 if !reference.is_null() => Ok(Registration { reference }),
-            -9878 => Err("another program already uses that shortcut".to_string()),
-            other => Err(format!("the system refused the shortcut (error {other})")),
+            -9878 => Err(tr!("another program already uses that shortcut").to_string()),
+            other => Err(tr_f!("the system refused the shortcut (error {other})", other = other)),
         }
     }
 }
@@ -824,3 +826,4 @@ mod system {
 mod press_tests;
 #[cfg(test)]
 mod russian_tests;
+mod language_tests;

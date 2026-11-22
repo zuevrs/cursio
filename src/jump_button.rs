@@ -18,7 +18,7 @@ use gpui_kit::{
 pub const NAME: &str = "pane-jump-bottom";
 
 /// What a rest of the pointer on it says. A control that is a picture says what it does and nothing more, and this one has no key.
-const WORDS: &str = "Jump to Bottom";
+const WORDS: &str = tr_const!("Jump to Bottom");
 
 /// The down arrow of the icon set that every control of the window draws from.
 const ARROW: &str = crate::assets::ARROW_DOWN;
@@ -125,7 +125,7 @@ pub fn button(theme: &Theme, on_press: impl Fn(&MouseDownEvent, &mut Window, &mu
         .hover(move |style| style.bg(hover))
         .active(move |style| style.bg(pressed))
         .on_mouse_down(MouseButton::Left, on_press)
-        .tooltip(widgets::tip_for_icon(WORDS, None, *theme))
+        .tooltip(widgets::tip_for_icon(tr!(WORDS), None, *theme))
         .child(svg().path(ARROW).size(px(crate::controls::ICON)).flex_none().text_color(theme.on_fill));
     let face = probe::named(face, || NAME.to_string());
     widgets::eased(widgets::moves(), face, "pane-jump-bottom-arrival", ARRIVE.time, move |face, done| {

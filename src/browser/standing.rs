@@ -15,10 +15,10 @@ pub const WINDOWS_BROWSER_PORTED: bool = true;
 pub const CHROME_PAGE: &str = "https://www.google.com/chrome/";
 
 /// What is said when no browser was found.
-const NOT_FOUND: &str = "No Chromium browser was found on this computer";
+const NOT_FOUND: &str = tr_const!("No Chromium browser was found on this computer");
 
 /// What is said where the browser cannot run yet.
-const NOT_ON_WINDOWS: &str = "The Browser is not on Windows yet: it comes in a later build";
+const NOT_ON_WINDOWS: &str = tr_const!("The Browser is not on Windows yet: it comes in a later build");
 
 /// How the browser stands: what a person is told, and whether there is a program to run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,11 +40,11 @@ impl Standing {
     /// agent is told, so that a person meets the same words wherever they look.
     pub fn sentence(&self) -> String {
         match self {
-            Standing::Ready { name, path } => format!("{name} is used: {}", place_of(path)),
-            Standing::NotFound => NOT_FOUND.to_string(),
-            Standing::NotOnThisSystemYet => NOT_ON_WINDOWS.to_string(),
-            Standing::Chosen { path } => format!("The browser you chose is used: {}", place_of(path)),
-            Standing::ChosenMissing { path } => format!("The browser you chose is not there: {}", place_of(path)),
+            Standing::Ready { name, path } => tr_f!("{name} is used: {}", place_of(path), name = name),
+            Standing::NotFound => tr!(NOT_FOUND).to_string(),
+            Standing::NotOnThisSystemYet => tr!(NOT_ON_WINDOWS).to_string(),
+            Standing::Chosen { path } => tr_f!("The browser you chose is used: {}", place_of(path)),
+            Standing::ChosenMissing { path } => tr_f!("The browser you chose is not there: {}", place_of(path)),
         }
     }
 
@@ -53,10 +53,10 @@ impl Standing {
     pub fn problem(&self) -> Option<String> {
         match self {
             Standing::Ready { .. } | Standing::Chosen { .. } => None,
-            Standing::NotFound => Some(format!(
-                "{NOT_FOUND}. Install Google Chrome ({CHROME_PAGE}), Chromium, Brave or Edge, or choose one in Settings, Tools, Browser; CURSIO_BROWSER=/path/to/it also says which to run"
+            Standing::NotFound => Some(tr_f!(
+                "{NOT_FOUND}. Install Google Chrome ({CHROME_PAGE}), Chromium, Brave or Edge, or choose one in Settings, Tools, Browser; CURSIO_BROWSER=/path/to/it also says which to run", NOT_FOUND = tr!(NOT_FOUND), CHROME_PAGE = CHROME_PAGE
             )),
-            Standing::ChosenMissing { .. } => Some(format!(
+            Standing::ChosenMissing { .. } => Some(tr_f!(
                 "{}. Choose another in Settings, Tools, Browser, or take the choice out there so that Cursio finds one by itself",
                 self.sentence()
             )),
@@ -253,3 +253,6 @@ pub(super) fn name_of(program: &Path) -> String {
         None => file.to_string(),
     }
 }
+
+#[cfg(test)]
+mod language_tests;

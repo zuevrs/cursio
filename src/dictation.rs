@@ -175,7 +175,7 @@ impl Dictation {
                     self.finish(text, now)
                 } else if !*held && words.is_empty() && age >= NOTHING {
                     self.phase = Phase::Idle;
-                    vec![Effect::Cancel, Effect::Show(Caption::Failed("Heard nothing".to_string()))]
+                    vec![Effect::Cancel, Effect::Show(Caption::Failed(tr!("Heard nothing").to_string()))]
                 } else {
                     Vec::new()
                 }
@@ -207,7 +207,7 @@ impl Dictation {
         match (words.is_empty(), why) {
             (false, _) => vec![Effect::Type(words.clone()), Effect::Show(Caption::Typed(words))],
             (true, Some(why)) => vec![Effect::Cancel, Effect::Show(Caption::Failed(why))],
-            (true, None) => vec![Effect::Show(Caption::Failed("Heard nothing".to_string()))],
+            (true, None) => vec![Effect::Show(Caption::Failed(tr!("Heard nothing").to_string()))],
         }
     }
 }

@@ -57,7 +57,7 @@ fn sheet(theme: &Theme, with_apart: bool) -> AnyElement {
     let ground = Hsla { a: 1.0, ..design::fill(&theme, Tone::Raised) };
     let (grid, apart) = pictures(with_apart);
     let per_column = grid.len().div_ceil(COLUMNS);
-    let said = format!(
+    let said = tr_f!(
         "{} pictures, stroke {} on the grid of 24, drawn at {} points",
         grid.len() + apart.len(),
         weight(),
@@ -85,7 +85,7 @@ fn sheet(theme: &Theme, with_apart: bool) -> AnyElement {
                 .flex_col()
                 .gap(px(LG))
                 .p(px(XL))
-                .child(div().text_size(px(20.0)).line_height(px(24.0)).font_weight(FontWeight::SEMIBOLD).child("Icons"))
+                .child(div().text_size(px(20.0)).line_height(px(24.0)).font_weight(FontWeight::SEMIBOLD).child(tr!("Icons")))
                 .child(div().text_size(px(11.0)).line_height(px(14.0)).text_color(theme.text_faint).child(SharedString::from(said)))
                 .child(panel),
         )

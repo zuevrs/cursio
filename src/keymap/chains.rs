@@ -331,7 +331,7 @@ pub struct Choice {
 }
 
 /// The commands that are one choice in the hint: the four ways of moving to a pane are one line, the four arrows and `Focus pane`.
-const FAMILIES: [(&str, &str); 1] = [("focus-pane-", "Focus pane")];
+const FAMILIES: [(&str, &str); 1] = [("focus-pane-", tr_const!("Focus pane"))];
 
 /// The arrows in the order they are listed: up, down, left, right.
 const ARROWS: &str = "\u{2191}\u{2193}\u{2190}\u{2192}";
@@ -351,7 +351,8 @@ impl Armed {
         for path in self.paths().filter(|path| path.len() > typed.len() && path.starts_with(typed, layout)) {
             let row = path.row;
             let family = FAMILIES.iter().find(|(start, _)| row.id.starts_with(start));
-            let words = family.map_or(row.words, |(_, words)| *words);
+            // The words are the table's English text, which is the key of the language layer; what the hint says is asked for here.
+            let words = tr!(family.map_or(row.words, |(_, words)| *words));
             let glyphs = (typed.len()..path.len()).map(|at| path.at(at).glyphs()).collect::<Vec<_>>().join(" ");
             match out.iter_mut().find(|choice| choice.words == words) {
                 Some(same) if family.is_some() => same.keys.push_str(&glyphs),
@@ -362,7 +363,7 @@ impl Armed {
                 None => out.push(Choice { keys: glyphs, words }),
             }
         }
-        for choice in out.iter_mut().filter(|choice| FAMILIES.iter().any(|(_, words)| *words == choice.words)) {
+        for choice in out.iter_mut().filter(|choice| FAMILIES.iter().any(|(_, words)| tr!(*words) == choice.words)) {
             let mut arrows: Vec<char> = choice.keys.chars().collect();
             arrows.sort_by_key(|arrow| ARROWS.find(*arrow).unwrap_or(usize::MAX));
             choice.keys = arrows.into_iter().collect();
@@ -370,3 +371,6 @@ impl Armed {
         out
     }
 }
+
+#[cfg(test)]
+mod language_tests;

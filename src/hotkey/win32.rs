@@ -110,8 +110,8 @@ fn start() -> Result<Worker, String> {
     std::thread::Builder::new()
         .name("cursio-keys".to_string())
         .spawn(move || run(line, ready))
-        .map_err(|error| format!("the system would not listen for keys ({})", crate::io_words::why(&error)))?;
-    let thread = started.recv_timeout(ANSWER).map_err(|_| "the system would not listen for keys".to_string())?;
+        .map_err(|error| tr_f!("the system would not listen for keys ({})", crate::io_words::why(&error)))?;
+    let thread = started.recv_timeout(ANSWER).map_err(|_| tr!("the system would not listen for keys").to_string())?;
     Ok(Worker { thread, requests: Mutex::new(requests) })
 }
 
@@ -172,7 +172,7 @@ pub fn register(slot: Slot, hotkey: Hotkey, on_key: fn(bool)) -> Result<Registra
     match answer.recv_timeout(ANSWER) {
         Ok(Ok(which)) => Ok(Registration { slot, which }),
         Ok(Err(refused)) => Err(refused),
-        Err(_) => Err("Windows did not answer".to_string()),
+        Err(_) => Err(tr!("Windows did not answer").to_string()),
     }
 }
 

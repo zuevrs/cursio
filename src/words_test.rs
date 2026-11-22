@@ -1480,7 +1480,17 @@ mod translations {
         ("Thread", 1224),
         // Lowered by 1 where the sheet of an agent's settings left (`agent_page_retire`): one bare text of a window file that is not Settings, Thread or Workspace went with it (the scanner of this file
         // said so); 941 to 940.
-        ("Other window files", 940),
+        // Lowered by 20 with the group B of `i18n_other_a` (his A1033, the editor's lines and the dictation's `Heard nothing`): 21 texts went behind `tr!`, `tr_f!` and `tr_const!` and one
+        // text of the two that a noun was put into (`That {} is not there any more`) is two whole sentences now; what stays bare in those files is the editor table's names, config words and launcher
+        // paths, the keys of the system and the JSON of an address (the scanner of this file said so): 940 to 920.
+        // Lowered by 19 with the group C of `i18n_other_a` (his A1033, the words of a shortcut, the hint's `Focus pane`, the tip of the jump button and the lines of the far computer's panes): 19 texts
+        // went behind `tr!`, `tr_f!` and `tr_const!`; what stays bare in those files is the caps of a PC's keyboard (`Delete`, `Up`, `Ctrl` ...: the same in every language, and words that a button of the
+        // window says too), the log lines of the frame watch, the variables of the environment, the key contexts of the key table and the `prefix` words of the tmux set: 920 to 901.
+        // Lowered by 140 with the group A of `i18n_other_a` (his A1033, the engine's notes, the design gallery's sheet, how the browser stands and the registry's name): 143 texts went behind `tr!`,
+        // `tr_f!` and `tr_const!`, and three nouns that were put into a sentence (`much` and `many`, `effort` and `mode`) are whole sentences now, which is three texts more; what stays bare there is the
+        // engine's own words that other code reads back in English (the protocol of the Thread's notes, listed with their readers in `src/editor/language_tests.rs`), the variables of the environment, the
+        // keys of the JSON, the names of fonts, libraries and registry values, the names of the browsers and the log line of the backdrop: 901 to 761.
+        ("Other window files", 761),
         ("Palette", 24),
         // MENDED to the new fact (design58_rail_modern_look over b1663): the card's old caption (`hint_of`), the line of facts and the glyph buttons' tips went out with the new head, chips and foot; the eight texts of the old caption that b1663 had moved to the table of keys leave only once, so the row is the pick's own count, 360 to 356, which is 4 above the 352 that stood before it.
         // Lowered by 7 with the one folded row over what stands under an agent (his A991g, 2026-11-18): the block `Agents`, its rows and the line of the subagents that a turn started went out of the card, and what the
