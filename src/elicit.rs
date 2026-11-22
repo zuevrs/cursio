@@ -270,8 +270,16 @@ fn is_the_notes_row(value: &str, title: &str, description: &str) -> bool {
 }
 
 /// The form that an `elicitation/create` asks for; none when it is not one that this can show
-/// (it is not a form, or there is nothing in it to ask).
+/// (it is not a form, or there is nothing in it to ask). A form of more than `MOST_FIELDS` fields is asked for the first of them. The program reads `form_cut`, which also says
+/// how many fields it left out, so this one is for the tests that read a form and nothing else.
+#[cfg(test)]
 pub fn form_of(params: &Value) -> Option<Form> {
+    form_cut(params).map(|(form, _)| form)
+}
+
+/// `form_of`, and how many fields were left out for being past `MOST_FIELDS` (b2831): the fields that are past it are not read at all, so a form that has a field
+/// that cannot be asked, far down its list, is not refused for it.
+pub fn form_cut(params: &Value) -> Option<(Form, usize)> {
     if text(params, "mode").is_some_and(|mode| mode != "form") {
         return None;
     }
@@ -279,9 +287,15 @@ pub fn form_of(params: &Value) -> Option<Form> {
     let mut keys: Vec<&String> = properties.keys().collect();
     keys.sort_by(|a, b| natural(a, b));
     let mut fields: Vec<Field> = Vec::new();
+    let mut left_out = 0;
     for key in &keys {
         // `q0__other` (omp), `question_0_custom` (Claude Code), and `q0_note` (Codex) are the line of text beside the choice.
         if other_base(key, properties).is_some() {
+            continue;
+        }
+        // The fields past the bound are not read: they are left out, and counted.
+        if fields.len() == MOST_FIELDS {
+            left_out += 1;
             continue;
         }
         // A form with a field that cannot be asked as it was meant is not asked at all: the rest of it would send what the agent cannot use.
@@ -334,7 +348,7 @@ pub fn form_of(params: &Value) -> Option<Form> {
     {
         only.secret = true;
     }
-    Some(Form { message, fields, pictures: Vec::new(), later: false, secret_to: None })
+    Some((Form { message, fields, pictures: Vec::new(), later: false, secret_to: None }, left_out))
 }
 
 impl Field {
@@ -461,6 +475,10 @@ pub fn cancelled() -> Value {
 pub fn declined() -> Value {
     json!({"action": "decline"})
 }
+
+/// The most fields of one form that are asked. A form that an agent builds from a list it read (the files of a folder, the columns of a table) has a field for each
+/// row, and each of them is a card to answer: fifty is more than anybody answers in one go, and the rest are left out (`form_cut` says how many).
+pub const MOST_FIELDS: usize = 50;
 
 /// The most that an address may be long. It is shown whole to the person who is asked whether it may be opened, so one that would
 /// not fit in front of them is not one to open.

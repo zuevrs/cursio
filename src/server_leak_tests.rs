@@ -4,7 +4,7 @@
 //! tables of the server, and every one of them goes when the pane does. A pane that is closed while a program of its own is running in it (`ping`, which a shell
 //! starts and waits for) is the case that leaves most to go: the program, and the console it is on.
 
-use super::family_tests::Fixture;
+use super::family_tests::{Fixture, STAND_IN_LIVES};
 use super::verbs_tests::{places, within};
 use super::*;
 use crate::testkit::process_counts::counts_of;
@@ -29,8 +29,8 @@ fn listed(line: &mut Line) -> Vec<wire::PaneInfo> {
     }
 }
 
-/// A pane that no window asked for, whose shell has a program of its own running (`ping`, which waits ten minutes) once the server says so: the number of the pane and
-/// of its shell.
+/// A pane that no window asked for, whose shell has a program of its own running (`ping`, which waits as long as the stand-in of the family tests lives) once the server says so:
+/// the number of the pane and of its shell.
 fn pane_that_runs_a_program(line: &mut Line, home: &Path) -> (u32, u32) {
     pane_under(line, home, None)
 }
@@ -40,7 +40,7 @@ fn pane_under(line: &mut Line, home: &Path, parent: Option<u32>) -> (u32, u32) {
     let launch = Request::Launch(Launch {
         cwd: Some(home.to_string_lossy().into_owned()),
         name: None,
-        input: Some("ping -n 600 127.0.0.1 > nul\r".to_string()),
+        input: Some(format!("ping -n {STAND_IN_LIVES} 127.0.0.1 > nul\r")),
         parent_pane: parent,
         idem: None,
     });

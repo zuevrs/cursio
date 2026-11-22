@@ -73,6 +73,16 @@ impl Engine {
         true
     }
 
+    /// The questions that the agent asked and does not wait for are of the turn that asked them: when it ends, or is stopped, they are released, answered as given up for an agent that
+    /// may be waiting still, and taken out of the window (b2831). They were kept until the agent took them back, and each one that stayed counted against `MOST_WAITING_ASKS`, so an agent
+    /// that took none back left no place for the asks of the turns after it.
+    pub(super) fn later_released(&mut self, out: &mut Vec<Out>) {
+        for pending in std::mem::take(&mut self.later) {
+            out.push(Out::Agent(reply(&pending.id, pending.given_up())));
+            self.window(out, chat::Event::LaterGone { id: pending.chat_id });
+        }
+    }
+
     pub(super) fn permission(&mut self, id: Value, params: &Value, out: &mut Vec<Out>) {
         let (ask, draws) = Ask::of(params, &mut self.transcript);
         for draw in draws {
@@ -382,7 +392,7 @@ impl Engine {
         if text(params, "mode") == Some("url") {
             return self.elicit_link(id, params, out);
         }
-        let Some(mut form) = elicit::form_of(params) else {
+        let Some((mut form, left_out)) = elicit::form_cut(params) else {
             out.push(Out::Agent(reply(&id, elicit::declined())));
             self.say_unread_ask(params, "", out);
             return;
@@ -399,6 +409,9 @@ impl Engine {
         if self.too_many_waiting(&id, &what, elicit::cancelled(), out) {
             return;
         }
+        if left_out > 0 {
+            self.say_fields_left_out(left_out, out);
+        }
         // A form that the agent does not wait for (Codex's `request_user_input_async`) is a capsule in the Thread where there is a window to show one, and is asked as any form
         // where there is none (`air_later`).
         form.later = self.chat.on && air_later::is_async(params);
@@ -410,6 +423,15 @@ impl Engine {
         }
         self.asks.push_back(pending);
         self.queued(out);
+    }
+
+    /// The form that the agent asked for has more fields than are asked (`elicit::MOST_FIELDS`): one line says how many were left out (b2831).
+    fn say_fields_left_out(&mut self, left_out: usize, out: &mut Vec<Out>) {
+        let kept = elicit::MOST_FIELDS;
+        let words = tr_f!("The agent asked {all} questions at once. The first {kept} are asked and {left} are left out.", all = kept + left_out, kept = kept, left = left_out);
+        self.window(out, chat::Event::Note { text: words.clone(), bad: false });
+        let shown = format!("  {}", self.look.dim(&cut(&words, self.room())));
+        self.line(out, Block::Tool, &shown);
     }
 
     /// What the Thread says of a form or a link that the agent asked for and Cursio could not read (build88 h5): that it was asked, how it

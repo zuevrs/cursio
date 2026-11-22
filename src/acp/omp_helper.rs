@@ -19,6 +19,9 @@ const LINE: usize = 150;
 const ROW_LINES: usize = 16;
 /// The most rows of words that one helper is given. A transcript keeps 2,000 calls of a turn, and a helper that talks for ever must not use them up.
 const MOST_ROWS: usize = 200;
+/// The most rows of calls that the file of one helper makes in its card (`Held::file_update`): a helper that made a thousand calls of a tool is not a thousand rows of its card, and the
+/// calls past the bound are said to be left out, as the words are. The calls that the live frames tell are the bridge's own, and are not counted here.
+pub(super) const MOST_CALLS: usize = 200;
 /// The most bytes of one message that are kept while it is said: a runaway message stops growing here.
 const MOST_MESSAGE: usize = 128 << 10;
 /// What the row that says that more words are left out says.
@@ -137,6 +140,9 @@ struct Held {
     left_out: bool,
     /// The calls of the helper that its card has, by the id that omp gave them: a read of its file does not make them again.
     calls: HashSet<String>,
+    /// How many rows of calls its file made (`MOST_CALLS`), and whether the card was told that more are left out.
+    file_calls: usize,
+    calls_left_out: bool,
     /// How many times its file was asked for, which numbers the rows that say so.
     reads: usize,
 }
@@ -327,9 +333,18 @@ impl Held {
                 let Some(id) = update.get("toolCallId").and_then(Value::as_str).map(str::to_string) else { return };
                 if kind == "tool_call" {
                     // A call that the card has from the live frames is the same call: it is not made twice, and neither is its end.
-                    if !self.calls.insert(id.clone()) {
+                    if self.calls.contains(&id) {
                         return;
                     }
+                    // Past the bound no more rows are made, and one line says so, once: what is left out is not remembered either, so the ends of its calls make no rows.
+                    if self.file_calls >= MOST_CALLS {
+                        if !std::mem::replace(&mut self.calls_left_out, true) {
+                            out.extend(row(&format!("{card}:calls-left"), card, HELPER_NOTE, &[tr!("More calls of this helper are left out.").to_string()], true));
+                        }
+                        return;
+                    }
+                    self.file_calls += 1;
+                    self.calls.insert(id.clone());
                     made_now.insert(id.clone());
                 } else if !made_now.contains(&id) {
                     return;

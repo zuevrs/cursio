@@ -2658,9 +2658,10 @@ impl SettingsView {
     }
 }
 
-/// The name of the last part of a path.
+/// The name of the last part of a path, with a slash or a backslash between its parts: a path of Windows is written with backslashes, and a name cut at slashes only was the whole path
+/// on the card of a transfer (b3028). A backslash in the name of a file of a Unix is a letter there, and a file that a person moves is not named with one.
 fn base_name(path: &str) -> &str {
-    path.trim_end_matches('/').rsplit('/').next().unwrap_or(path)
+    path.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
 /// What a person typed as the label of a forward, as it is kept: nothing typed is no label, and a long one is cut to 60 letters where a
@@ -2669,6 +2670,8 @@ fn forward_label(typed: &str) -> Option<String> {
     (!typed.is_empty()).then(|| crate::graphemes::head(typed, 60).to_string())
 }
 
+#[cfg(test)]
+mod base_name_tests;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]

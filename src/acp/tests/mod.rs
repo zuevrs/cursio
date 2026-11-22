@@ -939,7 +939,14 @@ mod hostile_wire_parts;
 mod hostile_fourth;
 mod air;
 mod air_later;
-#[cfg(windows)]
+// A question that the agent does not wait for is released with the turn that asked it, and holds no place against the asks that wait (b2831).
+mod air_later_turn;
+// A form of more fields than a person is asked in one card is cut there, with a line that says so (b2831).
+mod form_fields;
+// The calls that the file of a helper holds are cut at a bound, with a line that says so (b2831).
+mod omp_helper_calls;
+// A tool server of omp's session that does not start is told once, in one quiet line of the Thread's own words (b2948).
+mod omp_tool_server;#[cfg(windows)]
 mod odd_picture_tests;
 // OpenCode's models are asked for by their ids, and its refusal of any other word is a failure of the model and not an answer (b2375).
 mod opencode_model_ids;

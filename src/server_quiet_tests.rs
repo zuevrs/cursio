@@ -18,7 +18,7 @@ fn family(server: &Server) -> mpsc::Receiver<Vec<u8>> {
 
 /// The helper last printed `minutes` ago.
 fn printed_ago(server: &Server, pane: u32, secs: u64) {
-    lock(&server.pane(pane).expect("the pane").inner).printed = Instant::now() - Duration::from_secs(secs);
+    lock(&server.pane(pane).expect("the pane").inner).printed = crate::testkit::past::ago(Duration::from_secs(secs));
 }
 
 fn watch(server: &Server, pane: u32) {
