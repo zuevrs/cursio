@@ -89,6 +89,12 @@ fn drawn(window: &mut Window, cx: &mut App, terminal: &Entity<Terminal>, view: &
     for _ in 0..3 {
         window.render_frame(cx);
     }
+    // The rows of the opened run are still easing in after those frames, and how far they have come depends on the real time that the frames took, so on a machine under load the
+    // press below was aimed at a place where the row of the thought no longer stood. The clock is run past the move before anything is measured or pressed.
+    crate::widgets::advance_clock(Duration::from_millis(600));
+    for _ in 0..3 {
+        window.render_frame(cx);
+    }
     crate::probe::forget();
     window.render_frame(cx);
 }
