@@ -1,6 +1,7 @@
 //! The stops of the track: which levels an agent's `Effort` gets a card for, in the agent's own order, and which stop is its own default.
 //!
-//! Only what is in the agent's own list is drawn: a level is never made up, renamed or put in another order here. A control gets a card
+//! Only what is in the agent's own list is drawn: a level is never made up, renamed or put in another order here, except that a list which the agent gives from the most to the least
+//! (Grok's `Extra High` to `Low`) is the same scale read from its other end. A control gets a card
 //! when it has three to eight levels that go from less to more by the words every agent uses (`low` before `high`), as the track says
 //! `Faster` at its left end and `Smarter` at its right one; anything else (two levels, more than eight, words that have no order) keeps
 //! the rows of the list, which are also the way a screen reader and a script reach every level. The rule is the old slider's
@@ -93,11 +94,17 @@ pub struct Stops {
 impl Stops {
     /// The track of this control, or none where its levels keep the rows of the list (see the top of this file).
     pub fn of(control: &ModelControl) -> Option<Stops> {
-        let levels = &control.levels;
-        // A list with no level lit has no place to put the handle, and a setting with no id cannot be asked for.
+        // A setting with no id cannot be asked for.
         let id = control.levels_id.clone()?;
+        // An agent that lists its levels from the most to the least (Grok: `Extra High`, `High`, `Medium`, `Low`) has the same scale: the track reads it from the other end, the least at
+        // its left, each level as the agent words it (his A1062: Grok's menu kept the row `Effort` and a plain list where every other agent has the track).
+        let mut levels = control.levels.clone();
+        if !in_order(&levels) {
+            levels.reverse();
+        }
+        // A list with no level lit has no place to put the handle.
         let current = levels.iter().position(|level| level.current)?;
-        if !(LEAST_STOPS..=MOST_STOPS).contains(&levels.len()) || !in_order(levels) {
+        if !(LEAST_STOPS..=MOST_STOPS).contains(&levels.len()) || !in_order(&levels) {
             return None;
         }
         let stops: Vec<Stop> = levels

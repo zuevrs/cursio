@@ -6,6 +6,7 @@
 //! `signatures` (the small things of each kind that leave the handle: how many, when, how far, and that none is the same as another kind's)
 //! `resting_mark` (the agent's mark at the first stop, on the bare well), `sprite` (Claude's creature: its cells on the device's pixels and the smear) `dots` (the dots of the stops that the fill has passed) and `fall_off` (how the light of the grid falls along the track for each look) and `mark_stretch` (the agent's mark is asked of the window at one size and stretched on the way to the screen), and `real_levels` (the file of the levels that each agent says today, which the golden scenes' stand-ins must give: equal to the fixtures of `stops`).
 
+mod backwards_levels;
 mod dots;
 mod engine_time;
 mod fall_off;
