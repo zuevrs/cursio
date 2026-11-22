@@ -377,6 +377,11 @@ mod windows_process {
             crate::os_conpty::job_runs(&self.0).is_some_and(|runs| runs > 0)
         }
 
+        /// The numbers of the programs that are in it and run, whatever became of the program that started each; none where the system cannot say.
+        fn pids(&self) -> Vec<u32> {
+            crate::os_conpty::job_pids(&self.0).unwrap_or_default()
+        }
+
         /// Ends every program that is in it, and what they start in the meantime goes in it too, so that none is left.
         fn ends(&self) -> std::io::Result<()> {
             crate::os_conpty::terminate_job(&self.0, ENDED_WITH)
@@ -469,6 +474,12 @@ mod windows_process {
     /// Whether a program of the group `leader` is left: one that the job that holds it still has, and else any that runs under the leader (`any_runs`).
     pub fn group_runs(leader: u32) -> bool {
         held(leader).is_some_and(|job| job.runs()) || any_runs(leader)
+    }
+
+    /// The numbers of the programs that the job that holds the group `leader` has and that run: the leader's own among them while it runs, and those whose parent has ended, which no
+    /// look at the parents reaches. None where nothing holds the group.
+    pub fn held_pids(leader: u32) -> Vec<u32> {
+        held(leader).map_or_else(Vec::new, |job| job.pids())
     }
 
     /// When the program `pid` began, as `procinfo::descendants` tells it: what a test asks to know that a number is still the program that it was.
@@ -647,6 +658,17 @@ pub fn kill_hard_group(pgid: Pid) -> io::Result<()> {
 /// The numbers up to this one are the system's own on Windows (the idle process is 0 and the system itself is 4), and no group.
 #[cfg(windows)]
 const SYSTEM_PROCESSES: Pid = 4;
+
+/// The programs of the group `pgid` that the job that holds it has (`guard_group`), as `procinfo::group_members` lists a group on Windows, where a program that was
+/// started under the agent stays in the job when the program that started it has ended. A group that nobody holds has no list: what runs under its leader is found
+/// by the parents of the programs, as it was.
+#[cfg(windows)]
+pub fn held_group_members(pgid: Pid) -> Vec<Pid> {
+    if pgid <= SYSTEM_PROCESSES {
+        return Vec::new();
+    }
+    windows_process::held_pids(pgid as u32).into_iter().filter_map(|pid| Pid::try_from(pid).ok()).collect()
+}
 
 /// Says to every program of the group `pgid` that its terminal is gone (`SIGHUP`), and lets one that was stopped go on to hear it (`SIGCONT`).
 #[cfg(unix)]

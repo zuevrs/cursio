@@ -46,9 +46,34 @@ pub struct Look {
 /// What each row of the tree is marked with, by the id of the row.
 pub type Looks = Rc<RefCell<HashMap<SharedString, Look>>>;
 
+/// Goes between the text that a path is shown as and the letters that it is written with, for a path that has a name which is not text.
+const NOT_TEXT: char = '\u{1e}';
+
+/// The path as text that tells it from every other: the path itself when it is text, as it always was. A name with a letter that no text has (a Unix file name of any bytes, a Windows one
+/// with half of a pair of letters) is told as the text that it is lossily made into, and then the letters that it has, so that two such names do not have one id.
+fn text_of(path: &Path) -> String {
+    match path.to_str() {
+        Some(text) => text.to_string(),
+        None => format!("{}{NOT_TEXT}{}", path.to_string_lossy(), letters_of(path)),
+    }
+}
+
+/// The letters of a path, one number for each, as it is held by the system that this program runs on.
+#[cfg(windows)]
+fn letters_of(path: &Path) -> String {
+    use std::os::windows::ffi::OsStrExt as _;
+    path.as_os_str().encode_wide().map(|unit| format!("{unit:04x}")).collect()
+}
+
+#[cfg(unix)]
+fn letters_of(path: &Path) -> String {
+    use std::os::unix::ffi::OsStrExt as _;
+    path.as_os_str().as_bytes().iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 /// What a row is told apart from the others by: the path of a file or a folder.
 fn id_of(path: &Path) -> SharedString {
-    SharedString::from(path.to_string_lossy().into_owned())
+    SharedString::from(text_of(path))
 }
 
 /// What a file is, as far as its picture says: told by its name (a lock file is one by what it is called, and a dotfile has no
@@ -188,7 +213,7 @@ fn level(rows: &[Row], at: &mut usize, depth: usize, parent: &Path) -> Vec<TreeI
                     let mut inside = if *open { level(rows, at, at_depth + 1, &entry.path) } else { Vec::new() };
                     if inside.is_empty() {
                         let (what, said) = if *open { ("empty", tr!("Empty")) } else { ("shut", "") };
-                        let id = format!("{}{STAND_IN}{what}", entry.path.display());
+                        let id = format!("{}{STAND_IN}{what}", text_of(&entry.path));
                         inside.push(TreeItem::new(id, said).disabled(true));
                     }
                     item = item.children(inside).expanded(*open);
@@ -200,7 +225,7 @@ fn level(rows: &[Row], at: &mut usize, depth: usize, parent: &Path) -> Vec<TreeI
                     break;
                 }
                 *at += 1;
-                let id = format!("{}{STAND_IN}more", parent.display());
+                let id = format!("{}{STAND_IN}more", text_of(parent));
                 items.push(TreeItem::new(id, tr_f!("and {count} more", count = count)).disabled(true));
             }
             Row::Waiting { depth: at_depth } => {
@@ -208,7 +233,7 @@ fn level(rows: &[Row], at: &mut usize, depth: usize, parent: &Path) -> Vec<TreeI
                     break;
                 }
                 *at += 1;
-                let id = format!("{}{STAND_IN}waiting", parent.display());
+                let id = format!("{}{STAND_IN}waiting", text_of(parent));
                 items.push(TreeItem::new(id, tr!("Reading\u{2026}")).disabled(true));
             }
         }
@@ -546,6 +571,8 @@ mod stand_in_tests;
 mod tip_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod tree_click_tests;
+#[cfg(test)]
+mod id_tests;
 
 #[cfg(test)]
 mod tests {

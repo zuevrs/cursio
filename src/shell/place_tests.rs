@@ -237,3 +237,6 @@ fn the_key_of_the_quick_entry_bar_is_asked_for_with_the_others_and_a_key_that_an
     assert!(!after.iter().any(|line| line.starts_with("key of QuickEntry")), "and it is not asked for again: {after:?}");
     assert_eq!(o.shell.read_with(cx, |shell, _| shell.place.keys.len()), 2);
 }
+
+// A key that replaces another is asked of the system while the old one is held, and a refusal leaves the old one (b3117).
+mod keep_tests;

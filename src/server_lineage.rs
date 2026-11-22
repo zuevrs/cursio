@@ -33,6 +33,9 @@ struct Kept {
     path: Option<PathBuf>,
     /// Changed since the last write.
     dirty: bool,
+    /// The file was there and could not be read when the memory began (`lineage::Read::Unreadable`): what is in it is not known, so nothing is written over it. The memory is kept here until
+    /// a read finds the file free, and is put after what it has (`Lineage::adopt`).
+    unread: bool,
 }
 
 /// What a pane says of itself that the memory keeps: its agent, its session and its folder, and how its turn stands.
@@ -147,25 +150,51 @@ fn same_rows(a: &[wire::Closed], b: &[wire::Closed]) -> bool {
 
 impl Server {
     /// Starts keeping the memory in `dir`: reads the file there (one that is damaged or newer is read as empty and kept beside as
-    /// `lineage.json.bad`), turns every helper that was still open into Lost, for the server that held it is gone, and writes at once. What
-    /// the reading found.
+    /// `lineage.json.bad`), turns every helper that was still open into Lost, for the server that held it is gone, and writes at once. A file that another
+    /// program holds open is read when it lets go; one that is held for good is not read and not written over, and what this server learns is kept
+    /// until the file can be read (`lineage_flush`). What the reading found.
     pub(super) fn remember_in(&self, dir: &std::path::Path) -> lineage::Read {
         let path = dir.join(lineage::FILE);
         let (lineage, read) = Lineage::load(&path, scrollsave::now());
-        *lock(&self.memory.kept) = Kept { lineage, path: Some(path), dirty: true };
+        let unread = read == lineage::Read::Unreadable;
+        if unread {
+            eprintln!("cursio: {} cannot be read now (another program has it open), so it is left as it is and what is learned is kept in memory until it can be read", path.display());
+        }
+        *lock(&self.memory.kept) = Kept { lineage, path: Some(path), dirty: true, unread };
         let _ = self.lineage_flush();
         read
     }
 
-    /// Writes the file when something changed since the last write, whole or not at all (`atomic_file`). Called with no pane's lock held.
+    /// Writes the file when something changed since the last write, whole or not at all (`atomic_file`). Called with no pane's lock held. A file that could not be read when the
+    /// memory began is read again first: while it cannot be, nothing is written and the memory stays here for the next try; once it can, what it has and what this
+    /// server learned are one memory (`Lineage::adopt`), and that is what is written. A memory that knows nothing of the file is never put over it.
     pub(super) fn lineage_flush(&self) -> std::io::Result<()> {
         let _one_write = lock(&self.memory.writing);
-        // A copy is taken under the lock and written outside it: the disk is waited for, and no pane waits for the disk.
-        let (path, lineage) = {
-            let mut kept = lock(&self.memory.kept);
+        let (path, unread) = {
+            let kept = lock(&self.memory.kept);
             let Some(path) = kept.path.clone().filter(|_| kept.dirty) else { return Ok(()) };
+            (path, kept.unread)
+        };
+        // The file is read outside the lock: the disk is waited for, and no pane waits for the disk. It is asked once, for the next tick asks again.
+        let earlier = if unread {
+            let now = scrollsave::now();
+            match Lineage::load_within(&path, now, std::time::Duration::ZERO) {
+                (_, lineage::Read::Unreadable) => return Ok(()),
+                (earlier, _) => Some((earlier, now)),
+            }
+        } else {
+            None
+        };
+        // A copy is taken under the lock and written outside it, for the same reason.
+        let lineage = {
+            let mut kept = lock(&self.memory.kept);
+            if let Some((mut earlier, now)) = earlier {
+                earlier.adopt(&kept.lineage, now);
+                kept.lineage = earlier;
+                kept.unread = false;
+            }
             kept.dirty = false;
-            (path, kept.lineage.clone())
+            kept.lineage.clone()
         };
         let written = lineage.save(&path);
         if written.is_err() {

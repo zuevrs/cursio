@@ -41,6 +41,21 @@ pub struct Tree {
     version: u64,
 }
 
+/// The names that `path` has below `root`, when it is in it: by their words as the system tells them apart (a Windows disk does not tell `App` from `app`), with the `.` and `..` of the
+/// path read out, so that one that climbs out of the root is no folder of it whatever it begins with (`root/..` is the folder above). None where it is not in the root.
+fn names_below(root: &Path, path: &Path) -> Option<Vec<std::ffi::OsString>> {
+    use std::path::Component;
+    let plain = crate::sessions::collapsed(path)?;
+    if !crate::os_fs::is_within(&plain, root) {
+        return None;
+    }
+    let names = plain.components().skip(root.components().count()).filter_map(|part| match part {
+        Component::Normal(name) => Some(name.to_os_string()),
+        _ => None,
+    });
+    Some(names.collect())
+}
+
 impl Tree {
     /// The files of a project, its first level open.
     pub fn new(root: PathBuf) -> Tree {
@@ -146,16 +161,16 @@ impl Tree {
             }
             return;
         }
-        let Ok(inside) = path.strip_prefix(&self.root) else { return };
+        let Some(inside) = names_below(&self.root, path) else { return };
         let mut at = self.root.clone();
         let mut changed = false;
-        for part in inside.components() {
+        for name in inside {
             if !self.open.contains(&at) {
                 self.open.insert(at.clone());
                 self.read(&at.clone());
                 changed = true;
             }
-            at.push(part);
+            at = self.spelled_in(&at, &name);
         }
         // The folder the path is, when it is one (what is on another computer is told by the pane being there).
         if at != self.root && (self.far || at.is_dir()) && !self.open.contains(&at) {
@@ -166,6 +181,17 @@ impl Tree {
         if changed {
             self.bump();
         }
+    }
+
+    /// The path of `name` in the folder `dir`, as the listing of the folder spells it where it has one: a Windows disk tells a folder under any letters, but a folder is open under the
+    /// spelling that its listing gives it (`rows` look for it so), so a path in other letters than the disk's has to be put in the disk's.
+    fn spelled_in(&self, dir: &Path, name: &std::ffi::OsStr) -> PathBuf {
+        let plain = dir.join(name);
+        if !cfg!(windows) {
+            return plain;
+        }
+        let listed = self.listings.get(dir).and_then(|listing| listing.entries.iter().find(|entry| crate::os_fs::same_place(&entry.path, &plain)));
+        listed.map_or(plain, |entry| entry.path.clone())
     }
 
     /// Reads the open folders again. Whether anything changed is the answer.
@@ -1348,3 +1374,5 @@ mod names_tests;
 
 #[cfg(all(test, windows))]
 mod relative_windows_tests;
+#[cfg(test)]
+mod reveal_guard_tests;

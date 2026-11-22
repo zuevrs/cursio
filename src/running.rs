@@ -517,10 +517,16 @@ fn plain(line: &str) -> String {
 
 /// The signal of a Stop: to the process that was listed and to no other. A number that has been given to another program since (it began at
 /// another second than the one listed) is not touched, and nor is one that is gone: both are what was asked for, nothing to do.
+///
+/// On Windows ending a program does not end what it started (a dev server that a launcher began goes on when the launcher is ended, and nothing is left that shows it), so a Stop ends the
+/// program that was listed and everything that runs under it, as ending a group does (`os_process::kill_hard_group`, `terminate_group`). A Unix signals the one process.
 pub fn end(stop: &Do) -> Result<(), String> {
     if procinfo::started_secs(stop.pid) != Some(stop.started) {
         return Ok(());
     }
+    #[cfg(windows)]
+    let sent = if stop.hard { crate::os_process::kill_hard_group(stop.pid) } else { crate::os_process::terminate_group(stop.pid) };
+    #[cfg(not(windows))]
     let sent = if stop.hard { crate::os_process::kill_hard(stop.pid) } else { crate::os_process::terminate(stop.pid) };
     match sent {
         Err(error) if is_gone(&error) => Ok(()),
@@ -553,3 +559,5 @@ mod listed_tests;
 mod own_tests;
 #[cfg(all(test, windows))]
 mod windows_end_tests;
+#[cfg(all(test, windows))]
+mod family_tests;

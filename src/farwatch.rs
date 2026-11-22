@@ -165,12 +165,23 @@ impl Row {
         }
     }
 
-    /// Where it works, as the rail says it: the name of its tab, else the last of its folder.
+    /// Where it works, as the rail says it: the name of its tab, else the last of its folder, as the computer that has the pane writes the folder (`last_name`).
     fn place(&self) -> Option<String> {
-        self.name.clone().or_else(|| {
-            let folder = self.folder.as_deref()?.trim_end_matches('/');
-            Some(folder.rsplit('/').next().filter(|last| !last.is_empty()).unwrap_or("/").to_string())
-        })
+        self.name.clone().or_else(|| self.folder.as_deref().map(last_name))
+    }
+}
+
+/// The last name of a folder of another computer, as that computer writes it (the first letters of a path say what kind it is: `far_path::Style::of`). A Windows computer cuts a folder at `\` and at
+/// `/` (`C:\Users\me\api` is `api`, the root of a disk is itself, `D:\`, and a share `\\box\share\team` is `team`); any other computer cuts at `/` alone, where a `\` is a letter of a name
+/// (`/home/me/we\ird`). A folder that says nothing of its computer is cut at `/`, as it always was, and one that is all separators is the root.
+fn last_name(folder: &str) -> String {
+    use crate::far_path::Style;
+    let windows = Style::of(folder) == Some(Style::Windows);
+    let mut names = folder.split(|ch: char| ch == '/' || (windows && ch == '\\')).filter(|name| !name.is_empty());
+    match names.next_back() {
+        None => (if windows { "\\" } else { "/" }).to_string(),
+        Some(drive) if windows && drive.ends_with(':') && names.next().is_none() => format!("{drive}\\"),
+        Some(name) => name.to_string(),
     }
 }
 
@@ -478,6 +489,8 @@ mod banner_tests;
 mod hostile_tests;
 #[cfg(test)]
 mod twice_tests;
+#[cfg(test)]
+mod windows_place_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

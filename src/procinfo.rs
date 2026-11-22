@@ -564,7 +564,7 @@ fn front_of(root: u32, rows: &[Row], started: impl Fn(u32) -> Option<u64>) -> Op
 /// ending that makes it a program (`ping.exe` is `ping`; `.com`, `.cmd` and `.bat` go the same way), the letters as the file has them, except that a
 /// name that is all capitals (the system lists its own programs so, `PING.EXE`) is told as a person types it, in small ones.
 #[cfg(any(windows, test))]
-fn program_name(exe: &str) -> String {
+pub(crate) fn program_name(exe: &str) -> String {
     let file = exe.rsplit(['\\', '/']).next().unwrap_or(exe);
     let name = [".exe", ".com", ".cmd", ".bat"]
         .iter()
@@ -961,11 +961,20 @@ pub fn group_members(group: Pid) -> Vec<Pid> {
         .collect()
 }
 
-/// A Windows console has no process group to ask after here (M4): none.
+/// The programs of the group `group` on Windows, which has no number of a group to ask after: the job that holds the group (`os_process::guard_group`) has them, the leader's own
+/// number among them while it runs, and a program whose parent has ended stays in it, as it stays in its group on a Unix, where no look at the parents reaches it. A group that nobody
+/// holds has none listed: what runs under its leader is found by the parents (`child_tree`). A console host that the system started beside a program is no program of the group.
 #[cfg(windows)]
 pub fn group_members(group: Pid) -> Vec<Pid> {
-    let _ = group;
-    Vec::new()
+    if group <= 0 {
+        return Vec::new();
+    }
+    let members = crate::os_process::held_group_members(group);
+    if members.is_empty() {
+        return members;
+    }
+    let hosts: Vec<u32> = windows_list::processes().into_iter().filter(|row| is_console_host(&row.exe)).map(|row| row.pid).collect();
+    members.into_iter().filter(|member| u32::try_from(*member).is_ok_and(|pid| !hosts.contains(&pid))).take(TREE_MOST).collect()
 }
 
 /// The file that the process `pid` prints to (its standard output), when that is a file: `npm run dev > dev.log`. A pipe, a socket and a
@@ -1895,7 +1904,10 @@ mod tests {
         let pid = Pid::try_from(child.id()).unwrap();
         assert_eq!(comm_of(pid).as_deref(), Some("ping"), "the file's name, as a person says it, and no command line");
         let first = started_secs(pid).expect("it runs, so it has a time");
-        assert!(first >= began && first <= now + 5, "{first}");
+        // The upper bound is the clock after the start, and not the clock from before it plus five seconds as it was: a machine that is busy with a thousand tests can take longer than that to start
+        // a program, and a time that is yet to come is one that is after the clock at the moment it was read.
+        let after = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        assert!(first >= began && first <= after + 1, "first {first}, began {began}, after {after}");
         assert!(!is_zombie(pid));
 
         child.kill().unwrap();
