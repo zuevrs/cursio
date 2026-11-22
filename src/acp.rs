@@ -29,6 +29,8 @@ mod list;
 // A session copied for a fork of omp (`session/fork` by a session id): the copy, and the removing of it when a side ends.
 pub(crate) mod omp_copy;
 mod omp_facts;
+// The `form` that omp 19.1.0 asks its `ask` tool by: the HTML read, the card that it is asked by, and the answer that is checked before it is sent.
+pub(crate) mod omp_form;
 // What a helper of omp says in its card: its words, as rows of the card (the calls of it are told by `omp_rpc`).
 mod omp_helper;
 // What a start line of omp's own protocol is, in either of its two modes (`--mode rpc`, `--mode rpc-ui`): the one place that reads those words.

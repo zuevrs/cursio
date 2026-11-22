@@ -999,3 +999,5 @@ mod claude_helper_record;
 mod omp_multi_select_tests;
 // Where a Thread of a test keeps the messages that wait in its queue for a crash: in a folder of its own, so that a Thread that goes back to a session is not given the words of another test.
 mod queue_in_its_own_folder;
+// omp 19.1.0 asks its `ask` tool as one `form` request with a page of HTML: the form read, the card, the answer and the bridge (b3661).
+mod omp_form_tests;

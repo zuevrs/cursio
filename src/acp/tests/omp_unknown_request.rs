@@ -1,8 +1,8 @@
-//! A question that omp 19.1.0 asks by a method this build does not name (backlog b3295, step 1: omp's changelog has a `form`, which is not among the twelve methods
-//! that the bridge was audited for, `omp_surface.rs`). The decoder used to read nothing of such a line, so the program that reads omp's output cancelled it by its id and
-//! the Thread said nothing: a person saw omp's turn go on with no word of why. Now the line is read as an ask of a method that is not known, the bridge answers it with
-//! the same cancel at once (omp holds its turn until it is answered), and the Thread says in plain words that omp asked for something this build cannot show yet. The
-//! shape of omp's own `form` is not known here, so the tests name the method and nothing of its fields.
+//! A question that omp asks by a method this build does not name (backlog b3295, step 1). The decoder used to read nothing of such a line, so the program that reads omp's
+//! output cancelled it by its id and the Thread said nothing: a person saw omp's turn go on with no word of why. Now the line is read as an ask of a method that is not
+//! known, the bridge answers it with the same cancel at once (omp holds its turn until it is answered), and the Thread says in plain words that omp asked for something
+//! this build cannot show yet. The first method that this stood in for, omp 19.1.0's `form`, is asked as a card now (`omp_form_tests.rs`, b3661), so these tests name a
+//! method that no omp has and nothing of its fields.
 
 use super::*;
 use crate::acp::omp_rpc::{
@@ -13,8 +13,8 @@ use crate::acp::wire::Message;
 /// What the Thread says, as the bridge words it.
 const WORDS: &str = "omp asked for something this build cannot show yet, so it was cancelled.";
 
-/// A line with an id and a method that no part of this build names (`form`, as omp 19.1.0 spells one of its new asks).
-const FORM: &str = r#"{"type":"extension_ui_request","id":"x1","method":"form","title":"Deploy","fields":[{"name":"env","kind":"text"}]}"#;
+/// A line with an id and a method that no part of this build names (a made-up one: omp 19.1.0's own `form` is read since b3661, `omp_form_tests.rs`).
+const FUTURE: &str = r#"{"type":"extension_ui_request","id":"x1","method":"pick_files","title":"Deploy","fields":[{"name":"env","kind":"text"}]}"#;
 
 /// What one line of omp's makes the bridge send back to omp, and what it tells the engine.
 fn said_to_both(line: &str) -> (Vec<String>, Vec<Message>) {
@@ -58,17 +58,17 @@ fn line_of(mut frame: Value) -> String {
 #[test]
 fn a_request_by_a_method_this_build_does_not_name_is_cancelled_at_once_and_the_thread_says_so() {
     // The line is read now, so the program that reads omp's output hands it to the bridge and no longer cancels it as a line that it could not read.
-    assert!(matches!(parse_stdout_frame(FORM), Some(RpcStdoutFrame::Event(RpcEvent::ExtensionUiRequest(_)))), "the line is read as an ask");
-    let (to_omp, updates) = bridged(FORM);
+    assert!(matches!(parse_stdout_frame(FUTURE), Some(RpcStdoutFrame::Event(RpcEvent::ExtensionUiRequest(_)))), "the line is read as an ask");
+    let (to_omp, updates) = bridged(FUTURE);
     let sent: Vec<Value> = to_omp.iter().map(|line| serde_json::from_str(line).expect("a line of JSON")).collect();
     assert_eq!(sent, [json!({"type": "extension_ui_response", "id": "x1", "cancelled": true})], "one cancel, by the id of the ask");
-    assert_eq!(to_omp, [cancel_for_unread_dialog(FORM).expect("the program's own cancel")], "the line that the program gives to what it cannot read");
+    assert_eq!(to_omp, [cancel_for_unread_dialog(FUTURE).expect("the program's own cancel")], "the line that the program gives to what it cannot read");
     assert_eq!(updates, [notice("warning", WORDS)], "and one note");
 }
 
 #[test]
 fn the_plain_translations_of_the_line_say_nothing_because_only_the_bridge_answers_it() {
-    let Some(RpcStdoutFrame::Event(event)) = parse_stdout_frame(FORM) else { panic!("the line is read as an ask") };
+    let Some(RpcStdoutFrame::Event(event)) = parse_stdout_frame(FUTURE) else { panic!("the line is read as an ask") };
     // A note of it with no cancel to go with it would tell a person of an ask that omp is still waiting on, so the note is made where the cancel is.
     assert!(translate_event_to_chat(&event, 1).is_empty(), "no row of the Thread is made of it alone");
     assert!(translate_event_to_acp("s1", &event, 1).is_empty(), "and no update of the engine");
@@ -79,7 +79,7 @@ fn the_note_is_a_row_that_a_person_reads_and_no_fault_and_no_quiet_line() {
     let mut talk = Talk::new(chatty());
     talk.up();
     talk.heard();
-    for update in bridged(FORM).1 {
+    for update in bridged(FUTURE).1 {
         talk.update(update);
     }
     let told = talk.heard();
@@ -95,7 +95,7 @@ fn the_note_is_a_row_that_a_person_reads_and_no_fault_and_no_quiet_line() {
 
 #[test]
 fn the_words_name_omp_and_say_what_is_missing_without_a_word_of_the_workshop() {
-    let [update] = <[Value; 1]>::try_from(bridged(FORM).1).expect("one note");
+    let [update] = <[Value; 1]>::try_from(bridged(FUTURE).1).expect("one note");
     let said = update["message"].as_str().expect("words").to_lowercase();
     assert!(said.contains("omp") && said.contains("cannot show"), "{said}");
     for word in ["request", "frame", "method", "protocol", "wire", "rpc", "json"] {
@@ -106,9 +106,9 @@ fn the_words_name_omp_and_say_what_is_missing_without_a_word_of_the_workshop() {
 #[test]
 fn a_line_with_no_id_to_answer_by_is_a_notification_and_gives_nothing() {
     for (what, frame) in [
-        ("no id", json!({"type": "extension_ui_request", "method": "form"})),
-        ("an empty id", json!({"type": "extension_ui_request", "id": "", "method": "form"})),
-        ("an id that is no text", json!({"type": "extension_ui_request", "id": 7, "method": "form"})),
+        ("no id", json!({"type": "extension_ui_request", "method": "pick_files"})),
+        ("an empty id", json!({"type": "extension_ui_request", "id": "", "method": "pick_files"})),
+        ("an id that is no text", json!({"type": "extension_ui_request", "id": 7, "method": "pick_files"})),
     ] {
         let (to_omp, updates) = bridged(&frame.to_string());
         assert!(to_omp.is_empty() && updates.is_empty(), "{what}: nothing is sent back and nothing is said: {to_omp:?} {updates:?}");
@@ -149,7 +149,7 @@ fn a_known_question_is_still_put_to_the_person_and_not_cancelled() {
 #[test]
 fn the_id_that_comes_back_is_one_line_whatever_it_holds() {
     let hostile = "x\"}\r\n{\"type\":\"abort\"}\u{2028}";
-    let line = json!({"type": "extension_ui_request", "id": hostile, "method": "form"}).to_string();
+    let line = json!({"type": "extension_ui_request", "id": hostile, "method": "pick_files"}).to_string();
     let (to_omp, _) = bridged(&line);
     let [reply] = <[String; 1]>::try_from(to_omp).expect("one reply");
     assert!(!reply.contains(['\n', '\r']), "{reply:?}: a second line would be a command that omp reads");
