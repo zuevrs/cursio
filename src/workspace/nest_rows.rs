@@ -15,8 +15,23 @@ use crate::sidebar_nest::{Family, Nest};
 pub(super) const NEST_IN: f32 = 16.0;
 
 /// How far from the left of a row the hairline stands: the middle of the row's mark, which is what the helpers of a Manager hang from.
-fn guide_x() -> f32 {
+pub(super) fn guide_x() -> f32 {
     controls::MD + tabs::DISC / 2.0
+}
+
+/// The colour of the hairline and of its elbows: the edge of the ground the rows stand on.
+fn guide_ink(theme: &Theme) -> gpui_kit::Hsla {
+    design::edge(theme, Tone::Ground)
+}
+
+/// How long the elbow is where the hairline turns into a row, in points: the card of a tab draws one into each row that another began (`tab_facts`); the list, which has the row's own
+/// mark right beside the line, has none.
+pub(super) const ELBOW: f32 = 3.0;
+
+/// The elbow of the hairline into a row: `ELBOW` long, one point high, at the middle of the row's height, in the hairline's own ink. `from` is where the hairline stands from the left of
+/// the row, which the elbow starts after.
+pub(super) fn elbow(from: f32, theme: Theme) -> gpui_kit::AnyElement {
+    div().absolute().top(gpui_kit::relative(0.5)).left(px(from + 1.0)).w(px(ELBOW)).h(px(1.0)).bg(guide_ink(&theme)).into_any_element()
 }
 
 /// The piece of the hairline that a row draws, `height` tall: a Manager's row draws it from under its mark to its foot, and only while a helper is listed
@@ -31,7 +46,7 @@ pub(super) fn guide(nest: &Nest, height: f32, theme: Theme) -> Option<gpui_kit::
         Nest::Kid { last: true } => (0.0, height / 2.0),
         _ => return None,
     };
-    Some(div().absolute().top(px(top)).left(px(guide_x())).w(px(1.0)).h(px(length)).bg(design::edge(&theme, Tone::Ground)).into_any_element())
+    Some(div().absolute().top(px(top)).left(px(guide_x())).w(px(1.0)).h(px(length)).bg(guide_ink(&theme)).into_any_element())
 }
 
 /// The ink of a helper's name: a helper that is done or at rest goes dim, so that the list reads the ones that work and ask first. A row that is picked

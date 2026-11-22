@@ -19,6 +19,7 @@ use crate::agent_row;
 use crate::controls::card_kit;
 use crate::design::card as anatomy;
 use crate::facts::{self, Facts, Last};
+use crate::sidebar_nest::Nest;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 mod fit;
@@ -588,6 +589,52 @@ const PANE_GLYPH: f32 = crate::controls::ICON;
 /// What is kept free of the line under a name when its facts are fitted: the measure of a line is not the box's to the last hair, and a text that fills its box to the pixel is cut by the next frame.
 const SLACK: f32 = 4.0;
 
+/// How tall the hairline of the list's helpers is laid for a row of the card, which is as tall as its lines are: more than any row has, and kept to the part of the row it is for (`guide_pieces`).
+const TALL: f32 = 400.0;
+
+/// Which piece of the hairline a row of the card's lists draws, from whether each row is one that another pane began (`ProgramRow::kid`). A row that has others under it hangs the line from under
+/// its mark; each of the others draws it down through its row, and the last of them down to its middle, where the elbow turns into the row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Guide {
+    /// A row that others stand under: from under its mark to its foot.
+    UnderMark,
+    /// A row of the others with one more of them after it: all of its height.
+    Through,
+    /// The last of the others: down to its middle.
+    Last,
+}
+
+/// The piece of the hairline that the row at `at` draws, among rows of which `kids` says whether each was begun by another: none for a row that has none under it and is none of theirs.
+fn guide_of(kids: &[bool], at: usize) -> Option<Guide> {
+    let under = kids.get(at + 1).copied().unwrap_or(false);
+    match (kids.get(at).copied().unwrap_or(false), under) {
+        (false, true) => Some(Guide::UnderMark),
+        (true, true) => Some(Guide::Through),
+        (true, false) => Some(Guide::Last),
+        (false, false) => None,
+    }
+}
+
+/// What a row of the card draws for its `guide`: the hairline of the list's helpers (`nest_rows::guide`) at the middle of the mark of the row above, and the elbow into each of the rows under it. The
+/// helper draws the hairline of a row of the list by a height it is told; the card's rows are as tall as their lines say, so it is laid tall and kept to the part of the row that it is for, and it runs on
+/// over the gap to the next row, where the pieces of two rows are one line. The rows stand `nest_rows::NEST_IN` in, as the list's do.
+fn guide_pieces(guide: Option<Guide>, kid: bool, theme: Theme) -> Vec<gpui_kit::AnyElement> {
+    let Some(guide) = guide else { return Vec::new() };
+    let Some(hairline) = nest_rows::guide(&Nest::Kid { last: false }, TALL, theme) else { return Vec::new() };
+    let (middle, gap) = (PROGRAM_MARK / 2.0, px(-anatomy::ROW_GAP));
+    let area = div().absolute().left(px(middle - nest_rows::guide_x())).w(px(nest_rows::guide_x() + 1.0)).overflow_hidden().child(hairline);
+    let area = match guide {
+        Guide::UnderMark => area.top(gpui_kit::relative(0.5)).mt(px(PROGRAM_MARK / 2.0)).bottom(gap),
+        Guide::Through => area.top_0().bottom(gap),
+        Guide::Last => area.top_0().bottom(gpui_kit::relative(0.5)),
+    };
+    let mut pieces = vec![area.into_any_element()];
+    if kid {
+        pieces.push(nest_rows::elbow(middle, theme));
+    }
+    pieces
+}
+
 #[cfg(test)]
 thread_local! {
     /// The line under the name of each row as the frames since the last clear fitted it (tests only): what a window test measures against the box that drew it.
@@ -622,7 +669,7 @@ fn place_room(said: &agent_row::Row, memory: Option<&str>, window: &Window) -> f
         }
         None => memory.map_or(0.0, |memory| fit::measure(window, memory, agent_row::END_SIZE, false)),
     };
-    let kid = if said.kid { agent_row::KID } else { 0.0 };
+    let kid = if said.kid { nest_rows::NEST_IN } else { 0.0 };
     let name = if said.beside { fit::measure(window, &said.name, agent_row::NAME_SIZE, false) + agent_row::BESIDE_GAP } else { 0.0 };
     (ROOM - end - kid - name - SLACK).max(0.0)
 }
@@ -719,6 +766,7 @@ impl Render for FactsCard {
         // folder under it, and at the right how it stands in the colour of how it stands (a program that runs has no word). What another pane
         // began is a step in and has the branch that its own tab has (`tab_started_by`); a row is a link to its pane, in this tab or in another.
         let programs = (!self.programs.is_empty()).then(|| {
+            let kids: Vec<bool> = self.programs.iter().map(|listed| listed.row.kid).collect();
             let rows = self.programs.iter().enumerate().map(|(at, listed)| {
                 let (row, pane) = (&listed.row, listed.row.pane);
                 let (tint, face) = row.mark.clone();
@@ -744,6 +792,8 @@ impl Render for FactsCard {
                         },
                     },
                 )
+                .when(row.kid, |this| this.pl(px(nest_rows::NEST_IN)))
+                .children(guide_pieces(guide_of(&kids, at), row.kid, theme))
                 .id(("tab-program", u64::from(pane)))
                 .when(listed.link, |this| {
                         this.cursor_pointer().hover(|style| style.bg(controls::hover_fill(&theme))).on_click(cx.listener(
@@ -808,6 +858,7 @@ impl Render for FactsCard {
         // at the right how the pane stands in the colour its dot has, or else what it holds in memory, never both. A press on a row brings its pane in front and the card goes, as a press on a row of the list of programs does.
         let pane_list = (!self.entries.is_empty()).then(|| {
             let shown = self.entries.len().min(facts::PROGRAMS_SHOWN);
+            let kids: Vec<bool> = self.entries.iter().take(shown).map(|entry| entry.row.kid).collect();
             let rows = self.entries.iter().take(shown).enumerate().map(|(at, entry)| {
                 let (row, pane) = (&entry.row, entry.row.pane);
                 let (_, face) = row.mark.clone();
@@ -845,6 +896,8 @@ impl Render for FactsCard {
                         },
                     },
                 )
+                .when(row.kid, |this| this.pl(px(nest_rows::NEST_IN)))
+                .children(guide_pieces(guide_of(&kids, at), row.kid, theme))
                 .id(("tab-card-row", u64::from(pane)))
                 .when(entry.link, |this| {
                         this.cursor_pointer().hover(|style| style.bg(controls::hover_fill(&theme))).on_click(cx.listener(
@@ -1325,6 +1378,10 @@ mod pane_rows_tests;
 #[cfg(test)]
 #[path = "tab_facts/fit_unit_tests.rs"]
 mod fit_unit_tests;
+
+#[cfg(test)]
+#[path = "tab_facts/guide_tests.rs"]
+mod guide_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "tab_facts/fit_tests.rs"]
