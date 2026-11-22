@@ -4,7 +4,6 @@
 use super::hermes;
 use crate::vendors::launch_folder::LaunchFolder;
 use crate::vendors::mode_look::ModeKind;
-use crate::vendors::power::NO_POWER;
 use crate::vendors::session_facts::{ForkOnScreen, InAThread};
 use crate::vendors::session_picks::NO_PICKS;
 use crate::vendors::terminal_picks::TerminalPicks;
@@ -19,9 +18,12 @@ fn its_quirks_are_the_default_ones_until_a_recorded_turn_differs_from_what_the_p
 }
 
 #[test]
-fn what_its_start_line_can_change_is_not_known_so_nothing_is_named_and_nothing_is_refused() {
+fn what_its_start_line_can_change_is_one_word_and_the_other_slices_of_the_card_are_still_the_quiet_value() {
     let spec = hermes();
-    assert_eq!(spec.power, NO_POWER, "its permission choice is an option of the session (`edit_approval_policy`), and the descriptions of its modes speak of edits only, so no level is written and no word is named");
+    // Mended to the new fact (the real look of 2026-11-21, item 5): this said that its `power` is `NO_POWER` and that no word is named; its `--help` says what `--yolo` does, so the card names that one
+    // word and nothing else (`power.rs` of this folder holds what it means), and its permission choice is still an option of the session whose modes name no level.
+    assert_eq!(spec.power.words.len(), 1, "one word is named: `--yolo`");
+    assert!(spec.power.mode_power.is_empty() && spec.power.bare.is_none(), "the descriptions of its modes speak of edits only, so no level of a mode is written");
     assert_eq!(spec.session_picks, NO_PICKS);
     assert_eq!(spec.terminal_picks, TerminalPicks::NONE, "the id that a Thread shows (`custom:glm-5.3-flash`) is not the model that the screen's own line reads");
     // Its `--help` has `-m/--model MODEL` and says that it applies to `-z/--oneshot` and `--tui`; a pane of it runs plain `hermes`, so no flag is named (`seen.rs` runs the refusal).

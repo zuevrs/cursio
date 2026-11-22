@@ -179,11 +179,24 @@ pub const SPEC: VendorSpec = VendorSpec {
         light: Hue { base: 0xBE123C, glow: 0xE04468 },
         ramp: Ramp::Strokes,
     },
-    // `unknown`: its permission choice is an option of the session (SEEN: `edit_approval_policy`, category `mode`, current `ask`, beside the modes `default`, `accept_edits` and `dont_ask`), and the
-    // descriptions of those modes speak of EDITS only ("Ask before edits."): what it does about a command in each is not said, so no level of what a mode may do is written. Its start line has `--yolo`
-    // and `--accept-hooks`, and the help text of both was cut off before it was kept, so no word is named and the card is never refused. `--yolo` is the word that a table is owed for first: a helper
-    // that is started with it holds more than its Manager may give it.
-    power: super::power::NO_POWER,
+    // ONE word of its start line, SEEN on 2026-11-21 in `hermes --help` of 0.23.2 at 250 columns (the help text only, nothing was run): `--yolo` "Bypass all dangerous command approval prompts
+    // (use at your own risk)". A start that has it asks for nothing first, so it is `Full`, and a helper that is started with it holds more than a Manager that asks may give it: the card is refused
+    // for it as the others are. The word is only NAMED here so that it can be read; it is never added to a start (the card's own line, `hermes acp`, carries no word of power) and no mode is chosen
+    // for the person. `--accept-hooks` stands in the same help, and what it lets the agent do is not said in the lines that were kept, so it is not named. Its permission choice is an option of the
+    // session (SEEN: `edit_approval_policy`, category `mode`, current `ask`, beside the modes `default`, `accept_edits` and `dont_ask`), and the descriptions of those modes speak of EDITS only ("Ask
+    // before edits."): what it does about a command in each is not said, so no row of `mode_power` is written and the modes read as unknown, as they did. The floor is the lowest rung, which is
+    // all that is known of a start with no word: a plain `hermes` asks for nothing of the table, and what it does by itself is not claimed.
+    power: super::power::PowerTable {
+        floor: super::power::Level::Safe,
+        words: &[super::power::PowerWord {
+            flags: &["--yolo"],
+            value: None,
+            level: super::power::Level::Full,
+            why: "`hermes --help` of 0.23.2 (read on 2026-11-21, at 250 columns): `--yolo  Bypass all dangerous command approval prompts (use at your own risk)`",
+        }],
+        mode_power: &[],
+        bare: None,
+    },
     // The latest release of the repository `NousResearch/hermes-agent`: its `releases/latest` answered 302 to `.../releases/tag/v0.23.3` (SEEN, 2026-11-21, while 0.23.2 was installed), which
     // `update_version::from_tag` reads as 0.23.3. It is the one request that the app's own check makes, as Codex's and OpenCode's feeds are.
     update_feed: super::update_feed::Feed::GithubTag("NousResearch/hermes-agent"),

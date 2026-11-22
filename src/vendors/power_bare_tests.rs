@@ -108,9 +108,10 @@ fn the_other_eight_cards_read_as_they_did_and_only_claude_says_what_a_plain_star
         // Mended to the new fact (the card of Droid): a row for it, the nine others being what they were. Its words are those of `droid exec`; a plain start of `droid` asks for none
         // of them, and its floor is the read-only one.
         ("droid", Level::Safe, Level::Safe),
-        // Mended to the new fact: Hermes Agent is the eleventh card and has no table of power (what a word of its start line allows is not known: its permission
-        // choice is an option of the session), so, like dsh, a plain start of it is read as Unknown.
-        ("hermes", Level::Unknown, Level::Unknown),
+        // Mended to the new fact: Hermes Agent is the eleventh card and had no table of power (what a word of its start line allows was not known: its permission
+        // choice is an option of the session), so, like dsh, a plain start of it was read as Unknown. Mended again (the real look of 2026-11-21, item 5): its `--help` says what `--yolo` does,
+        // so its card is known, and a plain start of it asks for nothing and is at the floor, as Droid's is.
+        ("hermes", Level::Safe, Level::Safe),
         // Antigravity, the twelfth card: `agentMode` is `auto` where it is available (v1.5.7+), so a start that names no mode may change files without asking.
         ("antigravity", Level::Edits, Level::Edits),
         ("devin", Level::Safe, Level::Safe),

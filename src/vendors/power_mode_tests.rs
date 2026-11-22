@@ -49,7 +49,8 @@ const TABLE: &[(&str, &[(&str, Level)])] = &[
     ("dsh", &[("agent", Level::Unknown), ("plan", Level::Safe)]),
     // Mended to the new fact (the card of Droid): a row for it. No mode of a session of Droid is recorded, so its card names none.
     ("droid", &[]),
-    // Hermes Agent: no frame of it was looked at, so no mode is named (its card's power is `NO_POWER`), and a start word decides nothing for it.
+    // Hermes Agent: no frame of it was looked at that says what a mode lets it do, so no mode is named (mended to the new fact, the real look of 2026-11-21, item 5: its card has the one word `--yolo`
+    // and still no row for a mode), and only that word decides for it.
     ("hermes", &[]),
     // Antigravity names four modes in its pages (`default`, `accept-edits`, `auto`, `plan`: the settings table of its CLI commands page, read on 2026-11-18), and no frame of its
     // Thread has been looked at. Mended to the NEW fact (the Antigravity pack, item 5): the card has these four rows, standing on that named page and not on a fixture, which the
