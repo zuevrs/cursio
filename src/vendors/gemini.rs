@@ -26,13 +26,15 @@ pub static HOOKS: GeminiHooks = GeminiHooks;
 
 use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
 /// What Gemini CLI keeps of the seven kinds of the Customize view and where (`customize.rs`): rules as the agent sheet names them, commands as TOML
-/// files. Its skills are behind an experimental flag and have no settled folder (the card's own reason; the real help of 0.68.0, 2026-11-21, lists `gemini skills <command>` "Manage agent skills" as a command of its own with no word of a folder, so the reason is a page's, and the cell and its shown words stay as they are). Its settings are `~/.gemini/settings.json` and `<project>/.gemini/settings.json`,
+/// files. Its skills have a command of their own and no folder that Cursio has read: the real help of 0.68.0 (2026-11-21) lists `gemini skills <command>` "Manage agent skills" and names no flag that turns them on and no folder,
+/// so the card's old reason (skills behind an experimental flag, with no settled folder) was a page's and is not said. The cell stays `Not`, which counts the kind as none and draws no line for it. `Unknown` is the cell that says what is
+/// true of it, and it draws a quiet line in the Customize view: a change of what the window shows, which the card does not make on its own. Its settings are `~/.gemini/settings.json` and `<project>/.gemini/settings.json`,
 /// the project's winning (its settings page), which is where the servers and the hooks are; its hooks page names `/etc/gemini-cli/settings.json` and extensions as further layers.
 /// Subagents and plugins stay `Unknown`: no page that was read names a folder for either (an extension is a layer of its hooks, and where one lives is not said).
 const CUSTOMIZE: super::customize::Customize = {
     use super::customize::{Base, Cell, Customize, HOOKS_NESTED, Place, Shape, Spot, TOML};
     Customize {
-        skills: Cell::Not("its skills are behind an experimental flag and have no settled folder"),
+        skills: Cell::Not("it manages its skills with its own gemini skills command, and Cursio has not read where it keeps them"),
         servers: Cell::Has(Place::FROM_CARD),
         rules: Cell::Has(Place::of(&[Spot::new(Base::Project, "GEMINI.md", Shape::File), Spot::new(Base::Agent, "GEMINI.md", Shape::File)])),
         commands: Cell::Has(Place::of(&[Spot::new(Base::Agent, "commands", TOML)])),
@@ -88,7 +90,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     mcp_home_discovery_rels: &[".gemini/settings.json"],
     mcp_has_embedded_projects_table: false,
     skills_subdir: None,
-    no_skills_reason: Some("its skills are behind an experimental flag and have no settled folder"),
+    no_skills_reason: Some("it manages its skills with its own gemini skills command, and Cursio has not read where it keeps them"),
     parent_dir_marks_presence: false,
     // True for its own screen: its `SessionStart` hook ran there in a real Gemini CLI 0.68.0 (2026-11-21, `source: "startup"`), and where Cursio has a hint the card answers it with
     // `hookSpecificOutput.additionalContext` (the shape is the page's: the real runs answered `{}` to every event, so that the program takes the hint from it is not seen). Over ACP, which is how a
@@ -207,6 +209,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     // not asked (its `initialize` was seen with `terminal: true` offered, and no turn after it): one real turn with a stand-in that offers it would say, and only then may this change.
     client_terminal: false,
     outer_session_env: &[],
+    // None, and what is known of its box is SEEN on a real 0.68.0 (2026-11-21, `Authenticated with gemini-api-key`, the screen after a turn): no rounded frame. The row of the words is ` >   Type your message or @path/to/file`
+    // when it is empty (a space, the mark, three spaces), between a rule as wide as the screen and another; over the upper rule stand a rule and a hint row (`Shift+Tab to accept edits`) and under the lower one the footer
+    // (`workspace (/directory)`, `sandbox`, `/model` and under them the folder, `no sandbox` and the model). That is the shape of `Edge::Rules`, which the cards of Claude Code and omp use, but nobody has read it for this program: only
+    // the empty box and the screen after an answer were kept, and a reader is written against words typed and not sent, two rows, a long line, a turn that runs and the cursor (`real_screens_tests`), none of them captured.
     draft_frame: None,
     // The word of its preset in `catalogue::PRESETS` (Gemini CLI, `version_args`), which the check has always asked.
     version_args: Some(&["--version"]),
@@ -503,9 +509,8 @@ pub fn gemini(report: &Value) -> Verdict {
             ..Told::default()
         }),
         "Notification" => Verdict::state(AgentState::Waiting, text(report, "message").map(str::to_string)),
-        // `prompt_response` of an answer that came in chunks holds the text and then the pieces of it again, joined by two blanks (a real 0.68.0, 2026-11-21): the line of a pane that is told so reads the
-        // answer twice. It is told as it comes (`gemini_real_hooks_tests` pins it): what the chunks of other models look like is not known well enough to say where the first copy ends.
-        "AfterAgent" => Verdict::state(AgentState::Done, text(report, "prompt_response").map(str::to_string)),
+        // `prompt_response` of an answer that came in chunks holds the text and then the chunks of it again (three real 0.68.0 turns, 2026-11-21): the first copy is the answer (`without_the_second_copy`).
+        "AfterAgent" => Verdict::state(AgentState::Done, text(report, "prompt_response").map(without_the_second_copy).map(str::to_string)),
         "SessionStart" => match text(report, "source") {
             Some("startup" | "resume" | "clear") | None => Verdict::Clear,
             Some(_) => Verdict::Nothing,
@@ -557,6 +562,40 @@ pub(crate) fn gemini_command_at(path: &Path, verb: &str, dry: bool) -> (Vec<Stri
         |text| gemini_add(text).map(|done| done.map(|(text, _)| text)),
         |text| gemini_remove(text).map(|done| done.map(|(text, _)| text)),
     )
+}
+
+/// The longest answer that `without_the_second_copy` looks through: the look is the square of the length, and the text is the program's.
+const MOST_LOOKED_THROUGH: usize = 8_000;
+
+/// The shortest second copy that is taken for one (letters without the blanks): a word that ends a sentence is no copy of it.
+const LEAST_SECOND_COPY: usize = 4;
+
+/// The words of an answer that Gemini CLI told in chunks hold the text and then the chunks of it again, the second copy without the first chunk and spaced as the model's pieces were
+/// (`prompt_response` of three real turns of 0.68.0: `The first word is **alpha**.  first  word  is  ** alpha**.`). The first copy is the answer. It ends where the rest of the words, but
+/// for their blanks, is a SHORTER tail of what stands before: the words up to that blank are kept. An answer that has no such blank, one that repeats itself whole (`Yes.  Yes.`), a tail
+/// of fewer than four letters and an answer too long to look through are told as they came.
+fn without_the_second_copy(words: &str) -> &str {
+    if words.len() > MOST_LOOKED_THROUGH {
+        return words;
+    }
+    let letters: Vec<char> = words.chars().filter(|ch| !ch.is_whitespace()).collect();
+    let mut before = 0;
+    let mut in_blanks = false;
+    for (at, ch) in words.char_indices() {
+        if !ch.is_whitespace() {
+            in_blanks = false;
+            before += 1;
+            continue;
+        }
+        if !in_blanks && before > 0 {
+            let after = letters.len() - before;
+            if after >= LEAST_SECOND_COPY && after < before && letters[before - after..before] == letters[before..] {
+                return &words[..at];
+            }
+        }
+        in_blanks = true;
+    }
+    words
 }
 
 #[cfg(test)]

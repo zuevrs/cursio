@@ -100,7 +100,7 @@ impl Agent {
     /// Whether the agent has a folder of skills to be linked into: Claude Code (`~/.claude/skills`), Codex
     /// (`~/.codex/skills`), Cursor (`~/.cursor/skills`), OpenCode (`~/.config/opencode/skills`), omp
     /// (`~/.omp/agent/skills`), pi (`~/.pi/agent/skills`) and dsh (`~/.dsh/skills`) each have a folder of their own that
-    /// `SKILL.md` folders are read from. Gemini CLI keeps skills behind an experimental flag, so it is not offered: a link in a
+    /// `SKILL.md` folders are read from. Gemini CLI manages its skills with a command of its own and Cursio has not read where it keeps them, so it is not offered: a link in a
     /// folder that is not read is noise.
     pub fn has_skills(self) -> bool {
         self.spec().skills_subdir.is_some()

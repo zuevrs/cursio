@@ -77,13 +77,13 @@ fn each_payload_of_a_real_screen_run_has_the_verdict_that_the_card_gives_it() {
     assert_eq!(said("BeforeTool", json!({"tool_name": "read_file", "tool_input": input})), working(None));
     let response = json!({"llmContent": "alpha beta gamma\n", "returnDisplay": ""});
     assert_eq!(said("AfterTool", json!({"tool_name": "read_file", "tool_input": input, "tool_response": response})), working(Some("Read notes.txt")));
-    // The end of the turn is `Done` with the words that Gemini put in `prompt_response`. PINNED AS IT IS, not as it should be (Seen, not mended): of an answer that came in several
-    // chunks it holds the text and then the chunks again, joined by two blanks, so the line of a pane that was told so reads the answer twice; the card does not take that apart
-    // (what the chunks of a real model look like is not known well enough to guess where the first copy ends).
+    // The end of the turn is `Done` with the words that Gemini put in `prompt_response`. Of an answer that came in several chunks it holds the text and then the chunks again, joined by two
+    // blanks (three real payloads, `an_answer_that_came_in_chunks_is_told_once_...` below): the card keeps the first copy, so the line of a pane reads the answer once.
+    // Mended to the new fact (b3257, 2026-11-22): this said "PINNED AS IT IS, not as it should be (Seen, not mended)" and pinned the doubled text in the verdict.
     let twice = "The first word is **alpha**.  first  word  is  ** alpha**.";
     assert_eq!(
         said("AfterAgent", json!({"prompt": PROMPT, "prompt_response": twice, "stop_hook_active": false})),
-        Verdict::state(AgentState::Done, Some(twice.to_string()))
+        Verdict::state(AgentState::Done, Some("The first word is **alpha**.".to_string()))
     );
     // The program ended: said twice on the same session by the screen run, and a `Clear` is as good the second time.
     for _ in 0..2 {
@@ -139,3 +139,34 @@ fn the_answer_of_every_hook_is_an_empty_object_and_the_one_that_carries_a_hint_i
     assert!(words.runs_hook_command && words.wants_object);
 }
 
+/// The `prompt_response` of the `AfterAgent` that three real turns of a 0.68.0 gave (2026-11-21, a private home; typed from the payloads that the run wrote down): the read turn on the
+/// screen, the read turn over ACP and the shell turn over ACP. Each is the whole answer and then the chunks of it again, without the first chunk and spaced as the model's pieces were
+/// (so the blank between the copies is one or two). What the card keeps is the first copy.
+const DOUBLED: [(&str, &str); 3] = [
+    ("The first word is **alpha**.  first  word  is  ** alpha**.", "The first word is **alpha**."),
+    ("The first word is **alpha**.  first  word  is  ** alpha ** .", "The first word is **alpha**."),
+    ("`17` \u{2014} that's the byte count of `notes.txt`. 17 `  \u{2014}  that 's  the  byte  count  of  ` notes .txt `.", "`17` \u{2014} that's the byte count of `notes.txt`."),
+];
+
+#[test]
+fn an_answer_that_came_in_chunks_is_told_once_and_one_that_did_not_is_told_as_it_is() {
+    let said = |event: &str, more: Value| super::gemini::gemini(&seen(event, more));
+    for (doubled, answer) in DOUBLED {
+        let told = said("AfterAgent", json!({"prompt": PROMPT, "prompt_response": doubled, "stop_hook_active": false}));
+        assert_eq!(told, Verdict::state(AgentState::Done, Some(answer.to_string())), "{doubled}");
+    }
+    // What came whole is told whole: also with two blanks in it, with a sentence that repeats (a second copy is a SHORTER tail of the first) and with a short tail.
+    for whole in ["PONG", "alpha", "Done.  All green.", "Yes.  Yes.", "Sure.  Thanks.", "Hi.  hi.", "line one  \nline two", "one  two  one  two"] {
+        let told = said("AfterAgent", json!({"prompt": "q", "prompt_response": whole, "stop_hook_active": false}));
+        assert_eq!(told, Verdict::state(AgentState::Done, Some(whole.to_string())), "{whole:?}");
+    }
+    // Nothing in it is nothing said.
+    for empty in ["", "  "] {
+        let told = said("AfterAgent", json!({"prompt": "q", "prompt_response": empty, "stop_hook_active": false}));
+        assert_eq!(told, Verdict::state(AgentState::Done, None), "{empty:?}");
+    }
+    // An answer that is too long to be looked through for a second copy is left as it came (the text is the program's, and the look is the square of its length).
+    let long = format!("{}  {}", "word ".repeat(5_000), "word ".repeat(4_000));
+    let told = said("AfterAgent", json!({"prompt": "q", "prompt_response": long, "stop_hook_active": false}));
+    assert_eq!(told, Verdict::state(AgentState::Done, Some(long.clone())));
+}
