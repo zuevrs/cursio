@@ -2355,15 +2355,16 @@ impl TabsPlace {
     }
 }
 
-/// Which language the window's words are in, as `language` says it (build292, the owner's A846 (5)): `auto` follows the system's list of languages (the first
-/// one the window has words for, English when it has none), `en` and `ru` fix it. It is read once, when Cursio starts, so a change is seen the next time
-/// it opens (`i18n.rs`). A test and a Cursio with no window are English whatever the file says, and so is a scripted run with `auto`. (What dictation listens
+/// Which language the window's words are in, as `language` says it (build292, the owner's A846 (5)): `en` is English, which a file that says nothing of it gets, `ru` is Russian, and
+/// `auto` follows the system's list of languages (the first one the window has words for, English when it has none). It is read once, when Cursio starts, so a change is seen the next
+/// time it opens (`i18n.rs`). A test and a Cursio with no window are English whatever the file says, and so is a scripted run with `auto`. A person is never shown Russian for having
+/// a Mac that speaks it (his A1062: `auto` was the default, and the lines of a table that is not finished came out in Russian inside an English window): the language is asked for. (What dictation listens
 /// in is `[voice] language`, which is another key.)
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Language {
-    #[default]
     Auto,
+    #[default]
     En,
     Ru,
 }
@@ -3924,7 +3925,7 @@ pub fn instructions_of(text: &str) -> String {
 #[serde(default)]
 pub struct Config {
     pub theme: ThemeChoice,
-    /// `auto`, `en` or `ru`: the language of the window's words (`i18n.rs`). `auto` until the file says otherwise; it is read once, when Cursio starts.
+    /// `auto`, `en` or `ru`: the language of the window's words (`i18n.rs`). `en` until the file says otherwise; it is read once, when Cursio starts.
     pub language: Language,
     /// Whether the desktop shows faintly through the window (macOS). The first form of what `interface_style` says: the two are kept equal
     /// (`Config::settled`), and a file that has only this one is read as the style it names. A file with neither key: `true` in a person's own window (`InterfaceStyle::UNTIL_SAID`).
@@ -4469,7 +4470,7 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             theme: ThemeChoice::default(),
-            language: Language::Auto,
+            language: Language::default(),
             glass: InterfaceStyle::unsaid().is_glass(),
             tabs: TabsLayout::unsaid(),
             agent_icons: AgentIcons::default(),
@@ -5190,12 +5191,13 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # theme_light = "solarized-light"
 # theme_dark = "nord"
 
-# The language of the window's words: "auto" follows the system's list of
-# languages, "en" is English and "ru" is Russian. A place that has no words yet
-# in the language says it in English. It is read when Cursio starts, so a change
-# is seen the next time it opens. (The language that dictation listens in is
-# `language` under `[voice]`, which is another key.)
-# language = "auto"
+# The language of the window's words: "en" is English (what you get when this
+# is left out), "ru" is Russian and "auto" follows the system's list of
+# languages. A place that has no words yet in the language says it in English. It
+# is read when Cursio starts, so a change is seen the next time it opens. (The
+# language that dictation listens in is `language` under `[voice]`, which is
+# another key.)
+# language = "en"
 
 # Whether the desktop shows faintly through the window, blurred (macOS). It is
 # off while System Settings asks for Reduce transparency, and the edges of boxes
@@ -9993,3 +9995,7 @@ mod rex_shape_choices_tests;
 // `[menubar] dock` (the Dock icon) and the one word of the row `Show app icon` that it and `icon` come to (his A1065a, b3176).
 #[cfg(test)]
 mod app_icon_tests;
+
+// `language`: English unless the file asks for Russian or `auto` (his A1062).
+#[cfg(test)]
+mod language_default_tests;
