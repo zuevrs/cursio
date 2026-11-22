@@ -36,6 +36,8 @@ mod scene_tests;
 mod menu_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod suggest_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod pick_tests;
 
 /// Whose pages the pane shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1505,6 +1507,15 @@ impl Workspace {
                 None => "",
             },
         ));
+        // Where the front page stands and who has the keyboard, so that a script can wait for a page to load and see where a press went.
+        if let Some(tab) = self.native_tab() {
+            out.push_str(&format!("  native page: {} | {} | loading {} | failed {}\n", tab.page.url, tab.page.title, tab.page.loading, tab.page.failed.is_some()));
+        }
+        out.push_str(&format!("  native keyboard: {:?}, picking {}\n", native.host.holder(), native.picking));
+        // The line that the foot says, while it says one (the words of a pick that had no Thread to go to, a refused download).
+        if let Some((said, _)) = self.browser.said.as_ref() {
+            out.push_str(&format!("  native said: {said}\n"));
+        }
     }
 }
 
