@@ -1,18 +1,20 @@
 //! The General page, which stands first in the list (`build242_settings_names_icons_general`, item 3): the settings open on it, it holds the four rows that
 //! stood at the end of Appearance (`New tab opens`, and under `Startup` the menu bar icon, the login item and the sleep of the Mac), Appearance has none of
 //! them any more, the search finds each on General, and the controls of the four are where the scripts of the suite look for them once they go to General.
+//! Mended to the NEW fact (b3176, his A1065a): the row of the menu bar icon is `Show app icon` on a Mac now, a choice of three words in place of the switch, so the second row is
+//! titled so and its control is the first word of the three (`app_icon_row.rs` holds the row; a PC keeps the switch).
 
 use super::welcome_settings::narrow;
 use super::*;
 
 /// The four rows, in the order General draws them.
-const THE_FOUR: [&str; 4] = ["New tab opens", "Menu bar icon", "Open Cursio at login", "Keep the Mac awake"];
+const THE_FOUR: [&str; 4] = ["New tab opens", "Show app icon", "Open Cursio at login", "Keep the Mac awake"];
 
 /// The rows that General draws now: the four, and after them the row `Display language` (his A1062f, `language_row.rs`), the one row that is no part of the move from Appearance.
 const GENERAL: [&str; 5] = ["New tab opens", "Menu bar icon", "Open Cursio at login", "Keep the Mac awake", "Display language"];
 
 /// What a script presses for each of them, and none is a name that Appearance still draws.
-const THEIR_CONTROLS: [&str; 4] = ["settings-new-tab", "menubar-icon", "login-item", "keep-awake-off"];
+const THEIR_CONTROLS: [&str; 4] = ["settings-new-tab", "app-icon-dock-and-menu-bar", "login-item", "keep-awake-off"];
 
 /// The titles of the rows of a page, as `items` draws them, and whether a word stands first.
 fn rows_of(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, page: Page) -> (Vec<&'static str>, Option<&'static str>) {
@@ -90,8 +92,9 @@ fn a_search_finds_each_of_the_four_on_general_by_what_a_person_types_for_it(cx: 
     for (typed, title) in [
         ("new tab", "New tab opens"),
         ("shell", "New tab opens"),
-        ("menu bar", "Menu bar icon"),
-        ("tray", "Menu bar icon"),
+        ("menu bar", "Show app icon"),
+        ("tray", "Show app icon"),
+        ("dock", "Show app icon"),
         ("login", "Open Cursio at login"),
         ("startup", "Open Cursio at login"),
         ("awake", "Keep the Mac awake"),

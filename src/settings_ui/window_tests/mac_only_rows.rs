@@ -95,22 +95,21 @@ fn on_a_mac_the_same_five_have_their_controls_and_not_the_line(cx: &mut TestAppC
 }
 
 /// The rows that were a Mac's alone until `build300_win_long_tail_window_place` (items 1 to 3), each with the page that holds it, the control that a script clicks, the word that named its
-/// line, and its title as a PC says it and as a Mac does: the four keys that work from any app (the fourth is the small bar's, item 5), the icon of the program (the tray's) and
-/// the login item.
-const THE_NEW_ONES: [(Page, &str, &str, &str, &str); 6] = [
+/// line, and its title as a PC says it and as a Mac does: the four keys that work from any app (the fourth is the small bar's, item 5) and the login item. (The icon of the program was
+/// a sixth: its row is `Tray icon` on a PC and `Show app icon` on a Mac since b3176, with a control of its own on each, so it is no row of this table: `app_icon_row.rs` holds both.)
+const THE_NEW_ONES: [(Page, &str, &str, &str, &str); 5] = [
     (Page::Shortcuts, "shortcut-0", "summon", "Show Cursio", "Show Cursio"),
     (Page::Shortcuts, "shortcut-2", "agents-key", "Answer agents", "Answer agents"),
     (Page::Shortcuts, "shortcut-4", "next-waiting", "Next agent that waits", "Next agent that waits"),
     (Page::Shortcuts, "shortcut-5", "quick-entry", "Quick Entry", "Quick Entry"),
-    (Page::General, "menubar-icon", "menu-bar-icon", "Tray icon", "Menu bar icon"),
     (Page::General, "login-item", "login-item", "Open Cursio at login", "Open Cursio at login"),
 ];
 
 // The NEW fact (build300, items 1 to 3): where the pages are drawn as Windows draws them, the three keys have the wells that set them (a key that Windows holds from any app is
 // registered by `hotkey/win32.rs`), the icon has its switch (it is the tray's: `tray.rs`), and the login item has its switch (a value of the person's own `Run` key: `login_item/run.rs`),
-// and none of the five has the line `Not available on Windows` that stood in their place. The words are the PC's: the icon's row is the `Tray icon`.
+// and none of the five has the line `Not available on Windows` that stood in their place. The words are the PC's: the icon's row is the `Tray icon` (held in `app_icon_row.rs` since b3176).
 #[gpui_kit::test]
-fn the_four_keys_the_tray_icon_and_the_login_item_have_their_controls_and_not_the_line_on_windows_as_on_a_mac(cx: &mut TestAppContext) {
+fn the_four_keys_and_the_login_item_have_their_controls_and_not_the_line_on_windows_as_on_a_mac(cx: &mut TestAppContext) {
     for windows in [true, false] {
         for (page, control, word, on_a_pc, on_a_mac) in THE_NEW_ONES {
             let (_guard, handle, _view) = settings_window(cx, page, &Config::default());

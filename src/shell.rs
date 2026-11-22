@@ -136,6 +136,11 @@ mod reduce_motion_tests;
 // A look of the rows of the theme that the settings point at is worn by the window while they do, and put back when they leave.
 #[cfg(all(test, feature = "offscreen"))]
 mod settings_try_tests;
+// Where Cursio's icon is: the row `Show app icon` and Over Full-Screen Apps together, and the kind of app that the two ask of the system (his A1065a, b3176).
+#[cfg(target_os = "macos")]
+mod app_icon;
+#[cfg(all(test, feature = "offscreen", target_os = "macos"))]
+mod app_icon_tests;
 
 /// How often the config file is looked at, to take up what was changed in it
 /// by hand.
@@ -1905,6 +1910,12 @@ impl Shell {
             self.sync_watches(window, cx);
         }
         self.reset_shortcuts(&old, cx);
+        // Show app icon: the Dock icon comes or goes as the file now says, at once, and only when it moves, since a change of kind takes the keyboard away (`app_icon.rs`).
+        #[cfg(target_os = "macos")]
+        if !self.scripted && app_icon::dock_moved(old.menubar.app_icon(), new.menubar.app_icon(), self.over_fullscreen) {
+            self.put_the_app_kind(cx);
+            self.take_the_keyboard_back(window, cx);
+        }
         // The window's own keys are bound again as the file now says them (the Keyboard page, or a hand in the file), and the menu bar and the
         // palette read them anew. Nothing else about the window waits for a restart.
         if new.keys != old.keys {
@@ -1957,7 +1968,8 @@ impl Shell {
             || new.quick_entry.key != old.quick_entry.key
             || (new.rail.show == Show::Never) != (old.rail.show == Show::Never)
             || new.rail.tile_keys != old.rail.tile_keys
-            || new.menubar.icon != old.menubar.icon;
+            || new.menubar.icon != old.menubar.icon
+            || (cfg!(target_os = "macos") && new.menubar.dock != old.menubar.dock);
         if !changed || self.scripted {
             return;
         }
@@ -1965,7 +1977,8 @@ impl Shell {
         {
             self.register_shortcuts();
             self.status = None;
-            if self.config.menubar.icon || self.over_fullscreen {
+            // The icon is there where the row wants it, and where the Dock icon is not (`app_icon.rs`).
+            if self.presence().menu_bar {
                 self.make_status_item();
             }
             self.resident = self._registration.is_some() || self.status.is_some();
@@ -2134,7 +2147,8 @@ impl Shell {
     /// Registers the shortcut and puts the icon in the menu bar, as the config
     /// says. A test touches none of it.
     fn set_up_summoning(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let wanted = self.config.hotkey.enabled || self.config.menubar.icon;
+        // An app with no Dock icon is found by the one in the menu bar, whatever `icon` says (`app_icon.rs`); a PC has no Dock and reads `icon` alone.
+        let wanted = self.config.hotkey.enabled || self.config.menubar.icon || (cfg!(target_os = "macos") && !self.config.menubar.dock);
         if self.scripted {
             // The logic of being always at hand can be tried without the
             // system's part of it.
@@ -2150,13 +2164,16 @@ impl Shell {
             crate::system_look::watch();
             // Finder's Open in Cursio is answered by the app (`services.rs`).
             crate::services::install();
-            // Without a Dock icon the menu bar is the only place to find Cursio.
-            if self.config.menubar.icon || self.over_fullscreen {
+            // Without a Dock icon the menu bar is the only place to find Cursio: the row `Show app icon` or Over Full-Screen Apps took the Dock icon away (`app_icon.rs`).
+            let here = self.presence();
+            if here.menu_bar {
                 self.make_status_item();
             }
             self.resident = self._registration.is_some() || self.status.is_some();
-            if self.over_fullscreen {
+            if !here.dock {
                 cx.set_activation_policy(gpui_kit::ActivationPolicy::Accessory);
+            }
+            if self.over_fullscreen {
                 crate::macos::set_spaces(window, true);
             }
             let problems = self.problems();
@@ -2804,8 +2821,8 @@ impl Shell {
             crate::macos::set_badge(label.as_deref());
             if let (Some(status), Some(mtm)) = (&self.status, objc2::MainThreadMarker::new()) {
                 status.set_attention(away, mtm);
-                // Over full-screen apps there is no Dock icon: the menu bar carries the number.
-                status.set_count((self.over_fullscreen && asking > 0).then_some(asking), mtm);
+                // With no Dock icon (over full-screen apps, or the row `Show app icon` says Menu bar only) the menu bar carries the number.
+                status.set_count((!self.presence().dock && asking > 0).then_some(asking), mtm);
             }
         }
         #[cfg(not(target_os = "macos"))]
@@ -4024,20 +4041,10 @@ impl Shell {
         self.publish_extras(cx);
         #[cfg(target_os = "macos")]
         if !self.scripted {
-            cx.set_activation_policy(if on {
-                gpui_kit::ActivationPolicy::Accessory
-            } else {
-                gpui_kit::ActivationPolicy::Regular
-            });
+            // The kind of app is the row `Show app icon`'s and this switch's together: turned off, it does not bring back a Dock icon that the row has taken away (`app_icon.rs`).
+            self.put_the_app_kind(cx);
             crate::macos::set_spaces(window, on);
-            if on && self.status.is_none() {
-                self.make_status_item();
-            }
-            if self.visible {
-                // A change of kind takes the keyboard away.
-                cx.activate(true);
-                window.activate_window();
-            }
+            self.take_the_keyboard_back(window, cx);
         }
         #[cfg(not(target_os = "macos"))]
         let _ = window;
@@ -4523,6 +4530,11 @@ impl Shell {
         }
         if self.over_fullscreen {
             out.push_str("window: over full-screen apps\n");
+        }
+        // Where the icons are, once the row `Show app icon` and the line above are put together; nothing while both are there.
+        #[cfg(target_os = "macos")]
+        if let Some(line) = app_icon::describe(self.presence()) {
+            out.push_str(line);
         }
         if let Some(says) = self.voice.describe() {
             out.push_str(&format!("voice: {says}\n"));

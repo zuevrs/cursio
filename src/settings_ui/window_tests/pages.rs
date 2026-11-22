@@ -130,7 +130,8 @@ fn what_the_scripts_click_on_the_appearance_page_is_where_they_look_for_it(cx: &
     );
     // Mended to the new fact (build242, item 3): `New tab opens`, the menu bar icon, the login switch and the awake switch, which the scripts of the suite
     // pressed on this page, are rows of General now (`general_first.rs` holds where they stand there), so a script goes to `page-general` first.
-    for name in ["settings-new-tab", "menubar-icon", "login-item", "keep-awake-off"] {
+    // And to the NEW fact of b3176: the icon's control on a Mac is the first word of `Show app icon` (the switch `menubar-icon` is a PC's).
+    for name in ["settings-new-tab", "menubar-icon", "app-icon-dock-and-menu-bar", "login-item", "keep-awake-off"] {
         assert!(!boxes.has(name), "{name} is a control of General and is not on Appearance");
     }
     // The import, which is an act and not a setting, is the last thing on the page.

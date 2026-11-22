@@ -1530,11 +1530,59 @@ pub struct MenubarConfig {
     /// An icon in the menu bar, with a menu. While it is there, closing the
     /// window only hides it.
     pub icon: bool,
+    /// The icon in the Dock. Off, Cursio is an app of the menu bar alone: no Dock icon and no place in the app switcher. The icon in the menu bar is then
+    /// there whatever `icon` says, because it is all that is left of the app to find.
+    pub dock: bool,
 }
 
 impl Default for MenubarConfig {
     fn default() -> Self {
-        MenubarConfig { icon: true }
+        MenubarConfig { icon: true, dock: true }
+    }
+}
+
+impl MenubarConfig {
+    /// The word of the row `Show app icon` that the two keys come to. A file that takes the Dock icon away is `MenuBarOnly` whatever it says of the other key, since
+    /// the app is found by that icon alone.
+    pub fn app_icon(&self) -> ShowAppIcon {
+        match (self.dock, self.icon) {
+            (false, _) => ShowAppIcon::MenuBarOnly,
+            (true, true) => ShowAppIcon::DockAndMenuBar,
+            (true, false) => ShowAppIcon::DockOnly,
+        }
+    }
+}
+
+/// Where Cursio's icon is: the row `Show app icon` of Settings, General. It is not a key of its own: it is what `[menubar] icon` and `[menubar] dock` say together
+/// (`MenubarConfig::app_icon`), so that a file that only knows `icon` reads as it always did.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ShowAppIcon {
+    /// The Dock and the menu bar: how Cursio has always been.
+    #[default]
+    DockAndMenuBar,
+    /// The Dock alone: the icon in the menu bar is taken away.
+    DockOnly,
+    /// The menu bar alone: the app has no Dock icon (the system's `Accessory` kind of app).
+    MenuBarOnly,
+}
+
+impl ShowAppIcon {
+    /// The word that the dump of the settings (`describe`) and the scripts have for it: the name of the control that picks it, without the row's.
+    pub fn word(self) -> &'static str {
+        match self {
+            ShowAppIcon::DockAndMenuBar => "dock-and-menu-bar",
+            ShowAppIcon::DockOnly => "dock-only",
+            ShowAppIcon::MenuBarOnly => "menu-bar-only",
+        }
+    }
+
+    /// What the two keys of `[menubar]` are set to for it, as `(icon, dock)`. `MenuBarOnly` keeps the icon on, so that the file never says that Cursio has no icon at all.
+    pub fn keys(self) -> (bool, bool) {
+        match self {
+            ShowAppIcon::DockAndMenuBar => (true, true),
+            ShowAppIcon::DockOnly => (false, true),
+            ShowAppIcon::MenuBarOnly => (true, false),
+        }
     }
 }
 
@@ -5619,9 +5667,13 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # over_fullscreen = false
 
 # An icon in the menu bar. While it is there, closing the window only hides
-# it: what runs in it keeps running, and Cursio stays at hand.
+# it: what runs in it keeps running, and Cursio stays at hand. With
+# dock = false Cursio has no icon in the Dock either (Settings, General,
+# Show app icon: Menu bar only); the icon in the menu bar is then on whatever
+# icon says, because it is all that is left of the app to find.
 # [menubar]
 # icon = true
+# dock = true
 
 # Cursio speaks up through the system when something happens while you are
 # somewhere else: the window is behind another app, or hidden. (In the
@@ -9937,3 +9989,7 @@ mod strip_at_tests;
 // read in `tabs_hide_tests`.
 #[cfg(test)]
 mod rex_shape_choices_tests;
+
+// `[menubar] dock` (the Dock icon) and the one word of the row `Show app icon` that it and `icon` come to (his A1065a, b3176).
+#[cfg(test)]
+mod app_icon_tests;
