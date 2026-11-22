@@ -299,6 +299,8 @@ pub struct Transcript {
     /// Whether the chunks of what the user said that this transcript was told are Gemini CLI's replay of a saved session: its own context preamble was among them (`is_gemini_context_preamble`).
     /// That program tells each record of a session as ONE chunk and gives none an id, so after it a chunk with no id is a message of its own and not the next piece of the one before.
     gemini_replay: bool,
+    /// Whether a turn of ours has begun on this transcript (`began_turn`): until it has, what is told is a load, a record at a time (`user_chunk`).
+    turned: bool,
     /// The words that the agent's card says name no kind where one stands in front of a title (`dialect::is_kindless_echo`, b782). The engine gives
     /// the card's words when it is made and a swap of the session keeps them; a transcript that is read back or made by a test has none.
     pub(super) kindless: &'static [&'static str],
@@ -1320,6 +1322,11 @@ impl Transcript {
         if words && id.is_none() && self.gemini_replay {
             draws.extend(self.whole_asked());
         }
+        // A load tells a record at a time, and a record that names no message is a message of its own: two of them are two messages. What names its message joins the
+        // one of that name, and the pieces of a turn of ours (the words that were sent come back in pieces, which the window holds against the whole) join as they did.
+        if words && id.is_none() && !self.turned && self.asked.as_ref().is_some_and(|(was, said, _)| was.is_none() && !said.is_empty()) {
+            draws.extend(self.whole_asked());
+        }
         // The standing instructions that went before the person's words, as a block of their own (`system_paragraph::first_turn_note`), are no message of the person: the block that
         // begins a message and begins with the note is left out, and the words that follow it are the message. A later block that says the same words is part of what was said.
         if words && super::system_paragraph::begins_with_the_note(&piece) && self.asked.as_ref().is_none_or(|(_, said, files)| said.is_empty() && files.is_empty()) {
@@ -1919,6 +1926,7 @@ impl Transcript {
     /// A turn begins: what an agent numbers its tools by is its own, and may begin again with
     /// this one; the tools of the last are not the tools of this, and are not to be kept for ever.
     pub(super) fn began_turn(&mut self) {
+        self.turned = true;
         self.stepped();
         self.document = plan_document::Held::default();
         self.tools.clear();

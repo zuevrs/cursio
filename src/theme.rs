@@ -105,8 +105,12 @@ pub struct TermPalette {
     /// (vim and friends pick a light or dark scheme from it).
     pub bg: Rgb,
     pub cursor: Rgb,
+    /// The letter under the block of the cursor: the background, unless the scheme says another colour (`cursor_letter_tests`).
     pub cursor_text: Rgb,
     pub selection: Hsla,
+    /// The colour of the letters in a selection, where the scheme says one: none, and the letters keep their own colours. A person's `selection_fg` wins over it
+    /// (`selection_look::verdict`).
+    pub selection_text: Option<Hsla>,
     pub ansi: [Rgb; 16],
     /// Colours 16 to 255 as the look makes them (`extended_palette`, build118 t3); none is xterm's own cube and greys, as they always were. The table is
     /// made once, when the window is dressed (`with_extended`), and one table is shared by every theme of the same colours, so a frame never makes one
@@ -331,6 +335,7 @@ impl Theme {
                 cursor: c(0x0a84ff),
                 cursor_text: c(0xffffff),
                 selection: rgba(0x0a84ff57).into(),
+                selection_text: None,
                 extended: None,
                 ansi: [
                     c(0x24292f),
@@ -416,6 +421,7 @@ impl Theme {
                 cursor: c(0x7aa2f7),
                 cursor_text: c(0x131313),
                 selection: rgba(0x7aa2f750).into(),
+                selection_text: None,
                 extended: None,
                 ansi: [
                     c(0x151515),
@@ -1586,6 +1592,10 @@ mod outline_tests;
 // `scheme_contrast`: the table of the pairs the window draws, in every scheme.
 #[cfg(test)]
 mod contrast_tests;
+
+// The letter under the block of the cursor: the background unless a scheme says another, and which schemes need one.
+#[cfg(test)]
+mod cursor_letter_tests;
 
 // `caret_ink`: the caret of the library's fields in a picture that must not depend on the time (fix96, p3).
 #[cfg(test)]

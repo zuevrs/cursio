@@ -17,10 +17,26 @@ pub use names::{At, Names, flag_names, pointing_of};
 pub enum More {
     /// Nothing the shell can offer: whatever is typed is the person's.
     Nothing,
-    /// These words (the agents `hooks install` is told of).
+    /// These words (the agents `adapters` is told of).
     Words(&'static [&'static str]),
+    /// The agents that have hooks, as the cards say it (`hook_agents`).
+    Hooked,
+    /// The agents that can have Cursio's tools put on their list, as the cards say it, and `all` (`mcp_agents`).
+    Mcp,
     /// Files and folders.
     Paths,
+}
+
+impl More {
+    /// The words that this offers after a verb: none where it offers files or nothing.
+    pub fn words(self) -> &'static [&'static str] {
+        match self {
+            More::Words(list) => list,
+            More::Hooked => hook_agents(),
+            More::Mcp => mcp_agents(),
+            More::Nothing | More::Paths => &[],
+        }
+    }
 }
 
 /// One verb of the command line.
@@ -36,10 +52,26 @@ pub struct Verb {
     pub more: More,
 }
 
-/// The agents `cursio hooks install` knows by name.
-pub const HOOK_AGENTS: &[&str] = &["claude", "codex", "gemini", "cursor", "grok", "pi", "opencode"];
-/// The agents `cursio mcp install` knows by name.
-pub const MCP_AGENTS: &[&str] = &["claude", "codex", "omp", "pi", "opencode", "all"];
+/// The cards that have hooks, first as `cursio hooks` names them in its usage (`install::hooked_cards`), then any other, in the order of the registry.
+const HOOK_ORDER: &[&str] = &["claude", "codex", "gemini", "cursor", "grok", "pi", "opencode", "dsh"];
+
+/// The agents `cursio hooks install` knows by name: the keys of the cards that have hooks, so that a card that gains them is offered with no edit here.
+pub fn hook_agents() -> &'static [&'static str] {
+    static LIST: crate::vendors::views::Derived<&'static str> = crate::vendors::views::Derived::new();
+    LIST.get(|cards| crate::vendors::views::ordered(cards, HOOK_ORDER, |card| card.hooks.is_some(), |vendor| vendor.spec().key))
+}
+
+/// The agents `cursio mcp install` knows by name: the keys of the cards that can have Cursio's tools put on their list (`mcp_setup::Agent`), in the order that
+/// `cursio mcp` names them, and `all`.
+pub fn mcp_agents() -> &'static [&'static str] {
+    static LIST: crate::vendors::views::Derived<&'static str> = crate::vendors::views::Derived::new();
+    LIST.get(|_| {
+        let mut words: Vec<&'static str> = crate::mcp_setup::Agent::all().iter().map(|agent| agent.spec().key).collect();
+        words.push("all");
+        words
+    })
+}
+
 /// The agents that speak ACP through an npm package, which `cursio adapters` keeps (`adapters::known`, pinned by a test there).
 pub const ADAPTER_NAMES: &[&str] = &["claude", "codex", "pi"];
 
@@ -75,7 +107,7 @@ pub const VERBS: &[Verb] = &[
         "have agents say how they are by themselves",
         &["install", "uninstall", "status", "look"],
         &["--dry-run", "--no-trust", "--machine", "--usage"],
-        More::Words(HOOK_AGENTS),
+        More::Hooked,
     ),
     verb("statusline", "what Claude Code's status line runs", &[], &[], More::Nothing),
     verb(
@@ -110,7 +142,7 @@ pub const VERBS: &[Verb] = &[
         "Cursio's panes and browser as tools for any agent",
         &["install", "status", "tools", "config"],
         &["--read-only", "--all", "--help"],
-        More::Words(MCP_AGENTS),
+        More::Mcp,
     ),
     verb(
         "screen",
@@ -380,15 +412,12 @@ fn bash() -> String {
     text.push_str("    verb=\"${COMP_WORDS[1]}\"\n    case \"$verb\" in\n");
     for verb in VERBS
         .iter()
-        .filter(|verb| !verb.flags.is_empty() || !verb.then.is_empty() || matches!(verb.more, More::Words(_)) || pointing_of(verb.name).next().is_some())
+        .filter(|verb| !verb.flags.is_empty() || !verb.then.is_empty() || !verb.more.words().is_empty() || pointing_of(verb.name).next().is_some())
     {
         text.push_str(&format!("        {})\n", verb.name));
         text.push_str("            if [[ \"$cur\" == -* ]]; then\n");
         text.push_str(&format!("                COMPREPLY=( $(compgen -W \"{}\" -- \"$cur\") )\n", words(verb.flags)));
-        let mut later: Vec<&str> = Vec::new();
-        if let More::Words(list) = verb.more {
-            later.extend(list);
-        }
+        let later: &[&str] = verb.more.words();
         // A name after a word of the verb (`tab go TAB`): the word is told, and what stands before the name is flags only.
         for place in pointing_of(verb.name) {
             if let At::After(word) = place.at {
@@ -404,14 +433,14 @@ fn bash() -> String {
         }
         if !verb.then.is_empty() {
             let mut first: Vec<&str> = verb.then.to_vec();
-            first.extend(&later);
+            first.extend(later);
             let more = first_names.map(|names| format!(" $(_cursio_names {})", names.word())).unwrap_or_default();
             text.push_str("            elif [ \"$COMP_CWORD\" -eq 2 ]; then\n");
             text.push_str(&format!("                COMPREPLY=( $(compgen -W \"{}{more}\" -- \"$cur\") )\n", words(&first)));
         }
         if !later.is_empty() {
             text.push_str("            else\n");
-            text.push_str(&format!("                COMPREPLY=( $(compgen -W \"{}\" -- \"$cur\") )\n", words(&later)));
+            text.push_str(&format!("                COMPREPLY=( $(compgen -W \"{}\" -- \"$cur\") )\n", words(later)));
         }
         text.push_str("            fi\n            ;;\n");
     }
@@ -476,10 +505,7 @@ fn zsh() -> String {
         .filter(|verb| !verb.flags.is_empty() || !verb.then.is_empty() || verb.more != More::Nothing || pointing_of(verb.name).next().is_some())
     {
         text.push_str(&format!("        {})\n", verb.name));
-        let mut later: Vec<&str> = Vec::new();
-        if let More::Words(list) = verb.more {
-            later.extend(list);
-        }
+        let later: &[&str] = verb.more.words();
         text.push_str("            if [[ \"$cur\" == -* ]]; then\n");
         text.push_str(&format!("                compadd -- {}\n", words(verb.flags)));
         // A name after a word of the verb (`tab go TAB`): the word is told, and what stands before the name is flags only.
@@ -497,7 +523,7 @@ fn zsh() -> String {
         }
         if !verb.then.is_empty() {
             let mut first: Vec<&str> = verb.then.to_vec();
-            first.extend(&later);
+            first.extend(later);
             text.push_str("            elif (( CURRENT == 3 )); then\n");
             text.push_str(&format!("                compadd -- {}\n", words(&first)));
             if let Some(names) = first_names {
@@ -506,7 +532,7 @@ fn zsh() -> String {
         }
         if !later.is_empty() {
             text.push_str("            else\n");
-            text.push_str(&format!("                compadd -- {}\n", words(&later)));
+            text.push_str(&format!("                compadd -- {}\n", words(later)));
         } else if verb.more == More::Paths {
             text.push_str("            else\n                _files\n");
         }
@@ -586,7 +612,8 @@ fn fish() -> String {
                 words(verb.then)
             ));
         }
-        if let More::Words(list) = verb.more {
+        let list = verb.more.words();
+        if !list.is_empty() {
             let after = if verb.then.is_empty() { here.clone() } else { format!("{here}; and __fish_seen_subcommand_from {}", words(verb.then)) };
             text.push_str(&format!("complete -c cursio -n '{after}' -a '{}'\n", words(list)));
         }
@@ -716,9 +743,9 @@ fn powershell() -> String {
     text.push_str("    )\n    $table = @{\n");
     for verb in VERBS
         .iter()
-        .filter(|verb| !verb.flags.is_empty() || !verb.then.is_empty() || matches!(verb.more, More::Words(_)) || pointing_of(verb.name).next().is_some())
+        .filter(|verb| !verb.flags.is_empty() || !verb.then.is_empty() || !verb.more.words().is_empty() || pointing_of(verb.name).next().is_some())
     {
-        let later: &[&str] = if let More::Words(list) = verb.more { list } else { &[] };
+        let later: &[&str] = verb.more.words();
         // A place of a name is `after:kind`, with nothing before the colon where the name is the first word.
         let places: Vec<String> = pointing_of(verb.name)
             .map(|place| match place.at {
@@ -1046,6 +1073,8 @@ mod disk_failure_tests;
 mod powershell_tests;
 #[cfg(test)]
 mod parser_flags_tests;
+#[cfg(test)]
+mod agents_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1264,7 +1293,7 @@ mod tests {
             return;
         };
         assert_eq!(verbs, ["hooks"]);
-        assert_eq!(bash_offers(&["cursio", "hooks", ""]).unwrap(), ["install", "uninstall", "status", "look", "claude", "codex", "gemini", "cursor", "grok", "pi", "opencode"]);
+        assert_eq!(bash_offers(&["cursio", "hooks", ""]).unwrap(), ["install", "uninstall", "status", "look", "claude", "codex", "gemini", "cursor", "grok", "pi", "opencode", "dsh"]);
         assert_eq!(bash_offers(&["cursio", "hooks", "install", "c"]).unwrap(), ["claude", "codex", "cursor"]);
         assert_eq!(bash_offers(&["cursio", "hooks", "install", "claude", "--d"]).unwrap(), ["--dry-run"]);
         assert_eq!(bash_offers(&["cursio", "worktree", "n"]).unwrap(), ["new"]);

@@ -175,9 +175,11 @@ pub fn scheme_of(file: &SchemeFile) -> Option<Scheme> {
             fg: rgb(file.fg),
             bg: rgb(file.bg),
             cursor: rgb(file.cursor),
-            cursor_text: rgb(file.bg),
+            // The letter under the block of the cursor is the background unless the file says another colour.
+            cursor_text: file.cursor_text.map_or_else(|| rgb(file.bg), rgb),
             extended: None,
             selection: to_hsla(rgb(file.selection)),
+            selection_text: file.selection_text.map(|colour| to_hsla(rgb(colour))),
             ansi: file.ansi.map(rgb),
         },
         chrome: Chrome::Derived { accent: rgb(file.accent) },
@@ -287,7 +289,7 @@ mod tests {
         for (at, slot) in ansi.iter_mut().enumerate() {
             *slot = [at as u8 * 16, 255 - at as u8 * 16, 128];
         }
-        SchemeFile { id: id.into(), name: format!("Imported: {id}"), light, bg, fg, cursor: fg, selection: [60, 60, 90], accent: [10, 120, 200], ansi }
+        SchemeFile { id: id.into(), name: format!("Imported: {id}"), light, bg, fg, cursor: fg, cursor_text: None, selection: [60, 60, 90], selection_text: None, accent: [10, 120, 200], ansi }
     }
 
     #[test]
@@ -302,6 +304,60 @@ mod tests {
         let light = scheme_of(&file("imported-test-light", true, [0xf8, 0xf8, 0xf0], [0x20, 0x20, 0x20])).unwrap();
         assert_eq!(light.family, Appearance::Light);
         assert!(scheme_of(&file("not-imported", false, [0; 3], [255; 3])).is_none(), "an id that is not of a look that was brought along");
+    }
+
+    /// The words of a look's file: its colours, and `extra` lines more before the sixteen.
+    fn text_with(extra: &str) -> String {
+        let ansi = ["\"#202020\""; 16].join(", ");
+        format!(
+            "name = \"Letters\"\nfamily = \"dark\"\nbackground = \"#102030\"\nforeground = \"#e0e0e0\"\ncursor = \"#e0e0e0\"\nselection = \"#304050\"\naccent = \"#3080c0\"\n{extra}ansi = [{ansi}]\n"
+        )
+    }
+
+    /// The look that a file of these words makes.
+    fn look_of_text(extra: &str) -> Scheme {
+        let file = SchemeFile::parse("imported-test-letters", &text_with(extra)).expect("a file of a look");
+        scheme_of(&file).expect("a look of the window")
+    }
+
+    #[test]
+    fn a_file_that_says_the_letter_under_the_cursor_has_it_and_one_that_does_not_keeps_the_background() {
+        assert_eq!(look_of_text("cursor_text = \"#101820\"\n").term.cursor_text, Rgb { r: 0x10, g: 0x18, b: 0x20 });
+        let plain = look_of_text("");
+        assert_eq!(plain.term.cursor_text, plain.term.bg, "no value is the background, as it was");
+        assert_eq!(plain.term.cursor_text, Rgb { r: 0x10, g: 0x20, b: 0x30 });
+    }
+
+    #[test]
+    fn a_file_that_says_the_colour_of_selected_letters_has_it_and_one_that_does_not_has_none() {
+        assert_eq!(look_of_text("selection_text = \"#fff5d0\"\n").term.selection_text, Some(to_hsla(Rgb { r: 0xff, g: 0xf5, b: 0xd0 })));
+        assert_eq!(look_of_text("").term.selection_text, None, "no value: the letters keep their own colours, as they did");
+    }
+
+    #[test]
+    fn a_letter_colour_of_a_file_that_is_no_colour_makes_the_file_no_look() {
+        assert!(SchemeFile::parse("imported-test-letters", &text_with("cursor_text = \"red\"\n")).is_err());
+        assert!(SchemeFile::parse("imported-test-letters", &text_with("selection_text = \"#12\"\n")).is_err());
+    }
+
+    #[test]
+    fn the_colour_of_selected_letters_is_written_where_a_look_has_one_and_not_otherwise() {
+        let mut look = file("imported-test-letters", false, [0x10, 0x20, 0x30], [0xe0, 0xe0, 0xe0]);
+        assert!(!look.render().contains("selection_text"), "a look without one is the file it always was");
+        look.selection_text = Some([0xff, 0xf5, 0xd0]);
+        let text = look.render();
+        assert!(text.contains("selection_text = \"#fff5d0\"\n"), "{text}");
+        assert_eq!(SchemeFile::parse("imported-test-letters", &text).expect("it reads back"), look);
+    }
+
+    #[test]
+    fn the_letter_under_the_cursor_is_written_where_a_look_has_one_and_not_otherwise() {
+        let mut look = file("imported-test-letters", false, [0x10, 0x20, 0x30], [0xe0, 0xe0, 0xe0]);
+        assert!(!look.render().contains("cursor_text"), "a look without one is the file it always was");
+        look.cursor_text = Some([0x10, 0x18, 0x20]);
+        let text = look.render();
+        assert!(text.contains("cursor_text = \"#101820\"\n"), "{text}");
+        assert_eq!(SchemeFile::parse("imported-test-letters", &text).expect("it reads back"), look);
     }
 
     #[test]

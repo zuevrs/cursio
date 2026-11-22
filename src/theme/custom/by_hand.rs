@@ -244,6 +244,8 @@ pub(super) fn made_of(id: &'static str, name: &'static str, hand: &Hand, base: &
             cursor_text: bg,
             extended: None,
             selection,
+            // The letters of a selection are the base's: they are used only where they read on the selection that is drawn (`selection_look::verdict`).
+            selection_text: base.term.selection_text,
             ansi: std::array::from_fn(|at| take(hand.ansi[at], base.term.ansi[at])),
         },
         chrome: Chrome::Derived { accent: take(hand.accent, accent_of(base)) },

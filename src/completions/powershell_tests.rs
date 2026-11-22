@@ -142,7 +142,7 @@ fn powershell_gets_a_file_and_a_line_for_the_profile_and_nothing_is_written_into
 fn a_powershell_that_runs_the_script_offers_what_bash_does() {
     let cases: &[(&str, &[&str])] = &[
         ("cursio ho", &["hooks"]),
-        ("cursio hooks ", &["install", "uninstall", "status", "look", "claude", "codex", "gemini", "cursor", "grok", "pi", "opencode"]),
+        ("cursio hooks ", &["install", "uninstall", "status", "look", "claude", "codex", "gemini", "cursor", "grok", "pi", "opencode", "dsh"]),
         ("cursio hooks install c", &["claude", "codex", "cursor"]),
         ("cursio hooks install claude --d", &["--dry-run"]),
         ("cursio worktree n", &["new"]),

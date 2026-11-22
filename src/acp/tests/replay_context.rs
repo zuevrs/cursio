@@ -2,7 +2,8 @@
 //! record again with the rest as a message of the user (SEEN on 0.68.0: `<session_context>`, its date, its system and a tree of the folder, between 5,454 and
 //! 10,178 characters as the program patches it), then the words that the person typed as a second one, and neither chunk has a `messageId`: the Thread joined
 //! them into ONE message of the person, the whole preamble with the words glued to its closing tag. The replay leaves the preamble out, as it leaves out the
-//! wake report of a helper, and only when a chunk is the whole of it, both tags. Chunks in the recorded order and of the recorded sizes, no real agent.
+//! wake report of a helper, and only when a chunk is the whole of it, both tags. A load tells a record at a time, so two chunks of it that name no message are two messages;
+//! the chunks of one message that is named, and the pieces of a turn of ours, still make one. Chunks in the recorded order and of the recorded sizes, no real agent.
 //!
 //! The same load tells two more things that nobody typed or that the chunks do not keep apart: the placeholder that Gemini CLI writes for the answer of a tool
 //! (`[Function Response: NAME]`, which its own text of a record gives for a part that is no words), and the records of the user that follow each other with no answer
@@ -146,4 +147,29 @@ fn chunks_with_no_id_of_a_session_that_told_no_context_stay_one_message() {
     // Another agent may tell one message in pieces and give them no id: only the agent that has shown its own preamble is known to tell a record as one chunk.
     let draws = drawn(&[user_chunk_of("first half, "), user_chunk_of("second half"), said("ok")]);
     assert_eq!(messages_of_the_person(&draws), ["first half, second half"], "{draws:?}");
+
+#[test]
+fn two_records_of_a_load_that_name_no_message_stay_two_messages() {
+    // The words of the person twice, one record each, with nothing of the agent between them and no id on either: Gemini CLI tells a saved session so.
+    let draws = drawn(&[user_chunk_of("Fix the build"), user_chunk_of("and run the tests"), said("done")]);
+    assert_eq!(messages_of_the_person(&draws), ["Fix the build", "and run the tests"], "{draws:?}");
+    // The record of the context before them is left out, as before, and the two that follow are still two.
+    let draws = drawn(&[user_chunk_of(&gemini_preamble(200)), user_chunk_of("Fix the build"), user_chunk_of("and run the tests"), said("done")]);
+    assert_eq!(messages_of_the_person(&draws), ["Fix the build", "and run the tests"], "{draws:?}");
+}
+
+#[test]
+fn chunks_that_name_one_message_are_one_message_and_two_names_are_two() {
+    let draws = drawn(&[user_said("m1", "fix the "), user_said("m1", "build"), user_said("m2", "and run the tests"), said("done")]);
+    assert_eq!(messages_of_the_person(&draws), ["fix the build", "and run the tests"], "{draws:?}");
+}
+
+#[test]
+fn the_pieces_of_a_turn_of_ours_that_name_no_message_are_still_one_message() {
+    // What the agent tells back of the words that were sent in the turn comes in pieces, and the window holds them against the words as a whole.
+    let mut transcript = Transcript::default();
+    transcript.began_turn();
+    let mut draws: Vec<Draw> = [user_chunk_of("fix the "), user_chunk_of("build")].iter().flat_map(|update| transcript.update(update)).collect();
+    draws.extend(transcript.whole_asked());
+    assert_eq!(messages_of_the_person(&draws), ["fix the build"], "{draws:?}");
 }

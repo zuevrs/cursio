@@ -1,6 +1,7 @@
 //! The sheet that edits a colour scheme (build185, e1). It opens from Settings, Appearance (`Edit...` and `New scheme...`), and it is a
 //! card at the right of the window with a name and five colours: each colour is a swatch and a field for its `#rrggbb`, and there is no wheel and no
-//! palette of swatches to choose from. There is no preview of its own: the window is the preview. Every colour that is whole is put on the window
+//! palette of swatches to choose from. Beside the background it says whether the colours make a light or a dark look (the background decides it, and the word
+//! follows the field as the colour is typed). There is no preview of its own: the window is the preview. Every colour that is whole is put on the window
 //! as it is typed (the shell does it, `shell/theme_editor.rs`), the sheet itself is drawn in them, and a card that stood in a corner would hide what
 //! it is for, so it has no scrim and takes the right of the window only.
 //!
@@ -16,7 +17,7 @@ use crate::import;
 use crate::probe::{self, named};
 use crate::theme::custom::edit::{self, Draft, Well};
 use crate::theme::custom::save;
-use crate::theme::{Scheme, Theme, to_hsla};
+use crate::theme::{Appearance, Scheme, Theme, to_hsla};
 use crate::widgets::{self, Kind};
 use crate::workspace::{BAR_HEIGHT, round_button};
 use gpui_kit::base::FocusTrapElement as _;
@@ -50,6 +51,9 @@ const LABEL: f32 = 84.0;
 
 /// The side of a swatch, in points: the height of a field.
 const SWATCH: f32 = 28.0;
+
+/// How wide the word beside the background is (`Light`, `Dark`), so that the field does not move as the word changes. The Russian words are the wider.
+const FAMILY: f32 = 56.0;
 
 /// The line under a row keeps its height when it has nothing to say, so that the card does not move as a colour is typed.
 const NOTE_HEIGHT: f32 = 16.0;
@@ -248,6 +252,7 @@ impl ThemeEditorView {
                 out.push_str(&format!("    worry: {worry}\n"));
             }
         }
+        out.push_str(&format!("  family: {}\n", self.draft.family().name().to_lowercase()));
         out.push_str(&format!("  hard to read: {}\n", if self.draft.hard_to_read() { "yes" } else { "no" }));
         out.push_str(&format!("  changed: {}\n", if self.draft.changed() { "yes" } else { "no" }));
         if let Some(refusal) = &self.refusal {
@@ -370,9 +375,19 @@ impl ThemeEditorView {
                             .edged(design::edge_on(&theme, colour)),
                         move || swatch_name,
                     ))
-                    .child(field),
+                    .child(field)
+                    .when(well == Well::Background, |row| row.child(self.family_word())),
             )
             .child(self.note(said))
+    }
+
+    /// What the background makes of the look, said beside it: `Light` or `Dark`, as `Draft::family` has it, in the words of the window's language.
+    fn family_word(&self) -> Div {
+        let word = match self.draft.family() {
+            Appearance::Light => tr!("Light"),
+            Appearance::Dark => tr!("Dark"),
+        };
+        named(div().w(px(FAMILY)).flex_none().text_size(px(12.0)).text_color(self.theme.text_dim).child(word), || "theme-editor-family".to_string())
     }
 
     fn body(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {

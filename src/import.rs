@@ -678,7 +678,11 @@ pub struct SchemeFile {
     pub bg: Rgb,
     pub fg: Rgb,
     pub cursor: Rgb,
+    /// The letter under the block of the cursor: none is the background, as it is in a file that says nothing of it.
+    pub cursor_text: Option<Rgb>,
     pub selection: Rgb,
+    /// The colour of the letters in a selection: none is that they keep their own, as they do in a file that says nothing of it.
+    pub selection_text: Option<Rgb>,
     pub accent: Rgb,
     pub ansi: [Rgb; 16],
 }
@@ -690,7 +694,9 @@ struct SchemeToml {
     background: String,
     foreground: String,
     cursor: Option<String>,
+    cursor_text: Option<String>,
     selection: Option<String>,
+    selection_text: Option<String>,
     accent: Option<String>,
     ansi: Vec<String>,
 }
@@ -713,7 +719,9 @@ impl SchemeFile {
             bg: palette.bg,
             fg: palette.fg,
             cursor: palette.cursor.unwrap_or(palette.fg),
+            cursor_text: None,
             selection: palette.selection_bg.unwrap_or_else(|| mix(palette.bg, palette.fg, 0.28)),
+            selection_text: None,
             accent,
             ansi: palette.ansi,
         }
@@ -725,11 +733,16 @@ impl SchemeFile {
         // The name goes in a string of TOML between quotes: a quote or a backslash would end or escape it, and a control character (the line break that
         // Lua says by `\n` in a name) is no TOML at all, so the look would be a file that the list of looks cannot read.
         let name: String = self.name.chars().filter(|ch| !ch.is_control() && !matches!(ch, '"' | '\\')).collect();
+        // A line for a colour that a look says and is no part of the file otherwise: a look that says none is the file that it always was.
+        let letters: String = [("cursor_text", self.cursor_text), ("selection_text", self.selection_text)]
+            .into_iter()
+            .filter_map(|(key, said)| said.map(|colour| format!("{key} = \"{}\"\n", hex(colour))))
+            .collect();
         format!(
             "# A look of Cursio's, made by `cursio import` from the colours of another terminal. `theme = \"{}\"` in config.toml\n\
              # chooses it; the file can be edited or deleted.\n\
              name = \"{}\"\nfamily = \"{}\"\nbackground = \"{}\"\nforeground = \"{}\"\ncursor = \"{}\"\nselection = \"{}\"\naccent = \"{}\"\n\
-             ansi = [{}]\n",
+             {}ansi = [{}]\n",
             self.id,
             name,
             if self.light { "light" } else { "dark" },
@@ -738,6 +751,7 @@ impl SchemeFile {
             hex(self.cursor),
             hex(self.selection),
             hex(self.accent),
+            letters,
             ansi.join(", ")
         )
     }
@@ -777,7 +791,9 @@ impl SchemeFile {
             bg,
             fg,
             cursor: file.cursor.as_deref().map(|text| one("the cursor", text)).transpose()?.unwrap_or(fg),
+            cursor_text: file.cursor_text.as_deref().map(|text| one("the letter under the cursor", text)).transpose()?,
             selection: file.selection.as_deref().map(|text| one("the selection", text)).transpose()?.unwrap_or_else(|| mix(bg, fg, 0.28)),
+            selection_text: file.selection_text.as_deref().map(|text| one("the letters of the selection", text)).transpose()?,
             accent: file.accent.as_deref().map(|text| one("the accent", text)).transpose()?.unwrap_or(ansi[4]),
             ansi,
         })
