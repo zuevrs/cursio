@@ -687,6 +687,8 @@ pub const SPEC: VendorSpec = VendorSpec {
         why: "its `models` command prints a table of slugs and labels that no reader here takes yet, and no recorded session of it shows a one-shot way that leaves nothing behind",
     },
     screen_only: &[],
-    // Google's page ends in a code to paste (the owner's words, 2026-11-21): `Sign in` opens Antigravity's own first screen at the terminal of the pane, where the code goes in.
-    sign_in_route: super::SignInRoute::AtTerminal,
+    // Google's page ends in a code to paste (the owner's words, 2026-11-21): `Sign in` with `oauth-personal` opens Antigravity's own first screen at the terminal of the pane, where the code goes in.
+    // The other three ways (`oauth-business`, `agent-platform` and the key) were not seen to open a page that ends in a code, so they stay with the agent, and the Thread offers the terminal while
+    // one of them waits.
+    sign_in_route: super::SignInRoute::AtTerminal(&["oauth-personal"]),
 };

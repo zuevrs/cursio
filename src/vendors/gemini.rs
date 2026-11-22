@@ -235,8 +235,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::None { why: "its help names two ways to list the models, `gemini models` and `--list-models` (0.68.0, 2026-11-21), and neither was run to see what it prints; a session made only to read them has no way back, for its `initialize` lists no `sessionCapabilities` and `session/list` answers -32601" },
     screen_only: &[],
-    // Gemini CLI signs in with the same Google page as Antigravity, which ends in a code to paste: `Sign in` opens its own first screen at the terminal of the pane.
-    sign_in_route: super::SignInRoute::AtTerminal,
+    // Its Google way (`oauth-personal`) opens its own first screen at the terminal of the pane, as Antigravity's does, whose Google page ended in a code to paste. That Gemini's own page ends in a
+    // code is NOT SEEN: its own screen says that its Google sign-in normally ends by a redirect to localhost, and what it shows where the browser cannot open was never run, so this follows
+    // Antigravity's. Its key (`gemini-api-key`), Vertex AI and the gateway have no page: the real Gemini CLI 0.68.0 answered `authenticate` of its key with `{}` and the Thread went on, so
+    // they stay with the agent.
+    sign_in_route: super::SignInRoute::AtTerminal(&["oauth-personal"]),
 };
 
 /// What kind each of Gemini CLI's modes is (`mode_look`), from the words of its fixture (`chat_options.rs`), which a real `session/new` of 0.68.0 (2026-11-21) gives again id for id: Default "prompts for approval", Auto Edit `autoEdit` (the edits

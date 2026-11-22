@@ -1,8 +1,8 @@
 //! Where `Sign in` of a Thread goes when the page that the agent opens ends in a code to paste. A Thread has no place for a code, so a card whose route is the terminal
-//! (`SignInRoute::AtTerminal`: Grok, Antigravity, Gemini CLI, Devin) runs its own `sign_in` line at the terminal of the pane, where the code goes in, and never asks the agent
-//! to `authenticate`; every other agent keeps `authenticate`, and while it waits the Thread offers the same line as a way out (`Input::SignInAtTerminal`). A line that ends by
-//! itself brings the Thread back at exit 0; a line that is the agent's own first screen does not end when the person is signed in, so leaving it begins the agent again and the
-//! card comes back if they are still signed out.
+//! (`SignInRoute::AtTerminal`: Grok, Antigravity, Gemini CLI, Devin) runs its own `sign_in` line at the terminal of the pane for the way that it names, where the code goes in, and never
+//! asks the agent to `authenticate` for it; every other way of those cards (a key of the person's own, which has no page) and every other agent keeps `authenticate`, and while it waits the
+//! Thread offers the same line as a way out (`Input::SignInAtTerminal`). A line that ends by itself brings the Thread back at exit 0; a line that is the agent's own first screen does not
+//! end when the person is signed in, so leaving it begins the agent again and the card comes back if they are still signed out.
 //!
 //! The agents are the lines of a stand-in (`hears`), and a sign-in that is run at the terminal is only asked for (`Out::Login`) and answered (`Ev::LoginDone`): no real agent, login or
 //! browser is started. What the real programs show there is owed to a real sign-in.
@@ -28,11 +28,26 @@ fn signed_out(options: Options, ways: &[(&str, &str)]) -> Talk {
     talk
 }
 
+/// The way at `way` in the card's list is chosen, and what the window was told for it is given back.
+fn picks(talk: &mut Talk, way: usize) -> Vec<chat::Event> {
+    let (ask, ..) = ask_of(&talk.heard());
+    talk.says(chat::Input::Answer { ask, choice: Some(way) });
+    talk.heard()
+}
+
 /// The first way of the card is chosen, and what the window was told for it is given back.
 fn picks_the_first_way(talk: &mut Talk) -> Vec<chat::Event> {
-    let (ask, ..) = ask_of(&talk.heard());
-    talk.says(chat::Input::Answer { ask, choice: Some(0) });
-    talk.heard()
+    picks(talk, 0)
+}
+
+/// What the card of the sign-in said of each way (`Shape::ways`), in step with its offers: empty where no way goes to the terminal.
+fn ways_said(told: &[chat::Event]) -> Vec<String> {
+    told.iter()
+        .find_map(|event| match event {
+            chat::Event::Ask { shape, .. } => Some(shape.ways.clone()),
+            _ => None,
+        })
+        .expect("the card of the sign-in was told")
 }
 
 /// The words of a program and its arguments, as a line.
@@ -40,19 +55,41 @@ fn line_of(program: &Option<String>, args: &[String]) -> String {
     program.iter().map(String::as_str).chain(args.iter().map(String::as_str)).collect::<Vec<_>>().join(" ")
 }
 
-/// A card whose route is the terminal, with the ways that its handshake lists (as far as it was read), and whether its line is the agent's own first screen.
+/// A card whose route is the terminal, with the ways that its real handshake lists (`page` is the one whose page ends in a code, and the others are keys or ways with no page that
+/// was seen to), and whether its line is the agent's own first screen.
 struct AtTerminal {
     card: VendorId,
     ways: &'static [(&'static str, &'static str)],
+    page: usize,
     line: &'static str,
     first_screen: bool,
 }
 
 const AT_TERMINAL: [AtTerminal; 4] = [
-    AtTerminal { card: VendorId::Grok, ways: &[("grok.com", "Grok")], line: "grok login", first_screen: false },
-    AtTerminal { card: VendorId::Devin, ways: &[("devin-browser", "Log in with browser")], line: "devin auth login", first_screen: false },
-    AtTerminal { card: VendorId::Antigravity, ways: &[("oauth-personal", "Google OAuth"), ("oauth-business", "Google Workspace")], line: "agy", first_screen: true },
-    AtTerminal { card: VendorId::Gemini, ways: &[("oauth-personal", "Sign in with Google"), ("vertex-ai", "Vertex AI")], line: "gemini", first_screen: true },
+    // The real `initialize` of Grok 1.0.89 (`grok_real_wire.rs`): the key first, then the page.
+    AtTerminal { card: VendorId::Grok, ways: &[("xai.api_key", "xai.api_key"), ("grok.com", "Grok")], page: 1, line: "grok login", first_screen: false },
+    AtTerminal { card: VendorId::Devin, ways: &[("devin-browser", "Log in with browser")], page: 0, line: "devin auth login", first_screen: false },
+    // The real `initialize` of `agy` 1.5.11 (`antigravity.rs`).
+    AtTerminal {
+        card: VendorId::Antigravity,
+        ways: &[
+            ("oauth-personal", "Log in with Google"),
+            ("oauth-business", "Log in with Gemini Enterprise"),
+            ("gemini-api-key", "gemini-api-key"),
+            ("agent-platform", "Gemini Enterprise Agent Platform"),
+        ],
+        page: 0,
+        line: "agy",
+        first_screen: true,
+    },
+    // The real `initialize` of Gemini CLI 0.68.0 (`gemini_dialect.rs`).
+    AtTerminal {
+        card: VendorId::Gemini,
+        ways: &[("oauth-personal", "Log in with Google"), ("gemini-api-key", "Gemini API key"), ("vertex-ai", "Vertex AI"), ("gateway", "AI API Gateway")],
+        page: 0,
+        line: "gemini",
+        first_screen: true,
+    },
 ];
 
 /// A card whose route is the agent's own, with the way it lists, for the tests that say that nothing changed for it.
@@ -63,7 +100,7 @@ fn a_card_that_signs_in_at_the_terminal_runs_its_own_line_there_and_never_asks_t
     for at in &AT_TERMINAL {
         let name = at.card.spec().display_name;
         let mut talk = signed_out(thread_of(at.card), at.ways);
-        let told = picks_the_first_way(&mut talk);
+        let told = picks(&mut talk, at.page);
         assert!(!talk.sent_methods().iter().any(|method| method == "authenticate"), "{name}: {:?}", talk.sent_methods());
         // The program that the Thread was started with is the program that is run (`own_program`'s rule), with what the card's line adds to it: never one that an agent names.
         assert_eq!(talk.logins.len(), 1, "{name}");
@@ -84,7 +121,7 @@ fn the_line_that_the_thread_runs_is_the_one_that_welcome_types_and_settings_show
     for at in &AT_TERMINAL {
         let card = at.card.spec();
         let mut talk = signed_out(thread_of(at.card), at.ways);
-        picks_the_first_way(&mut talk);
+        picks(&mut talk, at.page);
         let run = line_of(&talk.login_programs[0], &talk.logins[0].0);
         assert_eq!(run, card.sign_in, "{}: the Thread runs the card's `sign_in`", card.display_name);
         assert_eq!(crate::firstrun::sign_in_line(crate::welcome::Agent::from(at.card)), card.sign_in, "{}: Welcome types it", card.display_name);
@@ -99,7 +136,7 @@ fn a_line_that_ends_by_itself_brings_the_agent_back_at_exit_0_and_asks_again_wit
         let name = at.card.spec().display_name;
         // The code is typed at the stand-in, which exits 0: the agent is begun again, and it is told that the sign-in is over.
         let mut talk = signed_out(thread_of(at.card), at.ways);
-        picks_the_first_way(&mut talk);
+        picks(&mut talk, at.page);
         talk.ev(Ev::LoginDone(Ok(())));
         let told = talk.heard();
         assert!(told.iter().any(|event| matches!(event, chat::Event::Login { on: false })), "{name}: {told:?}");
@@ -108,7 +145,7 @@ fn a_line_that_ends_by_itself_brings_the_agent_back_at_exit_0_and_asks_again_wit
         assert!(talk.plain().contains(&format!("signed in: {name}")), "{name}: {}", talk.plain());
         // Exit 1: the card is asked again, and the reason stands over it.
         let mut talk = signed_out(thread_of(at.card), at.ways);
-        picks_the_first_way(&mut talk);
+        picks(&mut talk, at.page);
         talk.ev(Ev::LoginDone(Err(how_it_ended(Some(1), None))));
         let told = talk.heard();
         assert!(told.iter().any(|event| matches!(event, chat::Event::Ask { .. })), "{name}: the card comes back: {told:?}");
@@ -124,7 +161,7 @@ fn a_first_screen_is_left_by_quitting_it_and_the_agent_is_begun_again_whatever_s
         let name = at.card.spec().display_name;
         // The loop began the agent again after a status 0 (`Ev::LoginDone(Ok)`): the engine only greets it, and does not take the person for signed in.
         let mut talk = signed_out(thread_of(at.card), at.ways);
-        picks_the_first_way(&mut talk);
+        picks(&mut talk, at.page);
         talk.ev(Ev::LoginDone(Ok(())));
         assert_eq!(talk.sent_methods().last().map(String::as_str), Some("initialize"), "{name}");
         assert!(talk.plain().contains(&format!("back from {name}: connecting again")), "{name}: {}", talk.plain());
@@ -144,7 +181,7 @@ fn a_first_screen_is_left_by_quitting_it_and_the_agent_is_begun_again_whatever_s
         // again for these, so the engine asks for it (`Out::Restart`).
         for ended in [how_it_ended(Some(130), None), how_it_ended(Some(1), None), how_it_ended(None, Some(2))] {
             let mut talk = signed_out(thread_of(at.card), at.ways);
-            picks_the_first_way(&mut talk);
+            picks(&mut talk, at.page);
             talk.ev(Ev::LoginDone(Err(ended.clone())));
             assert_eq!(talk.restarts, 1, "{name}: {ended}: the agent is asked to begin again");
             assert!(!talk.plain().contains("signing in failed"), "{name}: {ended}: {}", talk.plain());
@@ -157,7 +194,7 @@ fn a_first_screen_is_left_by_quitting_it_and_the_agent_is_begun_again_whatever_s
         let missing = std::io::Error::from(std::io::ErrorKind::NotFound);
         for failed in [cli::cannot_run(at.line, &missing), no_sign_of_it(Duration::from_secs(900))] {
             let mut talk = signed_out(thread_of(at.card), at.ways);
-            picks_the_first_way(&mut talk);
+            picks(&mut talk, at.page);
             talk.ev(Ev::LoginDone(Err(failed.clone())));
             assert_eq!(talk.restarts, 0, "{name}: {failed}");
             assert!(talk.plain().contains(&format!("signing in failed: {failed}")), "{name}: {}", talk.plain());
@@ -310,4 +347,61 @@ fn where_nobody_is_at_a_terminal_a_card_that_signs_in_at_the_terminal_is_as_it_w
     assert_eq!(talk.exit, Some(1));
     assert!(talk.plain().contains("--auth: grok.com (Grok)"), "{}", talk.plain());
     assert!(talk.logins.is_empty() && !talk.sent_methods().iter().any(|method| method == "authenticate"), "{:?}", talk.sent_methods());
+}
+
+#[test]
+fn the_ways_of_those_cards_that_have_no_page_stay_with_the_agent_and_are_sent_authenticate() {
+    // The key of the person's own (`xai.api_key`, `gemini-api-key`), Vertex AI and the gateway, the Google Cloud project and the enterprise sign-in: a way that the card does not name is
+    // asked of the agent as it was, and nothing is run at the terminal. The real Gemini CLI answered `authenticate` of its key with `{}` and went on in the Thread (`gemini_dialect.rs`).
+    for at in &AT_TERMINAL {
+        let name = at.card.spec().display_name;
+        for (way, (id, _)) in at.ways.iter().enumerate().filter(|(way, _)| *way != at.page) {
+            let mut talk = signed_out(thread_of(at.card), at.ways);
+            let told = picks(&mut talk, way);
+            let sent = talk.sent.last().unwrap().clone();
+            assert_eq!((sent["method"].as_str(), &sent["params"]), (Some("authenticate"), &json!({"methodId": id})), "{name}: {id}");
+            assert!(talk.logins.is_empty(), "{name}: {id}: nothing is run at the terminal for it: {:?}", talk.logins);
+            // The Thread is told that the agent signs in, with the way out, as for any agent that does; and it goes on when the agent says that it is signed in.
+            assert!(told.iter().any(|event| matches!(event, chat::Event::SignInByAgent { on: true, escape: true })), "{name}: {id}: {told:?}");
+            assert!(!told.iter().any(|event| matches!(event, chat::Event::Login { on: true })), "{name}: {id}: {told:?}");
+            talk.hears(json!({"jsonrpc": "2.0", "id": sent["id"].clone(), "result": {}}));
+            assert_eq!(talk.sent.last().unwrap()["method"], "session/new", "{name}: {id}");
+        }
+    }
+}
+
+#[test]
+fn the_card_of_a_sign_in_says_which_of_its_ways_go_to_the_terminal_and_the_card_of_any_other_agent_says_nothing() {
+    for at in &AT_TERMINAL {
+        let name = at.card.spec().display_name;
+        let mut talk = signed_out(thread_of(at.card), at.ways);
+        let expected: Vec<&str> = (0..at.ways.len()).map(|way| if way == at.page { chat::WAY_AT_TERMINAL } else { chat::WAY_AUTHENTICATE }).collect();
+        assert_eq!(ways_said(&talk.heard()), expected, "{name}: one word for each way, in step with the offers");
+    }
+    // An agent whose card sends none to the terminal says nothing of its ways, so its card is what it was; and neither does one that no card knows.
+    for (card, id, name) in IN_THREAD {
+        let mut talk = signed_out(thread_of(card), &[(id, name)]);
+        assert!(ways_said(&talk.heard()).is_empty(), "{}", card.spec().display_name);
+    }
+    let mut talk = signed_out(chatty(), &[("oauth", "Sign in with Google")]);
+    assert!(ways_said(&talk.heard()).is_empty());
+}
+
+#[test]
+fn a_way_that_is_asked_for_by_its_id_goes_as_its_card_says() {
+    // `--auth` names a way. Gemini's card names `oauth-personal` for the terminal and no other, so that one is the card's line and the key is `authenticate`, as before.
+    let gemini = AT_TERMINAL.iter().find(|at| at.card == VendorId::Gemini).expect("a row for Gemini CLI");
+    let mut talk = Talk::new(Options { auth: Some("oauth-personal".into()), ..thread_of(VendorId::Gemini) });
+    talk.ev(Ev::Start);
+    let hello = lists(&talk, gemini.ways);
+    talk.hears(hello);
+    assert!(!talk.sent_methods().iter().any(|method| method == "authenticate"), "{:?}", talk.sent_methods());
+    assert_eq!(line_of(&talk.login_programs[0], &talk.logins[0].0), "gemini");
+    let mut talk = Talk::new(Options { auth: Some("gemini-api-key".into()), ..thread_of(VendorId::Gemini) });
+    talk.ev(Ev::Start);
+    let hello = lists(&talk, gemini.ways);
+    talk.hears(hello);
+    let sent = talk.sent.last().unwrap();
+    assert_eq!((sent["method"].as_str(), &sent["params"]["methodId"]), (Some("authenticate"), &json!("gemini-api-key")));
+    assert!(talk.logins.is_empty());
 }

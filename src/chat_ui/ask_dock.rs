@@ -587,8 +587,8 @@ impl ChatView {
         // is (`sign_in_way_on`, never the agent that asks). It is filled here, where the card is drawn: the keys read `ask_spec` too, and they have no button of it to count.
         if spec.sign_in {
             spec.way_on = self.sign_in_way_on(cx);
-            // And, where the card of its agent sends `Sign in` to the terminal of the pane, the line that says what happens there (`sign_in_way`).
-            spec.sign_opens = self.sign_in_card_line(cx);
+            // And, under a way that the card of its agent sends to the terminal of the pane, the line that says what happens there (`sign_in_way`).
+            self.sign_in_opens(&ask, &mut spec, cx);
         }
         self.ask.permit = spec.permits() && !self.ask.draft.shut;
         let theme = self.theme;

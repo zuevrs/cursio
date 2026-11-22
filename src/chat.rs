@@ -139,6 +139,13 @@ pub struct AskPicture {
 /// in the Thread (`acp::engine::ask_fit`), so that the card never cuts a list that the program told it whole.
 pub const MOST_OFFERS: usize = 400;
 
+/// What a way of a sign-in does when the card of its agent runs it as its own line at the terminal of the pane (`Shape::ways` of the card that asks to sign in): the page of such a way ends
+/// in a code that a Thread has no place for.
+pub const WAY_AT_TERMINAL: &str = "at_terminal";
+
+/// What a way of a sign-in does when the agent is asked to go through it (`authenticate`), in a card that has a way of the other kind: it is told only where some way goes to the terminal.
+pub const WAY_AUTHENTICATE: &str = "authenticate";
+
 /// How a question is answered, beyond choosing one of what it offers.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Shape {
@@ -162,7 +169,8 @@ pub struct Shape {
     pub step: Option<(usize, usize)>,
     /// What each offer of a permission does, as the protocol says it (`allow_once`, `allow_always`, `reject_once`, `reject_always`),
     /// in step with the offers: the card has one `Allow`, one `Reject` and at most one `Always allow`, whatever the agent calls
-    /// them. Empty where the agent does not say.
+    /// them. Empty where the agent does not say. On the card that asks to sign in (`sign_in`) it says what each way does instead, in the same step: `WAY_AT_TERMINAL` for a way that the
+    /// card of the agent runs as its own line at the terminal of the pane, `WAY_AUTHENTICATE` for one that the agent is asked to go through; empty where no way goes to the terminal.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ways: Vec<String>,
     /// How many more asks wait behind this one: the card says `N pending` once.

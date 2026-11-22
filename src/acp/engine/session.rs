@@ -345,9 +345,10 @@ impl Engine {
     fn sign_in(&mut self, way: &AuthMethod, out: &mut Vec<Out>) {
         match &way.login {
             Login::Agent => {
-                // A card that sends `Sign in` to the terminal (`SignInRoute::AtTerminal`): the page that the agent would drive ends in a code that a Thread has no place for, so the
-                // way is run as the card's own line at the terminal of this pane, and the agent is never asked to `authenticate`.
-                if let Some((program, args)) = self.terminal_route() {
+                // A way that its card sends to the terminal (`SignInRoute::AtTerminal` names it): the page that the agent would drive ends in a code that a Thread has no place for, so the
+                // way is run as the card's own line at the terminal of this pane, and the agent is never asked to `authenticate` for it. A way that the card does not name (a key of the
+                // person's own, which has no page) is asked of the agent as it always was.
+                if let Some((program, args)) = self.terminal_route(way) {
                     // What is said of it is the agent's name, not the way's (`Log in with browser`): the card's line is the agent's own sign-in, whichever way was chosen.
                     let who = self.who.clone();
                     return self.sign_in_at_terminal(&who, Some(program), args, Vec::new(), true, out);
@@ -365,10 +366,10 @@ impl Engine {
         }
     }
 
-    /// The line that a card that sends `Sign in` to the terminal (`SignInRoute::AtTerminal`) signs in by: its own `sign_in` line, at the terminal of this pane (`terminal_line`). None
-    /// where the card sends it by the agent, has no line, or nobody is at a terminal (`how_to_sign_in` says how then, as it did).
-    fn terminal_route(&self) -> Option<(String, Vec<String>)> {
-        if self.vendor()?.sign_in_route != crate::vendors::SignInRoute::AtTerminal {
+    /// The line that a card that sends this way to the terminal (`SignInRoute::AtTerminal` names its id) signs in by: its own `sign_in` line, at the terminal of this pane
+    /// (`terminal_line`). None where the card leaves the way to the agent, has no line, or nobody is at a terminal (`how_to_sign_in` says how then, as it did).
+    fn terminal_route(&self, way: &AuthMethod) -> Option<(String, Vec<String>)> {
+        if !self.vendor()?.sign_in_route.at_terminal(&way.id) {
             return None;
         }
         self.escape_line()
@@ -543,6 +544,15 @@ impl Engine {
         let rows = methods.iter().map(|way| cut(&elicit::worded(&way.name, &way.about), room.saturating_sub(12))).collect();
         let names = plain_names(&methods);
         let notes = if methods.iter().any(|way| !way.about.is_empty()) { methods.iter().map(|way| way.about.clone()).collect() } else { Vec::new() };
+        // What each way does, in step with the offers (`Shape::ways`, which a question has no other use for): the ones that the card runs at the terminal of the pane say so, and the card of
+        // the Thread says what happens there under them and under no other (`ChatView::sign_in_opens`). A key has no page and is asked of the agent. Nothing is said where no way goes to
+        // the terminal, which is every agent but four.
+        let at_terminal: Vec<bool> = methods.iter().map(|way| matches!(way.login, Login::Agent) && self.terminal_route(way).is_some()).collect();
+        let ways = if at_terminal.contains(&true) {
+            at_terminal.iter().map(|at| (if *at { chat::WAY_AT_TERMINAL } else { chat::WAY_AUTHENTICATE }).to_string()).collect()
+        } else {
+            Vec::new()
+        };
         let mut ask = standing_in("sign-in", &question);
         ask.details = vec![Detail::Output(why.to_string())];
         let chat_id = self.next_ask();
@@ -552,7 +562,7 @@ impl Engine {
             choice: Choice::new(question, rows),
             what: What::SignIn { methods, words },
             chat_id,
-            window: Some((names, chat::Shape { notes, sign_in: true, ..chat::Shape::default() })),
+            window: Some((names, chat::Shape { notes, sign_in: true, ways, ..chat::Shape::default() })),
         });
         if self.asks.len() == 1 {
             self.draw_ask(out);

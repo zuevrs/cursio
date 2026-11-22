@@ -69,9 +69,9 @@ struct SignIn {
     /// Where the row comes from: a probe, a saved page or the code, and what was and was not run. A row that is `NotSeen` says here what is known instead.
     source: &'static str,
     /// Where `Sign in` of a Thread goes for this card (`VendorSpec::sign_in_route`): the agent drives the browser (`InThread`), or the card's own `sign_in` line runs at the terminal of the pane
-    /// (`AtTerminal`), which is where a page that ends in a code to paste can be finished.
+    /// for the ways that are named by their ids (`AtTerminal`), which is where a page that ends in a code to paste can be finished. A way that is not named is the agent's own.
     route: SignInRoute,
-    /// Why the card has that route: what was seen, by whom and when, or that the card is kept as it was.
+    /// Why the card has that route, and for which ways: what was seen, by whom and when, what was not, or that the card is kept as it was.
     route_why: &'static str,
 }
 
@@ -123,15 +123,15 @@ static SIGN_IN: [SignIn; 13] = [
     SignIn {
         id: VendorId::Gemini,
         ways: &[Way::AgentDrives, Way::OwnKey],
-        route: SignInRoute::AtTerminal,
-        route_why: "its `oauth-personal` is Google's sign-in, as Antigravity's, whose page ended in a code (the owner, 2026-11-21); Gemini's own page was not run, so this follows Antigravity's and is not seen",
+        route: SignInRoute::AtTerminal(&["oauth-personal"]),
+        route_why: "only its Google way, `oauth-personal`, goes to the terminal, as Antigravity's does, whose page ended in a code (the owner, 2026-11-21); that Gemini's own page ends in a code is NOT SEEN: its own screen says that its Google sign-in normally ends by a redirect to localhost, and what it shows where the browser cannot open was never run. Its key, Vertex AI and the gateway have no page and stay with the agent: the real Gemini CLI 0.68.0 answered `authenticate` of `gemini-api-key` with `{}` and the Thread went on (a run of 2026-11-21, `acp/tests/gemini_dialect.rs`)",
         source: "the probe of `gemini --acp` 0.68.0 on 2026-11-18 (`initialize` only, the ids were read): `oauth-personal`, `vertex-ai` and `gateway` have no type, `gemini-api-key` is a key of the person's own (`acp/tests/gemini_dialect.rs`)",
     },
     SignIn {
         id: VendorId::Grok,
         ways: &[Way::AgentDrives, Way::OwnKey],
-        route: SignInRoute::AtTerminal,
-        route_why: "the owner signed in to Grok in a Thread on 2026-11-21 and the last page of the browser gave a code to paste, which a Thread has no place for",
+        route: SignInRoute::AtTerminal(&["grok.com"]),
+        route_why: "the owner signed in to Grok in a Thread on 2026-11-21 and the last page of the browser gave a code to paste, which a Thread has no place for: that is the way `grok.com`. Its other way, `xai.api_key`, reads a key of the person's own and has no page, so it stays with the agent",
         // Mended to the NEW fact (pack_grok_real_look_card_m): the real `initialize` of 1.0.89 offers two ways, not the one that the first probe of 2026-11-18 was taken to say.
         source: "the real `initialize` of `grok agent stdio` 1.0.89 (the run of 2026-11-21, typed in `acp/tests/grok_real_wire.rs`): `xai.api_key` is a key of the person's own and `grok.com`, named `Grok`, has no type; a sign-in that was carried through was not run (`acp/tests/grok_dialect.rs` still holds the older shape with the one way)",
     },
@@ -159,15 +159,15 @@ static SIGN_IN: [SignIn; 13] = [
     SignIn {
         id: VendorId::Antigravity,
         ways: &[Way::AgentDrives, Way::OwnKey],
-        route: SignInRoute::AtTerminal,
-        route_why: "the owner on 2026-11-21: the browser page of Antigravity ended in a Google code to paste, which a Thread has no place for",
+        route: SignInRoute::AtTerminal(&["oauth-personal"]),
+        route_why: "the owner on 2026-11-21: the browser page of Antigravity ended in a Google code to paste, which a Thread has no place for (its own screen prints the Google link and asks for the authorization code, which was seen on 2026-11-21); that is `oauth-personal`. The other three ways, `oauth-business`, `agent-platform` and the key, were not seen to open a page that ends in a code and stay with the agent",
         source: "the real `initialize` of `agy acp` 1.5.11 (`acp/tests/antigravity.rs`): `oauth-personal`, `oauth-business` and `agent-platform` have no type, `gemini-api-key` is a key of the person's own; no login was run",
     },
     SignIn {
         id: VendorId::Devin,
         ways: &[Way::AgentDrives],
-        route: SignInRoute::AtTerminal,
-        route_why: "the owner on 2026-11-21: the browser page of Devin gave a one-time code to paste, which a Thread has no place for",
+        route: SignInRoute::AtTerminal(&["devin-browser"]),
+        route_why: "the owner on 2026-11-21: the browser page of Devin gave a one-time code to paste, which a Thread has no place for; its one way, `devin-browser`, is that page",
         source: "what `devin acp` answered to `initialize` (`acp/tests/devin_terminals.rs`): one way, `devin-browser`, named `Log in with browser`, with no type",
     },
 ];
@@ -335,7 +335,7 @@ fn markdown(cards: &[VendorId]) -> String {
         let name = id.spec().display_name;
         match SIGN_IN.iter().find(|row| row.id == id) {
             Some(row) => {
-                let route = if row.route == SignInRoute::AtTerminal { "at the terminal" } else { "in the Thread" };
+                let route = if row.route.any_at_terminal() { "at the terminal" } else { "in the Thread" };
                 let _ = writeln!(
                     out,
                     "| {name} | {} | {route} | {} | {} |",
@@ -402,13 +402,19 @@ fn the_route_of_each_row_is_the_cards_own_and_a_card_that_signs_in_at_the_termin
         let card = row.id.spec();
         assert_eq!(card.sign_in_route, row.route, "{}: the table and the card say where `Sign in` of a Thread goes", card.display_name);
         assert!(row.route_why.trim().len() > 20, "{}: the route says why it is the one it is", card.display_name);
-        if row.route == SignInRoute::AtTerminal {
+        if let SignInRoute::AtTerminal(ids) = row.route {
             assert!(!card.sign_in.trim().is_empty(), "{}: a card that signs in at the terminal has the line to run there", card.display_name);
             assert!(row.ways.contains(&Way::AgentDrives), "{}: the route turns the ways that the agent drives into its line, and a card with none has nothing to turn", card.display_name);
+            // The ways that go there are named by their ids, which the card's own source names (the handshake that was read), and the key of the person's own is never among them.
+            assert!(!ids.is_empty(), "{}: a card that signs in at the terminal names the ways that go there", card.display_name);
+            for id in ids {
+                assert!(row.source.contains(&format!("`{id}`")), "{}: the way `{id}` is one that the row's source names", card.display_name);
+                assert!(!id.contains("key"), "{}: `{id}` is a key of the person's own, which has no page", card.display_name);
+            }
         }
     }
     // The four whose page was seen to end in a code, or follows one that was (Gemini), and no other.
-    let at_terminal: Vec<VendorId> = SIGN_IN.iter().filter(|row| row.route == SignInRoute::AtTerminal).map(|row| row.id).collect();
+    let at_terminal: Vec<VendorId> = SIGN_IN.iter().filter(|row| row.route.any_at_terminal()).map(|row| row.id).collect();
     assert_eq!(at_terminal, [VendorId::Gemini, VendorId::Grok, VendorId::Antigravity, VendorId::Devin]);
 }
 

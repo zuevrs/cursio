@@ -220,11 +220,9 @@ fn asked_how_to_sign_in() -> Rig {
     let mut talk = Talk::new(chatty());
     talk.engine.tries_again_by(on, None);
     talk.ev(Ev::Start);
-    // MENDED to the new fact: Gemini CLI, which this state was made with, signs in at the terminal of the pane now, and a Thread that waits for a line there is not one that goes on until
-    // it ends (`sign_in_route.rs` says what it does). The state is of an agent with no card that is asked to `authenticate` by the way that is chosen, as before.
     talk.hears(json!({"jsonrpc": "2.0", "id": 1, "result": {
         "protocolVersion": 1,
-        "agentInfo": {"name": "fake", "title": "Fake agent"},
+        "agentInfo": {"name": "gemini", "title": "Gemini CLI"},
         "authMethods": [{"id": "oauth", "name": "Log in with Google"}, {"id": "key", "name": "API key"}],
     }}));
     talk.hears(json!({"jsonrpc": "2.0", "id": 2, "error": {"code": -32000, "message": "API key is missing"}}));
