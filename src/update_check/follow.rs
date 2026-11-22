@@ -135,13 +135,13 @@ impl Stage {
     pub fn sentence(&self) -> Option<String> {
         match self {
             Stage::Typed => None,
-            Stage::Running | Stage::Reading => Some(UPDATING.to_string()),
+            Stage::Running | Stage::Reading => Some(tr!(UPDATING).to_string()),
             Stage::Over(Ending::Took { now }) => Some(now_on(now)),
             Stage::Over(Ending::DidNotTake { still }) => Some(still_on(still)),
             Stage::Over(Ending::Unread { why }) => Some(could_not_read(why)),
-            Stage::Over(Ending::NotEnded) => Some(NOT_ENDED.to_string()),
-            Stage::Over(Ending::Closed) => Some(CLOSED.to_string()),
-            Stage::Over(Ending::NotRun) => Some(NOT_RUN.to_string()),
+            Stage::Over(Ending::NotEnded) => Some(tr!(NOT_ENDED).to_string()),
+            Stage::Over(Ending::Closed) => Some(tr!(CLOSED).to_string()),
+            Stage::Over(Ending::NotRun) => Some(tr!(NOT_RUN).to_string()),
         }
     }
 
@@ -213,28 +213,29 @@ pub fn prompt_is_back(tail: &str, line: &str) -> bool {
     rows[at + 1..].iter().any(|row| !row.trim().is_empty())
 }
 
-/// The row while the line runs. The real ellipsis, as the other words of the window that say something goes on.
-pub const UPDATING: &str = "Updating\u{2026}";
+/// The row while the line runs. The real ellipsis, as the other words of the window that say something goes on. This and the three rows below are the English
+/// keys of their words, which `Stage::sentence` asks for.
+pub const UPDATING: &str = tr_const!("Updating\u{2026}");
 /// The row when ten minutes went by (`BOUND`).
-pub const NOT_ENDED: &str = "Update did not end: look at the tab";
+pub const NOT_ENDED: &str = tr_const!("Update did not end: look at the tab");
 /// The row when the tab is gone.
-pub const CLOSED: &str = "The tab was closed";
+pub const CLOSED: &str = tr_const!("The tab was closed");
 /// The row when the line was typed and nobody ran it in ten minutes (`BOUND`, b916).
-pub const NOT_RUN: &str = "The update line was not run";
+pub const NOT_RUN: &str = tr_const!("The update line was not run");
 
 /// The row when the agent's version changed.
 pub fn now_on(version: &str) -> String {
-    format!("Now on {version}")
+    tr_f!("Now on {version}", version = version)
 }
 
 /// The row when it did not.
 pub fn still_on(version: &str) -> String {
-    format!("Still on {version}: it did not take")
+    tr_f!("Still on {version}: it did not take", version = version)
 }
 
 /// The row when the version could not be read: `why` is a reason in lower case with no full stop (`io_words::why`, or the words of `agents`).
 pub fn could_not_read(why: &str) -> String {
-    format!("The version could not be read: {why}")
+    tr_f!("The version could not be read: {why}", why = why)
 }
 
 /// Whether a line is only plain words, so that pressing Return after it runs what it says and nothing else: letters and digits, single

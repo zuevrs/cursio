@@ -48,9 +48,9 @@ enum Which {
 impl Which {
     fn title(self) -> &'static str {
         match self {
-            Which::Five => "5-hour limit",
-            Which::Week => "Weekly limit",
-            Which::Month => "Monthly limit",
+            Which::Five => tr!("5-hour limit"),
+            Which::Week => tr!("Weekly limit"),
+            Which::Month => tr!("Monthly limit"),
         }
     }
 
@@ -58,8 +58,8 @@ impl Which {
     fn short(self) -> &'static str {
         match self {
             Which::Five => "5h",
-            Which::Week => "Week",
-            Which::Month => "Month",
+            Which::Week => tr!("Week"),
+            Which::Month => tr!("Month"),
         }
     }
 }
@@ -69,7 +69,8 @@ pub fn plan_words(plan: Option<&str>) -> Option<String> {
     let plan = plan?.trim();
     let mut letters = plan.chars();
     let first = letters.next()?;
-    Some(format!("{}{} plan", first.to_uppercase(), letters.as_str()))
+    let plan = format!("{}{}", first.to_uppercase(), letters.as_str());
+    Some(tr_f!("{plan} plan", plan = plan))
 }
 
 /// The words under the agent's name in the head: the plan where the agent says it, then when it told (`Plus plan \u{b7} Updated 4m ago`), while Codex is being asked that it is
@@ -77,10 +78,10 @@ pub fn plan_words(plan: Option<&str>) -> Option<String> {
 /// is counted before it opens (`height`).
 pub fn head_note(name: &str, plan: Option<&str>, updated: Option<&str>, ask: Option<&Ask>) -> Option<String> {
     match ask {
-        Some(Ask::Asking) => Some(format!("Asking {name}\u{2026}")),
+        Some(Ask::Asking) => Some(tr_f!("Asking {name}\u{2026}", name = name)),
         Some(Ask::Failed(words)) => Some(words.clone()),
         _ => {
-            let words: Vec<String> = plan_words(plan).into_iter().chain(updated.map(|ago| format!("Updated {ago}"))).collect();
+            let words: Vec<String> = plan_words(plan).into_iter().chain(updated.map(|ago| tr_f!("Updated {ago}", ago = ago))).collect();
             (!words.is_empty()).then(|| words.join(" \u{b7} "))
         }
     }
@@ -94,7 +95,7 @@ pub fn sign(stem: &str, who: &str, asking: bool, on: Tone, theme: Theme) -> AnyE
     let button = super::icon_button(SharedString::from(name.clone()), crate::assets::RELOAD, theme)
         .on(on)
         .disabled(asking)
-        .tip(if asking { "Asking" } else { "Refresh" }, None)
+        .tip(if asking { tr!("Asking") } else { tr!("Refresh") }, None)
         .on_click(move |_, window, cx| ask_again(&who, window, cx));
     crate::probe::named(button, move || name).into_any_element()
 }
@@ -152,13 +153,13 @@ pub(crate) fn block_words(part: &Part, left: bool) -> (String, String) {
     if left {
         (tr_f!("{percent}% left", percent = 100u32.saturating_sub(part.percent)), tr_f!("{percent}% used", percent = part.percent))
     } else {
-        (format!("{}% used", part.percent), format!("{}% remaining", 100u32.saturating_sub(part.percent)))
+        (tr_f!("{percent}% used", percent = part.percent), tr_f!("{percent}% remaining", percent = 100u32.saturating_sub(part.percent)))
     }
 }
 
 /// The words after `Resets`: `in 3h 30m`, or `now` when it is time.
 fn resets_words(part: &Part) -> String {
-    if part.resets_in == "now" { "Resets now".to_string() } else { format!("Resets in {}", part.resets_in) }
+    if part.resets_in == "now" { tr!("Resets now").to_string() } else { tr_f!("Resets in {time}", time = part.resets_in) }
 }
 
 /// One window as a block, the `at`th of those the agent told: its name at the left and `N% used` at the right, the bar, `N% remaining` and when it resets. The block is named
@@ -206,7 +207,7 @@ fn window_block(at: usize, which: Which, part: &Part, stem: &str, on: Tone, them
 /// parts for a script (`{stem}-head`, `{stem}-five-block`, ...), and `on` is the tone of what the card stands on.
 pub fn body(facts: Facts<'_>, mark: AnyElement, tail: Vec<AnyElement>, stem: &str, on: Tone, theme: &Theme) -> Div {
     let Facts { name, said, updated, ask, plan, used } = facts;
-    let mut head = Row::new(Lead::Mark(mark), format!("{name} usage")).parts(format!("{stem}-head"));
+    let mut head = Row::new(Lead::Mark(mark), tr_f!("{name} usage", name = name)).parts(format!("{stem}-head"));
     if let Some(note) = head_note(name, plan.as_deref(), updated.as_deref(), ask.as_ref()) {
         head = head.note(note);
     }
@@ -233,7 +234,7 @@ pub fn body(facts: Facts<'_>, mark: AnyElement, tail: Vec<AnyElement>, stem: &st
                     .line_height(px(card_kit::NOTE_LINE))
                     .text_color(theme.text_faint)
                     .child(crate::widgets::dot(theme.waiting, 5.0))
-                    .child("Used up faster than the time passes"),
+                    .child(tr!("Used up faster than the time passes")),
             )
         })
         .when_some(used, |this, used| {

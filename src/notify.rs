@@ -139,11 +139,11 @@ impl Action {
     /// The words on the button.
     pub fn label(self) -> &'static str {
         match self {
-            Action::Open => "Open",
-            Action::Allow => "Allow",
-            Action::Deny => "Deny",
-            Action::Continue => "Continue",
-            Action::ContinueAll => "Continue all",
+            Action::Open => tr!("Open"),
+            Action::Allow => tr!("Allow"),
+            Action::Deny => tr!("Deny"),
+            Action::Continue => tr!("Continue"),
+            Action::ContinueAll => tr!("Continue all"),
         }
     }
 

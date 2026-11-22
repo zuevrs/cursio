@@ -2336,14 +2336,14 @@ pub enum Room {
     Page,
 }
 
-/// What the button of a failure says when all there is to do is ask again.
-pub const RETRY: &str = "Try again";
+/// What the button of a failure says when all there is to do is ask again. It is the English key of its words, which `Way::retry` asks for.
+pub const RETRY: &str = tr_const!("Try again");
 
 /// The longest reason that is shown, in letters: it is a line, and what is left is in the log of whatever failed.
 const REASON_LETTERS: usize = 140;
 
 /// What a failure says under its sentence when the program that failed said nothing at all: a block is never without a reason line.
-const SAID_NOTHING: &str = "It did not say why";
+const SAID_NOTHING: &str = tr_const!("It did not say why");
 
 type OnAction = Box<dyn Fn(&gpui_kit::ClickEvent, &mut Window, &mut App)>;
 
@@ -2367,7 +2367,7 @@ impl Way {
 
     /// The button of a failure that is mended by asking again.
     pub fn retry(name: impl Into<SharedString>, on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static) -> Self {
-        Way::new(name, RETRY, on_click)
+        Way::new(name, tr!(RETRY), on_click)
     }
 
     /// The words on the button.
@@ -2397,7 +2397,7 @@ impl Why {
     pub fn said(text: &str, mono: impl Into<SharedString>) -> Self {
         let line = reason_line(text);
         if line.is_empty() {
-            return Why::plain(SAID_NOTHING);
+            return Why::plain(tr!(SAID_NOTHING));
         }
         Why { line: line.into(), mono: Some(mono.into()) }
     }
@@ -2742,14 +2742,14 @@ impl Host<'_> {
 /// this, so that the words and the way "this Mac" is written are the same on the Agents page, in the palette and in a note of the window.
 pub fn no_agent_found(kind: AgentKind, on: Host) -> String {
     let which = match kind {
-        AgentKind::Thread => "Thread agent",
+        AgentKind::Thread => tr!("Thread agent"),
     };
-    format!("No {which} found on {}", on.in_a_sentence())
+    tr_f!("No {which} found on {on}", which = which, on = on.in_a_sentence())
 }
 
 /// The same for a place that has room for one line and no button: it says where the way to get one is.
 pub fn no_agent_found_line(kind: AgentKind, on: Host) -> String {
-    format!("{}: Settings, Agents says where to get one", no_agent_found(kind, on))
+    tr_f!("{found}: Settings, Agents says where to get one", found = no_agent_found(kind, on))
 }
 
 #[cfg(test)]

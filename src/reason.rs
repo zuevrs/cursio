@@ -25,9 +25,9 @@ impl Reason {
     /// The words after `Needs you: `.
     pub fn words(self) -> &'static str {
         match self {
-            Reason::Password => "a password",
-            Reason::Answer => "an answer",
-            Reason::Permission => "a permission",
+            Reason::Password => tr!("a password"),
+            Reason::Answer => tr!("an answer"),
+            Reason::Permission => tr!("a permission"),
         }
     }
 

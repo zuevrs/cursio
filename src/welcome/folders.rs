@@ -23,18 +23,19 @@ pub const MOST: usize = 6;
 /// a few milliseconds, away from the window's thread.
 pub const READ: usize = 120;
 
-/// The page's title, over the line that says what the rows are.
-pub const TITLE: &str = "Pick a folder to start in";
+/// The page's title, over the line that says what the rows are. This and the words of the page below are the English keys of their texts, which
+/// the page asks for where it draws them (`tr!(folders::TITLE)`).
+pub const TITLE: &str = tr_const!("Pick a folder to start in");
 
 /// What the rows are.
-pub const LINE: &str = "Folders your agents have worked in, newest first.";
+pub const LINE: &str = tr_const!("Folders your agents have worked in, newest first.");
 
 /// The row after the folders: the system's own dialog for any other folder.
-pub const OTHER: &str = "Choose another folder\u{2026}";
+pub const OTHER: &str = tr_const!("Choose another folder\u{2026}");
 
 /// The foot of the page: leave it as the first screen alone would have, or start in the ticked folder.
-pub const SKIP: &str = "Skip";
-pub const START: &str = "Start";
+pub const SKIP: &str = tr_const!("Skip");
+pub const START: &str = tr_const!("Start");
 
 /// One row of the page: a folder and the agent that worked in it last.
 #[derive(Clone, Debug, PartialEq, Eq)]

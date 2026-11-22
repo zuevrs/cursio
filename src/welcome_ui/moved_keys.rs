@@ -11,11 +11,11 @@ use crate::import::keys_apply::{self, Moved};
 /// The most keys the card lists.
 pub(crate) const MOST: usize = 5;
 
-/// What the list is called (a draft).
-pub(crate) const TITLE: &str = "Keys you brought along";
+/// What the list is called (a draft). It and the note below are the English keys of their texts, which the card asks for where it draws them.
+pub(crate) const TITLE: &str = tr_const!("Keys you brought along");
 
 /// Where the rest are (a draft).
-pub(crate) const NOTE: &str = "The rest are in Settings, Keyboard.";
+pub(crate) const NOTE: &str = tr_const!("The rest are in Settings, Keyboard.");
 
 impl WelcomeView {
     /// The card looks for the keys of the person's other terminals that are Cursio's now, in the background; the list comes when the read has ended.
@@ -64,7 +64,7 @@ impl WelcomeView {
             .flex()
             .flex_col()
             .pt(px(self.gap(8.0, 16.0)))
-            .child(div().pb(px(4.0)).text_size(px(12.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(TITLE));
+            .child(div().pb(px(4.0)).text_size(px(12.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(tr!(TITLE)));
         for (ix, key) in self.moved.iter().enumerate() {
             list = list.child(named(
                 div()
@@ -79,7 +79,7 @@ impl WelcomeView {
                 move || format!("welcome-key-{ix}"),
             ));
         }
-        let note = div().pt(px(4.0)).text_size(px(12.0)).text_color(theme.text_dim).child(NOTE);
+        let note = div().pt(px(4.0)).text_size(px(12.0)).text_color(theme.text_dim).child(tr!(NOTE));
         Some(named(list.child(note), || "welcome-keys".to_string()).into_any_element())
     }
 }

@@ -43,15 +43,15 @@ impl Ended {
 /// and no path.
 pub fn ended_line(agent: &str, code: Option<i32>, why: Why) -> String {
     let agent = match agent.trim() {
-        "" => "The agent",
+        "" => tr!("The agent"),
         named => named,
     };
     match why {
-        Why::NotInstalled => format!("{agent} is not installed"),
+        Why::NotInstalled => tr_f!("{agent} is not installed", agent = agent),
         Why::TimedOut => did_not_start_line(agent),
         Why::Stopped => match code.filter(|code| *code != 0) {
-            Some(code) => format!("{agent} stopped (exit code {})", crate::acp::exit_words(code)),
-            None => format!("{agent} stopped"),
+            Some(code) => tr_f!("{agent} stopped (exit code {code})", agent = agent, code = crate::acp::exit_words(code)),
+            None => tr_f!("{agent} stopped", agent = agent),
         },
     }
 }
@@ -96,13 +96,14 @@ fn is_npx(program: &str) -> bool {
 }
 
 /// What the band says when `Resume Thread` was pressed and nothing was typed: the shell of the pane has something else to do.
-pub const NOT_RESUMED_BUSY: &str = "Not resumed: something else is running in this pane.";
+pub const NOT_RESUMED_BUSY: &str = tr_const!("Not resumed: something else is running in this pane.");
 /// The same where the pane cannot be reached for the moment (see `Terminal::send_chat`).
-pub const NOT_RESUMED_RECONNECTING: &str = "Not resumed: reconnecting. Try again when it is back.";
+pub const NOT_RESUMED_RECONNECTING: &str = tr_const!("Not resumed: reconnecting. Try again when it is back.");
 /// The same for an agent that Cursio does not know how to start again.
-pub const NOT_RESUMED_UNKNOWN: &str = "Not resumed: Cursio does not know how to start this agent again.";
+pub const NOT_RESUMED_UNKNOWN: &str = tr_const!("Not resumed: Cursio does not know how to start this agent again.");
 
-/// The words that the engine ends a Thread with when the agent's program ended (`acp::engine::turns`): its exit code, when it had one.
+/// The words that the engine ends a Thread with when the agent's program ended (`acp::engine::turns`): its exit code, when it had one. They are the
+/// engine's own, read as it wrote them, and are not a text of the window's: they are English in every language.
 const ENDED_WITH: &str = "the agent ended (exit code ";
 
 /// Whether `text` is the engine's plain note that the agent's program ended (`the agent ended`, `the agent ended (exit code N)`, or
@@ -487,11 +488,11 @@ impl States {
             match button {
                 DeadEndButton::ResumeThread => {
                     // A start that was given up on has nothing to resume: it is tried again (the same press, the same probe).
-                    let label = if ended.why == Why::TimedOut { words::TRY_AGAIN } else { "Resume Thread" };
+                    let label = if ended.why == Why::TimedOut { tr!(words::TRY_AGAIN) } else { tr!("Resume Thread") };
                     buttons.push(self.button_of(Tone::Sunken, "chat-ended-resume", label, Way::Resume(session.clone()), cx));
                 }
                 DeadEndButton::OpenInTerminal => {
-                    buttons.push(self.button_of(Tone::Sunken, "chat-ended-terminal", words::OPEN_IN_TERMINAL, Way::Terminal, cx));
+                    buttons.push(self.button_of(Tone::Sunken, "chat-ended-terminal", tr!(words::OPEN_IN_TERMINAL), Way::Terminal, cx));
                 }
                 DeadEndButton::OpenAgents => {
                     buttons.push(self.button_of(Tone::Sunken, "chat-ended-open-agents", tr!(words::OPEN_AGENTS), Way::OpenAgents, cx));
@@ -509,7 +510,7 @@ impl States {
                     .cursor_pointer()
                     .text_size(px(META))
                     .text_color(dim)
-                    .child(SharedString::from(format!("{} {}", if self.open { "\u{25be}" } else { "\u{25b8}" }, words::DETAILS)))
+                    .child(SharedString::from(format!("{} {}", if self.open { "\u{25be}" } else { "\u{25b8}" }, tr!(words::DETAILS))))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.open = !this.open;
                         cx.notify();

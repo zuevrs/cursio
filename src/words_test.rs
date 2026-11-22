@@ -1503,7 +1503,20 @@ mod translations {
         // Lowered by 2 with the line under the marks of the Welcome (his A979a, 2026-11-17): `plan::ready_line` (one agent, and many) is asked for through `tr_f!` now, as `plan::sign_in_line`
         // and `firstrun::and_list` are, so that the line is Russian in a Russian window; the row is 260 to 258.
         // Lowered by 1 with the head of the helpers' block (`words_running::helpers_head`), which went with the block (his A991g, 2026-11-18): the row is 258 to 257.
-        ("Thread states, Welcome, Controls, Notifications, Updates, Error words", 257),
+        // Lowered by 63 with the i18n slice of the Thread's states, group A (his A1033, 2026-11-20): `chat_states.rs` and `chat_states/ended.rs` ask for their words through `tr!`, `tr_f!`,
+        // `tr_n!` and `tr_const!` (a text in a `const` is asked for where it is said), the row is 257 to 194. Twenty of the 194 are there and stay, being no text of the window: the names
+        // that JSON-RPC gives its codes (`CODE_NAMES`) and the prefixes and phrases of the engine's own words that a line is known by (`clean_error_words`, `is_session_gone`, `ENDED_WITH`, the
+        // two notes of `not_brought_back_events`), and the heads of the lines that `describe_with_command` gives a script (`loading:`, `failed:`, `silent:`, `new:`, `ended:`).
+        // Lowered by 110 with group B of the same slice: the words of a failed form, the buttons of the chrome, the controls and the card of the limits, the notifications, the toasts of a plugin,
+        // the reasons, the words of what a failed file says and the schedule's words are asked for through the layer (a counted span in `tr_n!`, a sentence with a hole in `tr_f!` with its names
+        // given, a text in a `const` in `tr_const!`); the row is 194 to 84. Fifteen of the group's texts are there and stay, being no text of a window: the sentences of the engine that a line is
+        // known by (`errors_form::ID_MARKERS` and `OWN`), the variables that the environment holds (`CURSIO_SCRIPT`, `CURSIO_CHROME`, `CURSIO_NOTIFY_LOG`), the key context `Stop`, the modifiers
+        // that a PC writes its keys with (`PC_MODIFIERS`), the library's own sentence of a file that is not text (`io_words::NOT_TEXT`) and the bytes of a sound file (`RIFF`, `WAVEfmt `).
+        // Lowered by 40 with group C, the last of the slice: the follow-up of an update, the Welcome and its pages, the words of what runs and the standing of an agent are asked for through the
+        // layer (the words of a page in `tr_const!` and asked for with `tr!` where it is drawn, the count of the processes in `tr_n!`, the roster in one sentence with its holes); the row is 84 to 44.
+        // Nine of the group's texts are there and stay, being no text of a window: the two wire words that a line of the plan is known by (`some {have} {all}`, `trouble {}`), the two marks that the
+        // dump of a script has for a button and a tick (` [Sign in]`, ` [ticked]`) and the variables that `widgets` reads (`CURSIO_SCRIPT`, `CURSIO_MOTION` twice, `CURSIO_GOLDEN`, `PATH`).
+        ("Thread states, Welcome, Controls, Notifications, Updates, Error words", 44),
     ];
     const WORKSPACE: usize = 0;
     const SETTINGS: usize = 1;

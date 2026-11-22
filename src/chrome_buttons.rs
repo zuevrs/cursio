@@ -27,7 +27,8 @@ pub enum Place {
 pub struct Button {
     /// The probe name, without a pane's number.
     pub id: &'static str,
-    /// What a menu line and a list of Customize View call it.
+    /// What a menu line and a list of Customize View call it. It is the English key of the words in the table of a language, and whoever shows it
+    /// asks for them: `tr!(button.words)`.
     pub words: &'static str,
     pub place: Place,
     /// Whether a person may hide it. The rest are always drawn: the one `...` menu holds what is hidden, and the head's close button and
@@ -59,28 +60,28 @@ const fn fixed(id: &'static str, words: &'static str, place: Place) -> Button {
 /// stay the probe names a script clicks, but they are no ids of this table. It is drawn only on a pane whose agent has both forms, so a line of the
 /// list that hides it says nothing of a pane that has none.
 pub const BUTTONS: &[Button] = &[
-    bar("sessions", "Sessions", "focus-sessions", false),
+    bar("sessions", tr_const!("Sessions"), "focus-sessions", false),
     // The filter of the list, `Only what the agents do`, is the first button of the LIST's foot with the table's id `side-eye` (its probe name; a funnel since design36, his
     // A735: move the filter button into the sidebar, up or down, as Rex has it, and his A762 picture: Rex's filter stands at the left of the foot of its list, its new-tab
     // buttons at the right). It is no choice: it is drawn whenever the list is, so the calm set does not hide it, Customize View has no line for it and a word of it in a
     // saved list does nothing. A list that is put away, and the drawer of a list that hides itself, have no foot on the screen: the one `...` menu has a line for it there.
-    fixed("side-eye", "Activity", Place::Bar),
-    bar("new-tab", "New tab", "new-tab", false),
-    bar("projects-chip", "Projects", "go-to-project", false),
-    bar("palette", "Search", "command-palette", false),
-    bar("bar-board", "Board", "", true),
-    bar("files", "Files and changes", "toggle-files", false),
+    fixed("side-eye", tr_const!("Activity"), Place::Bar),
+    bar("new-tab", tr_const!("New tab"), "new-tab", false),
+    bar("projects-chip", tr_const!("Projects"), "go-to-project", false),
+    bar("palette", tr_const!("Search"), "command-palette", false),
+    bar("bar-board", tr_const!("Board"), "", true),
+    bar("files", tr_const!("Files and changes"), "toggle-files", false),
     // The window's menu has ONE id wherever its button stands (his A949k): at the right end of the bar, and in a window in one row, which draws no bar, in the first head, first in its right
     // group, with the tip `Window menu` (`pane_view`; the `...` of every head is the pane's menu). It is no choice and Customize View has no line for it; the place here stays the bar's.
-    fixed("bar-more", "More", Place::Bar),
-    pane("chat-find-open", "Find", "find", false),
-    pane("pane-zoom", "Zoom", "zoom-pane", true),
-    pane("pane-split-right", "Split right", "split-right", true),
-    pane("pane-split-down", "Split down", "split-down", true),
-    pane("pane-float", "Picture in picture", "pop-out-pane", true),
-    pane("pane-switch", "Switch Thread and Terminal", "switch-form", true),
-    fixed("pane-move", "More", Place::Pane),
-    fixed("pane-close", "Close pane", Place::Pane),
+    fixed("bar-more", tr_const!("More"), Place::Bar),
+    pane("chat-find-open", tr_const!("Find"), "find", false),
+    pane("pane-zoom", tr_const!("Zoom"), "zoom-pane", true),
+    pane("pane-split-right", tr_const!("Split right"), "split-right", true),
+    pane("pane-split-down", tr_const!("Split down"), "split-down", true),
+    pane("pane-float", tr_const!("Picture in picture"), "pop-out-pane", true),
+    pane("pane-switch", tr_const!("Switch Thread and Terminal"), "switch-form", true),
+    fixed("pane-move", tr_const!("More"), Place::Pane),
+    fixed("pane-close", tr_const!("Close pane"), Place::Pane),
 ];
 
 /// What the probe name of a plugin's button in a head begins with (`ButtonView::pane_probe`): its id is `pane-plugin-PLUGIN-ACTION`, and

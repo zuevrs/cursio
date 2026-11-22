@@ -14,38 +14,42 @@ pub fn unix_now() -> i64 {
 
 /// A length of time as a person says it: `30 minutes`, `2 hours`, `1 day`; what is not whole in one unit is `1h 30m`.
 fn long_span(seconds: i64) -> String {
-    let unit = |n: i64, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
+    // Each unit is a counted noun with its hole, whole, as a table of a language finds the words of a row by the English one-form. Two to a line,
+    // so that one marker stands for the four (it pardons its own line and the next).
+    let (second, day) = (|n: i64| tr_n!(n, "{n} second", "{n} seconds"), |n: i64| tr_n!(n, "{n} day", "{n} days")); // words-allow: a cadence is said in whole words (`Every 2 hours`), which `crate::elapsed` has no row for
+    let (hour, minute) = (|n: i64| tr_n!(n, "{n} hour", "{n} hours"), |n: i64| tr_n!(n, "{n} minute", "{n} minutes"));
     match seconds {
-        s if s < 60 => unit(s, "second"),
-        s if s % 86_400 == 0 => unit(s / 86_400, "day"),
-        s if s % 3600 == 0 => unit(s / 3600, "hour"),
-        s if s % 60 == 0 && s < 3600 => unit(s / 60, "minute"),
+        s if s < 60 => second(s),
+        s if s % 86_400 == 0 => day(s / 86_400),
+        s if s % 3600 == 0 => hour(s / 3600),
+        s if s % 60 == 0 && s < 3600 => minute(s / 60),
         s => span_fine(s),
     }
 }
 
 /// The days of a `weekly` as words: `mon,fri` is `Monday and Friday`. A word that is not a day's name stays as written.
 fn day_names(days: &str) -> String {
+    // The short name is what a schedule is written with, and stays; the long one is the English key of the day's name, asked for where it is said.
     const NAMES: [(&str, &str); 7] = [
-        ("sun", "Sunday"),
-        ("mon", "Monday"),
-        ("tue", "Tuesday"),
-        ("wed", "Wednesday"),
-        ("thu", "Thursday"),
-        ("fri", "Friday"),
-        ("sat", "Saturday"),
+        ("sun", tr_const!("Sunday")),
+        ("mon", tr_const!("Monday")),
+        ("tue", tr_const!("Tuesday")),
+        ("wed", tr_const!("Wednesday")),
+        ("thu", tr_const!("Thursday")),
+        ("fri", tr_const!("Friday")),
+        ("sat", tr_const!("Saturday")),
     ];
     let named: Vec<String> = days
         .split(',')
         .map(|day| {
             let lower = day.to_ascii_lowercase();
-            NAMES.iter().find(|(short, _)| lower.starts_with(short)).map_or(day.to_string(), |(_, long)| long.to_string())
+            NAMES.iter().find(|(short, _)| lower.starts_with(short)).map_or(day.to_string(), |(_, long)| tr!(*long).to_string())
         })
         .collect();
     match named.as_slice() {
         [] => String::new(),
         [only] => only.clone(),
-        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+        [first @ .., last] => tr_f!("{rest} and {last}", rest = first.join(", "), last = last),
     }
 }
 
@@ -79,7 +83,7 @@ pub fn when_line(schedule: &ScheduleConfig, history: &[Run]) -> String {
 /// `when_line` for a clock whose year is `year_now`.
 pub fn when_line_in(schedule: &ScheduleConfig, history: &[Run], year_now: i64) -> String {
     match Spec::parse(&schedule.when) {
-        Ok(Spec::Once { wall }) if crate::scheduler::once_ran(schedule, history) => format!("Ran once, {}", moment_words(wall, year_now)),
+        Ok(Spec::Once { wall }) if crate::scheduler::once_ran(schedule, history) => tr_f!("Ran once, {when}", when = moment_words(wall, year_now)),
         _ => when_words_in(&schedule.when, year_now),
     }
 }
@@ -91,23 +95,23 @@ pub fn when_words_in(when: &str, year_now: i64) -> String {
         Err(_) => return when.trim().to_string(),
     };
     match parsed {
-        Spec::Once { wall } => format!("Once, {}", moment_words(wall, year_now)),
-        Spec::Every(seconds) => format!("Every {}", long_span(seconds)),
-        Spec::FileChanged { glob, debounce } => format!("When files that match {glob} change and are quiet for {}", long_span(debounce)),
-        Spec::AgentDone { rig, seat } => format!("When {seat} of {rig} is done"),
+        Spec::Once { wall } => tr_f!("Once, {when}", when = moment_words(wall, year_now)),
+        Spec::Every(seconds) => tr_f!("Every {span}", span = long_span(seconds)),
+        Spec::FileChanged { glob, debounce } => tr_f!("When files that match {glob} change and are quiet for {span}", glob = glob, span = long_span(debounce)),
+        Spec::AgentDone { rig, seat } => tr_f!("When {seat} of {rig} is done", seat = seat, rig = rig),
         Spec::At(_) => {
             let words: Vec<&str> = when.split_whitespace().collect();
             let first = words.first().map(|word| word.to_ascii_lowercase());
             match (first.as_deref(), words.as_slice()) {
-                (Some("daily"), [_, time]) => format!("Every day at {time}"),
-                (Some("weekdays"), [_, time]) => format!("Every weekday at {time}"),
-                (Some("weekly"), [_, days, time]) => format!("Every {} at {time}", day_names(days)),
-                (Some("@hourly"), _) => "Every hour".to_string(),
-                (Some("@daily" | "@midnight"), _) => "Every day at midnight".to_string(),
-                (Some("@weekly"), _) => "Every Sunday at midnight".to_string(),
-                (Some("@monthly"), _) => "On the first of every month at midnight".to_string(),
-                (Some("@yearly" | "@annually"), _) => "On the first of January at midnight".to_string(),
-                _ => format!("On the cron line {}", when.trim()),
+                (Some("daily"), [_, time]) => tr_f!("Every day at {time}", time = time),
+                (Some("weekdays"), [_, time]) => tr_f!("Every weekday at {time}", time = time),
+                (Some("weekly"), [_, days, time]) => tr_f!("Every {days} at {time}", days = day_names(days), time = time),
+                (Some("@hourly"), _) => tr!("Every hour").to_string(),
+                (Some("@daily" | "@midnight"), _) => tr!("Every day at midnight").to_string(),
+                (Some("@weekly"), _) => tr!("Every Sunday at midnight").to_string(),
+                (Some("@monthly"), _) => tr!("On the first of every month at midnight").to_string(),
+                (Some("@yearly" | "@annually"), _) => tr!("On the first of January at midnight").to_string(),
+                _ => tr_f!("On the cron line {line}", line = when.trim()),
             }
         }
     }
@@ -124,9 +128,9 @@ fn at_words(zone: &Zone, now: i64, at: i64) -> String {
     let today = split(zone.show(now)).1;
     let tomorrow = split(zone.show(now + 86_400)).1;
     if date == today {
-        format!("today {time}")
+        tr_f!("today {time}", time = time)
     } else if date == tomorrow {
-        format!("tomorrow {time}")
+        tr_f!("tomorrow {time}", time = time)
     } else {
         format!("{weekday} {date} {time}")
     }
@@ -136,18 +140,18 @@ fn at_words(zone: &Zone, now: i64, at: i64) -> String {
 /// it), or the time and how long to it.
 pub fn next_words(schedule: &ScheduleConfig, history: &[Run], now: i64) -> String {
     if !schedule.enabled {
-        return "Off".to_string();
+        return tr!("Off").to_string();
     }
     if schedule.spec().is_ok_and(|spec| spec.is_event()) {
-        return "When it happens".to_string();
+        return tr!("When it happens").to_string();
     }
     let Ok(zone) = schedule.zone() else {
-        return "Never".to_string();
+        return tr!("Never").to_string();
     };
     match crate::schedule_cmd::next_due(schedule, history, now) {
-        Some(due) if due <= now => "Due now".to_string(),
-        Some(due) => format!("{} (in {})", at_words(&zone, now, due), span_fine(due - now)),
-        None => "Never".to_string(),
+        Some(due) if due <= now => tr!("Due now").to_string(),
+        Some(due) => tr_f!("{time} (in {span})", time = at_words(&zone, now, due), span = span_fine(due - now)),
+        None => tr!("Never").to_string(),
     }
 }
 
@@ -159,57 +163,60 @@ fn first_line(note: &Option<String>) -> Option<&str> {
 /// How the last run of a schedule went, in words: "Done 5m ago, took 2s", "Failed 3m ago: exit 3", or that it has not run.
 pub fn last_words(history: &[Run], name: &str, now: i64) -> String {
     let Some(run) = history.iter().filter(|run| run.schedule == name).max_by_key(|run| run.id) else {
-        return "Not run yet".to_string();
+        return tr!("Not run yet").to_string();
     };
     let when = ago(now - run.at());
     let said = first_line(&run.note).map(|line| format!(": {line}")).unwrap_or_default();
     match run.status {
-        Status::Running => format!("Running for {}", took_secs(now - run.started)),
-        Status::NeedsYou => format!("Needs you, asked {when}{said}"),
-        Status::Done => format!("Done {when}, took {}", took_secs(run.finished.unwrap_or(run.started) - run.started)),
-        Status::Failed => format!("Failed {when}{said}"),
-        Status::TimedOut => format!("Timed out {when}"),
-        Status::Skipped => format!("Skipped {when}{said}"),
+        Status::Running => tr_f!("Running for {took}", took = took_secs(now - run.started)),
+        Status::NeedsYou => tr_f!("Needs you, asked {when}{said}", when = when, said = said),
+        Status::Done => tr_f!("Done {when}, took {took}", when = when, took = took_secs(run.finished.unwrap_or(run.started) - run.started)),
+        Status::Failed => tr_f!("Failed {when}{said}", when = when, said = said),
+        Status::TimedOut => tr_f!("Timed out {when}", when = when),
+        Status::Skipped => tr_f!("Skipped {when}{said}", when = when, said = said),
     }
 }
 
 /// What started a run, in words.
 fn why_words(why: &str) -> &str {
     match why {
-        "schedule" => "on its time",
-        "catch-up" => "late, after the time was missed",
-        "manual" => "by hand",
-        "file_changed" => "by a change in the files",
-        "agent_done" => "by an agent that finished",
+        "schedule" => tr!("on its time"),
+        "catch-up" => tr!("late, after the time was missed"),
+        "manual" => tr!("by hand"),
+        "file_changed" => tr!("by a change in the files"),
+        "agent_done" => tr!("by an agent that finished"),
         other => other,
     }
 }
 
 /// A line of a schedule's history: how it ended, when, how long it took, what started it, and what it said.
 pub fn history_words(run: &Run, now: i64) -> String {
-    let word = run.status.word();
-    let mut head = word[..1].to_uppercase() + &word[1..];
-    head.push_str(&format!(", {}", ago(now - run.at())));
-    if let (Some(end), true) = (run.finished, run.status != Status::Skipped) {
-        head.push_str(&format!(", took {}", took_secs(end - run.started)));
-    }
+    // The word of the status with a capital in front, by whole letters: the words of a status may be in a language whose letters are more than a byte.
+    let mut letters = run.status.word().chars();
+    let status: String = letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default();
+    let when = ago(now - run.at());
+    let why = why_words(&run.why);
     let said = first_line(&run.note).map(|line| format!(": {line}")).unwrap_or_default();
-    format!("{head}, {}{said}", why_words(&run.why))
+    match (run.finished, run.status != Status::Skipped) {
+        (Some(end), true) => tr_f!("{status}, {when}, took {took}, {why}{said}", status = status, when = when, took = took_secs(end - run.started), why = why, said = said),
+        _ => tr_f!("{status}, {when}, {why}{said}", status = status, when = when, why = why, said = said),
+    }
 }
 
 /// What a schedule starts, in words: `Runs sh -c 'echo hi' in ~/app`, `Starts claude in ~/app`; and on
 /// which computer, when it is not this one.
 pub fn what_words(schedule: &ScheduleConfig) -> String {
-    let place = schedule.project_dir().map(|dir| format!(" in {dir}")).unwrap_or_default();
-    let there = schedule.machine_name().map(|machine| format!(" on {machine}")).unwrap_or_default();
-    let what = if let Some(command) = schedule.command_text() {
-        format!("Runs {command}{place}")
+    // Three short phrases that stand one after another: what it starts, in which folder, on which computer.
+    let place = schedule.project_dir().map(|dir| tr_f!("in {dir}", dir = dir));
+    let there = schedule.machine_name().map(|machine| tr_f!("on {machine}", machine = machine));
+    let (what, place) = if let Some(command) = schedule.command_text() {
+        (tr_f!("Runs {command}", command = command), place)
     } else if let Some(agent) = schedule.agent_name() {
-        format!("Starts {agent}{place}")
+        (tr_f!("Starts {agent}", agent = agent), place)
     } else {
-        "Starts nothing".to_string()
+        (tr!("Starts nothing").to_string(), None)
     };
-    format!("{what}{there}")
+    [Some(what), place, there].into_iter().flatten().collect::<Vec<_>>().join(" ")
 }
 
 /// The newest runs of a schedule, newest first.
