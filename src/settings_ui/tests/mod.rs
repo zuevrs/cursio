@@ -63,3 +63,5 @@ mod permissions;
 mod places;
 // What the page of one agent may write of an agent's files: Codex's four keys by a press, and nothing else (his answer `d69_writes`).
 mod agent_page_writes;
+// Where the page of a throwaway home looks for the folder of each agent that has hooks: one list, made from the cards, so a card that is added needs no member of its own.
+mod places_list;
