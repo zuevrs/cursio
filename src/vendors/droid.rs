@@ -556,6 +556,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     screen_only: &[],
     // The agent drives the sign-in (a device pairing it opens a page for): no page of it is known to end in a code that a Thread has no place for.
     sign_in_route: super::SignInRoute::InThread,
+    initialize_within_secs: None,
 };
 
 /// What the start words of Droid let it do, as Factory's page for `droid exec` words them. Without a flag a run is read only. The ladder of Cursio has

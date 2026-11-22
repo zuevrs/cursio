@@ -943,6 +943,10 @@ mod pane_focus_field_tests;
 // The `Set up Antigravity` pill of a pane's head puts Cursio's own named hook into Antigravity's `config` folder as it does for every other agent, and the pane then reads its state like theirs.
 #[cfg(all(test, feature = "offscreen"))]
 mod antigravity_pill_window_tests;
+// The `Set up Hermes Agent` pill of a pane's head puts Cursio's `hooks:` block into Hermes's `config.yaml` and its pairs into the allowlist, refuses a config that has a `hooks:` of its own, and the pane then
+// reads its state like the others'.
+#[cfg(all(test, feature = "offscreen"))]
+mod hermes_pill_window_tests;
 // The window's top buttons that show only under the pointer while the list is away (`chrome_when_list_away`, design40): the window's side of the pill, its ears, its frame and its glide
 // (the rule is `sidebar::reveal`).
 mod chrome_pill;

@@ -201,6 +201,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     screen_only: &["scoped-models", "import", "share", "bug", "copy", "clone", "trust", "quit"],
     // Its way to sign in is a terminal way that a Thread already runs at the pane's terminal; no page of it is known to end in a code that a Thread has no place for.
     sign_in_route: super::SignInRoute::InThread,
+    initialize_within_secs: None,
 };
 
 /// pi's reader of what runs now: the clock of its session files (`sessions::write_clock`).

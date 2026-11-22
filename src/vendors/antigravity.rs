@@ -694,4 +694,5 @@ pub const SPEC: VendorSpec = VendorSpec {
     // The other three ways (`oauth-business`, `agent-platform` and the key) were not seen to open a page that ends in a code, so they stay with the agent, and the Thread offers the terminal while
     // one of them waits.
     sign_in_route: super::SignInRoute::AtTerminal(&["oauth-personal"]),
+    initialize_within_secs: None,
 };

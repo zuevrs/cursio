@@ -59,7 +59,10 @@ fn an_agent_whose_card_has_no_note_and_a_program_that_no_card_names_keep_the_que
         if card.acp_quirks.silent_start_note().is_some() {
             continue;
         }
-        let talk = silent_for(command(&[card.tui_binary, "acp"]), 31);
+        // Mended to the new fact (b3472): a card that says its start is long (`initialize_within_secs`: Hermes Agent's launcher syncs a new data root first) gives up at that number and not at 30 s, and the
+        // question is the same byte for byte when it does. The pin said 31 s for every card that has no note.
+        let secs = card.initialize_within_secs.map_or(31, |own| own.max(30) + 1);
+        let talk = silent_for(command(&[card.tui_binary, "acp"]), secs);
         assert_eq!(talk.exit, Some(1), "{}: {}", card.display_name, talk.plain());
         assert_eq!(told_wrong(&talk), [QUESTION], "{}", card.display_name);
     }

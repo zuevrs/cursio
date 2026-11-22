@@ -417,9 +417,10 @@ mod tests {
             // dsh reads `~/.dsh/skills` (its own docs, `p3_11_dsh_skills`; this row was `false, false, [NoSkillsFolder]`), so it is taught, and its
             // hook takes the note at the start of a session.
             (Dsh, Writes, true, true, vec![]),
-            // Hermes Agent has no hooks (what its Thread says comes over its protocol) and no folder of skills that was read from its pages, so it tells Cursio by itself
-            // and is neither written for nor taught: both reasons for less are named.
-            (hermes(), Itself, false, false, vec![TellsItself, NoSkillsFolder]),
+            // Hermes Agent had no hooks (what its Thread says comes over its protocol) and no folder of skills that was read from its pages, so it told Cursio by itself and was neither written for
+            // nor taught: both reasons for less were named. Mended to the new fact (its hooks, 2026-11-22, `hermes_hooks_tests`): it has hooks of Cursio's now (the block of its `config.yaml` and the pairs of its
+            // allowlist), so it is watched by what is written for it; no folder of skills is read from its pages, so it is not taught. The row said `Itself` with both reasons for less.
+            (hermes(), Writes, false, false, vec![NoSkillsFolder]),
             // Mended to the new fact (a real `agy` 1.5.11, 2026-11-21, `antigravity_hooks_tests`): Antigravity has hooks of Cursio's now (its named hook `cursio` in `config/hooks.json`), so it is watched
             // by what is written for it and is no longer told by its Thread alone; its skills are in a root that is not under its folder, so it is not taught, and the note of the skills has nothing to ride on.
             // The row said `Itself` with both reasons for less.

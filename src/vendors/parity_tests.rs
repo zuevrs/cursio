@@ -5,7 +5,7 @@
 //! from), and why a card leaves a cell empty where it keeps that reason in a comment and not in a field (`OWED`). A card that is added has no line in either table, and the tests below fail for
 //! it until it has: `a_card_that_is_added_without_a_row_is_found` runs the same check on the stand-in card of the tests.
 //!
-//! The tests do NOT say that the cells are alike across cards: they are not meant to be (omp has no hooks to install, and neither has Hermes). They say that no card is without a row,
+//! The tests do NOT say that the cells are alike across cards: they are not meant to be (omp has no hooks to install). They say that no card is without a row,
 //! that every cell that is empty says why, and that the list of owed cells only shrinks. The table is printed as markdown (`cargo test parity -- --nocapture`) and written to the file that the
 //! variable `PARITY_TABLE_OUT` names where it is set, for whoever reads the sweep.
 
@@ -190,7 +190,6 @@ const OWED: &[(VendorId, &str, Kind, &str)] = &[
     (VendorId::Antigravity, "effort", Kind::Owed, "no page lists the efforts of its models (`--effort` is `low` to `max`, and which model takes which is not said)"),
     (VendorId::Dsh, "power", Kind::Owed, "its own `--help` names no flag of power and the profile that was read sends no modes, so its card has no floor and no start word (it keeps two rows for the modes a newer dsh may send, and only `plan` is known to be read-only)"),
     (VendorId::Omp, "hooks", Kind::ByDesign, "it speaks Warp's protocol by itself: there is nothing to install and its Thread is told by the agent"),
-    (VendorId::Hermes, "hooks", Kind::Owed, "what its Thread says comes over its protocol, and nothing of its own screen is told to Cursio"),
     // Mended to the new fact (the door of Hermes Agent): its sessions are asked of it (`session/list`) now, so the cell has something and its line of OWED is gone; `MOST_OWED` goes down by one.
     (VendorId::Hermes, "settings_sheet", Kind::Owed, "no sheet is written for it, and its card gives no other reason"),
     (VendorId::Grok, "settings_sheet", Kind::Owed, "no sheet is written for it, and its card gives no other reason (its settings file is `~/.grok/config.toml`, named on its enterprise page)"),
@@ -209,7 +208,9 @@ const OWED: &[(VendorId, &str, Kind, &str)] = &[
 // (Hermes Agent's repository, dsh's npm package and Droid's page) take their three `update_feed` lines out: thirteen; and the two manifests of the same day (Devin's file and Antigravity's file for each kind
 // of computer) take the last two out: eleven; and the installers that the same look read (the npm package of dsh, the script at Hermes Agent's own address) take the two `install` lines out: nine;
 // and the help of the real Hermes Agent that says what `--yolo` does lets its card name that word, so its `power` line goes out: eight.
-  const MOST_OWED: usize = 8;
+// Mended to the new fact (the hooks of Hermes Agent, 2026-11-22, `hermes_hooks_tests`): its card has a hooks slice now, so its `hooks` line is out of `OWED` (a line for a cell that has
+// something fails): seven.
+  const MOST_OWED: usize = 7;
 
 /// What the card says in one cell, and, where it says nothing, why.
 struct Cell {

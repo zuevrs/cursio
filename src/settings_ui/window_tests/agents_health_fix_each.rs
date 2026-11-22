@@ -80,6 +80,12 @@ fn the_hooks_of(cx: &mut TestAppContext, agent: Agent) {
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("config.json"), "{\"version\": 1}\n").unwrap();
     }
+    // Hermes makes `config.yaml` the first time it runs, and Cursio never makes it: the home of a Hermes that is here has the file, with keys of the person's own in it.
+    if agent.id() == VendorId::Hermes {
+        let folder = agent.spec().default_home_in(&home);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("config.yaml"), "model:\n  default: glm-5.3-flash\n").unwrap();
+    }
     let before = Places::under(&home).look(agent);
     assert_eq!(before.hooks, Some(Hooks::Open), "{key}: no hooks in a home with nothing in it");
     let (_guard, handle, view, id) = the_row(cx, &home, name, State::NeedsSignIn);
@@ -106,7 +112,8 @@ fn the_hooks_of(cx: &mut TestAppContext, agent: Agent) {
 /// Every agent that can have hooks (or the extension) is pressed by a test of its own below, and the list here is the one the page keeps.
 // Mended to the new fact (the real Droid 1.17.0, 2026-11-21, `vendors/droid_hooks_tests.rs`; a real `agy` 1.5.11, `vendors/antigravity_hooks_tests.rs`; the real look of Devin's card): Droid,
 // Antigravity (Cursio's own named hook in `config/hooks.json`) and Devin have hooks now, and their pages have their press below; the list ended at dsh.
-const WITH_HOOKS: &[&str] = &["claude", "codex", "gemini", "cursor", "grok", "pi", "opencode", "dsh", "droid", "antigravity", "devin"];
+// Mended to the new fact (the real Hermes 0.23.2, 2026-11-21): Hermes Agent has hooks now (a block of `config.yaml`), and its page has its press below.
+const WITH_HOOKS: &[&str] = &["claude", "codex", "gemini", "cursor", "grok", "pi", "opencode", "dsh", "droid", "hermes", "antigravity", "devin"];
 
 #[test]
 fn every_agent_that_can_have_hooks_has_its_install_hooks_pressed_here() {
@@ -175,6 +182,12 @@ fn install_hooks_of_droid_puts_the_hooks_in(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn install_hooks_of_devin_puts_the_hooks_in(cx: &mut TestAppContext) {
     the_hooks_of(cx, Agent::from(VendorId::Devin));
+}
+
+/// Hermes's hooks are a block of its `config.yaml` and Cursio's pairs in its allowlist, and the page of Hermes in a home of the test's own puts them there (`Places::kept_other` knows its folder there).
+#[gpui_kit::test]
+fn install_hooks_of_hermes_puts_the_hooks_in(cx: &mut TestAppContext) {
+    the_hooks_of(cx, Agent::from(VendorId::Hermes));
 }
 
 /// Antigravity's hooks are in the `hooks.json` of its `config` folder, which sits beside the folder of its card, and the page of Antigravity in a home of the test's own puts them there (`Places::kept_other`

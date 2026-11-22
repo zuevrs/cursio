@@ -55,9 +55,9 @@ fn each_agent_of_the_first_run_can_have_hooks_and_a_skill_but_omp_has_no_hooks_a
         // Mended to the new fact (the real Droid 1.17.0, 2026-11-21, `vendors/droid_hooks_tests.rs`): Droid's card has hooks now (`hooks.json` of its folder), and still no folder of skills; the row said that there was
         // nothing of Cursio's to put into it.
         (droid, true, false),
-        // Hermes Agent has neither: its card says no hooks (what its Thread says comes over its protocol) and no folder of skills, so its row says nothing of being set up.
-        // Mended to the new fact: `can_of` asked `agent != Omp` for the hooks, which said that Hermes could have them; it asks the card now.
-        (A::from(crate::vendors::VendorId::Hermes), false, false),
+        // Hermes Agent has no folder of skills. Its card said no hooks (what its Thread says comes over its protocol), so its row said nothing of being set up.
+        // Mended to the new fact (the real Hermes 0.23.2, 2026-11-21, `vendors/hermes_hooks_tests.rs`): its card has hooks now (a `hooks:` block of `config.yaml` and Cursio's pairs in its allowlist).
+        (A::from(crate::vendors::VendorId::Hermes), true, false),
         // Mended to the new fact (a real `agy` 1.5.11, 2026-11-21, `vendors/antigravity_hooks_tests.rs`): Antigravity's card has hooks now (its named hook `cursio` in `config/hooks.json`), and its skills are not in a
         // folder under its own, so there is no skill of Cursio's to give it; the row said that nothing was written for it.
         (antigravity, true, false),

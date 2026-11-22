@@ -211,6 +211,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // The commands of dsh's own screen, but `/plan`, which the window's own command answers first (`chat_offer::said`). `compact` is here although the window leaves `/compact` to an agent that compacts.
     screen_only: &["compact", "feedback", "goal", "permission", "export"],
     sign_in_route: super::SignInRoute::InThread,
+    initialize_within_secs: None,
 };
 
 /// What kind each of dsh's modes is (`mode_look`), for the dsh that sends modes (the two rows of `mode_power`): `plan` plans, `agent` says nothing of asking.

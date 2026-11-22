@@ -680,6 +680,191 @@ pub(crate) fn status_request(pane: u32, told: Told) -> Request {
     }
 }
 
+// ---- agents whose hooks run apart from the pane ---------------------------------
+//
+// Hermes runs the hooks of every screen and every Thread of a home in ONE background gateway, so what a hook finds in its environment is the first pane's or none (SEEN:
+// FACTS_2 point 9), and the one link to a pane is the banner on the screen. These reports find their pane by asking the server for its panes and looking at the text of the
+// ones that could be the screen, and say nothing when no pane is found: never a guess, and never a row among the agents outside Cursio (`tell_outside`), which would be a second
+// row for a Thread that the Thread tells itself.
+
+/// What finds the pane that a report of an agent that runs its hooks apart from the pane (`VendorHooks::runs_apart`) belongs to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScreenMark {
+    /// The session the report is of, as the server keeps it for a pane that was told it (`PaneStatus::session`): the pane is the one that has it, when exactly one has.
+    pub session: String,
+    /// What the text of the pane shows of that session (Hermes: `Session: 09d64e5e`). None when the report must find its pane by the session alone, with no look at a screen.
+    pub mark: Option<String>,
+}
+
+/// The longest that such a hook waits for the server, all of it (the connection, the panes, the screens it reads and the word): it holds the agent up, and a word is of no use late.
+const APART_WITHIN: std::time::Duration = std::time::Duration::from_millis(1500);
+
+/// The rows of a pane's text that are read for the mark when its screen alone does not show it: the screen and what has scrolled off it, so a banner that a long resumed
+/// conversation has pushed up is still there. (A read of more rows than a quiet pane holds brings it back from its lightened state, so the screen is looked at first.)
+const SCREEN_ROWS: usize = 1500;
+
+/// The most panes whose text is read for one report.
+const MOST_SCREENS: usize = 12;
+
+/// Whether the text of a pane shows `mark` and not a longer word that starts with it (a session whose first eight characters are the same as another's has more of them).
+fn shows(text: &str, mark: &str) -> bool {
+    text.match_indices(mark).any(|(at, _)| !text[at + mark.len()..].starts_with(|ch: char| ch.is_ascii_hexdigit()))
+}
+
+/// Whether a pane could be the screen of an agent: it has not ended, and its program is no shell and not Cursio's own (a Thread runs `cursio`; the screen of an agent is the agent).
+fn could_be_a_screen(pane: &crate::wire::PaneInfo) -> bool {
+    let program = crate::os_paths::last_part(pane.process.split_whitespace().next().unwrap_or("")).trim_start_matches('-');
+    pane.exited.is_none() && !program.is_empty() && !crate::procinfo::is_shell(program) && !crate::remote_update::is_cursio_program(program)
+}
+
+/// The pane that a report belongs to, out of the server's `panes`: the one pane that was told this session already (the cheap way, and the only one for a report with no mark),
+/// else, when the report has a mark, the one pane whose text shows it, read through `screen_of(pane, rows)` (the screen alone first, and what has scrolled off it only when no screen
+/// shows it). None when no pane is, or when more than one is (two screens of one session: nobody is told, for a guess between them could be the wrong one).
+pub(crate) fn pane_for<'a>(
+    panes: &'a [crate::wire::PaneInfo],
+    mark: &ScreenMark,
+    mut screen_of: impl FnMut(u32, usize) -> std::io::Result<String>,
+) -> std::io::Result<Option<&'a crate::wire::PaneInfo>> {
+    let possible: Vec<&crate::wire::PaneInfo> = panes.iter().filter(|pane| could_be_a_screen(pane)).collect();
+    let told: Vec<&&crate::wire::PaneInfo> = possible.iter().filter(|pane| pane.status.as_ref().and_then(|status| status.session.as_deref()) == Some(mark.session.as_str())).collect();
+    if let [only] = told.as_slice() {
+        return Ok(Some(**only));
+    }
+    let Some(words) = &mark.mark else { return Ok(None) };
+    for rows in [0, SCREEN_ROWS] {
+        let mut showing = Vec::new();
+        for pane in possible.iter().take(MOST_SCREENS) {
+            if shows(&screen_of(pane.id, rows)?, words) {
+                showing.push(*pane);
+            }
+        }
+        match showing.as_slice() {
+            [] => {}
+            [only] => return Ok(Some(only)),
+            _ => return Ok(None),
+        }
+    }
+    Ok(None)
+}
+
+/// The pane that was told, and the folder its program is in.
+struct Reached {
+    pane: u32,
+    cwd: Option<String>,
+}
+
+fn next_reply(reader: &mut std::io::BufReader<crate::os_socket::Stream>, started: std::time::Instant) -> std::io::Result<crate::wire::Reply> {
+    loop {
+        let left = APART_WITHIN.saturating_sub(started.elapsed());
+        if left.is_zero() {
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        reader.get_ref().set_read_timeout(Some(left))?;
+        if let crate::wire::Outgoing::Reply(reply) = crate::wire::read_raw(reader)?.into_outgoing()? {
+            return Ok(reply);
+        }
+    }
+}
+
+/// Tells the pane of the server at `socket` that `mark` finds what `told` says, on one connection: the welcome has the panes, a read has the text of each that could be the screen, and
+/// the word is the last. None when no pane is found.
+fn tell_by_screen(socket: &std::path::Path, mark: &ScreenMark, told: &Told) -> std::io::Result<Option<Reached>> {
+    use crate::wire::{Reply, Request};
+    use std::io::Write as _;
+    let started = std::time::Instant::now();
+    let left = || APART_WITHIN.saturating_sub(started.elapsed()).max(std::time::Duration::from_millis(1));
+    let stream = crate::os_socket::connect_within(socket, left())?;
+    stream.set_write_timeout(Some(left()))?;
+    let mut reader = std::io::BufReader::new(stream);
+    reader.get_mut().write_all(&crate::wire::control(&Request::Hello { version: crate::wire::VERSION, outside: false, native: false, tabs: false }))?;
+    let panes = loop {
+        match next_reply(&mut reader, started)? {
+            Reply::Welcome { panes, .. } => break panes,
+            Reply::Error { message, .. } => return Err(std::io::Error::other(message)),
+            _ => {}
+        }
+    };
+    let found = pane_for(&panes, mark, |pane, rows| {
+        reader.get_mut().write_all(&crate::wire::control(&Request::Read { pane, lines: rows, marked: false }))?;
+        loop {
+            match next_reply(&mut reader, started)? {
+                Reply::Text { pane: of, text } if of == pane => return Ok(text),
+                Reply::Error { message, .. } => return Err(std::io::Error::other(message)),
+                _ => {}
+            }
+        }
+    })?;
+    let Some(found) = found else { return Ok(None) };
+    reader.get_mut().write_all(&crate::wire::control(&status_request(found.id, told.clone())))?;
+    loop {
+        match next_reply(&mut reader, started)? {
+            Reply::Ok => return Ok(Some(Reached { pane: found.id, cwd: found.cwd.clone() })),
+            Reply::Error { message, .. } => return Err(std::io::Error::other(message)),
+            _ => {}
+        }
+    }
+}
+
+/// The sockets of servers to look at for a hook that runs apart from its pane: the one that this process's own environment names (what the gateway inherited from whoever started it:
+/// it may be a window that is gone, or another window's) and the standard one, each only when a socket is there. The first server that has a pane that the report finds is told.
+fn apart_sockets() -> Vec<PathBuf> {
+    let mut sockets: Vec<PathBuf> = Vec::new();
+    if let Some(own) = std::env::var_os("CURSIO_SOCK").filter(|path| !path.is_empty()).map(PathBuf::from) {
+        sockets.push(own);
+    }
+    let standard = config::socket_path();
+    if !sockets.contains(&standard) {
+        sockets.push(standard);
+    }
+    sockets.into_iter().filter_map(socket_at).collect()
+}
+
+/// `cursio hook AGENT` for an agent whose hooks run apart from its pane: what the report comes to is told to the pane that it finds, and to none otherwise. It never fails the agent,
+/// never reads `CURSIO_PANE` (it may be an older pane's), and never says anything of an agent outside Cursio.
+fn hook_apart(agent: &str, hooks: &dyn crate::vendors::VendorHooks, rest: &[String]) -> i32 {
+    let report = match rest.first() {
+        Some(report) => report.clone(),
+        None => read_report(std::io::stdin()),
+    };
+    hook_apart_at(agent, hooks, &report, &apart_sockets())
+}
+
+/// The same for a report that is given as text and the sockets of the servers to look at, in order (a test gives its own: the process's environment is not touched).
+fn hook_apart_at(agent: &str, hooks: &dyn crate::vendors::VendorHooks, report: &str, sockets: &[PathBuf]) -> i32 {
+    let Ok(report) = serde_json::from_str::<Value>(report) else { return 0 };
+    let Some(mark) = hooks.screen_mark(&report) else { return 0 };
+    let verdict = with_session(hooks.parse_hook_stdin(&report), &report);
+    let edge = turn_edge(&verdict);
+    let told = match verdict {
+        Verdict::Say(mut told) => {
+            if told.subagent.is_none() {
+                told.act = note_of(&report);
+                if told.agent.is_none() {
+                    told.agent = Some(agent_name(agent));
+                }
+            }
+            told
+        }
+        Verdict::Clear => Told::default(),
+        Verdict::Nothing => return 0,
+    };
+    for socket in sockets {
+        match tell_by_screen(socket, &mark, &told) {
+            Ok(Some(found)) => {
+                // A turn begins or ends: the project is kept as it is, in the folder of the pane's program (the report's own `cwd` is the agent's install folder). Nothing, unless the config says so.
+                if let Some(edge) = edge {
+                    crate::checkpoint::hook(found.pane, found.cwd.as_deref(), edge);
+                }
+                return 0;
+            }
+            Ok(None) => {}
+            Err(error) if std::env::var_os("CURSIO_DEBUG").is_some() => eprintln!("cursio: hook: {}", crate::io_words::why(&error)),
+            Err(_) => {}
+        }
+    }
+    0
+}
+
 // ---- agents that were not started in a pane ------------------------------------
 
 /// The longest a hook waits for the server when it is not in a pane: it is an agent that is being held up, and the
@@ -865,6 +1050,10 @@ pub fn hook_command(args: &[String]) -> i32 {
             }
         },
     };
+    // An agent whose hooks run apart from its pane finds the pane by what the screen shows, never by the environment of the hook.
+    if let Some(hooks) = vendor_hooks.filter(|hooks| hooks.runs_apart()) {
+        return hook_apart(agent, hooks, rest);
+    }
     let read = |report: &Value| match vendor_hooks {
         Some(hooks) => hooks.parse_hook_stdin(report),
         None => warp(report),
@@ -1262,6 +1451,9 @@ pub fn hooks_command(args: &[String]) -> i32 {
 mod usage_tests;
 #[cfg(test)]
 mod hostile_tests;
+/// An agent whose hooks run apart from its pane finds its pane by the banner of its screen (Hermes).
+#[cfg(test)]
+mod apart_tests;
 /// What an agent's hook can make the rail say, read with a hostile eye (fix102 s3).
 #[cfg(test)]
 mod doors_tests;

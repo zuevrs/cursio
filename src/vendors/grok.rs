@@ -326,6 +326,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // place for it: `Sign in` with `grok.com` runs `grok login` at the terminal of the pane, where the code goes in. Its other way, `xai.api_key`, is a key of the person's own (`XAI_API_KEY`
     // or the config file) and has no page, so it stays with the agent.
     sign_in_route: super::SignInRoute::AtTerminal(&["grok.com"]),
+    initialize_within_secs: None,
 };
 
 impl VendorHooks for GrokHooks {

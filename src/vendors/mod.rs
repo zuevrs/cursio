@@ -321,6 +321,21 @@ mod parity_tests;
 // A redirection glued to a word of a start line (`claude>/dev/tty --flag`) ends the word, as a shell ends it, so the agent and its flags are read (b2811).
 #[cfg(test)]
 mod power_redirect_tests;
+// Hermes's hooks (the block of its `config.yaml`, its allowlist, what a report comes to) and the text editor of a YAML block that they and its MCP servers share.
+pub(crate) mod hermes_hooks;
+pub(crate) mod yaml_block;
+#[cfg(test)]
+mod hermes_hooks_tests;
+#[cfg(test)]
+mod yaml_block_tests;
+// Cursio's own entry on a list of servers that is YAML (Hermes's `mcp_servers:`), one block of its lines.
+pub(crate) mod yaml_mcp;
+#[cfg(test)]
+mod yaml_mcp_tests;
+// The sessions that Hermes's own screen began, read off the table of `hermes sessions list --source cli` and added to what its protocol lists (`asked::refresh`).
+pub(crate) mod hermes_sessions;
+#[cfg(test)]
+mod hermes_sessions_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
@@ -360,6 +375,9 @@ pub enum McpConfigShape {
     OpenCodeMcp,
     /// Codex TOML `[mcp_servers.<name>]` table in `config.toml`.
     CodexToml,
+    /// Hermes's YAML mapping `mcp_servers:` in `config.yaml`: `NAME: {command, args, env}` or `NAME: {url}`. Cursio has no YAML reader, so the names are read by the lines of the file
+    /// (`yaml_block::names_under`) and Cursio's own entry is written as one block between two marker lines (`yaml_mcp.rs`); the library writes none of it (`library_mcp::shape_of`).
+    YamlMcpServers,
 }
 
 impl McpConfigShape {
@@ -369,6 +387,7 @@ impl McpConfigShape {
             McpConfigShape::StandardMcpServers { top_key } => top_key,
             McpConfigShape::OpenCodeMcp => "mcp",
             McpConfigShape::CodexToml => "mcp_servers",
+            McpConfigShape::YamlMcpServers => "mcp_servers",
         }
     }
 }
@@ -691,6 +710,11 @@ pub struct VendorSpec {
     /// Where `Sign in` goes in a Thread of this agent (`SignInRoute`), way by way: the agent drives the browser itself (`authenticate`), or the card's own `sign_in` line is run at the
     /// terminal of the pane. An agent whose page ends in a code to paste has no place in a Thread for it, so its card says `AtTerminal`, and for which ways.
     pub sign_in_route: SignInRoute,
+    /// How long this agent may take to answer `initialize`, in seconds, where its start is known to take longer than the 30 s that every program on the disk is given (`acp::engine::START_WITHIN`): a
+    /// Thread waits that long before it says that the agent did not answer, and says `still starting` after the 30 s (b3472: the launcher of Hermes Agent syncs its dependencies into every new data
+    /// root before it answers, 20 to 26 s on a quiet Mac and 59 to 82 s at a load of 20). A number below 30 changes nothing, and a program that a package runner starts keeps the longer wait that it has. It
+    /// is a bound that the card chose with room and not a time that was measured, and it only lengthens a wait. The engine names no agent: this is how the card says it.
+    pub initialize_within_secs: Option<u64>,
 }
 
 /// Where a Thread sends `Sign in` for an agent (`VendorSpec::sign_in_route`).
@@ -1540,6 +1564,18 @@ pub trait VendorHooks: Send + Sync {
     fn level_ran(&self, _report: &serde_json::Value) -> Option<Option<String>> {
         None
     }
+
+    /// Whether the hook of this agent is run by a program of its own that is apart from the pane (Hermes's gateway: one process for every screen and every Thread of a home, started by
+    /// whichever came first). Nothing a pane gave the agent reaches such a hook, and what it finds in its own environment may be an older pane's, so `cursio hook` does not read
+    /// `CURSIO_PANE` for it and never tells the server of an agent outside Cursio: the report finds its pane by `screen_mark`, and says nothing when none does.
+    fn runs_apart(&self) -> bool {
+        false
+    }
+
+    /// What finds the pane that a report of an agent that `runs_apart` belongs to (see `hooks::ScreenMark`); none for a report that is told to no pane.
+    fn screen_mark(&self, _report: &serde_json::Value) -> Option<crate::hooks::ScreenMark> {
+        None
+    }
 }
 
 impl std::fmt::Debug for &'static dyn VendorHooks {
@@ -2282,6 +2318,7 @@ mod tests {
                     assert!(raw.contains("[mcp_servers.lib-http]\n"));
                     assert!(raw.contains("http_headers = { Authorization = \"Bearer b-1\" }"));
                 }
+                McpConfigShape::YamlMcpServers => unreachable!("a card that the library gives servers to has a file of JSON or TOML: {agent:?}"),
                 McpConfigShape::OpenCodeMcp => {
                     let parsed: Value = serde_json::from_str(&raw).unwrap();
                     assert_eq!(

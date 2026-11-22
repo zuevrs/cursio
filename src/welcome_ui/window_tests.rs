@@ -63,6 +63,11 @@ fn folder_of(home: &Path, agent: Agent) -> PathBuf {
     if agent.id() == crate::vendors::VendorId::Devin {
         std::fs::write(folder.join("config.json"), "{\"version\": 1}\n").unwrap();
     }
+    // Mended to the new fact (the hooks of Hermes Agent, 2026-11-22): Cursio puts its `hooks:` block into the `config.yaml` that Hermes makes for itself and never makes that file, so the folder of a
+    // Hermes that has run has it, with keys of its own in it as a person's has.
+    if agent.id() == crate::vendors::VendorId::Hermes {
+        std::fs::write(folder.join("config.yaml"), "model:\n  default: glm-5.3-flash\n").unwrap();
+    }
     folder
 }
 

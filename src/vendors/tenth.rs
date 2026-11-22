@@ -171,6 +171,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     model_list: super::model_list::ModelList::None { why: "a card that exists for the tests only has no program to ask for its models" },
     screen_only: &[],
     sign_in_route: super::SignInRoute::InThread,
+    initialize_within_secs: None,
 };
 
 impl VendorHooks for TenthHooks {

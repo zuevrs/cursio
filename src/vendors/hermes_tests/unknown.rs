@@ -14,16 +14,17 @@ pub(super) const UNKNOWN: &[(&str, &str)] = &[
     ("terminal_model_flag", "unknown: a real Hermes (whether plain `hermes`, the screen of a pane, reads `-m`: its `--help` says that `-m/--model` applies to `-z/--oneshot` and `--tui`)"),
     ("link_keeps_address", "unknown: a real Hermes (how its screen draws a link)"),
     ("elicit_other_suffix", "unknown: a page (no ask-the-person tool of it is on a saved wire)"),
-    ("mcp_*", "unknown: a reader (its servers are the `mcp_servers:` mapping of `config.yaml`, which is YAML, and `McpConfigShape` cannot say YAML; `hermes mcp add` was never run)"),
+    // Mended to the new fact (its servers, 2026-11-22): the file, the YAML shape and the install are written now (`yaml_mcp.rs`), so the group is the part of it that nothing has settled.
+    ("mcp_*", "unknown: a real Hermes (what `hermes mcp add` writes, which was never run, and whether it reads a file of servers in a project's folder or beside `config.yaml`)"),
     ("skills_subdir", "unknown: a page (it has skills and no saved page names their folder)"),
     ("prompt_folders", "unknown: a page"),
     ("outer_session_env", "unknown: a page (no variable that a session of it leaves behind is named)"),
     ("own_places", "unknown: a real Hermes (a run listed `.hermes/` and found what it made there; that the rest of the home holds none of its files was not said)"),
-    ("sessions", "unknown: a reader (its sessions are rows of `state.db`, SQLite with the tables `sessions` and `messages`, and a reader of that file is not built)"),
+    ("sessions", "unknown: a reader (its sessions are rows of `state.db`, SQLite with the tables `sessions` and `messages`, and a reader of that file is not built; the ones that its screen began come from the table of `hermes sessions list`, `hermes_sessions.rs`)"),
     ("mark.ink", "unknown: a page (no icon of it was sampled, so no colour is written)"),
     ("power", "unknown: a real Hermes (what its `--help` says of `--accept-hooks`, and what a command does in each of its three modes: their descriptions speak of edits only; `--yolo` is named, `power.rs`)"),
     ("side", "unknown: a real Hermes (a mode that only reads, and what a fork holds of a turn at work)"),
-    ("wake", "unknown: a real Hermes (a recorded handshake that shows a session come back with what was said)"),
+    ("wake", "unknown: a real Hermes (a Thread that was let go of and came back with the agent going on from what was said; `session/load` replaying a session was seen on 2026-11-21)"),
     ("lacks_question_tool", "unknown: a real Hermes"),
     ("known_bad", "unknown: a page (no version of it is named as one that does not work)"),
     ("first_screen.signed_in", "unknown: a real Hermes (the exit codes of `hermes acp --check` and whether it needs a provider)"),
@@ -33,10 +34,8 @@ pub(super) const UNKNOWN: &[(&str, &str)] = &[
     ("client_terminal", "unknown: a real Hermes (whether it runs its commands through the client's terminal)"),
     ("draft_frame", "unknown: a real Hermes (how its screen frames what a person has typed)"),
     ("customize.skills", "unknown: a page"),
-    ("customize.servers", "unknown: a reader (its servers are in `config.yaml`, which is YAML: see `mcp_*`)"),
     ("customize.rules", "unknown: a page"),
     ("customize.commands", "unknown: a page"),
-    ("customize.hooks", "unknown: a reader (its hooks are the `hooks:` mapping of `config.yaml`, which is YAML: see `hooks` in the card)"),
     ("customize.subagents", "unknown: a page"),
     ("customize.plugins", "unknown: a page"),
     ("terminal_picks", "unknown: a real Hermes (whether `-m` takes the id that a Thread shows, `custom:glm-5.3-flash`, and which levels `--reasoning` takes)"),
@@ -60,16 +59,13 @@ fn every_unknown_cell_is_empty_in_the_card_and_none_is_named_twice() {
             "link_keeps_address" => spec.link_keeps_address,
             "elicit_other_suffix" => spec.elicit_other_suffix.is_none(),
             "mcp_*" => {
-                spec.mcp_config_rel.is_none()
-                    && spec.mcp_config_alt_rels.is_empty()
+                spec.mcp_config_alt_rels.is_empty()
                     && !spec.mcp_config_in_home_root
-                    && spec.mcp_shape.is_none()
                     && !spec.mcp_entry_has_type
                     && spec.mcp_cli_setup.is_none()
                     && spec.mcp_project_discovery_rels.is_empty()
                     && spec.mcp_home_discovery_rels.is_empty()
                     && !spec.mcp_has_embedded_projects_table
-                    && !spec.mcp_install
             }
             "skills_subdir" => spec.skills_subdir.is_none(),
             "prompt_folders" => spec.prompt_folders.is_empty() && !spec.can_take_session_start_hint,
@@ -91,10 +87,8 @@ fn every_unknown_cell_is_empty_in_the_card_and_none_is_named_twice() {
             "client_terminal" => !spec.client_terminal,
             "draft_frame" => spec.draft_frame.is_none(),
             "customize.skills" => matches!(spec.customize.skills, Cell::Unknown),
-            "customize.servers" => matches!(spec.customize.servers, Cell::Unknown),
             "customize.rules" => matches!(spec.customize.rules, Cell::Unknown),
             "customize.commands" => matches!(spec.customize.commands, Cell::Unknown),
-            "customize.hooks" => matches!(spec.customize.hooks, Cell::Unknown),
             "customize.subagents" => matches!(spec.customize.subagents, Cell::Unknown),
             "customize.plugins" => matches!(spec.customize.plugins, Cell::Unknown),
             "terminal_picks" => spec.terminal_picks == crate::vendors::terminal_picks::TerminalPicks::NONE,
@@ -117,5 +111,7 @@ fn the_count_of_unknown_cells_is_the_one_the_report_of_the_card_gives() {
     // seen and left the table. `terminal_model_flag` was taken out once and is back: `-m/--model` applies to `-z/--oneshot` and `--tui`, which is not said of the screen that a pane runs. The three
     // that only the window's build has (`running`, `join`, `model_list`) are not counted here. Mended again (the real look of 2026-11-21): `update_feed` (the latest release of its repository, and the line
     // `hermes update` from its own `--help`) left the table: 36. Mended again (the same day): `install` (the installer at its own address, `curl ... | bash`) left it: 35. Mended again (the same day): `power` stays a row, narrowed to what is still unknown of it (the word `--yolo` is named), so the count is 35.
-    assert_eq!(UNKNOWN.len(), 35);
+    // Mended to the new fact (its hooks and its servers, 2026-11-22): 33 (the pack's own count was 35 from the 37 of its base; main stood at 35 by then). `customize.servers` (the names under `mcp_servers:` are read from the lines of `config.yaml`) and `customize.hooks` (what Cursio's own
+    // hooks stand at is shown: the card has a hooks slice) were settled and left the table; `mcp_*` stays, narrowed to what nothing has settled, and so do `sessions` and `wake`, whose lines say what was seen since.
+    assert_eq!(UNKNOWN.len(), 33);
 }

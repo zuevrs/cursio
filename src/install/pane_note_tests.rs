@@ -41,3 +41,14 @@ fn nothing_is_added_where_the_line_is_whole_or_the_line_is_not_what_was_asked_fo
         assert_eq!(with_pane_note("status", false, told(&[line]), &places()), told(&[line]), "{line}");
     }
 }
+
+#[test]
+fn an_agent_that_does_not_run_its_hook_line_in_a_shell_is_given_no_note_about_one() {
+    // Hermes splits the line into words and runs the program with no shell (`hermes_hooks.rs`): no mark of a shell in a path can spoil it.
+    for key in ["pi", "opencode", "dsh", "hermes"] {
+        assert!(!writes_the_hook_line(key), "{key}");
+    }
+    for key in ["claude", "codex", "cursor"] {
+        assert!(writes_the_hook_line(key), "{key}");
+    }
+}

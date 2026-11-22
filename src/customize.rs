@@ -584,8 +584,8 @@ fn how_it_runs(entry: &Value, url_key: &str) -> String {
     ["url", url_key, "serverUrl", "httpUrl"].iter().find_map(|key| entry.get(*key).and_then(Value::as_str)).map(host_of).unwrap_or_default()
 }
 
-/// A JSON file's value, or none when the file is not there, or why it cannot be had.
-fn read_json(path: &Path) -> Result<Option<Value>, String> {
+/// A small file's text, or none when the file is not there, or why it cannot be had.
+fn read_small_text(path: &Path) -> Result<Option<String>, String> {
     let meta = match std::fs::metadata(path) {
         Ok(meta) => meta,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -597,7 +597,12 @@ fn read_json(path: &Path) -> Result<Option<Value>, String> {
     if meta.len() > MOST_JSON {
         return Err(format!("is bigger than {} MB", MOST_JSON / (1024 * 1024)));
     }
-    let text = crate::os_fs::read_text(path).map_err(|error| crate::io_words::why(&error))?;
+    crate::os_fs::read_text(path).map(Some).map_err(|error| crate::io_words::why(&error))
+}
+
+/// A JSON file's value, or none when the file is not there, or why it cannot be had.
+fn read_json(path: &Path) -> Result<Option<Value>, String> {
+    let Some(text) = read_small_text(path)? else { return Ok(None) };
     serde_json::from_str(&text).map(Some).map_err(|_| "is not valid JSON".to_string())
 }
 
@@ -659,6 +664,28 @@ fn servers_of(world: &World, card: &VendorSpec, here: &[VendorId], out: &mut Vec
         }
         for text in facts.servers_notes {
             notes.push(Note { agent: Some(card.id), kind: Kind::Servers, text });
+        }
+        return;
+    }
+    // Hermes keeps its servers in YAML, which is read by its lines, for the names alone: a file that does not read cleanly is a line that says so and no count, never a
+    // file read as JSON.
+    if card.mcp_shape == Some(crate::vendors::McpConfigShape::YamlMcpServers) {
+        let mut listed = 0;
+        for (file, scope) in server_files(world, card) {
+            let said = read_small_text(&file).and_then(|text| match text {
+                Some(text) => crate::vendors::yaml_mcp::names(&text).map(Some),
+                None => Ok(None),
+            });
+            match said {
+                Ok(Some(names)) => {
+                    for name in names.into_iter().take(MOST_PER_AGENT - listed) {
+                        out.push(server_entry(here, card, name, String::new(), scope, false, Some(file.clone())));
+                        listed += 1;
+                    }
+                }
+                Ok(None) => {}
+                Err(why) => notes.push(Note { agent: Some(card.id), kind: Kind::Servers, text: format!("{} {why}", world.tilde(&file)) }),
+            }
         }
         return;
     }
@@ -1054,6 +1081,8 @@ mod tests;
 mod omp_tests;
 #[cfg(test)]
 mod stale_rows_tests;
+#[cfg(test)]
+mod hermes_servers_tests;
 #[cfg(test)]
 mod cut_tests;
 #[cfg(all(test, windows))]

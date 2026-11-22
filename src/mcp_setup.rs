@@ -153,6 +153,8 @@ impl Agent {
             }
             McpConfigShape::OpenCodeMcp => Some(json!({ "type": "local", "command": command, "enabled": true })),
             McpConfigShape::CodexToml => None,
+            // The same two words, written as lines of YAML (`yaml_mcp.rs`).
+            McpConfigShape::YamlMcpServers => Some(json!({ "command": command[0], "args": command[1..] })),
         }
     }
 }
@@ -308,6 +310,12 @@ pub fn listed_in(agent: Agent, path: &Path) -> Listed {
                 .unwrap_or_default();
             (command, args)
         }
+        // Read by its lines: Cursio's own block says the program and its arguments, a mapping of the person's own with the name in it is theirs.
+        McpConfigShape::YamlMcpServers => match crate::vendors::yaml_mcp::read_entry(&text, NAME) {
+            Ok(Some(found)) => found,
+            Ok(None) => return Listed::Not,
+            Err(why) => return Listed::Unreadable(why),
+        },
     };
     Listed::Yes { command, args }
 }
@@ -487,6 +495,13 @@ fn shown(words: &[String]) -> String {
 /// off, by writing its file: the rest of the file is as it was, and the file
 /// itself is kept beside the new one.
 pub(crate) fn write_entry(agent: Agent, file: &Path, entry: Option<Value>) -> Result<Wrote, String> {
+    // A file of YAML is not written again whole: Cursio's entry is one block of lines in it, and every other byte stays (`yaml_mcp.rs`).
+    if agent.spec().mcp_shape == Some(McpConfigShape::YamlMcpServers) {
+        return install::rewrite(file, |before| match &entry {
+            Some(entry) => crate::vendors::yaml_mcp::put_entry(before, NAME, entry),
+            None => crate::vendors::yaml_mcp::take_entry(before),
+        });
+    }
     let key = agent.key();
     install::rewrite(file, |before| {
         let mut root: Value = match before.map(str::trim).filter(|text| !text.is_empty()) {
