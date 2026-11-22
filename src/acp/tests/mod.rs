@@ -1029,3 +1029,5 @@ mod sign_in_route;
 mod wakeups;
 // The title that a tool of a server is told with when the adapter of Claude Code words it as its two names, and the titles with a colon that stay plain (b2981).
 mod mcp_title_names;
+// The recorded wire of a Gemini CLI session told again with a command that was stopped in it: three typed messages come back as three, and the placeholder of the command's answer is no message (b3468).
+mod gemini_replay_wire;
