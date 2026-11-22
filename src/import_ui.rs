@@ -40,7 +40,7 @@ const WIDTH: f32 = 600.0;
 /// formats `import::load` really reads. Ghostty, WezTerm and Alacritty keep text that is read as UTF-8 (Alacritty's is TOML, or YAML when the
 /// file ends in `.yml` or `.yaml`), Windows Terminal keeps JSON (its comments and trailing commas are allowed), and iTerm2 and Terminal.app keep a property
 /// list, XML or binary (a binary one is turned into XML by macOS's `plutil`). `import_ui/reads_words_tests.rs` pins that it names every terminal of `Source::ALL`.
-pub(crate) const READS: &str = "Cursio reads the UTF-8 config files of Ghostty, WezTerm (Lua) and Alacritty (TOML or YAML), the JSON settings of Windows Terminal, and the XML or binary property lists of iTerm2 and Terminal.app.";
+pub(crate) const READS: &str = tr_const!("Cursio reads the UTF-8 config files of Ghostty, WezTerm (Lua) and Alacritty (TOML or YAML), the JSON settings of Windows Terminal, and the XML or binary property lists of iTerm2 and Terminal.app.");
 
 /// What was read of one terminal.
 struct Read {
@@ -160,13 +160,13 @@ impl ImportView {
         };
         match import::apply(imported) {
             Ok(applied) => {
-                let mut lines = vec![format!("Written to {}.", crate::install::shown(&applied.config))];
+                let mut lines = vec![tr_f!("Written to {}.", crate::install::shown(&applied.config))];
                 match &applied.backup {
-                    Some(backup) => lines.push(format!("The config as it was is kept in {}.", crate::install::shown(backup))),
-                    None => lines.push("There was no config before this one, so there is no copy to keep.".to_string()),
+                    Some(backup) => lines.push(tr_f!("The config as it was is kept in {}.", crate::install::shown(backup))),
+                    None => lines.push(tr!("There was no config before this one, so there is no copy to keep.").to_string()),
                 }
                 if applied.scheme_id.is_some() {
-                    lines.push(format!("The colours are a look of their own, \u{201c}{}\u{201d}, and it is chosen.", imported.scheme_name()));
+                    lines.push(tr_f!("The colours are a look of their own, \u{201c}{}\u{201d}, and it is chosen.", imported.scheme_name()));
                 }
                 self.outcome = Some(Outcome::Imported(lines));
                 self.undoable = true;
@@ -347,11 +347,11 @@ impl ImportView {
         let source = found.source;
         let read = self.read.as_ref().is_some_and(|read| read.source == source);
         let label = if self.reading == Some(source) {
-            "Reading\u{2026}"
+            tr!("Reading\u{2026}")
         } else if read {
-            "Read again"
+            tr!("Read again")
         } else {
-            "Read"
+            tr!("Read")
         };
         div()
             .flex_none()
@@ -392,14 +392,14 @@ impl ImportView {
     fn read_section(&self, read: &Read) -> Div {
         let theme = self.theme;
         let mut column = div().flex_none().flex().flex_col();
-        column = column.child(self.section(format!("From {}", read.source.title())));
+        column = column.child(self.section(tr_f!("From {}", read.source.title())));
         match &read.result {
             // What could not be read, and then what can be: a person who pointed it at the wrong file knows what to point it at.
-            Err(problem) => column.child(self.note(problem.clone(), theme.danger)).child(self.note(READS, theme.text_dim)),
+            Err(problem) => column.child(self.note(problem.clone(), theme.danger)).child(self.note(tr!(READS), theme.text_dim)),
             Ok(imported) => {
                 let comes = imported.comes();
                 if comes.is_empty() {
-                    column = column.child(self.note("Nothing in it comes along: the file has none of what Cursio can take.", theme.text_dim));
+                    column = column.child(self.note(tr!("Nothing in it comes along: the file has none of what Cursio can take."), theme.text_dim));
                 }
                 let strip_after = swatches_after(&comes);
                 for (at, (label, value)) in comes.into_iter().enumerate() {
@@ -409,10 +409,10 @@ impl ImportView {
                     }
                 }
                 for warning in &imported.warnings {
-                    column = column.child(self.note(format!("Look first: {warning}"), theme.warn));
+                    column = column.child(self.note(tr_f!("Look first: {warning}", warning = warning), theme.warn));
                 }
                 if !imported.skipped.is_empty() || !imported.keybinds_note.is_empty() {
-                    column = column.child(self.section("Left behind"));
+                    column = column.child(self.section(tr!("Left behind")));
                     for skipped in &imported.skipped {
                         column = column.child(
                             div()
@@ -429,7 +429,7 @@ impl ImportView {
                     }
                 }
                 for note in &imported.notes {
-                    column = column.child(self.note(format!("Note: {note}"), theme.text_dim));
+                    column = column.child(self.note(tr_f!("Note: {note}", note = note), theme.text_dim));
                 }
                 column
             }
@@ -442,17 +442,17 @@ impl ImportView {
         let mut column = div().flex_none().flex().flex_col();
         match outcome {
             Outcome::Imported(lines) => {
-                column = column.child(self.section("Done"));
+                column = column.child(self.section(tr!("Done")));
                 for line in lines {
                     column = column.child(self.note(line.clone(), theme.text));
                 }
-                column = column.child(self.note("Undo import puts the config back as it was.", theme.text_dim));
+                column = column.child(self.note(tr!("Undo import puts the config back as it was."), theme.text_dim));
             }
             Outcome::Undone(said) => {
-                column = column.child(self.section("Undone")).child(self.note(said.clone(), theme.text));
+                column = column.child(self.section(tr!("Undone"))).child(self.note(said.clone(), theme.text));
             }
             Outcome::Failed(problem) => {
-                column = column.child(self.section("It did not work")).child(self.note(problem.clone(), theme.danger));
+                column = column.child(self.section(tr!("It did not work"))).child(self.note(problem.clone(), theme.danger));
             }
         }
         Some(column)
@@ -480,9 +480,9 @@ impl Render for ImportView {
         }
         let none = self.found.is_empty();
         let intro = if none {
-            "No settings of another terminal were found on this Mac (Ghostty, WezTerm, iTerm2, Alacritty, Terminal.app)."
+            tr!("No settings of another terminal were found on this Mac (Ghostty, WezTerm, iTerm2, Alacritty, Terminal.app).")
         } else {
-            "These terminals left settings on this Mac. Read shows what would come along; nothing changes until you press Import."
+            tr!("These terminals left settings on this Mac. Read shows what would come along; nothing changes until you press Import.")
         };
         let body = self
             .body()
@@ -540,14 +540,14 @@ impl Render for ImportView {
                                             .text_size(px(11.5))
                                             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                             .text_color(theme.text_dim)
-                                            .child("SETTINGS \u{b7} APPEARANCE"),
+                                            .child(tr!("SETTINGS \u{b7} APPEARANCE")),
                                     )
                                     .child(
                                         div()
                                             .text_size(px(21.0))
                                             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                             .text_color(theme.text)
-                                            .child("Import from another terminal"),
+                                            .child(tr!("Import from another terminal")),
                                     ),
                             )
                             .child(named(
@@ -573,11 +573,11 @@ impl Render for ImportView {
                                     .min_w_0()
                                     .text_size(px(11.5))
                                     .text_color(theme.text_dim)
-                                    .child("The config is copied first"),
+                                    .child(tr!("The config is copied first")),
                             )
                             .when(self.undoable, |footer| {
                                 footer.child(named(
-                                    widgets::button("import-undo", "Undo import", Kind::Quiet, theme)
+                                    widgets::button("import-undo", tr!("Undo import"), Kind::Quiet, theme)
                                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.undo(cx))),
                                     || "import-undo".to_string(),
                                 ))
@@ -585,7 +585,7 @@ impl Render for ImportView {
                             .child(named(
                                 widgets::button(
                                     "import-close",
-                                    if imported_now { "Done" } else { "Close" },
+                                    if imported_now { tr!("Done") } else { tr!("Close") },
                                     if imported_now || !can_import { Kind::Primary } else { Kind::Quiet },
                                     theme,
                                 )
@@ -594,7 +594,7 @@ impl Render for ImportView {
                             ))
                             .when(can_import, |footer| {
                                 footer.child(named(
-                                    widgets::button("import-apply", "Import", Kind::Primary, theme)
+                                    widgets::button("import-apply", tr!("Import"), Kind::Primary, theme)
                                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.apply(cx))),
                                     || "import-apply".to_string(),
                                 ))

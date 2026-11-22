@@ -10,17 +10,17 @@ pub(super) fn words(command: Command, marked: bool, thread: bool) -> &'static st
     let walk = matches!(command, Command::PreviousPrompt | Command::NextPrompt);
     if thread {
         return if walk {
-            "A Thread has no shell prompts; Go to your previous message steps through your messages"
+            tr!("A Thread has no shell prompts; Go to your previous message steps through your messages")
         } else {
-            "A Thread has no command output; select its text and copy it"
+            tr!("A Thread has no command output; select its text and copy it")
         };
     }
     if !marked {
-        return "No commands are marked in this pane; Settings, Terminal, Let shells say where commands are, turns the marks on for new panes";
+        return tr!("No commands are marked in this pane; Settings, Terminal, Let shells say where commands are, turns the marks on for new panes");
     }
     match command {
-        Command::PreviousPrompt => "No earlier prompt in this pane; Go to the next prompt goes the other way",
-        Command::NextPrompt => "No later prompt in this pane; this is the end of it",
-        _ => "No command has printed anything yet; run one, then try again",
+        Command::PreviousPrompt => tr!("No earlier prompt in this pane; Go to the next prompt goes the other way"),
+        Command::NextPrompt => tr!("No later prompt in this pane; this is the end of it"),
+        _ => tr!("No command has printed anything yet; run one, then try again"),
     }
 }

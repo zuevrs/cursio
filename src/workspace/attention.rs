@@ -93,11 +93,11 @@ impl Workspace {
         match config_edit::save(&[Change::AddProgram(program.to_string())]) {
             Ok(_) => {
                 cx.emit(WorkspaceEvent::ConfigChanged);
-                self.say(id, format!("Tracking {name}"), false, cx);
+                self.say(id, tr_f!("Tracking {name}", name = name), false, cx);
             }
             Err(error) => {
                 eprintln!("cursio: {error}");
-                self.say(id, "The config was not saved".to_string(), true, cx);
+                self.say(id, tr!("The config was not saved").to_string(), true, cx);
             }
         }
     }
@@ -123,7 +123,7 @@ impl Workspace {
             return name;
         }
         let Some(pane) = self.panes.get(&id) else {
-            return "Terminal".to_string();
+            return tr!("Terminal").to_string();
         };
         // The Browser is called by its page (`browser_view::pane`); the shell under it has no name to be told by.
         if pane.browser.is_some() {
@@ -165,7 +165,7 @@ impl Workspace {
         };
         let body = match (kind, text) {
             (Kind::Message | Kind::Told, Some(text)) => text,
-            (Kind::Bell, _) => with_folder("Needs your attention".to_string()),
+            (Kind::Bell, _) => with_folder(tr!("Needs your attention").to_string()),
             (Kind::Waiting, Some(text)) => with_folder(text),
             (Kind::Waiting, None) => with_folder(crate::activity::say(AgentState::Waiting, None)),
             (Kind::Failed, Some(text)) => with_folder(text),
@@ -386,7 +386,7 @@ impl Workspace {
         if !settings.enabled && !toned {
             return;
         }
-        let text = format!("Finished after {}", notify::how_long(took));
+        let text = tr_f!("Finished after {}", notify::how_long(took));
         let title = self.program_name(program);
         self.attend(id, Kind::Finished, Some(title), Some(text), window, cx);
     }
@@ -814,21 +814,21 @@ impl Workspace {
     /// Says, for a moment, that something was copied: with a copy that
     /// happens on its own, a person would not know otherwise.
     pub(super) fn note_copy(&mut self, id: PaneId, chars: usize, cx: &mut Context<Self>) {
-        let mut said = if chars > 1 { format!("Copied {chars} characters") } else { "Copied".to_string() };
+        let mut said = if chars > 1 { tr_n!(chars, "Copied {n} character", "Copied {n} characters") } else { tr!("Copied").to_string() };
         // Something worth copying is often something to ask about: the first
         // few times, with an agent to ask, the note says how.
         if chars >= ASK_HINT_FROM
             && self.ask_hints < ASK_HINTS
             && let Some(asked) = match self.who(cx).0 {
                 Who::Here(name) | Who::One(name) => Some(name),
-                Who::Many => Some("an agent".to_string()),
+                Who::Many => Some(tr!("an agent").to_string()),
                 Who::Nobody => None,
             }
         {
             self.ask_hints += 1;
             // The key that asks is the Mac's as it was said, and a PC's where the window binds another there (a PC with none leaves the key out).
             if let Some(keys) = crate::keymap::live::keys_or("ask-agent", "\u{21e7}\u{2318}A") {
-                said.push_str(&format!(" \u{b7} {keys} asks {asked}"));
+                said = tr_f!("{said} \u{b7} {keys} asks {asked}", said = said, keys = keys, asked = asked);
             }
             self.say_for(id, said, false, SETTLED, cx);
             return;

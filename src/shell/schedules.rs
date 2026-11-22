@@ -60,7 +60,7 @@ impl Shell {
     /// runs that are news. With none it says so.
     pub fn show_schedule_runs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(entry) = self.schedule_entries(cx).into_iter().next() else {
-            self.voice.notice("No automation has anything for you".to_string(), Instant::now());
+            self.voice.notice(tr!("No automation has anything for you").to_string(), Instant::now());
             self.voice_moved(None, window, cx);
             return;
         };

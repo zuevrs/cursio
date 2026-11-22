@@ -637,9 +637,9 @@ fn windows_program(program: WindowsProgram) -> Option<PathBuf> {
 #[cfg(any(not(feature = "offscreen"), test))]
 fn missing_words(program: WindowsProgram) -> String {
     match program {
-        WindowsProgram::Explorer => "Explorer was not found".to_string(),
-        WindowsProgram::Notepad => "Notepad was not found".to_string(),
-        WindowsProgram::Named(app) => format!("{app} was not found"),
+        WindowsProgram::Explorer => tr!("Explorer was not found").to_string(),
+        WindowsProgram::Notepad => tr!("Notepad was not found").to_string(),
+        WindowsProgram::Named(app) => tr_f!("{app} was not found", app = app),
     }
 }
 

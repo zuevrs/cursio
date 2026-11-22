@@ -18,7 +18,7 @@ pub fn this_mac() -> &'static str {
     crate::this_computer::in_a_list()
 }
 /// What the heading of the pinned tabs says: they are listed first, whatever project each is in.
-pub const PINNED: &str = "Pinned";
+pub const PINNED: &str = tr_const!("Pinned");
 
 /// How wide the sidebar is made when it was dragged to `width` (or never was).
 pub fn clamp_width(width: f32) -> f32 {
@@ -241,8 +241,8 @@ impl Idle {
     pub fn words(&self) -> Option<String> {
         match self {
             Idle::Nothing => None,
-            Idle::Running(name) => Some(format!("Running {name}")),
-            Idle::Ended(name) => Some(format!("Ended {name}")),
+            Idle::Running(name) => Some(tr_f!("Running {name}", name = name)),
+            Idle::Ended(name) => Some(tr_f!("Ended {name}", name = name)),
         }
     }
 
@@ -258,8 +258,8 @@ impl Idle {
     pub fn state_word(&self) -> Option<&'static str> {
         match self {
             Idle::Nothing => None,
-            Idle::Running(_) => Some("Running"),
-            Idle::Ended(_) => Some("Ended"),
+            Idle::Running(_) => Some(tr!("Running")),
+            Idle::Ended(_) => Some(tr!("Ended")),
         }
     }
 
@@ -455,8 +455,8 @@ pub fn sections_in(scope: Option<&std::path::Path>, rows: &[Row], activity: bool
                     groups.push(Group {
                         project: if row.pinned { None } else { row.project.clone() },
                         name: match (row.pinned, row.project.as_deref()) {
-                            (true, _) => PINNED.to_string(),
-                            (false, project) => project.map_or_else(|| OTHER.to_string(), crate::projects::name_of),
+                            (true, _) => tr!(PINNED).to_string(),
+                            (false, project) => project.map_or_else(|| tr!(OTHER).to_string(), crate::projects::name_of),
                         },
                         rows: vec![at],
                         headed: true,
@@ -569,9 +569,9 @@ pub fn put_away(rows: &[Row], mut sections: Vec<Section>) -> (Vec<Section>, usiz
 /// is not asked: the heading says why in its own sign.
 pub fn quiet_line(reached: bool, activity: bool) -> &'static str {
     match (reached, activity) {
-        (false, _) => "Not connected",
-        (true, true) => "No agent is running here",
-        (true, false) => "No tabs open",
+        (false, _) => tr!("Not connected"),
+        (true, true) => tr!("No agent is running here"),
+        (true, false) => tr!("No tabs open"),
     }
 }
 

@@ -82,11 +82,6 @@ impl KeysState {
     }
 }
 
-/// A count and what is counted.
-fn count(number: usize, one: &str, many: &str) -> String {
-    format!("{number} {}", if number == 1 { one } else { many })
-}
-
 impl ImportView {
     /// Tells the dialog which files of keys there are on this computer and reads them in the background.
     pub fn read_keys(&mut self, found: Vec<KeyFound>, cx: &mut Context<Self>) {
@@ -336,14 +331,17 @@ impl ImportView {
         let (can, to_add) = (self.can_add_keys(), self.keys_to_add());
         let left: usize = loaded.map_or(0, |loaded| loaded.blocks.iter().filter_map(|block| block.read.as_ref().ok()).map(KeyRead::left).sum());
         let words = if self.keys.reading {
-            "Reading\u{2026}".to_string()
+            tr!("Reading\u{2026}").to_string()
         } else if matches!(self.keys.outcome, Some(Outcome::Added { .. })) {
-            "These keys are added".to_string()
+            tr!("These keys are added").to_string()
         } else if to_add == 0 {
-            "There is no key to add: the ones that have a command of Cursio's are there already or are yours".to_string()
+            tr!("There is no key to add: the ones that have a command of Cursio's are there already or are yours").to_string()
         } else {
-            let no_counterpart = if left == 1 { "1 has".to_string() } else { format!("{left} have") };
-            format!("{} can be added; {no_counterpart} no counterpart in Cursio", count(to_add, "key", "keys"))
+            format!(
+                "{}; {}",
+                tr_n!(to_add, "{n} key can be added", "{n} keys can be added"),
+                tr_n!(left, "{n} has no counterpart in Cursio", "{n} have no counterpart in Cursio")
+            )
         };
         div()
             .flex_none()
@@ -355,13 +353,13 @@ impl ImportView {
             .child(div().flex_1().min_w(px(180.0)).text_size(px(12.5)).text_color(theme.text).child(SharedString::from(words)))
             .when(can, |row| {
                 row.child(named(
-                    widgets::button("import-keys-add", "Add these keys", Kind::Primary, theme)
+                    widgets::button("import-keys-add", tr!("Add these keys"), Kind::Primary, theme)
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.add_keys(cx))),
                     || "import-keys-add".to_string(),
                 ))
             })
             .when(self.can_ask_agent(), |row| {
-                let label = if self.keys.agents.is_empty() { "No agent is installed" } else { "Let my agent finish this" };
+                let label = if self.keys.agents.is_empty() { tr!("No agent is installed") } else { tr!("Let my agent finish this") };
                 row.child(named(
                     widgets::button("import-keys-agent", label, Kind::Secondary, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_agent_choice(cx))),
                     || "import-keys-agent".to_string(),
@@ -392,10 +390,10 @@ impl ImportView {
                             .min_w(px(180.0))
                             .text_size(px(12.0))
                             .text_color(theme.text_dim)
-                            .child("No agent that Cursio can start is installed, so there is no one to hand the rest to. Set up agents shows how to install one."),
+                            .child(tr!("No agent that Cursio can start is installed, so there is no one to hand the rest to. Set up agents shows how to install one.")),
                     )
                     .child(named(
-                        widgets::button("import-keys-setup", "Set up agents", Kind::Secondary, theme).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ImportEvent::SetUpAgents))),
+                        widgets::button("import-keys-setup", tr!("Set up agents"), Kind::Secondary, theme).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ImportEvent::SetUpAgents))),
                         || "import-keys-setup".to_string(),
                     )),
             );
@@ -414,9 +412,9 @@ impl ImportView {
                     move || name.clone(),
                 ))
         });
-        area.child(self.section("Which agent should finish this?"))
+        area.child(self.section(tr!("Which agent should finish this?")))
             .child(self.note(
-                "It starts in a new pane at the right, as if you had opened it yourself, with the text below as its first message. It shows you the file before it saves, and you answer it there.",
+                tr!("It starts in a new pane at the right, as if you had opened it yourself, with the text below as its first message. It shows you the file before it saves, and you answer it there."),
                 theme.text_dim,
             ))
             .child(div().flex_none().py(px(6.0)).flex().flex_wrap().gap(px(10.0)).children(choices))
@@ -444,27 +442,32 @@ impl ImportView {
         let mut column = div().flex_none().flex().flex_col();
         match outcome {
             Outcome::Added { count, rows, config, backup, prefix } => {
-                column = column.child(self.section("Keys added")).child(self.note(format!("{} added.", count_message(*count)), theme.text));
+                column = column.child(self.section(tr!("Keys added"))).child(self.note(tr_n!(*count, "{n} key is added.", "{n} keys are added."), theme.text));
                 if *rows > 0 {
                     column = column.child(self.note(
-                        format!("{} got a row in [keys] of {}.", count_commands(*rows), crate::install::shown(config)),
+                        tr_n!(
+                            *rows,
+                            "{n} command got a row in [keys] of {config}.",
+                            "{n} commands got a row in [keys] of {config}.",
+                            config = crate::install::shown(config)
+                        ),
                         theme.text,
                     ));
                 }
                 if let Some(prefix) = prefix {
                     let glyphs = Chord::parse(prefix).map_or_else(|| prefix.clone(), |chord| chord.glyphs());
-                    column = column.child(self.note(format!("The prefix is {glyphs}: a terminal pane gets that key only when it is pressed twice."), theme.text));
+                    column = column.child(self.note(tr_f!("The prefix is {glyphs}: a terminal pane gets that key only when it is pressed twice.", glyphs = glyphs), theme.text));
                 }
                 if let Some(backup) = backup {
-                    column = column.child(self.note(format!("The config as it was is kept in {}.", crate::install::shown(backup)), theme.text_dim));
+                    column = column.child(self.note(tr_f!("The config as it was is kept in {}.", crate::install::shown(backup)), theme.text_dim));
                 }
-                column = column.child(self.note("Settings, Keyboard shows them, and takes any of them away.", theme.text_dim));
+                column = column.child(self.note(tr!("Settings, Keyboard shows them, and takes any of them away."), theme.text_dim));
             }
             Outcome::Nothing => {
-                column = column.child(self.section("Keys added")).child(self.note("There was nothing to write.", theme.text_dim));
+                column = column.child(self.section(tr!("Keys added"))).child(self.note(tr!("There was nothing to write."), theme.text_dim));
             }
             Outcome::Failed(problem) => {
-                column = column.child(self.section("The keys were not added")).child(self.note(problem.clone(), theme.danger));
+                column = column.child(self.section(tr!("The keys were not added"))).child(self.note(problem.clone(), theme.danger));
             }
         }
         Some(column)
@@ -476,16 +479,16 @@ impl ImportView {
         let mut column = div().flex_none().flex().flex_col();
         if self.keys.found.is_empty() {
             return column
-                .child(self.section("Keys"))
-                .child(self.note("No keys of another terminal were found on this Mac (tmux, zellij, kitty, Herdr, WezTerm, Alacritty, Ghostty, iTerm2).", theme.text_dim));
+                .child(self.section(tr!("Keys")))
+                .child(self.note(tr!("No keys of another terminal were found on this Mac (tmux, zellij, kitty, Herdr, WezTerm, Alacritty, Ghostty, iTerm2)."), theme.text_dim));
         }
         let Some(loaded) = &self.keys.loaded else {
-            return column.child(self.section("Keys")).child(self.note("Reading the keys\u{2026}", theme.text_dim));
+            return column.child(self.section(tr!("Keys"))).child(self.note(tr!("Reading the keys\u{2026}"), theme.text_dim));
         };
         let mut ok = 0;
         for (at, block) in loaded.blocks.iter().enumerate() {
             column = column
-                .child(self.section(format!("Keys found in your {} configuration", block.source.title())))
+                .child(self.section(tr_f!("Keys found in your {} configuration", block.source.title())))
                 .child(self.note(tail(&crate::install::shown(&block.path), 60), theme.text_dim));
             if at == 0 {
                 column = column.child(self.keys_action(cx)).child(self.agent_area(cx));
@@ -500,7 +503,7 @@ impl ImportView {
             let fates = &loaded.judged.fates[ok];
             ok += 1;
             if read.is_empty() {
-                column = column.child(self.note("The file has no keys that Cursio can read.", theme.text_dim));
+                column = column.child(self.note(tr!("The file has no keys that Cursio can read."), theme.text_dim));
             }
             if let Some(prefix) = &read.prefix {
                 column = column.child(self.prefix_row(prefix, loaded));
@@ -511,23 +514,23 @@ impl ImportView {
                     continue;
                 }
                 if listed == MOST_LISTED {
-                    column = column.child(self.note(format!("And {} more.", count(read.mapped() - MOST_LISTED, "key", "keys")), theme.text_dim));
+                    column = column.child(self.note(tr_n!(read.mapped() - MOST_LISTED, "And {n} key more.", "And {n} keys more."), theme.text_dim));
                     break;
                 }
                 listed += 1;
                 column = column.child(self.key_row(plan, fate.as_ref().and_then(|fate| fate.remark()), loaded.prefix.as_ref()));
             }
             if read.left() > 0 {
-                column = column.child(self.section("No counterpart in Cursio"));
+                column = column.child(self.section(tr!("No counterpart in Cursio")));
                 for plan in read.plans.iter().filter(|plan| !plan.is_mapped()).take(MOST_LISTED) {
                     column = column.child(self.left_row(plan));
                 }
                 if read.left() > MOST_LISTED {
-                    column = column.child(self.note(format!("And {} more.", count(read.left() - MOST_LISTED, "key", "keys")), theme.text_dim));
+                    column = column.child(self.note(tr_n!(read.left() - MOST_LISTED, "And {n} key more.", "And {n} keys more."), theme.text_dim));
                 }
             }
             for note in &read.notes {
-                column = column.child(self.note(format!("Note: {note}"), theme.text_dim));
+                column = column.child(self.note(tr_f!("Note: {note}", note = note), theme.text_dim));
             }
         }
         column.when_some(self.keys_outcome(), |column, outcome| column.child(outcome))
@@ -540,13 +543,13 @@ impl ImportView {
             Some(word) => {
                 let glyphs = Chord::parse(word).map_or_else(|| word.clone(), |chord| chord.glyphs());
                 let remark = if loaded.judged.brought.prefix.as_deref() == Some(word.as_str()) {
-                    Some("A terminal pane gets this key only when it is pressed twice".to_string())
+                    Some(tr!("A terminal pane gets this key only when it is pressed twice").to_string())
                 } else {
-                    Some("Cursio has a prefix already, and the keys after it follow that one".to_string())
+                    Some(tr!("Cursio has a prefix already, and the keys after it follow that one").to_string())
                 };
-                (format!("Prefix {glyphs}"), remark)
+                (tr_f!("Prefix {glyphs}", glyphs = glyphs), remark)
             }
-            None => ("Prefix".to_string(), prefix.why.clone()),
+            None => (tr!("Prefix").to_string(), prefix.why.clone()),
         };
         div()
             .flex_none()
@@ -566,14 +569,4 @@ impl ImportView {
                     .when_some(remark, |cell, remark| cell.child(div().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(remark)))),
             )
     }
-}
-
-/// `1 key is` and `12 keys are`, as the start of a sentence.
-fn count_message(number: usize) -> String {
-    count(number, "key is", "keys are")
-}
-
-/// `1 command` and `5 commands`.
-fn count_commands(number: usize) -> String {
-    count(number, "command", "commands")
 }

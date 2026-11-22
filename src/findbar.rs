@@ -119,7 +119,7 @@ impl FindBar {
         cx: &mut Context<Self>,
     ) -> Self {
         let field = cx.new(|cx| {
-            let mut field = Field::new("Find in this pane", theme, 13.5, window, cx);
+            let mut field = Field::new(tr!("Find in this pane"), theme, 13.5, window, cx);
             field.preset(query, window, cx);
             field
         });

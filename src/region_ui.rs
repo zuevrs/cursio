@@ -206,10 +206,10 @@ impl Render for RegionView {
                                 .gap(px(8.0))
                                 .border_t_1()
                                 .border_color(theme.overlay_border)
-                                .child(widgets::button("region-not-now", "Not now", Kind::Secondary, theme).on_click(cx.listener(
+                                .child(widgets::button("region-not-now", tr!("Not now"), Kind::Secondary, theme).on_click(cx.listener(
                                     |_, _: &ClickEvent, _, cx| cx.emit(RegionEvent::Cancelled),
                                 )))
-                                .child(widgets::button("region-allow", "Open Settings", Kind::Primary, theme).on_click(cx.listener(
+                                .child(widgets::button("region-allow", tr!("Open Settings"), Kind::Primary, theme).on_click(cx.listener(
                                     |_, _: &ClickEvent, _, cx| cx.emit(RegionEvent::Allow),
                                 ))),
                         ),
@@ -238,11 +238,11 @@ impl Render for RegionView {
                     .border_color(theme.card_border)
                     .text_size(px(13.0))
                     .text_color(theme.text)
-                    .child("Drag round what you want to show")
+                    .child(tr!("Drag round what you want to show"))
                     .child(
                         div()
                             .text_color(theme.text_dim)
-                            .child(if self.talk { "then say what is wrong \u{b7} Esc cancels" } else { "Esc cancels" }),
+                            .child(if self.talk { tr!("then say what is wrong \u{b7} Esc cancels") } else { tr!("Esc cancels") }),
                     ),
             );
 

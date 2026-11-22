@@ -187,7 +187,7 @@ fn level(rows: &[Row], at: &mut usize, depth: usize, parent: &Path) -> Vec<TreeI
                 if entry.dir {
                     let mut inside = if *open { level(rows, at, at_depth + 1, &entry.path) } else { Vec::new() };
                     if inside.is_empty() {
-                        let (what, said) = if *open { ("empty", "Empty") } else { ("shut", "") };
+                        let (what, said) = if *open { ("empty", tr!("Empty")) } else { ("shut", "") };
                         let id = format!("{}{STAND_IN}{what}", entry.path.display());
                         inside.push(TreeItem::new(id, said).disabled(true));
                     }
@@ -201,7 +201,7 @@ fn level(rows: &[Row], at: &mut usize, depth: usize, parent: &Path) -> Vec<TreeI
                 }
                 *at += 1;
                 let id = format!("{}{STAND_IN}more", parent.display());
-                items.push(TreeItem::new(id, format!("and {count} more")).disabled(true));
+                items.push(TreeItem::new(id, tr_f!("and {count} more", count = count)).disabled(true));
             }
             Row::Waiting { depth: at_depth } => {
                 if *at_depth < depth {
@@ -209,7 +209,7 @@ fn level(rows: &[Row], at: &mut usize, depth: usize, parent: &Path) -> Vec<TreeI
                 }
                 *at += 1;
                 let id = format!("{}{STAND_IN}waiting", parent.display());
-                items.push(TreeItem::new(id, "Reading\u{2026}").disabled(true));
+                items.push(TreeItem::new(id, tr!("Reading\u{2026}")).disabled(true));
             }
         }
     }

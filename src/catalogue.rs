@@ -441,22 +441,22 @@ const META: &[Meta] = &[
         homepage: "https://www.anthropic.com/claude-code",
         install: &[],
         env: &[],
-        notes: "The Thread runs through an adapter that npx fetches, and uses the sign-in Claude Code already has.",
+        notes: tr_const!("The Thread runs through an adapter that npx fetches, and uses the sign-in Claude Code already has."),
     },
     Meta {
         name: "Codex",
         homepage: "https://github.com/openai/codex",
         install: &[],
         env: &[],
-        notes: "The Thread runs through an adapter that npx fetches, and uses the sign-in Codex already has.",
+        notes: tr_const!("The Thread runs through an adapter that npx fetches, and uses the sign-in Codex already has."),
     },
-    Meta { name: "omp", homepage: "https://github.com/can1357/oh-my-pi", install: &[], env: &[], notes: "Runs a Thread by itself, with no adapter." },
+    Meta { name: "omp", homepage: "https://github.com/can1357/oh-my-pi", install: &[], env: &[], notes: tr_const!("Runs a Thread by itself, with no adapter.") },
     Meta {
         name: "pi",
         homepage: "https://github.com/badlogic/pi-mono",
         install: &[],
         env: &[],
-        notes: "The Thread runs through an adapter that npx fetches, around the pi that is installed.",
+        notes: tr_const!("The Thread runs through an adapter that npx fetches, around the pi that is installed."),
     },
     Meta { name: "OpenCode", homepage: "https://opencode.ai", install: &[], env: &[], notes: "" },
     Meta { name: "Gemini CLI", homepage: "https://github.com/google-gemini/gemini-cli", install: &[], env: &[], notes: "" },
@@ -510,7 +510,7 @@ const META: &[Meta] = &[
         homepage: "https://github.com/mistralai/mistral-vibe",
         install: &[("uv", "uv tool install mistral-vibe")],
         env: &["MISTRAL_API_KEY"],
-        notes: "The Thread is run by vibe-acp, which comes with it.",
+        notes: tr_const!("The Thread is run by vibe-acp, which comes with it."),
     },
     Meta { name: "Goose", homepage: "https://block.github.io/goose", install: &[("brew", "brew install block-goose-cli")], env: &[], notes: "" },
     Meta { name: "Amp", homepage: "https://ampcode.com", install: &[("npm", "npm install -g @sourcegraph/amp")], env: &["AMP_API_KEY"], notes: "" },
@@ -536,7 +536,7 @@ const META: &[Meta] = &[
 
 /// The one sentence that the row of an agent whose Thread goes through an npm adapter says about Node.js (Claude Code, Codex and pi): the adapter is started with
 /// `node` (`adapters`), and nothing in the app puts Node.js on a computer.
-pub(crate) const NODE_NEEDED: &str = "The Thread needs Node.js: it is what starts the adapter.";
+pub(crate) const NODE_NEEDED: &str = tr_const!("The Thread needs Node.js: it is what starts the adapter.");
 
 /// What the first run knows of an agent, by the name it goes by: how to install it, the variables that hold its key and the
 /// command that signs in to it. These are the same lines the first run shows, so that the two say one thing.
@@ -597,13 +597,13 @@ fn from_known(agent: &Agent) -> Entry {
         }
     }
     // On Windows an agent whose card says it has no native way there says so first, where the line that installs it would have been (`vendors::windows`).
-    let mut notes = meta.map(|meta| meta.notes).unwrap_or_default().to_string();
+    let mut notes = meta.map(|meta| tr!(meta.notes)).unwrap_or_default().to_string();
     if let Some(words) = first_run.and_then(|agent| crate::vendors::windows::words_here(agent.spec())) {
         notes = if notes.is_empty() { words.to_string() } else { format!("{words} {notes}") };
     }
     // The Thread of an agent that goes through an npm adapter is started with `node`: one plain sentence says so, last (`NODE_NEEDED`), on every system.
     if first_run.is_some_and(|agent| crate::agents_health::adapter_of(agent.spec()).is_some()) {
-        notes = if notes.is_empty() { NODE_NEEDED.to_string() } else { format!("{notes} {NODE_NEEDED}") };
+        notes = if notes.is_empty() { tr!(NODE_NEEDED).to_string() } else { format!("{notes} {}", tr!(NODE_NEEDED)) };
     }
     Entry {
         id: slug(&agent.name),
@@ -643,20 +643,20 @@ fn is_shell_syntax(ch: char) -> bool {
 /// A name as the user may give it: what a person would call an agent, and what can be put in quotes with nothing happening.
 pub fn check_name(name: &str) -> Result<String, String> {
     if name.chars().any(char::is_control) {
-        return Err("A name has letters, digits, spaces and - _ . ( ) + only".to_string());
+        return Err(tr!("A name has letters, digits, spaces and - _ . ( ) + only").to_string());
     }
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
     if name.is_empty() {
-        return Err("It needs a name".to_string());
+        return Err(tr!("It needs a name").to_string());
     }
     if name.chars().count() > MOST_NAME {
-        return Err(format!("A name is at most {MOST_NAME} characters"));
+        return Err(tr_f!("A name is at most {MOST_NAME} characters", MOST_NAME = MOST_NAME));
     }
     if !name.chars().any(char::is_alphanumeric)
         || !name.chars().all(|ch| ch.is_alphanumeric() || " -_.()+".contains(ch))
         || name.contains("--")
     {
-        return Err("A name has letters, digits, spaces and - _ . ( ) + only".to_string());
+        return Err(tr!("A name has letters, digits, spaces and - _ . ( ) + only").to_string());
     }
     Ok(name)
 }
@@ -664,16 +664,16 @@ pub fn check_name(name: &str) -> Result<String, String> {
 /// The program of a command: one word, a name to look for or a path. Not an option, not an assignment, nothing for a shell.
 pub fn check_program(word: &str) -> Result<(), String> {
     if word.is_empty() {
-        return Err("It needs a program to run".to_string());
+        return Err(tr!("It needs a program to run").to_string());
     }
     if word.chars().count() > MOST_WORD {
-        return Err("The program is too long".to_string());
+        return Err(tr!("The program is too long").to_string());
     }
     if word.starts_with('-') || word.contains('=') {
-        return Err("The program comes first: a name or a path, before its words".to_string());
+        return Err(tr!("The program comes first: a name or a path, before its words").to_string());
     }
     if !word.chars().all(|ch| ch.is_alphanumeric() || "-_./+@:,%~".contains(ch)) || word.contains("..") {
-        return Err("The program is a name or a path: letters, digits and - _ . / + @ only".to_string());
+        return Err(tr!("The program is a name or a path: letters, digits and - _ . / + @ only").to_string());
     }
     Ok(())
 }
@@ -681,7 +681,7 @@ pub fn check_program(word: &str) -> Result<(), String> {
 /// A word that an agent is run with: anything but control characters.
 fn check_word(word: &str) -> Result<(), String> {
     if word.chars().count() > MOST_WORD || word.chars().any(char::is_control) {
-        return Err("A word of the command is too long or has a control character in it".to_string());
+        return Err(tr!("A word of the command is too long or has a control character in it").to_string());
     }
     Ok(())
 }
@@ -691,13 +691,13 @@ fn check_word(word: &str) -> Result<(), String> {
 pub fn check_env_name(name: &str) -> Result<(), String> {
     if name.contains('=') {
         let before = name.split('=').next().unwrap_or_default();
-        return Err(format!("Give only the name of the variable ({before}), never its value: a key is kept where you set it, in your shell"));
+        return Err(tr_f!("Give only the name of the variable ({before}), never its value: a key is kept where you set it, in your shell", before = before));
     }
     let mut chars = name.chars();
     let ok = chars.next().is_some_and(|first| first.is_ascii_uppercase() || first == '_')
         && chars.all(|ch| ch.is_ascii_uppercase() || ch.is_ascii_digit() || ch == '_')
         && name.len() <= 64;
-    if ok { Ok(()) } else { Err(format!("{name} is not the name of a variable: capital letters, digits and _, like MY_AGENT_API_KEY")) }
+    if ok { Ok(()) } else { Err(tr_f!("{name} is not the name of a variable: capital letters, digits and _, like MY_AGENT_API_KEY", name = name)) }
 }
 
 /// The names in what a person typed, which are separated by spaces or commas.
@@ -710,7 +710,7 @@ pub fn env_names(text: &str) -> Result<Vec<String>, String> {
         }
     }
     if names.len() > MOST_ENV {
-        return Err(format!("At most {MOST_ENV} variables"));
+        return Err(tr_f!("At most {MOST_ENV} variables", MOST_ENV = MOST_ENV));
     }
     Ok(names)
 }
@@ -740,13 +740,13 @@ pub fn split_command_line(line: &str) -> Result<Vec<String>, String> {
                 }
             }
             None if is_shell_syntax(ch) => {
-                return Err(format!("That is a line for a shell ({ch} in it), and not a program and its words: put what has a {ch} in quotes"));
+                return Err(tr_f!("That is a line for a shell ({ch} in it), and not a program and its words: put what has a {ch} in quotes", ch = ch));
             }
             None => current.push(ch),
         }
     }
     if quote.is_some() {
-        return Err("A quote was opened and not closed".to_string());
+        return Err(tr!("A quote was opened and not closed").to_string());
     }
     if started || !current.is_empty() {
         words.push(current);
@@ -770,16 +770,16 @@ pub fn from_form(name: &str, line: &str, env: &str, existing: &[Entry]) -> Resul
     let name = check_name(name)?;
     let id = slug(&name);
     if existing.iter().any(|entry| entry.own && (entry.id == id || entry.name.eq_ignore_ascii_case(&name))) {
-        return Err(format!("An agent called {name} is there already"));
+        return Err(tr_f!("An agent called {name} is there already", name = name));
     }
     let words = split_command_line(line)?;
     let Some((command, args)) = words.split_first() else {
-        return Err("It needs the program that runs the agent, like my-agent --acp".to_string());
+        return Err(tr!("It needs the program that runs the agent, like my-agent --acp").to_string());
     };
     check_program(command)?;
     args.iter().try_for_each(|word| check_word(word))?;
     if args.len() > MOST_ARGS {
-        return Err(format!("At most {MOST_ARGS} words after the program"));
+        return Err(tr_f!("At most {MOST_ARGS} words after the program", MOST_ARGS = MOST_ARGS));
     }
     Ok(AcpAgentConfig { name, command: command.clone(), args: args.to_vec(), env: env_names(env)?, cwd: None })
 }
@@ -790,11 +790,11 @@ pub fn from_config(own: &AcpAgentConfig) -> Result<Entry, String> {
     check_program(own.command.trim())?;
     own.args.iter().try_for_each(|word| check_word(word))?;
     if own.args.len() > MOST_ARGS {
-        return Err(format!("it has more than {MOST_ARGS} args"));
+        return Err(tr_f!("it has more than {MOST_ARGS} args", MOST_ARGS = MOST_ARGS));
     }
     own.env.iter().try_for_each(|name| check_env_name(name))?;
     if own.env.len() > MOST_ENV {
-        return Err(format!("it has more than {MOST_ENV} variables in env"));
+        return Err(tr_f!("it has more than {MOST_ENV} variables in env", MOST_ENV = MOST_ENV));
     }
     let cwd = own.cwd.as_deref().map(str::trim).filter(|cwd| !cwd.is_empty());
     if let Some(cwd) = cwd
@@ -835,10 +835,10 @@ pub fn merged(config: &Config) -> Merged {
     let mut problems: Vec<String> = Vec::new();
     let mut mine: HashSet<String> = HashSet::new();
     for (n, own) in config.own_acp.iter().enumerate() {
-        let label = if own.name.trim().is_empty() { format!("acp_agent number {}", n + 1) } else { format!("acp_agent \"{}\"", own.name.trim()) };
+        let label = if own.name.trim().is_empty() { tr_f!("acp_agent number {number}", number = n + 1) } else { format!("acp_agent \"{}\"", own.name.trim()) };
         match from_config(own) {
             Err(why) => problems.push(format!("{label}: {why}")),
-            Ok(entry) if !mine.insert(entry.id.clone()) => problems.push(format!("{label}: is a second agent of that name")),
+            Ok(entry) if !mine.insert(entry.id.clone()) => problems.push(tr_f!("{label}: is a second agent of that name", label = label)),
             Ok(entry) => {
                 entries.retain(|known| known.id != entry.id && !known.name.eq_ignore_ascii_case(&entry.name));
                 entries.insert(0, entry);
@@ -871,11 +871,11 @@ pub enum State {
 impl State {
     pub fn word(&self) -> &'static str {
         match self {
-            State::NotFound => "not found",
-            State::Found => "found",
-            State::NeedsSignIn => "needs sign-in",
-            State::Ready => "ready",
-            State::Failed(_) => "check failed",
+            State::NotFound => tr!("not found"),
+            State::Found => tr!("found"),
+            State::NeedsSignIn => tr!("needs sign-in"),
+            State::Ready => tr!("ready"),
+            State::Failed(_) => tr!("check failed"),
         }
     }
 
@@ -900,11 +900,11 @@ impl State {
     /// (`workspace::agent_switch::word_of`, `Sign in` and `Failed`; `Ready` and `Found` told a person nothing to act on).
     pub fn short_word(&self) -> &'static str {
         match self {
-            State::Ready => "Ready",
-            State::NeedsSignIn => "Sign in",
-            State::Found => "Found",
-            State::Failed(_) => "Failed",
-            State::NotFound => "Not installed",
+            State::Ready => tr!("Ready"),
+            State::NeedsSignIn => tr!("Sign in"),
+            State::Found => tr!("Found"),
+            State::Failed(_) => tr!("Failed"),
+            State::NotFound => tr!("Not installed"),
         }
     }
 }
@@ -978,15 +978,15 @@ pub fn state_after(reply: &Reply, signed_here: bool) -> State {
         Reply::Initialized { .. } if signed_here => State::Ready,
         Reply::Initialized { .. } | Reply::AuthRequired(_) => State::NeedsSignIn,
         Reply::Refused(why) | Reply::Unstarted(why) => State::Failed(why.clone()),
-        Reply::Silent => State::Failed(format!("it did not answer in {}", crate::elapsed::span(HANDSHAKE_WITHIN.as_secs()))),
+        Reply::Silent => State::Failed(tr_f!("it did not answer in {}", crate::elapsed::span(HANDSHAKE_WITHIN.as_secs()))),
         Reply::Ended { code, printed } => {
             let how = match code {
-                Some(code) => format!("it ended with exit code {}", crate::acp::exit_words(*code)),
-                None => "it ended".to_string(),
+                Some(code) => tr_f!("it ended with exit code {}", crate::acp::exit_words(*code)),
+                None => tr!("it ended").to_string(),
             };
-            State::Failed(if printed.is_empty() { how } else { format!("{how}; it printed: {printed}") })
+            State::Failed(if printed.is_empty() { how } else { tr_f!("{how}; it printed: {printed}", how = how, printed = printed) })
         }
-        Reply::NotAcp(first) => State::Failed(format!("it does not seem to speak the Agent Client Protocol; the first it printed was: {first}")),
+        Reply::NotAcp(first) => State::Failed(tr_f!("it does not seem to speak the Agent Client Protocol; the first it printed was: {first}", first = first)),
     }
 }
 
@@ -1124,7 +1124,7 @@ pub fn launch_of(entry: &Entry, dirs: &[PathBuf], by_shell: &HashSet<String>) ->
             return Ok(Launch { program: shell, args, cwd, launcher });
         }
     }
-    Err(format!("{first} was not found where programs are looked for"))
+    Err(tr_f!("{first} was not found where programs are looked for", first = first))
 }
 
 /// The two requests of the handshake, as lines.
@@ -1164,7 +1164,7 @@ fn read_line(line: &str, id: u64) -> Said {
     match value.get("error") {
         Some(error) => Said::Answer(Err((
             error.get("code").and_then(Value::as_i64).unwrap_or(0),
-            tidy(error.get("message").and_then(Value::as_str).unwrap_or("it refused"), 200),
+            tidy(error.get("message").and_then(Value::as_str).unwrap_or(tr!("it refused")), 200),
         ))),
         None => Said::Answer(Ok(value.get("result").cloned().unwrap_or(Value::Null))),
     }
@@ -1219,7 +1219,7 @@ pub fn talk_within(launch: &Launch, within: Duration) -> Reply {
     crate::os_process::lead_session(&mut command);
     let mut child = match spawn_until(&mut command, deadline) {
         Ok(child) => child,
-        Err(error) => return Reply::Unstarted(format!("it could not be run: {}", crate::io_words::why(&error))),
+        Err(error) => return Reply::Unstarted(tr_f!("it could not be run: {}", crate::io_words::why(&error))),
     };
     let pid = child.id() as crate::os_process::Pid;
     let (Some(mut stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {

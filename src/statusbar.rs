@@ -274,28 +274,28 @@ enum Row {
 fn plan(dictation: bool, region: bool) -> Vec<Row> {
     let mut more = Vec::new();
     if dictation {
-        more.push(Row::Item { title: "Dictate", command: Command::Dictate });
+        more.push(Row::Item { title: tr!("Dictate"), command: Command::Dictate });
     }
     if region {
-        more.push(Row::Item { title: "Point at the screen", command: Command::PointAtScreen });
+        more.push(Row::Item { title: tr!("Point at the screen"), command: Command::PointAtScreen });
     }
     if !more.is_empty() {
         more.push(Row::Separator);
     }
-    more.push(Row::Item { title: "Agent Rail", command: Command::ToggleRail });
-    more.push(Row::Item { title: "Drop Down From the Top", command: Command::ToggleDropdown });
-    more.push(Row::Item { title: "Over Full-Screen Apps", command: Command::ToggleFullscreen });
+    more.push(Row::Item { title: tr!("Agent Rail"), command: Command::ToggleRail });
+    more.push(Row::Item { title: tr!("Drop Down From the Top"), command: Command::ToggleDropdown });
+    more.push(Row::Item { title: tr!("Over Full-Screen Apps"), command: Command::ToggleFullscreen });
     vec![
-        Row::Item { title: "Quick Entry\u{2026}", command: Command::QuickEntry },
-        Row::Item { title: "Show Cursio", command: Command::Toggle },
-        Row::Item { title: "New Tab", command: Command::NewTab },
-        Row::Item { title: "Answer Agents", command: Command::Inbox },
-        Row::Item { title: "Go to the Next Agent That Waits for You", command: Command::NextWaiting },
+        Row::Item { title: tr!("Quick Entry\u{2026}"), command: Command::QuickEntry },
+        Row::Item { title: tr!("Show Cursio"), command: Command::Toggle },
+        Row::Item { title: tr!("New Tab"), command: Command::NewTab },
+        Row::Item { title: tr!("Answer Agents"), command: Command::Inbox },
+        Row::Item { title: tr!("Go to the Next Agent That Waits for You"), command: Command::NextWaiting },
         Row::Separator,
-        Row::Submenu { title: "More", rows: more },
-        Row::Item { title: "Settings\u{2026}", command: Command::Settings },
+        Row::Submenu { title: tr!("More"), rows: more },
+        Row::Item { title: tr!("Settings\u{2026}"), command: Command::Settings },
         Row::Separator,
-        Row::Item { title: "Quit Cursio", command: Command::Quit },
+        Row::Item { title: tr!("Quit Cursio"), command: Command::Quit },
     ]
 }
 
@@ -496,7 +496,7 @@ impl StatusItem {
         rail: bool,
         hotkey: Option<Hotkey>,
     ) {
-        let verb = if shown { "Hide Cursio" } else { "Show Cursio" };
+        let verb = if shown { tr!("Hide Cursio") } else { tr!("Show Cursio") };
         let suffix = match hotkey {
             Some(hotkey) if hotkey.menu_key().is_none() => format!("  {}", hotkey.describe()),
             _ => String::new(),
@@ -517,7 +517,7 @@ impl StatusItem {
     pub fn show_listening(&self, listening: bool, shortcut: Option<Hotkey>) {
         self._target.ivars().listening.set(listening);
         if let Some(dictate) = &self.dictate {
-            let (title, ..) = with_shortcut(if listening { "Stop Dictating" } else { "Dictate" }, shortcut);
+            let (title, ..) = with_shortcut(if listening { tr!("Stop Dictating") } else { tr!("Dictate") }, shortcut);
             dictate.setTitle(&text(&title));
         }
     }

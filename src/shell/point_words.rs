@@ -4,13 +4,13 @@
 
 /// The picture is on the line of the pane in front, as a path is: there was no agent to take it. `size` is the picture's.
 pub(super) fn picture_on_the_line(size: &str) -> String {
-    format!("Picture put on the line \u{b7} {size}")
+    tr_f!("Picture put on the line \u{b7} {size}", size = size)
 }
 
 /// The picture is on the prompt of the agent of that name. The same turn of words as the tip of every door that adds to a prompt
 /// (`Add this piece to Claude's prompt`).
 pub(super) fn picture_added_to(name: &str, size: &str) -> String {
-    format!("Picture added to {name}\u{2019}s prompt \u{b7} {size}")
+    tr_f!("Picture added to {name}\u{2019}s prompt \u{b7} {size}", name = name, size = size)
 }
 
 #[cfg(test)]

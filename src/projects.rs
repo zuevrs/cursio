@@ -31,13 +31,13 @@ pub const MOST: usize = 12;
 
 /// What a button that opens a folder says, wherever the window has one (the empty list of `⌘O`, Settings): the same words as the
 /// command `Open Folder...` of the palette, in the case and with the ellipsis that a button has.
-pub const OPEN_FOLDER: &str = "Open folder\u{2026}";
+pub const OPEN_FOLDER: &str = tr_const!("Open folder\u{2026}");
 
 /// The one line that says what a project is, in the places that list them and have none, or that explain them.
-pub const WHAT_A_PROJECT_IS: &str = "A folder you opened, or a folder with a git repository.";
+pub const WHAT_A_PROJECT_IS: &str = tr_const!("A folder you opened, or a folder with a git repository.");
 
 /// The quiet group name for tabs, chats, and shells outside any project.
-pub const NO_PROJECT: &str = "No project";
+pub const NO_PROJECT: &str = tr_const!("No project");
 
 /// What makes a folder a project: a git repository, or a plain folder that a tab or agent was started in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

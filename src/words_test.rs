@@ -1462,7 +1462,11 @@ mod translations {
         // and `tr!`, with no bare English prefix added to tell the foot's lines (they are told by their words in the window's language): 2619.
         // and by 1 more with the line that says a task was archived (`workspace/card/session_rows.rs`, b3077: it is asked for through `tr!` now, and the line that the group of the list says in its place is
         // asked for too): 2618.
-        ("Workspace", 2618),
+        // Lowered by 504 where the first slice of the Workspace files was put behind the language layer (`i18n_workspace_a`, his A1033: 38 files, `app` and `catalogue`, the files, the import, the projects, the quick
+        // entry, the shell and its parts, the strips, the view, and the bar and the browser of the workspace): 698 texts were listed, 504 are asked for through `tr!`, `tr_f!`, `tr_n!` and `tr_const!` now, and 194 stay bare
+        // on purpose (names that a machine reads, the lines of a log or of a dump, what `cursio project` answers to an agent, the notices of the browser that `is_info_notice` knows by their English): 2619 to 2115 with the 3 texts of the old tab strip left out (the
+        // scanner of this file said so).
+        ("Workspace", 2114),
         // Lowered by 56 where the body of the sheet of an agent's settings and the open card of a row of the Agents page left (`agent_page_retire`): what they said in bare English is
         // gone, and what the page of an agent says in their place is asked for through `tr!`, `tr_f!` and `tr_n!`; the row is 1907 to 1851 (the scanner of this file said so).
         ("Settings", 1851),

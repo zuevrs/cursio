@@ -762,13 +762,13 @@ pub fn format_rss(bytes: u64) -> String {
     const MB: u64 = 1024 * 1024;
     const GB: u64 = 1024 * 1024 * 1024;
     if bytes >= GB {
-        format!("{:.1} GB", bytes as f64 / GB as f64)
+        tr_f!("{gb} GB", gb = format!("{:.1}", bytes as f64 / GB as f64))
     } else if bytes >= MB {
-        format!("{} MB", (bytes + MB / 2) / MB)
+        tr_f!("{} MB", (bytes + MB / 2) / MB)
     } else if bytes >= KB {
-        format!("{} KB", (bytes + KB / 2) / KB)
+        tr_f!("{} KB", (bytes + KB / 2) / KB)
     } else {
-        format!("{bytes} B")
+        tr_f!("{bytes} B", bytes = bytes)
     }
 }
 
@@ -1027,17 +1027,17 @@ pub fn stop_child_process(shell_pid: u32, target_pid: u32) -> Result<(), String>
 /// another program took since the list was drawn is not touched). Only the first one's refusal is an error: the others may have ended.
 pub fn stop_processes(shell_pid: u32, pids: &[u32], force: bool) -> Result<(), String> {
     let Some(&target_pid) = pids.first() else {
-        return Err("invalid process id".to_string());
+        return Err(tr!("invalid process id").to_string());
     };
     if shell_pid == 0 || target_pid <= 1 {
-        return Err("invalid process id".to_string());
+        return Err(tr!("invalid process id").to_string());
     }
     if target_pid == shell_pid {
-        return Err("refusing to stop the pane's own shell".to_string());
+        return Err(tr!("refusing to stop the pane's own shell").to_string());
     }
     let active = pane_process_stats(shell_pid);
     if !active.iter().any(|proc| proc.pid == target_pid) {
-        return Err(format!("process {target_pid} is not an active child of shell {shell_pid}"));
+        return Err(tr_f!("process {target_pid} is not an active child of shell {shell_pid}", target_pid = target_pid, shell_pid = shell_pid));
     }
     let stop = if force { crate::os_process::kill_hard } else { crate::os_process::terminate };
     let mut outcome = Ok(());
@@ -1049,7 +1049,7 @@ pub fn stop_processes(shell_pid: u32, pids: &[u32], force: bool) -> Result<(), S
         if let Err(error) = stop(pid as crate::os_process::Pid)
             && pid == target_pid
         {
-            outcome = Err(format!("Process {pid} did not stop: {}", crate::io_words::why(&error)));
+            outcome = Err(tr_f!("Process {pid} did not stop: {}", crate::io_words::why(&error), pid = pid));
         }
     }
     outcome
