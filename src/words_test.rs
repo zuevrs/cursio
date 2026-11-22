@@ -1466,12 +1466,14 @@ mod translations {
         // entry, the shell and its parts, the strips, the view, and the bar and the browser of the workspace): 698 texts were listed, 504 are asked for through `tr!`, `tr_f!`, `tr_n!` and `tr_const!` now, and 194 stay bare
         // on purpose (names that a machine reads, the lines of a log or of a dump, what `cursio project` answers to an agent, the notices of the browser that `is_info_notice` knows by their English): 2619 to 2115 with the 3 texts of the old tab strip left out (the
         // scanner of this file said so).
-        ("Workspace", 2114),
+        // scanner of this file said so). The six slices of his A1033 met as one over main of 2026-11-22 (`dc38edd0c`, `orb_i18n_batch`) and the scanner says 2118: the 3 texts that the slice
+        // left out are in the files that main has now, and bare; the row is the true number, 501 under main's 2619.
+        ("Workspace", 2117),
         // Lowered by 56 where the body of the sheet of an agent's settings and the open card of a row of the Agents page left (`agent_page_retire`): what they said in bare English is
         // gone, and what the page of an agent says in their place is asked for through `tr!`, `tr_f!` and `tr_n!`; the row is 1907 to 1851 (the scanner of this file said so).
         // Lowered by 276 where `settings_ui.rs` went behind the language layer (`i18n_settings_a`, group A of the slice: 265 texts by the codemod, 11 by hand): 1851 to 1575 (the scanner of this file said so).
-        // Lowered by 392 more where the Computers, Customize and Terminal pages (`settings_ui/computers.rs`, `customize.rs`, `terminal_page.rs`, group B of the slice: 326 texts by the codemod, 66 by hand) went behind it: 1575 to 1183 (the scanner of this file said so).
-        ("Settings", 1183),
+        // Lowered by 392 more where the Computers, Customize and Terminal pages (`settings_ui/computers.rs`, `customize.rs`, `terminal_page.rs`, group B of the slice: 326 texts by the codemod, 66 by hand) went behind it: 1575 to 1183 (the scanner of this file said so); and by 1 more where the six slices met main (2026-11-22, `orb_i18n_batch`: the scanner said 1182): the row is 1182.
+        ("Settings", 1182),
         // Lowered by 1 where the Q8 batch met main (the scanner of this file said so): 1293 to 1292; and by 5 more with the heads of the menu (b2593): 1287; by 1 more where the cards met the batches: 1280; and by 3 more with the tip of the send button (b2783): 1277.
         // Lowered by 44 where the body of the sheet of an agent's settings (`chat_ui/agent_sheet.rs`, which drew it in a window over the Thread) left (`agent_page_retire`): what it said in bare
         // English is gone, and what the page of an agent says in its place is asked for through `tr!`; the row is 1277 to 1233 (the scanner of this file said so).
@@ -1509,8 +1511,8 @@ mod translations {
         // Lowered by 140 with the group A of `i18n_other_a` (his A1033, the engine's notes, the design gallery's sheet, how the browser stands and the registry's name): 143 texts went behind `tr!`,
         // `tr_f!` and `tr_const!`, and three nouns that were put into a sentence (`much` and `many`, `effort` and `mode`) are whole sentences now, which is three texts more; what stays bare there is the
         // engine's own words that other code reads back in English (the protocol of the Thread's notes, listed with their readers in `src/editor/language_tests.rs`), the variables of the environment, the
-        // keys of the JSON, the names of fonts, libraries and registry values, the names of the browsers and the log line of the backdrop: 901 to 761.
-        ("Other window files", 761),
+        // keys of the JSON, the names of fonts, libraries and registry values, the names of the browsers and the log line of the backdrop: 901 to 761; and 1 more where the six slices met main (2026-11-22, `orb_i18n_batch`: the scanner said 762, a bare text that main's files gained): the row is 762.
+        ("Other window files", 762),
         ("Palette", 24),
         // MENDED to the new fact (design58_rail_modern_look over b1663): the card's old caption (`hint_of`), the line of facts and the glyph buttons' tips went out with the new head, chips and foot; the eight texts of the old caption that b1663 had moved to the table of keys leave only once, so the row is the pick's own count, 360 to 356, which is 4 above the 352 that stood before it.
         // Lowered by 7 with the one folded row over what stands under an agent (his A991g, 2026-11-18): the block `Agents`, its rows and the line of the subagents that a turn started went out of the card, and what the
