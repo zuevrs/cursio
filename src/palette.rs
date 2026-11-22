@@ -557,6 +557,9 @@ pub enum Command {
     /// The computers that are not connected are left out of the list of the tabs, or every computer is listed again: the switch `Only online` of Settings, Computers, saved the same way
     /// (`computers_only_online`, his A1046c). It has no key of its own.
     ToggleOnlyOnline,
+    /// The settings, at the row of what the cursor looks like (`terminal.cursor_shape`: Auto, Block, Rounded, Bar or Underline), the page taken to the row and the row lit, as
+    /// `ChangeCursorBlinkInterval` does for the time between the blinks.
+    ChangeCursorStyle,
 }
 
 impl Command {
@@ -763,6 +766,7 @@ impl Command {
         Command::OpenSubscriptions,
         Command::RevealTabs,
         Command::ToggleOnlyOnline,
+        Command::ChangeCursorStyle,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -973,6 +977,7 @@ impl Command {
             Command::ChromeOnHover => tr_const!("Show the top buttons only on hover while the tab list is away"),
             Command::JoinSession => tr_const!("Join a session..."),
             Command::OpenSubscriptions => tr_const!("Usage and limits"),
+            Command::ChangeCursorStyle => tr_const!("Change cursor style"),
         }
     }
 
@@ -1236,6 +1241,7 @@ impl Command {
             | Command::OpenSubscriptions
             | Command::RevealTabs
             | Command::ToggleOnlyOnline
+            | Command::ChangeCursorStyle
             | Command::RestartShell => return None,
             Command::ToggleFullScreen => "toggle-full-screen",
             Command::ZoomPane | Command::UnzoomPane => "zoom-pane",
@@ -1543,6 +1549,7 @@ impl Command {
             Command::ChromeOnHover => tr_const!("top bar buttons chrome window lights traffic hover pointer mouse over hide show away put away list tab tabs sidebar vertical one row pill corner reveal appear always quiet"),
             Command::JoinSession => tr_const!("join attach second screen another terminal running session sessions shared server tmux persistent remote watch follow take over into open same"),
             Command::OpenSubscriptions => tr_const!("usage and limits subscriptions subscription plan plans limits limit usage used spend spent cost tokens quota claude codex five hour week month reset resets left remaining refresh agents account billing settings page"),
+            Command::ChangeCursorStyle => tr_const!("cursor style shape block bar underline beam line box rounded auto program caret terminal"),
         }
     }
 }
@@ -6131,3 +6138,6 @@ mod shape_choices_tests;
 // `⌘↵` on the row of a command whose key can be changed asks for the recorder of that key, and the foot says so (Rex Beta's `⌘↵ Change Keybinding`).
 #[cfg(test)]
 mod rebind_foot_tests;
+// `Change cursor style`, the neighbour of `Change cursor blink interval`: its title, the words that find it, and that it has no key and opens no list.
+#[cfg(test)]
+mod cursor_style_tests;

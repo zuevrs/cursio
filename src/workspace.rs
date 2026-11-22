@@ -1660,6 +1660,8 @@ pub enum WorkspaceEvent {
     /// A door of a Thread, or of the agent's own screen (`/settings`, the row of the list under the field, the row of the head's menu, the row of the palette), asked for the settings of
     /// an agent: Settings open on the page of that agent, over the window, with the Thread in front (where there is one) said to the page (`Shell::open_agent_settings`).
     AgentSettings(crate::vendors::VendorId),
+    /// The settings are to be opened at the row of the cursor's shape (the palette's `Change cursor style`).
+    CursorStyle,
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}

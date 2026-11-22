@@ -159,6 +159,7 @@ impl Workspace {
             Command::CheckForUpdates => self.check_for_updates_now(cx),
             Command::ChangeOptionKeyBehavior => cx.emit(WorkspaceEvent::OptionKey),
             Command::ChangeCursorBlinkInterval => cx.emit(WorkspaceEvent::CursorBlinkInterval),
+            Command::ChangeCursorStyle => cx.emit(WorkspaceEvent::CursorStyle),
             Command::Commit => self.ship_goto_message(window, cx),
             Command::Push => {
                 self.card_open(card::View::Changes, window, cx);
