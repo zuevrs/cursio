@@ -1,5 +1,5 @@
-//! The Tools page in a window, with a row for every agent that has a card (the owner saw Devin on it, which is not even installed, and asked where Antigravity and the rest
-//! were): what is drawn for each card, in which order, and what a row says when Cursio cannot give that agent tools or when what the tools come to is said for it. Nothing is
+//! The Tools page in a window, with a row for every agent that has a card (it listed Devin, which is not even installed, and not Antigravity and the rest):
+//! what is drawn for each card, in which order, and what a row says when Cursio cannot give that agent tools or when what the tools come to is said for it. Nothing is
 //! started and nothing is written; the agents that are on the Mac are set by hand, as the page reads the real Mac when it opens and a test must not depend on it.
 
 use super::tools_calm::press_on;
@@ -50,8 +50,8 @@ fn the_page_draws_a_row_for_every_card_and_one_line_of_why_for_each_agent_that_i
         assert!(boxes.has(&format!("tools-row-{slug}")), "{card:?} has no row on the page: {page:?}");
         // The line of why is for an agent that is here and takes none, and for no other row.
         assert_eq!(boxes.has(&format!("tools-why-{slug}")), here(*card) && !given, "{card:?}: {page:?}");
-        // A row that can be given tools has its chevron; one that cannot has no control at all, as nothing in it is pressed.
-        assert_eq!(boxes.has(&format!("tools-more-{slug}")), given, "{card:?}: {page:?}");
+        // A row has its chevron, as every row of the page has, except the one of an agent that is here and cannot be given tools: nothing in that one is pressed.
+        assert_eq!(boxes.has(&format!("tools-more-{slug}")), given || !here(*card), "{card:?}: {page:?}");
         assert!(!boxes.has(&format!("tools-take-{slug}")), "{card:?}: nothing is taken away from a row that is shut");
         if !given {
             assert!(!boxes.has(&format!("tools-give-{slug}")), "{card:?} cannot be given tools and has a Give: {page:?}");

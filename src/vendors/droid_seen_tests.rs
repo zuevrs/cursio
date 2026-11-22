@@ -112,7 +112,7 @@ fn the_servers_that_droid_mcp_add_wrote_are_read_by_the_customize_view_through_t
 #[test]
 fn the_commands_that_add_and_take_off_a_server_were_run_and_so_droid_is_an_agent_of_mcp_setup() {
     // Mended to the new fact (A1061b item 2, 2026-11-22): `mcp_install` is true only where the machinery that exists writes the shape that the real program wrote, or runs a command that was run. The
-    // orchestrator ran `droid mcp add cursio -- PROGRAM mcp` and `droid mcp remove cursio` against a real 1.17.0 in a private home (the entry has `disabled: false` and a `type`, which a writer of Cursio's would not
+    // real 1.17.0 was given `droid mcp add cursio -- PROGRAM mcp` and `droid mcp remove cursio` in a private home (the entry has `disabled: false` and a `type`, which a writer of Cursio's would not
     // give), so the card says the commands (as Devin's does), is on, and `cursio mcp install droid` runs them. The pin said that nobody had run them.
     let spec = card();
     assert!(spec.mcp_install);

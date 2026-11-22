@@ -252,7 +252,7 @@ fn what_is_owed_to_one_more_real_run_is_listed_in_the_header_and_left_off_in_the
     assert!(!said.contains("an update feed (it replaces itself"));
     // Each of them is a cell that stays empty or off, and not a guess.
     let spec = card();
-    // Mended to the new fact (A1061b item 2, 2026-11-22: the orchestrator ran `agy mcp add cursio -- PROGRAM mcp`, `agy mcp list` and `agy mcp remove cursio` against a real 1.5.14 in a private home, and the entry
+    // Mended to the new fact (A1061b item 2, 2026-11-22: `agy mcp add cursio -- PROGRAM mcp`, `agy mcp list` and `agy mcp remove cursio` were run against a real 1.5.14 in a private home, and the entry
     // that `add` wrote was listed as `enabled`): Cursio's tools are put on its list by its own command, so the question of an entry of fewer keys is gone from the header and the card is on.
     assert!(spec.mcp_install && spec.mcp_cli_setup.is_some(), "Cursio's tools are put on its list by the command that was run");
     // A Thread that came back from its own screen (a window) is not one that was let go of while quiet, and no handshake of it is kept in `traces/`: so it is still not let go of, and the card says why.

@@ -234,8 +234,8 @@ fn a_servers_file_of_no_bytes_is_a_list_of_none() {
 
 #[test]
 fn cursios_own_tools_are_put_on_its_list_by_its_own_command_and_the_card_says_what_was_run() {
-    // Mended to the new fact (A1061b item 2, 2026-11-22): it was off while the only way in was Cursio's own writer, whose `{"command","args"}` no run had shown to be taken. The orchestrator ran
-    // `agy mcp add cursio -- PROGRAM mcp` (it wrote `command`, `args` and `disabled`), `agy mcp list` (`cursio stdio enabled PROGRAM mcp`) and `agy mcp remove cursio` against a real 1.5.14 in a private home.
+    // Mended to the new fact (A1061b item 2, 2026-11-22): it was off while the only way in was Cursio's own writer, whose `{"command","args"}` no run had shown to be taken. Since then
+    // `agy mcp add cursio -- PROGRAM mcp` (it wrote `command`, `args` and `disabled`), `agy mcp list` (`cursio stdio enabled PROGRAM mcp`) and `agy mcp remove cursio` were run against a real 1.5.14 in a private home.
     let card = card();
     assert!(card.mcp_install, "on: the agent's own command writes the entry, and `agy mcp list` took it");
     let cli = card.mcp_cli_setup.expect("the card says how a server is added and taken off");

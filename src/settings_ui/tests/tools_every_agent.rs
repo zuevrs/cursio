@@ -1,4 +1,4 @@
-//! The Tools page lists every agent that has a card (the owner saw Devin on it, an agent that is not even installed, and asked where Antigravity and the rest were):
+//! The Tools page lists every agent that has a card (it listed Devin, an agent that is not even installed, and not Antigravity and the rest):
 //! the parts that need no window. A row for each card, the agents that are on this Mac first, a row that cannot be given tools saying one plain line of why, and what the tools
 //! of an agent come to said for that agent. One test for each promise, named for it. What is read is the model of the rows (`rows_of`, `row_stands`, `Stands`), never a size or a
 //! colour, and never a count of cards that a new card would break.
