@@ -7,14 +7,17 @@
 //! What an entry keeps is what survives a restart: the agent's own session id (never a pane number, which a new server hands out again),
 //! the folder, the helper's name, how it ended, and its last words cut to 160 letters. A pane number is kept next to the `run` of the
 //! server that held it, so that it means something only to that run and to no later one. Bounded: 200 entries, 30 days, the oldest out
-//! first. The file is Cursio's own and is written whole or not at all (`atomic_file`). A file that cannot be read, or that a newer Cursio
-//! wrote, is read as EMPTY and kept beside as `lineage.json.bad`: the memory is never a reason for a server not to start.
+//! first. The file is Cursio's own and is written whole or not at all (`atomic_file`). A file that is no list, or that a newer Cursio
+//! wrote, is read as EMPTY and kept beside as `lineage.json.bad`. One that another program holds open is read when it lets go; while it
+//! does not it is read as empty too, left as it is and not written over (`Read::Unreadable`): the memory is never a reason for a server not
+//! to start.
 
 use crate::graphemes;
 use crate::sessions::Product;
 use crate::vendors;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 /// The file's name, in the folder of Cursio's own data (`config::data_dir`).
 pub const FILE: &str = "lineage.json";
@@ -42,6 +45,30 @@ const MOST_FOLDER: usize = 4096;
 
 /// The longest session id that is kept: the ones that agents write are a few dozen letters.
 const MOST_SESSION: usize = 200;
+
+/// How long a read of the file is asked again while another program holds it open: far longer than a scan or a backup tool holds a file, as long as a rename that puts a file over another
+/// waits for the same (`os_fs::rename_over`), and short enough for a file that is held for good to be told while the person still waits for the start.
+const HELD_FOR: Duration = Duration::from_secs(1);
+/// How long between two asks.
+const HELD_STEP: Duration = Duration::from_millis(10);
+
+/// Whether a refusal to read is one that a moment mends: another program holds the file (`ERROR_SHARING_VIOLATION` and `ERROR_LOCK_VIOLATION`, 32 and 33). Only a Windows holds a file so: a
+/// Unix reads what is there, and what it says is what it says.
+fn held_for_a_moment(error: &std::io::Error) -> bool {
+    cfg!(windows) && matches!(error.raw_os_error(), Some(32 | 33))
+}
+
+/// The bytes of the text in the file (`os_fs::read_text`: the mark that a Windows editor puts in front of the text is taken off), asked for again while another program
+/// holds it and `patience` lasts (none: once). The answer of the last ask is the answer.
+fn read_bytes(path: &Path, patience: Duration) -> std::io::Result<Vec<u8>> {
+    let began = Instant::now();
+    loop {
+        match crate::os_fs::read_text(path) {
+            Err(error) if held_for_a_moment(&error) && began.elapsed() < patience => std::thread::sleep(HELD_STEP),
+            done => return done.map(String::into_bytes),
+        }
+    }
+}
 
 /// How a helper's life ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -207,6 +234,10 @@ pub enum Read {
     /// A newer Cursio wrote it, with this version: it is empty now and the file is kept as `.bad`, for the newer one is not here to be
     /// told what it held.
     Newer(u32),
+    /// The file is there and could not be read, though it was asked for again for a while: another program holds it open (a scan, a backup
+    /// tool). That says nothing of what is in it, so it is not damaged and is not set aside, and the memory is empty only until the file
+    /// can be read: it is not written over before then (`Lineage::adopt` puts what was learned meanwhile after what the file has).
+    Unreadable,
 }
 
 /// The whole memory: the entries, the marks and the number of the run that holds them.
@@ -236,12 +267,19 @@ impl Lineage {
     /// The memory of a server that starts over the file at `path`: what the file says (empty when it cannot be read), a new run, and
     /// every helper that was still open then turned into `Lost`, for the server that held it is gone. A file that cannot be read is
     /// kept beside itself first (`atomic_file::set_aside`), so that the write that comes next takes nothing away that a person could
-    /// still get. It never fails: a memory that cannot be read is an empty one. The file is read as text (`os_fs::read_text`): the mark that
-    /// a Windows editor puts in front of a file it saved is no part of what the file says, and a memory that was whole is not one that is damaged.
+    /// still get. A file that another program holds open for a moment is read when it lets go (`HELD_FOR`); one that is held for longer
+    /// is `Read::Unreadable`: nothing is known of it, and it is not set aside. It never fails: a memory that cannot be read is an empty one.
+    /// The file is read as text (`os_fs::read_text`): the mark that a Windows editor puts in front of a file it saved is no part of what the
+    /// file says, and a memory that was whole is not one that is damaged.
     pub fn load(path: &Path, now: u64) -> (Lineage, Read) {
-        let (mut lineage, read) = match crate::os_fs::read_text(path) {
-            Ok(text) if text.bytes().all(|byte| byte.is_ascii_whitespace()) => (Lineage::default(), Read::Missing),
-            Ok(text) => match Lineage::parse(text.as_bytes()) {
+        Lineage::load_within(path, now, HELD_FOR)
+    }
+
+    /// `load`, asking again for no longer than `patience` while another program holds the file (none: it is asked once).
+    pub fn load_within(path: &Path, now: u64, patience: Duration) -> (Lineage, Read) {
+        let (mut lineage, read) = match read_bytes(path, patience) {
+            Ok(bytes) if bytes.iter().all(u8::is_ascii_whitespace) => (Lineage::default(), Read::Missing),
+            Ok(bytes) => match Lineage::parse(&bytes) {
                 Ok(lineage) => (lineage, Read::Whole),
                 Err(read) => {
                     let _ = crate::atomic_file::set_aside(path, crate::atomic_file::Aside::Copy);
@@ -249,13 +287,47 @@ impl Lineage {
                 }
             },
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => (Lineage::default(), Read::Missing),
-            Err(_) => {
+            // A folder where the file should be cannot be read at all, whatever is waited for.
+            Err(_) if path.is_dir() => {
                 let _ = crate::atomic_file::set_aside(path, crate::atomic_file::Aside::Copy);
                 (Lineage::default(), Read::Damaged)
             }
+            // The file is there and nothing is known of what it holds: it is not taken for a damaged one, which a write would put over.
+            Err(_) => (Lineage::default(), Read::Unreadable),
         };
         lineage.start(now);
         (lineage, read)
+    }
+
+    /// What a server that began over a file that it could not read (`Read::Unreadable`) has learned since, put after what the file has now
+    /// that it can be read: `self` is the memory of the file as a start over it makes it (`load`: a new run, and what was open then is lost).
+    /// The entries of `mine` began from nothing, so their numbers and their run are theirs alone: they are numbered after those of the file
+    /// and are of the run that this memory has begun, which is what finds a pane by its number. A helper of `mine` that works in a session
+    /// that the file has an entry of the same agent over in takes that row away, as it does when it begins (`supersede`). A Manager that
+    /// either marked is marked; where both did, the later mark stands.
+    pub fn adopt(&mut self, mine: &Lineage, now: u64) {
+        let mut working = Vec::new();
+        for kin in &mine.kin {
+            let mut kin = kin.clone();
+            kin.id = self.next;
+            self.next = self.next.saturating_add(1);
+            kin.run = self.run;
+            if kin.ended.is_none() {
+                working.push(kin.pane);
+            }
+            self.kin.push(kin);
+        }
+        for pane in working {
+            self.supersede(pane);
+        }
+        for mark in &mine.marks {
+            match self.marks.iter_mut().find(|known| known.session == mark.session) {
+                Some(known) if known.at >= mark.at => {}
+                Some(known) => known.clone_from(mark),
+                None => self.marks.push(mark.clone()),
+            }
+        }
+        self.prune(now);
     }
 
     /// What `bytes` say, or why they say nothing. The version is read first and alone, so that a file of a newer shape is known for
@@ -695,3 +767,7 @@ fn folder_of(folder: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(all(test, windows))]
+mod held_tests;
+#[cfg(test)]
+mod adopt_tests;

@@ -2,7 +2,7 @@
 //! that Windows gives each key that the table names by a Mac's code, the bits that say which keys are held with it, the words of a refusal, and which callback a pressed key is.
 //! The system is a stand-in here (`Os`): `win32.rs` is the one that is Windows, and a test below puts a recorder in its place.
 
-use super::{ALT, CMD, CTRL, Hotkey, KEYS, SHIFT, SLOTS, Slot};
+use super::{ALT, CMD, CTRL, Hotkey, KEYS, Press, SHIFT, SLOTS, Slot};
 
 /// The bits of `RegisterHotKey` that say which keys are held with the key.
 const MOD_ALT: u32 = 0x0001;
@@ -66,6 +66,27 @@ pub(super) fn modifier_bits(modifiers: u32) -> u32 {
         .fold(MOD_NOREPEAT, |bits, (_, bit)| bits | bit)
 }
 
+/// Whether a virtual key is one that is held with another or is no key of the keyboard: the buttons of the pointer, Shift, Control and Alt (and the left and the right of each), the
+/// Windows keys, and the keys that stay on or off (Caps Lock, Num Lock, Scroll Lock).
+fn is_held_with(key: u32) -> bool {
+    matches!(key, 0x01..=0x06 | 0x10..=0x12 | 0x14 | 0x5B | 0x5C | 0x90 | 0x91 | 0xA0..=0xA5)
+}
+
+/// The key press that the virtual keys that are down say, by where the key sits and not by what it made under the layout in use: the one key of the table that is down, and the keys
+/// held with it. None when no key is down or more than one is (a press that is over already, or two keys at once: the character is all there is to go by), and for a key that the table does
+/// not have (the keypad). `down` is the numbers of the keys that the input state of the thread says are down (`win32::keys_down`).
+pub(super) fn press_from(down: &[u32]) -> Option<Press> {
+    let any = |keys: &[u32]| down.iter().any(|key| keys.contains(key));
+    let (ctrl, alt, shift, cmd) = (any(&[0x11, 0xA2, 0xA3]), any(&[0x12, 0xA4, 0xA5]), any(&[0x10, 0xA0, 0xA1]), any(&[0x5B, 0x5C]));
+    let mut keys = down.iter().copied().filter(|key| !is_held_with(*key));
+    let key = keys.next()?;
+    if keys.next().is_some() {
+        return None;
+    }
+    let code = KEYS.iter().map(|(_, code, _)| *code).find(|code| virtual_key(*code) == Some(key))?;
+    Some(Press { code, ctrl, alt, shift, cmd })
+}
+
 /// What a person is told when the system refused the keys: the words of a key that another program holds (the one refusal that a person can mend, by choosing other keys), and for any other
 /// refusal what the system said, with no number.
 pub(super) fn refusal(error: u32) -> String {
@@ -83,51 +104,75 @@ pub(super) trait Os {
     fn unregister(&mut self, id: i32);
 }
 
+/// How many numbers the slots take apart: a slot has two numbers to ask the system under, its own and this far above it (see `Keys::register`).
+const SPACE: usize = SLOTS.len() + 1;
+
 /// A key that is held, and what to call when it is pressed. `which` tells one registration from the next of the same slot.
 #[derive(Clone, Copy)]
 struct Held {
     which: u64,
     on_key: fn(bool),
+    /// The number that the system was asked under and says when the key is pressed: the slot's own or the one `SPACE` above it.
+    id: i32,
+    /// The keys that were asked for, as the system is told them: the bits of what is held with the key, and the key.
+    chord: (u32, u32),
 }
 
 /// The keys that the program holds with the system, one at most for each slot.
 pub(super) struct Keys<O: Os> {
     os: O,
-    held: [Option<Held>; SLOTS.len() + 1],
+    held: [Option<Held>; SPACE],
     made: u64,
 }
 
 impl<O: Os> Keys<O> {
     pub(super) fn new(os: O) -> Self {
-        Keys { os, held: [None; SLOTS.len() + 1], made: 0 }
+        Keys { os, held: [None; SPACE], made: 0 }
     }
 
-    /// Asks the system for `hotkey` for `slot`, and has `on_key` called when it is pressed. A key that the slot held is let go of first. What comes back is the registration's number, which
-    /// `release` asks for: the one that was let go of cannot let go of the one that replaced it.
+    /// Asks the system for `hotkey` for `slot`, and has `on_key` called when it is pressed. What comes back is the registration's number, which `release` asks for: the one that was
+    /// replaced cannot let go of the one that replaced it.
+    ///
+    /// The keys that the slot held are let go of only when the new are had: the system refuses keys that are held to any second asker, this program's own number included, and a
+    /// slot that was emptied first would stay empty when the new keys are refused (another program has them). So the new keys are asked for under the other of the slot's two
+    /// numbers while the old are held, a refusal leaves the slot as it was, and the old keys are let go of after. Keys that are the same as the slot holds are not asked for at all.
     pub(super) fn register(&mut self, slot: Slot, hotkey: Hotkey, on_key: fn(bool)) -> Result<u64, String> {
         let Some(key) = virtual_key(hotkey.code) else {
             return Err(tr!("Windows has no such key").to_string());
         };
-        if self.held[slot as usize].take().is_some() {
-            self.os.unregister(slot as i32);
+        let chord = (modifier_bits(hotkey.modifiers), key);
+        let old = self.held[slot as usize];
+        if let Some(old) = old.filter(|old| old.chord == chord) {
+            self.made += 1;
+            self.held[slot as usize] = Some(Held { which: self.made, on_key, ..old });
+            return Ok(self.made);
         }
-        self.os.register(slot as i32, modifier_bits(hotkey.modifiers), key).map_err(refusal)?;
+        let own = slot as i32;
+        let id = match old {
+            Some(old) if old.id == own => own + SPACE as i32,
+            _ => own,
+        };
+        self.os.register(id, chord.0, chord.1).map_err(refusal)?;
+        if let Some(old) = old {
+            self.os.unregister(old.id);
+        }
         self.made += 1;
-        self.held[slot as usize] = Some(Held { which: self.made, on_key });
+        self.held[slot as usize] = Some(Held { which: self.made, on_key, id, chord });
         Ok(self.made)
     }
 
     /// Lets go of the key of `slot`, if it is still the registration `which`.
     pub(super) fn release(&mut self, slot: Slot, which: u64) {
-        if self.held[slot as usize].is_some_and(|held| held.which == which) {
+        if let Some(held) = self.held[slot as usize].filter(|held| held.which == which) {
             self.held[slot as usize] = None;
-            self.os.unregister(slot as i32);
+            self.os.unregister(held.id);
         }
     }
 
-    /// The system says that the key with the number `id` was pressed: what was registered for it is called. Whether there was one.
+    /// The system says that the key with the number `id` was pressed: what was registered for it is called. Whether there was one. A number is the slot's by what it is asked under
+    /// now: a press that was posted before the keys were replaced says the number of the old keys, which are no more the slot's.
     pub(super) fn pressed(&self, id: usize) -> bool {
-        match self.held.get(id).copied().flatten() {
+        match self.held.get(id % SPACE).copied().flatten().filter(|held| usize::try_from(held.id).is_ok_and(|asked| asked == id)) {
             Some(held) => {
                 (held.on_key)(true);
                 true
@@ -136,6 +181,9 @@ impl<O: Os> Keys<O> {
         }
     }
 }
+
+#[cfg(test)]
+mod keep_tests;
 
 #[cfg(test)]
 mod tests {
@@ -238,15 +286,17 @@ mod tests {
         let first = keys.register(Slot::Window, parse("ctrl-alt-c").unwrap(), nothing).unwrap();
         let second = keys.register(Slot::Window, parse("ctrl-alt-w").unwrap(), nothing).unwrap();
         assert_ne!(first, second);
-        // The first was let go of when the second came, so the system saw: the key, the same key let go of, the other key.
-        assert_eq!(keys.os.calls, ["register 1 0x4003 0x43", "unregister 1", "register 1 0x4003 0x57"]);
+        // b3117, mended to the new fact (the line said: the key, the same key let go of, the other key, all under one number): the second keys are asked for while the first are held, under
+        // the slot's other number (the system refuses held keys to a second asker, this program's too), and the first are let go of once the second are had.
+        assert_eq!(keys.os.calls, ["register 1 0x4003 0x43", "register 18 0x4003 0x57", "unregister 1"]);
         // The first registration is dropped late (the shell replaces a field and the old value goes after the new one is made): it leaves the second where it is.
         keys.release(Slot::Window, first);
-        assert!(keys.pressed(Slot::Window as usize));
+        assert!(keys.pressed(18), "the number that the keys are held under now is the slot's");
+        assert!(!keys.pressed(Slot::Window as usize), "and the number of the keys that were let go of is nobody's");
         assert_eq!(keys.os.calls.len(), 3, "nothing was asked of the system");
         keys.release(Slot::Window, second);
-        assert!(!keys.pressed(Slot::Window as usize), "the key is let go of once its own registration says so");
-        assert_eq!(keys.os.calls.last().map(String::as_str), Some("unregister 1"));
+        assert!(!keys.pressed(18), "the key is let go of once its own registration says so");
+        assert_eq!(keys.os.calls.last().map(String::as_str), Some("unregister 18"));
     }
 
     #[test]
@@ -273,12 +323,15 @@ mod tests {
         assert!(spec_for("a", false, false, false, false).unwrap_err().contains('\u{2303}'), "and a Mac's say the Mac's");
     }
 
+    // b3117, mended to the new fact (the line and its name said: the old key was let go of, and the new one was not had, so the slot holds nothing): the old key is let go of only
+    // when the new one is had, so a refusal leaves the slot with the old key, and the refusal is still told.
     #[test]
-    fn a_key_that_failed_to_replace_another_leaves_the_slot_with_none() {
+    fn a_key_that_failed_to_replace_another_leaves_the_slot_with_the_old_one() {
         let mut keys = Keys::new(Recorder::default());
         keys.register(Slot::Window, parse("ctrl-alt-c").unwrap(), counted).unwrap();
         keys.os.refuse = Some(ALREADY_HELD);
-        assert!(keys.register(Slot::Window, parse("ctrl-alt-w").unwrap(), counted).is_err());
-        assert!(!keys.pressed(Slot::Window as usize), "the old key was let go of, and the new one was not had: the slot holds nothing, and says so");
+        assert_eq!(keys.register(Slot::Window, parse("ctrl-alt-w").unwrap(), counted), Err("another program already uses that shortcut".to_string()));
+        assert!(keys.pressed(Slot::Window as usize), "the old key was not let go of for a key that was not had: the slot holds it still");
+        assert_eq!(keys.os.calls, ["register 1 0x4003 0x43", "register 18 0x4003 0x57"], "and nothing was let go of");
     }
 }

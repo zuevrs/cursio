@@ -758,9 +758,13 @@ fn row_of<M: Clone>(line: &PaneLine<M>, kid: bool, home: Option<&Path>) -> Progr
 
 /// A path as a person writes it from home: `/Users/me/new/app` is `~/new/app` and home itself `~`; a path elsewhere is as it is.
 fn from_home(path: &str, home: Option<&Path>) -> String {
-    match home.and_then(|home| Path::new(path).strip_prefix(home).ok()) {
-        Some(rest) if rest.as_os_str().is_empty() => "~".to_string(),
-        Some(rest) => crate::os_paths::tilde_form(rest),
+    let place = Path::new(path);
+    // Home is told by its words as the system tells words apart: a Windows disk does not tell `Users\Me` from `users\me`, so a program that was started in the other letters is in the same home.
+    match home.filter(|home| crate::os_fs::is_within(place, home)) {
+        Some(home) => {
+            let rest: std::path::PathBuf = place.components().skip(home.components().count()).collect();
+            if rest.as_os_str().is_empty() { "~".to_string() } else { crate::os_paths::tilde_form(&rest) }
+        }
         None => path.to_string(),
     }
 }
@@ -1441,6 +1445,8 @@ mod pane_rows_tests;
 mod line_cost_tests;
 #[cfg(test)]
 mod status_tests;
+#[cfg(test)]
+mod home_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

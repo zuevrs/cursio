@@ -204,6 +204,9 @@ impl Run {
 
     fn end(&self) {
         self.stop.store(true, Ordering::SeqCst);
+        // `wait` looks at `stop` and goes to sleep on the bell with the lock of `rung` in its hand, which the sleep gives up. A bell that is rung without that lock can be rung in between the
+        // look and the sleep, when nobody is at it, and is not heard: the wait then wakes by itself, up to a second later. Under the lock the bell is rung before the look or after the sleep began.
+        let _rung = self.rung.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         self.bell.notify_all();
     }
 
@@ -283,6 +286,11 @@ fn supervise(run: &Run, program: &str, machine: &MachineConfig, unit: Duration) 
                 continue;
             }
         };
+        // On Windows ssh is held in a job, as the programs of an agent are (`os_process::guard_group`): what it started (a `ProxyCommand` that jumps through another computer) is ended with it when
+        // this try is over, and all of it with this program, however this program went (the system closes the job of a program that crashed or was killed). Where a job cannot be made the forward
+        // goes on without one. A Unix has no job, and what it does with the ssh of a forward is as it was.
+        #[cfg(windows)]
+        let _job = crate::os_process::guard_group(child.id() as crate::os_process::Pid).ok();
         let said = Arc::new(Mutex::new(String::new()));
         let (done, drained) = mpsc::channel::<()>();
         if let Some(mut stderr) = child.stderr.take() {
@@ -769,6 +777,10 @@ mod cannot_listen_tests;
 mod hostile_tests;
 #[cfg(test)]
 mod stop_all_tests;
+#[cfg(test)]
+mod end_tests;
+#[cfg(all(test, windows))]
+mod job_tests;
 
 #[cfg(test)]
 mod tests {

@@ -16,6 +16,14 @@ pub(super) type Held = Box<dyn Any>;
 /// What a key calls when it is pressed (`true`: the press).
 type Pressed = fn(bool);
 
+/// A key that the system has given for a slot, and the keys as the person is told them, for the word that says which keys a slot still has when others are refused for it.
+pub(super) struct Key {
+    slot: hotkey::Slot,
+    /// Dropped, it lets go of the key: nothing else is asked of it.
+    _held: Held,
+    said: String,
+}
+
 /// What the window keeps of its place in the system.
 pub(super) struct Place {
     /// Puts the icon on the taskbar (`tray::Tray::start`): why it could not, in words, where it could not.
@@ -25,7 +33,7 @@ pub(super) struct Place {
     /// The icon, while it is up.
     pub(super) icon: Option<Held>,
     /// The keys that the system has given, one for each that works.
-    pub(super) keys: Vec<Held>,
+    pub(super) keys: Vec<Key>,
     /// Whether the end of the program was told to take the icon off the taskbar.
     watching_the_end: bool,
 }
@@ -83,18 +91,20 @@ impl Shell {
         }
     }
 
-    /// The keys that work from any program, as the config says them, in the place of those there were: a key that was let go of can be taken by another program, and a new one is had at once.
-    /// A key that cannot be had is told in words (`problems`, which the Shortcuts page shows), and the others are had all the same.
+    /// The keys that work from any program, as the config says them, in the place of those there were: a key that is let go of can be taken by another program, so the old key of a slot is
+    /// let go of only when the new one is had, and a new key that cannot be had leaves the slot with the old one (b3117). A key that cannot be had is told in words (`problems`, which the
+    /// Shortcuts page shows, with the keys that the slot has still), and the others are had all the same.
     pub(super) fn register_place_keys(&mut self) {
-        self.place.keys.clear();
         self.hotkey_problem = None;
         self.inbox_problem = None;
         self.waiting_problem = None;
         self.quick.problem = None;
         // While the settings record a key, the keys are let go of: what is pressed is a key to be named, and not a command.
         if self.shortcuts_paused {
+            self.place.keys.clear();
             return;
         }
+        let mut old = std::mem::take(&mut self.place.keys);
         let config = &self.config;
         let wanted: [(bool, hotkey::Slot, &str, Pressed, &str); 4] = [
             (config.hotkey.enabled, hotkey::Slot::Window, &config.hotkey.key, summon::shortcut, tr!("Show Cursio")),
@@ -111,10 +121,25 @@ impl Shell {
             }
             match hotkey::parse(spec) {
                 Ok(key) => match (self.place.register)(slot, key, on_key) {
-                    Ok(held) => keys.push(held),
+                    Ok(held) => {
+                        // The new key is had: the one of the slot that it replaces is let go of now, and not before.
+                        old.retain(|was| was.slot != slot);
+                        keys.push(Key { slot, _held: held, said: key.describe() });
+                    }
                     Err(error) => {
                         eprintln!("cursio: the shortcut {} is not available: {error}", key.describe());
-                        problems[at] = Some(tr_f!("{name}: {} is not available: {error}", key.describe(), name = name, error = error));
+                        let base = tr_f!("{name}: {} is not available: {error}", key.describe(), name = name, error = error);
+                        // The slot goes on with the key that it had, and the word says which key that is.
+                        let problem = match old.iter().position(|was| was.slot == slot) {
+                            Some(had) => {
+                                let was = old.remove(had);
+                                let problem = tr_f!("{said}; {old} still works", said = base, old = was.said.clone());
+                                keys.push(was);
+                                problem
+                            }
+                            None => base,
+                        };
+                        problems[at] = Some(problem);
                     }
                 },
                 Err(error) => {

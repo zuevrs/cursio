@@ -7146,6 +7146,11 @@ mod server_lineage;
 #[path = "server_lineage_tests.rs"]
 mod server_lineage_tests;
 
+/// The same memory when its file cannot be read: it is not written over, and what the server learns meanwhile is put with it once it can be.
+#[cfg(all(test, windows))]
+#[path = "server_lineage_held_tests.rs"]
+mod server_lineage_held_tests;
+
 /// The word that a pane waits for a password (`Reply::Info::password`): said only while it does, and read by a window or a server of the build before.
 #[cfg(test)]
 #[path = "server_password_tests.rs"]

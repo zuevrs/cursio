@@ -318,7 +318,15 @@ pub fn press_in_hand() -> Option<Press> {
     })
 }
 
-#[cfg(not(target_os = "macos"))]
+/// The same on a PC: the keys that are down in the input state of the thread that handles the press (`win32::keys_down`) say where the key sits, whatever the layout made of it
+/// (the key that types `.` on the Russian layout is the key of the `/`, and GPUI tells the character), as the key code of the event does on a Mac. `None` where no key is down
+/// or more than one is, and the caller goes by the character then (`pc::press_from`).
+#[cfg(windows)]
+pub fn press_in_hand() -> Option<Press> {
+    pc::press_from(&win32::keys_down())
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
 pub fn press_in_hand() -> Option<Press> {
     None
 }
@@ -827,3 +835,7 @@ mod press_tests;
 #[cfg(test)]
 mod russian_tests;
 mod language_tests;
+#[cfg(all(test, windows))]
+mod key_place_tests;
+#[cfg(test)]
+mod key_down_tests;

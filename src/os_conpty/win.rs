@@ -28,6 +28,10 @@ const CREATE_SUSPENDED: u32 = 0x0000_0004;
 const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION: i32 = 9;
 /// `JOBOBJECTINFOCLASS`: what the job has counted, among it how many programs run in it.
 const JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION: i32 = 1;
+/// `JOBOBJECTINFOCLASS`: the numbers of the programs that run in the job.
+const JOB_OBJECT_BASIC_PROCESS_ID_LIST: i32 = 3;
+/// `ERROR_MORE_DATA`: the room that was given for a list is less than what the list has.
+const ERROR_MORE_DATA: i32 = 234;
 /// `LimitFlags`: the programs of a job are ended when the last handle to the job is closed, by whatever means (Cursio's own end among them: the
 /// system closes the handles of a program that has crashed).
 const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x0000_2000;
@@ -483,6 +487,38 @@ pub(crate) fn job_runs(job: &OwnedHandle) -> Option<u32> {
         )
     };
     (asked != 0).then_some(counts.active)
+}
+
+/// The numbers of the programs that run in a job (the ones that began in it, and every one that those started, and have not ended), whatever became of the program that started each: none
+/// where the system cannot say. The system gives `JOBOBJECT_BASIC_PROCESS_ID_LIST`: two counts of four bytes (the programs that are in the job, and how many of them are in the list) and then
+/// the numbers, each of a pointer's size, in as much room as is given; a job that has more than there is room for is refused, with the count that it has, and is asked again with room for them.
+pub(crate) fn job_pids(job: &OwnedHandle) -> Option<Vec<u32>> {
+    // The two counts take eight bytes, which are one word of a pointer's size where that is eight bytes, and two where it is four.
+    let header = 8 / std::mem::size_of::<usize>();
+    let mut room = 64_usize;
+    for _ in 0..4 {
+        let mut words = vec![0_usize; header + room];
+        // SAFETY: `words` is as long as the length that is given, and the call writes no more than that; the job handle is open; no length is asked back.
+        let asked = unsafe {
+            QueryInformationJobObject(
+                job.as_raw_handle(),
+                JOB_OBJECT_BASIC_PROCESS_ID_LIST,
+                words.as_mut_ptr().cast(),
+                (words.len() * std::mem::size_of::<usize>()) as u32,
+                ptr::null_mut(),
+            )
+        };
+        let failure = (asked == 0).then(io::Error::last_os_error);
+        let counts = words.as_ptr().cast::<u32>();
+        // SAFETY: the buffer begins with the two counts, four bytes each, and is aligned for them; it is never shorter than eight bytes.
+        let (assigned, listed) = unsafe { (counts.read() as usize, counts.add(1).read() as usize) };
+        match failure {
+            None => return Some(words[header..].iter().take(listed.min(room)).filter_map(|number| u32::try_from(*number).ok()).collect()),
+            Some(error) if error.raw_os_error() == Some(ERROR_MORE_DATA) => room = (room * 2).max(assigned + 16),
+            Some(_) => return None,
+        }
+    }
+    None
 }
 
 /// Takes off the one limit of a job that ends its programs when its last handle is closed: the programs that are in it go on when the job is let go of.

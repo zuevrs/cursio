@@ -596,7 +596,12 @@ pub fn agent_word(line: &str) -> Option<String> {
     let by_card = words.iter().find_map(|word| crate::vendors::by_binary(word)).map(|vendor| vendor.spec().key.to_string());
     by_card.or_else(|| {
         let program = words.iter().find(|word| !word.contains('='))?;
-        Some(crate::os_paths::last_part(program)).filter(|word| !word.is_empty()).map(str::to_string)
+        let word = crate::os_paths::last_part(program).to_string();
+        // Windows runs a file by its ending, which is no part of what the program is called: `aider.exe` is the helper `aider`, as the tabs and the rail say it (`procinfo::program_name`),
+        // and its Worktree is `aider-1`, not `aider-exe-1`. Another system has no such endings.
+        #[cfg(windows)]
+        let word = crate::procinfo::program_name(&word);
+        Some(word).filter(|word| !word.is_empty())
     })
 }
 
@@ -609,3 +614,6 @@ mod make_tests;
 #[cfg(all(test, windows))]
 #[path = "helper_worktree_windows_tests.rs"]
 mod windows_tests;
+#[cfg(test)]
+#[path = "helper_worktree_word_tests.rs"]
+mod word_tests;

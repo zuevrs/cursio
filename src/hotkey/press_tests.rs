@@ -46,9 +46,17 @@ fn a_key_with_no_place_in_the_table_and_a_press_with_nothing_held_are_refused_in
 #[test]
 fn where_the_system_has_no_press_to_give_the_character_names_the_key_as_it_always_did() {
     // A test has no event in hand, nor does a script: the recorder goes by the character, as before.
-    assert_eq!(press_in_hand(), None);
-    assert_eq!(spec_for_pressed("i", true, true, false, false), Ok("ctrl-alt-i".to_string()));
-    assert_eq!(spec_for_pressed("\u{448}", true, true, false, false), Ok("ctrl-alt-i".to_string()));
+    // b3118, mended to the new fact (the line said that `press_in_hand` is none on a PC, whatever it is asked): a PC's press is the keys that are down in the input state of the thread,
+    // so the test puts none down (`key_place_tests::with_down`) and the character is what is left to go by. Elsewhere it is none, as it was.
+    #[cfg(windows)]
+    let (press, spec, russian) = super::key_place_tests::with_down(&[], || {
+        (press_in_hand(), spec_for_pressed("i", true, true, false, false), spec_for_pressed("\u{448}", true, true, false, false))
+    });
+    #[cfg(not(windows))]
+    let (press, spec, russian) = (press_in_hand(), spec_for_pressed("i", true, true, false, false), spec_for_pressed("\u{448}", true, true, false, false));
+    assert_eq!(press, None);
+    assert_eq!(spec, Ok("ctrl-alt-i".to_string()));
+    assert_eq!(russian, Ok("ctrl-alt-i".to_string()));
 }
 
 #[test]

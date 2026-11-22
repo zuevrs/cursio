@@ -35,8 +35,11 @@ pub const GOES_ON: char = '\u{2026}';
 pub fn in_project(cwd: &Path, root: &Path) -> bool {
     let real = |path: &Path| crate::os_fs::canonical(path).unwrap_or_else(|_| path.to_path_buf());
     let (cwd_real, root_real) = (real(cwd), real(root));
-    cwd.starts_with(root)
-        || cwd_real.starts_with(&root_real)
+    // By their words, as the system tells words apart (a Windows disk does not tell `App` from `app`), with the `.` and `..` of the folder read out first: a folder that climbs out of the
+    // project (`app/../other`) has the words of the project at its front, and is not in it.
+    let by_words = |path: &Path, root: &Path| crate::sessions::collapsed(path).is_some_and(|path| crate::os_fs::is_within(&path, root));
+    by_words(cwd, root)
+        || by_words(&cwd_real, &root_real)
         || crate::projects::infer_copy_root(&cwd_real).is_some_and(|(project, _)| crate::projects::same_folder(&project, &root_real))
 }
 
@@ -216,3 +219,5 @@ pub fn read(root: &Path, own: Option<&str>, id: &str, tail: Option<usize>) -> Re
 mod tests;
 #[cfg(test)]
 mod breaks_tests;
+#[cfg(test)]
+mod in_project_tests;

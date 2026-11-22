@@ -45,6 +45,7 @@ unsafe extern "system" {
     fn GetMessageW(msg: *mut Msg, hwnd: isize, min: u32, max: u32) -> i32;
     fn PeekMessageW(msg: *mut Msg, hwnd: isize, min: u32, max: u32, remove: u32) -> i32;
     fn PostThreadMessageW(thread: u32, message: u32, wparam: usize, lparam: isize) -> i32;
+    fn GetKeyboardState(state: *mut u8) -> i32;
 }
 
 #[link(name = "kernel32")]
@@ -174,6 +175,29 @@ pub fn register(slot: Slot, hotkey: Hotkey, on_key: fn(bool)) -> Result<Registra
         Ok(Err(refused)) => Err(refused),
         Err(_) => Err(tr!("Windows did not answer").to_string()),
     }
+}
+
+/// The numbers of the keys that are down in the input state of the thread that asks (`GetKeyboardState`: the state that the messages it has taken so far set, which is the key that its window
+/// is handling now and the keys held with it). Nothing is listened for and nothing of the keyboard of the person is kept: a call only reads.
+#[cfg(not(test))]
+pub(super) fn keys_down() -> Vec<u32> {
+    keys_now()
+}
+
+/// A test does not go by the keyboard of the person who runs it: it says which keys are down (`key_place_tests::with_down`), and the call to the system is tried by a test of its own.
+#[cfg(test)]
+pub(super) fn keys_down() -> Vec<u32> {
+    super::key_place_tests::pretended()
+}
+
+/// What the system says of the keys, as `keys_down` gives it.
+pub(super) fn keys_now() -> Vec<u32> {
+    let mut state = [0_u8; 256];
+    // SAFETY: the state is 256 bytes, which is all that the call fills in.
+    if unsafe { GetKeyboardState(state.as_mut_ptr()) } == 0 {
+        return Vec::new();
+    }
+    (0..256_u32).filter(|key| state[*key as usize] & 0x80 != 0).collect()
 }
 
 /// The part that asks the system for keys, tried on the system for a moment (it needs no window and no permission, and what it holds ends with the test program).
