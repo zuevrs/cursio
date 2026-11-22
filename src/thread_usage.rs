@@ -16,10 +16,22 @@ const KEEP_WINDOW_SECS: u64 = 35 * 86_400;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct Store {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "rows_that_read")]
     records: Vec<Record>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "rows_that_read")]
     baselines: Vec<Baseline>,
+}
+
+/// A list read one row at a time. A row that this build cannot read (it names an agent that this build has no card for, as the file of a newer
+/// build does, or a count that is no number) is left out and the rows around it are kept; one bad row used to empty the whole store, and the next
+/// record then replaced the file. A value that is no list at all is still an error, so a file of another shape is set aside whole (`.bad`).
+pub(crate) fn rows_that_read<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    let rows = Vec::<Value>::deserialize(deserializer)?;
+    Ok(rows.into_iter().filter_map(|row| serde_json::from_value(row).ok()).collect())
 }
 
 /// One session's accumulated Thread usage on one local calendar day.
@@ -440,6 +452,8 @@ mod mode_tests;
 mod odd_folder_tests;
 #[cfg(test)]
 mod sync_tests;
+#[cfg(test)]
+mod rows_tests;
 
 #[cfg(test)]
 mod tests {

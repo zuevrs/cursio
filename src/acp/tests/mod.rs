@@ -1016,3 +1016,5 @@ mod omp_form_tests;
 mod sign_in_route;
 // A Claude Thread whose agent asked to be woken later (`ScheduleWakeup`, `CronCreate`) is not let go of while the wakeup is to come.
 mod wakeups;
+// The title that a tool of a server is told with when the adapter of Claude Code words it as its two names, and the titles with a colon that stay plain (b2981).
+mod mcp_title_names;

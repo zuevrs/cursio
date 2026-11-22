@@ -64,7 +64,8 @@ fn no_name_that_a_card_lists_is_said_to_its_agent_as_words() {
 #[test]
 fn a_card_lists_a_name_once_and_never_one_that_is_answered_before_its_list_is_read() {
     for card in cards() {
-        // A list that no Thread reads is a fault: the Thread reads the list of the agent that Cursio knows, and Grok is a vendor with no screen and none.
+        // A list that no Thread reads is a fault: the Thread reads the list of an agent that Cursio knows as a product. A card with no list (Grok's has none: nothing is known to be
+        // missing from its screen, which it has) has nothing for a Thread to read.
         assert!(card.screen_only.is_empty() || Product::named(card.display_name).is_some(), "{}: a list that no Thread reads", card.display_name);
         for (at, name) in card.screen_only.iter().enumerate() {
             let who = card.display_name;
@@ -76,7 +77,7 @@ fn a_card_lists_a_name_once_and_never_one_that_is_answered_before_its_list_is_re
             assert!(Builtin::named(name).is_none_or(Builtin::is_said), "{who}: /{name} is a command of the window's own");
         }
     }
-    assert!(VendorId::Grok.spec().screen_only.is_empty(), "Grok has no screen to go to");
+    assert!(VendorId::Grok.spec().screen_only.is_empty(), "Grok's card lists no command of its screen: none has been read from the program");
 }
 
 #[test]

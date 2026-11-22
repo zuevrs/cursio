@@ -1574,7 +1574,9 @@ mod tests {
         assert_eq!(server_of("mcp__github__search_issues"), Some(("github".into(), "search_issues".into())));
         assert_eq!(server_of("mcp__fs__read__file"), Some(("fs".into(), "read__file".into())));
         assert_eq!(server_of("Tool: github/get_issue"), Some(("github".into(), "get_issue".into())));
-        for none in ["mcp__github", "mcp____x", "Tool: nothing", "Read a.rs", ""] {
+        // A title that says two names with a colon names no server here: the adapter of Claude Code from 0.109 words a tool of a server so, and omp words every tool so
+        // (`bash: cargo test`), so a colon cannot tell a server from a program. What the engine tells for the first is the programmatic name (`acp::dialect::normalize_title`).
+        for none in ["mcp__github", "mcp____x", "Tool: nothing", "Read a.rs", "", "github: create_issue", "bash: cargo test"] {
             assert_eq!(server_of(none), None, "{none:?}");
         }
     }

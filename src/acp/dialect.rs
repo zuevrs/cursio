@@ -771,6 +771,22 @@ pub(super) fn is_kindless_echo(kept: &str, new: &str, kindless: &[&str]) -> bool
     said.is_empty() || kept == said || kept.split_once(':').is_some_and(|(_, own)| own.trim() == said)
 }
 
+/// The programmatic name of a tool of an MCP server (`mcp__github__create_issue`) when the title that the agent gave is just the same two names with a
+/// colon between them (`github: create_issue`, as the newer adapter of Claude Code says it), and the title itself in every other case. The window reads
+/// the server and the tool of a row from a title that is such a name (`chat_tools::server_of`), so a row keeps being a tool of its server and does not
+/// become a line of words; a title that is not those two names (`bash: cargo test`, a phrase, another server) is kept, for a colon alone says nothing.
+fn mcp_name_for_its_two_names<'a>(title: &'a str, tool_name: Option<&'a str>) -> &'a str {
+    let Some(name) = tool_name else { return title };
+    let said_as_two_names = name
+        .strip_prefix("mcp__")
+        .and_then(|rest| rest.split_once("__"))
+        .filter(|(server, tool)| !server.is_empty() && !tool.is_empty())
+        .is_some_and(|(server, tool)| {
+            title.trim().strip_prefix(server).and_then(|rest| rest.strip_prefix(": ")).is_some_and(|said| said == tool)
+        });
+    if said_as_two_names { name } else { title }
+}
+
 /// Normalizes a tool call's human-readable `title`, enriching bare dialect tool names with normalized file paths, line ranges,
 /// or command strings, and appending newly discovered line ranges when the title already names the file.
 pub(super) fn normalize_title(
@@ -780,6 +796,7 @@ pub(super) fn normalize_title(
     input: Option<&Value>,
     output: Option<&Value>,
 ) -> String {
+    let title = mcp_name_for_its_two_names(title, tool_name);
     if let Some((scheme, rest)) = input.and_then(omp_uri_in_args).or_else(|| {
         title
             .split_whitespace()

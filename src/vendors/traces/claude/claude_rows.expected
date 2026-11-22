@@ -41,6 +41,9 @@ ToolEnded id="r9" ok=true title="Fetch https://docs.rs/serde/latest/serde/#deriv
 ToolBegan id="r10" kind="other" title="mcp__github__search_issues" args="query: is:open label:bug tool rows, repo: cursio/cursio, limit: 5, +1 more"
 Working doing="mcp__github__search_issues" secs=0
 ToolEnded id="r10" ok=true title="mcp__github__search_issues" details=[out:"#412 Chat: a tool row does not say its exit code (open)", out:"#398 Long output of a command is cut in the middle (open)", out:"#377 Search results are not links (open)"]
+ToolBegan id="r10b" kind="other" title="mcp__github__create_issue" args="title: A tool row does not say its exit code, repo: cursio/cursio, label: bug"
+Working doing="mcp__github__create_issue" secs=0
+ToolEnded id="r10b" ok=true title="mcp__github__create_issue" details=[out:"Created #413 A tool row does not say its exit code"]
 ToolBegan id="r11" kind="read" title="Read src/missing.rs"
 Working doing="Read src/missing.rs" secs=0
 ToolEnded id="r11" ok=false title="Read src/missing.rs" details=[out:"File does not exist: /x/src/missing.rs"]

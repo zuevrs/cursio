@@ -1026,7 +1026,13 @@ fn note_server_line(active: &Mutex<ActiveTurn>, line: &str) -> Option<(UnixStrea
             }
         }
         Some("turn/completed") => {
-            state.turn_id = None;
+            // The turn that ended is cleared only when it is the one held, or when the line names none: the completion of a turn that was
+            // replaced by a newer one comes late, and clearing the newer turn then would make a steer carry the number of the prompt, which
+            // the app-server refuses, while the turn that runs is the one it must name.
+            let ended = value.pointer("/params/turn/id").and_then(Value::as_str).filter(|s| !s.is_empty());
+            if ended.is_none_or(|ended| state.turn_id.as_deref() == Some(ended)) {
+                state.turn_id = None;
+            }
         }
         None => {
             if let Some(tid) = value.pointer("/result/thread/id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
@@ -1239,6 +1245,10 @@ mod windows_words_tests;
 /// That the relay looks at no place on Windows, which the line says (b2104).
 #[cfg(all(test, windows))]
 mod windows_no_place_tests;
+
+/// The turn that the relay holds when a completion comes for a turn that was replaced (b2983).
+#[cfg(test)]
+mod late_completion_tests;
 
 #[cfg(test)]
 mod tests {
