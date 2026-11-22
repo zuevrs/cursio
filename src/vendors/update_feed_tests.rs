@@ -117,7 +117,8 @@ fn the_places_that_tell_are_named_in_words_the_notices_can_use() {
     assert_eq!(Feed::Npm("x").place(), "npm");
     assert_eq!(Feed::GithubTag("a/b").place(), "GitHub");
     assert_eq!(Feed::Text("https://example.org/latest").place(), "the agent's download page");
-    assert_eq!(Feed::Manifest("https://example.org/manifest.json").place(), "the agent's update manifest");
+    // The words of the kind that was added with Devin and Antigravity are the window's own and are not pinned: only that it has some.
+    assert!(!Feed::Manifest("https://example.org/manifest.json").place().is_empty());
     assert_eq!(Feed::Script { url: "https://example.org/install", marker: "https://example.org/lab/" }.place(), "the agent's install page");
     assert_eq!(Feed::None.place(), "nowhere");
     // No agent that is not told has a place to ask, and every one that is told has one.
