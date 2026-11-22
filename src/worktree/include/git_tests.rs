@@ -1,6 +1,6 @@
 //! What a `.worktreeinclude` names is what a `.gitignore` of the same lines ignores. Each set of lines below is put to git itself (`git check-ignore`) and to the rules of the file, over
-//! the same project (a folder of its own for each set, the lines being the `.gitignore` of that folder), and the two must say the same of every path in it. One kind of line is left out on purpose: a double slash (`foo//bar`) is read here as the one slash that
-//! it was meant for (a name between two slashes that is empty is skipped), where git matches nothing for it.
+//! the same project (a folder of its own for each set, the lines being the `.gitignore` of that folder), and the two must say the same of every path in it, with case folded where git folds it
+//! (Windows sets `core.ignorecase`) and not folded where it does not. A double slash (`foo//bar`) names nothing, as it names nothing in git.
 
 use super::*;
 use std::collections::HashSet;
@@ -71,6 +71,14 @@ const PROJECT: &[&str] = &[
     "x/",
     "x/y/",
     "x/y/z",
+    // Names with capitals. No two folders differ in case alone, which a disk that folds it would make one folder; the files are only named.
+    "README.md",
+    "Makefile",
+    "Vendor/",
+    "Vendor/Key.PEM",
+    "Vendor/key.pem",
+    "UPPER/",
+    "UPPER/FILE.TXT",
 ];
 
 /// Sets of lines, each the whole of a file.
@@ -163,6 +171,38 @@ const CASES: &[&str] = &[
     "config/local.json\n",
     ".vscode/\n",
     "[a-c]*\n!b.txt\n",
+    // Case: git folds the letters of ASCII where `core.ignorecase` is set (Windows sets it), and a capital that a set names by itself it does not fold.
+    "readme.md\n",
+    "README.MD\n",
+    "Readme.*\n",
+    "makefile\n",
+    "[m-n]akefile\n",
+    "[M-N]akefile\n",
+    "[M]akefile\n",
+    "[m]akefile\n",
+    "[!M]akefile\n",
+    "[!m]akefile\n",
+    "?akefile\n",
+    "M*\n",
+    "m*\n",
+    "vendor/\n",
+    "VENDOR/\n",
+    "*.PEM\n",
+    "vendor/*.pem\n",
+    "Vendor/*.PEM\n",
+    "vendor/*.pem\n!vendor/KEY.pem\n",
+    "upper/file.txt\n",
+    "UPPER/*\n",
+    "UPPER/**/*.txt\n",
+    "**/file.txt\n",
+    // A double slash names nothing in git: the empty name between two slashes is no name of a path.
+    "foo//bar\n",
+    "foo//\n",
+    "//foo\n",
+    "foo/**//bar\n",
+    "x//y/z\n",
+    "x/y//z\n",
+    "foo/\nfoo//bar\n",
 ];
 
 /// The folder of the project that has the lines at `at` for its `.gitignore`: the project is made again in each, and what a `.gitignore` says is said of what is below it.
@@ -170,9 +210,9 @@ fn case_folder(at: usize) -> String {
     format!("case{at:03}")
 }
 
-/// The paths that git ignores, of every project at once: one question for all the sets of lines. The paths are read from a file, since a long answer fills the pipe that it
-/// is read from, and a git that is stopped by it cannot read more of the paths it is given.
-fn ignored_by_git(git: &Path, repo: &Path, list: &Path) -> HashSet<String> {
+/// The paths that git ignores, of every project at once: one question for all the sets of lines, where git is told to fold case (`core.ignorecase`) or not. The paths are read from a file, since
+/// a long answer fills the pipe that it is read from, and a git that is stopped by it cannot read more of the paths it is given.
+fn ignored_by_git(git: &Path, repo: &Path, list: &Path, fold: bool) -> HashSet<String> {
     let mut asked = String::new();
     for at in 0..CASES.len() {
         for path in PROJECT {
@@ -185,7 +225,7 @@ fn ignored_by_git(git: &Path, repo: &Path, list: &Path) -> HashSet<String> {
     fs::write(list, asked).unwrap();
     let mut command = Command::new(git);
     command
-        .args(["-c", "core.ignorecase=false", "check-ignore", "--no-index", "-z", "--stdin"])
+        .args(["-c", &format!("core.ignorecase={fold}"), "check-ignore", "--no-index", "-z", "--stdin"])
         .current_dir(repo)
         .stdin(Stdio::from(fs::File::open(list).unwrap()))
         .stdout(Stdio::piped())
@@ -218,7 +258,8 @@ fn the_lines_of_the_file_name_what_git_ignores_when_the_same_lines_are_a_gitigno
     crate::testkit::git::hermetic(&mut init);
     assert!(init.output().unwrap().status.success());
 
-    let by_git = ignored_by_git(&git, &repo, &scratch.join("asked"));
+    // Where git folds case (it sets `core.ignorecase` on Windows) the file folds it too, and where it does not, it does not.
+    let by_git = ignored_by_git(&git, &repo, &scratch.join("asked"), cfg!(windows));
     assert!(!by_git.is_empty() && by_git.len() < CASES.len() * PROJECT.len(), "git ignored all of the paths or none of them: the question was not the one meant");
     let mut differences = Vec::new();
     for (at, lines) in CASES.iter().enumerate() {

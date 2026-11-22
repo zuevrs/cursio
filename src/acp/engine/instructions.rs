@@ -167,7 +167,9 @@ fn folders_up(folder: &Path) -> Vec<PathBuf> {
 fn name_of(folder: &Path, path: &Path) -> String {
     for (up, dir) in folder.ancestors().enumerate() {
         if let Ok(rest) = path.strip_prefix(dir) {
-            return format!("{}{}", "../".repeat(up), rest.display());
+            // A slash between the folders on every system: Windows writes a path with backslashes, and `../` with them in one name mixes the two (b3028).
+            let rest: Vec<String> = rest.components().map(|part| part.as_os_str().to_string_lossy().into_owned()).collect();
+            return format!("{}{}", "../".repeat(up), rest.join("/"));
         }
     }
     path.display().to_string()
@@ -209,3 +211,6 @@ impl Engine {
         self.window(out, chat::Event::Note { text: said, bad: false });
     }
 }
+
+#[cfg(test)]
+mod name_tests;

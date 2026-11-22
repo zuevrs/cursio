@@ -37,8 +37,11 @@ const LOOK_EVERY: Duration = Duration::from_secs(5);
 /// How many log files are read at most: the newest that were written since the turn began (an agent keeps one for each run).
 const MOST_FILES: usize = 3;
 
-/// How many names of a folder are looked at, however many files it holds (the agent never rotates its logs away: one for each run, for months).
+/// How many of the newest files of the folders are kept to be looked at, however many files they hold (the agent never rotates its logs away: one for each run, for months).
 const MOST_LISTED: usize = 2048;
+
+/// How many names of one folder are walked at most, whatever order the system lists them in: the walk is bounded as the list is, and the newest of what it passes are kept.
+const MOST_WALKED: usize = 1 << 16;
 
 /// How much of the END of a file is read.
 const TAIL: u64 = 256 * 1024;
@@ -169,10 +172,12 @@ pub(in crate::acp) fn failure_since(facts: &OwnLog, folders: &[PathBuf], session
 /// The plain files of the card's folders whose name ends the way a log's does, written at or after `written_since` where that is given,
 /// the newest first. The entry's own facts are read, not the target's: a link is left alone, and so is a pipe, a socket and a folder.
 fn newest_files(facts: &OwnLog, folders: &[PathBuf], written_since: Option<SystemTime>) -> Vec<(SystemTime, PathBuf)> {
-    let mut files: Vec<(SystemTime, PathBuf)> = Vec::new();
+    // The newest `MOST_LISTED` of what the walk passes, in whatever order a folder lists its names: NTFS lists them by name, which for a log that is named by the start of
+    // its run is the oldest first, so a cut of the listing at its first names cut the newest away (b3026). The oldest of what is kept goes when a newer one comes.
+    let mut newest: std::collections::BinaryHeap<std::cmp::Reverse<(SystemTime, PathBuf)>> = std::collections::BinaryHeap::new();
     for folder in folders {
         let Ok(read) = std::fs::read_dir(folder) else { continue };
-        for entry in read.take(MOST_LISTED).flatten() {
+        for entry in read.take(MOST_WALKED).flatten() {
             if !entry.file_name().to_string_lossy().ends_with(facts.ends) {
                 continue;
             }
@@ -181,11 +186,17 @@ fn newest_files(facts: &OwnLog, folders: &[PathBuf], written_since: Option<Syste
                 continue;
             }
             match meta.modified() {
-                Ok(modified) if written_since.is_none_or(|since| modified >= since) => files.push((modified, entry.path())),
+                Ok(modified) if written_since.is_none_or(|since| modified >= since) => {
+                    newest.push(std::cmp::Reverse((modified, entry.path())));
+                    if newest.len() > MOST_LISTED {
+                        newest.pop();
+                    }
+                }
                 _ => {}
             }
         }
     }
+    let mut files: Vec<(SystemTime, PathBuf)> = newest.into_iter().map(|std::cmp::Reverse(file)| file).collect();
     files.sort_by(|a, b| b.cmp(a));
     files
 }
@@ -449,3 +460,6 @@ fn is_class_name(word: &str) -> bool {
         && word.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.'))
         && (word.ends_with("Error") || word.ends_with("Exception"))
 }
+
+#[cfg(test)]
+mod listing_tests;

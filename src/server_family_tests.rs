@@ -13,6 +13,11 @@ use super::*;
 use crate::testkit::scratch::Scratch;
 use std::path::Path;
 
+/// How many seconds the stand-in program of a pane lives: `ping -n` sends one a second, and it is what the agent of `Fixture::agent` waits in and what the leak tests type into a pane. It is
+/// long against what a test holds a pane for (`within` gives a step 60 s), so that a PC that is busy with other builds does not find the program ended under a test. It is fifteen minutes, as the agent
+/// of the hooks tests was given on its own (`caf61db16`: the two tests that run a verb dozens of times took five minutes on a PC that scans every program it starts, which two outlast no more than ten).
+pub(super) const STAND_IN_LIVES: u32 = 900;
+
 /// A server in a home of its own with a client held (it ends itself otherwise), and the verbs run against it.
 pub(super) struct Fixture {
     // Dropped in this order: the client, then the server, then the folder they are in.
@@ -101,7 +106,7 @@ impl Fixture {
     /// test started (`Started`), whatever is left of the wait.
     pub(super) fn agent(&self, name: &str) -> u32 {
         let file = self.home().join("agent.cmd");
-        std::fs::write(&file, "@echo off\r\necho AGENT READY\r\nping -n 900 127.0.0.1 > nul\r\n").unwrap();
+        std::fs::write(&file, agent_script()).unwrap();
         let said = self.cursio(&["spawn", "--name", name, "--cwd", &self.home().to_string_lossy(), "--run", &file.to_string_lossy()]);
         assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
         let pane: u32 = said.out.trim().parse().unwrap_or_else(|_| panic!("the number of the pane: {said:?}"));
@@ -122,6 +127,18 @@ impl Fixture {
         self.shows(pane, "READY");
         pane
     }
+}
+
+/// The command file of `Fixture::agent`: it says `AGENT READY` and waits in `ping`, which writes nothing.
+fn agent_script() -> String {
+    format!("@echo off\r\necho AGENT READY\r\nping -n {STAND_IN_LIVES} 127.0.0.1 > nul\r\n")
+}
+
+#[test]
+fn the_stand_in_agent_lives_as_long_as_the_program_that_the_leak_tests_type_into_a_pane() {
+    // b3026: the agent waited 120 s where the leak tests wait 600 (both wait the one constant now), and a test of the family that took longer than two minutes on a PC that was busy found its agent gone.
+    let waits = agent_script();
+    assert!(waits.contains(&format!("ping -n {STAND_IN_LIVES} ")), "the agent of the fixture waits for as many seconds as the one constant says: {waits:?}");
 }
 
 #[test]

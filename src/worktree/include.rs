@@ -182,10 +182,29 @@ fn parse(text: &str) -> (Vec<Rule>, usize) {
     (rules, left_out)
 }
 
-/// A line without its trailing spaces, which do not count unless a backslash quotes the last one.
+/// A line without its trailing spaces, which do not count unless a backslash quotes the first of them. This is git's own reading (`trim_trailing_spaces`): a backslash quotes the
+/// letter after it, so a pair of them is one backslash and the space after the pair is trailing, and a third quotes the space (b3063: the count of three was read as two).
 fn trimmed(line: &str) -> &str {
-    let bare = line.trim_end_matches(' ');
-    if bare.len() < line.len() && bare.ends_with('\\') && !bare.ends_with("\\\\") { &line[..bare.len() + 1] } else { bare }
+    let bytes = line.as_bytes();
+    let (mut at, mut last_space) = (0, None);
+    while at < bytes.len() {
+        match bytes[at] {
+            b' ' => {
+                last_space.get_or_insert(at);
+            }
+            b'\\' => {
+                at += 1;
+                // A backslash that ends the line quotes nothing, and the spaces before it are not trailing.
+                if at >= bytes.len() {
+                    return line;
+                }
+                last_space = None;
+            }
+            _ => last_space = None,
+        }
+        at += 1;
+    }
+    &line[..last_space.unwrap_or(line.len())]
 }
 
 fn rule_of(line: &str) -> Option<Rule> {
@@ -197,7 +216,11 @@ fn rule_of(line: &str) -> Option<Rule> {
     let (folders_only, line) = line.strip_suffix('/').map_or((false, line), |rest| (true, rest));
     let (rooted, line) = line.strip_prefix('/').map_or((false, line), |rest| (true, rest));
     let mut parts: Vec<Piece> = Vec::new();
-    for piece in line.split('/').filter(|piece| !piece.is_empty()) {
+    for piece in line.split('/') {
+        // The empty name between two slashes is no name of a path, and git matches nothing for such a line (`foo//bar` is no `foo/bar`): it is no rule (b3063).
+        if piece.is_empty() {
+            return None;
+        }
         if piece != "**" {
             parts.push(Piece::Name(tokens(piece)));
         } else if !matches!(parts.last(), Some(Piece::Any)) {
@@ -295,11 +318,27 @@ fn set_at(letters: &[char], start: usize) -> Option<(Tok, usize)> {
     }
 }
 
+/// Whether a name is matched without regard to the case of its letters, as git does where `core.ignorecase` is set: Windows sets it in every repository it makes (a Unix does not), and
+/// git then names `.env` by `.ENV` and a folder `certs` by `CERTS/` (b3063). Only the letters of ASCII are folded, as git folds them.
+const FOLDS_CASE: bool = cfg!(windows);
+
 fn fits_one(tok: &Tok, letter: &char) -> bool {
     match tok {
-        Tok::Lit(own) => own == letter,
+        Tok::Lit(own) => own == letter || (FOLDS_CASE && own.eq_ignore_ascii_case(letter)),
         Tok::One => true,
-        Tok::Set { negate, ranges } => ranges.iter().any(|(low, high)| (*low..=*high).contains(letter)) != *negate,
+        Tok::Set { negate, ranges } => {
+            // As git reads a set with the case folded: the letter is made lower; a member that is one letter is compared as it was written (`[A]` names no letter, and `[!A]` any), and a
+            // range is looked at with the letter as it is and as its capital.
+            let (letter, capital) = if FOLDS_CASE { (letter.to_ascii_lowercase(), letter.to_ascii_uppercase()) } else { (*letter, *letter) };
+            let held = |(low, high): &(char, char)| {
+                if FOLDS_CASE && low == high {
+                    *low == letter
+                } else {
+                    (*low..=*high).contains(&letter) || (FOLDS_CASE && letter.is_ascii_lowercase() && (*low..=*high).contains(&capital))
+                }
+            };
+            ranges.iter().any(held) != *negate
+        }
         Tok::Run => false,
     }
 }
@@ -367,12 +406,13 @@ fn untracked(top: &Path) -> Result<(Vec<String>, bool), String> {
 }
 
 /// The entries of a folder of the project, by name, a folder with a slash at its end, in order. A folder that is another
-/// repository (it has a `.git` of its own) or cannot be read has none: it is not the project's to look through. A link is no folder.
+/// repository (it has a `.git` of its own) or cannot be read has none: it is not the project's to look through. A link is no folder. A name that is not text is left out, for what a
+/// lossy reading makes of it is no name of any file, and two such names would be one; at most `MOST_LOOKED` entries and one more are read, which is how `select` knows that a folder holds more.
 fn inside(top: &Path, folder: &str) -> Vec<String> {
     let Ok(read) = fs::read_dir(top.join(folder)) else { return Vec::new() };
     let mut names = Vec::new();
-    for entry in read.flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
+    for entry in read.flatten().take(MOST_LOOKED + 1) {
+        let Ok(name) = entry.file_name().into_string() else { continue };
         if name == ".git" {
             return Vec::new();
         }
@@ -420,7 +460,12 @@ fn select(rules: &[Rule], listing: Vec<String>, mut inside: impl FnMut(&str) -> 
                 looked_over = true;
                 continue;
             }
-            let below = inside(path);
+            let mut below = inside(path);
+            // A folder that holds more than is looked at is looked through for as many as that, and the file says so.
+            if below.len() > MOST_LOOKED {
+                below.truncate(MOST_LOOKED);
+                looked_over = true;
+            }
             // An empty folder is looked into too, and counts: it is a read of the disk.
             looked += below.len().max(1);
             queue.extend(below.into_iter().map(|name| format!("{path}/{name}")));
@@ -738,3 +783,5 @@ mod tests {
 
 #[cfg(test)]
 mod git_tests;
+#[cfg(test)]
+mod leftover_tests;

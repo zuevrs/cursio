@@ -98,7 +98,7 @@ impl Seat {
 
     /// Puts the beginning of the turn back, as if the turn had been at work for `secs` already.
     fn began_ago(&self, secs: u64) -> Instant {
-        let began = Instant::now() - Duration::from_secs(secs);
+        let began = crate::testkit::past::ago(Duration::from_secs(secs));
         lock(&self.server.pane(PANE).expect("the pane").inner).turn_started_at = began;
         began
     }

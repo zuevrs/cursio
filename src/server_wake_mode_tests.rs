@@ -3,7 +3,7 @@
 //! Manager's agent is not given. The panes are the server's test panes: no program, no terminal.
 
 use super::*;
-use crate::testkit::scratch;
+use crate::testkit::{past, scratch};
 use crate::wire::WakeMode;
 
 /// A Manager whose Thread is the pane 1, and its helper, the pane 2, at work. What the Manager's Thread is typed from now on is its keyboard.
@@ -86,9 +86,9 @@ fn a_helper_that_never_wakes_its_manager_is_not_waked_for_anything_and_the_windo
     assert!(!server.feed_of(1).is_empty(), "the roster of the Manager still has what the helper did");
 
     // A quarter of an hour of silence is not told either.
-    lock(&server.pane(2).expect("the helper").inner).printed = Instant::now() - Duration::from_secs(3600);
+    lock(&server.pane(2).expect("the helper").inner).printed = past::ago(Duration::from_secs(3600));
     server.say_test_pane(2, AgentState::Working, Some("codex"), None);
-    lock(&server.pane(2).expect("the helper").inner).printed = Instant::now() - Duration::from_secs(3600);
+    lock(&server.pane(2).expect("the helper").inner).printed = past::ago(Duration::from_secs(3600));
     server.watch_quiet(&server.pane(2).expect("the helper"), quiet::HELPER_QUIET_AFTER);
     assert!(wakes(&manager).is_empty(), "it would have been told, in the way it always was");
 }
@@ -99,7 +99,7 @@ fn a_helper_with_no_word_is_told_of_its_quiet_spell_and_one_that_wakes_only_when
         let server = Server::new_test_server();
         let manager = family(&server);
         server.set_wake_mode(2, mode).expect("a helper has a Manager");
-        lock(&server.pane(2).expect("the helper").inner).printed = Instant::now() - Duration::from_secs(3600);
+        lock(&server.pane(2).expect("the helper").inner).printed = past::ago(Duration::from_secs(3600));
         server.watch_quiet(&server.pane(2).expect("the helper"), quiet::HELPER_QUIET_AFTER);
         let told = wakes(&manager);
         assert_eq!(told.len(), 1, "{mode:?}: {told:?}");

@@ -240,6 +240,8 @@ impl Engine {
             }
             self.window(out, chat::Event::Answered { id: pending.chat_id, label: None, ok: false });
         }
+        // A question that the agent did not wait for was of this turn too: it goes with it (`later_released`).
+        self.later_released(out);
         // An answer of the tool that asks the person, kept for a call that never came back, is read by nobody now.
         self.drop_kept_answers(true, out);
         // A steer that was not answered before the turn ended. Claude Code's adapter answers `promptRequired` to one that comes after the turn is
@@ -531,6 +533,8 @@ impl Engine {
             out.push(Out::Agent(reply(&pending.id, pending.given_up())));
             self.window(out, chat::Event::Answered { id: pending.chat_id, label: None, ok: false });
         }
+        // The questions that the agent does not wait for are of the turn that was stopped, and are answered the same way (`later_released`).
+        self.later_released(out);
         // What the agent asked while the files of the turn were being kept was never put to the user, and is answered the same way, after the cancel.
         self.keep_answers_held(out);
         // What the tool that asks the person kept for a call that has not come back goes with the turn that was stopped, and said nothing of it.

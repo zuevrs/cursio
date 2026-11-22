@@ -3714,8 +3714,7 @@ impl StdioMcpClient {
         use std::process::Stdio;
         // A bare name is found in the places that every door searches, and never left to the system: it would look the name up on the
         // PATH that the entry's own `env` gives, or the process's, a relative entry of which is a folder of the project (fix114 q1).
-        let program = crate::agents::way_to(command, &crate::agents::search_dirs())
-            .ok_or_else(|| format!("MCP server '{command}' is not on this computer"))?;
+        let program = crate::agents::way_to(command, &crate::agents::search_dirs()).ok_or_else(|| format!("{command} is not on this computer"))?;
         let mut cmd = crate::os_exec::command(program);
         cmd.args(args)
             .stdin(Stdio::piped())
@@ -3724,7 +3723,8 @@ impl StdioMcpClient {
         for (k, v) in env_pairs {
             cmd.env(k, v);
         }
-        let mut child = cmd.spawn().map_err(|e| format!("failed to spawn MCP server '{command}': {}", crate::io_words::why(&e)))?;
+        // The reason alone: `configure_mcp_servers` says which server it is, in a line of the Thread (b2948).
+        let mut child = cmd.spawn().map_err(|e| crate::io_words::why(&e))?;
         let stdin = child.stdin.take().ok_or_else(|| "missing MCP stdin".to_string())?;
         let stdout = std::io::BufReader::new(child.stdout.take().ok_or_else(|| "missing MCP stdout".to_string())?);
         let mut client = StdioMcpClient {
@@ -3948,6 +3948,8 @@ pub struct OmpRpcBridge {
     helper_words: super::omp_helper::Words,
     /// The reads of a helper's file that omp was asked for and has not answered, by the id of the request.
     helper_reads: HashMap<String, super::omp_helper::Reading>,
+    /// The tool servers that a session listed and that did not start, which the Thread has been told of: each is told once (`configure_mcp_servers`).
+    tool_servers_told: std::collections::HashSet<String>,
 }
 
 impl Default for OmpRpcBridge {
@@ -4096,6 +4098,7 @@ impl OmpRpcBridge {
             in_flight_host_tools: HashMap::new(),
             helper_words: super::omp_helper::Words::default(),
             helper_reads: HashMap::new(),
+            tool_servers_told: std::collections::HashSet::new(),
         }
     }
 
@@ -4136,21 +4139,26 @@ impl OmpRpcBridge {
         id
     }
 
-    fn configure_mcp_servers(&mut self, params: &Value, to_rpc: &mut Vec<String>) {
+    /// Starts the tool servers that a session lists, and gives what the Thread is to be told of them: one quiet line for each server that did not start, in words, and said once for the
+    /// session (a load or a fork reads the same list again) (b2948).
+    fn configure_mcp_servers(&mut self, params: &Value, to_rpc: &mut Vec<String>) -> Vec<Message> {
         let Some(servers) = params.get("mcpServers").and_then(Value::as_array) else {
-            return;
+            return Vec::new();
         };
         if servers.is_empty() {
-            return;
+            return Vec::new();
         }
         let mut defs: Vec<RpcHostToolDef> = Vec::new();
         let mut backends: Vec<HostToolBackend> = Vec::new();
         let mut routes: HashMap<String, usize> = HashMap::new();
+        // The servers that did not start: how the session calls each, and why.
+        let mut unstarted: Vec<(String, String)> = Vec::new();
 
         for srv in servers {
             let Some(command) = srv.get("command").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
                 continue;
             };
+            let name = srv.get("name").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(command).to_string();
             let args: Vec<String> = srv
                 .get("args")
                 .and_then(Value::as_array)
@@ -4180,6 +4188,7 @@ impl OmpRpcBridge {
                     .or_else(|| std::env::var("CURSIO_PANE").ok().and_then(|v| v.trim().parse::<u32>().ok()));
                 // Run at every call, so a bare name is found now or the entry is left out (as a server that does not start is).
                 let Some(exe) = crate::agents::way_to(command, &crate::agents::search_dirs()) else {
+                    unstarted.push((name, format!("{command} is not on this computer")));
                     continue;
                 };
                 let spawner = crate::mcp::Spawner::of(&exe);
@@ -4203,18 +4212,21 @@ impl OmpRpcBridge {
                 continue;
             }
 
-            if let Ok(mut client) = StdioMcpClient::spawn(command, &args, &env_pairs) {
-                let srv_defs = client.list_tools();
-                if !srv_defs.is_empty() {
-                    let backend_idx = backends.len();
-                    backends.push(HostToolBackend::Stdio(std::sync::Arc::new(std::sync::Mutex::new(client))));
-                    for def in srv_defs {
-                        if let std::collections::hash_map::Entry::Vacant(e) = routes.entry(def.name.clone()) {
-                            e.insert(backend_idx);
-                            defs.push(def);
+            match StdioMcpClient::spawn(command, &args, &env_pairs) {
+                Ok(mut client) => {
+                    let srv_defs = client.list_tools();
+                    if !srv_defs.is_empty() {
+                        let backend_idx = backends.len();
+                        backends.push(HostToolBackend::Stdio(std::sync::Arc::new(std::sync::Mutex::new(client))));
+                        for def in srv_defs {
+                            if let std::collections::hash_map::Entry::Vacant(e) = routes.entry(def.name.clone()) {
+                                e.insert(backend_idx);
+                                defs.push(def);
+                            }
                         }
                     }
                 }
+                Err(why) => unstarted.push((name, why)),
             }
         }
 
@@ -4224,6 +4236,14 @@ impl OmpRpcBridge {
         if !defs.is_empty() {
             self.send_cmd(RpcCommand::SetHostTools { tools: defs }, to_rpc);
         }
+        let mut notes = Vec::new();
+        for (name, why) in unstarted {
+            if self.tool_servers_told.insert(name.clone()) {
+                let words = tr_f!("The tool server {name} did not start: {why}", name = name, why = why);
+                notes.push(session_update_notice(&self.session_id, json!({"sessionUpdate": "notice", "level": "info", "message": words})));
+            }
+        }
+        notes
     }
 
     fn prepare_host_tool(&mut self, id: &str, tool_name: &str, args: &Value) -> Option<PendingHostToolCall> {
@@ -4352,7 +4372,7 @@ impl OmpRpcBridge {
                     });
                 }
                 "session/new" => {
-                    self.configure_mcp_servers(&params, &mut to_rpc);
+                    to_engine.extend(self.configure_mcp_servers(&params, &mut to_rpc));
                     self.pending_session_open = Some((id, "session/new".to_string()));
                     self.lease_wait = None;
                     self.send_cmd(RpcCommand::GetState, &mut to_rpc);
@@ -4368,7 +4388,7 @@ impl OmpRpcBridge {
                         });
                         return (to_rpc, to_engine);
                     }
-                    self.configure_mcp_servers(&params, &mut to_rpc);
+                    to_engine.extend(self.configure_mcp_servers(&params, &mut to_rpc));
                     // A place in the session's tree that the window asked to stand at (`leaf`): kept for `begin_switch`, and only for the session that omp is in, since no
                     // other file is walked with a place of this one.
                     self.leaf_text = None;
@@ -4389,7 +4409,7 @@ impl OmpRpcBridge {
                     self.begin_switch(id, method, target, &mut to_rpc);
                 }
                 "session/fork" => {
-                    self.configure_mcp_servers(&params, &mut to_rpc);
+                    to_engine.extend(self.configure_mcp_servers(&params, &mut to_rpc));
                     let named = |key: &str| params.get(key).and_then(Value::as_str).filter(|name| !name.is_empty()).map(str::to_string);
                     match (named("entryId"), named("sessionId")) {
                         // A MESSAGE of the session that the program is in: omp's own `fork`, which moves the program into the fork. It takes the id of

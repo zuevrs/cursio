@@ -861,9 +861,16 @@ fn text_block(words: &str) -> Value {
     json!({"type": "content", "content": {"type": "text", "text": words}})
 }
 
+/// A whole number that an exit code can be. A program of Windows ends with 32 bits, which omp (written in JavaScript) says as the unsigned number they are (3221225477 for a crash, 0xC0000005)
+/// where a program of Rust says -1073741819: the same code, read as the signed number that the card shows (b3028, as `acp::dialect::whole` reads it).
 fn whole(value: &Value) -> Option<i32> {
     let number = value.as_i64().or_else(|| value.as_f64().filter(|number| number.fract() == 0.0).map(|number| number as i64))?;
-    i32::try_from(number).ok()
+    i32::try_from(number).ok().or_else(|| u32::try_from(number).ok().map(|code| code as i32))
+}
+
+/// The two ways that `Command exited with code N` can spell a code that is read as `code`: the signed number, and the unsigned one that omp says for a code of Windows above `i32::MAX`.
+fn spellings(code: i32) -> [String; 2] {
+    [code.to_string(), (code as u32).to_string()]
 }
 
 fn shared(raw: &Value) -> bool {
@@ -890,7 +897,7 @@ fn without_notices(printed: &str, exit: Option<i32>, timed: bool) -> String {
     let mut rest = printed;
     loop {
         if let Some(code) = exit
-            && let Some(before) = rest.strip_suffix(&format!("\n\nCommand exited with code {code}"))
+            && let Some(before) = spellings(code).iter().find_map(|spelled| rest.strip_suffix(&format!("\n\nCommand exited with code {spelled}")))
         {
             rest = before;
         } else if timed && let Some(before) = before_wall_time(rest) {
@@ -1239,6 +1246,9 @@ impl VendorAcpQuirks for OmpQuirks {
         Some(CHANGE_UPDATE_WITHIN)
     }
 }
+
+#[cfg(test)]
+mod windows_exit_tests;
 
 #[cfg(test)]
 mod tests {
