@@ -17,26 +17,27 @@ fn config_with(profiles: Vec<ProfileConfig>) -> Config {
     Config { profiles, ..Config::default() }
 }
 
-/// A folder with stand-ins for `programs`, and the path to it as a list of one.
-#[cfg(unix)]
+/// A folder with stand-ins for `programs`, and the path to it as a list of one. On Windows a program is a file with the ending of one (`claude.cmd`, which is what npm makes of an
+/// agent): it is looked for and never started.
 fn bin_with(tag: &str, programs: &[&str]) -> Vec<PathBuf> {
     let dir = std::env::temp_dir().join(format!("cursio-profiles-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for program in programs {
+        #[cfg(unix)]
         crate::testkit::stage::executable(&dir.join(program), "#!/bin/sh\nexit 0\n");
+        #[cfg(windows)]
+        std::fs::write(dir.join(format!("{program}.cmd")), "@exit /b 0\r\n").unwrap();
     }
     vec![dir]
 }
 
-#[cfg(unix)]
 fn tidy(dirs: &[PathBuf]) {
     for dir in dirs {
         let _ = std::fs::remove_dir_all(dir);
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn a_profile_comes_to_the_line_of_a_thread_with_its_model_effort_and_mode_before_the_agents_own_words() {
     let dirs = bin_with("line", &["claude", "npx"]);
@@ -71,7 +72,6 @@ fn a_profile_comes_to_the_line_of_a_thread_with_its_model_effort_and_mode_before
     tidy(&dirs);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_profile_that_cannot_be_started_from_says_why_in_words_and_no_line_is_made() {
     let dirs = bin_with("why", &["claude", "npx"]);
@@ -92,7 +92,6 @@ fn a_profile_that_cannot_be_started_from_says_why_in_words_and_no_line_is_made()
     tidy(&dirs);
 }
 
-#[cfg(unix)]
 #[test]
 fn an_agent_that_opens_in_a_terminal_takes_a_model_and_nothing_else_and_a_profile_that_asks_for_more_is_refused() {
     // Claude Code here without `npx`: nothing speaks to it as a Thread, so it opens in its own screen.

@@ -35,7 +35,9 @@ pub fn updated(id: &str, source: Option<&PluginSource>, new_rev: &str) -> String
             None => tr_f!("Updated {id} from its folder", id = id),
         };
     }
-    let short = short_rev(new_rev);
+    // The revision is git's hex where git wrote it and a file's word where it did not: it is made fit to be shown before it is cut.
+    let cleaned = shown(new_rev, NAME_AT_MOST);
+    let short = short_rev(&cleaned);
     match (branch_name(source), short.is_empty()) {
         (Some(branch), false) => tr_f!("Updated {id} to {branch} ({short})", id = id, branch = branch, short = short),
         (Some(branch), true) => tr_f!("Updated {id} to {branch}", id = id, branch = branch),
@@ -54,7 +56,8 @@ pub fn rolled_back(id: &str, back_to: &PluginSource) -> String {
             None => tr_f!("Rolled back {id} to the version from before the last update", id = id),
         };
     }
-    let short = short_rev(rev);
+    let cleaned = shown(rev, NAME_AT_MOST);
+    let short = short_rev(&cleaned);
     match (short.is_empty(), branch_name(Some(back_to))) {
         (false, Some(branch)) => tr_f!("Rolled back {id} to {short} on {branch}", id = id, short = short, branch = branch),
         (false, None) => tr_f!("Rolled back {id} to {short}", id = id, short = short),
@@ -122,5 +125,14 @@ mod tests {
         let long = format!("/work/{}", "d".repeat(500));
         let said = updated("notes", Some(&record(&long, None, FOLDER_REV)), FOLDER_REV);
         assert!(said.chars().count() < 100 && said.ends_with('\u{2026}'), "{said}");
+    }
+
+    #[test]
+    fn a_revision_that_a_file_gave_is_made_fit_to_be_shown_before_it_is_cut_and_put_in_a_toast() {
+        // The record is a file, and its revision is hex only where git wrote it: a line break, a bell or a mark that turns the text round must not reach the toast.
+        let said = updated("notes", None, "a1b\n2c3\u{202e}d4e5");
+        assert_eq!(said, "Updated notes to a1b 2c3");
+        let git = record("https://example.com/me/notes.git", Some("main"), "9f8\u{7}e7d6c5b4a");
+        assert_eq!(rolled_back("notes", &git), "Rolled back notes to 9f8 e7d on main");
     }
 }

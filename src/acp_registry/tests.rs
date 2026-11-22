@@ -50,7 +50,7 @@ fn words(row: &Row) -> Vec<&str> {
 /// A folder of this test's own.
 fn folder(name: &str) -> PathBuf {
     let dir = scratch::fresh(name);
-    assert!(!dir.to_string_lossy().contains('\''), "the scripts below quote the folder in single quotes");
+    assert!(!cfg!(unix) || !dir.to_string_lossy().contains('\''), "the scripts below quote the folder in single quotes");
     dir
 }
 

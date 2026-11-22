@@ -220,3 +220,7 @@ pub fn take(spec: &Map<String, Value>, folder: &Path, keep_in: &Path, budget: &m
 #[cfg(test)]
 #[path = "picture_tests.rs"]
 mod tests;
+
+#[cfg(all(test, windows))]
+#[path = "picture_junction_tests.rs"]
+mod junction_tests;

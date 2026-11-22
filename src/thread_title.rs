@@ -44,9 +44,9 @@ fn unfenced(text: &str) -> &str {
     let Some(inside) = rest.trim_end().strip_suffix("```") else {
         return text;
     };
-    // The word after the first three backticks (`json`) is on the first line, and is not a part of the text.
+    // The word after the first three backticks (`json`) is on the first line, and is not a part of the text. A line that a Windows program ended has its carriage return after the word.
     match inside.split_once('\n') {
-        Some((word, body)) if word.chars().all(|ch| ch.is_ascii_alphanumeric()) => body.trim(),
+        Some((word, body)) if word.trim().chars().all(|ch| ch.is_ascii_alphanumeric()) => body.trim(),
         _ => text,
     }
 }
@@ -102,6 +102,18 @@ mod tests {
             assert!(is_naming(text, "Continue from the brief", &[]), "{text:?}");
         }
         assert_eq!(bare_title(r#"{"title":""}"#).as_deref(), Some(""), "a name with no words is still the naming and not an answer");
+    }
+
+    #[test]
+    fn the_object_in_a_fence_with_windows_line_breaks_is_a_name_as_much_as_one_with_unix_ones() {
+        for text in [
+            "```json\r\n{\"title\":\"Continue Claude Code handoff\"}\r\n```",
+            "```\r\n{\"title\":\"Continue Claude Code handoff\"}\r\n```\r\n",
+            "\r\n```json\r\n{ \"title\": \"Continue Claude Code handoff\" }\r\n```\r\n\r\n",
+        ] {
+            assert_eq!(bare_title(text).as_deref(), Some("Continue Claude Code handoff"), "{text:?}");
+            assert!(is_naming(text, "Continue from the brief", &[]), "{text:?}");
+        }
     }
 
     #[test]
