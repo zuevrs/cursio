@@ -859,12 +859,24 @@ fn skeleton(theme: Theme, phase: Option<f32>) -> Div {
 /// clock of the window's motion, as the word's is); it asked the display for every frame before, 60 or 120 a second, to move a band that
 /// changes its place 22 times in 900 ms (fix104 g1). Where motion is not wanted the bars are plain, and in a run that steps the clock by hand
 /// they are where the clock says and nothing is asked for: the script draws its own frames.
+///
+/// A wait is blank for `SKELETON_BEAT` before its bars show, once for each wait (`widgets::eased` keeps when it began for as long as the room is drawn): a session that comes in
+/// sooner than that never shows bars that are there and gone in the same breath. The bars have their room from the first frame, so that nothing round them moves when they
+/// come, and they come whole, with no fade. Where motion is not wanted, or the clock is stepped by a script, there is no beat and they are drawn as they were.
 pub(crate) fn paced_skeleton(theme: Theme) -> AnyElement {
     if !widgets::moves() || widgets::step_mode() {
         return skeleton(theme, skeleton_phase()).into_any_element();
     }
-    div().with_animation("chat-state-skeleton-pace", widgets::shimmer_pace(), move |_, _| skeleton(theme, skeleton_phase())).into_any_element()
+    widgets::eased(true, div().into_any_element(), "chat-state-skeleton-beat", SKELETON_BEAT, move |_, done| {
+        if done < 1.0 {
+            return skeleton(theme, None).opacity(0.0).into_any_element();
+        }
+        div().with_animation("chat-state-skeleton-pace", widgets::shimmer_pace(), move |_, _| skeleton(theme, skeleton_phase())).into_any_element()
+    })
 }
+
+/// How long the wait for a session is blank before its bars are drawn (`paced_skeleton`).
+pub(crate) const SKELETON_BEAT: std::time::Duration = widgets::Dur::FAST;
 
 impl States {
     pub fn new(terminal: Entity<Terminal>, look: Look, mono: SharedString, local: bool, cx: &mut Context<Self>) -> States {
@@ -2613,6 +2625,8 @@ mod start_matrix_tests;
 mod start_timeout_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod cold_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod skeleton_beat_tests;
 #[cfg(test)]
 mod switch_account_here_tests;
 #[cfg(test)]

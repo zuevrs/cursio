@@ -8,7 +8,7 @@
 //! (a display of 60 or of 120 hertz is a clock that ticks 60 or 120 times a second), so they are the number of frames ASKED, as the platform's
 //! frame loop would take them, and not a time that a screen was seen to take; `cargo test idle_frames -- --nocapture` prints the table.
 use super::*;
-use crate::chat_states::paced_skeleton;
+use crate::chat_states::{SKELETON_BEAT, paced_skeleton};
 use crate::theme::{Appearance, Theme};
 // The library's word is here only as what the shimmer was before: nothing of Cursio's draws it any more.
 use gpui_kit::component::shimmer::ShimmerText;
@@ -80,6 +80,11 @@ fn open(cx: &mut TestAppContext, show: Show) -> (AnyWindowHandle, Entity<Asked>)
 fn frames_a_second(cx: &mut TestAppContext, show: Show, hz: u32, seconds: u32) -> f32 {
     let (handle, asked) = open(cx, show);
     cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+    if matches!(show, Show::Skeleton) {
+        // The bars come after the beat of the wait (`SKELETON_BEAT`): what is counted is the band that moves over them, so the motion clock goes past the beat and a frame draws them.
+        advance_clock(SKELETON_BEAT + Duration::from_millis(1));
+        cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+    }
     frames_drawn(cx, handle, &asked, hz, seconds)
 }
 
