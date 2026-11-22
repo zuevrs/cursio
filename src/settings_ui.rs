@@ -1873,6 +1873,8 @@ impl SettingsView {
         out.push_str(&format!("  tabs layout: {:?}\n", self.config.tabs));
         out.push_str(&format!("  keep awake: {}\n", self.config.keep_awake.word()));
         out.push_str(&format!("  language: {}\n", self.config.language.word()));
+        // Where Cursio's icon is (`Show app icon`, b3176): the one word that the two keys of `[menubar]` come to.
+        out.push_str(&format!("  app icon: {}\n", self.config.menubar.app_icon().word()));
         out.push_str(&format!("  theme pair: light {}, dark {}\n", self.config.theme_light.word(), self.config.theme_dark.word()));
         out.push_str(&self.visits.told());
         out.push_str(&format!("  terminal command: {:?}\n", self.config.terminal_command));
@@ -4201,7 +4203,11 @@ impl SettingsView {
             // The four rows that stood at the end of Appearance, in the order the page draws them (`general_page.rs`); their words are those of the rows.
             Page::General => vec![
                 (tr!("New tab opens"), new_tab_row::other_key(self.config.new_tab()).to_string(), new_tab_row::NEW_TAB_WORDS, None),
-                (terminal_page::menu_bar_title(), terminal_page::menu_bar_about().to_string(), terminal_page::menu_bar_words(), None),
+                {
+                    // The row of the icon, in the words of the system: `Show app icon` on a Mac, the `Tray icon` on a PC (`general_page::icon_row_words`).
+                    let (title, about, words) = general_page::icon_row_words();
+                    (title, about.to_string(), words, None)
+                },
                 (
                     tr!("Open Cursio at login"),
                     self.login_item_row().detail.to_string(),

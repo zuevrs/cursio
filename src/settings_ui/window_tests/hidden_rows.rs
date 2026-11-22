@@ -68,7 +68,8 @@ fn a_search_for_the_menu_bar_or_the_lock_of_the_keyboard_finds_their_rows_on_a_m
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let plan = plan_of(cx, handle, &view);
     let mac = found_by(&plan, "menu bar");
-    assert!(mac.contains(&"General: Menu bar icon".to_string()), "a Mac finds the row by its name: {mac:?}");
+    // Mended to the NEW fact (b3176): the Mac's row of the icon is `Show app icon`, found by the menu bar as the switch was.
+    assert!(mac.contains(&"General: Show app icon".to_string()), "a Mac finds the row by its name: {mac:?}");
     assert!(mac.contains(&"Keyboard: Click on the menu bar icon".to_string()), "and the row of its click, on the page that is called Keyboard: {mac:?}");
     assert!(found_by(&plan, "secure keyboard").contains(&"Terminal: Secure Keyboard Entry".to_string()));
     assert!(found_by(&plan, "password prompts").contains(&"Terminal: Protect password prompts".to_string()));

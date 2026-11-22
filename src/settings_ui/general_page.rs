@@ -3,12 +3,28 @@
 //! It is the first page of the list and the one that the settings open on. Its four rows stood at the end of Appearance, under `Startup` and among the
 //! rows about the list of the tabs, and a person who looked for them by what they do (open at login, keep the Mac awake, the icon in the menu bar, what
 //! ⌘T opens) did not look on the page of how Cursio looks. Nothing is new here: the rows, their words, their probe names and the keys they write are
-//! the ones they were, and the search finds them by the same words.
+//! the ones they were, and the search finds them by the same words. (Except the row of the icon, which is `Show app icon` on a Mac since b3176: a choice of three words in place of a switch.)
 
 use super::*;
 
+/// The line under `Show app icon`: what the third word does, which the other two do not say.
+pub(super) const APP_ICON_ABOUT: &str = tr_const!("Menu bar only takes the Dock icon away; Cursio is then found in the menu bar");
+/// What finds the row `Show app icon`, beside its title. `tray` and `status` are what the row was found by when it was the switch of the menu bar icon.
+pub(super) const APP_ICON_WORDS: &str = "show app icon dock menu bar tray status hide hidden only both background accessory";
+
+/// The title, the line under it and the words that find the row of Cursio's icon, in the words of the system the page is drawn for: a Mac has the Dock and the menu bar, so its
+/// row is `Show app icon`; a PC has the tray alone, so its row is the `Tray icon` that it has always been (`terminal_page::menu_bar_title`). The page and the index of its search both read
+/// this, so that a row is not found by one line and shown with another.
+pub(super) fn icon_row_words() -> (&'static str, &'static str, &'static str) {
+    if mac_only::windows_here() {
+        (terminal_page::menu_bar_title(), terminal_page::menu_bar_about(), terminal_page::menu_bar_words())
+    } else {
+        (tr!("Show app icon"), tr!(APP_ICON_ABOUT), APP_ICON_WORDS)
+    }
+}
+
 impl SettingsView {
-    /// The rows of General, in the order they are read: what a new tab is, then the icon in the Mac's menu bar, the login item, the sleep of the Mac and the language of the words.
+    /// The rows of General, in the order they are read: what a new tab is, then the icon of the app, the login item, the sleep of the Mac and the language of the words.
     pub(super) fn general_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let config = &self.config;
         let keep_awake = self.segments(
@@ -31,17 +47,33 @@ impl SettingsView {
         vec![
             Item::Heading("Startup"),
             self.new_tab_item(cx),
-            // The icon is the Mac's menu bar's, and the tray's on a PC (`tray.rs`): the same switch writes `[menubar] icon` on both, and on a PC it is also what lets the close button of
-            // the window leave the program running (`shell/place.rs`). The row has been titled and told in the words of the system since `build300_win_long_tail_window_place`.
-            self.row(
-                terminal_page::menu_bar_title(),
-                terminal_page::menu_bar_about(),
-                terminal_page::menu_bar_words(),
-                self.switch("menubar-icon", config.menubar.icon, Pick::MenuBarIcon, cx),
-            ),
+            self.app_icon_item(cx),
             self.login_item_item(cx),
             self.row(page_words::keep_awake(), page_words::keep_awake_about(), page_words::KEEP_AWAKE_WORDS, keep_awake),
             self.row(tr!(page_words::LANGUAGE), tr!(page_words::LANGUAGE_ABOUT), page_words::LANGUAGE_WORDS, language),
         ]
+    }
+
+    /// Where Cursio's icon is. On a Mac a choice of three words, the Dock and the menu bar, the Dock alone, or the menu bar alone (b3176, his A1065a): the third takes the Dock icon away
+    /// through the app's kind (`shell/app_icon.rs`), and the menu bar icon is then all that is left to find the app by. On a PC the row is the switch of the icon in the tray (`tray.rs`), which
+    /// writes `[menubar] icon` as it always did, and on a PC it is also what lets the close button of the window leave the program running (`shell/place.rs`): the words of the row are the
+    /// system's (`icon_row_words`).
+    fn app_icon_item(&self, cx: &mut Context<Self>) -> Item {
+        let (title, about, words) = icon_row_words();
+        if mac_only::windows_here() {
+            return self.row(title, about, words, self.switch("menubar-icon", self.config.menubar.icon, Pick::MenuBarIcon, cx));
+        }
+        let choice = self.segments(
+            "app-icon",
+            &[
+                (tr!("Dock and menu bar"), config::ShowAppIcon::DockAndMenuBar),
+                (tr!("Dock only"), config::ShowAppIcon::DockOnly),
+                (tr!("Menu bar only"), config::ShowAppIcon::MenuBarOnly),
+            ],
+            self.config.menubar.app_icon(),
+            Pick::AppIcon,
+            cx,
+        );
+        self.row(title, about, words, choice)
     }
 }

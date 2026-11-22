@@ -224,6 +224,9 @@ pub enum Pick {
     /// of them is set until it says on (`config::SHOW_KEY`). On puts the keys of `config` in the file; off turns the three off.
     PcKeys(bool),
     MenuBarIcon(bool),
+    /// The row `Show app icon` of a Mac's General page: the Dock, the menu bar, or both. It writes the two keys of `[menubar]` that the word comes to, `icon` and `dock`
+    /// (`ShowAppIcon::keys`); a PC has no Dock, and its row is the switch above.
+    AppIcon(config::ShowAppIcon),
     Dictation(bool),
     DictationMode(config::VoiceMode),
     DictationSend(bool),
@@ -763,6 +766,14 @@ impl Pick {
                 ),
             ),
             Pick::MenuBarIcon(on) => one("menubar", "icon", Setting::Bool(*on)),
+            // Both keys are written whichever word is picked, so that the file says the word plainly and a person who reads it does not have to know which of the two a missing key means.
+            Pick::AppIcon(show) => {
+                let (icon, dock) = show.keys();
+                vec![
+                    Change::Set { table: "menubar", key: "icon", value: Setting::Bool(icon) },
+                    Change::Set { table: "menubar", key: "dock", value: Setting::Bool(dock) },
+                ]
+            }
             // Auto is the key left out: a file that never named an editor stays as it was, and one that did loses the line.
             Pick::Editor(word) if word.trim().is_empty() || word.trim().eq_ignore_ascii_case(crate::config::EDITOR_AUTO) => vec![Change::Unset { table: "", key: "editor" }],
             Pick::Editor(word) => one("", "editor", Setting::Text(word.clone())),
