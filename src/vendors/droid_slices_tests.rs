@@ -69,10 +69,10 @@ fn no_line_that_starts_droid_for_a_thread_carries_the_flag_that_skips_every_prom
 }
 
 #[test]
-fn it_takes_the_look_of_an_agent_with_no_card_because_no_saved_page_lists_its_effort_levels() {
+fn it_takes_the_look_of_an_agent_with_no_card_because_the_names_of_its_effort_levels_are_the_accounts() {
     let spec = droid();
-    // `-r` takes a level, "valid levels depend on the model" and "defaults per model": no page lists a name, so there is no word for a top stop and no
-    // setting that forces a level.
+    // `-r` takes a level, "valid levels depend on the model" and "defaults per model": the names are in the block `Model details` of `droid exec --help`, for each model of an account, and none was seen
+    // without one, so there is no word for a top stop and no setting that forces a level. Mended to the new fact (the real look of 2026-11-21, item 6): the name said that no saved page lists them.
     assert_eq!(spec.effort_look, super::effort_look::DEFAULT_EFFORT_LOOK);
     assert!(spec.effort_look.word.is_none());
     assert!(spec.forced_effort.is_none());

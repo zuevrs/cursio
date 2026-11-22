@@ -154,7 +154,8 @@ enum Kind {
 /// words, the `mark` and `ink` columns' is the mark's `source`, and the `sign_in` column's is the row of `SIGN_IN`, so none of those is here. A card that gets a thing that fills a cell
 /// takes its line out (a line for a cell that is not empty fails), and a card that is added with an empty cell has to add a line.
 const OWED: &[(VendorId, &str, Kind, &str)] = &[
-    (VendorId::Droid, "effort", Kind::Owed, "no saved page lists the names of its effort levels (`-r`, valid levels depend on the model), so it has no word of its own for a top stop and no art"),
+    // Mended to the new fact (the real look of 2026-11-21, item 6): the reason was that no page lists the names; the help of the real program says where they are, and that none could be seen without an account.
+    (VendorId::Droid, "effort", Kind::Owed, "the names of its effort levels are the account's: `droid exec --help` ends with a block `Model details:` of one line for each model (`- NAME: supports reasoning: Yes|No; supported: [LEVELS]; default: LEVEL`), and with no account it shows only `Auto Model: supports reasoning: No; supported: [none]; default: none`, so no level is named and it has no word of its own for a top stop and no art"),
     (VendorId::Antigravity, "effort", Kind::Owed, "no page lists the efforts of its models (`--effort` is `low` to `max`, and which model takes which is not said)"),
     (VendorId::Dsh, "power", Kind::Owed, "its own `--help` names no flag of power and the profile that was read sends no modes, so its card has no floor and no start word (it keeps two rows for the modes a newer dsh may send, and only `plan` is known to be read-only)"),
     (VendorId::Omp, "hooks", Kind::ByDesign, "it speaks Warp's protocol by itself: there is nothing to install and its Thread is told by the agent"),
@@ -322,6 +323,18 @@ fn every_card_has_a_row_and_every_cell_that_is_empty_says_why() {
     if let Some(place) = std::env::var_os("PARITY_TABLE_OUT") {
         std::fs::write(&place, &table).unwrap_or_else(|why| panic!("the table could not be written to {}: {why}", std::path::Path::new(&place).display()));
     }
+}
+
+/// Droid's effort row says what the real program was seen to say and where the names would be read, and its card writes no word and no art for it.
+#[test]
+fn droids_effort_is_owed_for_the_reason_that_was_seen_and_the_card_writes_no_word_and_no_art() {
+    let (_, _, kind, why) = OWED.iter().find(|(card, column, ..)| *card == VendorId::Droid && *column == "effort").expect("Droid's effort is owed");
+    assert_eq!(*kind, Kind::Owed, "the names are the account's: the row stays until a signed-in account's block is looked at");
+    assert!(why.contains("droid exec --help") && why.contains("Model details:") && why.contains("supported: [LEVELS]"), "{why}");
+    assert!(why.contains("Auto Model") && why.contains("supported: [none]"), "what a home with no account shows: {why}");
+    assert!(!why.contains("no saved page"), "the old reason said that no page lists the names, and the help says where they are: {why}");
+    assert!(VendorId::Droid.spec().effort_look == DEFAULT_EFFORT_LOOK, "no word of its own for a top stop and no art of its own");
+    assert!(VendorId::Droid.spec().forced_effort.is_none(), "and no setting that forces a level is named");
 }
 
 #[test]
