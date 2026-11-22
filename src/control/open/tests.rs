@@ -137,6 +137,35 @@ fn one_folder_or_file_at_a_time_and_a_computers_folder_is_written_in_full() {
     assert!(said.starts_with("src: with --machine the folder is one of that Computer's"), "{said}");
 }
 
+/// `open --machine` wanted a folder that begins with `/`, which a Windows computer has none of: it is given one as Windows writes it, a drive (either slash) or a share.
+#[test]
+fn a_windows_computer_is_given_a_folder_as_windows_writes_one() {
+    for typed in [r"C:\Users\me\app", "C:/Users/me/app", r"c:\x", r"D:\", r"\\server\share\app", "/c/Users/me/app"] {
+        assert_eq!(folder_of_computer(typed, false, true), Ok(()), "{typed}");
+    }
+}
+
+#[test]
+fn a_folder_that_is_not_written_in_full_is_refused_for_every_computer_with_the_way_to_write_it() {
+    for windows in [true, false] {
+        for typed in ["app", r"..\app", "~/app", r"C:app", "C:", r"\app", r"%USERPROFILE%\app", "./app"] {
+            let said = folder_of_computer(typed, false, windows).expect_err(typed);
+            assert!(said.starts_with(typed) && said.contains("written in full"), "{typed} on a computer that is Windows: {windows}: {said}");
+        }
+        let said = folder_of_computer("", true, windows).expect_err("nothing was typed");
+        assert!(said.starts_with("which folder?"), "{said}");
+    }
+}
+
+#[test]
+fn a_computer_that_is_not_windows_is_given_a_folder_that_begins_with_a_slash_and_no_other() {
+    assert_eq!(folder_of_computer("/home/me/app", false, false), Ok(()));
+    for typed in [r"C:\Users\me\app", "C:/Users/me/app", r"\\server\share\app"] {
+        let said = folder_of_computer(typed, false, false).expect_err(typed);
+        assert!(said.contains("written in full"), "{typed}: {said}");
+    }
+}
+
 // ---- the app around the program ---------------------------------------------------------------------------------------------------------
 
 #[cfg(unix)]

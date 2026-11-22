@@ -1899,11 +1899,7 @@ fn ps(rest: &[String]) -> Done {
 
 fn whoami(rest: &[String]) -> Done {
     let args = Args::read(rest, &["--json"], &[])?;
-    let pane_id = args
-        .words
-        .first()
-        .and_then(|w| w.parse::<u32>().ok())
-        .or_else(env_pane);
+    let pane_id = whoami_pane(args.words.first().map(String::as_str), env_pane())?;
     let panes = match connect(false) {
         Ok(mut line) => panes_of(&mut line).unwrap_or_default(),
         Err(_) => Vec::new(),
@@ -1916,6 +1912,15 @@ fn whoami(rest: &[String]) -> Done {
         print!("{}", whoami_text(&value));
     }
     Ok(0)
+}
+
+/// The pane that `whoami` is about: the number it was given, else the pane that the command runs in (`$CURSIO_PANE`). A word that is no number is no pane, and is not answered for the pane that
+/// the command runs in, which is another pane than the one that was asked about.
+fn whoami_pane(word: Option<&str>, in_environment: Option<u32>) -> Result<Option<u32>, String> {
+    match word {
+        Some(word) => word.parse::<u32>().map(Some).map_err(|_| format!("{word}: no such pane (whoami takes the number of a pane)")),
+        None => Ok(in_environment),
+    }
 }
 
 fn spawn(rest: &[String]) -> Done {
@@ -2802,7 +2807,9 @@ fn split_tab_commands(words: &[String]) -> Vec<Vec<String>> {
         .collect()
 }
 
-fn parse_tab_ratio(raw: &str) -> Result<f32, String> {
+/// The ratio that `--ratio` asks for, and, where what is used is not what was asked for (a tab takes from 10% to 90%, and what is accepted reaches a little past both), the words that say
+/// what is used.
+fn parse_tab_ratio(raw: &str) -> Result<(f32, Option<String>), String> {
     let num: f32 = raw
         .trim()
         .trim_end_matches('%')
@@ -2812,7 +2819,12 @@ fn parse_tab_ratio(raw: &str) -> Result<f32, String> {
     if !(0.05..=0.95).contains(&ratio) {
         return Err(format!("--ratio should be between 10 and 90 (or 0.1 and 0.9), not {raw}"));
     }
-    Ok(ratio.clamp(0.1, 0.9))
+    let used = ratio.clamp(0.1, 0.9);
+    let note = (used != ratio).then(|| {
+        let which = if ratio < used { "less" } else { "more" };
+        format!("--ratio {raw} is {which} than a tab takes: {}% is used (a tab takes from 10% to 90%)", (used * 100.0).round() as u32)
+    });
+    Ok((used, note))
 }
 
 fn tab_new(rest: &[String]) -> Done {
@@ -2840,7 +2852,13 @@ fn tab_new(rest: &[String]) -> Done {
     };
     let ratio = match args.option(&["--ratio"]) {
         None => None,
-        Some(raw) => Some(parse_tab_ratio(raw)?),
+        Some(raw) => {
+            let (ratio, note) = parse_tab_ratio(raw)?;
+            if let Some(note) = note {
+                eprintln!("cursio: {note}");
+            }
+            Some(ratio)
+        }
     };
     let cwd = folder_given(&args, machine());
     let name = args.option(&["--name"]).map(str::to_string);
@@ -4878,6 +4896,40 @@ mod tests {
         assert!(text.contains("pane:     1 (lead)") && text.contains("children: 2, 3"), "{text}");
     }
 
+    /// `whoami` of a word that is no number answered for the pane that the command runs in, which is not the pane that was asked about.
+    #[test]
+    fn whoami_of_a_word_that_is_no_number_is_refused_and_is_not_answered_for_the_pane_it_runs_in() {
+        assert_eq!(whoami_pane(Some("7"), Some(3)), Ok(Some(7)), "a number is the pane that is asked about");
+        assert_eq!(whoami_pane(None, Some(3)), Ok(Some(3)), "no word is the pane that the command runs in");
+        assert_eq!(whoami_pane(None, None), Ok(None), "and none where it runs in none");
+        for word in ["builder", "7x", "-1", "3.5", "pane-3"] {
+            let said = whoami_pane(Some(word), Some(3)).expect_err(word);
+            assert!(said.contains("no such pane") && said.contains(word), "{word}: {said}");
+            assert!(whoami_pane(Some(word), None).is_err(), "{word} is no pane where the command runs in none either");
+        }
+    }
+
+    /// A `--ratio` between the least and the most that a tab takes and the edges of what is accepted was cut to them without a word.
+    #[test]
+    fn a_ratio_that_is_cut_to_what_a_tab_takes_says_what_is_used_and_one_that_is_not_says_nothing() {
+        let near = |ratio: f32, wanted: f32| (ratio - wanted).abs() < 1e-5;
+        for (raw, used, pct) in [("7", 0.1, "10%"), ("5", 0.1, "10%"), ("0.07", 0.1, "10%"), ("93", 0.9, "90%"), ("95%", 0.9, "90%")] {
+            let (ratio, note) = parse_tab_ratio(raw).unwrap_or_else(|said| panic!("{raw}: {said}"));
+            assert!(near(ratio, used), "{raw}: {ratio}");
+            let note = note.unwrap_or_else(|| panic!("{raw} is cut to {pct} and says so"));
+            assert!(note.contains(&format!("--ratio {raw} ")) && note.contains(&format!("{pct} is used")), "{raw}: {note}");
+        }
+        for (raw, wanted) in [("10", 0.1), ("55", 0.55), ("0.4", 0.4), ("90", 0.9), ("60%", 0.6)] {
+            let (ratio, note) = parse_tab_ratio(raw).unwrap_or_else(|said| panic!("{raw}: {said}"));
+            assert!(near(ratio, wanted), "{raw}: {ratio}");
+            assert_eq!(note, None, "{raw} is used as it was asked");
+        }
+        // What was refused stays refused, with the words that it had.
+        for raw in ["3", "97", "nope", "1"] {
+            assert!(parse_tab_ratio(raw).is_err(), "{raw}");
+        }
+    }
+
     #[test]
     fn table_indents_children_under_their_parent_and_refusal_exits_with_code_five() {
         let mut root = pane(1, Some("lead"), "claude");
@@ -4918,8 +4970,8 @@ mod tests {
                 Vec::<String>::new(),
             ]
         );
-        assert!((parse_tab_ratio("55").unwrap() - 0.55).abs() < 1e-5);
-        assert!((parse_tab_ratio("0.4").unwrap() - 0.4).abs() < 1e-5);
+        assert!((parse_tab_ratio("55").unwrap().0 - 0.55).abs() < 1e-5);
+        assert!((parse_tab_ratio("0.4").unwrap().0 - 0.4).abs() < 1e-5);
         assert!(parse_tab_ratio("nope").is_err());
 
         let mut p1 = pane(21, Some("agent-fleet"), "htop");

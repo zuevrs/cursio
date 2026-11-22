@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -870,9 +870,33 @@ fn seconds(params: &Params, usual: u64, most: f64) -> u64 {
     params.number("timeout").unwrap_or(usual as f64).clamp(1.0, most).round() as u64
 }
 
-fn picture_path() -> PathBuf {
-    static MADE: AtomicU32 = AtomicU32::new(0);
-    std::env::temp_dir().join(format!("cursio-mcp-{}-{}.png", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed)))
+fn picture_path() -> Result<PathBuf, String> {
+    picture_in(&std::env::temp_dir(), || {
+        let mut bytes = [0u8; 8];
+        crate::os_fs::random_bytes(&mut bytes).map(|()| u64::from_le_bytes(bytes))
+    })
+}
+
+/// How many names are tried for a picture before there is no place for it: a name that is taken is one that someone made first, and every one of the few that follow being taken too is not luck.
+const PICTURE_TRIES: u32 = 8;
+
+/// A new file in `folder` for a picture, named with a number that `random` draws: the name cannot be told beforehand, and the file is made here (`create_new` fails where anything stands at the
+/// name, a link that someone put there included), so the command that is told to write the picture there writes into a file that is the person's alone, and never into one that was made for it.
+fn picture_in(folder: &Path, mut random: impl FnMut() -> Option<u64>) -> Result<PathBuf, String> {
+    for _ in 0..PICTURE_TRIES {
+        let part = random().ok_or_else(|| "no place for a picture: the system gives no random number to name it by".to_string())?;
+        let path = folder.join(format!("cursio-mcp-{}-{part:016x}.png", std::process::id()));
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(file) => {
+                // The person's alone, whatever the umask says.
+                let _ = crate::os_fs::set_file_mode(&file, 0o600);
+                return Ok(path);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(format!("no place for a picture: {}", crate::io_words::why_at(&path, &error))),
+        }
+    }
+    Err("no place for a picture: every name that was tried was taken".to_string())
 }
 
 /// What a helper of the list `helpers` of `agent_start` says of itself, the first of them needed: the words of the tool's own arguments of the same names.
@@ -1684,7 +1708,7 @@ pub fn browser_tools(profile: Option<String>) -> Vec<Tool> {
             {
                 let browser = browser.clone();
                 move |params: &Params| {
-                    let path = picture_path();
+                    let path = picture_path()?;
                     Ok(browser(&["shot"])
                         .word("-o")
                         .word(path.display().to_string())
@@ -2459,7 +2483,7 @@ pub fn screen_tools(only: Vec<String>) -> Vec<Tool> {
                     if window.is_none() && params.some("app").is_none() {
                         return Err("window is needed: the number of one from screen_windows (or app)".to_string());
                     }
-                    let path = picture_path();
+                    let path = picture_path()?;
                     Ok(screen("shot")
                         .option("--window", window.map(|window| window.to_string()))
                         .option("--app", if window.is_some() { None } else { params.some("app") })
@@ -2784,11 +2808,7 @@ impl Runner for Spawner {
                 .stderr(Stdio::piped());
             match command.spawn() {
                 Ok(child) => break child,
-                Err(error)
-                    if (error.kind() == std::io::ErrorKind::WouldBlock
-                        || matches!(error.raw_os_error(), Some(libc::ETXTBSY | libc::EMFILE | libc::ENFILE | libc::EAGAIN)))
-                        && Instant::now() < spawn_deadline =>
-                {
+                Err(error) if crate::remote::spawn_may_clear(&error) && Instant::now() < spawn_deadline => {
                     std::thread::sleep(Duration::from_millis(10));
                 }
                 Err(error) => {
@@ -2840,14 +2860,14 @@ impl Runner for Spawner {
 
 // ---- answers -------------------------------------------------------------------------------
 
+/// `text` cut to `most` letters at most, at the edge of a cluster (a family of emoji, a flag, a letter with its accent are not torn), and the number of letters that were left out.
 fn clip_to(text: &str, most: usize) -> String {
-    match text.char_indices().nth(most) {
-        None => text.to_string(),
-        Some((at, _)) => {
-            let more = text[at..].chars().count();
-            format!("{}\n... ({more} more characters; ask for less)", &text[..at])
-        }
+    let kept = crate::graphemes::head(text, most);
+    if kept.len() == text.len() {
+        return text.to_string();
     }
+    let more = text[kept.len()..].chars().count();
+    format!("{kept}\n... ({more} more characters; ask for less)")
 }
 
 /// What a command said, as it reads to someone who did not run it: without the `cursio: ` (or `cursio git: `) it begins
@@ -2921,6 +2941,8 @@ fn answer_of(call: &Call, outcome: Outcome) -> Option<Value> {
                 Some(said(&words.unwrap_or_else(|| format!("it failed ({})", outcome.code)), true))
             } else if let Some(picture) = picture {
                 Some(match std::fs::metadata(picture) {
+                    // The file is made before the command runs (`picture_in`), so a command that said that it worked and wrote nothing leaves it empty: that is no picture.
+                    Ok(meta) if meta.len() == 0 => said(&plain(&format!("{}\n{}", outcome.err, outcome.out)), true),
                     Ok(meta) if meta.len() > MOST_PICTURE => {
                         said("the picture is too large to send; ask for what is in view, not the whole page", true)
                     }
@@ -3694,12 +3716,33 @@ struct Working {
     changed: Condvar,
 }
 
+/// Why a call is not taken up.
+#[derive(Debug)]
+enum Refused {
+    /// There are as many calls being worked on as there may be at once.
+    Busy,
+    /// A call with that id is being worked on.
+    Running,
+}
+
 impl Working {
-    fn begin(&self, id: &Value) -> Cancel {
+    /// Takes a call up: the way to take it back, or why it is not taken. A call whose id is that of one that is being worked on is not given its place (the second would take the first's from
+    /// it, and a request to take back the id would reach one of them and never the other), and no more than `MOST_CALLS` are worked on at once.
+    fn begin(&self, id: &Value) -> Result<Cancel, Refused> {
         let cancel = Cancel::default();
-        locked(&self.cancels).insert(id.to_string(), Arc::clone(&cancel));
+        {
+            let mut cancels = locked(&self.cancels);
+            let key = id.to_string();
+            if cancels.contains_key(&key) {
+                return Err(Refused::Running);
+            }
+            if cancels.len() >= MOST_CALLS {
+                return Err(Refused::Busy);
+            }
+            cancels.insert(key, Arc::clone(&cancel));
+        }
         *locked(&self.count) += 1;
-        cancel
+        Ok(cancel)
     }
 
     fn end(&self, id: &Value) {
@@ -3731,6 +3774,11 @@ impl Working {
 
 /// The longest line that is taken from a client: a call is as large as the text in it, and what is more than this is refused.
 const MOST_LINE: usize = 16 << 20;
+
+/// How many calls of tools are worked on at the same time. Each is a thread of its own for as long as the call waits (the longest, `pane_wait`, an hour) and, for most, a program that
+/// it runs; an agent that waits on a few things at once has a dozen at most, and a client that sends a call a line and never reads an answer would otherwise take every thread and every
+/// process that the person's computer has. A call over it is answered `busy` at once, so that it can be asked again when one has ended.
+const MOST_CALLS: usize = 32;
 
 /// Serves until the input ends. A request for a tool is worked on while the
 /// next ones are read, so that a long wait does not stop the rest (a ping, or
@@ -3785,7 +3833,17 @@ pub fn serve(server: &Arc<Server>, mut input: impl BufRead, output: Box<dyn Writ
                 }
             }
             (Some("tools/call"), Some(id)) => {
-                let cancel = working.begin(&id);
+                let cancel = match working.begin(&id) {
+                    Ok(cancel) => cancel,
+                    Err(Refused::Busy) => {
+                        out.say(&reply(&id, said("busy: too many calls are being worked on; wait for one of them to end, then ask again", true)));
+                        continue;
+                    }
+                    Err(Refused::Running) => {
+                        out.say(&failure(&id, -32600, "a call with that id is being worked on: every call has an id of its own"));
+                        continue;
+                    }
+                };
                 let (server, out, working) = (Arc::clone(server), Arc::clone(&out), Arc::clone(&working));
                 std::thread::spawn(move || {
                     let answer = server.answer(&message, &cancel);
@@ -4251,7 +4309,12 @@ mod tests {
     fn comes_to(name: &str, arguments: Value, options: &Options) -> Result<Call, String> {
         let tools = all_tools(options);
         let tool = tools.iter().find(|tool| tool.name == name).expect("a tool");
-        tool.take(&arguments).and_then(|params| (tool.plan)(&params))
+        let call = tool.take(&arguments).and_then(|params| (tool.plan)(&params));
+        // The place of a picture is a file that the plan makes, and these tests run no command that would end by taking it away.
+        if let Ok(Call { picture: Some(picture), .. }) = &call {
+            crate::testkit::scratch::remove_at_exit(picture.clone());
+        }
+        call
     }
 
     fn argv(name: &str, arguments: Value) -> Vec<String> {
@@ -5076,6 +5139,125 @@ mod tests {
             }
         }
         assert!(took < bound, "the better of two runs took {took:?}");
+    }
+
+    // ---- calls at once ----
+
+    /// A tool that runs until it is taken back, and how many of them are running at the same time.
+    #[derive(Default)]
+    struct Waits {
+        now: std::sync::atomic::AtomicUsize,
+        most: std::sync::atomic::AtomicUsize,
+    }
+
+    impl Runner for Arc<Waits> {
+        fn run(&self, _: &Call, cancel: &Cancel) -> Outcome {
+            let now = self.now.fetch_add(1, Ordering::SeqCst) + 1;
+            self.most.fetch_max(now, Ordering::SeqCst);
+            while !cancel.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            self.now.fetch_sub(1, Ordering::SeqCst);
+            Outcome { code: -1, out: String::new(), err: String::new(), end: End::Cancelled }
+        }
+    }
+
+    #[test]
+    fn calls_over_the_most_that_are_worked_on_at_once_are_refused_and_one_that_ended_makes_room() {
+        let working = Working::default();
+        for number in 0..MOST_CALLS {
+            assert!(working.begin(&json!(number)).is_ok(), "call {number} is within the most of {MOST_CALLS}");
+        }
+        assert!(matches!(working.begin(&json!("one more")), Err(Refused::Busy)), "the call after the {MOST_CALLS}th is refused as busy");
+        // The refused call took no place, and a call that ends gives its own.
+        working.end(&json!(0));
+        assert!(working.begin(&json!("one more")).is_ok(), "a place that a call gave back is taken by the next");
+        assert!(matches!(working.begin(&json!("and one more")), Err(Refused::Busy)), "and then it is full again");
+        assert_eq!(*locked(&working.count), MOST_CALLS, "the count is of the calls that were taken");
+    }
+
+    #[test]
+    fn a_call_with_the_id_of_one_that_is_being_worked_on_is_refused_and_leaves_the_first_where_it_was() {
+        let working = Working::default();
+        let id = json!("same");
+        let first = working.begin(&id).expect("the first call is taken");
+        assert!(matches!(working.begin(&id), Err(Refused::Running)), "a second call is not given the place of the first");
+        // What takes the id back reaches the call that has it.
+        working.cancel(&id);
+        assert!(first.load(Ordering::Relaxed), "the call that is running is the one that is taken back");
+        // The id is free when its call has ended, and the count is of the calls that were taken.
+        working.end(&id);
+        assert_eq!(*locked(&working.count), 0);
+        assert!(working.begin(&id).is_ok(), "the id is free again when its call has ended");
+    }
+
+    #[test]
+    fn a_client_that_sends_calls_without_end_has_no_more_of_them_worked_on_than_the_most_and_is_told_busy() {
+        let waits = Arc::new(Waits::default());
+        let server = Arc::new(Server::new(&Options::default(), Box::new(Arc::clone(&waits))));
+        let sink = Sink::default();
+        let (send, lines) = mpsc::channel();
+        let serving = {
+            let (server, sink) = (Arc::clone(&server), sink.clone());
+            std::thread::spawn(move || {
+                let input = std::io::BufReader::new(Arrives { lines, held: Vec::new(), at: 0 });
+                serve(&server, input, Box::new(sink), Duration::from_millis(50));
+            })
+        };
+        let over = 7;
+        for number in 0..MOST_CALLS + over {
+            send.send(format!(r#"{{"jsonrpc":"2.0","id":{number},"method":"tools/call","params":{{"name":"pane_wait","arguments":{{"pane":1}}}}}}"#)).unwrap();
+        }
+        let busy = |sink: &Sink| sink.lines().iter().filter(|line| line["result"]["isError"] == true && line["result"]["content"][0]["text"].as_str().is_some_and(|text| text.starts_with("busy"))).count();
+        // Either the calls over the most are answered, or they are run: the time only ends a hang.
+        until("the calls over the most to be answered or run", || busy(&sink) >= over || waits.most.load(Ordering::SeqCst) > MOST_CALLS);
+        let most = waits.most.load(Ordering::SeqCst);
+        assert!(most <= MOST_CALLS, "{most} calls were run at the same time, and {MOST_CALLS} is the most");
+        // Those that were taken are worked on (not answered, for they wait), and those that were not are told busy by their ids.
+        until("the calls that were taken to be running", || waits.now.load(Ordering::SeqCst) == MOST_CALLS);
+        let lines = sink.lines();
+        let answered: Vec<i64> = lines.iter().filter_map(|line| line["id"].as_i64()).collect();
+        assert_eq!(answered.len(), over, "{lines:?}");
+        assert!(answered.iter().all(|id| *id >= MOST_CALLS as i64), "only the calls over the most are answered: {answered:?}");
+        drop(send);
+        serving.join().unwrap();
+    }
+
+    // ---- the place of a picture ----
+
+    #[test]
+    fn a_picture_is_given_a_new_file_and_a_name_with_a_part_that_no_one_can_tell_beforehand() {
+        let folder = crate::testkit::scratch::Scratch::new("picture_place");
+        folder.create();
+        let name_of = |path: &Path| path.file_name().and_then(|name| name.to_str()).expect("a name that is text").to_string();
+        // The numbers that a name is made of are the program's own, and each is made at the call and not before.
+        let mut draws = [0x1234_5678_9abc_def0u64, 0x1234_5678_9abc_def0, 0x0fed_cba9_8765_4321].into_iter();
+        let planted = folder.join(format!("cursio-mcp-{}-{:016x}.png", std::process::id(), 0x1234_5678_9abc_def0u64));
+        std::fs::write(&planted, b"what someone put there first").unwrap();
+        let first = picture_in(&folder, || draws.next()).expect("a place for a picture");
+        // Where a file stands at the name that came up, it is left as it is, and the next name is the one given.
+        assert_ne!(first, planted, "a name that is taken is not given again");
+        assert_eq!(std::fs::read(&planted).unwrap(), b"what someone put there first", "what stood at the name is not touched");
+        assert!(name_of(&first).contains("0fedcba987654321"), "the name has the number that was drawn for it: {first:?}");
+        // The file is made by the call, empty, and the person's alone, so that it is no one's else to make first.
+        let meta = std::fs::metadata(&first).expect("the file is made by the call and not left for the command to make");
+        assert!(meta.is_file() && meta.len() == 0, "{first:?}");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            assert_eq!(meta.permissions().mode() & 0o077, 0, "a picture of a window is the person's, not the group's or anyone's");
+        }
+        // With no numbers to draw from (a system that gives none) there is no name that anyone could not tell: no place is given.
+        let said = picture_in(&folder, || None).expect_err("no number, no place");
+        assert!(said.contains("random"), "{said}");
+        // The names that the program's number and a count make were the names that were given: none of the places that are given now is one.
+        let counted = format!("cursio-mcp-{}-", std::process::id());
+        for path in [picture_path().expect("a place"), picture_path().expect("a place")] {
+            let name = name_of(&path);
+            let rest = name.strip_prefix(&counted).and_then(|rest| rest.strip_suffix(".png"));
+            assert!(rest.is_none_or(|rest| rest.parse::<u32>().is_err()), "{name} is the program's number and a count, which anyone can tell beforehand");
+            let _ = std::fs::remove_file(&path);
+        }
     }
 
     // ---- running commands ----

@@ -59,6 +59,20 @@ fn a_manager_s_helper_that_may_write_gets_a_worktree_in_a_repository_and_every_o
     assert!(!looked);
 }
 
+/// What the words of the line ask for is what decides the Worktree (`Ask::of_line`). A line whose agent stands after a Return was read as the end of a comment that never ended, or as a word of the
+/// command before it, so a helper that may write was found to read only, and shared the Folder with the others.
+#[test]
+fn a_helper_whose_agent_stands_after_a_return_gets_a_worktree_as_it_does_after_a_new_line() {
+    for before in ["echo hi # a comment", "cursio acp --name x"] {
+        for end in ["\n", "\r", "\r\n"] {
+            let line = format!("{before}{end}claude --dangerously-skip-permissions\r");
+            let asked = Ask::of_line(&line, Caller::Manager, false, false);
+            assert_eq!(asked.power, Level::Full, "{line:?}");
+            assert_eq!(decided(&asked, ready()).0, Verdict::Worktree(Ready { branch: Some("main".into()), changed: Some(0) }), "{line:?}");
+        }
+    }
+}
+
 #[test]
 fn the_cells_are_asked_in_one_order_so_that_a_helper_that_says_nothing_new_says_nothing() {
     // A person who starts a wide helper on another Computer with --same-folder says three things at once; the first cell answers.

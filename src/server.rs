@@ -89,6 +89,10 @@ struct Client {
 /// How long a window that is behind a pane may take nothing from its line before it counts as gone.
 const LAG_PATIENCE: Duration = Duration::from_secs(10);
 
+/// How long a connection has to say its greeting (`Request::Hello`), the first word of every window and command line: a program that connects and says none held a thread of the server
+/// for as long as it stayed connected. A window says it as it connects, so this is long for a PC that is slow and short for a thread that is kept.
+const HELLO_WITHIN: Duration = Duration::from_secs(10);
+
 /// How much its writer thread gives a window's line at once: a window is judged by whether its line takes bytes, so a frame (a read of
 /// a pane is up to 128 KiB) goes in pieces that a slow line still takes in a few seconds, and one that takes nothing is seen.
 const LINE_PIECE: usize = 4096;
@@ -3137,8 +3141,7 @@ impl Server {
             let pane_number = spec.pane;
             let folder = spec.cwd.clone();
             let server = self.clone();
-            std::thread::Builder::new()
-                .name(format!("pane {} input", spec.pane))
+            threads::named(format!("pane {} input", spec.pane))
                 .spawn(move || {
                     // (Before the wait: finding out may take a moment, which the
                     // shell uses to start.)
@@ -3169,26 +3172,23 @@ impl Server {
                         &[(crate::switch_timeline::Stage::of_shell(shell == pty::ShellWait::Slow), shell_up), (crate::switch_timeline::Stage::LineTyped, typed)],
                     );
                 })
-                .map_err(|e| crate::io_words::why(&e))?;
+                .map_err(|e| self.undo_start(spec.pane, &e))?;
         }
 
         let server = self.clone();
         let reading = pane.clone();
         let held = pane.unread.bytes.clone();
-        std::thread::Builder::new()
-            .name(format!("pane {} reads", spec.pane))
+        threads::named(format!("pane {} reads", spec.pane))
             .spawn(move || read_pane(server, reading, reader_file))
-            .map_err(|e| crate::io_words::why(&e))?;
-        std::thread::Builder::new()
-            .name(format!("pane {} writes", spec.pane))
+            .map_err(|e| self.undo_start(spec.pane, &e))?;
+        threads::named(format!("pane {} writes", spec.pane))
             .spawn(move || write_pane_counted(writer_file, input_rx, held))
-            .map_err(|e| crate::io_words::why(&e))?;
+            .map_err(|e| self.undo_start(spec.pane, &e))?;
         let waiting = pane.clone();
         let feeding = self.clone();
-        std::thread::Builder::new()
-            .name(format!("pane {} waits", spec.pane))
+        threads::named(format!("pane {} waits", spec.pane))
             .spawn(move || wait_pane(feeding, waiting, spawned.child))
-            .map_err(|e| crate::io_words::why(&e))?;
+            .map_err(|e| self.undo_start(spec.pane, &e))?;
         let (pane_name, pane_proc) = {
             let inner = lock(&pane.inner);
             (inner.name.clone(), inner.process.clone())
@@ -3202,6 +3202,15 @@ impl Server {
             parent: parent_pane,
         });
         Ok(())
+    }
+
+    /// The start of a pane that could not be finished because a thread that the pane needs could not be made: the pane is taken back as one that was closed at once (the windows that were
+    /// told of it are told that it is gone, its program is ended, and what the start put in the server's tables goes: `close_pane`), and the words that say why are what the start answers. A
+    /// pane that was left listed, with a program in it and none to read it, was a pane that no window could use and none could tell from one that worked.
+    fn undo_start(&self, pane: u32, error: &std::io::Error) -> String {
+        self.close_pane(pane, false);
+        self.tell_everyone(&Reply::Gone { pane });
+        format!("pane {pane} could not be started and was taken back: {}", crate::io_words::why(error))
     }
 
     fn attach(&self, client: &Arc<Client>, id: u32, size: Option<Size>) {
@@ -4252,17 +4261,22 @@ impl Server {
         let running = pane.pid != 0 && lock(&pane.inner).exited.is_none();
         if running {
             pty::hang_up(&pane.master, pane.pid);
-            std::thread::spawn(move || {
+            let waited_for = pane.clone();
+            let ending = threads::named(format!("pane {id} ends")).spawn(move || {
                 // A program that ignores the hang-up gets a moment, and then
                 // no choice.
                 for _ in 0..40 {
                     std::thread::sleep(Duration::from_millis(50));
-                    if lock(&pane.inner).exited.is_some() {
+                    if lock(&waited_for.inner).exited.is_some() {
                         return;
                     }
                 }
-                pty::kill(&pane.master, pane.pid);
+                pty::kill(&waited_for.master, waited_for.pid);
             });
+            // Out of threads: no moment is given, and the program that was told to hang up is ended now.
+            if ending.is_err() {
+                pty::kill(&pane.master, pane.pid);
+            }
         }
         true
     }
@@ -4663,7 +4677,17 @@ impl Server {
 
     /// Starts a pane for something that has no window: `cursio spawn`, an automation.
     fn launch(self: &Arc<Self>, launch: Launch) -> Result<u32, String> {
-        let _naming = lock(&self.naming);
+        self.launch_with(launch, |spec, name| self.start(None, spec, name))
+    }
+
+    /// `launch`, with the start of the pane given (a test starts a pane that has no terminal).
+    fn launch_with(
+        self: &Arc<Self>,
+        launch: Launch,
+        starter: impl FnOnce(&Spawn, Option<String>) -> Result<(), String>,
+    ) -> Result<u32, String> {
+        // Held while the name is chosen and the pane is made, and let go of before the pane is told to the windows (see `open_tab_with`).
+        let naming = lock(&self.naming);
         let idem_key = launch.idem.as_deref().map(str::trim).filter(|k| !k.is_empty()).map(str::to_string);
         if let Some(ref key) = idem_key {
             let outcome = check_idem_table(&mut lock(&self.idem), launch.parent_pane, key, launch.input.as_deref(), Instant::now());
@@ -4712,7 +4736,7 @@ impl Server {
             parent_pane: launch.parent_pane,
             program: None,
         };
-        self.start(None, &spec, name)?;
+        starter(&spec, name)?;
         self.lineage_took_way(launch.parent_pane, input_for_idem.as_deref());
         if let Some(key) = idem_key {
             lock(&self.idem).insert(
@@ -4720,6 +4744,7 @@ impl Server {
                 IdemEntry { pane: id, input: input_for_idem, at: Instant::now() },
             );
         }
+        drop(naming);
         if let Some(pane) = self.pane(id) {
             self.tell_everyone(&Reply::Appeared(pane.info()));
         }
@@ -4741,7 +4766,9 @@ impl Server {
         config: &config::Config,
         mut starter: impl FnMut(&Spawn, Option<String>) -> Result<(), String>,
     ) -> Result<Reply, String> {
-        let _naming = lock(&self.naming);
+        // Held while the names and the panes of the tab are made, and let go of before any window is told: a window that takes nothing is waited for (`Client::send`, `LAG_PATIENCE`), and every other
+        // start of a pane and every other tab waits for this lock for as long.
+        let naming = lock(&self.naming);
         self.prune_tabs();
         if spec.panes.is_empty() {
             return Err("tab new wants at least one command".into());
@@ -4777,6 +4804,7 @@ impl Server {
         let max_panes = config.orchestration.max_tab_panes as usize;
         if spec.panes.len() > max_panes {
             let message = too_many_tab_panes_refusal(config.orchestration.max_tab_panes, spec.panes.len());
+            drop(naming);
             if let Some(parent) = parent_pane {
                 self.tell_everyone(&Reply::Refused { parent, message: message.clone() });
             }
@@ -4786,6 +4814,7 @@ impl Server {
             let relations = self.relations(config);
             if !config.orchestration.enabled {
                 let message = orchestration_off_refusal();
+                drop(naming);
                 self.tell_everyone(&Reply::Refused { parent, message: message.clone() });
                 return Err(message);
             }
@@ -4793,6 +4822,7 @@ impl Server {
             if child_depth > config.orchestration.max_depth {
                 let parent_depth = agent_depth_of(&relations, parent);
                 let message = too_deep_refusal(parent, parent_depth, config.orchestration.max_depth);
+                drop(naming);
                 self.tell_everyone(&Reply::Refused { parent, message: message.clone() });
                 return Err(message);
             }
@@ -4872,6 +4902,7 @@ impl Server {
             );
         }
         let reply = self.tab_opened_for(tab_id).ok_or_else(|| "the tab has no panes".to_string())?;
+        drop(naming);
         self.tell_everyone(&reply);
         Ok(reply)
     }
@@ -5041,24 +5072,27 @@ impl Server {
         if let Some(unknown) = keys.iter().find(|key| control::key_bytes(key, false).is_none()) {
             return done(Err(format!("{unknown} is not a key")));
         }
-        let spawned = std::thread::Builder::new()
-            .name(format!("pane {id} keys"))
-            .spawn(move || {
-                for (at, key) in keys.iter().enumerate() {
-                    if at > 0 {
-                        std::thread::sleep(KEY_GAP);
-                    }
-                    let application = lock(&pane.inner)
-                        .term
-                        .mode()
-                        .contains(alacritty_terminal::term::TermMode::APP_CURSOR);
-                    if let Some(bytes) = control::key_bytes(key, application) {
-                        pane.write(bytes);
-                    }
+        // The call is answered by the thread that presses the keys when the last is pressed, and, where that thread cannot be made, here: a closure that a failed start takes with it answers nobody.
+        let answer = threads::Answer::new(done);
+        let pressing = answer.clone();
+        let spawned = threads::named(format!("pane {id} keys")).spawn(move || {
+            for (at, key) in keys.iter().enumerate() {
+                if at > 0 {
+                    std::thread::sleep(KEY_GAP);
                 }
-                done(Ok(()));
-            });
-                let _ = spawned;
+                let application = lock(&pane.inner)
+                    .term
+                    .mode()
+                    .contains(alacritty_terminal::term::TermMode::APP_CURSOR);
+                if let Some(bytes) = control::key_bytes(key, application) {
+                    pane.write(bytes);
+                }
+            }
+            pressing.give(Ok(()));
+        });
+        if let Err(error) = spawned {
+            answer.give(Err(format!("the keys could not be pressed: {}", crate::io_words::why(&error))));
+        }
     }
 
     /// Interrupts the active agent turn or question in `id` without ending the pane or its program,
@@ -5157,18 +5191,19 @@ impl Server {
         }
         let id = pane.id;
         let target = self.pane(id);
-        let spawned = std::thread::Builder::new()
-            .name(format!("pane {id} return"))
-            .spawn(move || {
-                std::thread::sleep(SAY_DELAY);
-                if let Some(target) = target {
-                    target.write(b"\r".to_vec());
-                }
-                done(Ok(()));
-            });
-        // Out of threads: the paste is in, and the Return is not worth a wait.
+        let answer = threads::Answer::new(done);
+        let returning = answer.clone();
+        let spawned = threads::named(format!("pane {id} return")).spawn(move || {
+            std::thread::sleep(SAY_DELAY);
+            if let Some(target) = target {
+                target.write(b"\r".to_vec());
+            }
+            returning.give(Ok(()));
+        });
+        // Out of threads: the paste is in, and the Return is not worth a wait: it is written at once, and whoever asked is told that it is out, as the thread would have told them.
         if spawned.is_err() {
             pane.write(b"\r".to_vec());
+            answer.give(Ok(()));
         }
     }
 
@@ -5790,6 +5825,11 @@ impl Server {
     }
 
     pub fn serve(self: &Arc<Self>, stream: UnixStream) {
+        self.serve_within(stream, HELLO_WITHIN);
+    }
+
+    /// `serve`, with the time that the greeting is waited for given (a test gives a short one).
+    fn serve_within(self: &Arc<Self>, stream: UnixStream, hello_within: Duration) {
         let Ok(read_half) = stream.try_clone() else {
             return;
         };
@@ -5799,7 +5839,9 @@ impl Server {
         let mut reader = BufReader::new(read_half);
 
         // The first word must be a greeting from a build that speaks this
-        // language.
+        // language, and it has a time to come in: a connection that says nothing holds this thread for as long as it stays (`HELLO_WITHIN`).
+        // (The time is put on the handle that reads: on Windows a handle that was cloned from another keeps no time that the other is given later.)
+        let _ = reader.get_ref().set_read_timeout(Some(hello_within));
         let (outside, native, tabs) = match wire::read_raw(&mut reader).and_then(|raw| raw.into_incoming()) {
             Ok(Incoming::Request(Request::Hello { version, outside, native, tabs })) if version == wire::VERSION => (outside, native, tabs),
             Ok(Incoming::Request(Request::Hello { version, .. })) => {
@@ -5814,8 +5856,15 @@ impl Server {
                 }));
                 return;
             }
+            Err(error) if matches!(error.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {
+                let mut stream = stream;
+                let _ = stream.write_all(&wire::control(&Reply::Error { pane: None, message: format!("no greeting came within {hello_within:?}: this connection is closed") }));
+                return;
+            }
             _ => return,
         };
+        // Once it has greeted, a window may be quiet for as long as it likes.
+        let _ = reader.get_ref().set_read_timeout(None);
 
         let (out, queue) = mpsc::sync_channel::<Frame>(1024);
         let alive = Arc::new(AtomicBool::new(true));
@@ -5936,11 +5985,21 @@ impl Server {
         // The window is gone; what it was watching carries on.
         client.disconnect();
         self.clear_client_waits(client.id);
+        self.forget_surfaces_of(client.id);
         lock(&self.clients).retain(|other| other.id != client.id);
         let panes: Vec<Arc<Pane>> = lock(&self.panes).values().cloned().collect();
         for pane in panes {
             self.leave_pane(&pane, client.id);
         }
+    }
+
+    /// What the plugin host was asked for a window that is gone: the answer to a fence or an open goes to the window that asked, and one that has left has no use for it. An entry that the host
+    /// answers is taken out by the answer; one that a window leaves before then (a host that never answers, a plugin that ended) was kept for as long as the server lived, with the window's
+    /// connection in it.
+    fn forget_surfaces_of(&self, client: u64) {
+        let mut surfaces = lock(&self.plugin_surfaces);
+        surfaces.fences.retain(|_, (window, _)| window.id != client);
+        surfaces.opens.retain(|_, (window, ..)| window.id != client);
     }
 }
 
@@ -6818,7 +6877,7 @@ pub fn run_daemon() -> std::io::Result<()> {
             .ok();
     }
 
-    serve_connections(
+    let ended = serve_connections(
         listener.incoming(),
         |stream| {
             // Only the user who started the server may talk to it: a socket is a shell.
@@ -6833,17 +6892,33 @@ pub fn run_daemon() -> std::io::Result<()> {
         },
         std::thread::sleep,
     );
-    Ok(())
+    // A listener that is dead ends the server (its caller says why). What the server keeps is written once more first, as it is where it ends for having nothing left to keep; the socket and the
+    // pid file are not taken away, for a socket that no longer is this one's may be another server's.
+    if ended.is_err() {
+        let _ = server.flush_all_atomic(&dir);
+    }
+    ended
 }
 
-/// How long the loop that takes connections rests after the `failures`-th accept in a row that failed: an accept that fails because the system has
-/// no descriptor to give (too many files open) fails again at once, and a loop that does not rest is a whole processor spent on it.
+/// How long the loop that takes connections rests after the first accept that failed, and the most that it rests after any: the rest doubles for each accept in a row that fails. An accept that
+/// fails because the system has no descriptor to give (too many files open) fails again at once, and a loop that does not rest is a whole processor spent on it; one that has to wait for a
+/// descriptor to come back is not served by a rest of a few moments, and five seconds is as long as a person waits for a window that is not answered.
+const ACCEPT_REST_FIRST: Duration = Duration::from_millis(20);
+const ACCEPT_REST_MOST: Duration = Duration::from_secs(5);
+
+/// How many accepts in a row may fail before the loop that takes connections ends. A listener whose socket is gone (its folder was taken away, its file was replaced) fails on every call for
+/// ever; a server that rests and asks again for ever is a process that is up and serves nobody, while whoever started it waits for it. At the longest rest that is three and a half minutes
+/// of trying, and a descriptor that is not there for that long is not coming back.
+const ACCEPT_FAILURES_MOST: u32 = 50;
+
+/// How long the loop rests after the `failures`-th accept in a row that failed.
 fn accept_pause(failures: u32) -> Duration {
-    Duration::from_millis(20u64 << failures.min(6)).min(Duration::from_secs(1))
+    ACCEPT_REST_FIRST.saturating_mul(1u32 << failures.min(16)).min(ACCEPT_REST_MOST)
 }
 
-/// Takes the connections of `incoming` one after the other and gives each to `serve`; `rest` is how a failed accept waits before the next.
-fn serve_connections(incoming: impl Iterator<Item = std::io::Result<UnixStream>>, mut serve: impl FnMut(UnixStream), mut rest: impl FnMut(Duration)) {
+/// Takes the connections of `incoming` one after the other and gives each to `serve`; `rest` is how a failed accept waits before the next. Ends with the error of the listener once
+/// `ACCEPT_FAILURES_MOST` accepts in a row have failed, for the caller to say (a connection that is taken ends the run).
+fn serve_connections(incoming: impl Iterator<Item = std::io::Result<UnixStream>>, mut serve: impl FnMut(UnixStream), mut rest: impl FnMut(Duration)) -> std::io::Result<()> {
     let mut failures = 0u32;
     for stream in incoming {
         match stream {
@@ -6851,12 +6926,19 @@ fn serve_connections(incoming: impl Iterator<Item = std::io::Result<UnixStream>>
                 failures = 0;
                 serve(stream);
             }
-            Err(_) => {
-                rest(accept_pause(failures));
+            Err(error) => {
                 failures = failures.saturating_add(1);
+                if failures >= ACCEPT_FAILURES_MOST {
+                    return Err(std::io::Error::new(
+                        error.kind(),
+                        format!("no connection could be taken, {failures} times in a row; the last said: {}", crate::io_words::why(&error)),
+                    ));
+                }
+                rest(accept_pause(failures - 1));
             }
         }
     }
+    Ok(())
 }
 
 // ---- the window's side of starting one ---------------------------------------
@@ -7543,6 +7625,15 @@ mod typed_line_tests;
 #[cfg(test)]
 #[path = "server_power_start_controls_tests.rs"]
 mod power_start_controls_tests;
+/// The threads that a pane and a key are given, by name, with the failure to make one handed to the caller.
+#[path = "server_threads.rs"]
+mod threads;
+
+/// The edges of the server that were found by reading it whole: the greeting that is waited for, a pane that cannot be given its threads, the keys that cannot be pressed, the locks that are held
+/// while a window is told, and what is kept for a window that is gone.
+#[cfg(test)]
+#[path = "server_followups_tests.rs"]
+mod followups_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     #[cfg(unix)]

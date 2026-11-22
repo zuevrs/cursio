@@ -1,0 +1,80 @@
+//! The threads that the server starts for a pane and for a key, by name, so that a start that fails can be told and a test can have one refused. A thread can fail to be made (the system has no
+//! more of them for this program, or no memory to give one): `Builder::spawn` says so with an error, and `std::thread::spawn` turns it into a panic of the thread that asked. A caller that
+//! has something to take back or someone to answer asks here, as it would ask the builder, and gets the error.
+
+use std::sync::{Arc, Mutex, PoisonError};
+
+/// A thread that is called `name` and is not started yet.
+pub(super) struct Named(String);
+
+/// The answer to a call, which is given once and by whichever of two gets to it: the thread that does the work gives it when the work is done, and the caller that could not make that thread
+/// gives it with what went wrong. A closure that is handed to a thread that cannot be made goes with the failed start, so a call that answered from inside it was never answered.
+#[derive(Clone)]
+pub(super) struct Answer(Arc<Mutex<Option<Pending>>>);
+
+/// What gives the answer once it is known.
+type Pending = Box<dyn FnOnce(Result<(), String>) + Send>;
+
+impl Answer {
+    pub(super) fn new(done: impl FnOnce(Result<(), String>) + Send + 'static) -> Answer {
+        Answer(Arc::new(Mutex::new(Some(Box::new(done)))))
+    }
+
+    /// Gives the answer, if no one has given it yet. It is given after the hold on it is let go of, so that what it does may ask for this answer again.
+    pub(super) fn give(&self, result: Result<(), String>) {
+        let done = self.0.lock().unwrap_or_else(PoisonError::into_inner).take();
+        if let Some(done) = done {
+            done(result);
+        }
+    }
+}
+
+/// A thread called `name`, to be started with `spawn`: the builder of the standard library with its name, and the one place where a test can refuse a start.
+pub(super) fn named(name: String) -> Named {
+    Named(name)
+}
+
+impl Named {
+    /// Starts the thread that runs `work`. The error is the system's own, and `io_words::why` says it in words.
+    pub(super) fn spawn(self, work: impl FnOnce() + Send + 'static) -> std::io::Result<std::thread::JoinHandle<()>> {
+        #[cfg(test)]
+        if is_refused(&self.0) {
+            return Err(std::io::Error::new(std::io::ErrorKind::OutOfMemory, "the system has no thread to give"));
+        }
+        std::thread::Builder::new().name(self.0).spawn(work)
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// What a test has refused: the threads whose name has one of these in it, for the thread of the test only (the starts that other tests make are not its business).
+    static REFUSED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+#[cfg(test)]
+fn is_refused(name: &str) -> bool {
+    REFUSED.with(|parts| parts.borrow().iter().any(|part| name.contains(part.as_str())))
+}
+
+/// Refuses the start of every thread whose name has `part` in it, that this thread of the test makes, until the returned guard is dropped.
+#[cfg(test)]
+pub(super) fn refuse(part: &str) -> Refusal {
+    REFUSED.with(|parts| parts.borrow_mut().push(part.to_string()));
+    Refusal(part.to_string())
+}
+
+/// What a `refuse` holds until it is dropped.
+#[cfg(test)]
+pub(super) struct Refusal(String);
+
+#[cfg(test)]
+impl Drop for Refusal {
+    fn drop(&mut self) {
+        REFUSED.with(|parts| {
+            let mut parts = parts.borrow_mut();
+            if let Some(at) = parts.iter().position(|part| *part == self.0) {
+                parts.remove(at);
+            }
+        });
+    }
+}

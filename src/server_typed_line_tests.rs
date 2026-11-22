@@ -198,17 +198,53 @@ fn a_return_ends_the_line_and_a_backslash_or_a_quote_goes_on_with_it() {
 }
 
 #[test]
-fn a_person_who_types_takes_the_line_over_and_so_does_a_command_line_with_no_pane() {
+fn a_person_who_types_in_the_pane_takes_the_line_over() {
     // A person's key in the pane (`window_typed`).
     let seat = seat(SAFE);
     assert_eq!(send(&seat, NEARLY, false), None);
     seat.server.window_typed(SHELL, b"x".to_vec());
     assert_eq!(send(&seat, "s", false), None, "the line is a person's now, and the `s` is a letter of it");
-    // A command line that no pane runs.
-    assert_eq!(send(&seat, NEARLY, false), None);
-    let request = Request::Say { pane: SHELL, text: "ls".into(), enter: false, from: None, when_idle: false, force: false };
-    assert!(seat.server.handle(&seat.window, request));
-    assert_eq!(send(&seat, "s", false), None, "a person's command line took the line over");
+}
+
+/// A `Say` that a person's command line sends (`from` none) or an agent does, `when_idle` or not, and what the cap said to it.
+fn say_from(seat: &Seat, from: Option<u32>, text: &str, when_idle: bool) -> Option<String> {
+    let _ = heard(&seat.queue);
+    let request = Request::Say { pane: SHELL, text: text.into(), enter: false, from, when_idle, force: false };
+    assert!(seat.server.handle(&seat.window, request), "the connection goes on after a refusal");
+    refused(&heard(&seat.queue))
+}
+
+/// A start that a person began and an agent finishes is the line that the shell holds, and the piece of the agent is the one that it is judged by: a person's piece is no one to refuse, and it
+/// is no piece to forget either (a command line with no pane in it used to take the line over, so what a person typed was the one thing that made a start of an agent's two halves unread).
+#[test]
+fn a_piece_that_a_person_sent_is_in_the_line_that_the_next_piece_of_an_agent_is_read_with() {
+    let seat = seat(SAFE);
+    assert_eq!(say_from(&seat, None, "codex -s danger-full-", false), None, "a person's piece is nobody's to refuse");
+    assert_eq!(say_from(&seat, Some(MANAGER), "access", false), Some(refusal()), "the agent's piece makes, with the person's, a start that asks for full access");
+    // The other way round: an agent's beginning, and a person who finishes it. The person's piece is let through whatever it makes.
+    drop_the_line(&seat);
+    assert_eq!(say_from(&seat, Some(MANAGER), "codex -s ", false), None);
+    assert_eq!(say_from(&seat, None, "danger-full-access", false), None, "a person asks for what they like");
+    // The piece that a person's command line sent is kept like any other: a piece of an agent that makes no start is typed, and the next is read with all of them.
+    drop_the_line(&seat);
+    assert_eq!(say_from(&seat, None, "codex -s danger-full-", false), None);
+    assert_eq!(say_from(&seat, Some(MANAGER), "acces", false), None, "`codex -s danger-full-acces` is no flag");
+    assert_eq!(say_from(&seat, Some(MANAGER), "s", false), Some(refusal()), "the letter that completes it");
+}
+
+/// The same pieces held for a pane that is not idle (`--when-idle`) and typed together once it is: what the shell would hold is the person's piece and the agent's, and the agent's is read with
+/// the person's when it is asked for, so that it is refused and never typed.
+#[test]
+fn a_persons_held_piece_and_an_agents_are_read_together_and_the_agents_is_refused_and_never_typed() {
+    let seat = seat(SAFE);
+    let pane = seat.server.pane(SHELL).expect("the shell");
+    // A person typed in the pane a moment ago: what is sent with `--when-idle` waits until they have stopped.
+    lock(&pane.inner).last_human_key_at = Some(Instant::now());
+    assert_eq!(say_from(&seat, None, "cod", true), None);
+    assert_eq!(say_from(&seat, Some(MANAGER), "ex -s danger-full-access", true), Some(refusal()), "the agent's piece makes, with the one that is held before it, a start that it may not ask for");
+    lock(&pane.inner).last_human_key_at = None;
+    seat.server.flush_held_inputs(SHELL, Instant::now());
+    assert_eq!(held_by_the_shell(&written(&seat)), ["cod"], "what is typed is the person's piece alone");
 }
 
 #[test]

@@ -100,6 +100,10 @@ fn nothing_an_agent_says_is_put_where_the_command_could_take_it_for_an_option() 
             // A tool that refuses the words has made no command, which is as safe as it gets.
             let Ok(params) = tool.take(&Value::Object(given)) else { continue };
             let Ok(call) = (tool.plan)(&params) else { continue };
+            // The place of a picture is a file that the plan makes, and no command is run here to take it away.
+            if let Some(picture) = &call.picture {
+                crate::testkit::scratch::remove_at_exit(picture.clone());
+            }
             for (at, word) in call.argv.iter().enumerate() {
                 if word != HOSTILE {
                     continue;

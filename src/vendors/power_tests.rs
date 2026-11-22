@@ -458,3 +458,28 @@ fn a_hostile_line_is_read_within_bounds_and_never_panics() {
     // MENDED to the new fact (the cut line): this was `assert_ne!(.., Full)`, for a start that is wrapped ten deep was not read; it is the cut that asks for full access now.
     assert_eq!(asked_by(&nested), Level::Full, "a start that is wrapped ten deep is not read to the end, and a cut line that names an agent asks for full access");
 }
+
+/// A Return typed into a shell (`\r`) ends a line as a new line does: the terminal makes the one of the other. The reader took an `\r` for a blank, so a comment that a Return ended went on
+/// to the end of the line that it did not know of and hid the agent after it, a `cursio acp` before the agent took it for a word of its own, and a backslash before the Return left an
+/// `\r` in the word that it joined, so that the flag that came after was not a flag. A line that has a new line in the place of the Return is read as it ever was.
+#[test]
+fn a_return_ends_a_line_as_a_new_line_does_so_what_stands_after_it_is_read() {
+    for before in ["echo hi # a comment", "cursio acp --name x", "cd work", "echo hi"] {
+        for end in ["\n", "\r", "\r\n"] {
+            let line = format!("{before}{end}claude --dangerously-skip-permissions\r");
+            assert_eq!(asks(&line), Level::Full, "{line:?}");
+            assert_eq!(level_by(&line), Level::Full, "{line:?}");
+        }
+    }
+    // A backslash before the Return goes on with the line, as it does before a new line: the flag on the next line is the start's own.
+    for end in ["\n", "\r", "\r\n"] {
+        let line = format!("claude \\{end}--dangerously-skip-permissions");
+        assert_eq!(asks(&line), Level::Full, "{line:?}");
+        assert_eq!(level_by(&line), Level::Full, "{line:?}");
+    }
+    // A line that asks for nothing asks for nothing with any line end, and a flag on a line of its own is no flag of the start before it.
+    for end in ["\n", "\r", "\r\n"] {
+        assert_eq!(asks(&format!("echo hi # a comment{end}cargo test\r")), Level::Unknown, "{end:?}");
+        assert_ne!(asks(&format!("claude{end}--dangerously-skip-permissions")), Level::Full, "{end:?}: the flag stands on a line of its own");
+    }
+}

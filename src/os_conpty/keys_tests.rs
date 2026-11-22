@@ -203,8 +203,38 @@ impl Shell {
         let (process, handle) = spawn(program, &arguments, Some(cwd), &environment(), 100, 30).expect("a console and a shell on it");
         handle.wait_for_output(Duration::from_secs(30));
         let mut shell = Shell { process, handle, screen: Screen::new(100, 30, 200) };
-        shell.quiet(400);
+        shell.settle_at_prompt();
         shell
+    }
+
+    /// Takes what the shell draws until a row of the screen ends with the mark of a prompt (`>`: `cmd` and PowerShell both end theirs with it) and the shell has been quiet for a moment
+    /// after it, or until the patience ran out. A shell that is slow to start (PowerShell on a machine that is busy needs seconds) is waited for by what it shows, and not by a silence
+    /// of some hundred milliseconds that its loading can outlast: the keys that were typed before its line editor read them were edited by another one.
+    fn settle_at_prompt(&mut self) {
+        let deadline = Instant::now() + patience();
+        while Instant::now() < deadline && !self.screen.text().lines().any(|row| row.trim_end().ends_with('>')) {
+            self.quiet(100);
+        }
+        self.quiet(400);
+    }
+
+    /// Takes what the shell draws once a key was written: the first of it, for as long as `first_within` (a shell that is slow to take a key, as one on a busy machine is, is not left
+    /// behind by a silence that is only its slowness: the next key would reach it with this one, and an Escape that comes with the letter after it is Alt and that letter), and then until it has
+    /// been quiet for `ms`.
+    fn settle(&mut self, first_within: Duration, ms: i32) {
+        let mut buffer = [0u8; 4096];
+        let deadline = Instant::now() + first_within;
+        while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+            match self.handle.read_timeout(&mut buffer, left.as_millis().clamp(1, 1000) as i32) {
+                Some(0) => return,
+                Some(count) => {
+                    self.screen.feed(&buffer[..count]);
+                    break;
+                }
+                None => {}
+            }
+        }
+        self.quiet(ms);
     }
 
     /// Takes what the shell draws until it has been quiet for `ms`.
@@ -228,7 +258,11 @@ impl Shell {
         };
         let mut writer = &self.handle;
         writer.write_all(&bytes).expect("the keys go in");
-        self.quiet(150);
+        // A key that edits the line is answered by a redraw, and is waited for; what a window writes that is no key (a report of focus, the brackets of a paste) draws nothing.
+        match key {
+            Key::Raw(_) => self.quiet(150),
+            Key::Text(_) | Key::Press(_) => self.settle(crate::testkit::slack_for(Duration::from_millis(600)), 150),
+        }
     }
 
     /// How many rows of the screen say just `word`, once it was said `at_least` times or the patience ran out, and a moment after.
