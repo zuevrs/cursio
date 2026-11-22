@@ -128,10 +128,11 @@ const ROWS: &[Row] = &[
     Row {
         file: "src/widgets.rs",
         calls: 1,
-        what: "`eased`: an element that fades or glides in once (the empty window's card, a wash over a row)",
+        what: "`eased`: an element that fades or glides in once (the empty window's card, a wash over a row, the chip of the keys after a prefix, the beat before the bars of a wait for a session)",
         when: When::Moving,
         rate: Rate::Refresh,
-        reason: "one tween of a few hundred milliseconds; the frame is not asked for after `done` reaches 1, nor where the clock is stepped by hand",
+        reason: "one tween of a few hundred milliseconds (the chip's is `CHIP_IN`); the frame is not asked for after `done` reaches 1, nor where the clock is stepped by hand, \
+                 and each caller asks `widgets::moves()` first, so where motion is not wanted the thing is whole in its first frame",
     },
     Row {
         file: "src/widgets.rs",
@@ -588,4 +589,17 @@ fn the_rows_of_the_timers_are_the_numbers_of_the_code() {
     assert_eq!(asked("src/widgets/shimmer.rs", "the word that shimmers"), Some(Rate::Timer(SHIMMER_FPS)));
     // The ripples of the window with no tab are pinned beside their own code (`empty_window_tests`): the pace of the pulse.
     assert_eq!(asked("src/workspace/empty_window.rs", "the ripples"), Some(Rate::Timer(Motion::PULSE_FPS)));
+}
+
+/// The chip of the keys after a prefix comes in by `eased`, which asks for its frames only while the fade is on its way: the row of `eased` says that the chip is one of what comes in
+/// by it, and the chip asks whether motion is wanted before it asks `eased` for anything, so that where it is not wanted the chip is whole in its first frame.
+#[test]
+fn the_chip_of_the_keys_after_a_prefix_is_in_the_row_of_eased_and_asks_whether_motion_is_wanted_first() {
+    let row = ROWS.iter().find(|row| row.file == "src/widgets.rs" && row.what.starts_with("`eased`")).expect("`eased` has a row");
+    assert!(row.what.contains("the chip of the keys after a prefix"), "the row says what comes in by `eased`, and the chip is one of it: {}", row.what);
+    assert_eq!((row.when, row.rate), (When::Moving, Rate::Refresh), "a fade is asked for while it is on its way, at every refresh");
+    let (_, text) = crate::testkit::sources::by_path().iter().find(|(path, _)| *path == "src/workspace/chain_hint.rs").expect("the chip's file is in the program");
+    let call = text.split("widgets::eased(").nth(1).expect("the chip comes in by `eased`");
+    assert!(call.starts_with("widgets::moves(),"), "the first thing `eased` is told is whether motion is wanted: {call:.60}");
+    assert_eq!(count_calls(text), 0, "the chip asks for no frame itself: `eased` does, and it has the row");
 }
