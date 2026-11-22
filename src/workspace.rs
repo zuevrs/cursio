@@ -710,6 +710,9 @@ mod tab_mute_tests;
 // The lines of the menu of a tab that move it a place (left and right along the strip, up and down in the list), and none where the tab has no place to go.
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_move_menu_tests;
+// A tab carried to either end of a strip that goes on scrolls it by itself: how fast, for how long, with one timer, and the gap that goes to the chip under the pointer.
+#[cfg(all(test, feature = "offscreen"))]
+mod strip_pull_tests;
 // The list of what goes on in two orders, by session or with what needs the person first (`eye_group`, `build129` t4).
 #[cfg(all(test, feature = "offscreen"))]
 mod eye_group_tests;

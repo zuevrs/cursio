@@ -29,11 +29,38 @@ pub(super) struct Gap {
     pub room: f32,
     /// The carry is over and the tab did not move: the gap goes back to where the tab was, then it is gone.
     pub closing: bool,
+    /// Which carry this is (no two have the same), where the pointer was at its last move (in the window's points), when the strip was last scrolled by it, and whether the one timer of
+    /// the carry runs (`keep_pulling`): what the scroll at the ends of the strip reads while the pointer rests there and says nothing.
+    pub run: u64,
+    pub pointer: Option<gpui_kit::Point<gpui_kit::Pixels>>,
+    pub pulled: Instant,
+    pub timer: bool,
+}
+
+/// The number that the next carry is given.
+static CARRIES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// How many timers of a carry have been started (a window test counts them: one for a carry, however long it is and however much the pointer moves).
+#[cfg(test)]
+pub(super) static TIMERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// How often the strip is scrolled while a tab is carried near one of its ends: the pointer rests there and says nothing, so a timer asks.
+pub(super) const PULL_EVERY: std::time::Duration = std::time::Duration::from_millis(16);
+
+/// What one beat of the timer of a carry found.
+pub(super) enum Pull {
+    /// The carry is over (or another is on): the timer ends.
+    Over,
+    /// The strip stands where it was, the pointer is not at an end of it, or the end is reached.
+    Rest,
+    /// The strip was scrolled under the pointer.
+    Moved,
 }
 
 impl Gap {
     pub(super) fn new(carried: u64, pinned: bool, from: usize, now: Instant) -> Gap {
-        Gap { carried, pinned, from, target: from, at: from, was: from, changes: 0, since: now, room: 0.0, closing: false }
+        let run = CARRIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Gap { carried, pinned, from, target: from, at: from, was: from, changes: 0, since: now, room: 0.0, closing: false, run, pointer: None, pulled: now, timer: false }
     }
 
     /// The pointer is over the chip at `target` in the row, `flags` saying which tabs are pinned. Whether the gap moved.
@@ -99,10 +126,25 @@ impl Gap {
 }
 
 impl Workspace {
-    /// The pointer moved while the tab `carried` is carried and the chip at `ix` of the strip (`width` real points wide) heard it; `inside` says
-    /// whether the pointer is in that chip. Every chip hears every move of a drag, so the one that holds the pointer says where the gap goes,
-    /// and the carried chip says how wide the gap is.
-    pub(super) fn strip_over(&mut self, carried: u64, ix: usize, inside: bool, width: f32, cx: &mut Context<Self>) {
+    /// The pointer moved while a tab is carried and the chip at `ix` of the strip heard it (`event`: the move, the chip's box and the tab carried). Every chip hears every move of a drag,
+    /// so the one that holds the pointer says where the gap goes, and the carried chip says how wide the gap is; the pointer's place is kept for the timer that scrolls the strip at its ends.
+    pub(super) fn strip_over(&mut self, event: &gpui_kit::DragMoveEvent<DraggedTab>, ix: usize, window: &Window, cx: &mut Context<Self>) {
+        let inside = event.bounds.contains(&event.event.position);
+        self.aim_gap(event.drag(cx).id, ix, inside, f32::from(event.bounds.size.width), cx);
+        self.follow_pointer(event.event.position, window, cx);
+    }
+
+    /// The pointer is over the free end of the strip or over the plus with the tab carried (`event` as in `strip_over`): the gap goes to the end.
+    pub(super) fn strip_over_end(&mut self, event: &gpui_kit::DragMoveEvent<DraggedTab>, window: &Window, cx: &mut Context<Self>) {
+        if event.bounds.contains(&event.event.position) {
+            let last = self.tabs.len().saturating_sub(1);
+            self.aim_gap(event.drag(cx).id, last, true, 0.0, cx);
+        }
+        self.follow_pointer(event.event.position, window, cx);
+    }
+
+    /// The tab `carried` is carried and the chip at `ix` of the strip (`width` real points wide) heard the pointer; `inside` says whether the pointer is in that chip.
+    fn aim_gap(&mut self, carried: u64, ix: usize, inside: bool, width: f32, cx: &mut Context<Self>) {
         let Some(from) = self.tabs.iter().position(|tab| tab.id == carried) else { return };
         let now = widgets::now();
         let pinned = self.tabs[from].pinned;
@@ -122,12 +164,82 @@ impl Workspace {
         }
     }
 
-    /// The pointer is over the free end of the strip or over the plus with the tab `carried`: the gap goes to the end.
-    pub(super) fn strip_over_end(&mut self, carried: u64, inside: bool, cx: &mut Context<Self>) {
-        if inside {
-            let last = self.tabs.len().saturating_sub(1);
-            self.strip_over(carried, last, true, 0.0, cx);
+    /// The pointer of a carry is at `position` (in the window's points): the timer reads it, and the carry has its timer from its first move (one timer for a carry, none where motion is
+    /// not wanted: a scripted run has no timer in the background, as the history of a terminal has none while a selection is dragged).
+    fn follow_pointer(&mut self, position: gpui_kit::Point<gpui_kit::Pixels>, window: &Window, cx: &mut Context<Self>) {
+        let Some(gap) = self.tab_gap.as_mut().filter(|gap| !gap.closing) else { return };
+        gap.pointer = Some(position);
+        if gap.timer || !widgets::moves() {
+            return;
         }
+        gap.timer = true;
+        gap.pulled = widgets::now();
+        let run = gap.run;
+        self.keep_pulling(run, window, cx);
+    }
+
+    /// The one timer of a carry: it beats every `PULL_EVERY` while the tab is carried and scrolls the strip where the pointer is in the last of its end (`pull_strip`). What the strip
+    /// has moved under the pointer is told to the chips at the next beat, as a move of the pointer is, so the gap goes to the chip that is under it now. It is told from where the pointer is
+    /// at that beat, and not from where it was when the strip moved: a hand that went on has the last word.
+    fn keep_pulling(&mut self, run: u64, window: &Window, cx: &mut Context<Self>) {
+        #[cfg(test)]
+        TIMERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        cx.spawn_in(window, async move |this, cx| {
+            let mut moved = false;
+            loop {
+                cx.background_executor().timer(PULL_EVERY).await;
+                if std::mem::take(&mut moved) {
+                    let position = this.read_with(cx, |this, _| this.tab_gap.as_ref().filter(|gap| gap.run == run).and_then(|gap| gap.pointer)).ok().flatten();
+                    if let Some(position) = position {
+                        let _ = cx.update(|window, cx| {
+                            if cx.has_active_drag() {
+                                let event = gpui_kit::MouseMoveEvent { position, pressed_button: Some(gpui_kit::MouseButton::Left), modifiers: window.modifiers() };
+                                window.dispatch_event(gpui_kit::PlatformInput::MouseMove(event), cx);
+                            }
+                        });
+                    }
+                }
+                match this.update(cx, |this, cx| this.pull_strip(run, cx)) {
+                    Ok(Pull::Moved) => moved = true,
+                    Ok(Pull::Rest) => {}
+                    Ok(Pull::Over) | Err(_) => break,
+                }
+            }
+            let _ = this.update(cx, |this, _| {
+                if let Some(gap) = this.tab_gap.as_mut().filter(|gap| gap.run == run) {
+                    gap.timer = false;
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// One beat of the timer of the carry `run`: the strip is scrolled by what the pointer asks (`tabs::edge_pull`: none outside the zone at either end, up to `tabs::EDGE_SPEED` at the
+    /// end) for the time since the last beat on the motion clock, and not past either end of it. A pointer that is not in the strip's row asks nothing.
+    pub(super) fn pull_strip(&mut self, run: u64, cx: &mut Context<Self>) -> Pull {
+        let now = widgets::now();
+        if !cx.has_active_drag() {
+            return Pull::Over;
+        }
+        let Some(gap) = self.tab_gap.as_mut().filter(|gap| gap.run == run && !gap.closing) else { return Pull::Over };
+        let seconds = now.saturating_duration_since(gap.pulled).as_secs_f32();
+        gap.pulled = now;
+        let Some(pointer) = gap.pointer else { return Pull::Rest };
+        let strip = self.tab_scroll.bounds();
+        if pointer.y < strip.origin.y || pointer.y > strip.origin.y + strip.size.height {
+            return Pull::Rest;
+        }
+        let design = |real: gpui_kit::Pixels| crate::scale::design(f32::from(real));
+        let speed = tabs::edge_pull(design(pointer.x), design(strip.origin.x), design(strip.origin.x + strip.size.width));
+        let offset = self.tab_scroll.offset();
+        let (from, most) = (-f32::from(offset.x), f32::from(self.tab_scroll.max_offset().x));
+        let to = tabs::pulled_offset(from, speed * crate::scale::factor(), seconds, most);
+        if speed == 0.0 || to == from {
+            return Pull::Rest;
+        }
+        self.tab_scroll.set_offset(gpui_kit::point(gpui_kit::px(-to), offset.y));
+        cx.notify();
+        Pull::Moved
     }
 
     /// The window drew a frame with no tab carried any longer: the gap is gone, or goes back where the tab was if the drop moved nothing.

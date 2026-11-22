@@ -636,9 +636,8 @@ impl Workspace {
                     })
                     // Where a carried tab would land is the gap that the row opens (`tab_gap`), and the chips are not tinted for it. Every chip
                     // hears every move of the drag: the one that holds the pointer says where the gap goes.
-                    .on_drag_move::<DraggedTab>(cx.listener(move |this, event: &gpui_kit::DragMoveEvent<DraggedTab>, _, cx| {
-                        let inside = event.bounds.contains(&event.event.position);
-                        this.strip_over(event.drag(cx).id, ix, inside, f32::from(event.bounds.size.width), cx);
+                    .on_drag_move::<DraggedTab>(cx.listener(move |this, event: &gpui_kit::DragMoveEvent<DraggedTab>, window, cx| {
+                        this.strip_over(event, ix, window, cx);
                     }))
                     .on_drop(cx.listener(move |this, carried: &DraggedTab, _, cx| {
                         cx.stop_propagation();
@@ -1068,6 +1067,7 @@ impl Workspace {
                                         .px(px(shadow_room))
                                         .mx(px(-shadow_room))
                                         .rounded(px(design::R_SMALL))
+                                        // The wheel scrolls it, and so does a tab that is carried to either end of it (`tab_gap::pull_strip`).
                                         .overflow_x_scroll()
                                         .track_scroll(&self.tab_scroll)
                                         .when(tab_drop::script_drag_over_strip(), |el| el.bg(design::selected(&theme, Tone::Ground)))
@@ -1124,9 +1124,8 @@ impl Workspace {
                             .drag_over::<DraggedTab>(move |style, carried, _, _| {
                                 if carried.from + 1 < count { tab_drop::lit_for_carried(style, &theme) } else { style }
                             })
-                            .on_drag_move::<DraggedTab>(cx.listener(|this, event: &gpui_kit::DragMoveEvent<DraggedTab>, _, cx| {
-                                let inside = event.bounds.contains(&event.event.position);
-                                this.strip_over_end(event.drag(cx).id, inside, cx);
+                            .on_drag_move::<DraggedTab>(cx.listener(|this, event: &gpui_kit::DragMoveEvent<DraggedTab>, window, cx| {
+                                this.strip_over_end(event, window, cx);
                             }))
                             .on_drop(cx.listener(|this, carried: &DraggedTab, _, cx| {
                                 let last = this.tabs.len().saturating_sub(1);
@@ -1163,9 +1162,8 @@ impl Workspace {
                                 // The free part of the bar is where the window is dressed: a right press opens Customize View.
                                 .on_mouse_down(MouseButton::Right, self.customize_on_right_press(cx))
                                 // A tab carried to the free space of the strip goes to the end, as on the plus, and the gap of the row is there.
-                                .on_drag_move::<DraggedTab>(cx.listener(|this, event: &gpui_kit::DragMoveEvent<DraggedTab>, _, cx| {
-                                    let inside = event.bounds.contains(&event.event.position);
-                                    this.strip_over_end(event.drag(cx).id, inside, cx);
+                                .on_drag_move::<DraggedTab>(cx.listener(|this, event: &gpui_kit::DragMoveEvent<DraggedTab>, window, cx| {
+                                    this.strip_over_end(event, window, cx);
                                 }))
                                 .on_drop(cx.listener(|this, carried: &DraggedTab, _, cx| {
                                     let last = this.tabs.len().saturating_sub(1);
