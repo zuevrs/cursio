@@ -104,8 +104,11 @@ fn a_signed_out_grok_lists_two_ways_in_and_the_thread_offers_both_by_the_names_t
     assert_eq!(what, chat::AskKind::Question);
     assert_eq!(title, "Grok is not signed in");
     assert_eq!(offers, ["xai.api_key", "Grok"], "in the order the agent lists them, by the names it gives (the key's name is its id)");
-    // Both are ways that the agent drives itself (no `type`): each is `authenticate` with the id of the way and nothing else.
-    for (choice, method) in [(0, "xai.api_key"), (1, "grok.com")] {
+    // Both are ways that the agent could drive itself (no `type`). The key is: `authenticate` with the id of the way and nothing else, and nothing is run at the terminal for it. `grok.com` is the page whose
+    // last screen gives a code to paste (the owner's sign-in in a Thread, 2026-11-21), and a Thread has no place for a code: its row runs the card's own line, `grok login`, at the terminal of the pane,
+    // and the agent is not asked to `authenticate` for it.
+    // Mended to the NEW fact (pack_thread_sign_in_code_m, `SignInRoute`): this loop pinned `authenticate` for `grok.com` too, which was ASSUMED here (no signed-out Grok was asked for a session over ACP).
+    for (choice, method) in [(0, Some("xai.api_key")), (1, None)] {
         let mut talk = Talk::new(grok());
         talk.ev(Ev::Start);
         talk.hears(answer(1, seen(HELLO)));
@@ -113,8 +116,21 @@ fn a_signed_out_grok_lists_two_ways_in_and_the_thread_offers_both_by_the_names_t
         let told = talk.heard();
         let (ask, ..) = ask_of(&told);
         talk.says(chat::Input::Answer { ask, choice: Some(choice) });
-        let sent = talk.sent.last().unwrap();
-        assert_eq!((sent["method"].as_str(), &sent["params"]), (Some("authenticate"), &json!({"methodId": method})), "choice {choice}");
+        match method {
+            Some(method) => {
+                let sent = talk.sent.last().unwrap();
+                assert_eq!((sent["method"].as_str(), &sent["params"]), (Some("authenticate"), &json!({"methodId": method})), "choice {choice}");
+                assert!(talk.logins.is_empty(), "choice {choice}: a key has no page, nothing is run at the terminal: {:?}", talk.logins);
+            }
+            None => {
+                assert_eq!(
+                    (talk.logins.clone(), talk.login_programs.clone()),
+                    (vec![(vec!["login".to_string()], Vec::new())], vec![Some("grok".to_string())]),
+                    "choice {choice}: the card's line, `grok login`, is run at the terminal"
+                );
+                assert!(!talk.sent_methods().iter().any(|sent| sent == "authenticate"), "choice {choice}: the agent is not asked to authenticate: {:?}", talk.sent_methods());
+            }
+        }
     }
 }
 

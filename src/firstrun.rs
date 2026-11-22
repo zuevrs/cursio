@@ -323,13 +323,13 @@ pub fn sign_in_note(agent: Agent) -> std::borrow::Cow<'static, str> {
     own_sign_in_note(agent).unwrap_or_else(|| std::borrow::Cow::Borrowed(tr!("Go through it there: this card comes back when it is done.")))
 }
 
-/// What a person does on the agent's own screen when the card sends the sign-in of its Thread to a terminal (`SignInRoute::AtTerminal`: the page that the agent opens ends in a code, and a Thread has no
-/// place to paste it): the instruction, in the words that the three places that offer the sign-in share, which are the note that Welcome announces (`sign_in_note`), the sentence of Settings, Agents
+/// What a person does on the agent's own screen when the card sends a way of the sign-in of its Thread to a terminal (`SignInRoute::AtTerminal` names the ways whose page ends in a code, and a Thread has no
+/// place to paste it; the words are the card's, said under each of those ways and under no other): the instruction, in the words that the three places that offer the sign-in share, which are the note that Welcome announces (`sign_in_note`), the sentence of Settings, Agents
 /// (`settings_sign_in_words`) and the line under `Sign in` on the card of the Thread (`thread_sign_in_words`). Each adds what is its own, where the person is afterwards. None for a card whose
 /// Thread signs itself in, and for one that has no line to run.
 pub fn code_words(spec: &crate::vendors::VendorSpec) -> Option<&'static str> {
-    use crate::vendors::{SignInRoute, VendorId};
-    if spec.sign_in_route != SignInRoute::AtTerminal || spec.sign_in.is_empty() {
+    use crate::vendors::VendorId;
+    if !spec.sign_in_route.any_at_terminal() || spec.sign_in.is_empty() {
         return None;
     }
     Some(if spec.id == VendorId::Devin {
@@ -382,7 +382,7 @@ fn own_sign_in_note(agent: Agent) -> Option<std::borrow::Cow<'static, str>> {
         // dsh and Droid are typed as their program alone, and the program asks on its first screen (Droid's card says its first screen asks, which no page confirms). The program goes on after
         // the sign-in, so the card comes back when the person leaves it.
         VendorId::Dsh | VendorId::Droid => tr!("It asks how to sign in on its first screen. This card comes back when it ends."),
-        // Gemini CLI, Antigravity, Grok and Devin send the sign-in of their Thread to a terminal, because the page that the agent opens may end in a code to paste (`SignInRoute::AtTerminal`): the note says
+        // Gemini CLI, Antigravity, Grok and Devin send the way of their Thread's sign-in whose page may end in a code to paste to a terminal (`SignInRoute::AtTerminal`; a key has no page): the note says
         // what to do on the agent's own screen in the words that Settings and the Thread's card use (`code_words`). Grok's and Devin's commands end by themselves, which brings the card back; Gemini CLI and Antigravity
         // are typed as their program alone, which goes on after the sign-in, so the card comes back when the person leaves it (Antigravity says so in its own words: "Authenticate once with an interactive
         // `agy` session first").
@@ -585,11 +585,11 @@ mod tests {
 
     #[test]
     fn the_three_places_that_offer_a_sign_in_at_the_terminal_say_the_same_words_and_name_the_same_line() {
-        use crate::vendors::{SignInRoute, VendorId};
+        use crate::vendors::VendorId;
         for card in VendorId::ALL {
             let spec = card.spec();
             let agent = Agent::from(card);
-            if spec.sign_in_route != SignInRoute::AtTerminal {
+            if !spec.sign_in_route.any_at_terminal() {
                 assert!(
                     code_words(spec).is_none() && settings_sign_in_words(spec).is_none() && thread_sign_in_words(spec).is_none(),
                     "{card:?}: an agent whose Thread signs itself in has no words of an own screen to paste a code on"

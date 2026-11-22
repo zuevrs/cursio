@@ -250,9 +250,10 @@ pub(crate) struct Spec {
     /// The card is the approval of a plan that is answered in the field (`plan_ready`): the row of the Thread that holds the plan, which the list beside `Implement` reads for
     /// `Implement in a new Thread` and `Copy plan`. `spec_of` leaves it empty; the Thread's dock fills it (`ChatView::ask_spec`).
     pub plan_at: Option<usize>,
-    /// What a sign-in card says under `Sign in` where its agent's card sends the way to the terminal of the pane (`SignInRoute::AtTerminal`, `ChatView::sign_in_card_line`): that the
-    /// agent's own screen opens, what to do there and that the Thread is where the person is back. The Thread's dock fills it where the window knows the agent
-    /// (`ChatView::sign_in_card_line`); `spec_of` leaves it unsaid.
+    /// What a sign-in card says under its one button `Sign in` where the card of its agent sends that way to the terminal of the pane (`SignInRoute::AtTerminal`, `ChatView::sign_in_opens`):
+    /// that the agent's own screen opens, what to do there and that the Thread is where the person is back. Where there are several ways it is the second line of the rows that go there
+    /// (their `note`), and this stays unsaid. The Thread's dock fills it where the window knows the agent and the engine said which way goes there (`ChatView::sign_in_opens`); `spec_of`
+    /// leaves it unsaid.
     pub sign_opens: Option<String>,
 }
 

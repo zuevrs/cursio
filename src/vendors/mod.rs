@@ -684,8 +684,8 @@ pub struct VendorSpec {
     /// of the window (`chat_offer`) does not hold already: every agent's screen has the common ones, and this list is what one agent's screen has besides. A name that the agent
     /// advertises, or that a skill is called, stays the agent's whatever stands here. Empty where nothing is known to be missing.
     pub screen_only: &'static [&'static str],
-    /// Where `Sign in` goes in a Thread of this agent (`SignInRoute`): the agent drives the browser itself (`authenticate`), or the card's own `sign_in` line is run at the
-    /// terminal of the pane. An agent whose page ends in a code to paste has no place in a Thread for it, so its card says `AtTerminal`.
+    /// Where `Sign in` goes in a Thread of this agent (`SignInRoute`), way by way: the agent drives the browser itself (`authenticate`), or the card's own `sign_in` line is run at the
+    /// terminal of the pane. An agent whose page ends in a code to paste has no place in a Thread for it, so its card says `AtTerminal`, and for which ways.
     pub sign_in_route: SignInRoute,
 }
 
@@ -695,9 +695,23 @@ pub enum SignInRoute {
     /// The agent signs itself in when it is asked to (`authenticate`) and the page it opens in the browser needs nothing from the person but a press: what a
     /// way is that says no `type`, for every card that has not been seen to end in a code.
     InThread,
-    /// The card's own `sign_in` line is run at the terminal of the pane, for a page that ends in a code that the person has to paste somewhere and a Thread has no
-    /// place for it (Grok's, Antigravity's Google code, Devin's one-time code). It is the line that the first screen and Settings run, so the three say the same.
-    AtTerminal,
+    /// For the ways named here (their ids, as the agent's own `initialize` lists them), the card's own `sign_in` line is run at the terminal of the pane: the page that such a way
+    /// opens ends in a code that the person has to paste somewhere, and a Thread has no place for it (Grok's, Antigravity's Google code, Devin's one-time code). It is the line that the
+    /// first screen and Settings run, so the three say the same. Every other way of the card is gone through as on any card of `InThread`: a key of the person's own has no page,
+    /// the real Gemini CLI answered `authenticate` of its key with `{}` and went on in the Thread, and what the card does not name is not taken away from the agent.
+    AtTerminal(&'static [&'static str]),
+}
+
+impl SignInRoute {
+    /// Whether the way with this id is run at the terminal of the pane in place of being given to `authenticate`.
+    pub fn at_terminal(&self, way: &str) -> bool {
+        matches!(self, SignInRoute::AtTerminal(ways) if ways.contains(&way))
+    }
+
+    /// Whether the card sends any way to the terminal: what Welcome, Settings and the Thread say of its `Sign in` that is not about one way.
+    pub fn any_at_terminal(&self) -> bool {
+        matches!(self, SignInRoute::AtTerminal(_))
+    }
 }
 
 /// What a card's `typical_start_secs` is when its agent has no start that is known to take long.

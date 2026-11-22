@@ -1,7 +1,8 @@
 //! Where a sign-in goes when the page that the agent opens ends in a code (the owner's words of 2026-11-21: «если бы я через туи был - норм. но в треде то где я вставлю»): the card of
-//! a sign-in says under `Sign in` that the agent's own screen opens, where the code from the browser is pasted and where the person is back (`sign_in_way`); while another agent signs itself
-//! in, the pill over the field says so and offers the terminal of the pane for a page that asks for a code; and while the line runs at the terminal the pane is the sign-in's and the Thread
-//! sends nothing into it. No agent runs: the window is told by hand what the engine puts up.
+//! a sign-in says that the agent's own screen opens, where the code from the browser is pasted and where the person is back (`sign_in_way`), under the one button where its way is that, and under
+//! each row that is such a way where there are several, and under no row that is a key; while another agent signs itself in, the pill over the field says so and offers the terminal of the pane
+//! for a page that asks for a code; and while the line runs at the terminal the pane is the sign-in's and the Thread sends nothing into it. No agent runs: the window is told by hand what the
+//! engine puts up.
 
 use super::edit_and_revert::Boxes;
 use super::*;
@@ -13,28 +14,37 @@ fn not_up(who: &str) -> Vec<Event> {
     vec![Event::Reset, Event::Hello { who: who.into(), cwd: "/w".into(), ready: false, session: None }]
 }
 
-/// The card that the engine puts up for an agent that is not signed in, with the ways it lists.
-fn asks_to_sign_in(id: u64, who: &str, ways: &[&str]) -> Event {
+/// The card that the engine puts up for an agent that is not signed in, with the ways it lists (a name and what the agent says of it) and the ones of them that the card runs at the terminal
+/// of the pane, which it says as it does (`Shape::ways`: a word for each way where any goes there, and none where none does).
+fn asks_to_sign_in(id: u64, who: &str, ways: &[(&str, &str)], at_terminal: &[usize]) -> Event {
+    let words = if at_terminal.is_empty() {
+        Vec::new()
+    } else {
+        (0..ways.len()).map(|way| (if at_terminal.contains(&way) { chat::WAY_AT_TERMINAL } else { chat::WAY_AUTHENTICATE }).to_string()).collect()
+    };
     Event::Ask {
         id,
         what: AskKind::Question,
         title: format!("{who} is not signed in"),
         details: vec![Detail::Output("Authentication required".to_string())],
-        offers: ways.iter().map(|name| (*name).to_string()).collect(),
-        shape: chat::Shape { notes: vec![String::new(); ways.len()], sign_in: true, ..chat::Shape::default() },
+        offers: ways.iter().map(|(name, _)| (*name).to_string()).collect(),
+        shape: chat::Shape { notes: ways.iter().map(|(_, about)| (*about).to_string()).collect(), ways: words, sign_in: true, ..chat::Shape::default() },
     }
 }
 
-/// What the card of the sign-in of `who` says under `Sign in`, and the boxes of the card drawn at 700 points.
-fn card_of(cx: &mut TestAppContext, who: &str, ways: &[&str]) -> (Option<String>, Boxes) {
+/// What the card of the sign-in of `who` says under `Sign in` (where its one way is a button), the note of each row (where there are several ways), and the boxes of the card drawn at 700 points.
+fn card_of(cx: &mut TestAppContext, who: &str, ways: &[(&str, &str)], at_terminal: &[usize]) -> (Option<String>, Vec<Option<String>>, Boxes) {
     let mut said = not_up(who);
-    said.push(asks_to_sign_in(51, who, ways));
+    said.push(asks_to_sign_in(51, who, ways, at_terminal));
     let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
     handle
         .update(cx, |_, window, cx| {
             view.update(cx, |view, cx| view.ask_sync(window, cx));
-            let line = view.read(cx).sign_in_card_line(cx);
-            (line, drawn_at(window, cx, 700.0))
+            // The card as the dock fills it: the spec of the ask, and then the line where a way goes to the terminal.
+            let (ask, ix) = view.read(cx).ask_now(cx).expect("the card of the sign-in is up");
+            let mut spec = view.read(cx).ask_spec(&ask, ix, cx);
+            view.read(cx).sign_in_opens(&ask, &mut spec, cx);
+            (spec.sign_opens.clone(), spec.rows.iter().map(|row| row.note.clone()).collect(), drawn_at(window, cx, 700.0))
         })
         .unwrap()
 }
@@ -50,16 +60,31 @@ fn stands_under_sign_in(boxes: &Boxes, who: &str) {
     assert!(line.0 >= card.0 - 0.5 && line.0 + line.2 <= card.0 + card.2 + 0.5, "{who}: it stays in the card: {line:?} {card:?}");
 }
 
+const GROK_LINE: &str = "Opens Grok\u{2019}s own screen: sign in there, paste the code from the browser if it asks, and you are back here.";
+
 #[gpui_kit::test]
-fn the_card_of_grok_says_under_sign_in_that_its_own_screen_opens_and_where_the_code_goes(cx: &mut TestAppContext) {
-    let (line, boxes) = card_of(cx, "Grok", &["Grok"]);
-    assert_eq!(line.as_deref(), Some("Opens Grok\u{2019}s own screen: sign in there, paste the code from the browser if it asks, and you are back here."));
+fn the_card_of_grok_with_its_one_way_says_under_sign_in_that_its_own_screen_opens_and_where_the_code_goes(cx: &mut TestAppContext) {
+    // The older shape of its handshake, one way: one button, and the line under it.
+    let (line, rows, boxes) = card_of(cx, "Grok", &[("Grok", "")], &[0]);
+    assert_eq!((line.as_deref(), rows.len()), (Some(GROK_LINE), 0));
     stands_under_sign_in(&boxes, "Grok");
 }
 
 #[gpui_kit::test]
+fn the_card_of_the_real_grok_says_it_under_the_row_of_its_page_and_not_under_the_key(cx: &mut TestAppContext) {
+    // The real `initialize` of 1.0.89 lists the key first and `Grok` second, each with what the agent says of it. Only the second goes to the terminal.
+    let ways = [("xai.api_key", "XAI_API_KEY or api_key/env_key in config.toml"), ("Grok", "Sign in with Grok")];
+    let (line, rows, boxes) = card_of(cx, "Grok", &ways, &[1]);
+    assert_eq!(line, None, "no line under a button: there are two rows");
+    assert_eq!(rows, [Some("XAI_API_KEY or api_key/env_key in config.toml".to_string()), Some(format!("Sign in with Grok\n{GROK_LINE}"))], "the line is the second line of the row of the page, and the key row says what the agent says of it and no more");
+    let names: Vec<&String> = boxes.keys().filter(|name| name.starts_with("chat-ask-51-")).collect();
+    assert!(boxes.contains_key("chat-ask-51-0") && boxes.contains_key("chat-ask-51-1"), "both rows are drawn: {names:?}");
+    assert!(!boxes.contains_key("chat-ask-51-opens"), "no line under the rows: {names:?}");
+}
+
+#[gpui_kit::test]
 fn the_card_of_devin_says_where_a_one_time_code_goes_in_the_words_of_its_own_screen(cx: &mut TestAppContext) {
-    let (line, boxes) = card_of(cx, "Devin", &["Log in with browser"]);
+    let (line, _, boxes) = card_of(cx, "Devin", &[("Log in with browser", "")], &[0]);
     assert_eq!(
         line.as_deref(),
         Some("Opens Devin\u{2019}s own screen: choose \"Paste a token manually\" if the browser shows a code, paste it there, and you are back here.")
@@ -68,28 +93,46 @@ fn the_card_of_devin_says_where_a_one_time_code_goes_in_the_words_of_its_own_scr
 }
 
 #[gpui_kit::test]
-fn the_card_of_an_agent_whose_first_screen_asks_says_that_it_is_quit_to_come_back_and_keeps_its_ways(cx: &mut TestAppContext) {
-    // Antigravity lists two ways: its rows stay as they are, and the line stands under them.
-    let (line, boxes) = card_of(cx, "Antigravity", &["Google OAuth", "Google Workspace"]);
+fn the_card_of_an_agent_whose_first_screen_asks_says_that_it_is_quit_to_come_back_and_only_under_its_google_row(cx: &mut TestAppContext) {
+    // Gemini lists four ways: its rows stay as they are, and the line is under the one of Google, after what the agent says of it. The key, Vertex AI and the gateway have no page.
+    let ways = [
+        ("Log in with Google", "Log in with your Google account"),
+        ("Gemini API key", "Use an API key with Gemini Developer API"),
+        ("Vertex AI", "Use an API key with Vertex AI GenAI API"),
+        ("AI API Gateway", "Use a custom AI API Gateway"),
+    ];
+    let (line, rows, boxes) = card_of(cx, "Gemini CLI", &ways, &[0]);
+    assert_eq!(line, None);
     assert_eq!(
-        line.as_deref(),
-        Some("Opens Antigravity\u{2019}s own screen: sign in there, paste the code from the browser if it asks, quit it, and you are back here.")
+        rows[0].as_deref(),
+        Some("Log in with your Google account\nOpens Gemini CLI\u{2019}s own screen: sign in there, paste the code from the browser if it asks, quit it, and you are back here.")
     );
+    for (way, row) in rows.iter().enumerate().skip(1) {
+        assert_eq!(row.as_deref(), Some(ways[way].1), "{}: no line under a way that has no page", ways[way].0);
+    }
     let names: Vec<&String> = boxes.keys().filter(|name| name.starts_with("chat-ask-51-")).collect();
-    let (last, line) = (boxes.get("chat-ask-51-1"), boxes.get("chat-ask-51-opens"));
-    let (Some(last), Some(line)) = (last, line) else { panic!("both rows and the line are drawn: {names:?}") };
-    assert!(boxes.contains_key("chat-ask-51-0"), "{names:?}");
-    assert!(line.1 >= last.1 + last.3 - 0.5, "the line is under the rows: {line:?} {last:?}");
+    assert!((0..4).all(|way| boxes.contains_key(&format!("chat-ask-51-{way}"))), "the four rows are drawn: {names:?}");
+    assert!(!boxes.contains_key("chat-ask-51-opens"), "{names:?}");
+    // The row that says it is taller by the line, and the rows are not on one another.
+    let heights: Vec<f32> = (0..4).map(|way| boxes[&format!("chat-ask-51-{way}")].3).collect();
+    assert!(heights[0] > heights[1] + 5.0, "the row of Google holds the second line: {heights:?}");
+    for way in 1..4 {
+        let (above, below) = (boxes[&format!("chat-ask-51-{}", way - 1)], boxes[&format!("chat-ask-51-{way}")]);
+        assert!(below.1 >= above.1 + above.3 - 0.5, "row {way} is under row {}: {above:?} {below:?}", way - 1);
+    }
 }
 
 #[gpui_kit::test]
 fn the_card_of_an_agent_that_signs_itself_in_has_no_such_line_and_nor_has_one_that_no_card_knows(cx: &mut TestAppContext) {
     for (who, way) in [("Codex", "Log in with ChatGPT"), ("Droid", "Login"), ("Claude", "Log in with browser"), ("Some other agent", "Sign in")] {
-        let (line, boxes) = card_of(cx, who, &[way]);
-        assert_eq!(line, None, "{who} signs in as it did");
+        let (line, rows, boxes) = card_of(cx, who, &[(way, "")], &[]);
+        assert_eq!((line, rows.len()), (None, 0), "{who} signs in as it did");
         assert!(!boxes.contains_key("chat-ask-51-opens"), "{who}: nothing is drawn under Sign in: {:?}", boxes.keys().collect::<Vec<_>>());
         assert!(boxes.contains_key("chat-ask-51-0"), "{who}: and Sign in is still there: {:?}", boxes.keys().collect::<Vec<_>>());
     }
+    // A card of the engine that says no way goes to the terminal says nothing under any row, whatever the agent: the words are for the ways that go there.
+    let (line, rows, _) = card_of(cx, "Gemini CLI", &[("Log in with Google", ""), ("Gemini API key", "")], &[]);
+    assert_eq!((line, rows), (None, vec![None, None]));
 }
 
 /// The boxes of the window at `width`, for a Thread that is told `said` and has its pill drawn.
@@ -165,7 +208,7 @@ fn the_pill_goes_when_the_agent_is_done_and_when_the_line_takes_its_place_at_the
 #[gpui_kit::test]
 fn while_the_line_runs_at_the_terminal_the_pane_is_the_sign_ins_and_the_thread_sends_nothing_into_it(cx: &mut TestAppContext) {
     let mut said = not_up("Grok");
-    said.push(asks_to_sign_in(51, "Grok", &["Grok"]));
+    said.push(asks_to_sign_in(51, "Grok", &[("Grok", "")], &[0]));
     let (_guard, handle, terminal, _view) = chat_window(cx, true, said);
     handle
         .update(cx, |_, _, cx| {
