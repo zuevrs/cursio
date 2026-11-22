@@ -850,18 +850,17 @@ impl Workspace {
         }
         let zoom = self.native_tab().map_or(1.0, |tab| tab.page.zoom);
         let page = self.native_page_ready();
-        let keys = crate::keymap::live::keys_or;
         vec![
             vec![
                 // The first line says how far the page is zoomed now, as the heading of the lines that follow: it is no line to press.
                 line(PageDo::ZoomReset, "page-zoom-head", &self.native_zoom_head(), false, None),
-                line(PageDo::ZoomIn, "page-zoom-in", tr!("Zoom in"), page, keys("bigger-text", "⌘+")),
-                line(PageDo::ZoomOut, "page-zoom-out", tr!("Zoom out"), page, keys("smaller-text", "⌘−")),
-                line(PageDo::ZoomReset, "page-zoom-reset", tr!("Actual size"), page && (zoom - 1.0).abs() > 0.001, keys("actual-text-size", "⌘0")),
+                line(PageDo::ZoomIn, "page-zoom-in", tr!("Zoom in"), page, crate::keymap::live::keys_or("bigger-text", "⌘+")),
+                line(PageDo::ZoomOut, "page-zoom-out", tr!("Zoom out"), page, crate::keymap::live::keys_or("smaller-text", "⌘−")),
+                line(PageDo::ZoomReset, "page-zoom-reset", tr!("Actual size"), page && (zoom - 1.0).abs() > 0.001, crate::keymap::live::keys_or("actual-text-size", "⌘0")),
             ],
             vec![
                 self.annotate_menu_line(),
-                line(PageDo::Find, "page-find", tr!("Find in page"), page, keys("find", "⌘F")),
+                line(PageDo::Find, "page-find", tr!("Find in page"), page, crate::keymap::live::keys_or("find", "⌘F")),
                 line(PageDo::CopyLink, "page-copy-link", tr!("Copy link"), page, None),
                 line(PageDo::OpenOutside, "page-open-outside", tr!("Open in your browser"), page, None),
                 line(PageDo::Inspect, "page-inspect", tr!("Inspect page"), page, None),
