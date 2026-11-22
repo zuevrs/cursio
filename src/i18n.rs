@@ -263,8 +263,7 @@ fn text_in(table: Option<&Table>, key: &'static str) -> &'static str {
 /// The English that a text on the screen was asked for with, when the window speaks another language and the text is the table's word for it. The names that scripts and tests press a
 /// control by are made of the English (`probe::slug`), so they do not change with the language of the window. A text that is no word of the table, or that more than one English text is
 /// told by, is its own source; in an English window every text is.
-// dead-allow: only the window names a choice, and the build with no window never asks for the source
-#[cfg_attr(not(feature = "gui"), allow(dead_code))]
+#[cfg(feature = "gui")]
 pub fn source(shown: &str) -> &str {
     let Some(table) = table() else { return shown };
     static BACK: OnceLock<HashMap<&'static str, Option<&'static str>>> = OnceLock::new();
@@ -563,6 +562,7 @@ mod tests {
         assert_eq!(tr!(KEPT), "Kept in a const");
     }
 
+    #[cfg(feature = "gui")]
     #[test]
     fn the_source_of_a_shown_word_is_the_english_it_was_asked_for_with_and_a_text_with_no_word_is_its_own() {
         assert_eq!(source("Всегда"), "Всегда", "an English window has no other source than the text");
