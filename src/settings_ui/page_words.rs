@@ -84,6 +84,15 @@ pub(super) fn keep_awake_about() -> &'static str {
 }
 pub(super) const KEEP_AWAKE_WORDS: &str = "sleep sleeps idle caffeinate amphetamine lid closed battery power stay on prevent";
 
+/// The row of General that chooses the language of the window's words (`language`, `Pick::Language`): its title, the one line under it, what the tip of `Automatic` says and the words that
+/// find it. The row and the search's copy of it (`searchable_of`) read them from here. The line says when a choice is seen, because the language is read once, when Cursio starts
+/// (`i18n.rs`); the two languages themselves are named in their own words in every language, so they are no text of this file. The title is `Display language` and not `Language`
+/// because the Dictation page has a row of that name already (the language that is spoken), and a title stands on one page only.
+pub(super) const LANGUAGE: &str = tr_const!("Display language");
+pub(super) const LANGUAGE_ABOUT: &str = tr_const!("Applies the next time Cursio opens.");
+pub(super) const LANGUAGE_AUTO_TIP: &str = tr_const!("Follows the system\u{2019}s list of languages");
+pub(super) const LANGUAGE_WORDS: &str = "language english russian translate translation locale words text display interface automatic system follows";
+
 /// The title of the block of the Computers page that names the computer the window is on, and the line under its field while it has no name of its own. The block, the search's copy
 /// of it and the line read them from here, so that a PC says PC where a Mac says Mac (`os_words::system_words`).
 pub(super) fn name_this_computer() -> &'static str {

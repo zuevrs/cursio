@@ -8,6 +8,9 @@ use super::*;
 /// The four rows, in the order General draws them.
 const THE_FOUR: [&str; 4] = ["New tab opens", "Menu bar icon", "Open Cursio at login", "Keep the Mac awake"];
 
+/// The rows that General draws now: the four, and after them the row `Display language` (his A1062f, `language_row.rs`), the one row that is no part of the move from Appearance.
+const GENERAL: [&str; 5] = ["New tab opens", "Menu bar icon", "Open Cursio at login", "Keep the Mac awake", "Display language"];
+
 /// What a script presses for each of them, and none is a name that Appearance still draws.
 const THEIR_CONTROLS: [&str; 4] = ["settings-new-tab", "menubar-icon", "login-item", "keep-awake-off"];
 
@@ -39,11 +42,12 @@ fn the_settings_open_on_general_so_that_going_there_is_no_visit_and_going_to_app
 }
 
 #[gpui_kit::test]
-fn general_has_the_four_rows_in_one_group_under_startup_and_nothing_else(cx: &mut TestAppContext) {
+fn general_has_the_four_rows_in_one_group_under_startup_and_the_language_row_after_them_and_nothing_else(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     let (titles, head) = rows_of(cx, handle, &view, Page::General);
     assert_eq!(head, Some("Startup"), "the word over the rows is the one they had on Appearance");
-    assert_eq!(titles, THE_FOUR, "the rows of General, in the order they were read on Appearance");
+    // Mended to the new fact (his A1062f): the row `Display language` stands after the four, in the same group.
+    assert_eq!(titles, GENERAL, "the rows of General, in the order they were read on Appearance, and the language after them");
     // Each control is drawn and named as it was, so that a script presses what it pressed.
     let boxes = drawn(cx, handle);
     for name in THEIR_CONTROLS {
@@ -67,7 +71,8 @@ fn appearance_has_none_of_the_four_and_its_search_is_not_given_them_and_general_
     for title in THE_FOUR {
         assert!(!planned_appearance.contains(&title), "the search is not given {title} under Appearance");
     }
-    assert_eq!(planned_general, THE_FOUR, "the search is given the four under General, in the order the page has them");
+    // Mended to the new fact (his A1062f): the search is given the row `Display language` after the four, as the page has it.
+    assert_eq!(planned_general, GENERAL, "the search is given the four under General, and the language after them, in the order the page has them");
     // Appearance is shorter by what left it, and has no `Startup` word.
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {

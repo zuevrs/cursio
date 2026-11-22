@@ -1867,6 +1867,7 @@ impl SettingsView {
         out.push_str(&format!("  interface: {}%, {}\n", self.config.ui_scale.0, self.config.density.word()));
         out.push_str(&format!("  tabs layout: {:?}\n", self.config.tabs));
         out.push_str(&format!("  keep awake: {}\n", self.config.keep_awake.word()));
+        out.push_str(&format!("  language: {}\n", self.config.language.word()));
         out.push_str(&format!("  theme pair: light {}, dark {}\n", self.config.theme_light.word(), self.config.theme_dark.word()));
         out.push_str(&self.visits.told());
         out.push_str(&format!("  terminal command: {:?}\n", self.config.terminal_command));
@@ -2741,6 +2742,20 @@ impl SettingsView {
         self.choices(id, options, current, pick, cx)
     }
 
+    /// `segments`, and `tips` say what a word of the track tells when it is rested on: the place of the word and the one line (`widgets::tip`).
+    fn segments_tipped<T: Copy + PartialEq + 'static>(
+        &self,
+        id: &'static str,
+        options: &[(&'static str, T)],
+        current: T,
+        pick: fn(T) -> Pick,
+        tips: &[(usize, &'static str)],
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let options = options.iter().map(|(label, value)| (SharedString::from(*label), *value)).collect();
+        self.choices_tipped(id, options, current, pick, None, tips, cx)
+    }
+
     /// The same, for choices that are not known beforehand.
     fn choices<T: Clone + PartialEq + 'static>(
         &self,
@@ -2762,6 +2777,21 @@ impl SettingsView {
         current: T,
         pick: fn(T) -> Pick,
         lead: Option<Rc<dyn Fn(usize) -> AnyElement>>,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        self.choices_tipped(id, options, current, pick, lead, &[], cx)
+    }
+
+    /// `choices_led`, and `tips` say what a word of a track tells when it is rested on (the place of the word and the one line). A list has no tips: its words are rows.
+    #[allow(clippy::too_many_arguments)]
+    fn choices_tipped<T: Clone + PartialEq + 'static>(
+        &self,
+        id: &'static str,
+        options: Vec<(SharedString, T)>,
+        current: T,
+        pick: fn(T) -> Pick,
+        lead: Option<Rc<dyn Fn(usize) -> AnyElement>>,
+        tips: &[(usize, &'static str)],
         cx: &mut Context<Self>,
     ) -> Div {
         // The library's row of choices: the chosen one is raised, and the raising glides
@@ -2815,10 +2845,15 @@ impl SettingsView {
             let name = move || format!("{id}-{slug}");
             // The rows that take the press on a box of the whole hit height over the pill (the pill alone is 18 high): the keys of the field and the width of the column are among them.
             let tall = id == "font" || id == "settings-thread-sleep" || id == "settings-thread-calls" || id == "settings-switch-carries" || id == "settings-file-icons";
-            if tall || id == "settings-send-with" || id == "settings-send-while-working" || id == "settings-thread-width" {
+            let tab = if tall || id == "settings-send-with" || id == "settings-send-while-working" || id == "settings-thread-width" {
                 Tab::new().label(label).children(controls::chosen_lift(&theme, ix, chosen)).child(named(div().absolute().top(px(-3.0)).left_0().w_full().h(px(controls::HIT)), name))
             } else {
                 named(Tab::new().label(label).children(controls::chosen_lift(&theme, ix, chosen)), name)
+            };
+            // A word that has a tip carries a box over it that is only there to be rested on: it takes no press, so the word under it is pressed as it was.
+            match tips.iter().find(|(at, _)| *at == ix) {
+                Some((_, words)) => tab.child(div().id(SharedString::from(format!("{id}-tip-{ix}"))).absolute().size_full().tooltip(widgets::tip(*words, None, None, theme))),
+                None => tab,
             }
         });
         // One stop of the Tab key for the whole row: the arrows choose inside it.
@@ -4169,6 +4204,7 @@ impl SettingsView {
                     None,
                 ),
                 (page_words::keep_awake(), page_words::keep_awake_about().to_string(), page_words::KEEP_AWAKE_WORDS, None),
+                (tr!(page_words::LANGUAGE), tr!(page_words::LANGUAGE_ABOUT).to_string(), page_words::LANGUAGE_WORDS, None),
             ],
             Page::Appearance => {
                 let mut rows = vec![

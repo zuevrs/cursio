@@ -2320,6 +2320,17 @@ pub enum Language {
     Ru,
 }
 
+impl Language {
+    /// The word the file has for it: what the choice of Settings writes and `language` reads back.
+    pub fn word(self) -> &'static str {
+        match self {
+            Language::Auto => "auto",
+            Language::En => "en",
+            Language::Ru => "ru",
+        }
+    }
+}
+
 /// What the file chooses for the window's words, read at once and by itself: the words are asked for before anything holds a config. The notes of a file
 /// that has something left out are the window's to tell, when it loads its own copy; none is told here.
 pub(crate) fn language_chosen() -> Language {
@@ -9663,6 +9674,8 @@ mod thread_sleep_tests;
 mod thread_ci_lines_tests;
 #[cfg(test)]
 mod keep_awake_tests;
+#[cfg(test)]
+mod language_tests;
 // Agent profiles, `[[profile]]` (build150, t2).
 mod profile;
 pub use profile::ProfileConfig;
