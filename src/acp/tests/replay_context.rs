@@ -147,6 +147,7 @@ fn chunks_with_no_id_of_a_session_that_told_no_context_stay_one_message() {
     // Another agent may tell one message in pieces and give them no id: only the agent that has shown its own preamble is known to tell a record as one chunk.
     let draws = drawn(&[user_chunk_of("first half, "), user_chunk_of("second half"), said("ok")]);
     assert_eq!(messages_of_the_person(&draws), ["first half, second half"], "{draws:?}");
+}
 
 #[test]
 fn two_records_of_a_load_that_name_no_message_stay_two_messages() {
