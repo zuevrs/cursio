@@ -190,6 +190,21 @@ const ASKED: &[&str] = &[
     "add to allowlist",
 ];
 
+/// The question that an agent asks of a folder it has not met, before it works there: what it lets run is the folder's own hooks, rules and servers, so the
+/// answer is the person's. Devin and Grok word it each their way (Codex's is Grok's, with numbers). It is read of a program that is known to be an agent
+/// (`seen`) and is never a sign that a program is one (`looks_like_agent`): a script may well ask whether you trust a directory.
+const TRUST: &[&str] = &["do you trust the authors of this directory?", "do you trust the contents of this directory?"];
+
+/// The words of the question of trust that a line asks, as the line has them (a mark may stand before them: Devin draws `✱ `), or `None` for a line that asks no such thing.
+pub fn asks_trust(line: &str) -> Option<&str> {
+    // Compared byte by byte with no case, so that asking it of every line of a screen makes no copy of any: the words are ASCII, so what matches starts and ends where a character does.
+    let bytes = line.as_bytes();
+    TRUST.iter().find_map(|words| {
+        let at = bytes.windows(words.len()).position(|window| window.eq_ignore_ascii_case(words.as_bytes()))?;
+        line.get(at..at + words.len())
+    })
+}
+
 /// How many of the last lines of the screen are what the agent's own bar and
 /// dialogs are: what is said above them is the conversation, which may well
 /// say "esc to interrupt" without being at work.
@@ -202,7 +217,7 @@ pub fn seen(screen: &str) -> Option<Seen> {
     let lines: Vec<&str> = screen.lines().filter(|line| !line.trim().is_empty()).collect();
     let start = lines.len().saturating_sub(BOTTOM);
     let text = lines[start..].join("\n").to_lowercase();
-    if ASK.iter().chain(ASKED).any(|phrase| text.contains(phrase)) {
+    if ASK.iter().chain(ASKED).chain(TRUST).any(|phrase| text.contains(phrase)) {
         return Some(Seen::Asking);
     }
     INTERRUPT.iter().any(|phrase| text.contains(phrase)).then_some(Seen::Working)
@@ -365,6 +380,28 @@ mod tests {
         assert_eq!(seen("  Permission required\n  Allow once   Allow always   Reject"), Some(Seen::Asking));
         // A question comes before work: both are on the screen for a moment.
         assert_eq!(seen(&format!("{CLAUDE_WORKING}\n{ASKING}")), Some(Seen::Asking));
+    }
+
+    /// The question that Devin and Grok ask on their own screens before they work in a folder they have not met (Codex's is the same words of Grok's).
+    #[test]
+    fn the_question_of_trust_in_a_folder_is_an_ask_for_an_agent_that_is_known_and_no_sign_of_one_to_a_program_that_is_not() {
+        let devin = "\n ✱ Do you trust the authors of this directory?\n\n /work/app\n\n ❭ 1 Yes, trust\n   2 No, exit\n\n ↑↓ select · ↵ confirm · esc cancel\n";
+        let grok = "\n   Do you trust the contents of this directory?\n   /work/app\n\n   Yes, proceed                 y\n   No, quit                     n\n";
+        for screen in [devin, grok] {
+            assert_eq!(seen(screen), Some(Seen::Asking), "{screen}");
+            assert!(!looks_like_agent(screen), "one question of trust is no sign that a program is an agent: {screen}");
+        }
+        // The same words a little lower or higher are the same question, and a question of another thing is not one.
+        assert_eq!(seen("DO YOU TRUST THE CONTENTS OF THIS DIRECTORY?"), Some(Seen::Asking));
+        for line in ["Do you trust me?", "Do you trust the contents of this file?", "Trust /work/app?", "I do trust the authors of this directory."] {
+            assert_eq!(seen(line), None, "{line}");
+        }
+        // Said above the bottom of the screen, it is the conversation's, as every sign is.
+        let mut said = String::from("Do you trust the contents of this directory?\n");
+        for line in 0..BOTTOM + 2 {
+            said.push_str(&format!("line {line} of the answer\n"));
+        }
+        assert_eq!(seen(&said), None);
     }
 
     #[test]

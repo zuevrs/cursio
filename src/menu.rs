@@ -262,6 +262,7 @@ pub fn find(screen: &str) -> Option<Menu> {
         .or_else(|| unnumbered(&lines))
         .or_else(|| row(screen, &lines))
         .or_else(|| yes_no(&lines))
+        .or_else(|| trust(&lines))
 }
 
 /// A row that ticks something, as a list draws it (`[ ] Tests`, `[x] Tests`): whether it is ticked, and what it says
@@ -785,6 +786,44 @@ fn yes_no(lines: &[&str]) -> Option<Menu> {
         cursor: None,
         more: false,
     })
+}
+
+/// How many lines may stand under the question of trust: the folder, a sentence of what is at risk, the offers and the keys (six under Grok's, five under Devin's).
+const TRUST_BELOW: usize = 10;
+
+/// One offer of the question that an agent asks of a folder it has not met, as its words: not an offer of a numbered list (`option`: a dot or a bracket after the number) and not a button of a row.
+/// Grok draws the words and, after a gap at the end of the row, the key that answers (`Yes, proceed      y`); Devin draws a number and the words (`1 Yes, trust`), the one under its cursor
+/// behind a mark that `CURSORS` has not (`❭`).
+fn trust_offer(line: &str) -> Option<String> {
+    if let Some((words, key)) = line.rsplit_once(char::is_whitespace)
+        && words.ends_with(char::is_whitespace)
+        && key.len() == 1
+        && key.chars().all(|ch| ch.is_ascii_lowercase())
+        && !words.trim().is_empty()
+    {
+        return Some(words.trim().to_string());
+    }
+    let rest = line.trim_start_matches(|ch: char| !ch.is_alphanumeric()).trim_start();
+    let digits = rest.chars().take_while(char::is_ascii_digit).count();
+    if digits == 0 || digits > 2 {
+        return None;
+    }
+    let words = rest[digits..].strip_prefix(' ')?.trim();
+    (!words.is_empty()).then(|| words.to_string())
+}
+
+/// The question that Devin and Grok ask of a folder they have not met (`agent_sense::asks_trust`) with its two offers under it. The answer is the person's, for it lets the folder's own hooks, rules and servers run,
+/// so the offers are read to tell that the pane waits and no key is made for any of them: a row with no cursor (`answer` presses nothing for it). It is the last reader that is asked, so a list of numbers
+/// under the same words (Codex's) is the list that `list` reads.
+fn trust(lines: &[&str]) -> Option<Menu> {
+    let (at, question) = lines.iter().enumerate().rev().find_map(|(at, line)| crate::agent_sense::asks_trust(inside(line)).map(|words| (at, words)))?;
+    // Only what is still being asked: a question that has scrolled up has the conversation under it, and no offers of its own.
+    let below: Vec<&str> = lines[at + 1..].iter().map(|line| inside(line)).filter(|line| !line.is_empty() && !is_rule(line)).collect();
+    if below.len() > TRUST_BELOW {
+        return None;
+    }
+    let options: Vec<String> = below.iter().filter_map(|line| trust_offer(line)).collect();
+    (options.len() >= 2).then(|| Menu { kind: Kind::Row, question: Some(question.to_string()), options, cursor: None, more: false })
 }
 
 /// Whether a row is what a person typed after the mark of an agent's own box (`❯ Continue? [y/N]` in the box of Claude Code, `» ...` in Codex's): the
@@ -1889,5 +1928,19 @@ Which parts? (2/2)
                 assert!(question.chars().count() <= 400 || whole_line, "{name}: {} characters over {screen:?}", question.chars().count());
             }
         }
+    }
+
+    /// Codex asks a question in the words of Grok's, with numbered offers: that is a list, and the reader of the question of trust takes only what no other reader does.
+    #[test]
+    fn a_question_of_trust_with_numbered_offers_stays_a_list_and_one_with_offers_by_a_letter_is_read_apart() {
+        let numbered = "> You are running Codex in /work/app\n\n  Do you trust the contents of this directory? Working with untrusted contents comes with higher risk of prompt injection.\n\n› 1. Yes, continue\n  2. No, quit\n\n  Press enter to continue\n";
+        let menu = find(numbered).expect("a numbered list");
+        assert_eq!(menu.kind, Kind::List);
+        assert_eq!((menu.options.as_slice(), menu.cursor), (&["Yes, continue".to_string(), "No, quit".to_string()][..], Some(0)));
+        let lettered = include_str!("vendors/fixtures/grok_trust_first.txt");
+        let menu = find(lettered).expect("the offers that a letter at the end of the row chooses");
+        assert_eq!((menu.kind, menu.cursor), (Kind::Row, None));
+        // The words of the question alone make no menu: with no offer under it there is nothing to choose from.
+        assert_eq!(find("  Do you trust the contents of this directory?\n\n  /work/app\n"), None);
     }
 }
