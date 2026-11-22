@@ -47,6 +47,9 @@ pub(super) struct CataloguePage {
     /// The programs that only the person's own shell knows of, once it was asked.
     by_shell: HashSet<String>,
     shell_asked: bool,
+    /// A test's own list is in (`catalogue_stand_in`): the page opened again must not read this computer over it.
+    #[cfg(all(test, feature = "offscreen"))]
+    stood_in: bool,
     _shell: Option<Task<()>>,
     /// What Check learned, by id; and the ids that are being asked now.
     checked: HashMap<String, catalogue::Checked>,
@@ -111,6 +114,8 @@ impl CataloguePage {
             seen: HashMap::new(),
             by_shell: HashSet::new(),
             shell_asked: false,
+            #[cfg(all(test, feature = "offscreen"))]
+            stood_in: false,
             _shell: None,
             checked: HashMap::new(),
             checking: HashSet::new(),
@@ -176,7 +181,15 @@ impl SettingsView {
     /// The page is opened: the catalogue is read again, the person's shell is asked once for programs that only it knows, and
     /// each agent that a sign-in was started for is asked again, silently.
     pub(super) fn catalogue_open(&mut self, cx: &mut Context<Self>) {
-        self.catalogue.refresh(&self.config);
+        // A test's own list is the truth of that test: what this computer has installed must not replace it, or a door of the page passes only on
+        // a computer that has the agent it names (a clean one drew `Get Codex` where the test pressed Starts).
+        #[cfg(all(test, feature = "offscreen"))]
+        let tests_own = self.catalogue.stood_in;
+        #[cfg(not(all(test, feature = "offscreen")))]
+        let tests_own = false;
+        if !tests_own {
+            self.catalogue.refresh(&self.config);
+        }
         self.catalogue.accounts.base = crate::accounts::accounts_dir();
         self.setup_forget();
         self.catalogue.sure = None;
@@ -228,6 +241,7 @@ impl SettingsView {
     pub(super) fn catalogue_stand_in(&mut self, agents: Vec<(Entry, State)>) {
         let page = &mut self.catalogue;
         page.shell_asked = true;
+        page.stood_in = true;
         page._shell = None;
         page.seen = agents.iter().map(|(entry, state)| (entry.id.clone(), state.clone())).collect();
         page.checked.clear();
