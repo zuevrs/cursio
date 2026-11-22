@@ -157,7 +157,8 @@ fn the_grips_resize_the_float_within_the_least_and_the_most_and_a_double_press_g
     let (w, h) = model::size_in(area, size(cx));
     assert!(near(w, area.w * 0.5, 0.5) && near(h, area.h * 0.5, 0.5), "never over half the tab: ({w}, {h})");
     run(cx, handle, &view, |ws, window, cx| ws.drag_float(&moved(x + 4000.0, y + 4000.0), window, cx));
-    assert_eq!(model::size_in(area, size(cx)), (260.0, 150.0), "never under 260 by 150");
+    // Mended to the new fact (rule 8, zone S9 of the Rex pass): the least is 240 across, as it is for a floating window of Rex Beta (it was 260, Tern's).
+    assert_eq!(model::size_in(area, size(cx)), (240.0, 150.0), "never under 240 by 150");
     // Let go, and the pointer moving on does nothing.
     let kept = size(cx);
     run(cx, handle, &view, |ws, window, cx| {
@@ -172,7 +173,8 @@ fn the_grips_resize_the_float_within_the_least_and_the_most_and_a_double_press_g
         ws.let_go_of_float(cx);
     });
     let (w, h) = model::size_in(area, size(cx));
-    assert!(near(w, 300.0, 0.5) && near(h, 150.0, 0.5), "the edge across moved the width only: ({w}, {h})");
+    // The width was the least, 240, and the edge moved 40 points: 280 (it was 300 from the least of 260).
+    assert!(near(w, 280.0, 0.5) && near(h, 150.0, 0.5), "the edge across moved the width only: ({w}, {h})");
     run(cx, handle, &view, |ws, window, cx| ws.grab_float(2, Grip::Down, at(x, y), 2, window, cx));
     assert_eq!(size(cx), None, "a double press is the first size again");
 }
