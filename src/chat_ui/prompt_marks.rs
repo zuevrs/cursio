@@ -1,0 +1,733 @@
+//! The marks and the lists of the words in the field of a Thread.
+//!
+//! What the field sends is its text, and the agents read Markdown, so a mark here is the Markdown that writes it (`**bold**`, `*italic*`,
+//! `<u>underline</u>`, `~~strike~~`, back ticks for code, `[label](address)` for a link) and a list or a quote is the lead of the line (`- `, `1. `,
+//! `> `, a fence of back ticks round a block of code). The kit's text box draws no styled runs, so the marks stay in sight as the marks they are;
+//! what a rich editor does with its marks this file does with their words: it says which marks are on for a selection and, for a command, writes
+//! or takes away the marks of exactly those words, so that the same command twice gives the text back.
+//!
+//! It is pure, text and a selection in and an `Edit` out, and the window applies an edit as one step of undo (`view_format.rs`). Every offset is
+//! a byte of the text, on the edge of a character, as the kit counts them.
+
+use std::ops::Range;
+
+/// A mark that goes round some words of a line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Mark {
+    Bold,
+    Italic,
+    Underline,
+    Strike,
+    Code,
+}
+
+impl Mark {
+    /// Every mark, in the order a bar lists them.
+    #[cfg(test)]
+    pub(crate) const ALL: [Mark; 5] = [Mark::Bold, Mark::Italic, Mark::Underline, Mark::Strike, Mark::Code];
+
+    /// What is written before the words.
+    fn open(self) -> &'static str {
+        match self {
+            Mark::Bold => "**",
+            Mark::Italic => "*",
+            Mark::Underline => "<u>",
+            Mark::Strike => "~~",
+            Mark::Code => "`",
+        }
+    }
+
+    /// What is written after them.
+    fn close(self) -> &'static str {
+        match self {
+            Mark::Underline => "</u>",
+            other => other.open(),
+        }
+    }
+}
+
+/// What a line, or several lines together, can be.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Block {
+    Bullet,
+    Ordered,
+    Quote,
+    Code,
+}
+
+/// A change of the text: the bytes `range` become `insert`, and `select` is what is selected after it, in the new text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Edit {
+    pub(crate) range: Range<usize>,
+    pub(crate) insert: String,
+    pub(crate) select: Range<usize>,
+}
+
+impl Edit {
+    /// The text as it is once the change is made.
+    #[cfg(test)]
+    pub(crate) fn applied(&self, text: &str) -> String {
+        let mut out = String::with_capacity(text.len() + self.insert.len());
+        out.push_str(&text[..self.range.start]);
+        out.push_str(&self.insert);
+        out.push_str(&text[self.range.end..]);
+        out
+    }
+}
+
+// ---- lines ----------------------------------------------------------------------------------------------------------------
+
+/// The selection with its ends in order, inside the text and on the edge of a character.
+fn clean(text: &str, sel: &Range<usize>) -> Range<usize> {
+    let snap = |at: usize| {
+        let mut at = at.min(text.len());
+        while !text.is_char_boundary(at) {
+            at -= 1;
+        }
+        at
+    };
+    let (a, b) = (snap(sel.start), snap(sel.end));
+    a.min(b)..a.max(b)
+}
+
+/// Every line of the text by its bytes, without the break after it. An empty text is one empty line, and a text that ends in a break ends in an empty line.
+fn line_ranges(text: &str) -> Vec<Range<usize>> {
+    let mut lines = Vec::new();
+    let mut start = 0;
+    for (at, byte) in text.bytes().enumerate() {
+        if byte == b'\n' {
+            lines.push(start..at);
+            start = at + 1;
+        }
+    }
+    lines.push(start..text.len());
+    lines
+}
+
+/// The line that a byte is in: the break after a line is the last place of that line.
+fn line_of(lines: &[Range<usize>], at: usize) -> usize {
+    lines.iter().position(|line| at <= line.end).unwrap_or(lines.len() - 1)
+}
+
+/// The first and the last line that a selection covers. A selection that ends at the very start of a line does not cover that line.
+fn covered(lines: &[Range<usize>], sel: &Range<usize>) -> (usize, usize) {
+    let first = line_of(lines, sel.start);
+    let mut last = line_of(lines, sel.end);
+    if sel.end > sel.start && last > first && sel.end == lines[last].start {
+        last -= 1;
+    }
+    (first, last)
+}
+
+/// The range without the spaces at both of its ends. A range of nothing but spaces is empty, at its start.
+fn trimmed(text: &str, range: Range<usize>) -> Range<usize> {
+    let words = &text[range.clone()];
+    let head = words.len() - words.trim_start().len();
+    if head == words.len() {
+        return range.start..range.start;
+    }
+    let tail = words.len() - words.trim_end().len();
+    range.start + head..range.end - tail
+}
+
+// ---- fenced blocks of code ----------------------------------------------------------------------------------------------------
+
+/// A block of code between fences: the line of the opening fence and the line of the closing one. A block that is never closed runs to the last line.
+#[derive(Clone, Copy, Debug)]
+struct Fence {
+    open: usize,
+    close: usize,
+    closed: bool,
+}
+
+/// How many back ticks begin the line, when there are at least three and at most three spaces stand before them.
+fn fence_run(text: &str, line: &Range<usize>) -> Option<usize> {
+    let words = &text[line.clone()];
+    let lead = words.len() - words.trim_start_matches(' ').len();
+    let run = words[lead..].bytes().take_while(|byte| *byte == b'`').count();
+    (lead <= 3 && run >= 3).then_some(run)
+}
+
+/// The fenced blocks of the text. A line that opens one has no back tick after its run (that is code inside a line), and one that closes it has nothing but back ticks.
+fn fences_of(text: &str, lines: &[Range<usize>]) -> Vec<Fence> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at < lines.len() {
+        let opening = fence_run(text, &lines[at]).filter(|run| {
+            let words = text[lines[at].clone()].trim_start_matches(' ');
+            !words[*run..].contains('`')
+        });
+        let Some(run) = opening else {
+            at += 1;
+            continue;
+        };
+        let close = (at + 1..lines.len()).find(|&line| {
+            let words = text[lines[line].clone()].trim();
+            fence_run(text, &lines[line]).is_some_and(|ticks| ticks >= run) && words.bytes().all(|byte| byte == b'`')
+        });
+        match close {
+            Some(close) => {
+                out.push(Fence { open: at, close, closed: true });
+                at = close + 1;
+            }
+            None => {
+                out.push(Fence { open: at, close: lines.len() - 1, closed: false });
+                at = lines.len();
+            }
+        }
+    }
+    out
+}
+
+fn fence_of(fences: &[Fence], line: usize) -> Option<Fence> {
+    fences.iter().copied().find(|fence| fence.open <= line && line <= fence.close)
+}
+
+/// A run of back ticks that nothing inside the words closes: one more than the longest run in them, and no fewer than `least` (three for a fence).
+fn ticks_for(words: &str, least: usize) -> String {
+    let mut longest = 0;
+    let mut run = 0;
+    for byte in words.bytes() {
+        run = if byte == b'`' { run + 1 } else { 0 };
+        longest = longest.max(run);
+    }
+    "`".repeat((longest + 1).max(least))
+}
+
+// ---- the lead of a line ---------------------------------------------------------------------------------------------------
+
+/// What marks a line as an item of a list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Marker {
+    Bullet,
+    Ordered,
+}
+
+/// The lead of a line: its spaces, its quote marks and its list marker, which come before the words.
+#[derive(Clone, Debug)]
+struct Lead {
+    /// Where the spaces that begin the line end.
+    indent_end: usize,
+    /// How many quote marks the line has, and the bytes of the first one with the space after it.
+    quotes: usize,
+    first_quote: Option<Range<usize>>,
+    /// Where a list marker would begin.
+    marker_at: usize,
+    /// The list marker and its bytes, not counting the space after it.
+    marker: Option<(Marker, Range<usize>)>,
+    /// Where the words begin.
+    words: usize,
+}
+
+fn lead_of(text: &str, line: &Range<usize>) -> Lead {
+    let bytes = &text.as_bytes()[line.clone()];
+    let base = line.start;
+    let mut at = 0;
+    while at < bytes.len() && (bytes[at] == b' ' || bytes[at] == b'\t') {
+        at += 1;
+    }
+    let indent_end = at;
+    let mut quotes = 0;
+    let mut first_quote = None;
+    loop {
+        let mut mark = at;
+        while mark < bytes.len() && bytes[mark] == b' ' {
+            mark += 1;
+        }
+        if mark >= bytes.len() || bytes[mark] != b'>' {
+            break;
+        }
+        let end = mark + 1 + usize::from(bytes.get(mark + 1) == Some(&b' '));
+        if first_quote.is_none() {
+            first_quote = Some(base + mark..base + end);
+        }
+        quotes += 1;
+        at = end;
+    }
+    while at < bytes.len() && bytes[at] == b' ' {
+        at += 1;
+    }
+    let marker_at = at;
+    let rest = &bytes[at..];
+    let spaced = |after: usize| rest.len() == after || rest[after] == b' ' || rest[after] == b'\t';
+    let mut marker = None;
+    let mut words = at;
+    match rest.first() {
+        Some(b'-' | b'*' | b'+') if spaced(1) => {
+            marker = Some((Marker::Bullet, base + at..base + at + 1));
+            words = at + 1 + usize::from(rest.len() > 1);
+        }
+        Some(digit) if digit.is_ascii_digit() => {
+            let digits = rest.iter().take_while(|byte| byte.is_ascii_digit()).count();
+            if digits <= 9 && matches!(rest.get(digits), Some(b'.' | b')')) && spaced(digits + 1) {
+                marker = Some((Marker::Ordered, base + at..base + at + digits + 1));
+                words = at + digits + 1 + usize::from(rest.len() > digits + 1);
+            }
+        }
+        _ => {}
+    }
+    Lead { indent_end: base + indent_end, quotes, first_quote, marker_at: base + marker_at, marker, words: base + words }
+}
+
+// ---- marks inside a line ------------------------------------------------------------------------------------------------------
+
+/// A mark found in a line: the bytes of what opens it and of what closes it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Span {
+    mark: Mark,
+    open: Range<usize>,
+    close: Range<usize>,
+}
+
+impl Span {
+    fn whole(&self) -> Range<usize> {
+        self.open.start..self.close.end
+    }
+
+    fn inner(&self) -> Range<usize> {
+        self.open.end..self.close.start
+    }
+}
+
+/// The code of a line: runs of back ticks that pair up with a run as long, whose words are read as they are, so no mark is looked for inside them.
+fn code_spans(text: &str, range: &Range<usize>) -> Vec<Span> {
+    let bytes = &text.as_bytes()[range.clone()];
+    let base = range.start;
+    let run_at = |at: usize| bytes[at..].iter().take_while(|byte| **byte == b'`').count();
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'\\' => at += 2,
+            b'`' => {
+                let ticks = run_at(at);
+                let mut next = at + ticks;
+                let mut close = None;
+                while next < bytes.len() {
+                    if bytes[next] == b'`' {
+                        let found = run_at(next);
+                        if found == ticks {
+                            close = Some(next);
+                            break;
+                        }
+                        next += found;
+                    } else {
+                        next += 1;
+                    }
+                }
+                match close {
+                    Some(close) => {
+                        out.push(Span { mark: Mark::Code, open: base + at..base + at + ticks, close: base + close..base + close + ticks });
+                        at = close + ticks;
+                    }
+                    None => at += ticks,
+                }
+            }
+            _ => at += 1,
+        }
+    }
+    out
+}
+
+/// One stroke of a mark that may open it or close it, by what stands round it.
+struct Token {
+    mark: Mark,
+    at: Range<usize>,
+    opens: bool,
+    closes: bool,
+}
+
+/// The marks of a line that pair up, code included. A mark opens before a word and closes after one, and what opens last closes first.
+fn spans_in(text: &str, range: &Range<usize>) -> Vec<Span> {
+    let code = code_spans(text, range);
+    let words = &text[range.clone()];
+    let bytes = words.as_bytes();
+    let base = range.start;
+    let in_code = |at: usize| code.iter().any(|span| span.open.start <= base + at && base + at < span.close.end);
+    let mut tokens = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        if in_code(at) {
+            at += 1;
+            continue;
+        }
+        match bytes[at] {
+            b'\\' => at += 2,
+            stroke @ (b'*' | b'~') => {
+                let run = bytes[at..].iter().take_while(|byte| **byte == stroke).count();
+                let opens = words[at + run..].chars().next().is_some_and(|c| !c.is_whitespace());
+                let closes = words[..at].chars().next_back().is_some_and(|c| !c.is_whitespace());
+                let here = base + at;
+                let token = |mark: Mark, at: Range<usize>| Token { mark, at, opens, closes };
+                match (stroke, run) {
+                    (b'*', 1) => tokens.push(token(Mark::Italic, here..here + 1)),
+                    (b'*', 2) => tokens.push(token(Mark::Bold, here..here + 2)),
+                    // Three stars open both marks or close both, and what opened last closes first.
+                    (b'*', 3) if closes && !opens => {
+                        tokens.push(token(Mark::Bold, here..here + 2));
+                        tokens.push(token(Mark::Italic, here + 2..here + 3));
+                    }
+                    (b'*', 3) => {
+                        tokens.push(token(Mark::Italic, here..here + 1));
+                        tokens.push(token(Mark::Bold, here + 1..here + 3));
+                    }
+                    (b'~', 2) => tokens.push(token(Mark::Strike, here..here + 2)),
+                    _ => {}
+                }
+                at += run;
+            }
+            b'<' if words[at..].starts_with("<u>") => {
+                tokens.push(Token { mark: Mark::Underline, at: base + at..base + at + 3, opens: true, closes: false });
+                at += 3;
+            }
+            b'<' if words[at..].starts_with("</u>") => {
+                tokens.push(Token { mark: Mark::Underline, at: base + at..base + at + 4, opens: false, closes: true });
+                at += 4;
+            }
+            _ => at += 1,
+        }
+    }
+    let mut spans = code;
+    let mut open: Vec<Token> = Vec::new();
+    for token in tokens {
+        if token.closes
+            && let Some(found) = open.iter().rposition(|before| before.mark == token.mark)
+        {
+            let opener = open.remove(found);
+            // What was opened after it and never closed is not a mark.
+            open.truncate(found);
+            spans.push(Span { mark: token.mark, open: opener.at, close: token.at });
+        } else if token.opens {
+            open.push(token);
+        }
+    }
+    spans.sort_by_key(|span| span.open.start);
+    spans
+}
+
+// ---- the words of a selection -------------------------------------------------------------------------------------------------
+
+/// The words of one line that a selection covers, without the spaces at their ends, and the words of the line they are among.
+struct Segment {
+    words: Range<usize>,
+    line_words: Range<usize>,
+}
+
+fn segments(text: &str, lines: &[Range<usize>], first: usize, last: usize, sel: &Range<usize>) -> Vec<Segment> {
+    (first..=last)
+        .filter_map(|at| {
+            let line = &lines[at];
+            let line_words = lead_of(text, line).words..line.end;
+            let (from, to) = (sel.start.max(line_words.start), sel.end.min(line_words.end));
+            if from >= to {
+                return None;
+            }
+            let words = trimmed(text, from..to);
+            (!words.is_empty()).then_some(Segment { words, line_words })
+        })
+        .collect()
+}
+
+/// The innermost mark of its kind that holds all of `words`.
+fn covering(spans: &[Span], mark: Mark, words: &Range<usize>) -> Option<Span> {
+    spans.iter().filter(|span| span.mark == mark && span.open.start <= words.start && words.end <= span.close.end).min_by_key(|span| span.whole().len()).cloned()
+}
+
+fn mark_is_on(text: &str, lines: &[Range<usize>], (first, last): (usize, usize), sel: &Range<usize>, mark: Mark) -> bool {
+    if sel.is_empty() {
+        let line = &lines[first];
+        let start = lead_of(text, line).words;
+        let caret = sel.start.max(start);
+        return spans_in(text, &(start..line.end)).iter().any(|span| span.mark == mark && span.open.end <= caret && caret <= span.close.start);
+    }
+    let segments = segments(text, lines, first, last, sel);
+    !segments.is_empty() && segments.iter().all(|segment| covering(&spans_in(text, &segment.line_words), mark, &segment.words).is_some())
+}
+
+/// The lines that a block command is about: the ones that are not blank, or the one line there is.
+fn counted(text: &str, lines: &[Range<usize>], first: usize, last: usize) -> Vec<usize> {
+    let some: Vec<usize> = (first..=last).filter(|at| !text[lines[*at].clone()].trim().is_empty()).collect();
+    if some.is_empty() && first == last { vec![first] } else { some }
+}
+
+fn block_is_on(text: &str, lines: &[Range<usize>], (first, last): (usize, usize), block: Block) -> bool {
+    let counted = counted(text, lines, first, last);
+    !counted.is_empty()
+        && counted.iter().all(|at| {
+            let lead = lead_of(text, &lines[*at]);
+            match block {
+                Block::Bullet => matches!(lead.marker, Some((Marker::Bullet, _))),
+                Block::Ordered => matches!(lead.marker, Some((Marker::Ordered, _))),
+                Block::Quote => lead.quotes > 0,
+                Block::Code => false,
+            }
+        })
+}
+
+// ---- what the bar asks ------------------------------------------------------------------------------------------------------
+
+// ---- commands -------------------------------------------------------------------------------------------------------------------
+
+/// A change of some bytes that a command makes, with the part of the new words that stays selected, counted from their start.
+struct Piece {
+    old: Range<usize>,
+    new: String,
+    select: Range<usize>,
+}
+
+/// The pieces, from the first to the last and apart from one another, as one edit: what lies between them stays.
+fn splice(text: &str, pieces: Vec<Piece>) -> Option<Edit> {
+    let start = pieces.first()?.old.start;
+    let end = pieces.last()?.old.end;
+    let mut insert = String::new();
+    let mut at = start;
+    let mut select = 0..0;
+    for (number, piece) in pieces.iter().enumerate() {
+        insert.push_str(&text[at..piece.old.start]);
+        if number == 0 {
+            select.start = insert.len() + piece.select.start;
+        }
+        let from = insert.len();
+        insert.push_str(&piece.new);
+        if number + 1 == pieces.len() {
+            select.end = from + piece.select.end;
+        }
+        at = piece.old.end;
+    }
+    Some(Edit { range: start..end, insert, select: start + select.start..start + select.end })
+}
+
+/// `words` with `mark` round what is not blank in it, the spaces at its ends staying outside.
+fn wrapped(words: &str, open: &str, close: &str) -> String {
+    let inner = words.trim();
+    if inner.is_empty() {
+        return words.to_string();
+    }
+    let head = words.len() - words.trim_start().len();
+    let tail = words.len() - words.trim_end().len();
+    format!("{}{open}{inner}{close}{}", &words[..head], &words[words.len() - tail..])
+}
+
+/// Turns `mark` on for the selection, or off when it is on for all of it. A selection with no words is the place to write the pair of a mark, with
+/// the caret between, or the mark that the caret is inside is taken away. Nothing for words inside a block of code.
+pub(crate) fn toggle_mark(text: &str, sel: Range<usize>, mark: Mark) -> Option<Edit> {
+    let sel = clean(text, &sel);
+    let lines = line_ranges(text);
+    let rows = covered(&lines, &sel);
+    let fences = fences_of(text, &lines);
+    if (rows.0..=rows.1).any(|at| fence_of(&fences, at).is_some()) {
+        return None;
+    }
+    if sel.is_empty() {
+        return toggle_at_caret(text, &lines[rows.0], sel.start, mark);
+    }
+    let segments = segments(text, &lines, rows.0, rows.1, &sel);
+    if segments.is_empty() {
+        return None;
+    }
+    let on = mark_is_on(text, &lines, rows, &sel, mark);
+    let pieces = segments
+        .iter()
+        .filter_map(|segment| {
+            let spans = spans_in(text, &segment.line_words);
+            if on { unmarked(text, &spans, mark, &segment.words) } else { marked(text, &spans, mark, &segment.words) }
+        })
+        .collect();
+    splice(text, pieces)
+}
+
+/// The words taken out of the mark that holds them: the mark closes before them and opens again after them, when there is more of it on either side.
+fn unmarked(text: &str, spans: &[Span], mark: Mark, words: &Range<usize>) -> Option<Piece> {
+    let span = covering(spans, mark, words)?;
+    let mut inner = span.inner();
+    // Code that has a space at each end because it holds a back tick there (`` ` a ` ``) gives those two spaces back.
+    let held = &text[inner.clone()];
+    if mark == Mark::Code && held.starts_with(' ') && held.ends_with(' ') && !held.trim().is_empty() {
+        inner = inner.start + 1..inner.end - 1;
+    }
+    let part = words.start.max(inner.start)..words.end.min(inner.end);
+    if part.start >= part.end {
+        return None;
+    }
+    let (open, close) = (&text[span.open.clone()], &text[span.close.clone()]);
+    let before = wrapped(&text[inner.start..part.start], open, close);
+    let after = wrapped(&text[part.end..inner.end], open, close);
+    let select = before.len()..before.len() + part.len();
+    Some(Piece { old: span.whole(), new: format!("{before}{}{after}", &text[part]), select })
+}
+
+/// The words in the mark: every mark of the same kind that they touch is joined into the one, and the marks that only part of the words are inside are taken in whole,
+/// so that no two marks cross.
+fn marked(text: &str, spans: &[Span], mark: Mark, words: &Range<usize>) -> Option<Piece> {
+    let mut whole = words.clone();
+    loop {
+        let mut grown = false;
+        for span in spans {
+            let touches = span.open.start < whole.end && whole.start < span.close.end;
+            let inside = whole.start <= span.open.start && span.close.end <= whole.end;
+            let around = span.open.start <= whole.start && whole.end <= span.close.end;
+            // The code that holds the words is taken in whole too: no mark is written inside a run of code.
+            if touches && !inside && (!around || (span.mark == Mark::Code && mark != Mark::Code)) {
+                whole = whole.start.min(span.open.start)..whole.end.max(span.close.end);
+                grown = true;
+            }
+        }
+        if !grown {
+            break;
+        }
+    }
+    // What is dropped from the words: the strokes of the marks of the same kind, and for code the strokes of all the others, which code does not read.
+    let mut dropped: Vec<Range<usize>> = spans
+        .iter()
+        .filter(|span| span.mark == mark || (mark == Mark::Code && span.mark != Mark::Code))
+        .filter(|span| whole.start <= span.open.start && span.close.end <= whole.end)
+        .flat_map(|span| [span.open.clone(), span.close.clone()])
+        .collect();
+    dropped.sort_by_key(|range| range.start);
+    let mut inner = String::new();
+    let mut at = whole.start;
+    for range in &dropped {
+        inner.push_str(&text[at..range.start]);
+        at = range.end;
+    }
+    inner.push_str(&text[at..whole.end]);
+    let (open, close) = if mark == Mark::Code {
+        let fence = ticks_for(&inner, 1);
+        let pad = inner.starts_with('`') || inner.ends_with('`');
+        if pad { (format!("{fence} "), format!(" {fence}")) } else { (fence.clone(), fence) }
+    } else {
+        (mark.open().to_string(), mark.close().to_string())
+    };
+    let select = open.len()..open.len() + inner.len();
+    Some(Piece { old: whole, new: format!("{open}{inner}{close}"), select })
+}
+
+/// A mark with no words selected: its pair with the caret between, or the pair that holds the caret taken away.
+fn toggle_at_caret(text: &str, line: &Range<usize>, caret: usize, mark: Mark) -> Option<Edit> {
+    let start = lead_of(text, line).words;
+    let caret = caret.max(start);
+    if let Some(pair) = empty_pair(text, caret, mark) {
+        return Some(Edit { select: pair.start..pair.start, range: pair, insert: String::new() });
+    }
+    let spans = spans_in(text, &(start..line.end));
+    let holding = spans.iter().filter(|span| span.mark == mark && span.open.end <= caret && caret <= span.close.start).min_by_key(|span| span.whole().len());
+    if let Some(span) = holding {
+        let at = span.whole().start + (caret - span.open.end);
+        return Some(Edit { range: span.whole(), insert: text[span.inner()].to_string(), select: at..at });
+    }
+    let at = caret + mark.open().len();
+    Some(Edit { range: caret..caret, insert: format!("{}{}", mark.open(), mark.close()), select: at..at })
+}
+
+/// The pair of `mark` with nothing between it, that the caret stands in. It holds no words, so no span finds it, and a run of the same stroke that is longer than
+/// the pair is another mark's (the caret inside `****` is bold's, and italic goes in beside it).
+fn empty_pair(text: &str, caret: usize, mark: Mark) -> Option<Range<usize>> {
+    let (open, close) = (mark.open(), mark.close());
+    let before = text[..caret].strip_suffix(open)?;
+    let after = text[caret..].strip_prefix(close)?;
+    if mark != Mark::Underline {
+        let stroke = open.chars().next()?;
+        if before.ends_with(stroke) || after.starts_with(stroke) {
+            return None;
+        }
+    }
+    Some(caret - open.len()..caret + close.len())
+}
+
+/// Turns `block` on for the lines of the selection, or off when it is on for all of them. A list or a quote is the lead of each line that is not blank; code
+/// is a fence round the lines, and a selection inside a fenced block takes the fences away.
+pub(crate) fn toggle_block(text: &str, sel: Range<usize>, block: Block) -> Option<Edit> {
+    let sel = clean(text, &sel);
+    let lines = line_ranges(text);
+    let rows = covered(&lines, &sel);
+    let fences = fences_of(text, &lines);
+    if block == Block::Code {
+        return toggle_code_block(text, &lines, &fences, rows);
+    }
+    if (rows.0..=rows.1).any(|at| fence_of(&fences, at).is_some()) {
+        return None;
+    }
+    let counted = counted(text, &lines, rows.0, rows.1);
+    if counted.is_empty() {
+        return None;
+    }
+    let on = block_is_on(text, &lines, rows, block);
+    let region = lines[rows.0].start..lines[rows.1].end;
+    let mut new_text = String::new();
+    // For each line: where its words began and where they begin now.
+    let mut moved = Vec::new();
+    let mut number = 1;
+    for (at, line) in lines.iter().enumerate().take(rows.1 + 1).skip(rows.0) {
+        if at > rows.0 {
+            new_text.push('\n');
+        }
+        let new_start = region.start + new_text.len();
+        if !counted.contains(&at) {
+            number = 1;
+            new_text.push_str(&text[line.clone()]);
+            moved.push((line.start, new_start));
+            continue;
+        }
+        let lead = lead_of(text, line);
+        let new = rewritten(text, line, &lead, block, on, number);
+        number += 1;
+        let words = (lead.words - line.start) as isize + new.len() as isize - line.len() as isize;
+        moved.push((lead.words, new_start + words as usize));
+        new_text.push_str(&new);
+    }
+    let map = |at: usize| {
+        let row = line_of(&lines, at).clamp(rows.0, rows.1) - rows.0;
+        let (old_words, new_words) = moved[row];
+        if at >= old_words { new_words + (at - old_words) } else { new_words }
+    };
+    Some(Edit { select: map(sel.start)..map(sel.end), range: region, insert: new_text })
+}
+
+/// The line with `block` put on, or taken off when `on`; `number` is the place of the line in a numbered list.
+fn rewritten(text: &str, line: &Range<usize>, lead: &Lead, block: Block, on: bool, number: u32) -> String {
+    let head = |end: usize| &text[line.start..end];
+    let tail = |from: usize| &text[from..line.end];
+    match (block, on) {
+        (Block::Bullet | Block::Ordered, true) => {
+            let at = lead.marker.as_ref().map_or(lead.marker_at, |(_, marker)| marker.start);
+            format!("{}{}", head(at), tail(lead.words))
+        }
+        (Block::Bullet | Block::Ordered, false) => {
+            let marker = if block == Block::Bullet { "- ".to_string() } else { format!("{number}. ") };
+            match &lead.marker {
+                Some((_, old)) => format!("{}{marker}{}", head(old.start), tail(lead.words)),
+                None => format!("{}{marker}{}", head(lead.marker_at), tail(lead.marker_at)),
+            }
+        }
+        (Block::Quote, true) => {
+            let quote = lead.first_quote.clone().unwrap_or(lead.marker_at..lead.marker_at);
+            format!("{}{}", head(quote.start), tail(quote.end))
+        }
+        (Block::Quote, false) if lead.quotes > 0 => line_words(text, line),
+        (Block::Quote, false) => format!("{}> {}", head(lead.indent_end), tail(lead.indent_end)),
+        (Block::Code, _) => line_words(text, line),
+    }
+}
+
+fn line_words(text: &str, line: &Range<usize>) -> String {
+    text[line.clone()].to_string()
+}
+
+/// Code as a block: a fence line before the lines and after them, or the two taken away when the selection is in a fenced block.
+fn toggle_code_block(text: &str, lines: &[Range<usize>], fences: &[Fence], rows: (usize, usize)) -> Option<Edit> {
+    let held = (rows.0..=rows.1).find_map(|at| fence_of(fences, at));
+    if let Some(fence) = held {
+        let body = fence.open + 1..if fence.closed { fence.close } else { fence.close + 1 };
+        let range = lines[fence.open].start..lines[fence.close].end;
+        let insert = if body.is_empty() { String::new() } else { text[lines[body.start].start..lines[body.end - 1].end].to_string() };
+        let select = range.start..range.start + insert.len();
+        return Some(Edit { range, insert, select });
+    }
+    let range = lines[rows.0].start..lines[rows.1].end;
+    let words = &text[range.clone()];
+    let fence = ticks_for(words, 3);
+    let from = range.start + fence.len() + 1;
+    Some(Edit { insert: format!("{fence}\n{words}\n{fence}"), select: from..from + words.len(), range })
+}
+
+// ---- links ----------------------------------------------------------------------------------------------------------------------

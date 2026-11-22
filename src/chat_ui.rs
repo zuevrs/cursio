@@ -371,6 +371,10 @@ use hidden_calls::{HideCalls, hides_call, hides_thoughts};
 mod limit_ahead;
 // The one value that the window sets and every thread reads, behind a lock: the registry of the scenes and the setting of the Thread's background keep it, in the program and in a test (b3012).
 mod process_slot;
+// The marks and the lists of the words in the field (`**bold**`, `- `, `1. `, a fence for code) as pure edits of the text; the commands that put them on the field and the keys that run them.
+mod prompt_marks;
+mod format_bar;
+mod view_format;
 
 // Where a gap or an edge of the Thread may stand is written down once, with the reason of each number, in `tests/thread_set.rs`, and two lints read the drawing
 // of 24 states at 410, 700 and 1100 points against it (`window_tests/thread_gaps_lint.rs`, `thread_edges_lint.rs`): a number that moves in the table below or in

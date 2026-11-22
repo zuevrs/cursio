@@ -1271,6 +1271,11 @@ impl ChatView {
                         cx.stop_propagation();
                         return;
                     }
+                    // A key that formats the words of the field (italic, underline, a list) while the keyboard is in it.
+                    if this.format_by_key(keys, window, cx) {
+                        cx.stop_propagation();
+                        return;
+                    }
                     // The bar over a selection is up: Escape takes it away wherever the keyboard is in the chat (a press that selected has put it in
                     // the words that were pressed), and stops there: it is not the stop of the agent.
                     if keys.key == "escape" && plain && this.close_selection_bar(window, cx) {
