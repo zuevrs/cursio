@@ -23,7 +23,8 @@ type Page = (VendorId, Way, &'static [&'static str], &'static [&'static str], Op
 /// Antigravity is the twelfth card: native by the registry of agents of 2026-11-18, which lists a build of its server for `windows-x86_64` and `windows-aarch64` (`agy_acp_server.exe`). Its card says where to
 /// look on a PC (it has the installer of a Unix shell only), and no page that was read names a folder or a need of it there, so its places stay empty.
 /// Devin CLI is native by the list of Agent Client Protocol programs of 2026-11-18, which gives it a zip for `windows-x86_64` and for `windows-aarch64` with the program at
-/// `bin\devin.exe`; where a PC puts it and what its shell must have beside it, no page that was read says, so no folder, no place and no need is written for it.
+/// `bin\devin.exe`; where a PC puts it and what its shell must have beside it, no page that was read says, so no folder of the program and no need is written for it. Mended to the new fact
+/// (the folder of its settings on a PC): its own docs name `%APPDATA%\devin` for `config.json` and `mcp_config.json`, so that one place is written (`devin_windows_tests`).
 const PAGES: [Page; 13] = [
     (VendorId::Claude, Way::Native, &[".local\\bin"], &[".local\\share\\claude", ".claude", ".claude.json"], Some("Node.js")),
     (VendorId::Codex, Way::Native, &[], &[], Some("Node.js")),
@@ -39,7 +40,7 @@ const PAGES: [Page; 13] = [
     // thing that was read is where its installer for Windows is (a script, in the words of its card), which no cell of this row holds.
     (VendorId::Hermes, Way::Unknown, &[], &[], None),
     (VendorId::Antigravity, Way::Native, &[], &[], None),
-    (VendorId::Devin, Way::Native, &[], &[], None),
+    (VendorId::Devin, Way::Native, &[], &["AppData\\Roaming\\devin"], None),
 ];
 
 #[test]
@@ -54,6 +55,13 @@ fn the_nine_cards_say_of_windows_what_the_saved_pages_say_and_nothing_more() {
     }
 }
 
+/// The cards whose folder on a PC is not the folder they have everywhere else: what the real program was SEEN to use on a Mac is not where its docs put it on a PC, so the card says each
+/// (`cfg!(windows)` in its `default_home_rel`) and the slice says the PC's. The folder is written here as the slice writes a place, so that the check below is asked on every system and not
+/// only on a PC. The list only shrinks: a card whose two folders are one again is taken off it.
+const HOME_ON_A_PC: &[(VendorId, &str)] = &[(VendorId::Devin, "AppData\\Roaming\\devin")];
+
+// Mended to the new fact (Devin's folder is a PC's own on a PC): the folder that a card has on a PC is the one in `HOME_ON_A_PC` where its card has two, and its `default_home_rel` where it has
+// one; on a PC the card says that same folder itself.
 #[test]
 fn the_places_of_a_card_on_windows_keep_its_own_home_and_its_mcp_file_where_it_names_them() {
     for id in VendorId::ALL {
@@ -61,8 +69,14 @@ fn the_places_of_a_card_on_windows_keep_its_own_home_and_its_mcp_file_where_it_n
         if spec.windows.places.is_empty() {
             continue;
         }
-        let home = spec.default_home_rel.replace('/', "\\");
-        assert!(spec.windows.places.contains(&home.as_str()), "{id:?}: its home folder {home} is among its places on Windows {:?}", spec.windows.places);
+        let own = spec.default_home_rel.replace('/', "\\");
+        let home = HOME_ON_A_PC.iter().find(|(listed, _)| *listed == id).map_or(own.as_str(), |(_, folder)| *folder);
+        if cfg!(windows) {
+            assert_eq!(own, home, "{id:?}: on a PC the card has the folder that the slice has");
+        } else {
+            assert_eq!(own != home, HOME_ON_A_PC.iter().any(|(listed, _)| *listed == id), "{id:?}: it is on the list of the cards that have another folder on a PC if and only if the folders differ");
+        }
+        assert!(spec.windows.places.contains(&home), "{id:?}: its home folder {home} is among its places on Windows {:?}", spec.windows.places);
         if let Some(mcp) = spec.mcp_config_rel.filter(|_| spec.mcp_config_in_home_root) {
             assert!(spec.windows.places.contains(&mcp), "{id:?}: the file of its MCP servers {mcp} is among its places on Windows {:?}", spec.windows.places);
         }

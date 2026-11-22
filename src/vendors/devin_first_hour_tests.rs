@@ -58,7 +58,8 @@ fn the_sign_in_of_devin_is_the_command_of_its_page_and_the_key_of_its_acp_server
     assert_eq!((check.files, check.vars, check.command), (&[CREDENTIALS][..], &["WINDSURF_API_KEY"][..], None));
     assert_eq!(signed_in_from(&check, &|name| name == "WINDSURF_API_KEY", &|_| false, None), Some(true));
     assert_eq!(signed_in_from(&check, &|_| false, &|file| file == CREDENTIALS, None), Some(true), "the file that the program keeps once it is signed in");
-    assert_eq!(signed_in_from(&check, &|_| false, &|file| file == ".config/devin/config.json", None), None, "its settings file is there on its first run, signed in or not");
+    let settings = format!("{}/config.json", devin().default_home_rel);
+    assert_eq!(signed_in_from(&check, &|_| false, &|file| file == settings, None), None, "its settings file is there on its first run, signed in or not");
     assert_eq!(signed_in_from(&check, &|_| false, &|_| false, None), None, "nothing says it is signed out: a person who is not asked is not told so");
     // Mended to the new fact (the real look of the card): its folder is `~/.config/devin`, which was SEEN and is no guess; it still says nothing of whether the program is here, because
     // a folder stays when a program is taken off, so the program has to be (the line used to say that the name of the folder was a guess).
