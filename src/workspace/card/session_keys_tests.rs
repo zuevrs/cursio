@@ -9,7 +9,7 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 
 /// A key pressed where the keyboard is, and the frames after it.
-fn press_key(cx: &mut TestAppContext, handle: AnyWindowHandle, keystroke: &str) {
+pub(super) fn press_key(cx: &mut TestAppContext, handle: AnyWindowHandle, keystroke: &str) {
     cx.update_window(handle, |_, window, cx| {
         window.press(keystroke, cx);
         window.render_frame(cx);
@@ -20,13 +20,13 @@ fn press_key(cx: &mut TestAppContext, handle: AnyWindowHandle, keystroke: &str) 
 }
 
 /// The keyboard given to the list, as the key that opens the panel does (`focus_sessions_panel`).
-fn focus_the_list(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) {
+pub(super) fn focus_the_list(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) {
     cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.focus_sessions_panel(window, cx))).expect("the window is open");
     cx.run_until_parked();
 }
 
 /// Where the row that has the ring is (left, top, width, height), when one has.
-fn ringed(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Option<[f32; 4]> {
+pub(super) fn ringed(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Option<[f32; 4]> {
     spots(cx, handle, "session-").get("session-ringed").copied()
 }
 

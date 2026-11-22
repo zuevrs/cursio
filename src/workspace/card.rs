@@ -267,11 +267,16 @@ pub(super) struct Card {
     arrived: std::cell::Cell<Option<(usize, Instant)>>,
     /// The row that has the keyboard in the Sessions panel (running rows first, then earlier rows).
     pub(super) session_pick: usize,
+    /// The place in the walk that a key moved the ring to and that no frame has brought into view yet: the frame that draws that row turns the list to it
+    /// (`walked_to`, `card_sessions`, `earlier_section`) and clears it.
+    bring_pick: std::cell::Cell<Option<usize>>,
     /// The sessions are drawn as the body of the group `Earlier` in the list of tabs and not as the panel at the left, as this frame has it (`Workspace::render` sets it before anything
     /// else reads it): that body has no rows for the agents at work and no group `Running` (the tabs above are those rows, and `Join a session` is the door to the rest), so the keys
     /// count none and no group is drawn or told to a script. What runs is still read (`running_now`): a session that runs and that no pane holds is no row of the body's
     /// earlier ones while it runs (his A904), and an ordinary one when it stops.
     pub(super) in_list: std::cell::Cell<bool>,
+    /// The pane that was in front when the list was last drawn once it had a box: when another comes to the front, its row is brought into view, once.
+    front_seen: std::cell::Cell<Option<PaneId>>,
     /// The row that has the keyboard in the Changes panel (in visual order across groups).
     pub(super) change_pick: usize,
     /// Reusable `FocusHandle`s for controls and lists in the side panels, keyed by stop name.
@@ -1991,9 +1996,21 @@ impl Workspace {
             .flex_col();
         // How many children of the list stand over the earlier sessions: the section below is told where it begins by them (`section_above`).
         // No word stands over the rows that are at work: they come first, with the state word at their end.
+        // The agent that comes to the front is brought into view, once: its row may stand far down a list of many. The list is turned the least that shows the
+        // row whole and not at all when it is seen already, and not before the list has a box to turn within (the first frame has none); a hand that scrolls
+        // away afterwards is let be, since nothing asks again until another pane comes to the front. The row that a key walked to is brought in the same way.
+        let front = self.tabs.get(self.active).map(|tab| tab.focused);
+        let front_came = bound_h > 0.0 && self.files.card.front_seen.replace(front) != front;
         let mut before = 0usize;
         for (ix, line) in running.iter().enumerate() {
             let row_focused = ringed && self.files.card.session_pick == ix;
+            let keyed = self.files.card.bring_pick.get() == Some(ix);
+            if keyed {
+                self.files.card.bring_pick.set(None);
+            }
+            if keyed || (front_came && line.agent.key.0 == self.machine && Some(line.agent.key.1) == front) {
+                scroll.scroll_to_item(before);
+            }
             list = list.child(self.running_row(ix, line, row_focused, cx));
             // A manager has what its panes did under its row, before the panes themselves.
             let feed = self.feed_section(ix, line, rect.w, window, cx);
@@ -2039,6 +2056,8 @@ impl Workspace {
         let theme = self.theme;
         let agent = &line.agent;
         let pane = agent.key.1;
+        // The agent whose tab is in front has the tone that the list of tabs gives its tab: among rows that are all at work it is the one on the screen.
+        let front = agent.key.0 == self.machine && self.tabs.get(self.active).is_some_and(|tab| tab.focused == pane);
         let ring = match agent.look {
             rail::Look::Working => Some(theme.working()),
             rail::Look::Waiting => Some(theme.waiting),
@@ -2121,6 +2140,7 @@ impl Workspace {
         let slot = calm::slot(meta, actions, group.clone());
         let row = calm::list_row(("session-running", ix), calm::session_row_height() + taller, theme)
             .group(group)
+            .when(front, |row| picked_row(row, theme))
             .when(row_focused, |row| session_rows::ringed_stop(row, theme))
             // A pane that another one began stands in a step from the edge, and nothing comes before its mark.
             .when(kid, |row| row.pl(px(crate::design::SM + family_rows::INDENT)))
@@ -2152,6 +2172,9 @@ impl Workspace {
             }),
             move || format!("session-running-{ix}"),
         );
+        // A script, and a test, tell the row of the agent in front by its name. It does not start with `session-running-`: what counts the rows at work by that
+        // prefix (the tests of this panel, `layout/check.py`) would count this one twice.
+        let shown = if front { probe::named(shown, || "front-agent-row".to_string()) } else { shown };
         // An agent that has come to work arrives in the list: the row fades in, once, where motion is wanted.
         widgets::eased(widgets::moves(), shown, ("session-running-in", pane as usize), widgets::FADE, |row, done| row.opacity(done))
     }
