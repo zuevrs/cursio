@@ -5,7 +5,7 @@
 use super::names::{At, Names, POINTING, bounded, command_in, flag_names, machine_lines, pane_lines, render, tab_lines};
 use super::*;
 use crate::config::Config;
-use crate::wire::{PaneInfo, pane_info_for_test};
+use crate::wire::{PaneInfo, is_turning, pane_info_for_test};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
@@ -102,6 +102,27 @@ fn what_is_said_beside_a_name_is_one_short_line() {
     let panes = vec![PaneInfo { name: Some(format!("{}{family}", "a".repeat(48))), ..pane_info_for_test(2) }];
     let said = &pane_lines(&panes)[0].1;
     assert!(said == &"a".repeat(48) || said.ends_with(family), "{said:?}");
+}
+
+#[test]
+fn what_is_said_beside_a_name_holds_no_control_character_whoever_chose_the_words() {
+    // The program that a pane runs and the folder that it stands in are named by a stranger on a Unix computer, and a shell prints the words beside a
+    // name as they are: an escape in one of them is run by the terminal that shows the menu, and a mark that turns the line round reads another line.
+    let hostile = "\u{1b}]0;title\u{7}\u{1b}[31mred\u{9b}1m\u{202e}\u{85}end\u{1b}";
+    let panes = vec![
+        PaneInfo { process: hostile.into(), ..pane_info_for_test(1) },
+        PaneInfo { process: String::new(), cwd: Some(hostile.into()), ..pane_info_for_test(2) },
+        PaneInfo { name: Some(hostile.into()), ..pane_info_for_test(3) },
+        PaneInfo { tab: Some(4), process: hostile.into(), cwd: Some(hostile.into()), ..pane_info_for_test(4) },
+        PaneInfo { tab: Some(5), name: Some(hostile.into()), ..pane_info_for_test(5) },
+    ];
+    let lines: Vec<(String, String)> = pane_lines(&panes).into_iter().chain(tab_lines(&panes)).collect();
+    assert_eq!(lines.len(), 7);
+    for (id, about) in &lines {
+        assert!(!about.chars().any(|ch| ch.is_control() || is_turning(ch)), "{id}: {about:?}");
+        assert!(about.contains("red"), "{id}: the words that are left are still the words: {about:?}");
+        assert_eq!(about, about.trim(), "{id}: {about:?}");
+    }
 }
 
 #[test]

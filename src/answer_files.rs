@@ -33,7 +33,7 @@ pub enum Refused {
     TooLarge { name: String },
     /// It is a folder, or it is not there.
     NotAFile { name: String },
-    /// Its name has a line break or another control character in it, which would put a line of its own in the words of the answer.
+    /// Its name has a line break or another control character in it (U+2028 and U+2029 too), which would put a line of its own in the words of the answer.
     NameBreaks { name: String },
 }
 
@@ -53,7 +53,7 @@ impl Refused {
 /// character in it (a name with a line break is what is refused, and must not break the line that says so).
 fn name_of(path: &str) -> String {
     let last = Some(crate::os_paths::last_part(path)).filter(|name| !name.is_empty()).unwrap_or(path);
-    let clean: String = last.chars().map(|letter| if letter.is_control() { ' ' } else { letter }).collect();
+    let clean: String = last.chars().map(|letter| if letter.is_control() || matches!(letter, '\u{2028}' | '\u{2029}') { ' ' } else { letter }).collect();
     let head = graphemes::head(&clean, NAME_CHARS);
     if head.len() < clean.len() { format!("{head}\u{2026}") } else { clean }
 }
@@ -77,7 +77,7 @@ pub fn admit(held: &[String], offered: &[Offer<'_>]) -> (Vec<String>, Vec<Refuse
         let size = offer.size.filter(|_| offer.is_file);
         if size.is_none() {
             refused.push(Refused::NotAFile { name });
-        } else if offer.path.chars().any(char::is_control) {
+        } else if offer.path.chars().any(|letter| letter.is_control() || matches!(letter, '\u{2028}' | '\u{2029}')) {
             refused.push(Refused::NameBreaks { name });
         } else if size.is_some_and(|size| size > MOST_BYTES) {
             refused.push(Refused::TooLarge { name });
@@ -190,6 +190,18 @@ mod tests {
         let name = words.split(" is not attached").next().unwrap();
         assert!(name.chars().count() <= NAME_CHARS + 1, "{name:?}");
         assert_eq!(name.trim_end_matches('\u{2026}').matches(family).count() * family.chars().count(), name.trim_end_matches('\u{2026}').chars().count(), "only whole families");
+    }
+
+    #[test]
+    fn a_name_with_a_line_or_paragraph_separator_is_refused_as_one_with_a_line_break_is() {
+        // U+2028 and U+2029 end a line for a reader of Unicode text and are no control characters (`char::is_control` does not hold them): a name with one
+        // would put a line of its own in the words of the answer, and in the line that refuses it.
+        for separator in ['\u{2028}', '\u{2029}'] {
+            let path = format!("/p/one{separator}two.txt");
+            let (kept, refused) = admit(&[], &[is_file(&path, 5)]);
+            assert!(kept.is_empty(), "{path:?} is attached, and its name ends a line of the words");
+            assert_eq!(refused, [Refused::NameBreaks { name: "one two.txt".into() }], "{path:?}");
+        }
     }
 
     #[test]

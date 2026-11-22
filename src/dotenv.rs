@@ -90,11 +90,12 @@ fn written(value: &str) -> String {
     quoted
 }
 
-/// What the line sets, if it sets a name: what stands before the name (the indent and `export `), and the name. A comment, a blank line and anything
-/// that is not `NAME=` is none.
+/// What the line sets, if it sets a name: what stands before the name (the mark that a Windows editor puts in front of a file, the indent and `export `),
+/// and the name. A comment, a blank line and anything that is not `NAME=` is none.
 fn sets(line: &str) -> Option<(&str, &str)> {
     let body = line.trim_end_matches('\r');
-    let indent = body.len() - body.trim_start().len();
+    let mark = if body.starts_with('\u{feff}') { '\u{feff}'.len_utf8() } else { 0 };
+    let indent = body.len() - body[mark..].trim_start().len();
     let rest = &body[indent..];
     if rest.starts_with('#') {
         return None;

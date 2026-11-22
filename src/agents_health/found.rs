@@ -194,7 +194,8 @@ fn hooks_standing(card: &VendorSpec, folder: &Path) -> Option<welcome::Standing>
 
 /// The version that a program's own place says, with nothing run: the package that an npm shim on Windows names beside it, the nearest name along its
 /// real path that reads as a version (`versions/2.1.310`, `Caskroom/codex/0.162.0`), or the nearest `package.json` above it (an npm install on a Unix).
-/// None where none says.
+/// None where none says. No package file is looked for above a script of Windows (`.cmd`, `.bat`): npm leaves one beside the package that it runs and not in it, so the file above it is
+/// that of some project of the person's.
 pub(super) fn version_at(program: &Path) -> Option<String> {
     if let Some(folder) = shim_package(program)
         && let Some(version) = package_version(&folder.join("package.json"))
@@ -202,13 +203,15 @@ pub(super) fn version_at(program: &Path) -> Option<String> {
         return Some(version);
     }
     let real = std::fs::canonicalize(program).unwrap_or_else(|_| program.to_path_buf());
+    let script = real.extension().is_some_and(|ending| ending.eq_ignore_ascii_case("cmd") || ending.eq_ignore_ascii_case("bat"));
     let mut place = Some(real.as_path());
     for _ in 0..LEVELS {
         let here = place?;
         if let Some(version) = here.file_name().and_then(|name| name.to_str()).and_then(installed_in) {
             return Some(version);
         }
-        if here.is_dir()
+        if !script
+            && here.is_dir()
             && let Some(version) = package_version(&here.join("package.json"))
         {
             return Some(version);
@@ -324,3 +327,6 @@ pub(super) fn count_sessions(dir: &Path) -> Sessions {
     }
     Sessions::Counted { n, more: false }
 }
+
+#[cfg(test)]
+mod script_tests;

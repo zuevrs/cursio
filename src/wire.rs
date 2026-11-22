@@ -306,13 +306,13 @@ pub fn tidy_answer(text: &str) -> Option<String> {
 }
 
 /// The message of a status as it is kept, by what the status says: an agent that is done leaves the words of its answer (`tidy_answer`), a
-/// failure is the agent's error as one plain line (the marks that show nothing are gone, `without_unseen`, as `error_line::plain` has it where
-/// the engine takes the failure in: a hook of an agent in a terminal says its error here), and whatever else it says (a question, a step) is kept
-/// as it was said, in one line (`tidy_message`).
+/// failure is the agent's error as one plain line (the marks that show nothing and each escape sequence are gone, `without_unseen` and
+/// `escapes::without_escapes`, as `error_line::plain` has it where the engine takes the failure in: a hook of an agent in a terminal says its
+/// error here), and whatever else it says (a question, a step) is kept as it was said, in one line (`tidy_message`).
 pub fn tidy_said(state: Option<AgentState>, text: &str) -> Option<String> {
     match state {
         Some(AgentState::Done) => tidy_answer(text),
-        Some(AgentState::Error) => tidy_message(&without_unseen(text)),
+        Some(AgentState::Error) => tidy_message(&without_unseen(&crate::escapes::without_escapes(text))),
         _ => tidy_message(text),
     }
 }

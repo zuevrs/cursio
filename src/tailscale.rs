@@ -101,18 +101,26 @@ pub fn ask_once(machine: &str, host: &str, on_done: impl FnOnce(Option<String>) 
         .name("tailscale status".into())
         .spawn(move || {
             let note = query_status(&name, &host);
-            let waiters = {
-                let mut state = episodes().lock().unwrap_or_else(|e| e.into_inner());
-                let prev = state.insert(name.clone(), Episode::Done(note.clone()));
-                match prev {
-                    Some(Episode::Running(waiters)) => waiters,
-                    _ => Vec::new(),
-                }
-            };
+            let waiters = end_episode(&name, note.clone());
             for waiter in waiters {
                 waiter(note.clone());
             }
         });
+}
+
+/// Writes the answer of a query down as the end of the episode of `name` and gives back the ones that waited for it, to be told. Only an episode that is still running takes
+/// an answer: one that `clear_episode` ended (the connection came up while the query was on the way) or that another query of the name has answered has no one to be answered,
+/// and what is put down for it would stand for the next failure, which `ask_once` finds done and asks nothing for.
+fn end_episode(name: &str, note: Option<String>) -> Vec<Waiter> {
+    let mut state = episodes().lock().unwrap_or_else(|e| e.into_inner());
+    let Some(episode) = state.get_mut(name) else { return Vec::new() };
+    if !matches!(episode, Episode::Running(_)) {
+        return Vec::new();
+    }
+    match std::mem::replace(episode, Episode::Done(note)) {
+        Episode::Running(waiters) => waiters,
+        Episode::Done(_) => Vec::new(),
+    }
 }
 
 fn query_status(name: &str, host: &str) -> Option<String> {
@@ -426,3 +434,6 @@ mod tests {
         assert_eq!(installed_dirs(|_| Some(OsString::from("Program Files"))), [PathBuf::from(r"C:\Program Files\Tailscale")], "a relative one is no place");
     }
 }
+
+#[cfg(test)]
+mod episode_tests;
