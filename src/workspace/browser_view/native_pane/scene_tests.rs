@@ -17,33 +17,45 @@ pub(super) type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Work
 
 const SHELL: PaneId = 7800;
 
-/// Where the stand-in was told to go.
+/// What the stand-in was told: the addresses it was sent to, how it was told to go (`Go`), where the page's container was put (`None`: hidden), who it gave the keyboard to (`true`:
+/// the page), and what was run in the page.
 #[derive(Default)]
 pub(super) struct Went {
     pub(super) to: RefCell<Vec<String>>,
+    pub(super) moves: RefCell<Vec<Go>>,
+    pub(super) placed: RefCell<Vec<Option<Bounds<Pixels>>>>,
+    pub(super) keyboard: RefCell<Vec<bool>>,
+    pub(super) scripts: RefCell<Vec<String>>,
 }
 
 struct StandIn(Rc<Went>);
 
 impl Host for StandIn {
-    fn place(&self, _window: &mut Window, _bounds: Option<Bounds<Pixels>>) {}
+    fn place(&self, _window: &mut Window, bounds: Option<Bounds<Pixels>>) {
+        self.0.placed.borrow_mut().push(bounds);
+    }
     fn open(&self, _tab: TabId, _url: &str) -> Result<(), String> {
         Ok(())
     }
     fn select(&self, _tab: TabId) {}
     fn close(&self, _tab: TabId) {}
     fn go(&self, _tab: TabId, to: Go) {
+        self.0.moves.borrow_mut().push(to.clone());
         if let Go::Url(url) = to {
             self.0.to.borrow_mut().push(url);
         }
     }
     fn zoom(&self, _tab: TabId, _zoom: f64) {}
     fn find(&self, _tab: TabId, _text: &str, _backwards: bool) {}
-    fn script(&self, _tab: TabId, _source: &str) {}
+    fn script(&self, _tab: TabId, source: &str) {
+        self.0.scripts.borrow_mut().push(source.to_string());
+    }
     fn inspect(&self, _tab: TabId) -> bool {
         false
     }
-    fn focus(&self, _on: bool) {}
+    fn focus(&self, on: bool) {
+        self.0.keyboard.borrow_mut().push(on);
+    }
     fn has_focus(&self) -> bool {
         false
     }
