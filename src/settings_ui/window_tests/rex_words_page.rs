@@ -64,6 +64,8 @@ fn the_computers_page_says_where_its_list_is_kept_and_when_it_connects_once_ther
             })
             .expect("the window is open");
         assert_eq!(last.1, stands, "the page of {} computers has its last line {}", config.machines.len(), if stands { "as it is" } else { "none" });
-        assert_eq!(last.0, if stands { 4 } else { 3 }, "three blocks, and the line under them where there is a list");
+        // Mended to the NEW fact (his A1046c): where there is a list the page has the switch `Only online` after the three blocks and before the line, so the page with a list is five
+        // items (the three blocks, the switch, the line); a page with none is the three blocks, as it was.
+        assert_eq!(last.0, if stands { 5 } else { 3 }, "three blocks, the switch `Only online` and the line under them where there is a list");
     }
 }
