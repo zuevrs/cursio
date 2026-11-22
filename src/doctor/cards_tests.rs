@@ -284,12 +284,13 @@ fn the_text_has_two_lines_for_each_agent_and_says_what_the_json_says() {
     assert!(dsh.contains("tools: http") && dsh.contains("wake: resume") && dsh.contains("quirks: 6"), "{dsh}");
     // Mended to the new fact (the places of the four cards after dsh): they stand in the order of the registry, two lines each, Droid at 18, Hermes Agent at 20, Antigravity at 22 and
     // Devin at 24. Each of the packs wrote its own card as the one after dsh or as the end of the text, and the merge kept all three, so each card takes ITS two lines now.
-    // Droid: the program line of its Thread, no quirks, no session files read, and the floor of its power (a plain start only reads). Mended to the new fact (the real Droid 1.17.0, 2026-11-21, `droid_hooks_tests`):
-    // its card has hooks now, so its line says `hooks: hooks`; the pin said `hooks: none`.
+    // Droid: the program line of its Thread, no session files read, and the floor of its power (a plain start only reads). Mended to the new fact (the real Droid 1.17.0, 2026-11-21, `droid_hooks_tests`):
+    // its card has hooks now, so its line says `hooks: hooks`; the pin said `hooks: none`. Mended to the new fact again (b3433, 2026-11-22): its card has three quirks, the ones about a Stop that
+    // leaves a command (`stop_leaves_commands_note`, `stop_leaves_commands`, `stop_ends_commands`); the pin said `quirks: 0`.
     let droid = text.lines().skip(18).take(2).collect::<Vec<_>>().join("\n");
     assert!(droid.starts_with("droid ") && droid.contains("acp: droid exec --output-format acp-daemon"), "{droid}");
     assert!(
-        droid.contains("tools: stdio") && droid.contains("session files read: no") && droid.contains("wake: never") && droid.contains("quirks: 0")
+        droid.contains("tools: stdio") && droid.contains("session files read: no") && droid.contains("wake: never") && droid.contains("quirks: 3")
             && droid.contains("power floor: safe") && droid.contains("hooks: hooks"),
         "{droid}"
     );

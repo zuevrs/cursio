@@ -152,7 +152,7 @@ fn after(talk: &mut Talk, by: Duration) {
 
 #[test]
 fn a_record_is_asked_for_as_each_turn_begins_and_the_end_is_told_once_one_and_a_half_seconds_after_a_stop() {
-    for id in [VendorId::Codex, VendorId::Claude] {
+    for id in [VendorId::Codex, VendorId::Claude, VendorId::Droid] {
         let mut talk = at_work(id);
         assert_eq!(talk.tree_acts, ["look"], "{}: the first turn asks for what runs under the agent", id.spec().key);
         stopped(&mut talk, 3);
@@ -202,10 +202,12 @@ fn only_a_stop_of_the_persons_ends_anything_a_turn_that_ended_by_itself_or_faile
 }
 
 #[test]
-fn only_claude_code_codex_and_dsh_end_the_commands_of_a_stopped_turn_and_no_other_card_is_looked_at() {
+fn only_claude_code_codex_dsh_and_droid_end_the_commands_of_a_stopped_turn_and_no_other_card_is_looked_at() {
     let saying: Vec<&str> = crate::vendors::all().iter().filter(|id| id.spec().acp_quirks.stop_ends_commands()).map(|id| id.spec().key).collect();
     // dsh joined the two on 2026-11-11: its Stop leaves a job that the model ran in the background, as seen on the real wire (`stop_dsh_jobs.rs`).
-    assert_eq!(saying, ["claude", "codex", "dsh"], "the three whose Stop was seen to leave a command (rows 2 and 20 of the real sweeps, and dsh's job); the others end it themselves");
+    // Mended to the new fact (b3433, 2026-11-22): Droid joined them. A real run of November 2026 saw its Stop end the turn as `cancelled` and keep the process that the
+    // turn had started, so the pin that listed three cards lists four, in the order of the registry.
+    assert_eq!(saying, ["claude", "codex", "dsh", "droid"], "the four whose Stop was seen to leave a command (rows 2 and 20 of the real sweeps, dsh's job, and Droid's process); the others end it themselves");
     for id in crate::vendors::all().iter().copied().filter(|id| !id.spec().acp_quirks.stop_ends_commands() && id.spec().default_acp_command.is_some()) {
         let mut talk = at_work(id);
         stopped(&mut talk, 3);
@@ -309,4 +311,58 @@ fn an_end_that_is_answered_after_the_next_turn_began_still_says_its_note_for_the
     assert_eq!(talk.tree_acts, ["look", "end", "look"]);
     talk.ev(Ev::CommandsEnded { found: 0 });
     assert_eq!(notes_of(&talk.heard()), [codex_words().to_string()], "it is the note of the Stop that asked, said when the answer came");
+}
+
+// ---- Droid (b3433)
+
+/// What Droid's card says under a Stop that came while a command ran and that the end did not take away (none where the card says nothing).
+fn droid_words(command_ran: bool) -> Option<&'static str> {
+    VendorId::Droid.spec().acp_quirks.stop_leaves_commands_note(&crate::vendors::StoppedTurn { command_ran, command_results: Vec::new() })
+}
+
+/// A Thread of Droid with a command that runs as the Stop is pressed, and the agent has ended the turn as cancelled, as a real run of November 2026 saw it do while
+/// the process that the command started stayed: the window has been told all of it so far.
+fn droid_stopped_at_a_command() -> Talk {
+    let mut talk = at_work(VendorId::Droid);
+    talk.update(call("c1", "sleep 90", "execute", "in_progress"));
+    talk.heard();
+    stopped(&mut talk, 3);
+    talk
+}
+
+#[test]
+fn a_stop_of_droid_asks_for_the_end_of_what_the_turn_started_and_says_that_it_was_ended_when_the_end_found_something() {
+    let mut talk = droid_stopped_at_a_command();
+    assert_eq!(talk.tree_acts, ["look"], "the Stop itself ends nothing");
+    after(&mut talk, Duration::from_millis(1600));
+    assert_eq!(talk.tree_acts, ["look", "end"], "the end is asked for once, a moment after the Stop");
+    assert!(notes_of(&talk.heard()).is_empty(), "nothing is said while the end is at work");
+    talk.ev(Ev::CommandsEnded { found: 2 });
+    assert_eq!(notes_of(&talk.heard()), [chat::COMMAND_ENDED.to_string()], "the Thread says what the program did, and never that the command goes on");
+    assert!(!talk.plain().contains(droid_words(true).expect("Droid's card has a note")), "the note of the card is for an end that found nothing");
+    after(&mut talk, Duration::from_secs(5));
+    assert_eq!(talk.tree_acts, ["look", "end"], "told once for a Stop");
+}
+
+#[test]
+fn a_stop_of_droid_whose_end_found_nothing_says_that_the_command_goes_on_and_says_it_once() {
+    let mut talk = droid_stopped_at_a_command();
+    after(&mut talk, Duration::from_millis(1600));
+    talk.ev(Ev::CommandsEnded { found: 0 });
+    let words = droid_words(true).expect("Droid's card says that the command it started may go on");
+    assert_eq!(notes_of(&talk.heard()), [words.to_string()], "the command is where it was, and the card says so");
+    // An answer that nobody asked for says nothing.
+    talk.ev(Ev::CommandsEnded { found: 3 });
+    assert!(notes_of(&talk.heard()).is_empty());
+}
+
+#[test]
+fn a_stop_of_droid_that_met_no_command_says_nothing_of_one() {
+    assert_eq!(droid_words(false), None, "no command ran as the Stop came: nothing goes on");
+    let mut talk = at_work(VendorId::Droid);
+    stopped(&mut talk, 3);
+    after(&mut talk, Duration::from_millis(1600));
+    assert_eq!(talk.tree_acts, ["look", "end"], "what the turn started is looked for all the same");
+    talk.ev(Ev::CommandsEnded { found: 0 });
+    assert!(notes_of(&talk.heard()).is_empty(), "an end that found nothing, for a turn with no command, says nothing");
 }

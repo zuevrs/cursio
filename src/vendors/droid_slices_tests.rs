@@ -79,11 +79,14 @@ fn it_takes_the_look_of_an_agent_with_no_card_because_the_names_of_its_effort_le
 }
 
 #[test]
-fn its_quirks_are_the_usual_ones_until_a_saved_trace_shows_another_wording() {
-    // The card overrides no method of the quirks (`VendorAcpQuirks`): nothing is said of how it words a tool result, because nothing of it was seen.
-    let source = include_str!("droid.rs");
-    assert!(!source.contains("impl VendorAcpQuirks") && !source.contains("impl super::VendorAcpQuirks"), "the card keeps the default quirks");
-    assert!(source.contains("acp_quirks: &super::NO_QUIRKS"));
+fn its_quirks_say_what_its_stop_does_and_are_the_usual_ones_until_a_saved_trace_shows_another_wording() {
+    // Mended to the new fact (b3433, 2026-11-22): the card overrides the three methods of the quirks (`VendorAcpQuirks`) that are about a Stop, since a real run of
+    // November 2026 saw Droid answer `session/cancel` with `cancelled` and keep the process that a command had started. The pin said that it overrode none (`NO_QUIRKS`).
+    // Nothing is said of how it words a tool result, because nothing of it was seen: the methods that read a tool result keep the usual words.
+    let quirks = droid().acp_quirks;
+    assert!(quirks.stop_leaves_commands() && quirks.stop_ends_commands(), "its Stop leaves a command, and Cursio ends what the turn started");
+    assert!(quirks.kindless_title_words().is_empty() && quirks.hidden_commands().is_empty(), "no word of how it words a tool result");
+    assert!(!include_str!("droid.rs").contains("acp_quirks: &super::NO_QUIRKS"), "the card names its own quirks");
     // Mended to the new fact (the door of Droid): it lists what Droid says when it is asked, as Gemini CLI does, and the quirks are still the usual ones. This line said that it had no `asked_sessions`.
     assert!(droid().asked_sessions.is_some());
 }
