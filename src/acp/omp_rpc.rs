@@ -541,6 +541,9 @@ pub struct ExtensionUiResponse {
     /// What omp's `ask` dialog takes (fix187 t3): one `{id, selectedOptions, customInput?}` for each question, in order (`ask_answers`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answers: Option<Value>,
+    /// What omp 19.1.0's `form` dialog takes: ONE object of the form's own control names (`omp_form`), a string, a number or a list of strings for each.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<Value>,
 }
 
 impl ExtensionUiResponse {
@@ -552,6 +555,7 @@ impl ExtensionUiResponse {
             confirmed: None,
             cancelled: None,
             answers: None,
+            data: None,
         }
     }
 
@@ -563,6 +567,7 @@ impl ExtensionUiResponse {
             confirmed: Some(confirmed),
             cancelled: None,
             answers: None,
+            data: None,
         }
     }
 
@@ -574,6 +579,20 @@ impl ExtensionUiResponse {
             confirmed: None,
             cancelled: None,
             answers: Some(answers),
+            data: None,
+        }
+    }
+
+    /// The answer of a `form`: the object of what each control of it was answered with.
+    pub fn form(id: impl Into<String>, data: serde_json::Map<String, Value>) -> ExtensionUiResponse {
+        ExtensionUiResponse {
+            kind: "extension_ui_response".to_string(),
+            id: id.into(),
+            value: None,
+            confirmed: None,
+            cancelled: None,
+            answers: None,
+            data: Some(Value::Object(data)),
         }
     }
 
@@ -585,6 +604,7 @@ impl ExtensionUiResponse {
             confirmed: None,
             cancelled: Some(true),
             answers: None,
+            data: None,
         }
     }
 
@@ -797,7 +817,20 @@ pub enum ExtensionUiRequest {
         id: String,
         text: String,
     },
-    /// A method that no variant above names (omp 19.1.0 asks a `form`, and a later omp adds more). Only the name of the method is told, so none of its fields is read and the
+    /// omp 19.1.0's `ask` tool: the WHOLE of its questions as one HTML `<form>` (`omp_form` reads it and asks it as a card, field after field). The answer is one `data` object
+    /// (`ExtensionUiResponse::form`); omp owns `timeout` (it sends a `cancel` for this id, and submits the form's own defaults).
+    #[serde(rename = "form")]
+    Form {
+        id: String,
+        #[serde(default)]
+        html: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        timeout: Option<u64>,
+        /// Where the bridge asks this form AGAIN, for the fields that broke a rule of it (`omp_form::Retry`). Never on the wire: omp's frame has no such key.
+        #[serde(skip)]
+        retry: Option<Box<crate::acp::omp_form::Retry>>,
+    },
+    /// A method that no variant above names (a later omp adds more). Only the name of the method is told, so none of its fields is read and the
     /// line is never refused for them. The bridge cancels one that has an id at once, because omp holds its turn until an ask is answered, and tells the Thread that omp asked
     /// for something this build cannot show yet (`from_rpc_defer_host_tool`). It stays the LAST variant: `other` takes every name that the variants before it do not.
     #[serde(other)]
@@ -818,7 +851,8 @@ impl ExtensionUiRequest {
             | ExtensionUiRequest::Ask { id, .. }
             | ExtensionUiRequest::Cancel { id, .. }
             | ExtensionUiRequest::OpenUrl { id, .. }
-            | ExtensionUiRequest::SetEditorText { id, .. } => id,
+            | ExtensionUiRequest::SetEditorText { id, .. }
+            | ExtensionUiRequest::Form { id, .. } => id,
             // None of its fields is kept: the id to answer it by is read from the line itself (`cancel_for_unread_dialog`), and nothing here waits for one.
             ExtensionUiRequest::Unknown => "",
         }
@@ -832,6 +866,7 @@ impl ExtensionUiRequest {
                 | ExtensionUiRequest::Input { .. }
                 | ExtensionUiRequest::Editor { .. }
                 | ExtensionUiRequest::Ask { .. }
+                | ExtensionUiRequest::Form { .. }
         )
     }
 }
@@ -1388,6 +1423,9 @@ fn cut_answer_words(rules: &[Value]) -> String {
 /// What a Thread says when omp clears its todo list (`todo_auto_clear`).
 const TODOS_CLEARED_WORDS: &str = "The todo list was cleared.";
 
+/// What the Thread says where a form was cancelled by the person or by a failure: omp ends the turn at a cancelled form (`agent_end` follows and the model is sent nothing more).
+const FORM_CANCELLED_WORDS: &str = tr_const!("The question was cancelled, so the turn is over.");
+
 /// A note of the bridge's own for the engine, with the level that the engine reads (`error` is red, the others are notes like any).
 fn note_update(session_id: &str, level: &str, words: &str) -> Message {
     session_update_notice(session_id, json!({"sessionUpdate": "notice", "level": level, "message": words}))
@@ -1720,6 +1758,15 @@ pub fn extension_ui_to_elicitation(session_id: &str, request_id: Value, req: &Ex
                 }),
             });
         }
+        // omp 19.1.0's `ask`: the form that its HTML holds, as the same card (`omp_form::card`); none where nothing in it can be asked.
+        ExtensionUiRequest::Form { html, retry, .. } => {
+            let card = crate::acp::omp_form::card(html, retry.as_deref())?;
+            return Some(Message::Request {
+                id: request_id,
+                method: "elicitation/create".to_string(),
+                params: json!({"mode": "form", "sessionId": session_id, "message": card.message, "requestedSchema": card.schema}),
+            });
+        }
         _ => return None,
     };
     Some(Message::Request {
@@ -1771,6 +1818,12 @@ pub fn elicitation_reply_to_extension_ui(ext_id: impl Into<String>, req: &Extens
             };
             ExtensionUiResponse::answers(ext_id, ask_answers(questions, map))
         }
+        // A form is answered with its data where every rule holds; where one is broken the bridge asks the field again (`OmpRpcBridge::answer_form`), and a caller that
+        // cannot ask again gives nothing.
+        ExtensionUiRequest::Form { html, retry, .. } => match crate::acp::omp_form::answered(html, retry.as_deref(), result) {
+            crate::acp::omp_form::Answered::Data(data) => ExtensionUiResponse::form(ext_id, data),
+            _ => ExtensionUiResponse::cancelled(ext_id),
+        },
         _ => ExtensionUiResponse::cancelled(ext_id),
     }
 }
@@ -2867,8 +2920,9 @@ pub fn translate_event_to_chat(event: &RpcEvent, ask_id: u64) -> Vec<chat::Event
                 Some(lines) => vec![chat::Event::Note { text: format!("{widget_key}: {}", lines.join(" / ")), bad: false }],
                 None => Vec::new(),
             },
-            // An ask of a method that is not known is told by the bridge, which cancels it in the same breath (`from_rpc_defer_host_tool`); alone it is no row.
-            ExtensionUiRequest::SetTitle { .. } | ExtensionUiRequest::Cancel { .. } | ExtensionUiRequest::Unknown => Vec::new(),
+            // An ask of a method that is not known is told by the bridge, which cancels it in the same breath (`from_rpc_defer_host_tool`); alone it is no row. A `form` is the
+            // bridge's too: it is asked as a card (`omp_form`) and answered by the bridge, and the Thread of a terminal session has no form to draw.
+            ExtensionUiRequest::SetTitle { .. } | ExtensionUiRequest::Cancel { .. } | ExtensionUiRequest::Form { .. } | ExtensionUiRequest::Unknown => Vec::new(),
             ExtensionUiRequest::OpenUrl { url, .. } => vec![chat::Event::Note { text: open_url_words(url), bad: false }],
             ExtensionUiRequest::SetEditorText { text, .. } => vec![chat::Event::EditorText { text: text.clone() }],
             ExtensionUiRequest::Ask { questions, .. } => {
@@ -4606,15 +4660,61 @@ impl OmpRpcBridge {
                 if let Some(elicit_num) = id.as_u64()
                     && let Some(req) = self.pending_elicit.remove(&elicit_num)
                 {
-                    let ext_resp = match result {
-                        Ok(val) => self.answer_dialog(&req, &val),
-                        Err(_) => ExtensionUiResponse::cancelled(req.id()),
-                    };
-                    to_rpc.push(ext_resp.to_json_line());
+                    match (&req, &result) {
+                        // A form is answered with its data, or asked again for the fields that broke a rule of it.
+                        (ExtensionUiRequest::Form { .. }, Ok(val)) => self.answer_form(&req, val, &mut to_rpc, &mut to_engine),
+                        // A form that failed on the way is cancelled as one that was given up: the turn of omp ends with it, and the Thread says so.
+                        (ExtensionUiRequest::Form { id, .. }, Err(_)) => {
+                            to_rpc.push(ExtensionUiResponse::cancelled(id.as_str()).to_json_line());
+                            to_engine.push(note_update(&self.session_id, "info", tr!(FORM_CANCELLED_WORDS)));
+                        }
+                        _ => {
+                            let ext_resp = match result {
+                                Ok(val) => self.answer_dialog(&req, &val),
+                                Err(_) => ExtensionUiResponse::cancelled(req.id()),
+                            };
+                            to_rpc.push(ext_resp.to_json_line());
+                        }
+                    }
                 }
             }
         }
         (to_rpc, to_engine)
+    }
+
+    /// A form of omp 19.1.0 that the person answered (`omp_form`): omp is sent the data of it where every rule of the form holds. Where a field breaks one, omp is sent nothing yet:
+    /// the Thread is told which rule and the fields that broke one are asked again as a card of their own (a new request of the same form, which keeps what was answered well).
+    /// A form that cannot be answered after `MOST_ROUNDS` of that is let go of with a line that says why, and a form that was not accepted is `cancelled`.
+    fn answer_form(&mut self, req: &ExtensionUiRequest, result: &Value, to_rpc: &mut Vec<String>, to_engine: &mut Vec<Message>) {
+        use crate::acp::omp_form::Answered;
+        let ExtensionUiRequest::Form { id, html, timeout, retry } = req else {
+            return;
+        };
+        match crate::acp::omp_form::answered(html, retry.as_deref(), result) {
+            Answered::Data(data) => to_rpc.push(ExtensionUiResponse::form(id.as_str(), data).to_json_line()),
+            // omp ends the turn at a form that was cancelled (it sends the model nothing more), so the Thread says that the question is over and the turn with it.
+            Answered::Cancelled => {
+                to_rpc.push(ExtensionUiResponse::cancelled(id.as_str()).to_json_line());
+                to_engine.push(note_update(&self.session_id, "info", tr!(FORM_CANCELLED_WORDS)));
+            }
+            Answered::Gave(words) => {
+                to_rpc.push(ExtensionUiResponse::cancelled(id.as_str()).to_json_line());
+                to_engine.push(note_update(&self.session_id, "warning", &words));
+            }
+            Answered::Again { retry, lines } => {
+                let again = ExtensionUiRequest::Form { id: id.clone(), html: html.clone(), timeout: *timeout, retry: Some(Box::new(retry)) };
+                let elicit_id = self.next_elicit_id;
+                match extension_ui_to_elicitation(&self.session_id, Value::from(elicit_id), &again) {
+                    Some(card) => {
+                        self.next_elicit_id = self.next_elicit_id.wrapping_add(1);
+                        self.pending_elicit.insert(elicit_id, again);
+                        to_engine.push(note_update(&self.session_id, "warning", &lines.join("\n")));
+                        to_engine.push(card);
+                    }
+                    None => to_rpc.push(ExtensionUiResponse::cancelled(id.as_str()).to_json_line()),
+                }
+            }
+        }
     }
 
     /// What omp is answered for a dialog that the person answered. A list of ticks is answered by its first pick, and the picks after it are kept to be made as omp
@@ -4768,7 +4868,7 @@ impl OmpRpcBridge {
                         }
                         return (to_rpc, to_engine, None);
                     }
-                    // An ask by a method that this build does not name (omp 19.1.0 asks a `form`): omp holds its turn until it is answered and nothing here can show it, so it is
+                    // An ask by a method that this build does not name (a later omp than 19.1.0 may add one): omp holds its turn until it is answered and nothing here can show it, so it is
                     // cancelled at once by the id of its line, and the Thread says so. A line with no id is a notification, which asks for no answer and gets none.
                     RpcEvent::ExtensionUiRequest(ExtensionUiRequest::Unknown) => {
                         if let Some(reply) = cancel_for_unread_dialog(line) {
@@ -4797,6 +4897,10 @@ impl OmpRpcBridge {
                             to_engine.push(msg);
                         } else {
                             to_rpc.push(ExtensionUiResponse::cancelled(req.id()).to_json_line());
+                            // A form that has no field to ask is no silent cancel: the turn of omp ends with it, and the Thread says why.
+                            if matches!(req, ExtensionUiRequest::Form { .. }) {
+                                to_engine.push(note_update(&self.session_id, "warning", tr!("omp asked a form with nothing in it that can be answered, so it was cancelled and the turn is over.")));
+                            }
                         }
                         return (to_rpc, to_engine, None);
                     }
