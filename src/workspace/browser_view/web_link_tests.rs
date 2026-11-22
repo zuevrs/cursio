@@ -78,6 +78,9 @@ fn a_web_link_of_a_pane_opens_in_a_tab_of_the_browser_and_the_one_tab_is_used_ag
     assert_eq!(the_view_has(cx, &ws, browser), WebLinks::Cursio, "a pane that is made after the setting has it too");
 
     // A second link goes to the tab there is, and makes none: the window has one browser, and one tab for it.
+    // The browser is still being reached, as it was when the first link was pressed: a computer with no browser at all (the second Mac mini) has the looking over within the frames of the
+    // first press, and then no address is kept for a browser that is not there (`Meets::Nothing`), which is another thing than what this test is about.
+    cx.update(|cx| ws.update(cx, |ws, _| ws.browser_being_reached()));
     pressed(cx, handle, &ws, SHELL, "https://example.com/other");
     let other = resolve_browser_address(None, &[], "https://example.com/other").expect("a web address is an address");
     cx.update(|cx| {
