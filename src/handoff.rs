@@ -324,8 +324,9 @@ fn attached(files: &[String]) -> String {
 }
 
 /// The file a call of a tool changed, when it is one that changes a file: what the call said, else the last word of its title if that
-/// is a path (`Edit src/main.rs`).
-fn path_of_edit(kind: &str, title: &str, details: &[crate::acp::Detail]) -> Option<String> {
+/// is a path (`Edit src/main.rs`, and on Windows `Edit C:\proj\Makefile`: what a path looks like is the one rule of `os_paths::looks_like_a_path`, in which
+/// a `\` is a separator there and a letter of a name on a Unix) or a name with a dot in it (`Edit Cargo.toml`).
+pub(crate) fn path_of_edit(kind: &str, title: &str, details: &[crate::acp::Detail]) -> Option<String> {
     if !matches!(kind, "edit" | "write" | "delete" | "move") {
         return None;
     }
@@ -333,7 +334,9 @@ fn path_of_edit(kind: &str, title: &str, details: &[crate::acp::Detail]) -> Opti
         crate::acp::Detail::File(path) => Some(path.clone()),
         _ => None,
     });
-    told.or_else(|| title.split_whitespace().last().filter(|word| word.contains('/') || word.contains('.')).map(str::to_string))
+    told.or_else(|| {
+        title.split_whitespace().last().filter(|word| crate::os_paths::looks_like_a_path(word) || word.contains('.')).map(str::to_string)
+    })
 }
 
 /// The files that the tool calls of a conversation changed, in the order they were first changed, without the files of a turn that was undone and not taken back
@@ -859,35 +862,83 @@ fn squashed(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// A word as a shell takes it: as it is when it is plain, else in single quotes.
+/// A word as a shell takes it: as it is when it is plain, else in single quotes. That is the spelling of sh, bash, zsh and the shells that read as they
+/// do; PowerShell and `cmd` read a word in another way (`word_in`).
 pub fn shell_word(word: &str) -> String {
     let plain = |ch: char| ch.is_ascii_alphanumeric() || "_@%+=:,./-".contains(ch);
     if !word.is_empty() && word.chars().all(plain) { word.to_string() } else { format!("'{}'", word.replace('\'', "'\\''")) }
 }
 
+/// `word` as one word of a line that is typed into a shell of this `dialect`: `shell_word` for sh, and for PowerShell and `cmd` the spelling that
+/// `os_shell::Typed` has of them (what `os_shell::start_line_in` spells the prompt of a plugin's `agents.start` by): a `'` is written twice in PowerShell, and
+/// `cmd` has the `"` only. None where the shell has no spelling of the word: a line break is a key to the line editor of those two, and `cmd` has none of a `"`.
+#[cfg(any(feature = "gui", test))]
+fn word_in(dialect: crate::os_shell::Dialect, word: &str) -> Option<String> {
+    use crate::os_shell::{Cmd, Dialect, PowerShell, Typed as _};
+    match dialect {
+        Dialect::Posix => Some(shell_word(word)),
+        Dialect::PowerShell => PowerShell.quote(word),
+        Dialect::Cmd => Cmd.quote(word),
+    }
+}
+
+/// The dialect of the shell that a new tab of the window starts with, which is the one a line typed into it is spelt for: on a Unix the POSIX one
+/// always, as every line of the hand-off was written; on Windows that of the shell the pane is started with (`pty::user_shell`), so that what is typed
+/// into a PowerShell tab is not spelt for sh.
+#[cfg(any(feature = "gui", test))]
+pub(crate) fn tab_dialect() -> crate::os_shell::Dialect {
+    #[cfg(windows)]
+    {
+        crate::os_shell::dialect_of(Path::new(&crate::pty::user_shell()))
+    }
+    #[cfg(not(windows))]
+    {
+        crate::os_shell::Dialect::Posix
+    }
+}
+
 /// `command`, a line that is typed in a shell to start an agent, with the flag that keeps the agent in `folder` where its card says it would leave
 /// it (`vendors::launch_folder`: omp started in the person's home folder works in `/tmp`). It is the last word of the line, so a first message that is
 /// put after it still comes last. The line as it is for a program that no card has the fact for, for a folder that is not the home, for a line that
-/// names the flag already, and for one that has a `--` in it.
-pub fn command_kept_in(command: &str, folder: &Path) -> String {
+/// names the flag already, and for one that has a `--` in it. The flag is one word of the shell it is typed into (`word_in`), so a folder with a space or an
+/// apostrophe in its name is one word in each; where that shell has no spelling of it, the flag is left out, which is the line as it was before there was one.
+#[cfg(any(feature = "gui", test))]
+pub(crate) fn command_kept_in_for(dialect: crate::os_shell::Dialect, command: &str, folder: &Path) -> String {
     let words: Vec<String> = command.split_whitespace().map(str::to_string).collect();
     let Some(spec) = words.first().and_then(|program| crate::vendors::by_binary(program)).map(|vendor| vendor.spec()) else { return command.to_string() };
     match spec.launch_folder.flag_for(&words, folder, crate::procinfo::home().as_deref()) {
-        Some(flag) if !words.iter().any(|word| word == "--") => format!("{command} {}", shell_word(&flag)),
+        Some(flag) if !words.iter().any(|word| word == "--") => match word_in(dialect, &flag) {
+            Some(word) => format!("{command} {word}"),
+            None => command.to_string(),
+        },
         _ => command.to_string(),
     }
 }
 
-/// What is typed in a shell to start an agent in its own screen (`command`, as the list of agents has it) with a first message: the
-/// agent takes it as its first message when it starts, so nothing is typed into its screen before its prompt is there.
-pub fn terminal_with_prompt(product: Product, command: &str, prompt: &str) -> String {
-    let word = shell_word(prompt);
+/// What is typed in a shell of this `dialect` to start an agent in its own screen (`command`, as the list of agents has it) with a first message: the
+/// agent takes it as its first message when it starts, so nothing is typed into its screen before its prompt is there. The message is one word of that shell
+/// (`word_in`); None where the shell has no spelling of it, and nothing can be typed.
+#[cfg(any(feature = "gui", test))]
+pub(crate) fn terminal_with_prompt_for(dialect: crate::os_shell::Dialect, product: Product, command: &str, prompt: &str) -> Option<String> {
+    let word = word_in(dialect, prompt)?;
     let flag = product
         .spec()
         .initial_prompt_flag
         .or_else(|| crate::agents::first_words_flag(product.key()))
         .unwrap_or_default();
-    format!("{command} {flag}{word}")
+    Some(format!("{command} {flag}{word}"))
+}
+
+/// `command_kept_in_for` for sh, the spelling that the pins of the hand-off hold.
+#[cfg(test)]
+pub fn command_kept_in(command: &str, folder: &Path) -> String {
+    command_kept_in_for(crate::os_shell::Dialect::Posix, command, folder)
+}
+
+/// `terminal_with_prompt_for` for sh, which has a spelling of every text.
+#[cfg(test)]
+pub fn terminal_with_prompt(product: Product, command: &str, prompt: &str) -> String {
+    terminal_with_prompt_for(crate::os_shell::Dialect::Posix, product, command, prompt).expect("sh has a spelling of every text")
 }
 
 /// The most bytes of a line that are typed into a fresh shell as they are. The line is typed when the shell's terminal is first seen without echo, and no

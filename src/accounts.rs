@@ -43,6 +43,16 @@ usage: cursio account [list|add|use|status] [AGENT] [PROFILE] [--json]
            --machine NAME  on another computer
 ";
 
+/// What `cursio account help` says on this system. `USAGE` is what a Mac and a Linux read, with the folder of Cursio's settings as they have it; a PC has it in
+/// `%APPDATA%\cursio` (`os_paths::config_dir`), with the separator of Windows, as the help of the program says it (`win_help`). The system is a value, so that a test reads both.
+pub(crate) fn usage_on(windows: bool) -> String {
+    if windows {
+        USAGE.replace("~/.config/cursio/accounts/<agent>/<profile>/", r"%APPDATA%\cursio\accounts\<agent>\<profile>\")
+    } else {
+        USAGE.to_string()
+    }
+}
+
 /// How a profile stands against its rate limits or quota.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
@@ -1464,8 +1474,9 @@ pub fn command(args: &[String]) -> i32 {
 }
 
 pub fn run_in(args: &[String], base: &Path, now: i64) -> Result<String, String> {
+    let usage = usage_on(crate::win_help::here());
     if args.iter().any(|arg| matches!(arg.as_str(), "--help" | "-h" | "help")) {
-        return Ok(USAGE.to_string());
+        return Ok(usage);
     }
     let parsed = Args::read(args, &["--json"], &[])?;
     let json = parsed.flag(&["--json"]);
@@ -1474,7 +1485,7 @@ pub fn run_in(args: &[String], base: &Path, now: i64) -> Result<String, String> 
     match sub {
         "list" => {
             if parsed.words.len() > 2 {
-                return Err(format!("`cursio account list` takes at most one agent\n\n{USAGE}"));
+                return Err(format!("`cursio account list` takes at most one agent\n\n{usage}"));
             }
             let product = match parsed.words.get(1) {
                 Some(word) => Some(parse_product_arg(word)?),
@@ -1488,13 +1499,13 @@ pub fn run_in(args: &[String], base: &Path, now: i64) -> Result<String, String> 
         }
         "add" => {
             let Some(agent_word) = parsed.words.get(1) else {
-                return Err(format!("`cursio account add` needs <AGENT> and <PROFILE>\n\n{USAGE}"));
+                return Err(format!("`cursio account add` needs <AGENT> and <PROFILE>\n\n{usage}"));
             };
             let Some(profile_word) = parsed.words.get(2) else {
-                return Err(format!("`cursio account add` needs <PROFILE>\n\n{USAGE}"));
+                return Err(format!("`cursio account add` needs <PROFILE>\n\n{usage}"));
             };
             if parsed.words.len() > 3 {
-                return Err(format!("too many words for `cursio account add`\n\n{USAGE}"));
+                return Err(format!("too many words for `cursio account add`\n\n{usage}"));
             }
             let product = parse_product_arg(agent_word)?;
             let info = add_in(base, product, profile_word, now)?;
@@ -1511,13 +1522,13 @@ pub fn run_in(args: &[String], base: &Path, now: i64) -> Result<String, String> 
         }
         "use" => {
             let Some(agent_word) = parsed.words.get(1) else {
-                return Err(format!("`cursio account use` needs <AGENT> and <PROFILE>\n\n{USAGE}"));
+                return Err(format!("`cursio account use` needs <AGENT> and <PROFILE>\n\n{usage}"));
             };
             let Some(profile_word) = parsed.words.get(2) else {
-                return Err(format!("`cursio account use` needs <PROFILE>\n\n{USAGE}"));
+                return Err(format!("`cursio account use` needs <PROFILE>\n\n{usage}"));
             };
             if parsed.words.len() > 3 {
-                return Err(format!("too many words for `cursio account use`\n\n{USAGE}"));
+                return Err(format!("too many words for `cursio account use`\n\n{usage}"));
             }
             let product = parse_product_arg(agent_word)?;
             let info = use_profile_in(base, product, profile_word, now)?;
@@ -1534,7 +1545,7 @@ pub fn run_in(args: &[String], base: &Path, now: i64) -> Result<String, String> 
         }
         "status" => {
             if parsed.words.len() > 3 {
-                return Err(format!("too many words for `cursio account status`\n\n{USAGE}"));
+                return Err(format!("too many words for `cursio account status`\n\n{usage}"));
             }
             let product = match parsed.words.get(1) {
                 Some(word) => Some(parse_product_arg(word)?),
@@ -1557,7 +1568,7 @@ pub fn run_in(args: &[String], base: &Path, now: i64) -> Result<String, String> 
         }
         "rotate" => {
             let Some(agent_word) = parsed.words.get(1) else {
-                return Err(format!("`cursio account rotate` needs <AGENT> [PROFILE]\n\n{USAGE}"));
+                return Err(format!("`cursio account rotate` needs <AGENT> [PROFILE]\n\n{usage}"));
             };
             let product = parse_product_arg(agent_word)?;
             let current = parsed.words.get(2).map(String::as_str).unwrap_or("");
@@ -1592,7 +1603,7 @@ pub fn run_in(args: &[String], base: &Path, now: i64) -> Result<String, String> 
                 other => Err(format!("`{other}` is not valid for `auto-rotate` (expected on, off, or status)")),
             }
         }
-        other => Err(format!("`{other}` is not an account command (expected list, add, use, or status)\n\n{USAGE}")),
+        other => Err(format!("`{other}` is not an account command (expected list, add, use, or status)\n\n{usage}")),
     }
 }
 

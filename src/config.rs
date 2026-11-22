@@ -3729,12 +3729,14 @@ impl LeftOut {
     }
 }
 
-/// The line and the column (counted in bytes, from 1) of the byte `at` of `text`. The files of looks written by hand say their mistakes
-/// the same way (`theme::custom`).
+/// The line and the column (counted in letters, from 1, as an editor counts them) of the byte `at` of `text`. The files of looks written by hand say their mistakes
+/// the same way (`theme::custom`), and so does the editor of the config (`config_edit::mistake`). A column counted in bytes was twice what the editor shows for a line of Cyrillic.
+/// A byte that is the middle of a letter is not a letter of its own, so a place that is not a boundary counts that letter once.
 pub(crate) fn place_in(text: &str, at: usize) -> (usize, usize) {
     let before = &text.as_bytes()[..at.min(text.len())];
     let line = before.iter().filter(|byte| **byte == b'\n').count() + 1;
-    let column = before.len() - before.iter().rposition(|byte| *byte == b'\n').map_or(0, |end| end + 1) + 1;
+    let line_start = before.iter().rposition(|byte| *byte == b'\n').map_or(0, |end| end + 1);
+    let column = before[line_start..].iter().filter(|byte| (**byte & 0xC0) != 0x80).count() + 1;
     (line, column)
 }
 
@@ -6760,7 +6762,8 @@ impl WindowState {
 
 /// The layout file format version that this build writes and understands.
 pub const STATE_VERSION: u32 = 1;
-/// The largest layout file `State::load_from` will read: anything past this is moved aside as unreadable.
+/// The largest layout file `State::load_from` will read: anything past this is moved aside as unreadable. It is the largest that is written too (`write_state_file`), so that
+/// what the next start would set aside is never what was saved.
 pub const STATE_MOST_BYTES: u64 = 4 << 20;
 
 fn is_current_state_version(version: &u32) -> bool {
@@ -7370,7 +7373,7 @@ impl State {
         layout_writer::wait(SAVES_WAITED_FOR);
     }
 
-    fn save_to(&self, path: &std::path::Path) -> std::io::Result<()> {
+    pub(crate) fn save_to(&self, path: &std::path::Path) -> std::io::Result<()> {
         self.save_to_with(path, &mut |file, bytes| std::io::Write::write_all(file, bytes))
     }
 
@@ -7480,6 +7483,15 @@ fn write_state_file(
         }
         serde_json::to_string_pretty(&val).map_err(std::io::Error::other)?
     };
+    // The next start sets a layout of more than `STATE_MOST_BYTES` aside whole, without reading it (`move_aside_bad`), and begins with no tabs. One that is that big is not written, then:
+    // the layout that is in the file stays, and it is read.
+    if text.len() as u64 > STATE_MOST_BYTES {
+        return Err(std::io::Error::other(tr_f!(
+            "the layout is {size} MB, more than the {most} MB that is read back, so it is not written and the one that is in the file stays",
+            size = text.len() >> 20,
+            most = STATE_MOST_BYTES >> 20
+        )));
+    }
     let mode = std::fs::metadata(&target)
         .ok()
         .map(|meta| meta.permissions().mode() & 0o777)

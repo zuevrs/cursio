@@ -1763,10 +1763,8 @@ fn remove_word(doc: &mut DocumentMut, key: &str, what: &str, word: &str) -> Resu
 
 /// What is said of a file that is not TOML: where, and what, in a line.
 fn mistake(text: &str, error: &toml_edit::TomlError) -> String {
-    let at = error.span().map_or(0, |span| span.start).min(text.len());
-    let before = &text.as_bytes()[..at];
-    let line = before.iter().filter(|byte| **byte == b'\n').count() + 1;
-    let column = at - before.iter().rposition(|byte| *byte == b'\n').map_or(0, |end| end + 1) + 1;
+    // The column is counted in letters, as the editor of the person shows it (`config::place_in`, which every file written by hand says its mistakes by).
+    let (line, column) = config::place_in(text, error.span().map_or(0, |span| span.start));
     format!(
         "has a mistake at line {line}, column {column} ({}), which has to be put right first: it is left as it is",
         error.message()

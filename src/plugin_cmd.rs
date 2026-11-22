@@ -56,6 +56,22 @@ Settings -> Plugins in the window has a card of its own for it). An agent runs
 as you, so turn on only plugins you wrote or trust.
 ";
 
+/// What `cursio plugin help` says on this system. `USAGE` is what a Mac and a Linux read, with the folder of the plugins as they have it; a PC has it in `%APPDATA%\cursio`
+/// (`os_paths::config_dir`), with the separator of Windows, as the help of the program says it (`win_help`). The system is a value, so that a test reads both.
+pub(crate) fn usage_on(windows: bool) -> String {
+    let mut text = USAGE.to_string();
+    if windows {
+        for (mac, pc) in [
+            ("~/.config/cursio/plugins/<id>", r"%APPDATA%\cursio\plugins\<id>"),
+            ("~/.config/cursio/plugins/ID", r"%APPDATA%\cursio\plugins\ID"),
+            ("~/.config/cursio/plugins,", r"%APPDATA%\cursio\plugins,"),
+        ] {
+            text = text.replace(mac, pc);
+        }
+    }
+    text
+}
+
 pub type Subcommand = fn(&[String]) -> Result<i32, String>;
 
 /// Subcommand dispatch table. Subsequent plugin slices (`new`, `build`, `dev`, `run`,
@@ -80,12 +96,13 @@ pub const SUBCOMMANDS: &[(&str, Subcommand)] = &[
 ];
 
 pub fn command(args: &[String]) -> i32 {
+    let usage = usage_on(crate::win_help::here());
     let Some(first) = args.first().map(String::as_str) else {
-        eprint!("{USAGE}");
+        eprint!("{usage}");
         return 2;
     };
     if matches!(first, "--help" | "-h" | "help") {
-        print!("{USAGE}");
+        print!("{usage}");
         return 0;
     }
     if first == "--skill" {
@@ -94,7 +111,7 @@ pub fn command(args: &[String]) -> i32 {
     }
     let result = match SUBCOMMANDS.iter().find(|(name, _)| *name == first) {
         Some((_, handler)) => handler(&args[1..]),
-        None => Err(format!("`{first}` is not a `cursio plugin` command\n\n{USAGE}")),
+        None => Err(format!("`{first}` is not a `cursio plugin` command\n\n{usage}")),
     };
     match result {
         Ok(code) => code,

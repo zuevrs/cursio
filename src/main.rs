@@ -1228,6 +1228,9 @@ mod pinned_strings_tests;
 #[cfg(test)]
 mod build_stamp_tests;
 
+#[cfg(test)]
+mod places_followups_tests;
+
 // The token that the standalone server runs with on Windows: a reduced copy of an elevated program's own, and the check that the server makes of its own (`b2447`).
 #[cfg(any(windows, test))]
 mod os_token;
