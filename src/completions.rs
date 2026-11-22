@@ -1293,7 +1293,10 @@ mod tests {
             return;
         };
         assert_eq!(verbs, ["hooks"]);
-        assert_eq!(bash_offers(&["cursio", "hooks", ""]).unwrap(), ["install", "uninstall", "status", "look", "claude", "codex", "gemini", "cursor", "grok", "pi", "opencode", "dsh"]);
+        // The verbs, then the agents whose cards have hooks (`hook_agents`): a card that gets hooks later is offered without this line changing.
+        let mut with_hooks = vec!["install", "uninstall", "status", "look"];
+        with_hooks.extend(hook_agents());
+        assert_eq!(bash_offers(&["cursio", "hooks", ""]).unwrap(), with_hooks);
         assert_eq!(bash_offers(&["cursio", "hooks", "install", "c"]).unwrap(), ["claude", "codex", "cursor"]);
         assert_eq!(bash_offers(&["cursio", "hooks", "install", "claude", "--d"]).unwrap(), ["--dry-run"]);
         assert_eq!(bash_offers(&["cursio", "worktree", "n"]).unwrap(), ["new"]);

@@ -143,10 +143,11 @@ fn two_records_of_the_user_in_a_row_are_two_messages_where_gemini_has_told_its_o
 }
 
 #[test]
-fn chunks_with_no_id_of_a_session_that_told_no_context_stay_one_message() {
-    // Another agent may tell one message in pieces and give them no id: only the agent that has shown its own preamble is known to tell a record as one chunk.
+fn chunks_with_no_id_of_a_session_that_told_no_context_are_a_record_each_in_a_load() {
+    // MENDED to the new fact (the pack of the clean rows: a load tells a record at a time, whichever agent it is, and only a turn of ours tells a message in pieces: the next test): this pin said that
+    // only the agent that had shown its own preamble told a record as one chunk, so two chunks with no id and no preamble before them were one message.
     let draws = drawn(&[user_chunk_of("first half, "), user_chunk_of("second half"), said("ok")]);
-    assert_eq!(messages_of_the_person(&draws), ["first half, second half"], "{draws:?}");
+    assert_eq!(messages_of_the_person(&draws), ["first half,", "second half"], "{draws:?}");
 }
 
 #[test]
