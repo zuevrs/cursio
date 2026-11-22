@@ -251,7 +251,17 @@ fn entry_of_choice(choice: &Choice, content: &Map<String, Value>, key: &str) -> 
         Some(Value::String(place)) => place.parse().ok().into_iter().collect(),
         _ => Vec::new(),
     };
-    let checked: BTreeSet<usize> = places.into_iter().filter(|place| choice.options.get(*place).is_some_and(|option| !option.disabled)).collect();
+    let mut checked: BTreeSet<usize> = places.into_iter().filter(|place| choice.options.get(*place).is_some_and(|option| !option.disabled)).collect();
+    // Words of their own that are the value of an option are that option: omp throws at a value that comes twice (a tick and the same words), and words that stand
+    // for the value of a radio are the same as choosing the option.
+    let said = words.map(str::trim).filter(|said| !said.is_empty());
+    if let Some(at) = said.and_then(|said| choice.options.iter().position(|option| !option.disabled && option.value == said)) {
+        if !choice.is_array() {
+            checked.clear();
+        }
+        checked.insert(at);
+        return choice_value(choice, &checked, None);
+    }
     choice_value(choice, &checked, words)
 }
 
