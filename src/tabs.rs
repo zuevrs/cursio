@@ -3,7 +3,7 @@
 
 use crate::config::ClosedTab;
 use crate::graphemes::is_unseen;
-use crate::design::{R_CONTROL, Surface, Tone};
+use crate::design::{self, Surface, Tone};
 use crate::theme::Theme;
 use crate::scale::px;
 use gpui_kit::{
@@ -842,7 +842,7 @@ impl Render for TabGhost {
             .max_w(px(200.0))
             .flex()
             .items_center()
-            .rounded(px(R_CONTROL))
+            .rounded(px(design::capsule_corner(self.height)))
             .tone(&theme, Tone::Floating)
             .text_size(px(13.0))
             .text_color(theme.text)

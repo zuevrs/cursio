@@ -31,6 +31,10 @@ const CLOSE_AFTER: f32 = 3.0;
 /// the first and the last chip. The room is the sum of the two and a point more, and no more than the gap beside the strip (`BETWEEN_THINGS`, 8) by much.
 const SHADOW_ROOM: f32 = 10.0;
 
+/// How far in from the left of a chip the thin edge in the colour of its project stands: the chip is a pill (`design::capsule_corner`), and the edge, which keeps 9 points from the top
+/// and from the bottom of the row, has its ends outside of the curve at the chip's left by up to 2 points (34 high; less on the lower chips).
+const EDGE_IN: f32 = 2.0;
+
 #[cfg(test)]
 std::thread_local! {
     static STRIP_CHIPS_BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -232,7 +236,7 @@ impl Workspace {
             .items_center()
             .gap(px(controls::SM))
             .pl(px(mark_room_in(chip)))
-            .rounded(px(design::R_CONTROL))
+            .rounded(px(design::capsule_corner(chip)))
             .when(row.front, |this| this.picked_pill(&theme))
             .child(self.side_face_small(row))
             .when(!row.pinned, |this| {
@@ -290,16 +294,17 @@ impl Workspace {
         ].map(crate::notify::marks::keep));
         let root = root.to_path_buf();
         let join = root.clone();
+        let height = self.chip_height();
         let chip = div()
             .id(("tab-folded", id))
-            .h(px(self.chip_height()))
+            .h(px(height))
             .pl(px(controls::MD))
             .pr(px(controls::MD))
             .max_w(px(220.0))
             .flex()
             .items_center()
             .gap(px(controls::SM))
-            .rounded(px(design::R_CONTROL))
+            .rounded(px(design::capsule_corner(height)))
             .cursor_pointer()
             .hover_tone(&theme, Tone::Ground)
             .pressed_tone(&theme, Tone::Ground)
@@ -592,11 +597,12 @@ impl Workspace {
                     // its x at its edge (the title's row below).
                     .when(cell.is_none() && !compact, |this| this.justify_center())
                     .gap(px(if compact { controls::XS } else { controls::SM }))
-                    .rounded(px(design::R_CONTROL))
+                    // A pill, half the chip's height (17 on the row's 34, 16 on the compact look's 32, 13 on the foot's 26): the reference window's tab surface is a pill too, 16.5 on its 34.
+                    .rounded(px(design::capsule_corner(chip_h)))
                     .cursor_pointer()
                     .when(active || selected, |this| this.picked_pill(&theme));
                 // What is pointed at is lit, and fades where motion is wanted: the one fill of the frame.
-                let chip = controls::lit_on(chip, ElementId::from(("tab", tab.id)), active || selected, design::R_CONTROL, Tone::Ground, &theme, window, cx);
+                let chip = controls::lit_on(chip, ElementId::from(("tab", tab.id)), active || selected, design::capsule_corner(chip_h), Tone::Ground, &theme, window, cx);
                 // What the tab says of itself is on a card that comes when the chip is rested on, and stays for a link to be clicked (never
                 // while a menu of the tabs is open: the menu and the card are never up together).
                 let card = (!renaming && !menu_open).then(|| self.facts_card(ix, label.clone(), folder.clone(), cx)).flatten();
@@ -638,8 +644,11 @@ impl Workspace {
                     .when(layout::keep_zoom(tab.zoomed, &tab.root).is_some(), |this| this.child(self.zoom_dot(ix)))
                     // What a script reads of the choice: a mark with no size, in the chip of each chosen tab.
                     .when(selected, |this| this.child(probe::named(div().absolute().size(px(0.0)), move || format!("tab-select-{ix}"))))
-                    // The thin edge at its left in the colour of its project, when the person gave it one (`project_colour.rs`).
-                    .when_some(self.project_edge(tab, format!("tab-colour-{ix}")), |this, edge| this.child(edge))
+                    // The thin edge at its left in the colour of its project, when the person gave it one (`project_colour.rs`). The chip is a pill, so the edge stands in from
+                    // its curve: at the left of the chip it would have its two ends outside of it.
+                    .when_some(self.project_edge(tab, format!("tab-colour-{ix}")), |this, edge| {
+                        this.child(div().absolute().top_0().bottom_0().left(px(EDGE_IN)).w(px(0.0)).child(edge))
+                    })
                     // A right click opens the menu of the tab (the tile in it still marks its pane at once).
                     .when(!renaming, |this| {
                         let id = tab.id;
