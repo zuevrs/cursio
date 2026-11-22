@@ -231,7 +231,6 @@ fn agent_name(id: &str) -> String {
     match id {
         "auggie" => "Auggie",
         "amp" => "Amp",
-        "droid" => "Droid",
         "copilot" => "Copilot",
         other => other,
     }
@@ -1472,6 +1471,8 @@ mod stdin_tests;
 mod windows_paths_tests;
 #[cfg(all(test, windows))]
 mod odd_names_tests;
+#[cfg(test)]
+mod agent_name_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
