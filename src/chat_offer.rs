@@ -283,6 +283,26 @@ impl Offer {
         }
     }
 
+    /// Where the row came from, for its tip: a skill is the Library's, and a command is the agent's unless `window` says it is one of the window's own. A door of the window is a row of the
+    /// shape of the agent's commands (`slash_doors::woven`), and the list that goes with the rows says which are doors: the origin is in the shape of the row and in that list, and nowhere
+    /// else. What is not a command has no source to say, and nor has a row of the window's own.
+    pub fn origin(&self, window: bool) -> Option<Origin> {
+        match self {
+            Offer::Skill(_) => Some(Origin::Library),
+            Offer::Command(_) if !window => Some(Origin::Agent),
+            _ => None,
+        }
+    }
+
+    /// What the tip of the row says, a line at a time: the name, the note when it has one, and last where it came from (`origin`). A row that has no source to say has no tip.
+    pub fn tip_lines(&self, window: bool) -> Vec<String> {
+        let Some(origin) = self.origin(window) else { return Vec::new() };
+        let mut lines = vec![self.title()];
+        lines.extend(Some(self.note()).filter(|note| !note.is_empty()));
+        lines.push(origin.words());
+        lines
+    }
+
     /// The part of the `/` menu that the row belongs to, for the quiet heads between the parts: none for what is not a command.
     pub fn section(&self) -> Option<Section> {
         match self {
@@ -292,6 +312,24 @@ impl Offer {
             Offer::Thread(_) => Some(Section::Threads),
             Offer::Git(git) => Some(if git.kind == GitKind::Commit { Section::Commits } else { Section::Branches }),
             _ => None,
+        }
+    }
+}
+
+/// Where a row of the `/` menu came from, as its tip says it: the skills and commands that the agents keep in their folders are the Library's (`library::discover_native`), and the
+/// commands that the agent itself lists are the agent's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Origin {
+    Library,
+    Agent,
+}
+
+impl Origin {
+    /// The line of the tip that says it.
+    pub fn words(self) -> String {
+        match self {
+            Origin::Library => tr!("From the Library").to_string(),
+            Origin::Agent => tr!("From the agent").to_string(),
         }
     }
 }
@@ -1506,6 +1544,8 @@ mod ask_mode_tests;
 mod opencode_agents_tests;
 #[cfg(test)]
 mod side_door_tests;
+#[cfg(test)]
+mod origin_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

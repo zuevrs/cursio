@@ -86,6 +86,10 @@ Commits	Коммиты
 Branches	Ветки
 Not available in a Thread	Недоступно в Thread
 
+# The last line of the tip of a skill or a command in the `/` menu: where it came from (src/chat_offer.rs)
+From the Library	Из библиотеки
+From the agent	От агента
+
 # The side question (src/palette.rs, src/chat_ui/side/slot.rs, src/chat_ui/slash.rs), the ask mode and the door of the skills (src/chat_offer.rs, src/chat_ui/slash.rs): asked for since b2396, b2400 and b2426 and given words here by b2590
 Ask on the side	Задать побочный вопрос
 Ask on the side: {why}.	Побочный вопрос: {why}.
