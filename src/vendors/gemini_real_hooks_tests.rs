@@ -79,7 +79,7 @@ fn each_payload_of_a_real_screen_run_has_the_verdict_that_the_card_gives_it() {
     assert_eq!(said("AfterTool", json!({"tool_name": "read_file", "tool_input": input, "tool_response": response})), working(Some("Read notes.txt")));
     // The end of the turn is `Done` with the words that Gemini put in `prompt_response`. Of an answer that came in several chunks it holds the text and then the chunks again, joined by two
     // blanks (three real payloads, `an_answer_that_came_in_chunks_is_told_once_...` below): the card keeps the first copy, so the line of a pane reads the answer once.
-    // Mended to the new fact (b3257, 2026-11-22): this said "PINNED AS IT IS, not as it should be (Seen, not mended)" and pinned the doubled text in the verdict.
+    // Mended to the new fact (2026-11-22): this said "PINNED AS IT IS, not as it should be (Seen, not mended)" and pinned the doubled text in the verdict.
     let twice = "The first word is **alpha**.  first  word  is  ** alpha**.";
     assert_eq!(
         said("AfterAgent", json!({"prompt": PROMPT, "prompt_response": twice, "stop_hook_active": false})),

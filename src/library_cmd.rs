@@ -717,7 +717,7 @@ mod tests {
         assert!(run(&library, &folders, "add prompt review --text again --replace").0 == 0);
         let (_, out, _) = run(&library, &folders, "list");
         assert!(out.contains("prompts (1)") && out.contains("skills (1)") && out.contains("servers (2)"), "{out}");
-        // Mended to the new fact (b3257, 2026-11-22): the line named an experimental flag for Gemini CLI, which a real 0.68.0 does not have, and the card's reason was reworded; this pin held the old word,
+        // Mended to the new fact (2026-11-22): the line named an experimental flag for Gemini CLI, which a real 0.68.0 does not have, and the card's reason was reworded; this pin held the old word,
         // and holds now that the line says the card's own reason whatever it is.
         let why = Agent::Gemini.no_skills_because().expect("Gemini CLI's card says why skills do not go to it");
         assert!(out.contains("Skills go to Claude Code") && out.contains("OpenCode") && out.contains(&format!("Gemini CLI ({why})")), "{out}");
