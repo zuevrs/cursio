@@ -1125,6 +1125,14 @@ pub(crate) fn look_options_ok(args: &[String]) -> Result<(), String> {
     crate::control::check_options("cursio hooks look", args, &["--usage"])
 }
 
+/// The line `cursio hooks` says when it is given a word that it has nothing for: the agents whose cards have hooks, the first agents in the order
+/// they had and then every other card in the order of the registry, so that a card that is added is named with no line of its own here.
+pub(crate) fn hooks_usage() -> String {
+    const FIRST: &[&str] = &["claude", "codex", "gemini", "cursor", "grok", "pi", "opencode", "dsh"];
+    let keys = crate::vendors::views::ordered(crate::vendors::all(), FIRST, |spec| spec.hooks.is_some(), |vendor| vendor.spec().key);
+    format!("usage: cursio hooks [{}]", keys.join("|"))
+}
+
 /// `cursio hooks`: how to set the agents up.
 pub fn hooks_command(args: &[String]) -> i32 {
     if let Some(verb @ ("install" | "uninstall" | "status")) = args.first().map(String::as_str) {
@@ -1184,7 +1192,7 @@ pub fn hooks_command(args: &[String]) -> i32 {
         return 0;
     }
     if !claude_wanted && !codex_wanted && !gemini_wanted && !cursor_wanted && !grok_wanted {
-        eprintln!("usage: cursio hooks [claude|codex|gemini|cursor|grok|pi|opencode|dsh]");
+        eprintln!("{}", hooks_usage());
         return 2;
     }
     println!(
@@ -1249,6 +1257,9 @@ pub fn hooks_command(args: &[String]) -> i32 {
     0
 }
 
+/// The line that `cursio hooks` says for a word it has nothing for: the cards that have hooks, named by the registry.
+#[cfg(test)]
+mod usage_tests;
 #[cfg(test)]
 mod hostile_tests;
 /// What an agent's hook can make the rail say, read with a hostile eye (fix102 s3).
