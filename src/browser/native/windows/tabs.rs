@@ -98,8 +98,10 @@ impl Queue {
 /// A tab's page, once it is made: what the tab asks of it. The system's own is `web::Web`; a test's is a stand-in that writes what it is asked. A call that the page refuses comes back as its words, which the tab
 /// writes to the log before it goes on. The mouse is what a page is sent besides (`Pointed`).
 pub(super) trait Made: Pointed {
-    /// The page is `width` by `height` device pixels, drawn at `scale` (1.25 on a screen of 125 percent).
-    fn fit(&self, width: i32, height: i32, scale: f64) -> Result<(), String>;
+    /// The page stands at `left`, `top` of the window's client area (the card's corner, in device pixels) and is `width` by `height` of them, drawn at `scale` (1.25 on a screen of 125 percent).
+    fn fit(&self, left: i32, top: i32, width: i32, height: i32, scale: f64) -> Result<(), String>;
+    /// The window has moved on the screen: the page does not read the window's place again, and is told it.
+    fn moved(&self) -> Result<(), String>;
     /// The page is shown, or hidden.
     fn show(&self, shown: bool) -> Result<(), String>;
     /// The page is hung on `visual`, which is its surface's own: what it draws is drawn there.
@@ -148,8 +150,12 @@ impl Leaf for Stood {
         self.surface.attachment()
     }
 
-    fn fit(&self, width: i32, height: i32, scale: f64) -> Result<(), String> {
-        self.page.fit(width, height, scale)
+    fn fit(&self, left: i32, top: i32, width: i32, height: i32, scale: f64) -> Result<(), String> {
+        self.page.fit(left, top, width, height, scale)
+    }
+
+    fn moved(&self) -> Result<(), String> {
+        self.page.moved()
     }
 
     fn show(&self, shown: bool) -> Result<(), String> {
@@ -387,6 +393,11 @@ impl Tabs {
         self.placing.is_front(id)
     }
 
+    /// Where the window stands on the screen now (the screen point of its client origin, none where it could not say): the next `place` tells the pages that stand where it is, if it is not where they were told (`Placing::window_at`).
+    pub(super) fn window_at(&self, corner: Option<(i32, i32)>) {
+        self.placing.window_at(corner);
+    }
+
     /// The page in front, if it is shown now, and where its card stands: what the mouse is forwarded to (`Mouse::aim`, asked after the frame that placed the pages). None while no page is shown.
     pub(super) fn front(&self) -> Option<(Rc<dyn Pointed>, Card)> {
         self.placing.front_card().map(|(leaf, card)| (leaf as Rc<dyn Pointed>, card))
@@ -546,8 +557,12 @@ mod tests {
     }
 
     impl Made for Page {
-        fn fit(&self, width: i32, height: i32, scale: f64) -> Result<(), String> {
-            self.said(format!("fit {width}x{height} at {scale}"))
+        fn fit(&self, left: i32, top: i32, width: i32, height: i32, scale: f64) -> Result<(), String> {
+            self.said(format!("fit {left},{top} {width}x{height} at {scale}"))
+        }
+
+        fn moved(&self) -> Result<(), String> {
+            self.said("moved".to_string())
         }
 
         fn show(&self, shown: bool) -> Result<(), String> {
@@ -1133,13 +1148,28 @@ mod tests {
         lines(&log);
         assert_eq!(tabs.place(1.0, standard(), &mut || maker.make()), Ok(()));
         assert_eq!(maker.made.get(), 1, "the surface that was made ahead is the first page's, and the second page's is made");
-        assert_eq!(lines(&log), ["p1 fit 560x400 at 1", "p1 show true", "p2 show false"], "the page of the tab in front is fitted to the card and shown, and the other is hidden");
+        assert_eq!(lines(&log), ["p1 fit 40,40 560x400 at 1", "p1 show true", "p2 show false"], "the page of the tab in front is fitted to the card and shown, and the other is hidden");
         assert_eq!(tabs.place(1.0, standard(), &mut || maker.make()), Ok(()));
         assert_eq!(maker.made.get(), 1, "a page has its surface once");
         assert!(lines(&log).is_empty(), "a frame that changes nothing asks the pages nothing");
     }
 
     /// A move of the pointer to the window's pixel (`x`, `y`) at 125 percent, as the window's composition hands it to a surface (the points are the pixels divided by the scale).
+    #[test]
+    fn the_window_says_where_it_is_and_the_page_that_stands_is_told_once() {
+        let log = new_log();
+        let (tabs, _ground) = two_made(&log, 2);
+        let maker = Maker::new();
+        let mut make = || maker.make();
+        tabs.window_at(Some((125, 115)));
+        tabs.place(1.0, standard(), &mut make).expect("placed");
+        assert_eq!(lines(&log), ["p1 fit 40,40 560x400 at 1", "p1 moved", "p1 show true", "p2 show false"], "the page in front is told where it stands and where the window is, and the other, which is hidden, is told nothing");
+        tabs.place(1.0, standard(), &mut make).expect("placed");
+        assert!(lines(&log).is_empty(), "the window did not move");
+        tabs.window_at(Some((169, 158)));
+        tabs.place(1.0, standard(), &mut make).expect("placed");
+        assert_eq!(lines(&log), ["p1 moved"], "the window moved: the page is told, and nothing else is asked");
+    }
     fn moved_to(x: i32, y: i32) -> PlatformInput {
         let at = |pixels: i32| gpui_kit::px(pixels as f32 / 1.25);
         PlatformInput::MouseMove(gpui_kit::MouseMoveEvent { position: gpui_kit::point(at(x), at(y)), pressed_button: None, modifiers: gpui_kit::Modifiers::default() })
@@ -1166,7 +1196,7 @@ mod tests {
         tabs.select(2);
         tabs.place(1.25, standard(), &mut make).expect("placed");
         mouse.aim(tabs.front());
-        assert_eq!(lines(&log), ["keys give_back", "p1 show false", "p2 fit 700x500 at 1.25", "p2 show true", "p1 mouse 675 0x0 0 0,0"], "the page that is no longer in front is told that the pointer has left it");
+        assert_eq!(lines(&log), ["keys give_back", "p1 show false", "p2 fit 50,50 700x500 at 1.25", "p2 show true", "p1 mouse 675 0x0 0 0,0"], "the page that is no longer in front is told that the pointer has left it");
         assert_eq!(mouse.cursor(), None, "the pointer is over no page until the next move");
         mouse.input(&moved_to(75, 75), &Wheel::system);
         assert_eq!(lines(&log), ["p2 mouse 512 0x0 0 25,25"], "the next move is the other page's");
@@ -1208,7 +1238,7 @@ mod tests {
         lines(&log);
         tabs.select(2);
         tabs.place(1.0, standard(), &mut make).expect("placed");
-        assert_eq!(lines(&log), ["keys give_back", "p1 show false", "p2 fit 560x400 at 1", "p2 show true"], "the tab in front changes: the page that was shown gives the keyboard back, then it is hidden");
+        assert_eq!(lines(&log), ["keys give_back", "p1 show false", "p2 fit 40,40 560x400 at 1", "p2 show true"], "the tab in front changes: the page that was shown gives the keyboard back, then it is hidden");
         tabs.place(1.0, None, &mut make).expect("placed");
         assert_eq!(lines(&log), ["keys give_back", "p2 show false"], "no card: the page that was shown gives it back, and the one that was not holds none");
         tabs.place(1.0, standard(), &mut make).expect("placed");

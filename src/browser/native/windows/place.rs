@@ -17,6 +17,15 @@
 //! scale, and is blurred by it). The scale is the window's: the web view is told it and not left to find it from the screen, so that the surface and the page can never disagree, and a window
 //! that is told a new scale (it is dragged to another screen) fits the page again in the next frame. Measured by telling a window that it is on 150, 125 and 100 percent (the display is not touched): the
 //! page is 840 by 600 pixels at 60, 60, then 700 by 500 at 50, 50, then 560 by 400 at 40, 40 for a card of 560 by 400 points at 40, 40, and the page itself reports 560 by 400 at 1.5, 1.25 and 1.0 times.
+//!
+//! WHERE A PAGE STANDS. The page's rectangle (the web view's bounds) is put at the card's corner in the window's pixels, and not at the window's origin: the web view works out every screen point that it tells
+//! the page (the page's own screen place, the screen point of a mouse event, where its context menu opens) from those bounds and from where the window stands on the screen, and with the bounds at the origin
+//! they were wrong by the card's offset (measured on 125 percent with the card at 50, 50 pixels, a window whose client origin is the screen point 125, 115: the page said 100, 92 for the point 140, 132 that it
+//! is at, a mouse event at 200, 148 in the page said 300, 240 for 340, 280, and its menu opened at 358, 295 for a click at 425, 350; with the bounds at the card's corner the page says 140, 132, the event says
+//! 340, 280 and the menu opens at 408, 345). The web view does not read the window's place again when the window is moved: it says the old one (140, 132 where the page stood at 175, 166, after a move of
+//! 44, 43 pixels) until it is told that the window moved (`Leaf::moved`, asked of the web view as `NotifyParentWindowPositionChanged`; the header names the call and says nothing of its use, what it does is
+//! measured). `Placing::window_at` is given the screen point of the window's client origin before each frame: a page that stands is told the first time and whenever that point is another than the one it
+//! was told, a page that does not stand is told nothing until it stands, and a window that cannot say where it is leaves the pages as they are.
 
 use super::layer;
 use super::mouse::{Card, Pointed};
@@ -35,8 +44,10 @@ const LEAST: f32 = 2.0;
 pub trait Leaf: Pointed {
     /// The surface of the window's composition that the page stands on. None when the window no longer has it.
     fn surface(&self) -> Option<&dyn PlatformSurfaceAttachment>;
-    /// The page is `width` by `height` device pixels, drawn at `scale` (1.25 on a screen of 125 percent).
-    fn fit(&self, width: i32, height: i32, scale: f64) -> Result<(), String>;
+    /// The page stands at `left`, `top` of the window's client area (the card's corner, in device pixels) and is `width` by `height` of them, drawn at `scale` (1.25 on a screen of 125 percent).
+    fn fit(&self, left: i32, top: i32, width: i32, height: i32, scale: f64) -> Result<(), String>;
+    /// The window has moved on the screen: the page does not read the window's place again, and is told it.
+    fn moved(&self) -> Result<(), String>;
     /// The page is shown, or hidden: a hidden page draws nothing and is told that it is not seen.
     fn show(&self, shown: bool) -> Result<(), String>;
     /// The web view is hung on `visual`, which is the surface's own: what it draws is drawn there.
@@ -48,6 +59,16 @@ pub trait Leaf: Pointed {
 /// Where a page is to stand in this frame: the card in the window's device pixels, and the window's scale.
 type Stand = (Bounds<DevicePixels>, f64);
 
+/// Where a page is fitted: its corner in the window's client pixels (where the card is: the web view puts the input method's windows and the page's menus by it, see `text`), its size in pixels and the scale.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Fit {
+    left: i32,
+    top: i32,
+    width: i32,
+    height: i32,
+    scale: f64,
+}
+
 /// What is to be done with one leaf in this frame.
 #[derive(Default)]
 struct Job {
@@ -55,8 +76,10 @@ struct Job {
     put: Option<Bounds<DevicePixels>>,
     /// The surface is taken away.
     away: bool,
-    /// The page is fitted to this size and scale.
-    fit: Option<(i32, i32, f64)>,
+    /// The page is fitted to this place, size and scale.
+    fit: Option<Fit>,
+    /// The page is told that its window has moved on the screen.
+    moved: bool,
     /// The page is shown (true) or hidden (false).
     show: Option<bool>,
     /// The page is hung on its surface's visual, and the window's composition is made to commit it.
@@ -67,8 +90,10 @@ struct Job {
 struct Slot {
     tab: TabId,
     leaf: Rc<dyn Leaf>,
-    /// The size in device pixels and the bits of the scale that the page was last fitted to. None before the first fit.
-    fitted: Option<(i32, i32, u64)>,
+    /// The place, size and scale that the page was last fitted to. None before the first fit.
+    fitted: Option<Fit>,
+    /// The screen point of the window's client origin that the page was last told of (`Leaf::moved`). None before the first time.
+    told: Option<(i32, i32)>,
     /// Whether the page was last shown or hidden. None before either.
     shown: Option<bool>,
     /// Whether the page was hung on its surface's visual. It is hung once, when it is first shown: a page that is not in front is not hung yet.
@@ -77,20 +102,26 @@ struct Slot {
 
 impl Slot {
     fn new(tab: TabId, leaf: Rc<dyn Leaf>) -> Slot {
-        Slot { tab, leaf, fitted: None, shown: None, rooted: false }
+        Slot { tab, leaf, fitted: None, told: None, shown: None, rooted: false }
     }
 
     /// What is to be done so that this leaf stands as `stand` says, or nowhere. The surface of a page that stands is put in its rectangle in every frame (the window learns from the call where the
-    /// card is in relation to what is drawn over it); what the web view is asked is only what changed since it was last told, and a leaf that is not shown is taken away once.
-    fn plan(&mut self, stand: Option<Stand>) -> Job {
+    /// card is in relation to what is drawn over it); what the web view is asked is only what changed since it was last told, and a leaf that is not shown is taken away once. `corner` is where the window stands on the
+    /// screen (the screen point of its client origin), where it is known: a page that stands is told when that is another than the one that it was told, and the first time. A page that does not stand is told nothing: it
+    /// is told when it stands.
+    fn plan(&mut self, stand: Option<Stand>, corner: Option<(i32, i32)>) -> Job {
         let mut job = Job::default();
         match stand {
             Some((device, scale)) => {
                 job.put = Some(device);
-                let now = (device.size.width.0, device.size.height.0, scale.to_bits());
+                let now = Fit { left: device.origin.x.0, top: device.origin.y.0, width: device.size.width.0, height: device.size.height.0, scale };
                 if self.fitted != Some(now) {
                     self.fitted = Some(now);
-                    job.fit = Some((now.0, now.1, scale));
+                    job.fit = Some(now);
+                }
+                if corner.is_some() && self.told != corner {
+                    self.told = corner;
+                    job.moved = true;
                 }
                 if self.shown != Some(true) {
                     self.shown = Some(true);
@@ -134,8 +165,11 @@ fn run(leaf: &dyn Leaf, job: Job) {
             layer::take_away(surface);
         }
     }
-    if let Some((width, height, scale)) = job.fit {
-        note("fitted to the card", leaf.fit(width, height, scale));
+    if let Some(Fit { left, top, width, height, scale }) = job.fit {
+        note("fitted to the card", leaf.fit(left, top, width, height, scale));
+    }
+    if job.moved {
+        note("told that its window has moved", leaf.moved());
     }
     if let Some(shown) = job.show {
         note(if shown { "shown" } else { "hidden" }, leaf.show(shown));
@@ -185,12 +219,14 @@ pub struct Placing {
     front: Cell<Option<TabId>>,
     /// Where the card stood in the last frame that placed the pages, in the pixels and at the scale that the mouse's points are made from: none after a frame with no card.
     card: Cell<Option<Card>>,
+    /// Where the window stands on the screen (the screen point of its client origin), as the window said it before the next frame places the pages (`window_at`): none where it could not say.
+    corner: Cell<Option<(i32, i32)>>,
 }
 
 impl Placing {
     /// A placing for these tabs' leaves. None is in front until `select` says which.
     pub fn new(leaves: Vec<(TabId, Rc<dyn Leaf>)>) -> Rc<Placing> {
-        let placing = Rc::new(Placing { slots: RefCell::new(Vec::new()), front: Cell::new(None), card: Cell::new(None) });
+        let placing = Rc::new(Placing { slots: RefCell::new(Vec::new()), front: Cell::new(None), card: Cell::new(None), corner: Cell::new(None) });
         for (tab, leaf) in leaves {
             placing.adopt(tab, leaf);
         }
@@ -216,6 +252,12 @@ impl Placing {
     /// This tab's page is the one in front from the next frame on.
     pub fn select(&self, tab: TabId) {
         self.front.set(Some(tab));
+    }
+
+    /// Where the window stands on the screen now: the screen point of its client origin, none where the window could not say. The next `place` tells the pages that stand where it is, if it is not where they were
+    /// told (`text`: a page puts the input method's windows and its menus by the window's place, which it keeps from the last time that it was told and does not read again).
+    pub fn window_at(&self, corner: Option<(i32, i32)>) {
+        self.corner.set(corner);
     }
 
     /// Whether this tab is the one that was selected: its page is in front from the next frame on, or is already.
@@ -244,7 +286,7 @@ impl Placing {
             slots.iter().position(|slot| slot.tab == tab).map(|at| slots.remove(at))
         };
         if let Some(mut slot) = gone {
-            let job = slot.plan(None);
+            let job = slot.plan(None, None);
             run(slot.leaf.as_ref(), job);
         }
     }
@@ -258,6 +300,7 @@ impl Placing {
         // The mouse's points are the window's divided by the scale as the window has it (32 bits), so the scale that is kept is that one and not `exact`'s.
         self.card.set(card.map(|(device, _)| Card { left: device.origin.x.0, top: device.origin.y.0, scale }));
         let front = self.front.get();
+        let corner = self.corner.get();
         // The leaves are asked outside the borrow: a web view that answers by calling into the window must not find the list locked.
         let jobs: Vec<(Rc<dyn Leaf>, Job)> = self
             .slots
@@ -265,7 +308,7 @@ impl Placing {
             .iter_mut()
             .map(|slot| {
                 let stand = card.filter(|_| Some(slot.tab) == front);
-                (slot.leaf.clone(), slot.plan(stand))
+                (slot.leaf.clone(), slot.plan(stand, corner))
             })
             .collect();
         for (leaf, job) in jobs {
@@ -386,8 +429,13 @@ mod tests {
             Some(&self.plane)
         }
 
-        fn fit(&self, width: i32, height: i32, scale: f64) -> Result<(), String> {
-            self.log.borrow_mut().push(format!("{} fit {width}x{height} at {scale}", self.name));
+        fn fit(&self, left: i32, top: i32, width: i32, height: i32, scale: f64) -> Result<(), String> {
+            self.log.borrow_mut().push(format!("{} fit {left},{top} {width}x{height} at {scale}", self.name));
+            self.answer()
+        }
+
+        fn moved(&self) -> Result<(), String> {
+            self.log.borrow_mut().push(format!("{} moved", self.name));
             self.answer()
         }
 
@@ -458,7 +506,7 @@ mod tests {
             let placing = placing(&[&a]);
             placing.select(1);
             placing.place(scale, standard());
-            let mut want = vec![format!("a put {x},{y} {width}x{height}"), format!("a fit {width}x{height} at {scale}"), "a show true".to_string()];
+            let mut want = vec![format!("a put {x},{y} {width}x{height}"), format!("a fit {x},{y} {width}x{height} at {scale}"), "a show true".to_string()];
             want.extend(hung("a", x, y, width, height));
             assert_eq!(lines(&log), want, "at {scale}");
         }
@@ -479,7 +527,7 @@ mod tests {
     }
 
     #[test]
-    fn a_card_that_moves_or_grows_is_followed_and_the_page_is_fitted_only_when_its_size_changed() {
+    fn a_card_that_moves_or_grows_is_followed_and_the_page_is_fitted_again_where_the_card_now_stands() {
         let log = new_log();
         let a = sheet("a", &log);
         let placing = placing(&[&a]);
@@ -487,9 +535,11 @@ mod tests {
         placing.place(1.0, standard());
         lines(&log);
         placing.place(1.0, card(100.0, 60.0, 560.0, 400.0));
-        assert_eq!(lines(&log), ["a put 100,60 560x400"], "moved, the same size: the page is not fitted again");
+        assert_eq!(lines(&log), ["a put 100,60 560x400", "a fit 100,60 560x400 at 1"], "moved, the same size: the page is told where it stands, which the input method's windows and the page's menus are put by");
         placing.place(1.0, card(100.0, 60.0, 600.0, 420.0));
-        assert_eq!(lines(&log), ["a put 100,60 600x420", "a fit 600x420 at 1"]);
+        assert_eq!(lines(&log), ["a put 100,60 600x420", "a fit 100,60 600x420 at 1"]);
+        placing.place(1.0, card(100.0, 60.0, 600.0, 420.0));
+        assert_eq!(lines(&log), ["a put 100,60 600x420"], "a card that stays is not fitted again");
     }
 
     #[test]
@@ -501,9 +551,9 @@ mod tests {
         placing.place(1.0, standard());
         lines(&log);
         placing.place(1.5, standard());
-        assert_eq!(lines(&log), ["a put 60,60 840x600", "a fit 840x600 at 1.5"], "the page is told its new size and its new scale, and is not shown a second time");
+        assert_eq!(lines(&log), ["a put 60,60 840x600", "a fit 60,60 840x600 at 1.5"], "the page is told its new size and its new scale, and is not shown a second time");
         placing.place(1.0, standard());
-        assert_eq!(lines(&log), ["a put 40,40 560x400", "a fit 560x400 at 1"]);
+        assert_eq!(lines(&log), ["a put 40,40 560x400", "a fit 40,40 560x400 at 1"]);
     }
 
     #[test]
@@ -513,7 +563,7 @@ mod tests {
         let placing = placing(&[&a]);
         placing.select(1);
         placing.place(1.1, card(0.0, 0.0, 100.0, 100.0));
-        assert_eq!(lines(&log)[1], "a fit 110x110 at 1.1");
+        assert_eq!(lines(&log)[1], "a fit 0,0 110x110 at 1.1");
     }
 
     #[test]
@@ -590,7 +640,7 @@ mod tests {
         placing.place(1.1, card_at(0.0, 0.0));
         let (_, card) = placing.front_card().expect("in front");
         assert_eq!(card.scale.to_bits(), 1.1_f32.to_bits(), "the points of an event were divided by this number, so they are multiplied by it");
-        assert!(lines(&log).contains(&"a fit 330x220 at 1.1".to_string()), "while the page is told 1.1");
+        assert!(lines(&log).contains(&"a fit 0,0 330x220 at 1.1".to_string()), "while the page is told 1.1");
     }
 
     #[test]
@@ -608,7 +658,7 @@ mod tests {
         let placing = placing(&[&a]);
         placing.select(1);
         placing.place(1.0, card(10.0, 10.0, 2.5, 2.5));
-        let mut want = vec!["a put 10,10 3x3".to_string(), "a fit 3x3 at 1".to_string(), "a show true".to_string()];
+        let mut want = vec!["a put 10,10 3x3".to_string(), "a fit 10,10 3x3 at 1".to_string(), "a show true".to_string()];
         want.extend(hung("a", 10, 10, 3, 3));
         assert_eq!(lines(&log), want, "a card a little bigger than that is a card");
     }
@@ -620,13 +670,13 @@ mod tests {
         let placing = placing(&[&a, &b]);
         placing.select(1);
         placing.place(1.0, standard());
-        let mut want = vec!["a put 40,40 560x400".to_string(), "a fit 560x400 at 1".to_string(), "a show true".to_string()];
+        let mut want = vec!["a put 40,40 560x400".to_string(), "a fit 40,40 560x400 at 1".to_string(), "a show true".to_string()];
         want.extend(hung("a", 40, 40, 560, 400));
         want.extend(["b put 0,0 0x0".to_string(), "b show false".to_string()]);
         assert_eq!(lines(&log), want);
         placing.select(2);
         placing.place(1.0, standard());
-        let mut want = vec!["a put 40,40 0x0".to_string(), "a show false".to_string(), "b put 40,40 560x400".to_string(), "b fit 560x400 at 1".to_string(), "b show true".to_string()];
+        let mut want = vec!["a put 40,40 0x0".to_string(), "a show false".to_string(), "b put 40,40 560x400".to_string(), "b fit 40,40 560x400 at 1".to_string(), "b show true".to_string()];
         want.extend(hung("b", 40, 40, 560, 400));
         assert_eq!(lines(&log), want, "the second page is hung when it is first shown, and the first is not hung again when it comes back");
         assert_eq!(a.plane.bounds(), Bounds { origin: point(DevicePixels(40), DevicePixels(40)), size: size(DevicePixels(0), DevicePixels(0)) });
@@ -648,7 +698,7 @@ mod tests {
         assert_eq!(lines(&log), ["a put 40,40 560x400", "b put 0,0 0x0", "b show false"], "the tab in front stays as it was, and the one that joined is hidden until its tab is in front");
         placing.select(2);
         placing.place(1.0, standard());
-        let mut want = vec!["a put 40,40 0x0".to_string(), "a show false".to_string(), "b put 40,40 560x400".to_string(), "b fit 560x400 at 1".to_string(), "b show true".to_string()];
+        let mut want = vec!["a put 40,40 0x0".to_string(), "a show false".to_string(), "b put 40,40 560x400".to_string(), "b fit 40,40 560x400 at 1".to_string(), "b show true".to_string()];
         want.extend(hung("b", 40, 40, 560, 400));
         assert_eq!(lines(&log), want);
         b.plane.rebuilt().expect("the composition rebuilt the surface");
@@ -719,7 +769,7 @@ mod tests {
         let placing = placing(&[&a]);
         placing.select(1);
         placing.place(1.0, standard());
-        let mut want = vec!["a put 40,40 560x400".to_string(), "a fit 560x400 at 1".to_string(), "a show true".to_string()];
+        let mut want = vec!["a put 40,40 560x400".to_string(), "a fit 40,40 560x400 at 1".to_string(), "a show true".to_string()];
         want.extend(hung("a", 40, 40, 560, 400));
         assert_eq!(lines(&log), want, "the fit was refused and the page is shown and hung all the same");
         placing.place(1.0, standard());
@@ -788,7 +838,7 @@ mod tests {
         let placing = placing(&[&a]);
         placing.select(1);
         placing.place(1.0, standard());
-        assert_eq!(lines(&log), ["a put 40,40 560x400", "a fit 560x400 at 1", "a show true", "a root"], "no rectangle is changed after a root that was refused");
+        assert_eq!(lines(&log), ["a put 40,40 560x400", "a fit 40,40 560x400 at 1", "a show true", "a root"], "no rectangle is changed after a root that was refused");
         assert_eq!(a.plane.changes().len(), 1, "the one change is the card itself");
         placing.place(1.0, standard());
         assert_eq!(lines(&log), ["a put 40,40 560x400"]);
@@ -802,7 +852,7 @@ mod tests {
         let placing = placing(&[&a]);
         placing.select(1);
         placing.place(1.0, standard());
-        assert_eq!(lines(&log), ["a put 40,40 560x400", "a fit 560x400 at 1", "a show true"], "a handle that is not a visual is nothing to hang a page on");
+        assert_eq!(lines(&log), ["a put 40,40 560x400", "a fit 40,40 560x400 at 1", "a show true"], "a handle that is not a visual is nothing to hang a page on");
     }
 
     fn visual_now(plane: &Plane) -> usize {
@@ -892,5 +942,84 @@ mod tests {
         a.refuses_root.set(true);
         a.plane.rebuilt().expect("a page that refuses to be hung again does not fail the rebuild");
         assert_eq!(lines(&log), ["a root"]);
+    }
+
+    #[test]
+    fn a_page_that_stands_is_told_where_its_window_is_the_first_time_and_whenever_the_window_is_somewhere_else() {
+        let log = new_log();
+        let a = sheet("a", &log);
+        let placing = placing(&[&a]);
+        placing.select(1);
+        placing.window_at(Some((125, 115)));
+        placing.place(1.25, standard());
+        let mut want = vec!["a put 50,50 700x500".to_string(), "a fit 50,50 700x500 at 1.25".to_string(), "a moved".to_string(), "a show true".to_string()];
+        want.extend(hung("a", 50, 50, 700, 500));
+        assert_eq!(lines(&log), want, "the first time it stands the page is told where the window is: after it is told where it stands, and before it is shown");
+        placing.place(1.25, standard());
+        assert_eq!(lines(&log), ["a put 50,50 700x500"], "the window did not move: nothing is asked");
+        placing.window_at(Some((169, 158)));
+        placing.place(1.25, standard());
+        assert_eq!(lines(&log), ["a put 50,50 700x500", "a moved"], "the window moved and the card did not: the page is told that, and is not fitted again");
+        placing.place(1.25, standard());
+        assert_eq!(lines(&log), ["a put 50,50 700x500"], "and it is told once");
+    }
+
+    #[test]
+    fn a_window_that_cannot_say_where_it_is_tells_the_page_nothing_and_a_page_that_is_hidden_is_told_when_it_stands_again() {
+        let log = new_log();
+        let a = sheet("a", &log);
+        let placing = placing(&[&a]);
+        placing.select(1);
+        placing.place(1.0, standard());
+        assert!(!lines(&log).contains(&"a moved".to_string()), "no place is known, so none is told");
+        placing.window_at(Some((10, 20)));
+        placing.place(1.0, None);
+        assert_eq!(lines(&log), ["a put 40,40 0x0", "a show false"], "a page that is hidden is told nothing, whatever the window did");
+        placing.window_at(Some((30, 40)));
+        placing.place(1.0, None);
+        assert_eq!(lines(&log), Vec::<String>::new());
+        placing.place(1.0, standard());
+        assert_eq!(lines(&log), ["a put 40,40 560x400", "a moved", "a show true"], "it is told where the window is when it stands again, and is not fitted again (the card is the same)");
+        placing.window_at(None);
+        placing.place(1.0, standard());
+        assert_eq!(lines(&log), ["a put 40,40 560x400"], "a window that cannot say where it is leaves the page with what it was told");
+    }
+
+    #[test]
+    fn each_page_is_told_where_the_window_is_when_it_first_stands_and_not_before() {
+        let log = new_log();
+        let (a, b) = (sheet("a", &log), sheet("b", &log));
+        let placing = placing(&[&a, &b]);
+        placing.select(1);
+        placing.window_at(Some((1, 2)));
+        placing.place(1.0, standard());
+        let first = lines(&log);
+        assert!(first.contains(&"a moved".to_string()) && !first.contains(&"b moved".to_string()), "{first:?}");
+        placing.select(2);
+        placing.place(1.0, standard());
+        let second = lines(&log);
+        assert!(second.contains(&"b moved".to_string()) && !second.contains(&"a moved".to_string()), "the second page is told when it comes to the front, the first is hidden and is not: {second:?}");
+        placing.select(1);
+        placing.place(1.0, standard());
+        assert!(!lines(&log).contains(&"a moved".to_string()), "the window is where the first page was told it was");
+    }
+
+    #[test]
+    fn a_page_that_refuses_to_be_told_is_not_told_again_until_the_window_moves_again() {
+        let log = new_log();
+        let a = sheet("a", &log);
+        a.refuses.set(true);
+        let placing = placing(&[&a]);
+        placing.select(1);
+        placing.window_at(Some((1, 2)));
+        placing.place(1.0, standard());
+        let mut want = vec!["a put 40,40 560x400".to_string(), "a fit 40,40 560x400 at 1".to_string(), "a moved".to_string(), "a show true".to_string()];
+        want.extend(hung("a", 40, 40, 560, 400));
+        assert_eq!(lines(&log), want, "the notice was refused, and the page is shown and hung all the same");
+        placing.place(1.0, standard());
+        assert_eq!(lines(&log), ["a put 40,40 560x400"], "what was refused is not asked again until something changes");
+        placing.window_at(Some((3, 4)));
+        placing.place(1.0, standard());
+        assert_eq!(lines(&log), ["a put 40,40 560x400", "a moved"], "the window moved");
     }
 }

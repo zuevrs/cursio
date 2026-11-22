@@ -5,7 +5,8 @@
 //! system's own web view of a tab and the calls that make it; `keys` is who has the keyboard and how it goes between the window and the page in front, and `chords` is which keys the window keeps from the page while the page
 //! has it (the browser's own keys and the window's chords: the web view shows each key to the host first, `web` follows them); `mouse` is
 //! what the person's hand does (the buttons, the wheel and the pointer) and how it is sent to the page in front, since a page gets none of it by itself, and `cursor` is the table that turns the cursor that a page
-//! asks for into one that the window can draw; the others (`nav`, `text`, `pick`) are declared here at once, and each says which part it is for until that part is written.
+//! asks for into one that the window can draw; `text` is what typing needs of the host (the keys that are an input method's, and where the page stands in its window, which the input method's windows are put by); the others
+//! (`nav`, `pick`) are declared here at once, and each says which part it is for until that part is written.
 //!
 //! What is made so far is the layer and the placing of the pages in it: the page of the tab in front is hung on its surface, put in the pane's card and fitted to it at the window's scale, and
 //! every other page is hidden and its surface left empty; a page is hung again when the window's composition has rebuilt its surface after the graphics device was lost. A tab's page is made, hidden, some
@@ -13,7 +14,8 @@
 //! the window next places the pages (the surface of a tab that is let go of is used again). The keyboard is the page in front's where the pane wants it there and the window's everywhere else, and it is never
 //! left with nobody: a page gives it back before it is hidden, and the pane asks who has it in every frame (`keys`). The mouse of the window's surfaces goes to the page in front, which the window tells where its card
 //! stands in every frame it places the pages (`mouse`), and a press on it tells the window that the page has the keyboard (`Event::Pressed`). The cursor over the page is the page's, as far as the window
-//! can draw it (`Host::cursor`, asked by the pane's paint; `Event::Cursor` has the window draw again when it changes). It is chosen by nothing
+//! can draw it (`Host::cursor`, asked by the pane's paint; `Event::Cursor` has the window draw again when it changes). A page stands in its window where the card is, and is told when the window moves on the
+//! screen, so that the input method's windows and the page's menus stand where the person is typing and pointing (`text`). It is chosen by nothing
 //! yet: `caps()` looks for the web view's runtime (`runtime`: it is a system with none that keeps the pictures for good) and, where the runtime is there, still says that the system cannot keep a
 //! person's logins between runs (`SHOWN`), so `resolve` gives the pictures, as it does where no web view is made at all.
 
@@ -69,6 +71,8 @@ pub struct Page {
     /// that is opened before waits for it). A tab is opened where there is no window, and a surface can only be made with one (the window's composition is borrowed from it), so the first tab's surface is made
     /// ahead, with the page, and the others are made when the window places the pages.
     tabs: Tabs,
+    /// The window's own handle (`HWND`), as the number that it is: where it stands on the screen is asked of it in every frame that places the pages (`text::window_corner`).
+    window: isize,
 }
 
 impl Page {
@@ -86,7 +90,7 @@ impl Page {
         let store = state::store(root);
         let runtime = runtime::start(&state::environment(&store), events)?;
         let tabs = Tabs::new(Rc::new(web::Live::new(runtime, handle, events.clone())), Rc::new(keys::Owner(handle)), vec![Rc::new(spare) as Rc<dyn Hold>]);
-        Ok(Page { events: events.clone(), mouse, tabs })
+        Ok(Page { events: events.clone(), mouse, tabs, window: handle })
     }
 }
 
@@ -129,9 +133,11 @@ impl Drop for Page {
 impl Host for Page {
     /// The pages are placed in the card, in every frame that draws it: a page that is made and has no surface is given one here, because the window is at hand (a surface can only be made with it). A surface that
     /// cannot be made is the end of the web view (`Event::Down`, told once): the pages that have none could never be shown. Where the page in front stands now is where the mouse is forwarded to: it is told after the
-    /// pages are placed, in every frame, so that it follows a card that moves, a page that is shown or hidden and a tab that comes to the front.
+    /// pages are placed, in every frame, so that it follows a card that moves, a page that is shown or hidden and a tab that comes to the front. Where the window stands on the screen is read first, in every frame,
+    /// so that the pages that stand are told when it is not where they were told (`text`).
     fn place(&self, window: &mut Window, bounds: Option<Bounds<Pixels>>) {
         let scale = window.scale_factor();
+        self.tabs.window_at(text::window_corner(self.window));
         let told = self.tabs.place(scale, bounds, &mut || layer::Surface::new(window, &self.mouse).map(|(surface, _visual)| Rc::new(surface) as Rc<dyn Hold>));
         self.mouse.aim(self.tabs.front());
         self.mouse.window_hovered(window.is_window_hovered());
