@@ -22,7 +22,10 @@ fn the_line_that_reads_a_file_names_it_twice_so_that_the_shell_removes_it_as_it_
         Some("/opt/bin/claude --model best \"$(cat /x.md; rm -f /x.md)\""),
         "the path's own name is read, as it is for a line typed whole"
     );
-    for command in ["grok", "dsh", "", "   ", "cursio acp -- claude-agent-acp"] {
+    // Mended to the new fact: Grok was in this list, for a card that said its first message is no word of its line; its help says `[PROMPT]`, the card says `Some("")` and the list of
+    // programs reads the card, so it has a line like Claude Code's and hermes takes its place among the agents that have none.
+    assert_eq!(start_line_from_file("grok", Path::new("/x.md"), FileReader::Posix).as_deref(), Some("grok \"$(cat /x.md; rm -f /x.md)\""));
+    for command in ["hermes", "dsh", "", "   ", "cursio acp -- claude-agent-acp"] {
         assert_eq!(start_line_from_file(command, Path::new("/x.md"), FileReader::Posix), None, "{command:?}");
     }
 }
@@ -48,8 +51,9 @@ fn a_line_that_can_be_typed_is_typed_and_a_longer_one_goes_by_a_file() {
 fn nothing_is_written_for_an_agent_with_no_first_message_or_in_a_folder_that_cannot_be_made() {
     let home = Scratch::new("first_message_none");
     let dir = home.path().join("briefs");
-    let long = format!("grok {}", "x".repeat(2 * MOST_TYPED_LINE));
-    assert_eq!(typed_or_from_file("grok", long.clone(), "the words", "new task", &dir, 1, "zsh"), long, "no line could read it");
+    // Mended to the new fact: this was Grok, which has a line that reads a file now (its card says `Some("")`); dsh has none.
+    let long = format!("dsh {}", "x".repeat(2 * MOST_TYPED_LINE));
+    assert_eq!(typed_or_from_file("dsh", long.clone(), "the words", "new task", &dir, 1, "zsh"), long, "no line could read it");
     assert!(!dir.exists(), "so no file is made for it");
 
     std::fs::write(home.create().join("in the way"), "a file where a folder should be").unwrap();

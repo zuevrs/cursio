@@ -113,11 +113,16 @@ fn an_agent_with_its_own_screen_is_started_with_the_brief_as_its_first_message()
     assert_eq!(start_line("gemini", "x").as_deref(), Some("gemini -i x"));
     assert_eq!(start_line("/opt/bin/claude --model best", "a'b").as_deref(), Some("/opt/bin/claude --model best 'a'\\''b'"), "the path's own name is read, and a quote is closed round");
     assert_eq!(start_line("cursor-agent", "x").as_deref(), Some("cursor-agent x"));
+    // The words of a card that says them: Grok takes its first message as a plain word, Devin after two dashes and Antigravity after `-i`.
+    assert_eq!(start_line("grok", "x").as_deref(), Some("grok x"));
+    assert_eq!(start_line("devin", "x").as_deref(), Some("devin -- x"));
+    assert_eq!(start_line("agy", "x").as_deref(), Some("agy -i x"));
 }
 
 #[test]
 fn an_agent_that_takes_no_first_message_and_a_chat_are_not_started() {
-    for command in ["grok", "dsh", "aider", "", "   ", "cursio acp -- claude-agent-acp", "FOO=1"] {
+    // Mended to the new fact: Grok was in this list, for a card that said its first message is no word of its line; hermes is one that has none.
+    for command in ["hermes", "dsh", "aider", "", "   ", "cursio acp -- claude-agent-acp", "FOO=1"] {
         assert_eq!(start_line(command, "x"), None, "{command:?}");
         assert!(!takes_a_brief(command), "{command:?}");
     }
@@ -169,7 +174,7 @@ fn a_short_brief_makes_no_file_and_a_folder_that_cannot_be_made_leaves_the_brief
     std::fs::write(home.create().join("in the way"), "a file where a folder should be").unwrap();
     let blocked = home.path().join("in the way").join("briefs");
     assert_eq!(line_for("claude", &long, &blocked, 1, "zsh"), start_line("claude", &long), "a line that may arrive changed is better than no agent");
-    assert_eq!(line_for("grok", &long, &briefs, 1, "zsh"), None, "an agent that takes no first message is not started");
+    assert_eq!(line_for("dsh", &long, &briefs, 1, "zsh"), None, "an agent that takes no first message is not started");
     assert!(!briefs.exists());
 }
 

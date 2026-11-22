@@ -150,10 +150,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     default_acp_command: Some("grok --no-auto-update agent stdio"),
     starts_as_thread: false,
     requires_base_binary_on_path: false,
-    // None, and it should say `Some("")`: the real help is `Usage: grok [OPTIONS] [PROMPT] [COMMAND]` with `[PROMPT]  Initial prompt for the interactive session` (SEEN, 1.0.89), so the first words of a
-    // start can be the last argument of its line. The second place that holds this fact, `agents::first_words_flag`, says `None` too and is not a file of this card (`grok_real_card_tests.rs` pins both and says
-    // so): the two are mended together, and a prompt on the line would still meet the question of a folder that is new first (`first_screen` below).
-    initial_prompt_flag: None,
+    // SEEN, 1.0.89, in its real help: `Usage: grok [OPTIONS] [PROMPT] [COMMAND]` with `[PROMPT]  Initial prompt for the interactive session`, so the first words of a start are the last argument of its
+    // line, as Claude Code's are. `agents::first_words_flag` reads this word (the line that reads a long first message from a file is made from it), so the two cannot differ. A prompt on the line still
+    // meets the question of a folder that is new first (`first_screen` below).
+    initial_prompt_flag: Some(""),
     config_env_var: Some("GROK_HOME"),
     config_env_vars: &["GROK_HOME"],
     default_home_rel: ".grok",
