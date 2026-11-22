@@ -110,6 +110,19 @@ fn a_name_that_has_a_line_is_changed_where_it_stands_each_time_and_a_name_beside
 }
 
 #[test]
+fn a_line_that_has_the_mark_of_a_windows_editor_in_front_is_the_line_it_is_and_keeps_the_mark() {
+    // Three bytes in front of the first name (Notepad's, and PowerShell 5.1 with `-Encoding UTF8`): a loader reads past them, so the line sets its name. A
+    // Mac reads the file as it is (`os_fs::read_text`), so the line must be changed where it stands and not left above a new line at the end.
+    let before = "\u{feff}TOKEN=old-one\nOTHER=1\n";
+    let after = with_values(before, &[("TOKEN", "new")]);
+    assert_eq!(after, "\u{feff}TOKEN=new\nOTHER=1\n", "the line is changed where it stands, and the mark stays in front of it");
+    assert!(!after.contains("old"), "no copy of the old value is left");
+    assert_eq!(with_values("\u{feff}export A=1\r\nB=2\r\n", &[("A", "2")]), "\u{feff}export A=2\r\nB=2\r\n", "`export` after the mark, and CRLF");
+    assert_eq!(with_values("\u{feff}  TOKEN = old\n", &[("TOKEN", "new")]), "\u{feff}  TOKEN=new\n", "an indent after the mark is kept too");
+    assert_eq!(with_values("\u{feff}# A=1\nB=2\n", &[("A", "3")]), "\u{feff}# A=1\nB=2\nA=3\n", "a comment after the mark is still no line");
+}
+
+#[test]
 fn what_has_no_final_line_end_has_none_after_a_change_in_place_and_one_after_an_addition() {
     assert_eq!(with_values("A=1\nB=2", &[("A", "x")]), "A=x\nB=2");
     assert_eq!(with_values("A=1\nB=2", &[("C", "x")]), "A=1\nB=2\nC=x\n");

@@ -107,10 +107,11 @@ pub fn take_prelude(prelude: &mut Option<String>, say: &str) -> String {
     }
 }
 
-/// Strips the restart prelude from a user turn's wire text so the transcript bubble shows only the user's words.
+/// Strips the restart prelude from a user turn's wire text so the transcript bubble shows only the user's words. The prelude ends at the FIRST rule that
+/// stands alone (the brief has none of its own): a rule in the words is the person's, and the words are shown from their first letter.
 pub fn displayed_user_text(text: &str) -> &str {
     if text.starts_with(PRELUDE_HEAD)
-        && let Some((_, words)) = text.rsplit_once(PRELUDE_JOIN)
+        && let Some((_, words)) = text.split_once(PRELUDE_JOIN)
     {
         return words;
     }
@@ -217,3 +218,5 @@ mod tests {
 mod continued_tests;
 #[cfg(test)]
 mod checkpoint_tests;
+#[cfg(test)]
+mod shown_words_tests;

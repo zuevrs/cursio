@@ -29,6 +29,23 @@ fn a_line_break_or_a_tab_inside_the_words_is_one_space() {
 }
 
 #[test]
+fn an_escape_sequence_in_the_words_is_gone_whole_and_leaves_none_of_its_letters() {
+    // A command that fails in colour, a word that a terminal makes a link of and a title that is set: what stays is the words, and not the `[31m` of a colour.
+    for (said, line) in [
+        ("\u{1b}[31mRequest failed\u{1b}[0m", "Request failed"),
+        ("\u{1b}[1;38;5;196mRate limit\u{1b}[39m: retry in 20s", "Rate limit: retry in 20s"),
+        ("failed \u{1b}]8;;https://example.com/x\u{7}the link\u{1b}]8;;\u{7} twice", "failed the link twice"),
+        ("\u{1b}]0;title\u{1b}\\Request failed", "Request failed"),
+        ("\u{9b}31mRequest failed\u{9b}0m", "Request failed"),
+        ("Request \u{1b}[Kfailed\u{1b}(B", "Request failed"),
+        ("Request failed\u{1b}", "Request failed"),
+    ] {
+        assert_eq!(plain(said), line, "{said:?}");
+    }
+    assert_eq!(plain("\u{1b}[31m\u{1b}[0m"), SAYS_NOTHING, "an error that is only a colour says what an error with no words says");
+}
+
+#[test]
 fn a_mark_that_turns_the_line_round_is_gone_at_the_start_and_at_the_end() {
     assert_eq!(plain("\u{200f}Request failed"), "Request failed");
     assert_eq!(plain("Request failed\u{202e}"), "Request failed");
@@ -103,4 +120,15 @@ fn the_status_of_a_pane_that_failed_is_kept_without_the_marks_that_show_nothing_
     let joined = "\u{1F469}\u{200d}\u{1F4BB} asks which file";
     assert_eq!(tidy_said(Some(AgentState::Waiting), joined), Some(joined.to_string()));
     assert_eq!(tidy_said(Some(AgentState::Working), joined), Some(joined.to_string()));
+}
+
+#[test]
+fn the_status_of_a_pane_that_failed_is_kept_without_an_escape_sequence_whole_as_the_footer_of_a_thread_is() {
+    // A hook in a terminal says its error as the engine of a Thread does, and the same words come out of both: a colour, a link and a code of the
+    // eight-bit kind leave none of their letters in the line.
+    for said in ["\u{1b}[31mRequest failed\u{1b}[0m", "failed \u{1b}]8;;https://example.com/x\u{7}the link\u{1b}]8;;\u{7} twice", "\u{9b}31mRequest failed\u{9b}0m"] {
+        assert_eq!(tidy_said(Some(AgentState::Error), said), Some(plain(said)), "{said:?}");
+    }
+    assert_eq!(tidy_said(Some(AgentState::Error), "\u{1b}[31mRequest failed\u{1b}[0m"), Some("Request failed".to_string()));
+    assert_eq!(tidy_said(Some(AgentState::Error), "\u{1b}[31m\u{1b}[0m"), None, "a failure that says only a colour says no message");
 }

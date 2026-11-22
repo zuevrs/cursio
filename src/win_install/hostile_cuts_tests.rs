@@ -1,6 +1,7 @@
-//! b2734: the two cuts of a sentence in this part that counted letters, with the clusters of a stranger's text at the place of the cut. What a program said when it was asked its language
-//! (`says::not_a_number`) and what `tar` wrote when it could not read the zip (`unzip::could_not_read`) are shown to a person in a sentence, cut to 40 and to 160 letters: a flag, a family
-//! of emoji, a letter with its accent or a key cap that is on the cut is kept whole or left out, never half of it (`graphemes::head`).
+//! b2734: the cuts of a sentence in this part that counted letters, with the clusters of a stranger's text at the place of the cut. What a program said when it was asked its language
+//! (`says::not_a_number`), what `tar` wrote when it could not read the zip (`unzip::could_not_read`) and the name of an entry of a zip that is refused (`unzip::check_names`) are shown to a
+//! person in a sentence, cut to 40, to 160 and to 60 letters: a flag, a family of emoji, a letter with its accent or a key cap that is on the cut is kept whole or left out, never half of it
+//! (`graphemes::head`).
 
 use super::says::not_a_number;
 use super::unzip::{check_names, could_not_read};

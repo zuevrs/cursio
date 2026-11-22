@@ -140,6 +140,8 @@ pub fn parse(bytes: &[u8]) -> Option<Vec<Row>> {
     if bytes.len() as u64 > MOST_BYTES {
         return None;
     }
+    // The three bytes that a Windows editor puts in front of a text are the mark of its encoding and no part of the file: JSON has no place for them, and a file that has them was read as no file.
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
     let file: serde_json::Value = serde_json::from_slice(bytes).ok()?;
     let list = file.as_object()?.get("known_bad")?.as_array()?;
     Some(list.iter().take(MOST_ROWS).filter_map(row_of).collect())
@@ -317,3 +319,6 @@ pub fn refresh_soon() {}
 #[cfg(test)]
 #[path = "known_bad_file_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod bom_tests;

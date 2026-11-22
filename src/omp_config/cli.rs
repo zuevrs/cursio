@@ -276,7 +276,7 @@ pub fn answer(args: &[String]) -> (i32, String, String) {
     if args
         .first()
         .is_some_and(|arg| matches!(arg.as_str(), "help" | "-h"))
-        || args.iter().any(|arg| arg == "--help")
+        || args.iter().take_while(|arg| *arg != "--").any(|arg| arg == "--help")
     {
         return (0, USAGE.to_string(), String::new());
     }
@@ -401,3 +401,6 @@ mod tests {
         assert_eq!(v["error"]["kind"], Value::String("usage".into()));
     }
 }
+
+#[cfg(test)]
+mod double_dash_tests;

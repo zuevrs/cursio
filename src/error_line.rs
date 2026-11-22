@@ -8,8 +8,10 @@
 //!
 //! The work is `wire::tidy`, which the server keeps every status message by: one line, no control characters, none of the nine marks that turn
 //! a line round, and a cut that never tears a letter (`graphemes::head`). What `tidy` leaves in is taken out first (`wire::without_unseen`), and
-//! an error that has nothing left says what an error that sent no words says.
+//! so is each escape sequence, whole (`escapes::without_escapes`): `tidy` makes its control character a space and leaves the letters of the rest
+//! of it in the line. An error that has nothing left says what an error that sent no words says.
 
+use crate::escapes::without_escapes;
 use crate::wire::{tidy, without_unseen};
 
 /// The most characters of an error that are kept, the ellipsis included. A footer wraps, and a provider's whole sentence is worth having (the
@@ -20,9 +22,9 @@ pub const MOST: usize = 2_000;
 pub const SAYS_NOTHING: &str = "it failed";
 
 /// What the agent said of its failure as one plain line: its line breaks and tabs are one space, the marks that turn a line round and the ones
-/// that show nothing are gone, and a text of more than `MOST` characters is cut between whole letters and ends with an ellipsis. An error that
-/// is only such marks, or only space, is `SAYS_NOTHING`. Nothing else is changed but the space between words (a run of it is one space), so a
-/// text that has none of these is the same text.
+/// that show nothing are gone, so are its escape sequences (colours, titles, links), and a text of more than `MOST` characters is cut between whole
+/// letters and ends with an ellipsis. An error that is only such marks, or only space, is `SAYS_NOTHING`. Nothing else is changed but the space
+/// between words (a run of it is one space), so a text that has none of these is the same text.
 pub fn plain(said: &str) -> String {
-    tidy(&without_unseen(said), MOST).unwrap_or_else(|| SAYS_NOTHING.to_string())
+    tidy(&without_unseen(&without_escapes(said)), MOST).unwrap_or_else(|| SAYS_NOTHING.to_string())
 }

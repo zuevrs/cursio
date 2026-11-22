@@ -124,7 +124,10 @@ fn said_of(name: Option<&str>, program: &str, folder: Option<&str>) -> String {
         (None, Some(folder)) if program.trim().is_empty() => folder.to_string(),
         (None, _) => program.trim().to_string(),
     };
-    crate::graphemes::head(&words.replace(['\t', '\n', '\r'], " "), ABOUT).to_string()
+    // A program and a folder are named by whoever made them, and a shell prints these words as they come: a control character in them (an escape
+    // that sets a title, a bell) is a space, and a mark that turns the line round is left out.
+    let words: String = words.chars().filter(|ch| !crate::wire::is_turning(*ch)).map(|ch| if ch.is_control() { ' ' } else { ch }).collect();
+    crate::graphemes::head(words.trim(), ABOUT).to_string()
 }
 
 /// The panes as names to offer: their numbers, in order, each with its name or its program.

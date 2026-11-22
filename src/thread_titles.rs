@@ -19,6 +19,9 @@ const FILE_NAME: &str = "thread-titles.json";
 const MOST: usize = 512;
 /// The longest title that is kept, in `char`s: what a title is cleaned to when it is shown is shorter still (`tabs::clean_title`).
 const LONGEST: usize = 300;
+/// The longest name of an agent and the longest id of a session that are kept, in `char`s: each is a few dozen letters, and an entry of the file is
+/// no larger than these and a title.
+const LONGEST_KEY: usize = 200;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct Store {
@@ -63,6 +66,10 @@ fn load_in(dir: &Path) -> Store {
 
 fn remember_in(dir: &Path, who: &str, session: &str, title: &str, at: u64) {
     let (who, session) = (who.trim(), session.trim());
+    // The agent says both: a name or an id that is longer than any agent's would make each entry as large as it likes, and the file the size of all of them.
+    if who.chars().count() > LONGEST_KEY || session.chars().count() > LONGEST_KEY {
+        return;
+    }
     // A title is a person's text: it is cut at a whole cluster, never in the middle of a family of emoji or a letter with its accents.
     let title = crate::graphemes::head(title.trim(), LONGEST).to_string();
     if who.is_empty() || session.is_empty() || title.is_empty() {
@@ -125,6 +132,23 @@ mod tests {
         assert!(!path_in(&dir).exists());
         remember_in(&dir, " A ", " s-1 ", &"w".repeat(1_000), 1);
         assert_eq!(recall_in(&dir, "A", "s-1").unwrap().chars().count(), LONGEST);
+    }
+
+    #[test]
+    fn an_agent_name_or_a_session_id_that_is_the_size_of_a_file_is_not_kept() {
+        // The title is cut, and the two words that say whose it is are not: a session id that an agent made as long as it liked would be written again with every
+        // title of every Thread, up to `MOST` times over.
+        let dir = fresh("thread-titles-keys");
+        let long = "k".repeat(10_000);
+        remember_in(&dir, &long, "s-1", "t", 1);
+        remember_in(&dir, "A", &long, "t", 2);
+        assert!(!path_in(&dir).exists(), "nothing is written for a name or an id that no agent has");
+        assert_eq!(recall_in(&dir, &long, "s-1"), None);
+        assert_eq!(recall_in(&dir, "A", &long), None);
+        // What a real one is stays: ids are the size of a uuid, and a name is a few words.
+        let uuid = "0b7e6a52-2f43-4a3e-9d0a-6f0d3a9c1e77".repeat(3);
+        remember_in(&dir, "Claude Code", &uuid, "kept", 3);
+        assert_eq!(recall_in(&dir, "Claude Code", &uuid).as_deref(), Some("kept"));
     }
 
     #[test]
