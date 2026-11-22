@@ -11,9 +11,9 @@ use super::model::{self, Corner, Float, Grip, HEAD, SEE_THROUGH_MS, SNAP_MS, flo
 use super::*;
 use crate::design::{self, Tone};
 
-/// How thick a grip is along an inner edge of a float, and how big the one at the inner corner is. They lie inside the frame, in the room
-/// the body keeps free at its sides (12 points), so they never cover a letter.
-const GRIP_EDGE: f32 = 6.0;
+/// How thick a grip is along an inner edge of a float (8 points, as thick as the edge handles of a floating window of Rex Beta; it was 6), and how big the one
+/// at the inner corner is. They lie inside the frame, in the room the body keeps free at its sides (12 points), so they never cover a letter.
+const GRIP_EDGE: f32 = 8.0;
 const GRIP_CORNER: f32 = 14.0;
 /// The foot of a Thread's pane in which the person types, as far as a float that covers it is concerned (its field is 75 points high).
 const COMPOSER: f32 = 110.0;
