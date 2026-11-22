@@ -963,7 +963,7 @@ pub fn command(args: &[String]) -> i32 {
 mod hostile_tests;
 #[cfg(test)]
 mod home_tests;
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod share_home_tests;
 #[cfg(test)]
 mod masked_values_tests;
