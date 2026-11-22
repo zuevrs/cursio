@@ -165,6 +165,8 @@ fn script_of(answers: &[String]) -> Vec<Moment> {
 /// and idle, as it is after the screen's work was broken off.
 fn come_back(cx: &mut TestAppContext, height: f32, answers: &[String]) -> Vec<Stand> {
     let (_guard, handle, terminal, view) = omp_window(cx, Begins::Asked(SESSION), vec![Event::Reset, hello(false, Some(SESSION)), preview_of(answers)]);
+    // Asked once the window lock is held: a window test that holds it may have motion turned off for a while (`probe/motion_lock_order_tests.rs`).
+    assert!(widgets::moves(), "motion is wanted: a glide that is not run is no proof that there is none");
     play(cx, handle, &terminal, &view, height, script_of(answers))
 }
 
@@ -229,7 +231,6 @@ fn still(stands: &[Stand], what: &str) {
 #[gpui_kit::test]
 fn a_thread_that_comes_back_stands_still_from_the_press_to_the_swap_and_after_it_in_a_pane_that_keeps_no_room_under_its_end(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
-    assert!(widgets::moves(), "motion is wanted: a glide that is not run is no proof that there is none");
     let stands = come_back(cx, FULL, &session_of(16));
     still(&stands, "a pane under 700 points");
 }
@@ -237,7 +238,6 @@ fn a_thread_that_comes_back_stands_still_from_the_press_to_the_swap_and_after_it
 #[gpui_kit::test]
 fn a_thread_that_comes_back_stands_still_in_a_pane_that_keeps_room_of_its_own(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
-    assert!(widgets::moves(), "motion is wanted");
     let stands = come_back(cx, TALL, &session_of(16));
     still(&stands, "a pane over 700 points");
 }
@@ -245,7 +245,6 @@ fn a_thread_that_comes_back_stands_still_in_a_pane_that_keeps_room_of_its_own(cx
 #[gpui_kit::test]
 fn the_rows_of_a_long_answer_stand_still_while_the_session_takes_the_place_of_the_preview(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
-    assert!(widgets::moves(), "motion is wanted");
     let answers = [session_of(15), vec![long_answer(15)]].concat();
     let stands = come_back(cx, FULL, &answers);
     still(&stands, "a long last answer");
@@ -254,7 +253,6 @@ fn the_rows_of_a_long_answer_stand_still_while_the_session_takes_the_place_of_th
 #[gpui_kit::test]
 fn rows_with_a_heading_a_list_a_block_of_code_and_a_table_stand_still_while_the_session_takes_the_place_of_the_preview(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
-    assert!(widgets::moves(), "motion is wanted");
     let answers: Vec<String> = (0..8).map(rich_answer).collect();
     // A pane that is tall enough for the last answer and a part of the one above it, so that a row above the end is drawn and can be seen to move.
     let stands = come_back(cx, TALL, &answers);

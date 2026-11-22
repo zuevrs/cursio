@@ -718,3 +718,6 @@ mod model_store_tests;
 
 #[cfg(test)]
 mod flag_rules;
+
+#[cfg(test)]
+mod motion_lock_order_tests;

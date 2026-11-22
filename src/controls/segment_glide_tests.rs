@@ -34,6 +34,9 @@ fn the_first_choice_of_a_track_is_where_it_stands_and_nothing_slides_in() {
 
 #[test]
 fn another_choice_sends_the_pill_from_where_it_is_to_the_new_choice_in_width_and_place_together_and_it_ends_on_it() {
+    // The window lock first, where there are windows: a window test that holds it may have motion turned off for a while (`probe/motion_lock_order_tests.rs`).
+    #[cfg(feature = "offscreen")]
+    let _guard = crate::probe::lock_window();
     assert!(widgets::moves(), "the test binary wants motion");
     let start = Instant::now();
     let mut pill = Pill::default();
@@ -222,8 +225,9 @@ mod window {
 
     #[gpui_kit::test]
     fn the_pill_stands_on_the_chosen_choice_slides_to_the_next_one_and_is_the_choice_itself_where_motion_is_not_wanted(cx: &mut TestAppContext) {
-        assert!(crate::widgets::moves(), "the test binary wants motion");
+        // The window lock first: a window test that holds it may have motion turned off for a while (`probe/motion_lock_order_tests.rs`).
         let _guard = crate::probe::lock_window();
+        assert!(crate::widgets::moves(), "the test binary wants motion");
         let _clock = step_clock_in_test();
         let theme = dark();
         let mut screen = open(cx);

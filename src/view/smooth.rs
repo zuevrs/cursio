@@ -200,7 +200,8 @@ impl Smooth {
         let mut rows = (total / cell_h).floor() as i32;
         let mut shift = total - rows as f32 * cell_h;
         if shift >= cell_h {
-            rows += 1;
+            // A move of more rows than a count holds is already the greatest count (the cast of a float is held to it), and the row that the rest makes does not wrap it round.
+            rows = rows.saturating_add(1);
             shift -= cell_h;
         }
         let (back, forward) = (room.back as i32, room.forward as i32);
@@ -578,3 +579,6 @@ mod tests {
         assert!(pane.state.elastic, "the setting is not the state's to lose");
     }
 }
+
+#[cfg(test)]
+mod huge_move_tests;

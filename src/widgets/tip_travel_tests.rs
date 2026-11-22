@@ -10,12 +10,13 @@ fn rect(x: f32, w: f32) -> [f32; 4] {
     [x, 40.0, w, 28.0]
 }
 
-// The three that take the window lock (`probe::lock_window`) have it in the `offscreen` build only (b2247).
+// The three that take the window lock (`probe::lock_window`) have it in the `offscreen` build only (b2247). Each takes it before it asks `moves()`: a window test that holds it may have motion turned off
+// for a while (`tip_travel_lock_tests.rs`).
 #[cfg(feature = "offscreen")]
 #[test]
 fn a_card_takes_the_place_of_the_one_before_it_once_and_only_in_its_window_and_inside_the_warm_window() {
-    assert!(moves(), "the test binary wants motion");
     let _guard = crate::probe::lock_window();
+    assert!(moves(), "the test binary wants motion");
     let now = Instant::now();
     // A card that does not follow another takes nothing, and leaves the place as it was for the one that does.
     tip_travel::forget();
@@ -55,8 +56,8 @@ fn a_card_takes_the_place_of_the_one_before_it_once_and_only_in_its_window_and_i
 #[cfg(feature = "offscreen")]
 #[test]
 fn the_card_begins_where_the_last_one_was_at_its_size_and_ends_at_its_own_with_no_overshoot() {
-    assert!(moves(), "the test binary wants motion");
     let _guard = crate::probe::lock_window();
+    assert!(moves(), "the test binary wants motion");
     let t0 = Instant::now();
     let (was, here) = (rect(100.0, 90.0), rect(400.0, 150.0));
     tip_travel::forget();
@@ -102,8 +103,8 @@ fn the_card_begins_where_the_last_one_was_at_its_size_and_ends_at_its_own_with_n
 #[cfg(feature = "offscreen")]
 #[test]
 fn a_card_that_comes_back_to_where_the_last_one_was_has_nothing_to_travel_and_is_a_new_card() {
-    assert!(moves(), "the test binary wants motion");
     let _guard = crate::probe::lock_window();
+    assert!(moves(), "the test binary wants motion");
     let t0 = Instant::now();
     let here = rect(100.0, 90.0);
     tip_travel::forget();
@@ -188,8 +189,8 @@ mod drawn {
 
     #[gpui_kit::test]
     fn a_tooltip_that_follows_another_glides_from_its_place_and_size_to_its_own_and_one_after_a_pause_comes_where_it_is(cx: &mut TestAppContext) {
-        assert!(moves(), "the test binary wants motion");
         let _guard = crate::probe::lock_window();
+        assert!(moves(), "the test binary wants motion");
         let _clock = step_clock_in_test();
         cx.update(gpui_kit::init);
         let (_, cx) = cx.add_window_view(|_, _| Blank);
