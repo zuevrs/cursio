@@ -455,9 +455,7 @@ pub(super) fn slots_hiding(
         // stay at the end of one, so that the run is what it would be with no thought in it. A call that the choice `Hide calls` leaves out is the same.
         let unseen: Vec<bool> = (0..tail_len).map(|offset| hides_call(hide, tail, offset, &pairs)).collect();
         let left_out = |at: usize| thoughts.leaves_out(items, at) || at.checked_sub(from).and_then(|offset| unseen.get(offset)).copied().unwrap_or(false);
-        // The helpers of a card after its first are inside it (`helper_group`), as the steps of a helper are inside the helper: they have no row.
-        let later = super::helper_group::later_members(items, tree, from);
-        let nested: Vec<bool> = (from..count).map(|at| tree.parent(at).is_some() || later[at - from]).collect();
+        let nested: Vec<bool> = (from..count).map(|at| tree.parent(at).is_some()).collect();
         // What of the tail was told again is the first of it, and as many of the first items of all as `history` says.
         let history = history.saturating_sub(from);
         let narration = if grouped { Vec::new() } else { turn::folded_narration_hiding(hide, thoughts, tail, &pairs, history) };
@@ -586,8 +584,7 @@ pub(super) fn slots_hiding(
     let left_out = |at: usize| thoughts.leaves_out(items, at) || unseen[at];
     // The calls of child agents are inside the call that began the child: they are no rows of the list, and do not begin a run of work
     // (the call is the work; the run goes on over them).
-    let later = super::helper_group::later_members(items, tree, 0);
-    let nested: Vec<bool> = (0..count).map(|at| tree.parent(at).is_some() || later[at]).collect();
+    let nested: Vec<bool> = (0..count).map(|at| tree.parent(at).is_some()).collect();
     // A question that says again the one before it (`Try again`) has no row: its answer goes under the question that was asked first, and the
     // ends of the tries that failed are one line.
     let folds = chat::folds(items);

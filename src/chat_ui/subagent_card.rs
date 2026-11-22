@@ -1,0 +1,550 @@
+//! A subagent that an agent runs by itself, as ONE card from the first one (his A1061a, 2026-11-22: «я про агентов которые идут нативно у агента. у курсора же ты
+//! тоже должен был все это посмотреть!»). Cursor shows each of them as a card of its own and never groups them; the group card that stood here before (b2057: three
+//! helpers or more in one card) was an agent's idea and is gone, so the first helper of a Thread is a card and so is the sixth.
+//!
+//! The card is read from Cursor's own (names and numbers, never its text): a mark in a slot of 20 points, the title, and under it ONE status line that says what the
+//! subagent does now; a model label after the title with a hover; the actions that show when the pointer is on the card (`Stop`, `Transcript`); the subagents that this
+//! one started as rows under it; and the card opens to the steps of the subagent. The mark is the dots that turn while it works (`work_motion::dots`), a dot for the rest:
+//! one that is done and was not opened yet is the colour of the `done` token (Cursor's `doneUnread`), a failure is the `danger` one, a wait for an answer the `waiting` one.
+//! The status line is held for `Dur::HOLD` before it rolls to the next words (`motion::Rolling`) and shimmers while the subagent works.
+//!
+//! What it says is read, not guessed. How a subagent stands is its call's state as the tree reads it (`Phase::of`); the line says, in the order of Cursor's chain, what
+//! the agent itself said it was at (omp's `stage` and `intent` in the roster), else the step of the subagent that is at work, else `Planning next moves`; the words of an
+//! agent come through its dialect, which has already made them the rows that `doing_now` reads (`acp::dialect`). What Cursor has and none of our agents can send is left out
+//! (a completed subtitle, `Already running`, a button that answers a permission: the ask's own card does that).
+
+use super::rich::{self, begins_a_helper};
+use super::thread_card;
+use super::*;
+use crate::chat_tools as tools;
+use crate::design::{self, Tone};
+use crate::work_motion::{self, Place};
+
+/// The width of the room of the mark, before the title: Cursor's slot of the indicator, 20 points.
+const SLOT: f32 = 20.0;
+/// The size of the dot that says how a subagent ended: Cursor's, 6 points.
+const DOT: f32 = 6.0;
+/// The most that the title of a card is, in chars cut at a whole cluster (the box cuts it again where the pane has less room).
+const TITLE_MOST: usize = 80;
+/// The most that the status line is, in chars cut at a whole cluster: a bound against a huge text only.
+const SAYS_MOST: usize = 160;
+
+// ---- how a subagent stands -------------------------------------------------------------------------------------------------
+
+/// How a subagent stands, read from its call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Phase {
+    Working,
+    /// At work, and a question of its own waits for an answer (a permission about one of its calls).
+    Waiting,
+    Done,
+    Failed,
+    /// Stopped: the turn's Stop ended it, or this window sent the stop of that subagent.
+    Stopped,
+    /// A call that is at work in what a session told again, and was never told to end: whether it works is not known, and a guess would be a lie either way.
+    Unreadable,
+}
+
+impl Phase {
+    /// `state` is the call's state as the tree reads it (`Tree::state`), `told_again` whether the call was told again from a session's history, `stopped` whether this
+    /// window sent the stop of that subagent, and `asking` whether a question of its own waits for an answer.
+    pub(super) fn of(state: ToolState, told_again: bool, stopped: bool, asking: bool) -> Phase {
+        match state {
+            ToolState::Running if stopped => Phase::Stopped,
+            ToolState::Running if told_again => Phase::Unreadable,
+            ToolState::Running if asking => Phase::Waiting,
+            ToolState::Running => Phase::Working,
+            ToolState::Done => Phase::Done,
+            ToolState::Failed => Phase::Failed,
+            ToolState::Stopped => Phase::Stopped,
+        }
+    }
+
+    /// Whether it is at an end, which is what its facts say as a whole (`Glance::facts_words`).
+    pub(super) fn is_over(self) -> bool {
+        matches!(self, Phase::Done | Phase::Failed | Phase::Stopped)
+    }
+}
+
+/// The mark in front of the title.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Mark {
+    /// The dots that turn.
+    Running,
+    Waiting,
+    Done,
+    /// Done while this window drew it, and not opened since: Cursor's `doneUnread`.
+    Unread,
+    Failed,
+    Stopped,
+    Unknown,
+}
+
+impl Mark {
+    pub(super) fn of(phase: Phase, unread: bool) -> Mark {
+        match phase {
+            Phase::Working => Mark::Running,
+            Phase::Waiting => Mark::Waiting,
+            Phase::Done if unread => Mark::Unread,
+            Phase::Done => Mark::Done,
+            Phase::Failed => Mark::Failed,
+            Phase::Stopped => Mark::Stopped,
+            Phase::Unreadable => Mark::Unknown,
+        }
+    }
+
+    /// What a script reads the mark by, in the name of its box.
+    pub(super) fn slug(self) -> &'static str {
+        match self {
+            Mark::Running => "running",
+            Mark::Waiting => "waiting",
+            Mark::Done => "done",
+            Mark::Unread => "unread",
+            Mark::Failed => "failed",
+            Mark::Stopped => "stopped",
+            Mark::Unknown => "unknown",
+        }
+    }
+}
+
+/// Whether a card that is done is still unread: it ended while this window had it (a call that was told again from a session's history never did), and the person has
+/// not opened it since.
+pub(super) fn unread(phase: Phase, told_again: bool, seen: bool) -> bool {
+    phase == Phase::Done && !told_again && !seen
+}
+
+// ---- what it says ----------------------------------------------------------------------------------------------------------
+
+/// The ink of the status line: the quiet one, and the one that a word of a state takes (`warn`, never the dot's token).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Ink {
+    Quiet,
+    Warn,
+}
+
+/// The status line of a card: its words, their ink, and whether it shimmers (the subagent is at work).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Status {
+    pub words: String,
+    pub ink: Ink,
+    pub moving: bool,
+}
+
+/// What the line says of a subagent at work that has said nothing yet: Cursor's own words for it.
+pub(super) fn nothing_yet() -> &'static str {
+    tr!("Planning next moves")
+}
+
+/// What the line says of a subagent that is not at work, or waits: one word for each state, whatever else is known.
+pub(super) fn phase_words(phase: Phase) -> &'static str {
+    match phase {
+        Phase::Working => nothing_yet(),
+        Phase::Waiting => tr!("Waiting for approval"),
+        Phase::Done => tr!("Completed"),
+        Phase::Failed => tr!("Stopped with error"),
+        Phase::Stopped => tr!("Stopped"),
+        Phase::Unreadable => tr!("Status unavailable"),
+    }
+}
+
+/// The first line of some words, trimmed and cut at a whole cluster; none where there is nothing in them.
+fn one_line(words: Option<&str>) -> Option<String> {
+    let line = words?.lines().map(str::trim).find(|line| !line.is_empty())?;
+    Some(crate::graphemes::head(line, SAYS_MOST).to_string())
+}
+
+/// The status line, in the order of Cursor's: at work, what the agent says it is at (`says`), else the step that is at work (`doing`), else `nothing_yet`; a question that
+/// waits is said as that; done, stopped and unreadable are one word each; a failure says why where the subagent printed why (`why`), else that it stopped with an error.
+pub(super) fn status_of(phase: Phase, says: Option<&str>, doing: Option<&str>, why: Option<&str>) -> Status {
+    let words = match phase {
+        Phase::Working => one_line(says).or_else(|| one_line(doing)).unwrap_or_else(|| nothing_yet().to_string()),
+        Phase::Failed => one_line(why).unwrap_or_else(|| phase_words(phase).to_string()),
+        _ => phase_words(phase).to_string(),
+    };
+    Status { words, ink: if phase == Phase::Waiting { Ink::Warn } else { Ink::Quiet }, moving: phase == Phase::Working }
+}
+
+/// What a subagent was sent to do, as its title: the words of its call, else the first line of what it was given to do (`assigned`), else `Subagent`. Cut to `TITLE_MOST`.
+pub(super) fn title_of(call_title: &str, assigned: Option<&str>) -> String {
+    let words = rich::delegated_title(call_title).or_else(|| one_line(assigned)).unwrap_or_else(|| tr!("Subagent").to_string());
+    crate::graphemes::head(&words, TITLE_MOST).to_string()
+}
+
+/// What the hover over the model label of a card says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Hover {
+    /// The model as the agent names it (`provider/id`).
+    pub model: String,
+    /// The kind of subagent, where that tells something.
+    pub kind: Option<String>,
+}
+
+/// The muted label after the title: the model where the agent told one (its short name, after the last `/`), with a hover; else the kind of subagent where it tells something that
+/// the title does not, with no hover (there is nothing more to say of it). Cursor has a button `Edit` in its hover for a model that can be changed; no agent of ours lets the
+/// model of a running subagent be changed, so there is none here.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct ModelLine {
+    pub label: String,
+    pub hover: Option<Hover>,
+}
+
+/// The label of a subagent of `kind` that runs `model`, in the Thread of the agent `own`, under `title`.
+pub(super) fn model_line(kind: Option<&str>, model: Option<&str>, own: &str, title: &str) -> Option<ModelLine> {
+    let kind = kind.map(str::trim).filter(|kind| rich::tells(kind, own));
+    let model = model.map(str::trim).filter(|model| !model.is_empty());
+    match model {
+        Some(model) => Some(ModelLine {
+            label: model.rsplit('/').next().filter(|short| !short.is_empty()).unwrap_or(model).to_string(),
+            hover: Some(Hover { model: model.to_string(), kind: kind.map(str::to_string) }),
+        }),
+        None => kind.filter(|kind| !title.to_lowercase().contains(&kind.to_lowercase())).map(|kind| ModelLine { label: kind.to_string(), hover: None }),
+    }
+}
+
+// ---- what is in a card -----------------------------------------------------------------------------------------------------
+
+/// Whether a call began a subagent of its own, as a card: not one of the stages that an adapter tells of a child (`Start subagent NAME`), which are rows of the card that spawned it.
+fn is_a_card_call(tool: &Tool) -> bool {
+    begins_a_helper(tool) && crate::acp::stage_of(&tool.title).is_none()
+}
+
+/// The steps of a subagent split in two: the ones that began a subagent of their own (they are rows under the header) and the rest (they are what the card opens to).
+pub(super) fn split_steps(items: &[Item], steps: &[usize]) -> (Vec<usize>, Vec<usize>) {
+    steps.iter().copied().partition(|at| matches!(items.get(*at), Some(Item::Tool(tool)) if is_a_card_call(tool)))
+}
+
+/// How a subagent stands when its call has ended. Codex's adapter ends the call `spawnAgent` as soon as the child is started, and tells the life of the child as calls of its
+/// stages, which are steps of that call (`Tree::of`): so a spawn that ended is at work while its child is. A completion ends it, as that call came to; a stage that is at work, or a
+/// start that no completion followed in a turn that is not over, says that it works still; an interruption stops it; and a call with no stages is as it was.
+pub(super) fn lifecycle_state(items: &[Item], tree: &tools::Tree, at: usize, own: ToolState) -> ToolState {
+    use crate::acp::Stage;
+    if own != ToolState::Done {
+        return own;
+    }
+    let stages: Vec<(Stage, ToolState)> = tree
+        .steps(at)
+        .iter()
+        .filter_map(|step| match items.get(*step) {
+            Some(Item::Tool(tool)) => crate::acp::stage_of(&tool.title).map(|(stage, _)| (stage, tree.state(items, *step))),
+            _ => None,
+        })
+        .collect();
+    let Some((last, _)) = stages.last().copied() else { return own };
+    if let Some((_, state)) = stages.iter().rev().find(|(stage, _)| *stage == Stage::Completed) {
+        return *state;
+    }
+    if stages.iter().any(|(_, state)| *state == ToolState::Running) {
+        return ToolState::Running;
+    }
+    if last == Stage::Interrupted {
+        return ToolState::Stopped;
+    }
+    if stages.iter().any(|(_, state)| *state == ToolState::Failed) {
+        return ToolState::Failed;
+    }
+    if stages.iter().any(|(_, state)| *state == ToolState::Stopped) {
+        return ToolState::Stopped;
+    }
+    if tree.is_over(at) { own } else { ToolState::Running }
+}
+
+/// Whether a question that nobody has answered is about the subagent at `at` or one of its calls, at any depth of the calls under it.
+pub(super) fn asks_here(items: &[Item], tree: &tools::Tree, at: usize) -> bool {
+    let Some(Item::Tool(card)) = items.get(at) else { return false };
+    let mut ids: Vec<&str> = vec![card.id.as_str()];
+    let mut left = tree.steps(at).to_vec();
+    // A bound on how many calls are walked, so that a tree that was cut wrong cannot make a frame long.
+    let mut walked = 0;
+    while let Some(step) = left.pop() {
+        walked += 1;
+        if walked > 2000 {
+            break;
+        }
+        if let Some(Item::Tool(tool)) = items.get(step) {
+            ids.push(tool.id.as_str());
+            left.extend_from_slice(tree.steps(step));
+        }
+    }
+    items.iter().any(|item| matches!(item, Item::Ask(ask) if ask.answer.is_none() && ask.call().is_some_and(|call| ids.contains(&call))))
+}
+
+/// What the subagent at `at` does now, in the Thread of the agent `own`: the last of its own steps that is at work, in the words of that call's row (`Reading src/parse.rs`, or
+/// `Starting subagent Ada` for a stage that an adapter tells). A step that began a subagent of its own has a row of its own, and is not what this one does.
+pub(super) fn doing_now(items: &[Item], tree: &tools::Tree, at: usize, own: &str) -> Option<String> {
+    tree.steps(at).iter().rev().find_map(|step| match items.get(*step) {
+        Some(Item::Tool(child)) if !tools::is_words(&child.kind) && !is_a_card_call(child) && tree.state(items, *step) == ToolState::Running => {
+            if let Some(stage) = rich::stage_line(child, own) {
+                return Some(stage);
+            }
+            let (verb, said) = tools::words(child, ToolState::Running);
+            Some(if said.is_empty() { verb } else { format!("{verb} {said}") })
+        }
+        _ => None,
+    })
+}
+
+/// A card, as the window reads it for one frame.
+struct Read {
+    phase: Phase,
+    mark: Mark,
+    title: String,
+    model: Option<ModelLine>,
+    status: Status,
+    /// The facts of its record (omp's): one line at the top of what the card opens to.
+    facts: Option<String>,
+    /// The id by which the agent knows the subagent where it takes a stop of each (`PARENT:SUBAGENT`), or the call's own id.
+    sub: String,
+    nested: Vec<usize>,
+    steps: Vec<usize>,
+    cut: Option<usize>,
+    family: tools::Family,
+    lines: Vec<Detail>,
+    stop: bool,
+    transcript: bool,
+}
+
+impl Read {
+    /// Whether the card has anything to open to.
+    fn opens(&self) -> bool {
+        !self.steps.is_empty() || !self.lines.is_empty() || self.family.calls > 0 || self.facts.is_some() || matches!(self.phase, Phase::Working | Phase::Waiting)
+    }
+}
+
+/// The call that begins a subagent and the state it is in, at the place `at`.
+fn call_at(view: &WeakEntity<ChatView>, at: usize, cx: &App) -> Option<(Tool, ToolState)> {
+    view.read_with(cx, |this, cx| {
+        let log = this.terminal.read(cx).chat()?;
+        match log.items.get(at) {
+            Some(Item::Tool(tool)) => Some((tool.clone(), this.tree.state(&log.items, at))),
+            _ => None,
+        }
+    })
+    .ok()
+    .flatten()
+}
+
+fn read_card(this: &ChatView, tool: &Tool, ix: usize, state: ToolState, cx: &App) -> Option<Read> {
+    let log = this.terminal.read(cx).chat()?;
+    let sub = tool.id.rsplit_once(':').map_or(tool.id.as_str(), |(_, sub)| sub).to_string();
+    let own = log.author_of(ix);
+    let state = lifecycle_state(&log.items, &this.tree, ix, state);
+    let asking = state == ToolState::Running && asks_here(&log.items, &this.tree, ix);
+    let phase = Phase::of(state, ix < log.history, this.cancelled_subagents.contains(&sub), asking);
+    let all_steps = this.tree.steps(ix);
+    let (nested, rest) = split_steps(&log.items, all_steps);
+    let (steps, cut) = rich::shown_steps(&log.items, &rest);
+    let glance = log.subagents.iter().find(|roster| roster.id == sub).and_then(|roster| roster.glance.as_ref());
+    // What the agent says it is at is its own word for it: the step it names, else what it meant to do with its last tool. Only while it works.
+    let says = (phase == Phase::Working).then(|| glance.and_then(|glance| glance.stage.clone().or_else(|| glance.intent.clone()))).flatten();
+    let doing = matches!(phase, Phase::Working).then(|| doing_now(&log.items, &this.tree, ix, own)).flatten();
+    let why = (phase == Phase::Failed).then(|| rich::why_of(&tool.details)).flatten();
+    let title = title_of(&tool.title, log.assigned.get(&tool.id).map(String::as_str));
+    let model = model_line(tool.agent.as_deref(), glance.and_then(|glance| glance.model.as_deref()), own, &title);
+    // The chip reads a file that the agent keeps of a helper that is over (omp's, or Claude Code's: `Event::ReadsHelpers`), so it needs an agent that has the file, a card with
+    // none of those words, and the roster's word for how the helper is.
+    let can_read = ((log.can_steer_subagents || log.reads_helpers) && !rich::has_words(&log.items, all_steps))
+        .then(|| log.subagents.iter().find(|roster| roster.id == sub).is_some_and(|roster| roster.status.is_over()));
+    let own_card = tool.parent.is_some() || tool.id.contains(':');
+    // A call that has not ended in the window's reading of it is at work, whether it waits for an answer or its state cannot be read.
+    let running = matches!(phase, Phase::Working | Phase::Waiting | Phase::Unreadable);
+    let transcript = can_read.is_some_and(|told_over| (told_over || !running) && (log.reads_helpers || own_card));
+    let seen = this.is_open(&format!("subagent-seen-{}", tool.id), false);
+    Some(Read {
+        phase,
+        mark: Mark::of(phase, unread(phase, ix < log.history, seen)),
+        status: status_of(phase, says.as_deref(), doing.as_deref(), why.as_deref()),
+        model,
+        title,
+        facts: log.helper_facts(tool, phase.is_over()),
+        stop: log.can_steer_subagents && running && own_card,
+        transcript,
+        sub,
+        nested,
+        steps,
+        cut,
+        family: this.tree.family(&log.items, ix),
+        lines: lines_of(&tool.details).to_vec(),
+    })
+}
+
+// ---- the card --------------------------------------------------------------------------------------------------------------
+
+fn mark_el(mark: Mark, ix: usize, theme: Theme) -> AnyElement {
+    let inner = match mark {
+        Mark::Running => work_motion::dots(Place::Elsewhere, false, theme, ("subagent-mark", ix)),
+        Mark::Waiting => widgets::dot(theme.waiting, DOT).into_any_element(),
+        Mark::Done | Mark::Stopped | Mark::Unknown => widgets::dot(theme.text_faint, DOT).into_any_element(),
+        Mark::Unread => widgets::dot(theme.done, DOT).into_any_element(),
+        Mark::Failed => widgets::dot(theme.danger, DOT).into_any_element(),
+    };
+    let slug = mark.slug();
+    named(div().flex_none().w(px(SLOT)).h(px(rich::TOOL_LINE)).flex().items_center().justify_center().child(inner), move || format!("chat-subagent-mark-{ix}-{slug}")).into_any_element()
+}
+
+/// The card of the subagent that the call `tool` at `ix` began: `root` is the row of the list that is measured again when it opens, and `depth` how deep it is among the
+/// calls of subagents (`chat_tools::DEPTH`).
+pub(super) fn card(tool: &Tool, (ix, root, depth): (usize, usize, usize), state: ToolState, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    face(tool, (ix, root, depth), false, state, theme, mono, view, cx)
+}
+
+/// The card, drawn as one of the rows under another card (`nested`) or as a card of the Thread.
+#[allow(clippy::too_many_arguments)]
+fn face(tool: &Tool, (ix, root, depth): (usize, usize, usize), nested: bool, state: ToolState, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    let Some(read) = view.read_with(cx, |this, cx| read_card(this, tool, ix, state, cx)).ok().flatten() else {
+        return div().into_any_element();
+    };
+    let dim = dim(theme);
+    let line = rich::TOOL_LINE;
+    let key = format!("tool-{ix}");
+    let has_body = read.opens();
+    let (open, moving) = if has_body { view.read_with(cx, |this, _| this.disclosure(&key, false, widgets::Tempo::OPEN)).unwrap_or((false, None)) } else { (false, None) };
+
+    // The title, and after it the model label: the title is the name, in the ink of text (a nested row is quieter, as Cursor's is).
+    let title_ink = if nested { rich::thing_ink(theme) } else { theme.text };
+    let name_slug = crate::probe::slug(&read.title, || ix.to_string());
+    let title = named(
+        div().min_w_0().truncate().text_size(px(THREAD_ROW)).text_color(title_ink).child(SharedString::from(read.title.clone())),
+        move || format!("chat-subagent-object-{ix}-{name_slug}"),
+    );
+    let label = read.model.clone().map(|model| {
+        let probe = if model.hover.is_some() { format!("chat-subagent-model-{ix}") } else { format!("chat-subagent-kind-{ix}") };
+        let label = div().id(("subagent-model", ix)).min_w_0().truncate().text_size(px(THREAD_META)).text_color(dim).child(SharedString::from(model.label.clone()));
+        // The hover is what Cursor's has, the kind and the model, and no `Edit`: no agent of ours lets the model of a running subagent be changed.
+        let label = match model.hover {
+            Some(hover) => {
+                let tip: Box<dyn Fn(&mut Window, &mut App) -> gpui_kit::AnyView> = match hover.kind {
+                    Some(kind) => Box::new(widgets::tip_with(hover.model, kind, theme)),
+                    None => Box::new(widgets::tip_of(hover.model, None, theme)),
+                };
+                label.tooltip(move |window, cx| tip(window, cx))
+            }
+            None => label,
+        };
+        named(label, move || probe).into_any_element()
+    });
+    let title_row = div().w_full().min_w_0().h(px(line)).line_height(px(line)).flex().items_center().gap(px(S2)).child(title).children(label);
+
+    // The status line: held for `Dur::HOLD` and rolled to the next words, and shimmering while the subagent works.
+    let status_ink = match read.status.ink {
+        Ink::Quiet => dim,
+        Ink::Warn => theme.warn,
+    };
+    let says_slug = crate::probe::slug(&read.status.words, || "says".to_string());
+    let rolling = motion::Rolling::new(("subagent-says", ix), read.status.words.clone(), THREAD_ROW, status_ink).probe(format!("chat-subagent-says-{ix}-{says_slug}"));
+    let rolling = if read.status.moving { rolling.shimmered(("subagent-shimmer", ix)) } else { rolling };
+    let status = div().w_full().min_w_0().h(px(line)).line_height(px(line)).child(rolling);
+
+    // The actions of the card show when the pointer is on it or the keyboard is among them, as the ways of a row of the Thread's one card do.
+    let group: SharedString = format!("subagent-{ix}-card").into();
+    let mut ways: Vec<AnyElement> = Vec::new();
+    if read.stop {
+        let (id, agent, door, probe) = (read.sub.clone(), tool.agent.clone().unwrap_or_else(|| "subagent".to_string()), view.clone(), read.sub.clone());
+        ways.push(
+            named(
+                thread_card::action(("chat-subagent-tree-stop", ix), format!("subagent-stop-{ix}"), tr!("Stop"), dim).on_click(move |_: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    door.update(cx, |this, cx| this.cancel_subagent(id.clone(), agent.clone(), cx)).ok();
+                }),
+                move || format!("chat-subagent-tree-stop-{probe}"),
+            )
+            .into_any_element(),
+        );
+    }
+    if read.transcript {
+        let (id, card_id, door, probe) = (read.sub.clone(), tool.id.clone(), view.clone(), read.sub.clone());
+        ways.push(
+            named(
+                thread_card::action(("chat-subagent-tree-transcript", ix), format!("subagent-transcript-{ix}"), tr!("Transcript"), dim).on_click(move |_: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    door.update(cx, |this, cx| this.read_helper(id.clone(), card_id.clone(), cx)).ok();
+                }),
+                move || format!("chat-subagent-transcript-{probe}"),
+            )
+            .into_any_element(),
+        );
+    }
+    let kept_by = view.read_with(cx, |this, cx| this.stop_handle(&format!("subagent-ways-{ix}"), cx)).unwrap_or_else(|_| cx.focus_handle());
+    let ways_part = (!ways.is_empty()).then(|| {
+        div()
+            .id(("subagent-ways", ix))
+            .track_focus(&kept_by)
+            .flex_none()
+            .flex()
+            .items_center()
+            .h(px(line))
+            .gap(px(2.0))
+            .opacity(0.0)
+            .group_hover(group.clone(), |style| style.opacity(1.0))
+            .in_focus(|style| style.opacity(1.0))
+            .children(ways)
+    });
+
+    let toggle = view.clone();
+    let stop = view.read_with(cx, |this, cx| this.stop_handle(&format!("tool-open-{ix}"), cx)).unwrap_or_else(|_| cx.focus_handle());
+    let (press_key, seen_key) = (key.clone(), format!("subagent-seen-{}", tool.id));
+    let assign = assign_card::of(tool, view, theme, cx);
+    let header = div()
+        .id(("subagent", ix))
+        .group(group)
+        .relative()
+        .w_full()
+        .flex()
+        .items_start()
+        .gap(px(S2))
+        .px(px(S2))
+        .py(px(1.0))
+        .rounded(px(design::R_SMALL))
+        .when(has_body, |this| {
+            let line = this.cursor_pointer().hover_tone(&theme, Tone::Raised).on_click(move |_: &ClickEvent, _, cx| {
+                let (key, seen) = (press_key.clone(), seen_key.clone());
+                toggle
+                    .update(cx, |this, cx| {
+                        // Opening it is reading it: a card that ended is no longer unread.
+                        this.flipped.insert(seen);
+                        this.toggle(&key, root, cx);
+                    })
+                    .ok();
+            });
+            // The card that opens is a stop of the Tab key like the buttons of the bar: Enter and Space open it.
+            crate::controls::key_stop(line, &stop, format!("tool-open-{ix}"), &theme)
+        })
+        .child(mark_el(read.mark, ix, theme))
+        .child(div().flex_1().min_w_0().flex().flex_col().child(title_row).child(status))
+        .children(ways_part);
+    // What the subagent was sent to do is a card of its own when the pointer has rested on the header (`assign_card`).
+    let header = match assign {
+        Some(card) => header.tooltip_show_delay(assign_card::REST).tooltip(move |window, cx| card(window, cx)),
+        None => header,
+    };
+
+    // The subagents that this one started stand under the header, one card for each, in the room that the title has.
+    let rows: Vec<AnyElement> = read
+        .nested
+        .iter()
+        .filter_map(|at| {
+            let (child, child_state) = call_at(view, *at, cx)?;
+            Some(match depth < tools::DEPTH {
+                true => face(&child, (*at, root, depth + 1), true, child_state, theme, mono, view, cx),
+                false => super::tool_row(&child, *at, root, theme, mono, view, cx),
+            })
+        })
+        .collect();
+
+    let mut body_card = div().relative().flex().flex_col().when(!nested, |this| this.ml(px(-S2))).child(named(header, move || format!("chat-tool-{ix}")));
+    if !rows.is_empty() {
+        body_card = body_card.child(div().w_full().flex().flex_col().pl(px(SLOT + S2)).children(rows));
+    }
+    if open || moving.is_some() {
+        let facts = read.facts.clone().map(|facts| {
+            let slug = crate::probe::slug(&facts, || ix.to_string());
+            named(div().min_w_0().truncate().text_size(px(THREAD_META)).text_color(dim).child(SharedString::from(facts)), move || format!("chat-subagent-facts-{ix}-{slug}")).into_any_element()
+        });
+        let steps = rich::steps_body(&read.steps, read.cut, &read.lines, &read.family, state, root, depth, theme, mono, view, cx);
+        let content = named(div().w_full().px(px(S2)).py(px(S1)).flex().flex_col().gap(px(S1)).children(facts).children(steps), move || format!("chat-tool-body-{ix}"));
+        // What opens grows from its header and comes clear as it grows, and goes back the same way.
+        body_card = body_card.child(motion::reveal(content, ("tool-body", ix), moving, widgets::Tempo::OPEN));
+    } else {
+        forget_named(&format!("chat-tool-body-{ix}"));
+    }
+    body_card.into_any_element()
+}

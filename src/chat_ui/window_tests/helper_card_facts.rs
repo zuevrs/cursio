@@ -1,5 +1,5 @@
 //! The card of a helper in the Thread (a child of omp's `task` call, drawn inside the row of that call) says what omp's own card says of it and ours did
-//! not: the facts of its progress, in ONE quiet line of the Thread's small ink under the row, and only the ones the progress record had. The helpers are
+//! not: the facts of its progress, in ONE quiet line of the Thread's small ink that is the first line of what its card opens to, and only the ones the progress record had. The helpers are
 //! told to the window by hand, as `Event::Subagents` tells them; no agent runs here.
 
 use super::*;
@@ -31,14 +31,18 @@ fn said(roster: Vec<crate::acp::plan::Subagent>) -> Vec<Event> {
     said
 }
 
-/// The window over `said`, with the row of the `task` call opened (a helper's card is inside it), and the names of the boxes that begin with `prefix`.
+/// The window over `said`, with the row of the `task` call opened and the card of the helper inside it (its facts are the first line of what that opens to), and the names of the boxes that begin with `prefix`.
 fn names_of(cx: &mut TestAppContext, said: Vec<Event>, prefix: &str) -> Vec<String> {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(900.0)));
         window.bounds_changed(cx);
         window.render_frame(cx);
-        view.update(cx, |view, cx| view.toggle("tool-1", 1, cx));
+        view.update(cx, |view, cx| {
+            view.toggle("tool-1", 1, cx);
+            // The facts are the first line of what the helper's own card opens to (his A1061a: its face is the title and ONE status line, as Cursor's is).
+            view.toggle("tool-2", 1, cx);
+        });
         window.render_frame(cx);
         let boxes = frames_of(window, cx);
         boxes.keys().filter(|name| name.starts_with(prefix)).cloned().collect()

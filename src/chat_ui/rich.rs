@@ -67,7 +67,12 @@ pub(super) fn row(tool: &Tool, (ix, root, depth): (usize, usize, usize), theme: 
     }
     let look = Look { tool, ix, root, state: state_of(tool, ix, view, cx), theme, mono, view, folder: folder_of(view, cx) };
     Some(match tool.kind.as_str() {
-        tools::SUBAGENT => super::helper_group::card(ix, theme, mono, view, cx).unwrap_or_else(|| subagent(&look, depth, cx)),
+        // A call that began a subagent is a card of its own, from the first (`subagent_card`); the stages that an adapter tells of one that began already are rows in the card of
+        // the call that spawned it (`chat_tools::Tree`), and the card of a start that no spawn came before is its own.
+        tools::SUBAGENT if begins_a_helper(tool) && !is_a_stage_of_a_card(tool, ix, view, cx) => {
+            super::subagent_card::card(tool, (ix, root, depth), look.state, theme, mono, view, cx)
+        }
+        tools::SUBAGENT => subagent(&look, depth, cx),
         tools::SLASH => slash(&look, cx),
         "execute" => command(&look, cx),
         "read" => read(&look, cx),
@@ -1561,9 +1566,9 @@ fn by_server(look: &Look, cx: &App) -> AnyElement {
 
 // ---- a child agent --------------------------------------------------------------------------------------------------------------
 
-/// A call that starts a child agent: what the child was sent to do, what kind of agent it is, how it is, how many calls it made, and
-/// for how long; it opens to the calls of the child, in a little, each as a row of its own (and the children of the child inside it).
-/// Children that run side by side are rows that stand one under the other.
+/// The row of a call of the kind `subagent` that does not begin one: a stage that an adapter tells of a child that began already (`Interact with`, `Interrupt`, `Complete subagent NAME`,
+/// which `delegation_words` says in plain words), with how it is and how many calls the child made; it opens to the calls of the child. A call that BEGINS a child is a card of its own
+/// (`subagent_card`).
 fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
     let (tool, ix, theme) = (look.tool, look.ix, look.theme);
     let dim = dim(theme);
@@ -1724,7 +1729,7 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
 /// counts the calls that are left out, and what the call itself printed. `steps` and `cut` are `shown_steps` of it, `family` its count of calls, `state` how it
 /// stands, `root` the row of the list that is measured again when something in it opens, and `depth` how deep this card is among the others.
 #[allow(clippy::too_many_arguments)]
-fn steps_body(steps: &[usize], cut: Option<usize>, lines: &[Detail], family: &tools::Family, state: ToolState, root: usize, depth: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> Option<AnyElement> {
+pub(super) fn steps_body(steps: &[usize], cut: Option<usize>, lines: &[Detail], family: &tools::Family, state: ToolState, root: usize, depth: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> Option<AnyElement> {
     let dim = dim(theme);
     // The calls of the child, as they came, each as its row, in a little under the call.
     let mut drawn_calls = 0usize;
@@ -1776,25 +1781,10 @@ fn steps_body(steps: &[usize], cut: Option<usize>, lines: &[Detail], family: &to
     )
 }
 
-/// What a helper did, for its row in the card of helpers (`helper_group`): the same body that the card of a helper opens to, read from the call at `at`. `root` is the row
-/// of the list that holds the card and is measured again when something in it opens.
-pub(super) fn helper_steps(at: usize, root: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> Option<AnyElement> {
-    let (steps, cut, lines, family, state) = view
-        .read_with(cx, |this, cx| {
-            let log = this.terminal.read(cx).chat()?;
-            let Some(Item::Tool(tool)) = log.items.get(at) else { return None };
-            let (steps, cut) = shown_steps(&log.items, this.tree.steps(at));
-            Some((steps, cut, lines_of(&tool.details).to_vec(), this.tree.family(&log.items, at), this.tree.state(&log.items, at)))
-        })
-        .ok()
-        .flatten()?;
-    steps_body(&steps, cut, &lines, &family, state, root, 0, theme, mono, view, cx)
-}
-
 /// The steps of the card of a helper that are drawn, and where the line that counts the calls left out stands among them: the first `MOST_STEPS` calls as
 /// before, and every row of what the helper said where it came, so that the last words of a helper that made more calls than that are not lost behind that
 /// line. A row that holds nothing (the bound on a helper's words emptied it) has no place in the card.
-fn shown_steps(items: &[Item], steps: &[usize]) -> (Vec<usize>, Option<usize>) {
+pub(super) fn shown_steps(items: &[Item], steps: &[usize]) -> (Vec<usize>, Option<usize>) {
     let mut shown = Vec::with_capacity(steps.len().min(MOST_STEPS * 2));
     let (mut calls, mut cut) = (0, None);
     let last_words = steps.iter().rposition(|at| matches!(items.get(*at), Some(Item::Tool(tool)) if tools::is_words(&tool.kind)));
@@ -1824,7 +1814,7 @@ fn reading_now(tool: &Tool) -> bool {
 /// Whether the card of a helper has words that its Thread holds: a row of what it said, thought or was told, or of a read that found nothing, which is the last
 /// word on its file. A read that is out (its row has not ended) is no words yet, and a read that failed is none; the chip `Transcript` is for a card that has none.
 /// A read that is out hides the chip all the same, so that a second press would not ask twice.
-fn has_words(items: &[Item], steps: &[usize]) -> bool {
+pub(super) fn has_words(items: &[Item], steps: &[usize]) -> bool {
     steps.iter().any(|at| match items.get(*at) {
         Some(Item::Tool(tool)) if tools::is_words(&tool.kind) => match (tool.kind.as_str(), tool.state) {
             (tools::HELPER_READ, ToolState::Running) => true,
@@ -1877,7 +1867,7 @@ struct Words {
 
 /// Whether a name tells which agent it is: it is not empty, and it is not the name of the agent of the chat itself (Codex's child is
 /// called `codex`), nor the name of the tool that starts a child, which is what every child is.
-fn tells(name: &str, own: &str) -> bool {
+pub(super) fn tells(name: &str, own: &str) -> bool {
     let name = name.trim();
     !name.is_empty() && !name.eq_ignore_ascii_case(own.trim()) && !["task", "agent", "subagent"].iter().any(|plain| name.eq_ignore_ascii_case(plain))
 }
@@ -1939,6 +1929,20 @@ fn child_time_words(state: ToolState, took: Option<Duration>) -> Option<String> 
 pub(super) fn begins_a_helper(tool: &Tool) -> bool {
     use crate::acp::Stage;
     tool.kind == tools::SUBAGENT && matches!(crate::acp::stage_of(&tool.title), None | Some((Stage::Started, _)))
+}
+
+/// Whether the call is a stage that Codex's adapter tells of a child (`Start subagent NAME`) and the tree made it a step of the call that spawned the child: the card of that
+/// call says how the child stands, and the stage is a row that the card opens to.
+fn is_a_stage_of_a_card(tool: &Tool, ix: usize, view: &WeakEntity<ChatView>, cx: &App) -> bool {
+    crate::acp::stage_of(&tool.title).is_some() && view.read_with(cx, |this, _| this.tree.parent(ix).is_some()).unwrap_or(false)
+}
+
+/// What a stage of a child that Codex's adapter tells says as the line of what the child does now (`Starting subagent Ada`), in the Thread of the agent `own`; none for a call that
+/// is no stage.
+pub(super) fn stage_line(tool: &Tool, own: &str) -> Option<String> {
+    crate::acp::stage_of(&tool.title)?;
+    let words = delegation_words(&tool.title, tool.agent.as_deref(), tool.state, own);
+    Some(format!("{} {}", words.verb, words.object))
 }
 
 /// What a helper was sent to do, as its call says it: the words that follow `Delegated` in its row. None where the call is only the name of the tool that starts a helper

@@ -325,8 +325,8 @@ mod later_ask;
 // Where a sign-in goes when the page that the agent opens ends in a code: the line under `Sign in` of an agent that signs in at the terminal of the pane, and the pill on the
 // field's edge that offers that terminal while an agent signs itself in.
 mod sign_in_way;
-// The card of the helpers that one agent started, from three of them on: one head that counts them, a row for each, `Stop all`, and the ones that are over folded.
-mod helper_group;
+// The card of a subagent that an agent runs by itself, one for each from the first: a mark, the title, one line of what it does now, the subagents it started under it, and what it opens to.
+mod subagent_card;
 // What a helper's own Thread says: whose helper it is and the brief that it was sent, and where each answer went.
 mod helper_intro;
 // The comments that were put on lines of a change as ONE chip in the field and in the message that was sent: `Review` over `3 comments · 2 files` (`b2077`).

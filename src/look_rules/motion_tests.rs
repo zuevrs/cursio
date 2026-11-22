@@ -43,6 +43,8 @@ const MOVES: &[(&str, &str, &str, &str)] = &[
     ("src/chat_ui/live_line.rs", "mark 1, shimmer 1", "line 1", "the live line: the one thing that moves for the Thread in front, its verb swept and the mark of six dots before the words"),
     // MENDED to the new fact (build322): the first menu's tab of an agent whose models are being read draws the arc once, in the line `Reading the models`.
     ("src/chat_ui/model_menu/tabs_view.rs", "spinner 1", "-", "the wait of a read of another agent's models for its tab of the first menu: a job of the machine that ends by itself, and no agent is at work in a Thread"),
+    // The status line of the card of a subagent (his A1061a, Cursor's `shimmer` of an active status) is a `Rolling` that sweeps its words while it rests: one more mover for each subagent at work.
+    ("src/chat_ui/motion.rs", "shimmer 1", "-", "inside the rows of a Thread: the status of a subagent that an agent runs by itself, swept while it works, as the verb of a tool that runs is"),
     ("src/chat_ui/omp_settings/sheet.rs", "spinner 1", "-", "a setting of omp that is being saved: a write, not the agent's work"),
     ("src/chat_ui/rich.rs", "spinner 2, shimmer 1", "-", "inside the rows of a Thread: the verb of a tool that runs, the step of a plan that is doing and the roster of helpers, named for the next look"),
     // MENDED to the new fact (b2489): the line of a batch that is still open says its present verb swept, as the verb of a call that runs is (`Running 69 commands`), so the file has a second shimmer.
@@ -50,6 +52,8 @@ const MOVES: &[(&str, &str, &str, &str)] = &[
     ("src/chat_ui/side/card.rs", "breathing 2", "-", "the side Thread is a Thread of its own, asked on the side of another: its own mark pulses while it works"),
     ("src/chat_ui/side/live.rs", "shimmer 1", "-", "the live line of the side Thread: a second Thread, so a second line that moves is right"),
     ("src/chat_ui/sign_in_way.rs", "spinner 1", "-", "the arc of an agent that signs itself in over the pill, as the arc of one that starts: the person is at the agent's page in a browser, so no live line stands and no agent is at work in a Thread"),
+    // His A1061a: a subagent that an agent runs by itself is a card with the dots of Cursor's own card; it is another agent's work and not the Thread's own, so it asks as the marks of other agents do.
+    ("src/chat_ui/subagent_card.rs", "-", "elsewhere 1", "the mark of the card of a subagent at work turns its dots, as the marks of other agents do: it is the work of an agent that the live line does not tell"),
     ("src/chat_ui/view_strips.rs", "spinner 2, shimmer 2", "pill 2", "the pill asks the rule (still while the live line stands); the arcs are a computer that reconnects and an agent that starts, which have no live line"),
     ("src/controls.rs", "spinner 1", "-", "the waiting state of a block of settings that is not ready: not an agent's work"),
     ("src/design/gallery.rs", "spinner 1", "-", "the page of the design shows the loader beside the other marks of a state"),

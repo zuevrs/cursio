@@ -155,7 +155,7 @@ mod jump_glide;
 mod page_keys;
 mod mode_in_foot;
 mod live_line_waits;
-mod helper_group;
+mod native_subagent_card;
 mod helper_intro;
 mod live_line_says;
 mod live_line_described;
