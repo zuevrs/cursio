@@ -19,3 +19,26 @@ pub(super) fn to_tell(in_front: &str, its_folder: Option<PathBuf>, shells: impl 
     }
     shells().or(its_folder)
 }
+
+/// The folder of the shell of a pane that the system tells, for the look at the pane on Windows: asked for a shell that has said no folder of its own (`says_its_own`; `cmd` with no `PROMPT`
+/// of ours, a bash that reads no script of ours, a program that the pane was started with: none of them has another way to say where it is), and never for one that has. PowerShell says it,
+/// and its `Set-Location` moves no folder of the process, so what the system tells of it is where it began, which would put its own word back.
+pub(super) fn of_a_silent_shell(says_its_own: bool, system: impl FnOnce() -> Option<PathBuf>) -> Option<PathBuf> {
+    if says_its_own { None } else { system() }
+}
+
+/// Whether two writings of a folder name the same place on Windows: the same letters in any case, with `/` or `\` between them, with or without one at the end. The system writes a folder its
+/// own way (the block of a program has a `\` at the end of it), and a folder that was told in words that name the same place is not told again in other words.
+fn same_place(one: &str, other: &str) -> bool {
+    let spelt = |folder: &str| folder.replace('/', "\\").trim_end_matches('\\').to_lowercase();
+    spelt(one) == spelt(other)
+}
+
+/// The folder that the windows are told of a pane on Windows after a look that found `found` (`PaneInner::folder_to_tell`): the folder that was found, in the words that the windows were told
+/// if those name the same place; none found, the folder that the shell last said it went to (`said`), else the one that the windows were told (`told`).
+pub(super) fn told_on_windows(found: Option<String>, said: Option<&str>, told: Option<&str>) -> Option<String> {
+    match found {
+        Some(folder) => Some(told.filter(|told| same_place(told, &folder)).map_or(folder, str::to_string)),
+        None => said.or(told).map(str::to_string),
+    }
+}

@@ -148,7 +148,7 @@ const KEYS: &[(&str, &str)] = &[
 /// What else a pane writes, as hex, and what such a program reads of it: the keys that the window's own encoder (`keys::legacy`) makes with Control and
 /// Shift held; the report of focus that a pane writes when it gains or loses it (the console asked for it, `?1004`), which is no key and is read as
 /// nothing; the brackets of a paste, which a program that asked for them (`?2004`) is meant to read, and does; and a key as the win32 input mode writes
-/// it, which the console takes though nothing asked it to: the pane does not write them, and it could.
+/// it, which the console takes though nothing asked it to: the pane writes two of them, the Shift key, after a new size, and it could write more.
 const AS_WRITTEN: &[(&str, &str, &str)] = &[
     ("ctrl-backspace", "08", "08"),
     ("ctrl-left", "1b5b313b3544", "1b5b313b3544"),
@@ -159,6 +159,8 @@ const AS_WRITTEN: &[(&str, &str, &str)] = &[
     ("a paste of hi in brackets, then x", "1b5b3230307e68691b5b3230317e78", "1b5b3230307e68691b5b3230317e78"),
     ("a paste of two lines in brackets, then x", "1b5b3230307e610d621b5b3230317e78", "1b5b3230307e610d621b5b3230317e78"),
     ("a in the win32 input mode, down and up, then x", "1b5b36353b33303b39373b313b303b315f1b5b36353b33303b39373b303b303b315f78", "6178"),
+    // What a pane writes after a new size (`frames::SIZE_TAKEN`): the Shift key, which is no letter and is read as nothing.
+    ("the Shift key in the win32 input mode, down and up, then x", "1b5b31363b34323b303b313b31363b315f1b5b31363b34323b303b303b303b315f78", "78"),
 ];
 
 fn unhex(text: &str) -> Vec<u8> {

@@ -539,14 +539,60 @@ pub(super) fn canonical_kind(raw_kind: Option<&str>, tool_name: Option<&str>, ti
     if raw.is_empty() { "other".to_string() } else { raw.to_string() }
 }
 
+/// Whether `text` begins with a drive of Windows (`C:`) that is the whole of it or is followed by a separator of a path.
+fn begins_with_drive(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes.get(2).is_none_or(|next| matches!(next, b'/' | b'\\'))
+}
+
+/// `text` with each `%XX` of it read as the byte it says, as an address of a file writes the bytes that a path cannot hold. What does not read as text, a `%` that
+/// is no escape and a character of control (a card is a line) leave `text` as it was.
+fn unescaped(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        let digits = (bytes[at] == b'%').then(|| bytes.get(at + 1..at + 3)).flatten().filter(|digits| digits.iter().all(u8::is_ascii_hexdigit));
+        match digits.and_then(|digits| std::str::from_utf8(digits).ok()).and_then(|digits| u8::from_str_radix(digits, 16).ok()) {
+            Some(byte) => {
+                out.push(byte);
+                at += 3;
+            }
+            None => {
+                out.push(bytes[at]);
+                at += 1;
+            }
+        }
+    }
+    String::from_utf8(out).ok().filter(|decoded| !decoded.chars().any(char::is_control)).unwrap_or_else(|| text.to_string())
+}
+
+/// The path that what follows `file://` in an address names, as a card shows it. The address has its own slash before the path, which a path of Windows has not:
+/// `file:///C:/x` is `C:/x`, and `file://C:/x`, which some programs write for it, is the same. The host of this computer (`localhost`, or none) is not a part of the
+/// path; the host of another computer makes the share's (`file://host/share/x` is `//host/share/x`). A path of Unix is as it was (`file:///tmp/x` is `/tmp/x`).
+/// The escapes of an address are read (`%20` is a space).
+fn path_of_address(rest: &str) -> String {
+    let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    if path.is_empty() || (begins_with_drive(rest) && host.len() == 2) {
+        return unescaped(rest);
+    }
+    if host.is_empty() || host.eq_ignore_ascii_case("localhost") {
+        let path = path.strip_prefix('/').filter(|after| begins_with_drive(after)).unwrap_or(path);
+        return unescaped(path);
+    }
+    format!("//{}", unescaped(rest))
+}
+
 /// Normalizes a file path string and extracts any inline `:start-end`, `:line`, or `#Lstart-Lend` suffix.
 pub(super) fn normalize_path(raw: &str) -> Option<FileSpan> {
     let mut trimmed = raw.trim();
     if trimmed.is_empty() || is_omp_uri(trimmed) {
         return None;
     }
+    let of_address;
     if let Some(rest) = trimmed.strip_prefix("file://") {
-        trimmed = rest;
+        of_address = path_of_address(rest);
+        trimmed = &of_address;
     }
     if trimmed.contains("://") {
         return None;

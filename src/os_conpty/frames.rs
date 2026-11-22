@@ -18,6 +18,17 @@ use std::io::Write as _;
 /// How a frame of a window begins.
 const START: &[u8] = b"\x1b]7701;";
 
+/// What is written into the input of a console in front of the first key that follows a new size of it: the Shift key pressed and let go, as the console is told of a key in the win32 input
+/// mode (the virtual key 16, the scan code of the left Shift, no letter). A program that reads its keys through the console and not as bytes (the bash of Git for Windows) takes a new size
+/// when it next reads a key, and loses that key: a line typed after a new size, at once or long after, lost its first letter in about one line of three. The key that has no letter is the
+/// one that it loses in its place. No program makes anything of it: a program that asked for VT input reads nothing of it (`keys_tests`), and one that reads key records leaves out a key
+/// that is only a modifier. The server queues it as it gives a console its size, and the writer of the pane holds it back for the first key (`write_pane_counted`).
+pub(crate) const SIZE_TAKEN: &[u8] = b"\x1b[16;42;0;1;16;1_\x1b[16;42;0;0;0;1_";
+
+/// How long a console is left to take a new size before `SIZE_TAKEN` is written: the size goes to it on a pipe of its own and the keys on another, and a key that went in at once was
+/// read before the size by about one line in seventy (the console paints its screen again within 20 ms of the size, as a line of its output shows).
+pub(crate) const SIZE_SETTLES: std::time::Duration = std::time::Duration::from_millis(40);
+
 /// The most room that the keys of a write are begun in: a megabyte. A write of hundreds of megabytes (a paste with a frame in it) was given 18 times its length before one
 /// byte of it was written, which is gigabytes from the allocator at once, and most of such a write is no frame. The buffer grows as the keys come (it doubles each time:
 /// nine times from here to half a gigabyte), and a write of ordinary size is begun at its 18 times, as it was.
@@ -133,6 +144,19 @@ mod tests {
             assert!(matches!(said, Cow::Borrowed(_)), "{:?} is taken as it is", String::from_utf8_lossy(text));
             assert_eq!(&*said, text);
         }
+    }
+
+    #[test]
+    fn what_follows_a_new_size_is_the_shift_key_pressed_and_let_go_with_no_letter_and_is_no_frame() {
+        let text = std::str::from_utf8(SIZE_TAKEN).unwrap();
+        let records: Vec<Vec<u32>> =
+            text.split('_').filter(|record| !record.is_empty()).map(|record| record.trim_start_matches("\x1b[").split(';').map(|field| field.parse().unwrap()).collect()).collect();
+        assert_eq!(records.len(), 2, "one press and one release: {text:?}");
+        for record in &records {
+            assert_eq!((record.len(), record[0], record[1], record[2], record[5]), (6, 16, 42, 0, 1), "the key Shift, and no letter, once: {record:?}");
+        }
+        assert_eq!((records[0][3], records[1][3]), (1, 0), "pressed, then let go");
+        assert!(matches!(console_input(SIZE_TAKEN), Cow::Borrowed(_)), "it is written as it is");
     }
 
     #[test]

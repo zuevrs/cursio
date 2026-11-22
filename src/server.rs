@@ -471,6 +471,20 @@ impl PaneInner {
         line_is_over(self.start_typed_at, self.shell_in_front_at, self.shell_idle_at)
     }
 
+    /// How long the pane has printed nothing since the line that starts its program was typed (`shell_is_idle`): none while it has printed nothing since, and for a
+    /// pane that was started with no line.
+    fn quiet_since_the_line(&self) -> Option<Duration> {
+        let typed = self.start_typed_at?;
+        (self.printed > typed).then(|| self.printed.elapsed())
+    }
+
+    /// `quiet_since_the_line` of a pane whose cursor stands behind something on its row, as it does behind the prompt of a shell. A program that waits for a line with nothing drawn on the
+    /// row has it at the start of the row, and is no shell at its prompt however quiet it is (a batch file that reads one with `set /p` runs in the process of the shell, with no program
+    /// under it that would tell).
+    fn quiet_at_a_prompt(&self) -> Option<Duration> {
+        self.quiet_since_the_line().filter(|_| self.term.grid().cursor.point.column.0 > 0)
+    }
+
     fn stop_now(&self, wall: Instant) -> Instant {
         #[cfg(test)]
         if let Some(clock) = &self.stop_clock {
@@ -479,11 +493,12 @@ impl PaneInner {
         wall
     }
 
-    /// The folder that the windows are to be told for the pane after a look at it that found `found` (`watch_panes`). A Windows cannot read the folder of a program that runs in another process, so the look
-    /// finds none there, and the windows are told what is known without it: the folder that the shell last said it went to (`taps.cwd`), else the one that they were told before, which is the one the pane began in
-    /// (`cursio ps` shows it, and `restart` starts the pane in it again). A Unix reads the folder from the system, and a look that finds none tells that none is known.
+    /// The folder that the windows are to be told for the pane after a look at it that found `found` (`watch_panes`). A Windows finds one only for a shell that says none of its own (`pane_folder::of_a_silent_shell`: the
+    /// block of its process), so the windows are told what is known without it: the folder that the shell last said it went to (`taps.cwd`), else the one that they were told before, which is the one the pane began in
+    /// (`cursio ps` shows it, and `restart` starts the pane in it again). A folder that the system writes in other letters than the ones that the windows were told for the same place is the one they were told. A Unix reads
+    /// the folder from the system, and a look that finds none tells that none is known.
     fn folder_to_tell(&self, found: Option<String>) -> Option<String> {
-        if cfg!(windows) { found.or_else(|| self.taps.cwd.clone()).or_else(|| self.cwd.clone()) } else { found }
+        if cfg!(windows) { pane_folder::told_on_windows(found, self.taps.cwd.as_deref(), self.cwd.as_deref()) } else { found }
     }
 }
 
@@ -624,6 +639,19 @@ fn line_is_over(typed: Option<Instant>, in_front: Option<Instant>, idle: Option<
     after(idle, START_GRACE) || after(in_front, START_LIMIT)
 }
 
+/// How long a pane must have printed nothing, after the line that starts its program was typed, for the shell in front of it to be found idle at its prompt where
+/// the terminal has no echo flag to say it (a pseudo-console of Windows): longer than a prompt takes to be drawn, and shorter than `START_GRACE`.
+const SHELL_QUIET: Duration = Duration::from_millis(1500);
+
+/// Whether the shell found in front of a pane is idle at its prompt (`PaneInner::shell_idle_at`, `line_is_over`). A terminal that has the echo flag says it
+/// (`at_rest`, `terminal_is_at_rest`: a Unix). A pseudo-console has none, so what a pane can tell there is what it printed: `quiet`, how long it has printed nothing
+/// since the line was typed, is none while it has printed nothing since (a shell that still reads its startup files has not read the line, and the line is the first
+/// thing that it answers) and while the cursor stands at the start of a row (`PaneInner::quiet_at_a_prompt`: a prompt is drawn before it), and a shell that has
+/// answered the line and been quiet for `SHELL_QUIET` has drawn its prompt again.
+fn shell_is_idle(in_front: bool, at_rest: bool, quiet: Option<Duration>) -> bool {
+    in_front && (at_rest || quiet.is_some_and(|quiet| quiet >= SHELL_QUIET))
+}
+
 /// What the cap reads of a pane's agent (`PaneInner::agent_state`): what it said (`said`), and when it said nothing, what it left in the pane.
 ///
 /// An agent that has said nothing is `None`, still starting or running and not yet heard, and takes a place of `max_children`. `Done` is told by
@@ -652,8 +680,8 @@ fn terminal_is_at_rest(fd: i32) -> bool {
     }
 }
 
-/// A terminal on Windows has no echo flag to read through a descriptor: the pseudo-console of Windows is the work of a later milestone
-/// (`pty`), and no pane runs before it, so the answer is the one that a failed read gives on Unix.
+/// A pane on Windows has no descriptor to read the echo flag through (`terminal_fd` is the number of its program, and a pseudo-console has no such flag), so the
+/// answer is the one that a failed read gives on Unix; what the pane printed says the rest (`shell_is_idle`).
 #[cfg(windows)]
 fn terminal_is_at_rest(_fd: i32) -> bool {
     false
@@ -2290,7 +2318,10 @@ impl Server {
                 if !cfg.orchestration.enabled {
                     return Err((ERR_CAP_REACHED.into(), orchestration_off_refusal()));
                 }
-                let line = agent_line(&command, prompt.as_deref());
+                // The prompt is one word of the line, spelt for the shell that the pane starts with (`os_shell::start_line`): the POSIX way is another word in PowerShell and in `cmd`.
+                let Some(line) = crate::os_shell::start_line(&command, prompt.as_deref(), std::path::Path::new(&pty::user_shell())) else {
+                    return Err((ERR_REFUSED.into(), "the prompt has a character that the shell of this pane has no way to type in a line: a line break or another control character, or a double quote for cmd".into()));
+                };
                 let launch = wire::Launch { cwd, input: Some(line), name, idem, parent_pane: parent };
                 // A plugin's request is an agent's: the start is held to the power of the agent pane that `parent` names (`check_plugin_power`).
                 if let Err(message) = self.check_plugin_power(plugin_id, &launch) {
@@ -5918,7 +5949,8 @@ fn resize(pane: &Pane, inner: &mut PaneInner, size: Size) {
     if inner.size == size {
         return;
     }
-    if (inner.size.cols, inner.size.rows) != (size.cols, size.rows) {
+    let cells_changed = (inner.size.cols, inner.size.rows) != (size.cols, size.rows);
+    if cells_changed {
         // A new width wraps every row of the history again, so a pane that let go of its old history has it back first; and a window that
         // is resizing it is at work in it, so the grace is counted from here also for a pane that was whole (see `server_light`).
         inner.wake();
@@ -5931,6 +5963,13 @@ fn resize(pane: &Pane, inner: &mut PaneInner, size: Size) {
     }
     inner.size = size;
     pty::set_size(&pane.master, size);
+    // The first key that follows is written behind a key that no program makes anything of, as a shell that reads its keys through the console would else lose the first of a line (`frames::SIZE_TAKEN`).
+    #[cfg(windows)]
+    {
+        if cells_changed {
+            pane.write(crate::os_conpty::frames::SIZE_TAKEN.to_vec());
+        }
+    }
     // A program that describes its screen is told the new size, and the screen it described is written again at it.
     if let Some(tsp) = inner.tsp.as_mut() {
         pane.write(tsp.resize(size));
@@ -6199,10 +6238,29 @@ pub(crate) fn write_pane(file: pty::Master, input: Receiver<Vec<u8>>) {
 
 /// The writer of a pane: what a window typed (`Pane::write` hands it to the queue and never waits) is written into the pane's terminal, a piece at a time,
 /// until the queue is closed or the terminal refuses (its program is gone). A program that does not read holds up this thread and no other. Each piece is taken off `unread`
-/// (the pane's count of what it holds, `server_unread.rs`) once it was written, or could not be.
+/// (the pane's count of what it holds, `server_unread.rs`) once it was written, or could not be. On Windows, `resize` queues `frames::SIZE_TAKEN` as it gives the console a new size: it is
+/// no piece to write but a note of when, and the first piece after it is written behind that key, once the console has had `frames::SIZE_SETTLES` to take the size.
 fn write_pane_counted(mut file: pty::Master, input: Receiver<Vec<u8>>, unread: Arc<std::sync::atomic::AtomicUsize>) {
+    // When the console was given its last new size, while no key has gone in since (`frames::SIZE_TAKEN`).
+    #[cfg(windows)]
+    let mut sized: Option<Instant> = None;
     while let Ok(bytes) = input.recv() {
         let size = bytes.len();
+        #[cfg(windows)]
+        {
+            if bytes == crate::os_conpty::frames::SIZE_TAKEN {
+                sized = Some(Instant::now());
+                unread::written(&unread, size);
+                continue;
+            }
+            if let Some(at) = sized.take() {
+                std::thread::sleep(crate::os_conpty::frames::SIZE_SETTLES.saturating_sub(at.elapsed()));
+                if file.write_all(crate::os_conpty::frames::SIZE_TAKEN).is_err() {
+                    unread::written(&unread, size);
+                    break;
+                }
+            }
+        }
         // The input of a pseudo-console throws away a frame of the window as it is, so on Windows it is written as the keys of its letters (`os_conpty::frames`).
         #[cfg(windows)]
         let bytes = crate::os_conpty::frames::console_input(&bytes);
@@ -6292,17 +6350,6 @@ fn start_bytes(line: &str) -> Vec<u8> {
 /// The line that a plugin's `panes.spawn` has typed into the pane it makes: its `command`, and a line end after it.
 fn spawn_line(command: &str) -> String {
     if command.ends_with('\n') { command.to_string() } else { format!("{command}\n") }
-}
-
-/// The line that a plugin's `agents.start` has typed into the pane it makes: the `command` of the agent, and the prompt as a word of it when there is one.
-fn agent_line(command: &str, prompt: Option<&str>) -> String {
-    match prompt.map(str::trim).filter(|p| !p.is_empty()) {
-        Some(p) => {
-            let escaped = p.replace('\'', "'\\''");
-            format!("{command} '{escaped}'\n")
-        }
-        None => format!("{command}\n"),
-    }
 }
 
 /// How long a pane must be quiet before its scrollback is saved.
@@ -6460,9 +6507,9 @@ fn watch_panes(watching: std::sync::Weak<Server>) {
         looked.retain(|id, _| panes.iter().any(|pane| pane.id == *id));
         ports_looks.retain(|id, _| panes.iter().any(|pane| pane.id == *id));
         for pane in &panes {
-            let (over, watched) = {
+            let (over, watched, says_its_own) = {
                 let inner = lock(&pane.inner);
-                (inner.exited.is_some(), !inner.subscribers.is_empty())
+                (inner.exited.is_some(), !inner.subscribers.is_empty(), inner.taps.cwd.is_some())
             };
             if over {
                 continue;
@@ -6483,7 +6530,13 @@ fn watch_panes(watching: std::sync::Weak<Server>) {
             // While an agent is in front of the shell that a person began, the folder of the pane is the shell's: an agent can move its own process (omp
             // from the home folder went to `/tmp`, b714) and say nothing of where its Thread is. A pane made with an agent's own command has no such shell
             // and keeps the folder of the program in front (`pane_folder::to_tell`, b712).
-            let cwd = pane_folder::to_tell(&process, cwd, || procinfo::cwd_of(pane.pid as i32), pane.started_as_agent);
+            // On Windows the look at the program in front tells no folder, and the folder of a shell is read from the system only where the shell says none of its own
+            // (`pane_folder::of_a_silent_shell`): a `cd` of a `cmd` or of a Git Bash that sends no marks moves the pane, as it does on a Unix.
+            let shells_folder = || {
+                if cfg!(windows) { pane_folder::of_a_silent_shell(says_its_own, || procinfo::cwd_of(pane.pid as i32)) } else { procinfo::cwd_of(pane.pid as i32) }
+            };
+            let cwd = pane_folder::to_tell(&process, cwd, shells_folder, pane.started_as_agent);
+            let cwd = if cfg!(windows) && cwd.is_none() { shells_folder() } else { cwd };
             let cwd = cwd.map(|dir| dir.to_string_lossy().into_owned());
             // The ports its programs listen on: looked for while a window looks at the pane, every `facts::PORTS_EVERY` and
             // sooner when its program changed. It reads the processes under the shell, so it is done without the pane's lock.
@@ -6508,7 +6561,9 @@ fn watch_panes(watching: std::sync::Weak<Server>) {
             let mut inner = lock(&pane.inner);
             // When the shell was last found in front, and idle there, for an agent that ended without a word (`PaneInner::agent_state`).
             inner.shell_in_front_at = at_the_prompt.then_some(now);
-            inner.shell_idle_at = idle.then_some(now);
+            // A pseudo-console has no echo flag to read (`terminal_is_at_rest`): what the pane printed since the line was typed tells there (`shell_is_idle`), and where the cursor stands.
+            let quiet = if cfg!(windows) { inner.quiet_at_a_prompt() } else { None };
+            inner.shell_idle_at = shell_is_idle(at_the_prompt, idle, quiet).then_some(now);
             // A program that described its screen and was killed never closed it: with the shell back, it is gone.
             if at_the_prompt && inner.tsp.as_ref().is_some_and(|tsp| tsp.is_live()) {
                 if let Some(tsp) = inner.tsp.as_mut() {
@@ -9478,7 +9533,7 @@ sleep 6
 
     #[test]
     fn a_look_that_finds_no_folder_does_not_take_the_folder_of_the_pane_from_the_windows_where_the_system_cannot_read_one() {
-        // A Windows cannot read the folder of a program that runs in another process, so `watch_panes` finds none there: what `cursio ps` shows, and what
+        // A Windows reads the folder of a shell from the system only where the shell says none of its own, so `watch_panes` finds none for a shell that does: what `cursio ps` shows, and what
         // `restart` starts the pane in again, was the folder that the pane began in, and then the empty word that the first look wrote over it. A Unix reads
         // the folder from the system, and a look that finds none tells the windows that none is known, as it did.
         let server = Server::new(false);

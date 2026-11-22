@@ -1,11 +1,11 @@
 //! The keymap's bindings, made from the table (`table.rs`) and from what a person changed (`config::KeysConfig`).
 //!
-//! `bindings` is what `app.rs` binds after the component library's own keys: for each row its chords in each context it works in, then the chord of
+//! `bindings` is what `app.rs` binds after the component library's own keys: on a PC Control-C kept for the pane, then for each row its chords in each context it works in, then the chord of
 //! each row that is quiet while the palette is open, then Tab where a context keeps it. A row that the file names takes the file's chords in every
 //! context of the row; a row it names with no chord has none.
 
 use super::chord::Chord;
-use super::table::{Row, F6_STAYS_IN, ROWS, TAB_STAYS_IN};
+use super::table::{Row, CONTROL_C_STAYS_IN, F6_STAYS_IN, ROWS, TAB_STAYS_IN};
 use crate::config::KeysConfig;
 use gpui_kit::{Action, App, KeyBinding, KeyBindingContextPredicate, NoAction};
 use std::rc::Rc;
@@ -40,6 +40,13 @@ pub fn bindings(keys: &KeysConfig, cx: &App) -> Vec<KeyBinding> {
 /// The same steps over another way to say which chords a row has in a context: Windows has its own (`windows.rs`).
 pub fn assemble(keys: &KeysConfig, chords_in: impl Fn(&Row, &str, &KeysConfig) -> Vec<String>, cx: &App) -> Vec<KeyBinding> {
     let mut all = Vec::new();
+    // On a PC the pane reads Control-C itself, and the library's Copy for the key would take it first: the key is let through to the pane before any other binding is made, so that a
+    // chord that the table or a person gives it in the pane is theirs over this.
+    if super::windows::windows_keys() {
+        for context in CONTROL_C_STAYS_IN {
+            all.extend(bind("ctrl-c", Box::new(NoAction), context, cx));
+        }
+    }
     for row in ROWS {
         for place in row.binds {
             for chord in chords_in(row, place.context, keys) {

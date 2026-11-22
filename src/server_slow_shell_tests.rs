@@ -308,3 +308,79 @@ fn a_real_shell_that_reads_a_slow_startup_file_is_found_in_front_but_not_idle_un
     assert!(idle_at_prompt.is_some(), "the shell at its prompt is found idle");
     server.close_subtree(pane);
 }
+
+#[test]
+fn a_shell_in_front_of_a_pane_with_no_echo_flag_is_idle_when_it_answered_the_line_and_has_been_quiet_since() {
+    // A terminal that has the flag says it, and what the pane printed adds nothing to that.
+    assert!(shell_is_idle(true, true, None));
+    assert!(shell_is_idle(true, true, Some(Duration::ZERO)));
+    // A pseudo-console has none, so what the pane printed since the line was typed tells. Nothing yet: a shell that reads its startup files has not read the line.
+    assert!(!shell_is_idle(true, false, None));
+    assert!(!shell_is_idle(true, false, Some(SHELL_QUIET - Duration::from_millis(1))), "a shell that printed a moment ago may still be drawing its prompt");
+    assert!(shell_is_idle(true, false, Some(SHELL_QUIET)));
+    assert!(shell_is_idle(true, false, Some(START_LIMIT)));
+    // A program in front is no shell at its prompt, however quiet it is or whatever the flag says.
+    assert!(!shell_is_idle(false, false, Some(START_LIMIT)));
+    assert!(!shell_is_idle(false, true, None));
+    // The quiet that settles it is shorter than the grace, so that the grace is what a pane waits and not the limit.
+    const { assert!(SHELL_QUIET.as_millis() < START_GRACE.as_millis()) };
+}
+
+#[test]
+fn a_pane_has_been_quiet_since_its_line_only_for_what_it_printed_after_the_line_was_typed() {
+    let server = Server::new_test_server();
+    let typed = Instant::now();
+    let _keyboard = seated(&server, 4712, SEATED_BUSY_MANAGER, typed, None, None);
+    let pane = server.pane(4712).expect("the pane that was just seated");
+    let quiet = || lock(&pane.inner).quiet_since_the_line();
+    // What it printed was before the line: it has said nothing since, which is no quiet.
+    lock(&pane.inner).printed = typed.checked_sub(Duration::from_secs(1)).unwrap_or(typed);
+    assert_eq!(quiet(), None);
+    // After the line it printed, and the quiet is how long ago.
+    lock(&pane.inner).printed = typed + Duration::from_millis(1);
+    assert!(quiet().is_some_and(|quiet| quiet < Duration::from_secs(60)));
+    // A pane that was started with no line has none to be quiet since.
+    lock(&pane.inner).start_typed_at = None;
+    assert_eq!(quiet(), None);
+}
+
+#[test]
+fn a_pane_that_waits_for_a_line_at_the_start_of_a_row_is_no_shell_at_its_prompt_however_quiet_it_is() {
+    use super::light_tests::{feed, pane_of, say};
+    let server = Server::new_test_server();
+    let (pane, _inputs) = pane_of(&server, 4713, 1_000, 40, 10);
+    let typed = Instant::now();
+    {
+        let mut inner = lock(&pane.inner);
+        inner.start_typed_at = Some(typed);
+        inner.printed = typed + Duration::from_millis(1);
+    }
+    let quiet = || lock(&pane.inner).quiet_at_a_prompt();
+    let says = |text: &str| {
+        let mut out = Vec::new();
+        say(&mut out, text);
+        feed(&pane, &out);
+    };
+    // A program that ran inside the shell, as a batch file does, and wrote its last line: it waits for the next at the start of a row.
+    says("C:\\work>start.cmd\r\nREADY\r\nGOT [hello there]\r\n");
+    assert_eq!(quiet(), None, "nothing is drawn before the cursor, so it is no prompt that has been drawn again");
+    // The shell, back at its prompt: the cursor stands behind what it drew.
+    says("C:\\work>");
+    assert!(quiet().is_some_and(|quiet| quiet < Duration::from_secs(60)), "the cursor is behind the prompt, and the quiet is how long ago the pane printed");
+    // And once more a line that nobody answers: the next row is empty again.
+    says("\r\n");
+    assert_eq!(quiet(), None);
+}
+
+#[test]
+fn on_a_pane_with_no_echo_flag_the_start_line_is_over_by_the_grace_once_the_shell_answered_it_and_not_only_by_the_limit() {
+    let typed = Instant::now();
+    let found = typed + START_GRACE;
+    // What the look that `watch_panes` makes the grace after the line stamps on a pseudo-console: the shell in front, and the pane quiet since it answered the line.
+    let idle = shell_is_idle(true, false, Some(SHELL_QUIET)).then_some(found);
+    assert!(line_is_over(Some(typed), Some(found), idle), "the program of the line is over after the grace, not after the limit");
+    // A shell that printed nothing since the line (still at its startup files) is not idle, and the limit is what ends the wait, as it always was.
+    let idle = shell_is_idle(true, false, None).then_some(found);
+    assert!(!line_is_over(Some(typed), Some(found), idle));
+    assert!(line_is_over(Some(typed), Some(typed + START_LIMIT), idle));
+}

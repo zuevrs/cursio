@@ -42,7 +42,7 @@ fn what_a_plugin_starts_is_judged_as_the_lines_that_it_gave_and_not_as_the_line_
         "cd work\nclaude --dangerously-skip-permissions",
         "claude --dangerously-skip-permissions",
     ] {
-        for (door, line) in [("panes.spawn", spawn_line(command)), ("agents.start", agent_line(command, None))] {
+        for (door, line) in [("panes.spawn", spawn_line(command)), ("agents.start", crate::os_shell::start_line_in(crate::os_shell::Dialect::Posix, command, None).unwrap())] {
             assert_eq!(crate::vendors::power::asked_by(&line), crate::vendors::power::asked_by(command), "{door}: {command:?} is read as {line:?}");
             let judged = server.check_plugin_power("demo", &launch_of(line.clone()));
             assert!(judged.is_err(), "{door}: {command:?} was let through as {line:?}");
@@ -54,7 +54,8 @@ fn what_a_plugin_starts_is_judged_as_the_lines_that_it_gave_and_not_as_the_line_
 fn the_lines_of_a_start_have_a_line_end_each_and_the_prompt_is_a_word_of_the_line() {
     assert_eq!(spawn_line("cargo test"), "cargo test\n");
     assert_eq!(spawn_line("cargo test\n"), "cargo test\n");
-    assert_eq!(agent_line("claude", None), "claude\n");
-    assert_eq!(agent_line("claude", Some(" \n ")), "claude\n");
-    assert_eq!(agent_line("claude", Some("it's here")), "claude 'it'\\''s here'\n");
+    let posix = |command: &str, prompt: Option<&str>| crate::os_shell::start_line_in(crate::os_shell::Dialect::Posix, command, prompt);
+    assert_eq!(posix("claude", None).as_deref(), Some("claude\n"));
+    assert_eq!(posix("claude", Some(" \n ")).as_deref(), Some("claude\n"));
+    assert_eq!(posix("claude", Some("it's here")).as_deref(), Some("claude 'it'\\''s here'\n"));
 }

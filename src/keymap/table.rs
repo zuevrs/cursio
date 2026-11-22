@@ -291,6 +291,10 @@ pub const TAB_STAYS_IN: [&str; 6] = [TERMINAL, "Palette", "QuickEntry", "Permit"
 /// released there and the ones with Option are its keys of the areas. Like `TAB_STAYS_IN`, a rule and not a command.
 pub const F6_STAYS_IN: [&str; 1] = [TERMINAL];
 
+/// The contexts that keep Control-C on a PC for the pane: the component library binds it to Copy in the window root, and the pane's own listener of Copy takes the action and ends
+/// the key, so the pane never reads it (it copies what is selected and is the interrupt when nothing is, `windows::press`). Like `TAB_STAYS_IN`, a rule and not a command.
+pub const CONTROL_C_STAYS_IN: [&str; 1] = [TERMINAL];
+
 /// The row with this id.
 pub fn row_of(id: &str) -> Option<&'static Row> {
     ROWS.iter().find(|row| row.id == id)
