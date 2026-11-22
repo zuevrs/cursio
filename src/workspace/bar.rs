@@ -482,7 +482,9 @@ impl Workspace {
             // How tall a chip is where the strip stands: the row's own (`design::top_row`), not a button's.
             let chip_h = self.chip_height();
 
-            let built: Vec<gpui_kit::AnyElement> = items.iter().map(|item| {
+            // The lines between the tabs are not drawn while one is carried: the gap it opens says where it goes.
+            let carrying = self.tab_gap.is_some() || self.sidebar.carry.is_some();
+            let built: Vec<gpui_kit::AnyElement> = items.iter().enumerate().map(|(at, item)| {
                 #[cfg(test)]
                 STRIP_CHIPS_BUILT.with(|count| count.set(count.get() + 1));
                 let ix = match item {
@@ -547,6 +549,17 @@ impl Workspace {
                 });
                 // A tab that was chosen with others wears the fill of the one in front (`tab_select.rs`).
                 let selected = self.is_chosen(tab.id);
+                // The line in the gap before the chip (`tab_divider`): none before the first chip of a row (the pinned tabs and the others are two rows), and a little firmer where the chip
+                // before it or this one is picked. A chip of folded tabs is never picked.
+                let divider = at
+                    .checked_sub(1)
+                    .filter(|_| !carrying)
+                    .and_then(|prior| match &items[prior] {
+                        tabs::Item::Tab(before) if self.tabs[*before].pinned == tab.pinned => Some(*before == self.active || self.is_chosen(self.tabs[*before].id)),
+                        tabs::Item::Folded { .. } if !tab.pinned => Some(false),
+                        _ => None,
+                    })
+                    .map(|before_picked| tab_divider(&theme, chip_h, before_picked || active || selected));
                 // A tab that is muted wears a crossed bell after its tile (`tab_mute.rs`).
                 let muted = self.muted.is(tab.id);
                 // The close shows on the tab that is pointed at, in the room that it keeps after the title; a pinned tab has none.
@@ -649,6 +662,7 @@ impl Workspace {
                     .when_some(self.project_edge(tab, format!("tab-colour-{ix}")), |this, edge| {
                         this.child(div().absolute().top_0().bottom_0().left(px(EDGE_IN)).w(px(0.0)).child(edge))
                     })
+                    .when_some(divider, |this, line| this.child(line))
                     // A right click opens the menu of the tab (the tile in it still marks its pane at once).
                     .when(!renaming, |this| {
                         let id = tab.id;
@@ -1753,6 +1767,18 @@ fn door_tip(alerts: Alerts, theme: Theme) -> impl Fn(&mut Window, &mut gpui_kit:
 /// tone, or the Mica that shows through), so the ground tone is what lies under the strip there; its Glass lays the window's ground as a Mac's does (build324), and the strip lies on `header`.
 fn strip_ground(theme: &Theme, header: Hsla) -> Hsla {
     if crate::caption::windows_window() && !theme.glass { design::fill(theme, Tone::Ground) } else { header }
+}
+
+/// The line that stands in the gap before a chip of the strip (`design::tab_divider`): `design::TAB_DIVIDER` high and one point wide, in the middle of the chip's height and of the gap. It is a
+/// child of the chip that stands outside its left edge and takes no room, so the gap between two chips stays what `tabs::GAP` makes it.
+fn tab_divider(theme: &Theme, chip: f32, beside_picked: bool) -> gpui_kit::Div {
+    div()
+        .absolute()
+        .left(px(-(tabs::GAP + 1.0) / 2.0))
+        .top(px((chip - design::TAB_DIVIDER) / 2.0))
+        .w(px(1.0))
+        .h(px(design::TAB_DIVIDER))
+        .bg(design::tab_divider(theme, beside_picked))
 }
 
 /// How wide the fade is where the strip of tabs goes on past its edge.
