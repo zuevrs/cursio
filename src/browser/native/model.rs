@@ -217,6 +217,17 @@ pub struct Chord<'a> {
     pub shift: bool,
 }
 
+/// A key that the web view of Windows saw before the page did, and that the window keeps (one of its chords), in plain words: the key as the toolkit names it (`t`, `tab`, `f6`, and the sign that a key
+/// types with Shift spent on it) and the modifiers held. It has no text of its own on purpose: a chord is no typing, so one that nothing binds is never typed into a field.
+#[cfg(all(windows, feature = "native-browser"))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stroke {
+    pub key: String,
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+}
+
 /// Whose a key is while the native page has the keyboard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Route {

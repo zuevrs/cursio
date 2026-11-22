@@ -51,6 +51,12 @@ pub fn scripts() -> Rc<Scripts> {
     LIVE.with(|live| live.borrow().scripts.clone())
 }
 
+/// What the file says of the keys, as the window works with it now (a copy): a place that has to know the chords that are bound, and not only the ones that the table gives, asks this.
+#[cfg(all(windows, feature = "native-browser"))]
+pub fn keys() -> KeysConfig {
+    LIVE.with(|live| live.borrow().keys.clone())
+}
+
 /// The key modes the file defines: the mode that is on is looked up here by its name each time, so that a file that no longer has it ends it.
 pub fn modes() -> Rc<Modes> {
     LIVE.with(|live| live.borrow().modes.clone())
