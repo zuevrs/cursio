@@ -1,6 +1,6 @@
 # Scripts
 
-You can run one command through Cursio and read what came of it with `cursio run -- COMMAND`, or drive the whole window from a file of steps, with no person at the keyboard.
+You can run one command through Cursio and read what came of it with `cursio run -- COMMAND`, run a command in a pane from the Shortcuts app, or drive the whole window from a file of steps, with no person at the keyboard.
 
 ## Run a command and read what it wrote
 
@@ -14,6 +14,36 @@ cursio run --json -- sh -c 'echo built; exit 3'           # {"exit":3,"output":"
 What comes back is what the pane showed: no colours, no spaces at the end of a row, and a line longer than the pane is wide (110 columns for a pane that no window has looked at) is broken at it. It keeps the last 64 KB when there is more (`truncated` says so, and so does a line on standard error without `--json`). When `--timeout` runs out the command is ended with its pane and the code is 124.
 
 As with `cursio spawn --run`, a command that asks for more power than the Manager that ran this has is refused with exit 5. `--machine NAME` runs it on another computer, and the MCP tool `run` is the same for an agent.
+
+## Run a command from the Shortcuts app
+
+Cursio has no action of its own in the Shortcuts app. The **Run Shell Script** action of that app runs the `cursio` command, and the command does what such an action would: it lists the Computers and the panes, and runs a command in one of them. Make a shortcut, add **Run Shell Script** with the shell `/bin/zsh`, and give the command by its full path, since the shell that Shortcuts starts is not a pane of Cursio and may not find the link named `cursio`:
+
+```sh
+CURSIO=/Applications/Cursio.app/Contents/MacOS/cursio
+$CURSIO machine list --json                  # the Computers that are set up: name, kind, watch
+$CURSIO ps --json                            # the panes of this Mac: pane, name, program, folder, state
+$CURSIO ps --json --machine work             # the panes of the Computer called work
+```
+
+To run a command in a pane that is already there, type it into the pane with `send`, which presses Return after it. A pane is its number in `ps`, or the name that `cursio name` gave it. Keep the name in a shortcut: `cursio restart` gives a pane a new number and leaves it its name.
+
+```sh
+$CURSIO send build -- 'npm test'             # in the pane named build of this Mac
+$CURSIO send --machine work 3 -- 'make all'  # in pane 3 of the Computer called work
+$CURSIO send build -                         # types what the shortcut passes on, read from standard input
+```
+
+Set **Pass Input** of the action to "to stdin" for the last line, and it types the text that an earlier action of the shortcut made. `send` does not type into a pane where an agent waits for your answer or someone is typing: `--when idle` waits for the agent instead, and `--force` types anyway.
+
+To start the command in a pane of its own and get what it wrote for the next action, use `run`, as in the section above:
+
+```sh
+$CURSIO run --json --timeout 120 --cwd ~/Projects/app -- make test
+$CURSIO run --machine work -- uptime
+```
+
+A command that fails ends with a code other than 0, and the shortcut stops there and shows what `cursio` wrote on its error line: that no pane is called build, that there is no pane 7, or that no Computer is called work. Where Cursio is not running, `ps` answers `[]` and ends with 0, and `send` says that no session server is running. `cursio actions --json` lists every command and the flags of each.
 
 ## Drive the window from a file
 
