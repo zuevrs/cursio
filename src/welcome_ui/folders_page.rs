@@ -242,7 +242,7 @@ impl WelcomeView {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some(folders::START.into()),
+            prompt: Some(tr!(folders::START).into()),
         });
         self.folders.choosing = Some(cx.spawn(async move |this, cx| {
             let chosen = match asked.await {
@@ -349,7 +349,7 @@ impl WelcomeView {
             .text_size(px(13.5))
             .text_color(theme.text_dim)
             .role(Role::Button)
-            .aria_label(SharedString::from(folders::OTHER))
+            .aria_label(SharedString::from(tr!(folders::OTHER)))
             .hover(move |row| row.bg(design::hover(&theme, Tone::Floating)))
             .when(ring, move |row| row.shadow(controls::focus_ring(&theme)))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
@@ -372,7 +372,7 @@ impl WelcomeView {
                     .justify_center()
                     .child(crate::workspace::glyph(assets::FOLDER_OPEN, controls::ICON, theme.text_dim)),
             )
-            .child(folders::OTHER),
+            .child(tr!(folders::OTHER)),
             || "welcome-folders-other".to_string(),
         )
         .into_any_element()
@@ -389,8 +389,8 @@ impl WelcomeView {
             window.focus(&stop, cx);
         }
         let mut parts: Vec<AnyElement> = vec![
-            self.line(folders::TITLE).pt(px(4.0)).into_any_element(),
-            self.said(folders::LINE).pt(px(2.0)).pb(px(8.0)).into_any_element(),
+            self.line(tr!(folders::TITLE)).pt(px(4.0)).into_any_element(),
+            self.said(tr!(folders::LINE)).pt(px(2.0)).pb(px(8.0)).into_any_element(),
         ];
         let rows: Vec<(usize, Folder, bool)> = self.folders.pick.as_ref().map_or_else(Vec::new, |pick| {
             pick.rows().iter().enumerate().map(|(ix, folder)| (ix, folder.clone(), ix == pick.ticked())).collect()
@@ -402,7 +402,7 @@ impl WelcomeView {
             .flex()
             .flex_col()
             .role(Role::ListBox)
-            .aria_label(SharedString::from("Folders"))
+            .aria_label(SharedString::from(tr!("Folders")))
             .children(rows.iter().map(|(ix, folder, ticked)| self.folder_row(*ix, folder, *ticked, window, cx)));
         parts.push(list.into_any_element());
         parts.push(self.other_row(window, cx));
@@ -425,13 +425,13 @@ impl WelcomeView {
             .items_center()
             .gap(px(10.0))
             .child(named(
-                widgets::button("welcome-folders-skip", folders::SKIP, Kind::Quiet, theme)
+                widgets::button("welcome-folders-skip", tr!(folders::SKIP), Kind::Quiet, theme)
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.skip(cx))),
                 || "welcome-folders-skip".to_string(),
             ))
             .child(div().flex_1())
             .child(named(
-                widgets::button("welcome-folders-start", folders::START, Kind::Primary, theme)
+                widgets::button("welcome-folders-start", tr!(folders::START), Kind::Primary, theme)
                     .on_click(cx.listener(|this, event: &ClickEvent, _, cx| this.start(event.click_count(), cx))),
                 || "welcome-folders-start".to_string(),
             ))

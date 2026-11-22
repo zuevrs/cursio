@@ -72,70 +72,71 @@ pub(crate) mod words {
     use super::LimitKind;
 
     // What happened.
-    pub const RATE_LIMIT: &str = "Rate limit reached";
-    pub const PLAN_LIMIT: &str = "Plan limit reached";
-    pub const CHECK_PLAN: &str = "Check your plan";
-    pub const TRY_AGAIN_LATER: &str = "Try again later";
-    pub const MODEL_NOT_AVAILABLE: &str = "This model is not available";
+    // Each of these is the English key of a text of the table of a language, and is asked for where it is said: `tr!(words::TRY_AGAIN)`.
+    pub const RATE_LIMIT: &str = tr_const!("Rate limit reached");
+    pub const PLAN_LIMIT: &str = tr_const!("Plan limit reached");
+    pub const CHECK_PLAN: &str = tr_const!("Check your plan");
+    pub const TRY_AGAIN_LATER: &str = tr_const!("Try again later");
+    pub const MODEL_NOT_AVAILABLE: &str = tr_const!("This model is not available");
     pub const NO_BALANCE: &str = tr_const!("The model's provider has no balance left");
-    pub const NOT_SIGNED_IN: &str = "You are not signed in";
-    pub const SIGN_IN_FAILED: &str = "Signing in failed";
-    pub const CONNECTION_LOST: &str = "The connection was lost";
-    pub const SERVICE_BUSY: &str = "The service is busy";
-    pub const IN_USE: &str = "Another program has this Thread open";
+    pub const NOT_SIGNED_IN: &str = tr_const!("You are not signed in");
+    pub const SIGN_IN_FAILED: &str = tr_const!("Signing in failed");
+    pub const CONNECTION_LOST: &str = tr_const!("The connection was lost");
+    pub const SERVICE_BUSY: &str = tr_const!("The service is busy");
+    pub const IN_USE: &str = tr_const!("Another program has this Thread open");
     // Both are said of the messages of the agent's own Thread, in the window's words for them (a person reads Thread and messages; "session" is the program's
-    // word). The card names the agent in the place of "The agent" (`reason_line`).
-    pub const SESSION_GONE: &str = "The agent no longer has the earlier messages";
-    pub const NOT_LOADED: &str = "The agent could not load the earlier messages";
-    pub const REFUSED: &str = "The agent declined to answer";
+    // word). The card names the agent in the place of "The agent" (`reason_line`), which a table's words for them must therefore begin with, as the English does.
+    pub const SESSION_GONE: &str = tr_const!("The agent no longer has the earlier messages");
+    pub const NOT_LOADED: &str = tr_const!("The agent could not load the earlier messages");
+    pub const REFUSED: &str = tr_const!("The agent declined to answer");
     // The agent's error had no message, or no sentence in it (`errors_form`, `says_nothing`): the line says that the agent gave none.
-    pub const NO_REASON: &str = "The agent gave no reason";
+    pub const NO_REASON: &str = tr_const!("The agent gave no reason");
 
     // What can be done.
-    pub const TRY_AGAIN: &str = "Try again";
+    pub const TRY_AGAIN: &str = tr_const!("Try again");
     /// The button on the last `Stopped` line, beside `Try again`: the agent goes on from where it stopped (`continue_where::press_words`).
     pub const CONTINUE: &str = tr_const!("Continue");
-    pub const SWITCH_MODEL: &str = "Switch model";
-    pub const SWITCH_ACCOUNT: &str = "Switch account";
-    pub const SIGN_IN: &str = "Sign in";
-    /// The front of the button that goes on with another agent: the agent's name follows (`Continue with Codex`).
-    pub const CONTINUE_WITH: &str = "Continue with";
-    pub const COPY_REQUEST_ID: &str = "Copy request ID";
-    pub const MORE: &str = "more";
-    pub const LESS: &str = "less";
+    pub const SWITCH_MODEL: &str = tr_const!("Switch model");
+    pub const SWITCH_ACCOUNT: &str = tr_const!("Switch account");
+    pub const SIGN_IN: &str = tr_const!("Sign in");
+    pub const COPY_REQUEST_ID: &str = tr_const!("Copy request ID");
+    pub const MORE: &str = tr_const!("more");
+    pub const LESS: &str = tr_const!("less");
 
     // A session that another program has open: what the room says while it is waited for, or when it failed for that reason.
     // words-allow: The owner's held-session sentence (2026-10-20d) names the agent's conversation on disk, shared across apps
-    pub(super) const HELD_OPEN_IN: &str = "This conversation is open in"; pub(super) const HELD_ANOTHER: &str = "Another program has this conversation open";
+    pub(super) const HELD_OPEN_IN: &str = tr_const!("This conversation is open in"); pub(super) const HELD_ANOTHER: &str = tr_const!("Another program has this conversation open");
 
     // The agent was given up on for taking too long to start (`is_start_timeout`, build240, his A710): "The agent" is the agent's name where the line is drawn.
-    pub const DID_NOT_START: &str = "The agent did not start in time";
+    pub const DID_NOT_START: &str = tr_const!("The agent did not start in time");
 
     // A Thread that did not open: what the card says, and its buttons.
-    pub const DID_NOT_OPEN: &str = "This Thread did not open";
-    pub const CONTINUE_IN_COPY: &str = "Continue in a copy";
-    pub const OPEN_IN_TERMINAL: &str = "Open in Terminal";
+    pub const DID_NOT_OPEN: &str = tr_const!("This Thread did not open");
+    pub const CONTINUE_IN_COPY: &str = tr_const!("Continue in a copy");
+    pub const OPEN_IN_TERMINAL: &str = tr_const!("Open in Terminal");
     /// The button that goes to the Agents page of Settings from a start that went wrong for want of the right program (b2232).
     pub const OPEN_AGENTS: &str = tr_const!("Open Agents");
-    pub const CONTINUE_FROM_SUMMARY: &str = "Continue from a summary";
-    pub const DETAILS: &str = "Details";
+    pub const CONTINUE_FROM_SUMMARY: &str = tr_const!("Continue from a summary");
+    pub const DETAILS: &str = tr_const!("Details");
 
     // A resume of a Claude session that has been quiet for an hour (`cold.rs`, b1425): one clause, in the tip of its row in the Sessions panel and under the
     // words of the wait while the Thread loads.
-    pub const COLD_RESUME: &str = "Resuming reads the whole session again";
+    pub const COLD_RESUME: &str = tr_const!("Resuming reads the whole session again");
 
     /// The line of a limit: which one it is, and when it lifts where the program said (`wait` is how long: `2h`, `45m`). Where it did
-    /// not say, a rate limit lifts soon enough to try again later, and a plan limit is for the person's plan to settle.
+    /// not say, a rate limit lifts soon enough to try again later, and a plan limit is for the person's plan to settle. It is two whole sentences
+    /// joined by a full stop, each with its own words in a table.
     pub fn limit(kind: LimitKind, wait: Option<&str>) -> String {
         let head = match kind {
-            LimitKind::Rate => RATE_LIMIT,
-            LimitKind::Plan => PLAN_LIMIT,
+            LimitKind::Rate => tr!(RATE_LIMIT),
+            LimitKind::Plan => tr!(PLAN_LIMIT),
         };
-        match (wait, kind) {
-            (Some(wait), _) => format!("{head}. Try again in {wait}"),
-            (None, LimitKind::Plan) => format!("{head}. {CHECK_PLAN}"),
-            (None, LimitKind::Rate) => format!("{head}. {TRY_AGAIN_LATER}"),
-        }
+        let then = match (wait, kind) {
+            (Some(wait), _) => tr_f!("Try again in {wait}", wait = wait),
+            (None, LimitKind::Plan) => tr!(CHECK_PLAN).to_string(),
+            (None, LimitKind::Rate) => tr!(TRY_AGAIN_LATER).to_string(),
+        };
+        format!("{head}. {then}")
     }
 
     /// The one quiet line under the message of a person whose turn the agent ended with nothing said: no words, no thought, no call, no plan
@@ -143,16 +144,13 @@ pub(crate) mod words {
     /// agent says `The agent`.
     pub fn ended_empty(who: &str) -> String {
         let who = who.trim();
-        format!("{} ended the turn without saying anything.", if who.is_empty() { "The agent" } else { who })
+        tr_f!("{} ended the turn without saying anything.", if who.is_empty() { tr!("The agent") } else { who })
     }
 
     /// The one line that stands for the tries that failed before the one that goes on under it (see `chat::Fold`): the newest error is
     /// not in it, it has its own line below.
     pub fn failed_times(times: usize) -> String {
-        match times {
-            1 => "Failed once".to_string(),
-            times => format!("Failed {times} times"),
-        }
+        tr_n!(times, "Failed once", "Failed {n} times")
     }
 }
 
@@ -476,12 +474,13 @@ fn is_noise(line: &str) -> bool {
 
 /// What the window says under the buttons of the card of a Thread that did not open when Enter was pressed with something written in the
 /// field: the field takes typing (as the field of a Thread that is still coming does), and the press would go nowhere and say nothing.
-pub const NOT_SENT_NOT_OPEN: &str = "The Thread is not open: use Try again above.";
+pub const NOT_SENT_NOT_OPEN: &str = tr_const!("The Thread is not open: use Try again above.");
 
 /// Whether a note is what the window said of a press that it could not carry out (`Terminal::resume_refusal`, `NOT_SENT_NOT_OPEN`), and not
-/// what the program said.
+/// what the program said. The note is the words of the table where whoever made it asked for them (`tr!`) and the English text that is their key
+/// where it did not, so both are known by it.
 pub(crate) fn is_refusal(text: &str) -> bool {
-    [NOT_RESUMED_BUSY, NOT_RESUMED_RECONNECTING, NOT_RESUMED_UNKNOWN, NOT_SENT_NOT_OPEN].contains(&text)
+    [NOT_RESUMED_BUSY, NOT_RESUMED_RECONNECTING, NOT_RESUMED_UNKNOWN, NOT_SENT_NOT_OPEN].into_iter().any(|key| text == key || text == tr!(key))
 }
 
 /// The last press that the window could not carry out, in its words: what is said under the buttons of the card, where the press was.
@@ -508,8 +507,8 @@ fn detail_lines(words: &str, printed: &[String]) -> Vec<String> {
 
 /// The words that say the agent shows nothing of the session, which it remembers.
 pub fn silent_line(who: &str) -> String {
-    let who = if who.is_empty() { "The agent" } else { who };
-    format!("{who} does not show the earlier messages, but it remembers them")
+    let who = if who.is_empty() { tr!("The agent") } else { who };
+    tr_f!("{who} does not show the earlier messages, but it remembers them", who = who)
 }
 
 /// Whether anything was asked in this Thread, queued or sent: a Thread with no message has nothing of the agent's to go back to, whichever way it is
@@ -523,8 +522,8 @@ pub fn something_was_asked(log: &ChatLog) -> bool {
 /// both, and it is the sentence of the other way's note with the noun of the form that begins anew (`Workspace::begins_anew_words`): the agent, that it
 /// could not find the earlier messages, and which form starts a new one. A person reads Thread and screen; the word "session" is the program's.
 pub fn anew_line(who: &str) -> String {
-    let who = if who.is_empty() { "The agent" } else { who };
-    format!("{who} could not find the earlier messages, so this Thread starts a new one.")
+    let who = if who.is_empty() { tr!("The agent") } else { who };
+    tr_f!("{who} could not find the earlier messages, so this Thread starts a new one.", who = who)
 }
 
 /// The reason that the card of a Thread that did not open gives: the plain line of `plain_error`, and where that line is the agent's of its own Thread
@@ -533,10 +532,19 @@ pub fn anew_line(who: &str) -> String {
 fn reason_line(who: &str, words: &str) -> String {
     let line = plain_error(words).line;
     let who = who.trim();
-    if !who.is_empty() && (line == words::SESSION_GONE || line == words::NOT_LOADED || line == words::DID_NOT_START) {
-        return format!("{who}{}", &line["The agent".len()..]);
+    if !who.is_empty() && (line == tr!(words::SESSION_GONE) || line == tr!(words::NOT_LOADED) || line == tr!(words::DID_NOT_START)) {
+        return with_agent(who, &line);
     }
     line
+}
+
+/// `line`, a sentence that begins with the words for `The agent`, with the agent's name (`who`) in their place. The sentence is the table's, so the
+/// words it begins with are the table's too (`tr!("The agent")`); one that does not begin with them is left as it is, with the agent unnamed.
+fn with_agent(who: &str, line: &str) -> String {
+    match line.strip_prefix(tr!("The agent")) {
+        Some(rest) => format!("{who}{rest}"),
+        None => line.to_string(),
+    }
 }
 
 /// How many conversation items have arrived so far during a session replay, and the total expected when known.
@@ -547,7 +555,7 @@ pub fn loading_counts(log: &ChatLog) -> (usize, Option<u64>) {
 
 fn held_agent_name(who: &str) -> &str {
     match who.trim() {
-        "" => "The agent",
+        "" => tr!("The agent"),
         named => named,
     }
 }
@@ -556,10 +564,12 @@ fn held_agent_name(who: &str) -> &str {
 /// that tab; otherwise it says another program has the conversation open, and names the agent (`who`) that lets only one write to it.
 pub fn held_words(who: &str, holder_tab: Option<&str>) -> String {
     let agent = held_agent_name(who);
-    match holder_tab.map(str::trim).filter(|tab| !tab.is_empty()) {
-        Some(tab) => format!("{} {tab}. {agent} lets only one write to it.", words::HELD_OPEN_IN),
-        None => format!("{}. {agent} lets only one write to it.", words::HELD_ANOTHER),
-    }
+    // The lead is the one that the card puts before the button of the tab, so the tab's name follows it here as it does there.
+    let held = match holder_tab.map(str::trim).filter(|tab| !tab.is_empty()) {
+        Some(tab) => format!("{} {tab}", tr!(words::HELD_OPEN_IN)),
+        None => tr!(words::HELD_ANOTHER).to_string(),
+    };
+    format!("{held}. {}", tr_f!("{agent} lets only one write to it.", agent = agent))
 }
 
 /// The words shown on the loading screen while a session is being replayed. A session that another program has open is waited for in one
@@ -574,10 +584,10 @@ pub fn loading_words_for(who: &str, holder_tab: Option<&str>, waiting: Option<&s
     match waiting {
         Some(waiting) if !waiting.trim().is_empty() => held_words(who, holder_tab),
         _ if loaded > 0 => match total.filter(|&total| total >= loaded as u64) {
-            Some(total) => format!("Loading {} of {}", crate::diff::thousands(loaded), crate::diff::thousands(total as usize)),
-            None => format!("Loading {}", crate::diff::thousands(loaded)),
+            Some(total) => tr_f!("Loading {} of {}", crate::diff::thousands(loaded), crate::diff::thousands(total as usize)),
+            None => tr_f!("Loading {}", crate::diff::thousands(loaded)),
         },
-        _ => "Loading Thread".to_string(),
+        _ => tr!("Loading Thread").to_string(),
     }
 }
 
@@ -594,6 +604,8 @@ pub fn describe_with(state: &State, who: &str, holder_tab: Option<&str>) -> Stri
 }
 
 /// `describe_with` for a Thread that was started with `command` (what the pane was started with, which says where it is Node.js that is missing: `ended_reason`).
+/// The heads of its lines (`loading:`, `failed:`, `silent:`, `new:`) are a script's dump and are English whatever the window speaks; the sentences after them are the
+/// window's own and are in its language.
 pub fn describe_with_command(state: &State, who: &str, holder_tab: Option<&str>, command: Option<&str>) -> String {
     match state {
         State::Plain => "plain".to_string(),
@@ -1218,10 +1230,10 @@ impl States {
                             .when(centered, |d| d.justify_center())
                             .gap_x(px(S1))
                             .gap_y(px(2.0))
-                            .child(words::HELD_OPEN_IN)
+                            .child(tr!(words::HELD_OPEN_IN))
                             .child(self.holder_tab_button(holder, tone, cx)),
                     )
-                    .child(div().min_w_0().child(SharedString::from(format!("{agent} lets only one write to it."))))
+                    .child(div().min_w_0().child(SharedString::from(tr_f!("{agent} lets only one write to it.", agent = agent))))
                     .into_any_element()
             }
             None => div().min_w_0().when(centered, |d| d.text_center()).child(SharedString::from(held_words(who, None))).into_any_element(),
@@ -1250,8 +1262,8 @@ impl States {
                 .items_center()
                 .justify_center()
                 .gap(px(S2))
-                .child(self.button("chat-state-retry", words::TRY_AGAIN, Way::Resume(session.clone()), cx))
-                .child(self.button("chat-state-fork", words::CONTINUE_IN_COPY, Way::Fork(session), cx));
+                .child(self.button("chat-state-retry", tr!(words::TRY_AGAIN), Way::Resume(session.clone()), cx))
+                .child(self.button("chat-state-fork", tr!(words::CONTINUE_IN_COPY), Way::Fork(session), cx));
             room = room.child(ways).children(refusal.map(|said| {
                 named(
                     div().max_w(px(420.0)).text_center().text_size(px(META)).text_color(self.look.dim).child(SharedString::from(said)),
@@ -1262,7 +1274,7 @@ impl States {
         // A Claude session that has been quiet for an hour is read whole when it is gone back to: the wait says so in one dim line under its words (`cold`).
         if !held && self.cold_resume_now(who, cx) {
             room = room.child(named(
-                div().max_w_full().text_center().text_size(px(META)).text_color(self.look.dim).child(SharedString::from(words::COLD_RESUME)),
+                div().max_w_full().text_center().text_size(px(META)).text_color(self.look.dim).child(SharedString::from(tr!(words::COLD_RESUME))),
                 || "chat-state-cold".to_string(),
             ));
         }
@@ -1309,7 +1321,7 @@ impl States {
                 .cursor_pointer()
                 .text_size(px(META))
                 .text_color(dim)
-                .child(SharedString::from(format!("{} {}", if self.open { "\u{25be}" } else { "\u{25b8}" }, words::DETAILS)))
+                .child(SharedString::from(format!("{} {}", if self.open { "\u{25be}" } else { "\u{25b8}" }, tr!(words::DETAILS))))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.open = !this.open;
                     cx.notify();
@@ -1332,7 +1344,7 @@ impl States {
         // A start that was given up on for taking too long is told by one sentence that is the card's title (`Claude Code did not start in time`), with the
         // same buttons and the agent's own words behind `Details` (build240, his A710): no second line says it again.
         let timed_out = kind == DeadEnd::DidNotOpen && !held && is_start_timeout(words);
-        let title = if timed_out { did_not_start_line(who) } else { words::DID_NOT_OPEN.to_string() };
+        let title = if timed_out { did_not_start_line(who) } else { tr!(words::DID_NOT_OPEN).to_string() };
         let holder = held.then(|| self.holder_in_window(cx)).flatten();
         let reason_body: AnyElement = if held {
             self.held_sentence(who, holder.as_ref(), Tone::Sunken, false, cx)
@@ -1343,18 +1355,18 @@ impl States {
         for button in start_buttons(kind, who, words, install.is_some() || look_at.is_some(), missing, held, self.local) {
             match button {
                 DeadEndButton::TryAgain => {
-                    buttons.push(self.button("chat-state-retry", words::TRY_AGAIN, Way::Resume(session.clone()), cx));
+                    buttons.push(self.button("chat-state-retry", tr!(words::TRY_AGAIN), Way::Resume(session.clone()), cx));
                 }
                 DeadEndButton::ContinueInCopy => {
-                    buttons.push(self.button("chat-state-fork", words::CONTINUE_IN_COPY, Way::Fork(session.clone()), cx));
+                    buttons.push(self.button("chat-state-fork", tr!(words::CONTINUE_IN_COPY), Way::Fork(session.clone()), cx));
                 }
                 DeadEndButton::ResumeThread => {
-                    buttons.push(self.button("chat-ended-resume", "Resume Thread", Way::Resume(session.clone()), cx));
+                    buttons.push(self.button("chat-ended-resume", tr!("Resume Thread"), Way::Resume(session.clone()), cx));
                 }
                 DeadEndButton::ShowInstall => {
                     buttons.push(
                         named(
-                            self.look_button("chat-ended-install", "Show how to install", Tone::Raised, cx).on_click(cx.listener(
+                            self.look_button("chat-ended-install", tr!("Show how to install"), Tone::Raised, cx).on_click(cx.listener(
                                 |this, _: &ClickEvent, _, cx| {
                                     this.how = !this.how;
                                     cx.notify();
@@ -1366,7 +1378,7 @@ impl States {
                     );
                 }
                 DeadEndButton::OpenInTerminal => {
-                    buttons.push(self.button("chat-state-terminal", words::OPEN_IN_TERMINAL, Way::Terminal, cx));
+                    buttons.push(self.button("chat-state-terminal", tr!(words::OPEN_IN_TERMINAL), Way::Terminal, cx));
                 }
                 DeadEndButton::NewThread => {
                     buttons.push(self.button("chat-state-new-thread", tr!(errors_form::say::NEW_THREAD), Way::NewThread, cx));
@@ -1377,7 +1389,7 @@ impl States {
                 DeadEndButton::InstallInTerminal => {
                     // The first line of the agent's card is typed into a new tab of the window and not run (`Way::TypeInstall`); words that say where to look are not typed.
                     if let (Some(line), Some(name)) = (install, install_probe_of(who, command.as_deref())) {
-                        buttons.push(self.button(name, crate::firstrun::INSTALL_IN_A_TERMINAL, Way::TypeInstall(line.to_string()), cx));
+                        buttons.push(self.button(name, tr!(crate::firstrun::INSTALL_IN_A_TERMINAL), Way::TypeInstall(line.to_string()), cx));
                     }
                 }
             }
@@ -1388,7 +1400,7 @@ impl States {
             && !held
             && let Carry::Found(Some(summary)) = &self.carry
         {
-            buttons.push(self.button("chat-state-carry", words::CONTINUE_FROM_SUMMARY, Way::Carry(summary.clone()), cx));
+            buttons.push(self.button("chat-state-carry", tr!(words::CONTINUE_FROM_SUMMARY), Way::Carry(summary.clone()), cx));
         }
         let ways = div().pt(px(S1)).flex().flex_wrap().items_center().gap(px(S2)).children(buttons);
         let how = install.or(look_at).filter(|_| self.how);
@@ -1483,9 +1495,9 @@ impl States {
                         .text_center()
                         .text_size(px(PROSE))
                         .text_color(dim)
-                        .child("Previous messages aren't shown here. Send a message to continue."),
+                        .child(tr!("Previous messages aren't shown here. Send a message to continue.")),
                 )
-                .children(screen.then(|| div().mt(px(S1)).child(self.button("chat-state-terminal", words::OPEN_IN_TERMINAL, Way::Terminal, cx)))),
+                .children(screen.then(|| div().mt(px(S1)).child(self.button("chat-state-terminal", tr!(words::OPEN_IN_TERMINAL), Way::Terminal, cx)))),
             || "chat-state-silent".to_string(),
         )
         .into_any_element()
@@ -1497,7 +1509,7 @@ impl States {
     /// so none of that is here.
     fn room(&self, who: &str, cwd: &str) -> AnyElement {
         let Look { theme, dim, .. } = self.look;
-        let name = if who.is_empty() { "The agent".to_string() } else { who.to_string() };
+        let name = if who.is_empty() { tr!("The agent").to_string() } else { who.to_string() };
         let home = crate::os_paths::home_var().map(|home| home.to_string_lossy().into_owned()).filter(|home| !home.is_empty());
         let folder = match home {
             Some(home) if cwd == home => "~".to_string(),
@@ -1559,12 +1571,12 @@ impl Action {
     pub fn label(&self) -> std::borrow::Cow<'static, str> {
         use std::borrow::Cow::{Borrowed, Owned};
         match self {
-            Action::TryAgain => Borrowed(words::TRY_AGAIN),
-            Action::SwitchModel => Borrowed(words::SWITCH_MODEL),
-            Action::SwitchAccount { .. } => Borrowed(words::SWITCH_ACCOUNT),
-            Action::SignIn => Borrowed(words::SIGN_IN),
+            Action::TryAgain => Borrowed(tr!(words::TRY_AGAIN)),
+            Action::SwitchModel => Borrowed(tr!(words::SWITCH_MODEL)),
+            Action::SwitchAccount { .. } => Borrowed(tr!(words::SWITCH_ACCOUNT)),
+            Action::SignIn => Borrowed(tr!(words::SIGN_IN)),
             Action::NewThread => Borrowed(tr!(errors_form::say::NEW_THREAD)),
-            Action::ContinueWith(agent) => Owned(format!("{} {}", words::CONTINUE_WITH, agent.spec().display_name)),
+            Action::ContinueWith(agent) => Owned(tr_f!("Continue with {agent}", agent = agent.spec().display_name)),
         }
     }
 }
@@ -1634,7 +1646,8 @@ fn provider_line(said: &str) -> String {
     cut_at_word(&capitalised(said.trim_end_matches('.')), MOST_PROVIDER_LINE)
 }
 
-/// What the program said, without the words that the engine put in front of it (`it failed:`). Nothing, where it said nothing.
+/// What the program said, without the words that the engine put in front of it (`it failed:`). Nothing, where it said nothing. The prefixes are the
+/// engine's own words, matched as it wrote them, and are not a text of the window's: they stay as they are in every language.
 pub fn clean_error_words(raw: &str) -> &str {
     let trimmed = raw.trim();
     ["it failed:", "It failed:", "Failed:", "failed:"].into_iter().find_map(|prefix| trimmed.strip_prefix(prefix)).map_or(trimmed, str::trim)
@@ -1658,7 +1671,7 @@ fn printed_first_of(said: &str) -> String {
 /// The sentence of a start that was given up on, with the agent's name in the place of "The agent".
 pub fn did_not_start_line(who: &str) -> String {
     let who = who.trim();
-    if who.is_empty() { words::DID_NOT_START.to_string() } else { format!("{who}{}", &words::DID_NOT_START["The agent".len()..]) }
+    if who.is_empty() { tr!(words::DID_NOT_START).to_string() } else { with_agent(who, tr!(words::DID_NOT_START)) }
 }
 
 /// How long the one line of a failure may be, in characters: more than that is cut at a word, and the whole is behind `more`.
@@ -1682,7 +1695,7 @@ fn is_in_use(lower: &str) -> bool {
 /// Whether what a start says is that the agent no longer has the session that was asked for: the cause that the card says in the words `SESSION_GONE`, whichever way the
 /// agent put it (`reason_line` reads the same).
 pub(crate) fn says_session_gone(words: &str) -> bool {
-    plain_error(words).line == words::SESSION_GONE
+    plain_error(words).line == tr!(words::SESSION_GONE)
 }
 
 /// Whether what a start says is that the program speaks another version of the Agent Client Protocol than Cursio does, or none (`Engine::initialized`): it is too old, or no agent
@@ -1724,15 +1737,15 @@ pub fn stopped_line_words(raw_words: &str) -> String {
         return trimmed.to_string();
     }
     if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("cancelled") || trimmed.eq_ignore_ascii_case("stopped") {
-        return "Stopped".to_string();
+        return tr!("Stopped").to_string();
     }
     if let Some(rest) = trimmed.strip_prefix("stopped:").or_else(|| trimmed.strip_prefix("Stopped:")) {
         let rest = rest.trim();
         if !rest.is_empty() {
-            return format!("Stopped \u{b7} {rest}");
+            return tr_f!("Stopped \u{b7} {rest}", rest = rest);
         }
     }
-    "Stopped".to_string()
+    tr!("Stopped").to_string()
 }
 
 /// What an end of a turn says of how long the turn ran, after its first words: `after 3m 12s` (b2035: every end of a turn carries
@@ -1816,6 +1829,8 @@ mod errors_form_tests;
 mod hostile_tests;
 #[cfg(test)]
 mod failed_load_tests;
+#[cfg(test)]
+mod language_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

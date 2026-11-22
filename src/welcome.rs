@@ -250,7 +250,7 @@ pub fn take_out(agent: Agent) -> (Vec<String>, Option<String>) {
 
 fn change(agent: Agent, verb: &str) -> (Vec<String>, Option<String>) {
     if agent.tells_by_itself() {
-        return (Vec::new(), Some(format!("{} has nothing to set up: it tells Cursio how it is by itself", agent.word())));
+        return (Vec::new(), Some(tr_f!("{agent} has nothing to set up: it tells Cursio how it is by itself", agent = agent.word())));
     }
     install::change_for(verb, agent.word())
 }

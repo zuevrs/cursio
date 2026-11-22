@@ -31,16 +31,16 @@ pub fn updated(id: &str, source: Option<&PluginSource>, new_rev: &str) -> String
     let new_rev = new_rev.trim();
     if new_rev == FOLDER_REV {
         return match folder_name(source) {
-            Some(name) => format!("Updated {id} from the folder {name}"),
-            None => format!("Updated {id} from its folder"),
+            Some(name) => tr_f!("Updated {id} from the folder {name}", id = id, name = name),
+            None => tr_f!("Updated {id} from its folder", id = id),
         };
     }
     let short = short_rev(new_rev);
     match (branch_name(source), short.is_empty()) {
-        (Some(branch), false) => format!("Updated {id} to {branch} ({short})"),
-        (Some(branch), true) => format!("Updated {id} to {branch}"),
-        (None, false) => format!("Updated {id} to {short}"),
-        (None, true) => format!("Updated {id}"),
+        (Some(branch), false) => tr_f!("Updated {id} to {branch} ({short})", id = id, branch = branch, short = short),
+        (Some(branch), true) => tr_f!("Updated {id} to {branch}", id = id, branch = branch),
+        (None, false) => tr_f!("Updated {id} to {short}", id = id, short = short),
+        (None, true) => tr_f!("Updated {id}", id = id),
     }
 }
 
@@ -50,15 +50,15 @@ pub fn rolled_back(id: &str, back_to: &PluginSource) -> String {
     let rev = back_to.rev.trim();
     if rev == FOLDER_REV {
         return match folder_name(Some(back_to)) {
-            Some(name) => format!("Rolled back {id} to the earlier version from the folder {name}"),
-            None => format!("Rolled back {id} to the version from before the last update"),
+            Some(name) => tr_f!("Rolled back {id} to the earlier version from the folder {name}", id = id, name = name),
+            None => tr_f!("Rolled back {id} to the version from before the last update", id = id),
         };
     }
     let short = short_rev(rev);
     match (short.is_empty(), branch_name(Some(back_to))) {
-        (false, Some(branch)) => format!("Rolled back {id} to {short} on {branch}"),
-        (false, None) => format!("Rolled back {id} to {short}"),
-        (true, _) => format!("Rolled back {id}"),
+        (false, Some(branch)) => tr_f!("Rolled back {id} to {short} on {branch}", id = id, short = short, branch = branch),
+        (false, None) => tr_f!("Rolled back {id} to {short}", id = id, short = short),
+        (true, _) => tr_f!("Rolled back {id}", id = id),
     }
 }
 

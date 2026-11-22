@@ -8,12 +8,11 @@
 //! the tool that an agent is using at this moment: those are not the processes of a pane.
 
 /// What a process is called in the window, and how a Stop that was asked of it is worded. The words of a Stop are the program's own, told by
-/// what it did (`running::StopState`), and the window does not guess them.
+/// what it did (`running::StopState`), and the window does not guess them. Each text in the table is the English key of its words in the table of a
+/// language (`tr_const!`), and a place that shows one asks for them: `tr!(PROCESSES.stop)`; the counts below ask for their own.
 pub(crate) struct Processes {
     /// What a line, a title or a label that names them says: the menu line `Processes · 2`, the card of a tab `Processes: 2 / 3`.
     pub(crate) name: &'static str,
-    one: &'static str,
-    many: &'static str,
     /// What the card of a pane's processes and the tooltip of the word in its head say.
     pub(crate) in_this_pane: &'static str,
     /// The press that asks a process to end.
@@ -34,35 +33,34 @@ pub(crate) struct Processes {
 impl Processes {
     /// A count of them as the head of a pane says it: `1 process`, `3 processes`.
     pub(crate) fn count(&self, n: usize) -> String {
-        format!("{n} {}", if n == 1 { self.one } else { self.many })
+        tr_n!(n, "{n} process", "{n} processes")
     }
 
     /// What a row says when the signal could not be sent: the program's reason, in a person's words, after the colon; no colon where there is none.
     pub(crate) fn did_not_stop(&self, why: &str) -> String {
-        if why.is_empty() { self.did_not_stop.to_string() } else { format!("{}: {why}", self.did_not_stop) }
+        if why.is_empty() { tr!(self.did_not_stop).to_string() } else { tr_f!("It did not stop: {why}", why = why) }
     }
 
     /// The line of the tray after its last row, where more programs run than it has rows for: `and 3 more`.
     pub(crate) fn and_more(&self, n: usize) -> String {
-        format!("and {n} more")
+        tr_f!("and {n} more", n = n)
     }
 }
 
 pub(crate) const PROCESSES: Processes = Processes {
-    name: "Processes",
-    one: "process",
-    many: "processes",
-    in_this_pane: "Processes in this pane",
-    stop: "Stop",
-    asked: "Asked to stop",
-    still_running: "Still running",
-    stop_anyway: "Stop anyway",
-    try_again: "Try again",
-    did_not_stop: "It did not stop",
-    unnamed: "Unnamed process",
+    name: tr_const!("Processes"),
+    in_this_pane: tr_const!("Processes in this pane"),
+    stop: tr_const!("Stop"),
+    asked: tr_const!("Asked to stop"),
+    still_running: tr_const!("Still running"),
+    stop_anyway: tr_const!("Stop anyway"),
+    try_again: tr_const!("Try again"),
+    did_not_stop: tr_const!("It did not stop"),
+    unnamed: tr_const!("Unnamed process"),
 };
 
-/// What an agent that works is called: the word that its state says, and the lines that count the agents that do.
+/// What an agent that works is called: the word that its state says, and the lines that count the agents that do. Its two texts are English keys, as the
+/// table of the processes has them.
 pub(crate) struct AgentsWorking {
     /// The state of an agent that is at its turn: what the live pill of a Thread says, and the Board's column.
     pub(crate) working: &'static str,
@@ -73,17 +71,17 @@ pub(crate) struct AgentsWorking {
 impl AgentsWorking {
     /// How many of a group are at their turn, as the tooltip of a folded group of tabs says it: `2 working`.
     pub(crate) fn count(&self, n: usize) -> String {
-        format!("{n} {}", self.working.to_lowercase())
+        tr_f!("{n} working", n = n)
     }
 
     /// The roster of the Agents card: `Agents 1 of 2 working`.
     pub(crate) fn roster(&self, working: usize, total: usize) -> String {
-        format!("{} {working} of {total} {}", self.name, self.working.to_lowercase())
+        tr_f!("{name} {working} of {total} working", name = tr!(self.name), working = working, total = total)
     }
 
 }
 
-pub(crate) const AGENTS_WORKING: AgentsWorking = AgentsWorking { working: "Working", name: "Agents" };
+pub(crate) const AGENTS_WORKING: AgentsWorking = AgentsWorking { working: tr_const!("Working"), name: tr_const!("Agents") };
 
 #[cfg(test)]
 mod tests {

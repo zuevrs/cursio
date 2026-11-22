@@ -1,0 +1,186 @@
+//! The Thread's states, the Welcome, the controls that every page shares, the notifications, the updates and the words of an error in the language of
+//! the window (the last slice of the language layer): a text is the words of the window and keeps its English as its key, and what the engine, a
+//! script, the config and the shell know a text by does not follow the language. With Russian forced the tests read the real `i18n/ru.tsv`, so the
+//! rows they name are the ones that are in it (the limits, the count of processes, the roster of the working agents, the sentence of a start that
+//! was given up on, and the note of a press that could not be carried out).
+
+use super::*;
+use crate::i18n::{self, Lang};
+use crate::words_running::{AGENTS_WORKING, PROCESSES};
+use crate::words_test::{Literal, is_test_file, literals, root, without_test_items};
+
+#[test]
+fn with_english_every_text_of_the_states_is_what_its_code_wrote() {
+    assert_eq!(i18n::lang(), Lang::En);
+    assert_eq!(words::limit(LimitKind::Rate, Some("2h")), "Rate limit reached. Try again in 2h");
+    assert_eq!(words::limit(LimitKind::Rate, None), "Rate limit reached. Try again later");
+    assert_eq!(words::limit(LimitKind::Plan, None), "Plan limit reached. Check your plan");
+    assert_eq!(words::failed_times(1), "Failed once");
+    assert_eq!(words::failed_times(3), "Failed 3 times");
+    assert_eq!(did_not_start_line("Codex"), "Codex did not start in time");
+    assert_eq!(did_not_start_line("  "), "The agent did not start in time");
+    assert_eq!((PROCESSES.count(1), PROCESSES.count(3)), ("1 process".to_string(), "3 processes".to_string()));
+    assert_eq!(PROCESSES.did_not_stop("not allowed"), "It did not stop: not allowed");
+    assert_eq!(PROCESSES.did_not_stop(""), "It did not stop");
+    assert_eq!(AGENTS_WORKING.roster(1, 2), "Agents 1 of 2 working");
+    assert_eq!(AGENTS_WORKING.count(2), "2 working");
+}
+
+#[test]
+fn a_counted_noun_of_the_states_has_the_three_forms_of_russian_and_the_two_that_english_always_had() {
+    for (count, words) in [(0, "0 processes"), (1, "1 process"), (2, "2 processes"), (21, "21 processes")] {
+        assert_eq!(PROCESSES.count(count), words);
+    }
+
+    let _speaking = i18n::forced::speak(Lang::Ru);
+    for (count, words) in [
+        (1, "1 процесс"),
+        (2, "2 процесса"),
+        (4, "4 процесса"),
+        (5, "5 процессов"),
+        (11, "11 процессов"),
+        (21, "21 процесс"),
+        (22, "22 процесса"),
+        (25, "25 процессов"),
+    ] {
+        assert_eq!(PROCESSES.count(count), words);
+    }
+    // A noun that the table has no row for is English still, in its two forms.
+    assert_eq!((words::failed_times(1), words::failed_times(4)), ("Failed once".to_string(), "Failed 4 times".to_string()));
+}
+
+#[test]
+fn a_sentence_with_a_hole_is_the_whole_sentence_of_the_table_with_the_name_put_in() {
+    let _speaking = i18n::forced::speak(Lang::Ru);
+    assert_eq!(PROCESSES.did_not_stop("нет прав"), "Процесс не остановился: нет прав");
+    assert_eq!(PROCESSES.did_not_stop(""), "Процесс не остановился", "a reason of nothing leaves no colon hanging");
+    assert_eq!(AGENTS_WORKING.roster(1, 2), "Агенты: в работе 1 из 2", "the name of the list is its own row and the sentence puts it in");
+    assert_eq!(AGENTS_WORKING.count(3), "3 в работе");
+    // Two whole sentences joined by a full stop, each with the words of its row: the one with a hole, and the ones that are a text kept in a const.
+    assert_eq!(words::limit(LimitKind::Rate, Some("2h")), "Достигнут лимит запросов. Повторите через 2h");
+    assert_eq!(words::limit(LimitKind::Rate, None), "Достигнут лимит запросов. Повторите позже");
+    assert_eq!(words::limit(LimitKind::Plan, None), "Достигнут лимит тарифа. Проверьте тариф");
+}
+
+#[test]
+fn the_name_of_the_agent_stands_in_the_place_of_the_words_for_the_agent_that_a_sentence_of_the_table_begins_with() {
+    assert_eq!(with_agent("Codex", words::DID_NOT_START), "Codex did not start in time");
+    assert_eq!(with_agent("Codex", "A sentence that is not about the agent"), "A sentence that is not about the agent", "left as it is, and not made up");
+
+    let _speaking = i18n::forced::speak(Lang::Ru);
+    assert_eq!(did_not_start_line("  "), "Агент не запустился вовремя", "no name, the words of the table");
+    assert_eq!(did_not_start_line("Codex"), "Codex не запустился вовремя", "the name takes the place of the words for the agent");
+    assert_eq!(did_not_start_line(" Claude Code "), "Claude Code не запустился вовремя");
+    // The line of a failure that the engine gave up on, as the card of a Thread that did not open reads it back: the words of the table, with the name put in. The
+    // words are the engine's own and stay as it wrote them in every language.
+    assert_eq!(reason_line("Codex", "`npx` did not start the agent in 2m"), "Codex не запустился вовремя");
+    assert_eq!(reason_line("", "`npx` did not start the agent in 2m"), "Агент не запустился вовремя");
+    assert_eq!(ended::ended_line("Codex", None, ended::Why::TimedOut), "Codex не запустился вовремя");
+}
+
+#[test]
+fn a_note_of_a_press_that_could_not_be_carried_out_is_known_by_its_key_and_by_the_words_of_the_table() {
+    for note in [NOT_SENT_NOT_OPEN, ended::NOT_RESUMED_BUSY, ended::NOT_RESUMED_RECONNECTING, ended::NOT_RESUMED_UNKNOWN] {
+        assert!(is_refusal(note), "{note}");
+    }
+    assert!(!is_refusal("the agent ended (exit code 1)"), "a note of the engine is no note of the window");
+
+    let _speaking = i18n::forced::speak(Lang::Ru);
+    let said = tr!(NOT_SENT_NOT_OPEN);
+    assert_eq!(said, "Thread не открыт: нажмите «Повторить» выше.");
+    assert!(is_refusal(said), "what a Russian window says of the press");
+    assert!(is_refusal(NOT_SENT_NOT_OPEN), "and the English text of a place that has not asked the table yet");
+    assert!(!is_refusal("Thread не открыт"), "a note that is neither");
+}
+
+/// The sources of this slice, as a path from the root of the crate: the Thread's states and the words of an error that it has, the first screen, the
+/// controls that the pages share, the notifications, the check for updates, and the words of what runs.
+const AREA: [&str; 22] = [
+    "src/chat_states.rs",
+    "src/chat_states/ended.rs",
+    "src/chat_states/errors_form.rs",
+    "src/chrome_buttons.rs",
+    "src/controls.rs",
+    "src/controls/limits_card.rs",
+    "src/io_words.rs",
+    "src/notify.rs",
+    "src/notify/tone.rs",
+    "src/plugin_toast.rs",
+    "src/reason.rs",
+    "src/schedule_words.rs",
+    "src/update_check/follow.rs",
+    "src/welcome.rs",
+    "src/welcome/folders.rs",
+    "src/welcome/plan.rs",
+    "src/welcome/stand.rs",
+    "src/welcome_ui.rs",
+    "src/welcome_ui/folders_page.rs",
+    "src/welcome_ui/moved_keys.rs",
+    "src/widgets.rs",
+    "src/words_running.rs",
+];
+
+/// A non-test source of the slice, with its name and its literals (the `#[cfg(test)]` items blanked).
+fn sources() -> Vec<(String, Vec<Literal>)> {
+    AREA.iter()
+        .map(|name| {
+            assert!(!is_test_file(name), "{name} is a test file");
+            let source = std::fs::read_to_string(root().join(name)).unwrap_or_else(|why| panic!("{name}: {}", crate::io_words::why(&why)));
+            (name.to_string(), literals(&without_test_items(&source)))
+        })
+        .collect()
+}
+
+/// A text that is a name for a machine and no word for a person: a probe's name, a variable of the environment, a word that a file or the engine
+/// keeps, a word of a command line.
+fn is_a_name_for_a_machine(text: &str) -> bool {
+    let one_word = !text.contains(' ');
+    let made_of = |ok: fn(char) -> bool| text.chars().all(ok);
+    text.starts_with("CURSIO_")
+        || text.starts_with("--")
+        || (one_word && text.contains('-') && made_of(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-'))
+        || (one_word && text.contains('_') && made_of(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '_'))
+        || (one_word && text.contains('_') && made_of(|ch| ch.is_ascii_uppercase() || ch.is_ascii_digit() || ch == '_'))
+}
+
+#[test]
+fn no_probe_name_variable_of_the_environment_or_word_of_the_engine_is_put_behind_the_language() {
+    let sources = sources();
+    assert_eq!(sources.len(), AREA.len());
+    for (file, lits) in &sources {
+        for lit in lits.iter().filter(|lit| lit.wrapped.is_some()) {
+            assert!(!is_a_name_for_a_machine(&lit.text), "{file}:{}: {:?} is a name for a machine and stands behind the language", lit.line, lit.text);
+        }
+    }
+
+    // What this guards is where the lint looks for it, and none of it is wrapped (a move of the code fails here and does not pass for nothing): the
+    // probe names of the cards, the variables that the window reads, the words that a file or the engine keeps and the lines that a window on
+    // another computer reads (`cursio hooks look`).
+    for (file, name) in [
+        ("src/chat_states.rs", "chat-state-retry"),
+        ("src/chat_states.rs", "chat-state-fork"),
+        ("src/chat_states.rs", "chat-state-details"),
+        ("src/chat_states/ended.rs", "chat-ended-resume"),
+        ("src/chat_states/ended.rs", "chat-ended-terminal"),
+        ("src/chrome_buttons.rs", "CURSIO_SCRIPT"),
+        ("src/chrome_buttons.rs", "CURSIO_CHROME"),
+        ("src/chrome_buttons.rs", "side-eye"),
+        ("src/chrome_buttons.rs", "pane-close"),
+        ("src/notify.rs", "CURSIO_NOTIFY_LOG"),
+        ("src/widgets.rs", "CURSIO_MOTION"),
+        ("src/widgets.rs", "CURSIO_GOLDEN"),
+        ("src/welcome_ui.rs", "welcome-switch"),
+        ("src/welcome_ui/folders_page.rs", "welcome-folders-start"),
+        ("src/chat_states.rs", "Parse error"),
+        ("src/chat_states.rs", "unknown session"),
+        ("src/chat_states/ended.rs", "no session: session not found"),
+        ("src/chat_states/errors_form.rs", "request id"),
+        ("src/welcome.rs", "some {have} {all}"),
+        ("src/io_words.rs", "stream did not contain valid UTF-8"),
+    ] {
+        let (_, lits) = sources.iter().find(|(source, _)| source == file).expect("a file of the slice");
+        let places: Vec<&Literal> = lits.iter().filter(|lit| lit.text == name).collect();
+        assert!(!places.is_empty(), "{name:?} is no longer in {file}");
+        assert!(places.iter().all(|lit| lit.wrapped.is_none()), "{name:?} of {file} is behind the language");
+    }
+}

@@ -168,3 +168,19 @@ Skip	Пропустить
 {n} tabs	{n} вкладка	{n} вкладки	{n} вкладок
 {name} is not the name of a variable: capital letters, digits and _, like MY_AGENT_API_KEY	{name} — не имя переменной: заглавные буквы, цифры и _, например MY_AGENT_API_KEY
 Empty: automatic name	Пусто: автоматическое имя
+# The Thread's states, the limits, what runs and the note of a press that could not be carried out (src/chat_states.rs, src/words_running.rs, i18n slice 14)
+Rate limit reached	Достигнут лимит запросов
+Plan limit reached	Достигнут лимит тарифа
+Check your plan	Проверьте тариф
+Try again later	Повторите позже
+Try again in {wait}	Повторите через {wait}
+The agent	Агент
+The agent did not start in time	Агент не запустился вовремя
+Try again	Повторить
+The Thread is not open: use Try again above.	Thread не открыт: нажмите «Повторить» выше.
+{n} process	{n} процесс	{n} процесса	{n} процессов
+It did not stop	Процесс не остановился
+It did not stop: {why}	Процесс не остановился: {why}
+Agents	Агенты
+{name} {working} of {total} working	{name}: в работе {working} из {total}
+{n} working	{n} в работе

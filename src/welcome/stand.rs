@@ -53,12 +53,12 @@ impl Stand {
     /// The word, as a row or a button says it.
     pub fn word(self) -> &'static str {
         match self {
-            Stand::Ready => "Ready",
-            Stand::OneStep => "Needs one step",
-            Stand::SignIn => "Needs sign-in",
-            Stand::NotInstalled => "Not installed",
-            Stand::Failed => "Check failed",
-            Stand::Update => "Needs an update",
+            Stand::Ready => tr!("Ready"),
+            Stand::OneStep => tr!("Needs one step"),
+            Stand::SignIn => tr!("Needs sign-in"),
+            Stand::NotInstalled => tr!("Not installed"),
+            Stand::Failed => tr!("Check failed"),
+            Stand::Update => tr!("Needs an update"),
         }
     }
 
@@ -72,11 +72,11 @@ impl Stand {
     pub fn action(self) -> Option<&'static str> {
         match self {
             Stand::Ready => None,
-            Stand::OneStep => Some("Set up"),
-            Stand::SignIn => Some("Sign in"),
-            Stand::NotInstalled => Some("Install\u{2026}"),
-            Stand::Failed => Some("Check"),
-            Stand::Update => Some("Update"),
+            Stand::OneStep => Some(tr!("Set up")),
+            Stand::SignIn => Some(tr!("Sign in")),
+            Stand::NotInstalled => Some(tr!("Install\u{2026}")),
+            Stand::Failed => Some(tr!("Check")),
+            Stand::Update => Some(tr!("Update")),
         }
     }
 }

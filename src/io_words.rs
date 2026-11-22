@@ -11,22 +11,23 @@
 use std::fmt::Display;
 use std::io::{Error, ErrorKind};
 
-/// What `read_to_string` says of a file that is not text.
+/// What `read_to_string` says of a file that is not text. It is the library's own sentence, matched as the library wrote it, and no text of the window's:
+/// it is English in every language.
 const NOT_TEXT: &str = "stream did not contain valid UTF-8";
 
 /// What a person is told of a file that is not text, for the code that has read the bytes itself (`String::from_utf8` says
-/// `invalid utf-8 sequence of 1 bytes from index 5`).
-pub const NOT_TEXT_WORDS: &str = "it is not text that Cursio can read";
+/// `invalid utf-8 sequence of 1 bytes from index 5`). It is the English key of its words, which `why` asks for.
+pub const NOT_TEXT_WORDS: &str = tr_const!("it is not text that Cursio can read");
 
 /// What a person is told of a folder that was read or written as if it were a file.
-const A_FOLDER: &str = "it is a folder, not a file";
+const A_FOLDER: &str = tr_const!("it is a folder, not a file");
 
 /// What a person is told of a path that goes through a file as if it were a folder.
-const NOT_A_FOLDER: &str = "part of the path is not a folder";
+const NOT_A_FOLDER: &str = tr_const!("part of the path is not a folder");
 
 /// What a program that macOS will not run on this CPU is told as (`why`): it is there, and it is the wrong build.
 #[cfg(target_os = "macos")]
-const BUILT_FOR_ANOTHER_CPU: &str = "it was built for another CPU";
+const BUILT_FOR_ANOTHER_CPU: &str = tr_const!("it was built for another CPU");
 
 /// The cause of a failure of the system, in words that go after a colon: `it is not there`, `permission was denied`, `the disk is full`.
 /// A cause that has no words below is what the system said, without its ` (os error 22)`, and with a small first letter where the
@@ -38,28 +39,28 @@ pub fn why(error: &Error) -> String {
         return said(error);
     }
     let words = match error.kind() {
-        ErrorKind::NotFound => "it is not there",
-        ErrorKind::PermissionDenied => "permission was denied",
-        ErrorKind::AlreadyExists => "it is there already",
-        ErrorKind::NotADirectory => NOT_A_FOLDER,
-        ErrorKind::IsADirectory => A_FOLDER,
-        ErrorKind::StorageFull => "the disk is full",
-        ErrorKind::ReadOnlyFilesystem => "the disk is read-only",
+        ErrorKind::NotFound => tr!("it is not there"),
+        ErrorKind::PermissionDenied => tr!("permission was denied"),
+        ErrorKind::AlreadyExists => tr!("it is there already"),
+        ErrorKind::NotADirectory => tr!(NOT_A_FOLDER),
+        ErrorKind::IsADirectory => tr!(A_FOLDER),
+        ErrorKind::StorageFull => tr!("the disk is full"),
+        ErrorKind::ReadOnlyFilesystem => tr!("the disk is read-only"),
         // A read or a write that was given a time to take and did not take it says `Resource temporarily unavailable` on a socket.
-        ErrorKind::TimedOut | ErrorKind::WouldBlock => "it took too long",
-        ErrorKind::ConnectionRefused => "the connection was refused",
-        ErrorKind::BrokenPipe | ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted => "the connection was lost",
+        ErrorKind::TimedOut | ErrorKind::WouldBlock => tr!("it took too long"),
+        ErrorKind::ConnectionRefused => tr!("the connection was refused"),
+        ErrorKind::BrokenPipe | ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted => tr!("the connection was lost"),
         // A folder that has something in it is told by the system in the language of the system on Windows (`ERROR_DIR_NOT_EMPTY`), and a read that found its file or stream over before it was
         // filled in the library's words (`failed to fill whole buffer`).
-        ErrorKind::DirectoryNotEmpty => "the folder is not empty",
-        ErrorKind::UnexpectedEof => "it ends too soon",
-        ErrorKind::HostUnreachable | ErrorKind::NetworkUnreachable | ErrorKind::NetworkDown => "the network cannot be reached",
-        ErrorKind::InvalidData if error.to_string() == NOT_TEXT => NOT_TEXT_WORDS,
+        ErrorKind::DirectoryNotEmpty => tr!("the folder is not empty"),
+        ErrorKind::UnexpectedEof => tr!("it ends too soon"),
+        ErrorKind::HostUnreachable | ErrorKind::NetworkUnreachable | ErrorKind::NetworkDown => tr!("the network cannot be reached"),
+        ErrorKind::InvalidData if error.to_string() == NOT_TEXT => tr!(NOT_TEXT_WORDS),
         // A program that was built for the other kind of CPU (an Intel-only build on an Apple chip with no Rosetta, or the reverse) is there and is
         // not run: macOS says `Bad CPU type in executable` (86), which reads as a fault of the file. What mends it is the build for this CPU. The
         // number is macOS's alone (on Linux 86 is another failure).
         #[cfg(target_os = "macos")]
-        _ if error.raw_os_error() == Some(libc::EBADARCH) => BUILT_FOR_ANOTHER_CPU,
+        _ if error.raw_os_error() == Some(libc::EBADARCH) => tr!(BUILT_FOR_ANOTHER_CPU),
         // A file that another program has open (one that reads it, a scan of the disk) is `ERROR_SHARING_VIOLATION` (32) or `ERROR_LOCK_VIOLATION` (33) on Windows, which gives neither a kind:
         // the system's own sentence is in the language of the system, which is not always the window's, and the numbers are Windows's alone (on a Unix 32 is a broken pipe).
         #[cfg(windows)]
@@ -97,8 +98,8 @@ pub fn why(error: &Error) -> String {
 pub fn why_at(path: &std::path::Path, error: &Error) -> String {
     if cfg!(windows) && error.get_ref().is_none() {
         match (error.kind(), error.raw_os_error()) {
-            (ErrorKind::PermissionDenied, _) if path.is_dir() => return A_FOLDER.to_string(),
-            (ErrorKind::NotFound | ErrorKind::AlreadyExists, _) if through_a_file(path) => return NOT_A_FOLDER.to_string(),
+            (ErrorKind::PermissionDenied, _) if path.is_dir() => return tr!(A_FOLDER).to_string(),
+            (ErrorKind::NotFound | ErrorKind::AlreadyExists, _) if through_a_file(path) => return tr!(NOT_A_FOLDER).to_string(),
             (_, Some(123)) if has_a_name_of_too_many_letters(path) => return tr!("the name is too long").to_string(),
             _ => {}
         }
@@ -119,7 +120,7 @@ pub fn through_a_file(path: &std::path::Path) -> bool {
 
 /// `cannot` for a failure of a path, as `why_at` words its cause: `cannot read ~/x: it is a folder, not a file`.
 pub fn cannot_at(verb: &str, path: &std::path::Path, error: &Error) -> String {
-    format!("cannot {verb} {}: {}", path.display(), why_at(path, error))
+    tr_f!("cannot {verb} {path}: {why}", verb = verb, path = path.display(), why = why_at(path, error))
 }
 
 /// What the system said, as it said it, with no number: `Too many open files (os error 24)` is `too many open files`.
@@ -127,7 +128,7 @@ fn said(error: &Error) -> String {
     let text = error.to_string();
     let text = text.find(" (os error ").map_or(text.as_str(), |at| &text[..at]).trim().trim_end_matches('.');
     if text.is_empty() {
-        return "the system gave no reason".to_string();
+        return tr!("the system gave no reason").to_string();
     }
     // Only the system's own sentence starts with a capital that is not a name; a message that a program wrote for itself is kept.
     if error.raw_os_error().is_none() {
@@ -142,14 +143,14 @@ fn said(error: &Error) -> String {
 
 /// `cannot read ~/x: it is not there`: what was being done (`read`, `write`, `make`), to what, and why.
 pub fn cannot(verb: &str, what: impl Display, error: &Error) -> String {
-    format!("cannot {verb} {what}: {}", why(error))
+    tr_f!("cannot {verb} {what}: {why}", verb = verb, what = what, why = why(error))
 }
 
 /// What a program that did not start says: `git was not found` where it is not there, and else why it did not start.
 pub fn not_started(program: impl Display, error: &Error) -> String {
     match error.kind() {
-        ErrorKind::NotFound => format!("{program} was not found"),
-        _ => format!("{program} did not start: {}", why_not_run(&program, error)),
+        ErrorKind::NotFound => tr_f!("{program} was not found", program = program),
+        _ => tr_f!("{program} did not start: {why}", program = program, why = why_not_run(&program, error)),
     }
 }
 
@@ -194,9 +195,9 @@ pub fn with_next(what: &str, next: &str) -> String {
 /// column 5`, `key must be a string at ...`) is its parser's and not a person's; the place is what a person can go to.
 pub fn json_place(error: &serde_json::Error) -> String {
     if error.line() == 0 {
-        return "it is not read as JSON".to_string();
+        return tr!("it is not read as JSON").to_string();
     }
-    format!("line {}, column {}", error.line(), error.column().max(1))
+    tr_f!("line {line}, column {column}", line = error.line(), column = error.column().max(1))
 }
 
 #[cfg(test)]
