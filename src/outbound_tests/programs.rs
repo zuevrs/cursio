@@ -324,10 +324,11 @@ fn nothing_in_the_product_runs_applescript() {
 /// a file that starts git and says nothing of it would hold a poll on a password.
 #[test]
 fn every_place_that_finds_git_keeps_it_from_asking_a_person() {
-    // Three places only ask WHERE git is, and start nothing: for words on the screen (`win_git.rs`: where to get it when it is missing;
+    // Four places only ask WHERE git is, and start nothing: for words on the screen (`win_git.rs`: where to get it when it is missing;
     // `doctor/windows.rs`: a row of `cursio doctor`), and for the Git Bash that stands beside it (`os_shell/list.rs`, b2507: one of the shells a new
-    // tab can open in). They are held to that here, so that a file that starts a program has to join the list below.
-    const ONLY_LOOK: [&str; 3] = ["win_git.rs", "doctor/windows.rs", "os_shell/list.rs"];
+    // tab can open in; `limits.rs`: the bash that Claude Code's status line is run in on Windows). They are held to that here, so that a file that
+    // starts a program has to join the list below. (`limits.rs` joined when the pack of the panes' keys and starts came to main: it asks where git is, to find that bash, and starts none.)
+    const ONLY_LOOK: [&str; 4] = ["win_git.rs", "doctor/windows.rs", "os_shell/list.rs", "limits.rs"];
     let mut finders = Vec::new();
     for (rel, text) in sources() {
         if ONLY_LOOK.contains(&rel.as_str()) {

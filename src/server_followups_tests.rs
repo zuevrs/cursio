@@ -59,14 +59,16 @@ fn greeting() -> Vec<u8> {
 fn a_connection_that_says_no_greeting_is_closed_with_a_word_and_does_not_hold_the_thread_for_ever() {
     let server = Server::new_test_server();
     let (theirs, mut ours) = UnixStream::pair().expect("a pair of ends");
+    // The bound on the read is set BEFORE the server's end can be gone: macOS refuses an option on a socket whose peer has closed (`EINVAL`, os error 22), where Linux and Windows take it.
+    // It is what lets a server that said nothing be no hang of the test.
+    ours.set_read_timeout(Some(crate::testkit::slack_for(Duration::from_secs(2)))).expect("a timeout for the read");
     let serving = {
         let server = server.clone();
         std::thread::spawn(move || server.serve_within(theirs, crate::testkit::slack_for(Duration::from_millis(300))))
     };
     // The peer says nothing: the thread of the server that reads its greeting gives up by itself.
     let gave_up = until(|| serving.is_finished());
-    // What the peer was told, read with a bound so that a server that said nothing is no hang of the test.
-    ours.set_read_timeout(Some(crate::testkit::slack_for(Duration::from_secs(2)))).expect("a timeout for the read");
+    // What the peer was told.
     let word = wire::read_raw(&mut ours).and_then(|raw| raw.into_outgoing());
     // Letting go of the far end is what ends a server that went on waiting, so that a failure of this test leaves no thread behind.
     drop(ours);
