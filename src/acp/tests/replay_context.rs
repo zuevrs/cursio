@@ -3,6 +3,11 @@
 //! 10,178 characters as the program patches it), then the words that the person typed as a second one, and neither chunk has a `messageId`: the Thread joined
 //! them into ONE message of the person, the whole preamble with the words glued to its closing tag. The replay leaves the preamble out, as it leaves out the
 //! wake report of a helper, and only when a chunk is the whole of it, both tags. Chunks in the recorded order and of the recorded sizes, no real agent.
+//!
+//! The same load tells two more things that nobody typed or that the chunks do not keep apart (b3468): the placeholder that Gemini CLI writes for the answer of a tool
+//! (`[Function Response: NAME]`, which its own text of a record gives for a part that is no words), and the records of the user that follow each other with no answer
+//! between them (a Stop before the answer), which the transcript joined into one message because no chunk has an id. The wire of the row was not at hand: the placeholder
+//! is the row's own text, and the chunks are typed here in the order that the row describes.
 
 use super::*;
 
@@ -76,4 +81,68 @@ fn a_chunk_that_begins_with_the_tag_and_is_cut_before_its_end_stays_whole() {
         let draws = drawn(&[user_chunk_of(cut)]);
         assert_eq!(messages_of_the_person(&draws), [cut], "{draws:?}");
     }
+}
+
+/// What Gemini CLI writes in the place of the answer of a tool where it tells a record of the user again: its placeholder for a part that is no words.
+fn tool_answer_of(name: &str) -> String {
+    format!("[Function Response: {name}]")
+}
+
+#[test]
+fn the_placeholder_for_the_answer_of_a_tool_is_no_message_of_the_person_and_ends_the_message_before_it() {
+    // The words of the person, the placeholder of the answer of a tool, other words of the person, the reply: no id on any of them.
+    let draws = drawn(&[
+        user_chunk_of("Read notes.txt and tell me its first word."),
+        user_chunk_of(&tool_answer_of("read_file")),
+        user_chunk_of("Now say it twice."),
+        said("alpha alpha"),
+    ]);
+    assert_eq!(messages_of_the_person(&draws), ["Read notes.txt and tell me its first word.", "Now say it twice."], "two messages, as typed: {draws:?}");
+    assert!(!format!("{draws:?}").contains("Function Response"), "nothing of the placeholder is drawn: {draws:?}");
+}
+
+#[test]
+fn placeholders_of_several_tools_in_one_chunk_or_in_several_are_no_message_either() {
+    for chunks in [
+        // Two tools that answered together, as the program writes parts: run together, then with a blank, then one chunk each.
+        vec![format!("{}{}", tool_answer_of("read_file"), tool_answer_of("list_directory"))],
+        vec![format!("{} {}", tool_answer_of("read_file"), tool_answer_of("list_directory"))],
+        vec![tool_answer_of("read_file"), tool_answer_of("list_directory")],
+    ] {
+        let mut updates: Vec<Value> = chunks.iter().map(|words| user_chunk_of(words)).collect();
+        updates.push(user_chunk_of("Reply with the single word ready."));
+        updates.push(said("ready"));
+        let draws = drawn(&updates);
+        assert_eq!(messages_of_the_person(&draws), ["Reply with the single word ready."], "{chunks:?}: {draws:?}");
+    }
+}
+
+#[test]
+fn words_that_only_mention_a_placeholder_are_a_message_and_stay_whole() {
+    for words in [
+        // Inside a sentence, at the head of one, with no name, cut before its end, and without the brackets: all of them are the person's.
+        "what does [Function Response: read_file] mean in the log?",
+        "[Function Response: read_file] came back empty, why?",
+        "[Function Response: ]",
+        "[Function Response: read_file",
+        "Function Response: read_file",
+    ] {
+        let draws = drawn(&[user_chunk_of(words), said("ok")]);
+        assert_eq!(messages_of_the_person(&draws), [words], "{draws:?}");
+    }
+}
+
+#[test]
+fn two_records_of_the_user_in_a_row_are_two_messages_where_gemini_has_told_its_own_context_first() {
+    // Gemini CLI tells each record of a saved session as ONE chunk with no id (SEEN on 0.68.0: the preamble and the words of the person, one chunk each). A person who pressed Stop before
+    // an answer has two records of the user in a row, and with no id on either they were joined into one message.
+    let draws = drawn(&[user_chunk_of(&gemini_preamble(200)), user_chunk_of("Count to three."), user_chunk_of("Never mind, say ready."), said("ready")]);
+    assert_eq!(messages_of_the_person(&draws), ["Count to three.", "Never mind, say ready."], "{draws:?}");
+}
+
+#[test]
+fn chunks_with_no_id_of_a_session_that_told_no_context_stay_one_message() {
+    // Another agent may tell one message in pieces and give them no id: only the agent that has shown its own preamble is known to tell a record as one chunk.
+    let draws = drawn(&[user_chunk_of("first half, "), user_chunk_of("second half"), said("ok")]);
+    assert_eq!(messages_of_the_person(&draws), ["first half, second half"], "{draws:?}");
 }
