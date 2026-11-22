@@ -433,7 +433,7 @@ fn only_the_first_form_of_a_page_is_read_and_a_page_with_none_is_read_whole() {
     // A form inside a form is the form that is open already, and the first `</form>` closes it, as a browser reads it: what stands after is no part of the form.
     assert_eq!(properties("<form><input name=\"a\"><form><input name=\"b\"></form><input name=\"c\"></form>").len(), 2);
     // A page that is only part of a form is read as far as it goes.
-    assert_eq!(properties("<form><fieldset><legend>Which").len(), 0);
+    assert!(card("<form><fieldset><legend>Which", None).is_none(), "a legend with no field under it is nothing to ask");
     assert_eq!(properties("<form><input name=\"a\"><input name=\"b").len(), 1, "a tag that was not finished is no tag");
 }
 
