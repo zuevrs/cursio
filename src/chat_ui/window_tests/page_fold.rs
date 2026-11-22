@@ -2,7 +2,7 @@
 //! the top of the list while the agent reads a couple of dozen files (a row each) and answers; when the turn ends the work shuts into one line
 //! (`Worked for ...`) and the answer comes up under the message. The list must stay where it is while that happens: the table of each test is the
 //! message's top (and the answer's) in every frame from the end of the turn on, and a frame that moves the message by more than a point fails it.
-//! The agent is told by hand, as in `new_page`; the fold is a move of the window's clock (`Tempo::OPEN`, 150 ms), so each frame is drawn 16 ms of the
+//! The agent is told by hand, as in `new_page`; the fold is a move of the window's clock (`Tempo::OPEN`), so each frame is drawn 16 ms of the
 //! wall clock after the one before, as a window draws them.
 
 use super::*;
@@ -85,10 +85,10 @@ impl Seen {
         })
         .unwrap();
         self.hears(&[Event::User { text: words.into(), queued: false, files: Vec::new() }, Event::Started], cx);
-        // The row of a message has the time of its arrival (`Tempo::ARRIVE`, 120 ms on `widgets::now()`).
+        // The row of a message has the time of its arrival (`Tempo::ARRIVE` on `widgets::now()`).
         self.frames(cx, 2);
         cx.run_until_parked();
-        crate::widgets::advance_clock(Duration::from_millis(150));
+        crate::widgets::advance_clock(crate::widgets::Tempo::ARRIVE.time);
         self.frames(cx, 3);
         message
     }

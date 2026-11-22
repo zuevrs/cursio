@@ -442,13 +442,13 @@ pub(super) fn verb_el(verb: String, state: ToolState, ix: usize, theme: Theme) -
 }
 
 /// The chevron of what opens and shuts: right when shut, down when open. Where it is in a move (`moving`, from `ChatView::disclosure`) it is
-/// the one picture of the chevron that turns through the quarter between the two, 0 to 90 degrees, as its disclosure opens; else it is the
-/// picture of where it points, which is what the turning one ends as.
+/// the one picture of the chevron that turns through the quarter between the two, 0 to 90 degrees, as its disclosure opens, on its own move
+/// (`Tempo::TURN`, shorter than the one of the card under it); else it is the picture of where it points, which is what the turning one ends as.
 pub(super) fn chevron(open: bool, moving: Option<motion::Moving>, key: (&'static str, usize), theme: Theme) -> AnyElement {
     let arrow = |path: &'static str| glyph(path, 12.0, theme.text_faint);
     match moving {
-        Some(moving) => widgets::eased(true, arrow(assets::CHEVRON_RIGHT), (key.0, fade_key(key.1, u64::from(moving.epoch))), widgets::Tempo::OPEN.time, move |svg, time| {
-            svg.with_transformation(gpui_kit::Transformation::rotate(gpui_kit::percentage(0.25 * moving.way(time, widgets::Tempo::OPEN.curve))))
+        Some(moving) => widgets::eased(true, arrow(assets::CHEVRON_RIGHT), (key.0, fade_key(key.1, u64::from(moving.epoch))), widgets::Tempo::TURN.time, move |svg, time| {
+            svg.with_transformation(gpui_kit::Transformation::rotate(gpui_kit::percentage(0.25 * moving.way(time, widgets::Tempo::TURN.curve))))
         }),
         None => arrow(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }).into_any_element(),
     }

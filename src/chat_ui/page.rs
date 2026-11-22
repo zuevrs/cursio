@@ -90,7 +90,7 @@ const MOVED: f32 = 0.01;
 /// How long the work of a turn takes to fold when the fold is a move of the window: its time (`Tempo::OPEN`), the moment that the last frame
 /// of a move is drawn in (`Disclosures::look`) and a frame more. Where motion is not wanted the fold is a step of one frame and there is
 /// no time to wait for.
-fn fold_time() -> Duration {
+pub(super) fn fold_time() -> Duration {
     widgets::Tempo::OPEN.time + widgets::Dur::INSTANT + Duration::from_millis(16)
 }
 

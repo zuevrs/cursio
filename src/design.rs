@@ -974,19 +974,22 @@ pub mod motion {
     /// What comes up beside the thing that asked for it (step 1 and 2): `MENU_IN`, 100 ms outQuint, two points, as `controls::mount` has it.
     #[cfg(test)]
     pub const POP_IN: Arrival = Arrival { motion: MENU_IN, rise: 2.0 };
-    /// A card docked above the field (a question, the offers list, the side card): 150 ms outQuint from eight points below, as Cursor's approval tray comes (`Move::ARRIVE`).
+    /// A card docked above the field (a question, the offers list, the side card): 200 ms outStrong from eight points below, as the approval tray comes (`Move::ARRIVE`).
     pub const TRAY_IN: Arrival = Arrival { motion: Move::ARRIVE, rise: 8.0 };
     /// What comes down over a scrim (step 3, the palette): 100 ms outStrong from four points below, as `controls::arrive` has it.
     #[cfg(test)]
     pub const SHEET_IN: Arrival = Arrival { motion: Move { time: FAST, curve: Curve::OUT_STRONG }, rise: 4.0 };
 
     impl Move {
-        /// What opens and shuts (a tool's card, a thought, a line of work): height, clearness and the turn of its chevron, 150 ms outStrong.
-        pub const OPEN: Self = Self { time: NORMAL, curve: Curve::OUT_STRONG };
+        /// What opens and shuts (a tool's card, a thought, a line of work): its height and its clearness, 200 ms outStrong. The chevron that turns
+        /// with it has a move of its own (`TURN`).
+        pub const OPEN: Self = Self { time: SLOW, curve: Curve::OUT_STRONG };
+        /// The chevron of what opens and shuts, 100 ms on the curve of `OPEN`: it has turned when half of the time of the card under it has gone.
+        pub const TURN: Self = Self { time: FAST, curve: Self::OPEN.curve };
         /// The drawer of to-dos, 250 ms ease-in-out.
         pub const DRAWER: Self = Self { time: DRAWER, curve: Curve::EASE_IN_OUT };
-        /// What comes up from a little below (the line at the end of a turn, a question), 150 ms outQuint.
-        pub const ARRIVE: Self = Self { time: NORMAL, curve: Curve::OUT_QUINT };
+        /// What comes up from a little below (the line at the end of a turn, a question), 200 ms on the sharp curve (outStrong).
+        pub const ARRIVE: Self = Self { time: SLOW, curve: Curve::OUT_STRONG };
         /// A line that gives way to the next, 300 ms springSmooth.
         pub const ROLL: Self = Self { time: SLOWER, curve: Curve::SPRING_SMOOTH };
         /// A row that comes into the conversation, and what answers a pointer: 100 ms outCubic.

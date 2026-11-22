@@ -537,7 +537,7 @@ pub(super) fn chip_in(on: bool, chip: AnyElement, id: impl Into<ElementId>) -> A
     })
 }
 
-/// What a card docked above the field is as `done` of its arrival is gone, as `design::motion::TRAY_IN` says (150 ms outQuint, from 8 points below, clear to whole as it comes):
+/// What a card docked above the field is as `done` of its arrival is gone, as `design::motion::TRAY_IN` says (200 ms outStrong, from 8 points below, clear to whole as it comes):
 /// clear by the curve's way, and `lower`ed by what is left of the rise. Each kind of box lowers its own way (`lowered` is the way of a box in the flow).
 pub(super) fn tray_step<E: Styled>(element: E, done: f32, lower: impl FnOnce(E, f32) -> E) -> E {
     let (clear, below) = crate::design::motion::TRAY_IN.at(done);

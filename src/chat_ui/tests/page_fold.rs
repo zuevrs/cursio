@@ -3,7 +3,7 @@
 //! up until the content fills it, so the room that was worked out from where the end was before the fold is not enough, and the page leaves
 //! the whole box as room until the rows stand still. No window here: the frames are told by hand, as in `new_page`.
 
-use super::page::{Frame, Page, RESERVE, Why, room_for};
+use super::page::{Frame, Page, RESERVE, Why, fold_time, room_for};
 use super::*;
 
 /// The measures of a list whose box is 800 points tall from 100 on, 900 at its bottom.
@@ -15,6 +15,13 @@ const BOX: f32 = BOTTOM - TOP;
 fn at(ms: u64) -> Instant {
     static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
     *START.get_or_init(Instant::now) + Duration::from_millis(ms)
+}
+
+/// The clock of the frame from which the rows that a frame is told of stand for the whole of the move of the fold. The fold begins in the frame at 32 ms, which sees the turn over,
+/// and the page waits for the time of the move (`Tempo::OPEN`), the moment that its last frame is drawn in and a frame more (`fold_time`): rows that were drawn at this clock or after it
+/// have had all of that, and rows that were drawn before it have not. It follows the move, whatever the time of it is.
+fn moved_by() -> u64 {
+    32 + u64::try_from(fold_time().as_millis()).expect("a wait of a few hundred milliseconds")
 }
 
 /// A frame of the conversation of six items, whose message (the item 5) is at its line, `ms` after the first: `end` is where the last row ends when
@@ -61,14 +68,14 @@ fn the_rows_that_stand_still_for_two_frames_settle_the_room_but_not_before_the_m
     for ms in [112, 128, 144] {
         assert_eq!(page.frame(&frame(ms, None, 520.0, false, true)), Some(BOX), "{ms} ms: the rows stand still, and the clock says the move may run");
     }
-    // The clock has gone by the time of the move (150 ms, and the moment that its last frame is drawn in) and the rows stand, but the rows that this frame is told of
+    // The clock has gone by the time of the move (and the moment that its last frame is drawn in) and the rows stand, but the rows that this frame is told of
     // were drawn in the frame before it, at 144 ms, when the move had not run its time (mended to the new fact, b953: it settled here, on the clock of the frame that asks).
-    assert_eq!(page.frame(&frame(260, Some(540.0), 520.0, false, true)), Some(BOX), "the rows are those of the frame at 144 ms");
-    // The next frame has the rows of the one at 260 ms: the room is worked out from the end again, and what the end is is looked at in the frame after.
-    let settled = page.frame(&frame(276, Some(540.0), 520.0, false, true)).expect("the page is still held in the frame that settles");
+    assert_eq!(page.frame(&frame(moved_by(), Some(540.0), 520.0, false, true)), Some(BOX), "the rows are those of the frame at 144 ms");
+    // The next frame has the rows of the one before it: the room is worked out from the end again, and what the end is is looked at in the frame after.
+    let settled = page.frame(&frame(moved_by() + 16, Some(540.0), 520.0, false, true)).expect("the page is still held in the frame that settles");
     assert_eq!(settled, room_for(BOTTOM, 540.0));
     assert!(!page.kept(), "the end is decided in the next frame");
-    assert_eq!(page.frame(&frame(292, Some(540.0), 520.0, false, true)), Some(room_for(BOTTOM, 540.0)));
+    assert_eq!(page.frame(&frame(moved_by() + 32, Some(540.0), 520.0, false, true)), Some(room_for(BOTTOM, 540.0)));
     assert!(page.holds() && page.kept(), "the answer is in sight under the message: the room that it did not use is kept, as it is for any turn");
 }
 
@@ -79,9 +86,9 @@ fn a_frame_that_moves_the_rows_starts_the_count_of_the_frames_that_stand_still_a
     page.frame(&frame(112, None, 520.0, false, true));
     page.frame(&frame(128, None, 520.0, false, true));
     // The clock has run by: one more frame and it would be settled, but the lowest row moved.
-    assert_eq!(page.frame(&frame(300, None, 490.0, false, true)), Some(BOX), "a row that moved is not standing");
-    assert_eq!(page.frame(&frame(316, None, 490.0, false, true)), Some(BOX), "and one frame of standing is not two");
-    assert!(page.frame(&frame(332, Some(500.0), 490.0, false, true)).is_some_and(|room| room < BOX), "the second frame of standing settles it");
+    assert_eq!(page.frame(&frame(moved_by(), None, 490.0, false, true)), Some(BOX), "a row that moved is not standing");
+    assert_eq!(page.frame(&frame(moved_by() + 16, None, 490.0, false, true)), Some(BOX), "and one frame of standing is not two");
+    assert!(page.frame(&frame(moved_by() + 32, Some(500.0), 490.0, false, true)).is_some_and(|room| room < BOX), "the second frame of standing settles it");
 }
 
 /// `b953`: the rows that a frame is told of were drawn in the frame before it (`Frame::low`), so the time of the move has gone by for them only when it had gone by on
@@ -112,6 +119,27 @@ fn a_fold_that_is_a_step_is_settled_by_two_frames_that_stand_still_where_motion_
     assert_eq!(page.frame(&frame(80, Some(430.0), 420.0)).map(f32::round), Some(room_for(BOTTOM, 430.0).round()), "and the second settles it: no clock is waited for");
 }
 
+/// What opens is the table's slow move (`Dur::SLOW`), and the page waits for all of it: rows that were drawn a moment short of that time and the moment of its last frame are
+/// not rows that stand still after the move, however still they stand, and those drawn after the time of the move (`moved_by`) are.
+#[test]
+fn the_wait_for_a_fold_covers_the_whole_of_a_slow_move_and_the_moment_of_its_last_frame() {
+    let mut page = working();
+    fold(&mut page);
+    for ms in [112, 128] {
+        assert_eq!(page.frame(&frame(ms, None, 520.0, false, true)), Some(BOX));
+    }
+    let short = 32 + u64::try_from((widgets::Dur::SLOW + widgets::Dur::INSTANT).as_millis()).expect("a few hundred milliseconds") - 1;
+    assert_eq!(page.frame(&frame(short, Some(540.0), 520.0, false, true)), Some(BOX), "the rows are those of the frame at 128 ms");
+    assert_eq!(
+        page.frame(&frame(short + 16, Some(540.0), 520.0, false, true)),
+        Some(BOX),
+        "the rows were drawn at {short} ms, a moment short of the slow move and the moment of its last frame: the page still waits"
+    );
+    page.frame(&frame(moved_by() + 16, Some(540.0), 520.0, false, true));
+    let settled = page.frame(&frame(moved_by() + 32, Some(540.0), 520.0, false, true)).expect("the page is still held in the frame that settles");
+    assert_eq!(settled, room_for(BOTTOM, 540.0), "rows that were drawn after the whole wait have had the move");
+}
+
 #[test]
 fn a_wait_for_the_clock_is_not_ended_by_frames_that_are_drawn_at_the_same_instant() {
     // A clock that is stepped by hand does not move between the frames that a script draws while it waits: the rows stand still at the
@@ -133,12 +161,12 @@ fn an_answer_that_is_longer_than_the_box_is_let_go_of_after_the_fold_with_what_t
     for ms in [112, 128] {
         page.frame(&frame(ms, None, 520.0, false, true));
     }
-    // The rows of the frame at 300 ms are those of the one at 128 (mended to the new fact, b953: the clock of the frame that asks is no longer the one that counts).
-    assert_eq!(page.frame(&frame(300, None, 520.0, false, true)), Some(BOX));
+    // The rows of the frame after the time of the move are those of the one at 128 (mended to the new fact, b953: the clock of the frame that asks is no longer the one that counts).
+    assert_eq!(page.frame(&frame(moved_by(), None, 520.0, false, true)), Some(BOX));
     // The end is below the box: the room that the page leaves is the reserve, and not the whole box (that room would stay under the end of a
     // long answer for as long as the reader is up in it).
-    assert_eq!(page.frame(&frame(316, None, 520.0, false, true)), Some(RESERVE));
-    assert_eq!(page.frame(&frame(332, None, 520.0, false, true)), None, "and the page is let go of in the frame after");
+    assert_eq!(page.frame(&frame(moved_by() + 16, None, 520.0, false, true)), Some(RESERVE));
+    assert_eq!(page.frame(&frame(moved_by() + 32, None, 520.0, false, true)), None, "and the page is let go of in the frame after");
     assert_eq!(page.why(), Some(Why::Over));
 }
 
@@ -186,8 +214,8 @@ fn a_page_that_waits_for_a_fold_says_so_until_it_is_settled() {
     fold(&mut page);
     page.frame(&frame(112, None, 520.0, false, true));
     page.frame(&frame(128, None, 520.0, false, true));
-    page.frame(&frame(300, Some(540.0), 520.0, false, true));
+    page.frame(&frame(moved_by(), Some(540.0), 520.0, false, true));
     assert!(page.folding(), "the rows of this frame were drawn at 128 ms (mended to the new fact, b953)");
-    page.frame(&frame(316, Some(540.0), 520.0, false, true));
+    page.frame(&frame(moved_by() + 16, Some(540.0), 520.0, false, true));
     assert!(!page.folding(), "settled");
 }

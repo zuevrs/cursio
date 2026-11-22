@@ -8,7 +8,7 @@ use field::Shape;
 use std::cell::Cell;
 use std::rc::Rc;
 
-/// How the card goes from one shape to the other when what is written makes the change: the speed of what opens and shuts, 150 ms outStrong
+/// How the card goes from one shape to the other when what is written makes the change: the speed of what opens and shuts, 200 ms outStrong
 /// (`Tempo::OPEN`, as a tool's card or a thought opens). The layout is the new one in the first frame; only the height of the card (and the
 /// room that the list above it has) goes from what it was to what the new shape is, so that the list does not jump by 36 points.
 pub(super) const GLIDE: widgets::Tempo = widgets::Tempo::OPEN;
