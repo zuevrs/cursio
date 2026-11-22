@@ -2,8 +2,8 @@
 //! (Europe/Moscow)`, `resets Nov 14, 5am (Asia/Calcutta)`) and some with no time at all (`You've hit your limit`). `parse_reset_at` reads the
 //! first as the instant they mean and the second as nothing, and a profile that is stored as exhausted with no time is let back in once a
 //! ceiling has passed (`EXHAUSTED_CEILING`), so that the rotation can come back to it. The words are the ones that the test of
-//! `is_rate_limit_error` holds, made by hand: no agent was run for them. A zone is a file of this computer's, and a test that names one says so
-//! and stands down where there is none.
+//! `is_rate_limit_error` holds, made by hand: no agent was run for them. A zone is a file of this computer's, or on Windows a place of the table that Cursio
+//! carries (`zone::names`), and a test that names one says so and stands down where this computer has neither.
 
 use super::*;
 use crate::atomic_file::kit;
@@ -16,7 +16,7 @@ fn utc(year: i64, month: i64, day: i64, hour: i64, minute: i64) -> i64 {
     crate::zone::days_from_civil(year, month, day) * crate::zone::DAY + hour * 3600 + minute * 60
 }
 
-/// Whether this computer has the time zone files of these places (a Windows one has none): a test that names a place says so and stands down.
+/// Whether this computer can say the time zones of these places (it has their files, or on Windows the table that Cursio carries): a test that names a place says so and stands down where it cannot.
 fn has_zones(names: &[&str]) -> bool {
     let missing = names.iter().find(|name| crate::zone::Zone::named(name).is_err());
     if let Some(name) = missing {

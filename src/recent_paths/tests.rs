@@ -124,7 +124,7 @@ fn a_word_is_a_path_when_it_says_so_and_options_and_patterns_are_not() {
     let folder = folder.as_path();
     let home = home();
     let home = Some(home.as_path());
-    let path = |word: &str| path_of(word, folder, home).map(|path| spelled_as_unix(&path.display().to_string()));
+    let path = |word: &str| path_of(word, false, folder, home).map(|path| spelled_as_unix(&path.display().to_string()));
     assert_eq!(path("src/main.rs").as_deref(), Some("/Users/me/work/src/main.rs"));
     assert_eq!(path("./a.sh").as_deref(), Some("/Users/me/work/a.sh"));
     assert_eq!(path("../lib").as_deref(), Some("/Users/me/lib"));
@@ -146,8 +146,8 @@ fn a_word_is_a_path_when_it_says_so_and_options_and_patterns_are_not() {
         assert_eq!(path(hostile), None, "{hostile:?} names no one path");
     }
     // No home folder: `~` names nothing; a folder that is not whole: a path that is not whole names nothing.
-    assert_eq!(path_of("~/x", folder, None), None);
-    assert_eq!(path_of("src/a.rs", Path::new("relative"), home), None);
+    assert_eq!(path_of("~/x", false, folder, None), None);
+    assert_eq!(path_of("src/a.rs", false, Path::new("relative"), home), None);
 }
 
 #[test]

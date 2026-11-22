@@ -43,6 +43,9 @@ pub enum Door {
 /// How long a question is given: the window answers within 3 seconds (`app.rs`), so a longer silence is none.
 const WAIT: Duration = Duration::from_secs(5);
 
+/// The most bytes of an answer that are read: what a window says is a line of words, and a door that goes on past this is not a window's.
+const MOST_ANSWER: u64 = 64 * 1024;
+
 /// Where the window listens: the file `window.sock` in the data folder (`CURSIO_HOME` moves it). `railstatus::serve` listens there, and a
 /// test of that holds the two paths together.
 pub fn door_path() -> PathBuf {
@@ -69,11 +72,14 @@ pub fn ask_at(path: &Path, question: &str) -> Door {
         return Door::Failed(format!("cannot ask the window: {}", io_words::why(&error)));
     }
     let mut text = String::new();
-    if let Err(error) = stream.read_to_string(&mut text) {
+    if let Err(error) = (&mut stream).take(MOST_ANSWER + 1).read_to_string(&mut text) {
         return Door::Failed(match error.kind() {
             ErrorKind::WouldBlock | ErrorKind::TimedOut => "the window did not answer in time".to_string(),
             _ => format!("the window did not answer: {}", io_words::why(&error)),
         });
+    }
+    if text.len() as u64 > MOST_ANSWER {
+        return Door::Failed("the window answered more than any window says".to_string());
     }
     if text.is_empty() {
         Door::Failed("the window answered nothing".to_string())
@@ -371,3 +377,7 @@ mod tests;
 mod url_tests;
 #[cfg(test)]
 mod plist_tests;
+#[cfg(test)]
+mod answer_tests;
+#[cfg(all(test, windows))]
+mod windows_tests;

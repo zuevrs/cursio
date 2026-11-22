@@ -5,7 +5,8 @@
 //! the record of the commands that were run (`typeahead::Log`, `terminal-runs.jsonl`: the line, and the folder it was run in). A command is about
 //! its own folder and about every word of its line that names a path (`cd ~/work/app`, `vim src/main.rs`, `cargo test --manifest-path ../x/Cargo.toml`).
 //! Only a path that is there is listed, once, at most `MOST` of them, and a path that holds a control character is left out: it could not be typed
-//! (`files::mention` would change it, and a line break sends the line).
+//! (`files::mention` would change it, and a line break sends the line). A share or a device of Windows is left out without asking the disk, which for one
+//! is to go to the network (`os_fs::is_far`).
 //!
 //! The reading is bounded: the last `RUNS_LOOKED_AT` runs, `WORDS_LOOKED_AT` words of each, and the disk is asked once for a path whatever
 //! number of runs name it, and for at most `DISK_ASKS` paths.
@@ -54,6 +55,8 @@ impl Found<'_> {
     fn take(&mut self, path: PathBuf) {
         if self.is_full()
             || !path.is_absolute()
+            // A share or a device is not asked about, and so is not offered: to ask is to go to the network, with the name of the person and a hash of the password (`os_fs::is_far`).
+            || crate::os_fs::is_far(&path)
             || self.asked.len() >= DISK_ASKS
             || self.list.iter().any(|known| crate::os_fs::same_place(known, &path))
             || !self.asked.insert(path.clone())
@@ -79,8 +82,8 @@ pub fn recent(sources: &Sources, exists: &dyn Fn(&Path) -> bool) -> Vec<PathBuf>
             break;
         }
         let folder = Path::new(&run.folder);
-        for word in words_as(&run.line, !cfg!(windows)).iter().take(WORDS_LOOKED_AT) {
-            if let Some(path) = path_of(word, folder, sources.home) {
+        for word in words_marked(&run.line, !cfg!(windows)).iter().take(WORDS_LOOKED_AT) {
+            if let Some(path) = path_of(&word.text, word.literal, folder, sources.home) {
                 found.take(path);
             }
         }
@@ -107,19 +110,35 @@ pub fn shown_folder(path: &Path, home: Option<&Path>) -> String {
     }
 }
 
+/// A word of a command line: what it says, and whether a quote held it. A quote, or a backslash that a Unix shell reads as one, makes what is in the word a name: a `(`, a `&` or a `*` in it is a
+/// letter of the name, where bare it is syntax of the shell.
+struct Word {
+    text: String,
+    literal: bool,
+}
+
 /// The words of a command line as a shell reads them, as far as a path needs: blanks part them, quotes hold a blank in one, and where `backslash_quotes` (a Unix shell: a Windows one
-/// has none, its backslash is a letter of a path, `C:\Users\me`) a backslash holds the letter after it.
-fn words_as(line: &str, backslash_quotes: bool) -> Vec<String> {
+/// has none, its backslash is a letter of a path, `C:\Users\me`) a backslash holds the letter after it. Where it is not, two apostrophes in single quotes are one apostrophe of the name, as
+/// PowerShell completes `O'Brien` (`'C:\Users\O''Brien'`); a Unix shell reads them as two quoted runs, which join.
+fn words_marked(line: &str, backslash_quotes: bool) -> Vec<Word> {
     let mut words = Vec::new();
     let mut word = String::new();
-    let mut started = false;
+    let (mut started, mut literal) = (false, false);
     let (mut single, mut double, mut escaped) = (false, false, false);
-    for ch in line.chars() {
+    let mut chars = line.chars().peekable();
+    while let Some(ch) = chars.next() {
         if escaped {
             word.push(ch);
             escaped = false;
         } else if single {
-            if ch == '\'' { single = false } else { word.push(ch) }
+            if ch != '\'' {
+                word.push(ch);
+            } else if !backslash_quotes && chars.peek() == Some(&'\'') {
+                chars.next();
+                word.push('\'');
+            } else {
+                single = false;
+            }
         } else if double {
             match ch {
                 '"' => double = false,
@@ -129,16 +148,19 @@ fn words_as(line: &str, backslash_quotes: bool) -> Vec<String> {
         } else if ch == '\\' && backslash_quotes {
             escaped = true;
             started = true;
+            literal = true;
         } else if ch == '\'' {
             single = true;
             started = true;
+            literal = true;
         } else if ch == '"' {
             double = true;
             started = true;
+            literal = true;
         } else if ch.is_whitespace() {
             if started {
-                words.push(std::mem::take(&mut word));
-                started = false;
+                words.push(Word { text: std::mem::take(&mut word), literal });
+                (started, literal) = (false, false);
             }
         } else {
             word.push(ch);
@@ -146,20 +168,32 @@ fn words_as(line: &str, backslash_quotes: bool) -> Vec<String> {
         }
     }
     if started {
-        words.push(word);
+        words.push(Word { text: word, literal });
     }
     words
 }
 
+/// The words of a line as text, for the tests that read what a shell reads.
+#[cfg(test)]
+fn words_as(line: &str, backslash_quotes: bool) -> Vec<String> {
+    words_marked(line, backslash_quotes).into_iter().map(|word| word.text).collect()
+}
+
 /// The path that a word of a command line names, made whole: `~` is the home folder and a path that is not whole begins in `folder`, where the
-/// command was run. None for a word that is no path (an option, a word with a variable or a pattern in it, a word that is only a name).
-fn path_of(word: &str, folder: &Path, home: Option<&Path>) -> Option<PathBuf> {
+/// command was run. `literal` says that a quote held the word. None for a word that is no path (an option, a word with a variable in it, a bare word with a pattern or other syntax of the shell in it,
+/// a word that is only a name).
+fn path_of(word: &str, literal: bool, folder: &Path, home: Option<&Path>) -> Option<PathBuf> {
     // `--manifest-path=../x/Cargo.toml` names a path after its `=`; an option alone names none.
     let word = match word.strip_prefix('-') {
         Some(_) => word.split_once('=')?.1,
         None => word,
     };
-    if word.is_empty() || word.contains(['$', '*', '?', '[', '`', '{', '|', '<', '>', ';', '&', '(', ')']) || word.chars().any(char::is_control) {
+    // The `?` that begins `\\?\C:\...`, the form in which Windows spells a path of more than 259 letters, is the mark of that form and no pattern.
+    let body = if cfg!(windows) { word.strip_prefix(r"\\?\").unwrap_or(word) } else { word };
+    // Bare, a mark of the shell (a variable, a pattern, a pipe, a second command) makes the word the shell's, and no one path. What a quote held is a name, but for the marks that a double quote does not
+    // hold, `$` and the backtick.
+    let marks: &[char] = if literal { &['$', '`'] } else { &['$', '*', '?', '[', '`', '{', '|', '<', '>', ';', '&', '(', ')'] };
+    if word.is_empty() || body.contains(marks) || word.chars().any(char::is_control) {
         return None;
     }
     // A path of Windows is cut by `\` as well: `~\todo.md`, `src\app`.
@@ -216,5 +250,11 @@ fn lexical(path: &Path) -> PathBuf {
 mod tests;
 #[cfg(test)]
 mod windows_tests;
+#[cfg(all(test, windows))]
+mod far_paths_tests;
+#[cfg(all(test, windows))]
+mod long_path_tests;
+#[cfg(test)]
+mod quoted_names_tests;
 #[cfg(test)]
 mod text_folding_tests;

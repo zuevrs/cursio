@@ -54,9 +54,9 @@ pub fn for_agent(selected: &str) -> Option<String> {
                 .to_string()
         })
         .collect();
-    while lines.first().is_some_and(|line| line.trim().is_empty()) {
-        lines.remove(0);
-    }
+    // All the blank lines at the head go in one move: taken one by one, each takes the rest of the lines a place forward.
+    let blank = lines.iter().take_while(|line| line.trim().is_empty()).count();
+    lines.drain(..blank);
     while lines.last().is_some_and(|line| line.trim().is_empty()) {
         lines.pop();
     }
@@ -114,6 +114,8 @@ pub const NO_AGENT: &str = "There is no agent to ask: start one in a tab, then a
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod long_selection_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

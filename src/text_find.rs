@@ -84,14 +84,9 @@ impl Needle {
     /// None when the words have fewer than `LEAST_LETTERS` letters once the spaces at both ends are taken off.
     pub fn new(words: &str) -> Option<Needle> {
         let folded = crate::fold::lower(words.trim());
-        let letters: Vec<char> = folded.chars().collect();
+        let letters: Vec<char> = folded.chars().map(crate::fold::letter).collect();
         (letters.len() >= LEAST_LETTERS).then_some(Needle { folded, letters })
     }
-}
-
-/// A letter made small as the palette makes it: the first letter that its lower case has.
-fn small(ch: char) -> char {
-    ch.to_lowercase().next().unwrap_or(ch)
 }
 
 /// Where the ASCII `needle`, made small, first stands in `bytes`, whatever the case of the letters there.
@@ -109,10 +104,10 @@ fn find_ascii(bytes: &[u8], needle: &[u8]) -> Option<usize> {
     None
 }
 
-/// The byte where the letters `needle` first stand in `text`, each letter held up made small. A line whose letters are written in another
-/// form than the words (a letter and its mark against the one character) is found by `fold::lower` and not here: it has no place.
+/// The byte where the letters `needle` first stand in `text`, each letter held up as `fold::letter` holds it (the sigma that ends a word is the sigma of the middle, a dotted capital
+/// `I` is an `i`). A line whose letters are written in another form than the words (a letter and its mark against the one character) is found by `fold::lower` and not here: it has no place.
 fn find_letters(text: &str, needle: &[char]) -> Option<usize> {
-    let letters: Vec<(usize, char)> = text.char_indices().map(|(at, ch)| (at, small(ch))).collect();
+    let letters: Vec<(usize, char)> = text.char_indices().map(|(at, ch)| (at, crate::fold::letter(ch))).collect();
     letters.windows(needle.len()).find(|run| run.iter().map(|(_, ch)| *ch).eq(needle.iter().copied())).map(|run| run[0].0)
 }
 
@@ -120,7 +115,7 @@ fn find_letters(text: &str, needle: &[char]) -> Option<usize> {
 /// by letter, case not told apart. Nothing when the words are too short to be looked for.
 pub fn marks(words: &str, text: &str) -> Vec<usize> {
     let Some(needle) = Needle::new(words) else { return Vec::new() };
-    let letters: Vec<char> = text.chars().map(small).collect();
+    let letters: Vec<char> = text.chars().map(crate::fold::letter).collect();
     let mut marks = Vec::new();
     let mut at = 0;
     while at + needle.letters.len() <= letters.len() {
@@ -193,11 +188,22 @@ fn shown(before: &[u8], after: &[u8]) -> String {
     line
 }
 
+/// Whether one line (the bytes between two line breaks) says the words. A line of plain ASCII says the words of plain ASCII as its bytes spell them and says no other; a line that has a
+/// letter that is not plain ASCII is held up in the one form with the words (`fold::lower`), where a dotted capital `I` is an `i`, the sign of the Kelvin a `k`, and an `e` with its mark
+/// is the `é` and not an `e`.
+fn says(raw: &[u8], needle: &Needle) -> bool {
+    if raw.is_ascii() {
+        return needle.folded.is_ascii() && find_ascii(raw, needle.folded.as_bytes()).is_some();
+    }
+    crate::fold::lower(&String::from_utf8_lossy(raw)).contains(&needle.folded)
+}
+
 /// The lines of `bytes` that say the needle: the first `MOST_LINES` of them, and how many more there are. None when no line does.
 fn scan(bytes: &[u8], needle: &Needle) -> Option<(Vec<Line>, usize)> {
     let mut lines = Vec::new();
     let mut total = 0;
-    if needle.folded.is_ascii() {
+    // A file of plain ASCII is looked through whole as bytes; one with a letter that is not is looked through line by line (`says`).
+    if needle.folded.is_ascii() && bytes.is_ascii() {
         let want = needle.folded.as_bytes();
         // `from` is where a line begins, `counted` the place up to which the line breaks are counted, `number` the line that begins there.
         let (mut from, mut counted, mut number) = (0, 0, 1);
@@ -218,16 +224,12 @@ fn scan(bytes: &[u8], needle: &Needle) -> Option<(Vec<Line>, usize)> {
         }
     } else {
         for (index, raw) in bytes.split(|byte| *byte == b'\n').enumerate() {
-            // Words with a letter that is not ASCII are not in a line that has none.
-            if raw.is_ascii() {
-                continue;
-            }
-            let line = String::from_utf8_lossy(raw);
-            if !crate::fold::lower(&line).contains(&needle.folded) {
+            if !says(raw, needle) {
                 continue;
             }
             total += 1;
             if lines.len() < MOST_LINES {
+                let line = String::from_utf8_lossy(raw);
                 let at = find_letters(&line, &needle.letters).unwrap_or(0);
                 lines.push(Line { number: index + 1, text: shown(line[..at].as_bytes(), line[at..].as_bytes()) });
             }
@@ -352,3 +354,23 @@ pub fn find_in(root: &Path, files: &[String], needle: &Needle, stop: &dyn Fn() -
 #[cfg(test)]
 #[path = "text_find_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "text_find_folding_tests.rs"]
+mod folding_tests;
+
+#[cfg(test)]
+#[path = "text_find_sigma_tests.rs"]
+mod sigma_tests;
+
+#[cfg(test)]
+#[path = "text_find_matrix_tests.rs"]
+mod matrix_tests;
+
+#[cfg(test)]
+#[path = "text_find_hostile_tests.rs"]
+mod hostile_tests;
+
+#[cfg(all(test, windows))]
+#[path = "text_find_windows_tests.rs"]
+mod windows_tests;

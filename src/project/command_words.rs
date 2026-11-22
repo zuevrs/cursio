@@ -75,21 +75,20 @@ fn with_plain_words(mut words: Vec<String>, after: &[String]) -> String {
 /// The first command of a line that a shell was given. A folder that the line goes into (`cd web && npm run dev`) or an `exec` that
 /// replaces the shell is not the program: the command after it is.
 fn first_command(line: &str) -> Vec<String> {
-    let mut words: Vec<&str> = line.split_whitespace().collect();
-    loop {
-        match words.first().copied() {
-            Some("exec") => words.remove(0),
-            Some("cd") => match words.iter().position(|word| ends_the_command(word)) {
-                Some(at) => {
-                    words.drain(..=at);
-                    ""
-                }
+    let words: Vec<&str> = line.split_whitespace().collect();
+    // A place that moves on and is not taken out of the list: a line that goes into a folder a hundred thousand times costs what its words cost.
+    let mut from = 0;
+    while let Some(&word) = words.get(from) {
+        match word {
+            "exec" => from += 1,
+            "cd" => match words[from..].iter().position(|word| ends_the_command(word)) {
+                Some(at) => from += at + 1,
                 None => break,
             },
             _ => break,
-        };
+        }
     }
-    words.into_iter().take_while(|word| !ends_the_command(word)).map(str::to_string).collect()
+    words[from..].iter().copied().take_while(|word| !ends_the_command(word)).map(str::to_string).collect()
 }
 
 /// What an interpreter was asked to run: the words that name it, and what is left of the arguments after it. A script that has an
@@ -240,3 +239,7 @@ fn names_a_tool_server(arg: &str) -> bool {
             || (name == "node_repl" && at + 1 == parts.len())
     })
 }
+
+#[cfg(test)]
+#[path = "command_words_long_tests.rs"]
+mod long_tests;

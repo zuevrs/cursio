@@ -221,3 +221,5 @@ mod tests;
 mod breaks_tests;
 #[cfg(test)]
 mod in_project_tests;
+#[cfg(all(test, windows))]
+mod windows_paths_tests;

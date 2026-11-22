@@ -92,7 +92,26 @@ fn high_contrast() -> bool {
 /// file that is not there says nothing is asked), so that the window's fall to solid and its way back can be seen without turning a switch of Windows.
 pub(super) fn display() -> Display {
     if let Some(path) = std::env::var_os("CURSIO_ACCESS_FILE") {
-        return super::display_of_words(&std::fs::read_to_string(path).unwrap_or_default());
+        return super::display_of_words(&crate::os_fs::read_text(std::path::Path::new(&path)).unwrap_or_default());
     }
     windows_says(transparency_effects(), battery_saver(), high_contrast())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_words_of_a_file_that_a_windows_editor_saved_are_read_past_its_mark() {
+        // A Windows editor, and PowerShell 5.1 told `-Encoding UTF8`, put the mark of the encoding in front of the first word: it is no part of the word (`os_fs::read_text`).
+        let folder = crate::testkit::scratch::fresh("access-file-mark");
+        let file = folder.join("access.txt");
+        std::fs::write(&file, "\u{feff}reduce-transparency\r\nincrease-contrast\r\n").unwrap();
+        // SAFETY: nothing else of this program's tests reads the name (the window asks for the file only outside a test), and it is taken off again before the test ends.
+        unsafe { std::env::set_var("CURSIO_ACCESS_FILE", &file) };
+        let said = display();
+        // SAFETY: the same as in `set_var` above.
+        unsafe { std::env::remove_var("CURSIO_ACCESS_FILE") };
+        assert_eq!(said, Display { increase_contrast: true, reduce_transparency: true });
+    }
 }

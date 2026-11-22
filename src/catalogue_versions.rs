@@ -69,7 +69,8 @@ impl Versions {
             && let Some(kept) = held.0.programs.get(&key)
             && kept.size == size
             && kept.changed == changed
-            && now.saturating_sub(kept.asked_at) < TRUSTED_FOR.as_secs()
+            // An answer that says it was asked after now was stamped by a clock that was ahead and has been put right: it is asked again, not believed until the clock catches up.
+            && now.checked_sub(kept.asked_at).is_some_and(|age| age < TRUSTED_FOR.as_secs())
         {
             return Some(kept.version.clone());
         }
@@ -129,3 +130,11 @@ fn read_book(file: &Path) -> Option<Book> {
 pub(super) fn file() -> PathBuf {
     crate::config::data_dir().join("program-versions.json")
 }
+
+#[cfg(test)]
+#[path = "catalogue_versions_clock_tests.rs"]
+mod clock_tests;
+
+#[cfg(all(test, windows))]
+#[path = "catalogue_versions_shim_tests.rs"]
+mod shim_tests;
