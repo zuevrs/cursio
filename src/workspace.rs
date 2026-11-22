@@ -52,6 +52,7 @@ mod sidebar_width;
 mod tabs_hidden;
 mod tab_ops;
 mod tab_title;
+mod strip_hold;
 mod tasks;
 mod move_pane;
 pub(crate) mod name_and_rest;
@@ -713,6 +714,9 @@ mod tab_move_menu_tests;
 // A tab carried to either end of a strip that goes on scrolls it by itself: how fast, for how long, with one timer, and the gap that goes to the chip under the pointer.
 #[cfg(all(test, feature = "offscreen"))]
 mod strip_pull_tests;
+// The widths that the strip holds after a tab is closed by its x with the mouse, and what ends the hold.
+#[cfg(all(test, feature = "offscreen"))]
+mod strip_hold_tests;
 // The list of what goes on in two orders, by session or with what needs the person first (`eye_group`, `build129` t4).
 #[cfg(all(test, feature = "offscreen"))]
 mod eye_group_tests;
@@ -2046,6 +2050,8 @@ pub struct Workspace {
     /// How wide the free space after the tabs was when last drawn: with the
     /// strip itself, the room the tabs have.
     spare: Rc<Cell<f32>>,
+    /// The width that the tabs keep after one was closed by its x, until the pointer leaves the strip (`strip_hold.rs`).
+    strip_hold: strip_hold::Hold,
     /// Whether the last frame folded the strip to no width (`tabs::strip_is_folded`): the room it measured then has a gap in it that
     /// the strip took back, and the list of all tabs in it, which are told from the room of a strip that stands.
     strip_folded: Cell<bool>,
