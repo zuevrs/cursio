@@ -59,6 +59,8 @@ const MOVES: &[(&str, &str, &str, &str)] = &[
     ("src/rail_ui.rs", "-", "rail 3", "the rail's tile, its open tile and the corner mark of its tile turn the same dots as the tab's mark; the sliver it rests as has no mark of an agent and draws nothing that moves"),
     ("src/shell.rs", "breathing 1", "-", "the dot of a computer that is connecting: a link, not an agent's work"),
     ("src/tsp_view.rs", "breathing 1", "-", "the dot that omp's own screen draws for a document it shows: the program tells its work there, in its own surface"),
+    // The first card's line that says the agents are being looked for has the ring that turns (2026-11-22): the person is told that it is being done and that nothing is stuck.
+    ("src/welcome_ui.rs", "spinner 1", "-", "the ring of the first card while the agents of this computer are looked for: a look that ends by itself, and no agent is at work in a Thread"),
     ("src/widgets.rs", "repeat 2", "-", "the beat of the arc and of the breathing dot, and the cycle of the dotted loader: what every mover above is made of"),
     ("src/widgets/shimmer.rs", "repeat 1", "-", "the sweep of a shimmer: what every shimmer above is made of"),
     // MENDED to the new fact (his A991e): `line_mark` draws the six dots of the live line, which turn once in 950 ms for as long as the line speaks, so the file has a repeat.
