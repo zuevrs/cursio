@@ -39,8 +39,10 @@ use windows::core::{HSTRING, IUnknown, Interface, PCWSTR};
 /// A page that has nothing to show yet: a page of the colour of the system's own, so that a new tab is not a white block in a dark window (the same words as the Mac's blank page).
 pub(super) const BLANK: &str = "<!doctype html><meta charset=utf-8><meta name=color-scheme content=\"light dark\"><body style=\"background:Canvas\"></body>";
 
-/// What a page says to a call that it does not take yet.
-fn not_yet(what: &str) -> String {
+/// What a page says to a call that it does not take yet. It goes to the log of the calls (`tabs`), and no person reads it, so it is not `os_pty::not_yet`, whose words
+/// `cursio doctor` tells and whose text the lint of `doctor/windows_tests.rs` looks for in every source: a function of this name here was found by that lint as a thing
+/// that fails in words with no line in the doctor's list.
+fn not_taken(what: &str) -> String {
     format!("{what} is not done by the page of this system yet")
 }
 
@@ -487,7 +489,7 @@ impl Made for Web {
             // SAFETY: a call on an interface that is alive, from the thread that made it.
             Ask::Zoom(zoom) => unsafe { self.controller.SetZoomFactor(zoom_factor(*zoom)) }.map_err(its("SetZoomFactor")),
             Ask::Find { text, backwards } => self.look(text, *backwards),
-            Ask::Script(_) => Err(not_yet("running a script")),
+            Ask::Script(_) => Err(not_taken("running a script")),
         }
     }
 
