@@ -243,6 +243,12 @@ impl Engine {
     }
 
     pub(super) fn fatal(&mut self, words: String, out: &mut Vec<Out>) {
+        self.fatal_saying(words, None, out);
+    }
+
+    /// `fatal`, with `unfinished` for what is offered under the words when the agent printed nothing before its session but its own log of what it was doing: that the start did not
+    /// come to an end, in our own words, where a line of that log was read as the reason (`printed_with_failure`).
+    pub(super) fn fatal_saying(&mut self, words: String, unfinished: Option<String>, out: &mut Vec<Out>) {
         // Once it is said that a session could not be gone back to, it is said.
         if self.stays {
             return;
@@ -253,7 +259,7 @@ impl Engine {
         let shown = format!("{} {}", self.look.red("\u{2717}"), words);
         self.note(out, &shown);
         self.window(out, chat::Event::Note { text: words.clone(), bad: true });
-        let log: Vec<String> = self.log.iter().rev().take(6).rev().cloned().collect();
+        let log = self.printed_with_failure(unfinished);
         if !log.is_empty() {
             let lines = log.iter().map(|line| cut(line, 200)).collect::<Vec<_>>().join("\n");
             self.window(out, chat::Event::Note { text: lines, bad: false });
@@ -264,6 +270,29 @@ impl Engine {
         }
         self.tell(Told { state: Some(AgentState::Error), message: Some(words), ..Told::default() }, out);
         self.leave(1, out);
+    }
+
+    /// What the agent printed that a failure offers under its words: the last six lines of it. Before the session those are without the lines of the agent's own log of what it is doing (`is_chatter`),
+    /// which say nothing of what went wrong and were read as the reason (Hermes Agent's first start: a plugin registering a web provider, under `no session: Internal error`); a line that is an error
+    /// stays wherever it stands among them. Where the agent printed nothing else, `unfinished` is offered in their place.
+    fn printed_with_failure(&self, unfinished: Option<String>) -> Vec<String> {
+        if !self.before_session() {
+            return self.log.iter().rev().take(6).rev().cloned().collect();
+        }
+        let said: Vec<&String> = self.log.iter().filter(|line| !is_chatter(line)).collect();
+        let mut lines: Vec<String> = said[said.len().saturating_sub(6)..].iter().map(|line| (*line).clone()).collect();
+        if lines.is_empty() && !self.log.is_empty() {
+            lines.extend(unfinished);
+        }
+        lines
+    }
+
+    /// What an agent that printed nothing but its own log of what it was doing, and gave no session, is told by: that it did not finish starting, and the one thing to press.
+    fn did_not_finish_words(&self) -> String {
+        let name = self.vendor().map_or_else(|| self.who.clone(), |card| card.display_name.to_string());
+        let name = if name.trim().is_empty() { tr!("The agent").to_string() } else { name };
+        // Short enough for a terminal of eighty columns, where a line that is longer is cut at its end (`room`).
+        tr_f!("{name} did not finish starting; press Resume Thread to try again", name = name)
     }
 
     pub(super) fn initialized(&mut self, result: Value, out: &mut Vec<Out>) {
@@ -1031,7 +1060,9 @@ impl Engine {
         if wants_signing_in && !self.methods.is_empty() && self.opts.interactive && self.opts.auth.is_none() && !self.signed_in {
             return self.ask_to_sign_in(&failure.said(), words, out);
         }
-        self.fatal(words, out);
+        // What an agent printed that is only its own log of what it was doing is not offered as the reason: the start is said not to have finished (`printed_with_failure`).
+        let unfinished = self.did_not_finish_words();
+        self.fatal_saying(words, Some(unfinished), out);
     }
 
     // ---- what can be changed in the session
@@ -1636,3 +1667,35 @@ fn is_session_not_found_line(line: &str) -> bool {
     let line = line.trim();
     line.starts_with("Error: Session \"") && line.contains("\" not found")
 }
+
+/// Whether a line that the agent printed is its own log of what it is doing and not a word of what went wrong: it begins with the tag of a level that is no error (`[INFO]`, `[DEBUG]`,
+/// `[WARNING]`), or with a date (`2026-11-22 10:00:01,123 ...`, as a logging library writes it) and does not name an error level. A line that names one (`[ERROR]`, `CRITICAL`, `level=error`)
+/// is not it, dated or not, and nor is a line that begins otherwise (the frames of a trace and its last line, `Error: ...`, `npm WARN ...`).
+fn is_chatter(line: &str) -> bool {
+    let line = line.trim();
+    let upper = line.to_ascii_uppercase();
+    let tagged = upper.starts_with("[INFO]") || upper.starts_with("[DEBUG]") || upper.starts_with("[WARNING]");
+    tagged || (begins_with_date(line) && !names_an_error_level(line))
+}
+
+/// Whether `line` begins with a date as year, month and day (`2026-11-22`, or with slashes), in brackets or not.
+fn begins_with_date(line: &str) -> bool {
+    let bytes = line.strip_prefix('[').unwrap_or(line).as_bytes();
+    bytes.len() >= 10
+        && bytes[..4].iter().all(u8::is_ascii_digit)
+        && matches!(bytes[4], b'-' | b'/')
+        && bytes[5..7].iter().all(u8::is_ascii_digit)
+        && bytes[7] == bytes[4]
+        && bytes[8..10].iter().all(u8::is_ascii_digit)
+}
+
+/// Whether one of the first words of a line is the name of an error level (`ERROR`, `CRITICAL`, `FATAL`, in any bracket, or `level=error` as a line of key and value has it).
+fn names_an_error_level(line: &str) -> bool {
+    line.split_whitespace().take(6).any(|word| {
+        let word = word.trim_matches(|ch: char| !ch.is_ascii_alphanumeric());
+        matches!(word, "ERROR" | "CRITICAL" | "FATAL") || ["level=error", "level=critical", "level=fatal"].iter().any(|level| word.eq_ignore_ascii_case(level))
+    })
+}
+
+#[cfg(test)]
+mod chatter_tests;

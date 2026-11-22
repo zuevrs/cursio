@@ -130,6 +130,8 @@ mod devin_read_turn;
 mod room;
 // How long a Thread waits for the session that it asks for, and the card that says its first start is longer (Hermes Agent: b2793).
 mod first_session_wait;
+// What a start that gave no session offers under its words: not a line of the agent's own log of what it was doing, and our own sentence where that was all it printed.
+mod start_chatter;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {

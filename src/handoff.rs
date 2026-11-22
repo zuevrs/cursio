@@ -840,7 +840,7 @@ pub const CUT_LEAST: usize = 16;
 const CUT_LOOKED_AT: usize = 4096;
 
 /// Whether `title` is a CUT of the pointer in one of `messages` (`b715`): what an agent that names its session after its first message makes of a first
-/// message that is the pointer of a switch, its first letters and an ellipsis (`You are continuing work that was started in omp, in /Users/zuevrs. Read the
+/// message that is the pointer of a switch, its first letters and an ellipsis (`You are continuing work that was started in omp, in /Users/ann Read the
 /// h...`), whether the pointer went alone or with the person's first words after it. There is ONE reading of what a pointer is, `carried_from`: only a
 /// message that it reads, the lead and the place and the form that names the brief, counts, and so only among the messages that this Thread's own switch made.
 /// A message of the person's that merely begins with the same words is none of them, and a title that is a cut of it is a title. The words are compared

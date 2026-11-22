@@ -15,7 +15,7 @@ const PROMPT: &str = "Read the file notes.txt in the current folder with your re
 fn seen(event: &str, more: Value) -> Value {
     let mut report = json!({
         "session_id": SESSION,
-        "transcript_path": "/home/tester/.gemini/tmp/gemini-tui/chats/session-2026-11-21T10-05-fda0ecbc.jsonl",
+        "transcript_path": "/home/ann/.gemini/tmp/gemini-tui/chats/session-2026-11-21T10-05-fda0ecbc.jsonl",
         "cwd": "/private/tmp/gemini_tui",
         "hook_event_name": event,
         "timestamp": "2026-11-21T10:05:35.185Z",
@@ -99,7 +99,7 @@ fn each_payload_of_a_real_acp_run_has_the_verdict_that_the_card_gives_it_and_its
         let mut report = seen(event, more);
         report["session_id"] = json!("d01f2ce3-e2fe-4063-bd29-c5d47d829bbf");
         report["cwd"] = json!("/tmp/orb_agents_work/gemini_acp_hooks");
-        report["transcript_path"] = json!("/home/tester/.gemini/tmp/gemini-acp-hooks-1/chats/session-2026-11-21T10-03-d01f2ce3.jsonl");
+        report["transcript_path"] = json!("/home/ann/.gemini/tmp/gemini-acp-hooks-1/chats/session-2026-11-21T10-03-d01f2ce3.jsonl");
         report
     };
     let begun = turn("BeforeAgent", json!({"prompt": PROMPT}));

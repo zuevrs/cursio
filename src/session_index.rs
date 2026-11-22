@@ -976,6 +976,8 @@ pub fn refresh(path: &Path, sources: &[Source], limit: u64, previous: Option<&In
     ordered.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.id.cmp(&b.id)));
     let mut kept: Vec<Arc<Record>> = Vec::new();
     let mut spent = 0u64;
+    // The Threads that were read and did not fit in what was left of the size: counted, and said once when the loop is done.
+    let mut skipped = 0usize;
     for source in ordered {
         if spent >= limit {
             break;
@@ -1008,11 +1010,14 @@ pub fn refresh(path: &Path, sources: &[Source], limit: u64, previous: Option<&In
         };
         let cost = record.cost();
         if spent + cost > limit {
-            break;
+            // This one does not fit in what is left, and an older and smaller one may: the next are looked at. Only a size that is reached ends the taking (above).
+            skipped += 1;
+            continue;
         }
         spent += cost;
         kept.push(record);
     }
+    left_out(skipped);
     let same = before.is_some_and(|before| {
         before.records.len() == kept.len() && {
             let mut now: Vec<&Arc<Record>> = kept.iter().collect();
@@ -1031,6 +1036,16 @@ pub fn refresh(path: &Path, sources: &[Source], limit: u64, previous: Option<&In
         index.save(path).ok();
     }
     Refreshed::New(Arc::new(index))
+}
+
+/// What a refresh left out, said once when it is done: how many Threads did not fit in what was left of the size. The log is the window's (the server of another computer has none, and keeps the count to itself).
+fn left_out(skipped: usize) {
+    #[cfg(feature = "gui")]
+    if skipped > 0 {
+        log::info!("search of Thread words: {skipped} skipped, each too big for what was left of its size");
+    }
+    #[cfg(not(feature = "gui"))]
+    let _ = skipped;
 }
 
 /// The index is taken away: the search of words is off, and no word of any Thread stays on the disk.
@@ -1062,3 +1077,6 @@ mod mark_tests;
 
 #[cfg(test)]
 mod cut_tests;
+
+#[cfg(test)]
+mod limit_tests;

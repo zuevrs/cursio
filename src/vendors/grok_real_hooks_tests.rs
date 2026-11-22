@@ -1,7 +1,7 @@
 //! Grok's hook command against what a real Grok Build 1.0.89 sent it.
 //!
 //! The payloads are the ones that fired for real, on the agent's own screen and over `grok agent stdio` (the file `fixtures/grok_hooks_1_0_89.json`, one object for
-//! each, with the folders made over to `/tmp/work` and the home to `/Users/user/.grok`). A hook of a file in `~/.grok/hooks/` was set on fifteen events of the hooks
+//! each, with the folders made over to `/tmp/work` and the home to `/Users/ann/.grok`). A hook of a file in `~/.grok/hooks/` was set on fifteen events of the hooks
 //! page and each wrote what it was given. The card was written from the page before any of this was seen, and these tests say what it makes of each event that did
 //! fire: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop` (the turn's, and the one that comes as the session ends) and `SessionEnd`.
 //!

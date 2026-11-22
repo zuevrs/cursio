@@ -28,7 +28,7 @@ On a PC? There is a first build for 64-bit Windows 11, and it has been run on no
 
 ## Never miss a question
 
-Each tab says whether its agent is working, needs you, has failed or is done, and ⌘J goes to the next pane that needs you. When Cursio is behind other windows, a small rail at the edge of the screen has a mark for every agent: click one, answer on its card, and the agent goes on. What you start lives in a session server, so the programs keep running when you close the window, and opening it again brings them back.
+Each tab says whether its agent is working, needs you, has failed or is done, and ⌘J goes to the next pane that needs you. When Cursio is behind other windows, a thin rail at the edge of the screen shows a dot while an agent asks or has failed; point at it and it opens into a plate with a mark and a dot for every agent. Click one, answer on its card, and the agent goes on. What you start lives in a session server, so the programs keep running when you close the window, and opening it again brings them back.
 
 ## A Terminal or a Thread, your pick
 

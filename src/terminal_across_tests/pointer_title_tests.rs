@@ -1,7 +1,7 @@
 //! A cut of the pointer is no title (`fix181_agents_by_hand`, t3, b715).
 //!
 //! The owner found it in a trial window: after a quiet switch (the Thread went on with another agent and the pointer waits for his first words) the
-//! tab, the list of tabs, the window's title and the head of the Thread said `You are continuing work that was started in omp, in /Users/zuevrs. Read the
+//! tab, the list of tabs, the window's title and the head of the Thread said `You are continuing work that was started in omp, in /Users/ann Read the
 //! h…`. An agent that names a session after its first message takes the first words of it, and the first message of such a Thread is the pointer. The
 //! rule that kept the pointer's name from being the Thread's title knew one form of it (`Continue Claude Code handoff`: a word of going on and the word
 //! handoff) and let a cut of the message through as soon as the person had said a word of their own. What is a pointer is what `handoff::carried_from`

@@ -6,7 +6,7 @@ use super::*;
 use std::cell::Cell;
 
 fn given(dsh_home: &str) -> HomeGiven {
-    (Some(OsString::from(dsh_home)), Some(OsString::from("/Users/someone")))
+    (Some(OsString::from(dsh_home)), Some(OsString::from("/Users/ann")))
 }
 
 #[test]

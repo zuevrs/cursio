@@ -26,16 +26,16 @@ fn the_variable_of_droid_names_the_home_that_holds_its_folder_and_every_other_ca
     // SEEN on 1.17.0: with `FACTORY_HOME_OVERRIDE=<dir>` Droid read `<dir>/.factory/settings.json`.
     assert_eq!(HOME_VARIABLE, HomeVariable::Parent);
     assert_eq!(card().home_variable(), HomeVariable::Parent);
-    let home = Some(PathBuf::from("/Users/someone"));
+    let home = Some(PathBuf::from("/Users/ann"));
     assert_eq!(card().home_given(set("FACTORY_HOME_OVERRIDE", "/tmp/dir"), home.clone()), Path::new("/tmp/dir").join(".factory"), "the value is the HOME: the folder is `.factory` below it");
-    assert_eq!(card().home_given(|_| None, home.clone()), Path::new("/Users/someone").join(".factory"), "no word: the folder below the person's home");
-    assert_eq!(card().home_given(set("FACTORY_HOME_OVERRIDE", ""), home.clone()), Path::new("/Users/someone").join(".factory"), "an empty word is no word");
-    assert_eq!(card().home_given(set("FACTORY_API_KEY", "x"), home), Path::new("/Users/someone").join(".factory"), "a variable that is not the card's names nothing");
+    assert_eq!(card().home_given(|_| None, home.clone()), Path::new("/Users/ann").join(".factory"), "no word: the folder below the person's home");
+    assert_eq!(card().home_given(set("FACTORY_HOME_OVERRIDE", ""), home.clone()), Path::new("/Users/ann").join(".factory"), "an empty word is no word");
+    assert_eq!(card().home_given(set("FACTORY_API_KEY", "x"), home), Path::new("/Users/ann").join(".factory"), "a variable that is not the card's names nothing");
     // The cards whose variable names the folder itself are as they were: `CLAUDE_CONFIG_DIR=/x` makes `/x` the folder, and the folder under the home is what no variable moves.
     let claude = by_key("claude").unwrap().spec();
     assert_eq!(claude.home_variable(), HomeVariable::Folder);
-    assert_eq!(claude.home_given(set("CLAUDE_CONFIG_DIR", "/tmp/c"), Some(PathBuf::from("/Users/someone"))), PathBuf::from("/tmp/c"));
-    assert_eq!(claude.home_given(|_| None, Some(PathBuf::from("/Users/someone"))), Path::new("/Users/someone").join(".claude"));
+    assert_eq!(claude.home_given(set("CLAUDE_CONFIG_DIR", "/tmp/c"), Some(PathBuf::from("/Users/ann"))), PathBuf::from("/tmp/c"));
+    assert_eq!(claude.home_given(|_| None, Some(PathBuf::from("/Users/ann"))), Path::new("/Users/ann").join(".claude"));
     // And Droid's is the one card that names a parent: nothing is special-cased by name where the value is read, the card says it.
     let parents: Vec<&str> = VendorId::ALL.iter().map(|vendor| vendor.spec()).filter(|spec| spec.home_variable() == HomeVariable::Parent).map(|spec| spec.key).collect();
     assert_eq!(parents, ["droid"]);

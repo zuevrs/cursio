@@ -128,19 +128,21 @@ const TABLE_CELL_AT_MOST: usize = 1_000;
 
 /// Lines in columns: every cell but the last of a row is as wide as the widest of its column, and two spaces more. A cell is text that a
 /// plugin's folder, a catalog or a remote said, so it is made fit for a terminal first (`plugin_proto::shown`): an escape, a line break or a
-/// mark that turns the text round would otherwise draw over the other rows or make a row that no plugin has.
+/// mark that turns the text round would otherwise draw over the other rows or make a row that no plugin has. A width is in the cells that the letters take on a terminal (a wide letter, a
+/// Japanese one or a flag, is two; a mark that sits on the letter before it is none), as the table of `cursio schedule` has it, and not in `char`s.
 fn table(rows: &[Vec<String>]) -> String {
     let fit: Vec<Vec<String>> = rows
         .iter()
         .map(|row| row.iter().map(|cell| crate::plugin_proto::shown(cell, TABLE_CELL_AT_MOST)).collect())
         .collect();
     let rows = fit.as_slice();
+    let cells = |text: &str| unicode_width::UnicodeWidthStr::width(text);
     let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
     let widths: Vec<usize> = (0..columns)
         .map(|column| {
             rows.iter()
                 .filter_map(|row| row.get(column))
-                .map(|cell| cell.chars().count())
+                .map(|cell| cells(cell.as_str()))
                 .max()
                 .unwrap_or(0)
         })
@@ -151,7 +153,7 @@ fn table(rows: &[Vec<String>]) -> String {
         for (column, cell) in row.iter().enumerate() {
             line.push_str(cell);
             if column + 1 < row.len() {
-                line.push_str(&" ".repeat(widths[column] - cell.chars().count() + 2));
+                line.push_str(&" ".repeat(widths[column] - cells(cell.as_str()) + 2));
             }
         }
         out.push_str(line.trim_end());
@@ -1460,3 +1462,7 @@ mod plugin_cmd_shown_tests;
 #[path = "plugin_cmd_places_tests.rs"]
 mod plugin_cmd_places_tests;
 
+// What the tables of the commands draw: every column begins at the same cell in every row, whatever letters the cells hold.
+#[cfg(test)]
+#[path = "plugin_cmd_table_tests.rs"]
+mod table_tests;

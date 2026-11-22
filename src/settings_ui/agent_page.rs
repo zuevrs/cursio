@@ -1,5 +1,5 @@
-//! The page of ONE agent in Settings, Agents (`agent_page`): a list of the nine agents at the left that stays where it is while the page scrolls (and scrolls by itself where the window is
-//! lower than its rows; in a window narrower than 760 points, a strip of their nine marks over the page), the head of the agent that is picked (its mark, its name, its version and where it
+//! The page of ONE agent in Settings, Agents (`agent_page`): a list of the agents at the left that stays where it is while the page scrolls (and scrolls by itself where the window is
+//! lower than its rows; in a window narrower than 760 points, a strip of their marks over the page), the head of the agent that is picked (its mark, its name, its version and where it
 //! was found, how it stands in one word and, only where the agent cannot be used as it is, the ONE button that mends that) and the frames of its sections. It is the one place of an agent:
 //! the card that opened under a row of the old list, and the sheet that the Thread opened over itself, are gone, and the doors of the Thread open this page (`show_agent`).
 //!
@@ -87,7 +87,7 @@ impl SettingsView {
         self.page == Page::Agents && !self.sheet && !searching
     }
 
-    /// The nine agents of the first screen, in its order, each with the entry of the catalogue that stands for it: the ones that are not installed are listed too,
+    /// The agents of the first screen (one for every card there is), in its order, each with the entry of the catalogue that stands for it: the ones that are not installed are listed too,
     /// for each has a page of its own. An agent that the catalogue has no entry for has no row.
     fn agent_page_lines(&self) -> Vec<Listed<'_>> {
         let places = self.setup_places();
@@ -316,7 +316,7 @@ impl SettingsView {
         .into_any_element()
     }
 
-    /// The strip of the nine marks at the top of the body, where the window is too narrow for the list: each mark has the dot of how its agent stands. The body has the side room.
+    /// The strip of the marks at the top of the body, where the window is too narrow for the list: each mark has the dot of how its agent stands. The body has the side room.
     fn agent_page_strip(&self, lines: &[Listed<'_>], at: usize, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let marks: Vec<AnyElement> = lines

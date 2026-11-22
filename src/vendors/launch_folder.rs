@@ -83,16 +83,16 @@ mod tests {
 
     #[test]
     fn the_flag_is_the_last_word_where_the_folder_is_the_home_folder() {
-        let home = Path::new("/Users/zuevrs");
-        assert_eq!(OMP.kept_in(&line(&["omp", "--mode", "rpc"]), home, Some(home)), line(&["omp", "--mode", "rpc", "--cwd=/Users/zuevrs"]));
-        assert_eq!(OMP.flag_for(&line(&["omp"]), home, Some(home)).as_deref(), Some("--cwd=/Users/zuevrs"));
+        let home = Path::new("/Users/ann");
+        assert_eq!(OMP.kept_in(&line(&["omp", "--mode", "rpc"]), home, Some(home)), line(&["omp", "--mode", "rpc", "--cwd=/Users/ann"]));
+        assert_eq!(OMP.flag_for(&line(&["omp"]), home, Some(home)).as_deref(), Some("--cwd=/Users/ann"));
     }
 
     #[test]
     fn a_project_folder_no_home_and_a_card_with_no_such_fact_leave_the_line_alone() {
-        let home = Path::new("/Users/zuevrs");
+        let home = Path::new("/Users/ann");
         let command = line(&["omp", "--mode", "rpc"]);
-        assert_eq!(OMP.kept_in(&command, Path::new("/Users/zuevrs/proj"), Some(home)), command, "a folder under the home is not the home");
+        assert_eq!(OMP.kept_in(&command, Path::new("/Users/ann/proj"), Some(home)), command, "a folder under the home is not the home");
         assert_eq!(OMP.kept_in(&command, Path::new("/Users"), Some(home)), command, "the folder above it is not either");
         assert_eq!(OMP.kept_in(&command, home, None), command, "with no home to compare with, nothing is known");
         assert_eq!(LaunchFolder::STAYS.kept_in(&command, home, Some(home)), command, "a card that says nothing is left as it is");
@@ -115,8 +115,8 @@ mod tests {
 
     #[test]
     fn the_flag_goes_before_a_double_dash_and_is_never_said_twice() {
-        let home = Path::new("/Users/zuevrs");
-        assert_eq!(OMP.kept_in(&line(&["omp", "--", "go on"]), home, Some(home)), line(&["omp", "--cwd=/Users/zuevrs", "--", "go on"]));
+        let home = Path::new("/Users/ann");
+        assert_eq!(OMP.kept_in(&line(&["omp", "--", "go on"]), home, Some(home)), line(&["omp", "--cwd=/Users/ann", "--", "go on"]));
         for said in [line(&["omp", "--cwd=/x", "--mode", "rpc"]), line(&["omp", "--cwd", "/x", "--mode", "rpc"])] {
             assert_eq!(OMP.kept_in(&said, home, Some(home)), said, "a line that names a folder is left as whoever wrote it chose");
         }
@@ -126,7 +126,7 @@ mod tests {
 
     #[test]
     fn a_name_with_spaces_or_unusual_letters_is_one_word() {
-        let home = Path::new("/Users/zu ev/Ünï \u{1F600}");
+        let home = Path::new("/Users/ann marie/Ünï \u{1F600}");
         let kept = OMP.kept_in(&line(&["omp"]), home, Some(home));
         assert_eq!(kept, vec!["omp".to_string(), format!("--cwd={}", home.display())]);
     }

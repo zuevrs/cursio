@@ -136,10 +136,10 @@ mod tests {
         for words in [
             "Windows PowerShell",
             "cmd.exe",
-            r"C:\Users\RZuev",
-            r"C:\Users\RZuev\project",
+            r"C:\Users\ann",
+            r"C:\Users\ann\project",
             r"C:\windows\System32\cmd.exe - python build.py",
-            "MINGW64:/c/Users/RZuev",
+            "MINGW64:/c/Users/ann",
             "vim README.md",
             r"relative\path\tool.exe",
             r"C:\.exe",
@@ -159,7 +159,7 @@ mod tests {
         assert_eq!(split_title(Some(r"C:\Windows\System32\cmd.exe")), (None, Some("Command Prompt".to_string())));
         // What a program said stays what it said, and no name is made up beside it.
         assert_eq!(split_title(Some("\u{2733} Fix the login form")), (Some("\u{2733} Fix the login form"), None));
-        assert_eq!(split_title(Some("MINGW64:/c/Users/RZuev")), (Some("MINGW64:/c/Users/RZuev"), None));
+        assert_eq!(split_title(Some("MINGW64:/c/Users/ann")), (Some("MINGW64:/c/Users/ann"), None));
         // A path of a program with no name that people know it by is no word either: the pane is called by what runs in it or by its folder.
         assert_eq!(split_title(Some(r"C:\tools\mytool.exe")), (None, None));
         assert_eq!(split_title(None), (None, None));

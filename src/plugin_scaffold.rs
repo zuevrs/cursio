@@ -527,15 +527,29 @@ pub fn scaffold_plugin(
         return Err(format!("plugin id `{id}` is the name of a folder that Cargo keeps in `target`, and it is the name of the program that the crate makes, which Cargo does not take so: choose another id"));
     }
     let dir = plugins_dir.join(id);
-    if dir.exists() {
-        return Err(format!(
-            "plugin `{id}` already exists at {} (refusing to overwrite)",
-            dir.display()
-        ));
-    }
     let src_dir = dir.join("src");
-    fs::create_dir_all(&src_dir)
-        .map_err(|e| format!("failed to create {}: {}", src_dir.display(), crate::io_words::why(&e)))?;
+    // Where a folder cannot be made the words name `src`, the folder that the crate is made in, as they always did.
+    let cannot = |e: &std::io::Error| format!("failed to create {}: {}", src_dir.display(), crate::io_words::why(e));
+    // The folder of the plugin is claimed in one step (`create_dir` fails where the name is taken) and never looked at first and made after: two `plugin new` of one id at one
+    // instant both saw nothing and both wrote their files into one folder. The folders above it are made only where it says they are not there, and never the plugin's own.
+    let mut claimed = fs::create_dir(&dir);
+    if claimed.as_ref().is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) {
+        if let Some(above) = dir.parent() {
+            fs::create_dir_all(above).map_err(|e| cannot(&e))?;
+        }
+        claimed = fs::create_dir(&dir);
+    }
+    match claimed {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            return Err(format!("plugin `{id}` already exists at {} (refusing to overwrite)", dir.display()));
+        }
+        Err(e) => return Err(cannot(&e)),
+    }
+    if let Err(e) = fs::create_dir(&src_dir) {
+        let _ = fs::remove_dir(&dir);
+        return Err(cannot(&e));
+    }
 
     let desc = description
         .map(str::trim)
@@ -568,6 +582,10 @@ fn write_crate(dir: &Path, files: &[(&str, String)]) -> Result<(), String> {
     }
     written
 }
+
+#[cfg(test)]
+#[path = "plugin_scaffold_claim_tests.rs"]
+mod claim_tests;
 
 #[cfg(test)]
 mod tests {

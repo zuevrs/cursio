@@ -3,7 +3,7 @@
 use super::*;
 
 fn pointer() -> String {
-    first_prompt("omp", "/Users/zuevrs", Where::File(Path::new("/data/handoffs/20261103T101500Z-omp-to-codex.md")))
+    first_prompt("omp", "/Users/ann", Where::File(Path::new("/data/handoffs/20261103T101500Z-omp-to-codex.md")))
 }
 
 /// What an agent that names a session after its first message makes of it: its first `letters` letters and an ellipsis.
