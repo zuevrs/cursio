@@ -31,9 +31,9 @@ mod read_tests;
 pub(crate) use tests::Stand;
 
 /// What the page says of itself, at its head.
-const LEAD: &str = "What your agents can use, in one place.";
+const LEAD: &str = tr_const!("What your agents can use, in one place.");
 /// The one rule of what Cursio writes, under the list.
-const FOOT: &str = "Cursio changes an agent's own files only when you give a thing or take it back. Everything else on this page is read, never changed.";
+const FOOT: &str = tr_const!("Cursio changes an agent's own files only when you give a thing or take it back. Everything else on this page is read, never changed.");
 /// More words that find the page in the settings' own search.
 const WORDS: &str = "customize skills mcp servers rules commands prompts prompt hooks subagents plugins agents claude codex cursor omp pi opencode gemini give take library";
 /// The most rows of a pill that are drawn at once: a search or an agent narrows the rest, and a line under the list says so.
@@ -63,11 +63,11 @@ enum Go {
 /// kinds that an agent keeps for itself have none.
 pub(super) fn door_of(sort: Sort) -> Option<(&'static str, Door)> {
     match sort {
-        Sort::Skills => Some(("Add skill", Door::AddSkill)),
-        Sort::Servers => Some(("Add server", Door::AddServer)),
-        Sort::Rules => Some(("Open folder", Door::OpenFolder)),
-        Sort::Commands => Some(("Add prompt", Door::AddPrompt)),
-        Sort::Hooks => Some(("Set up agents", Door::SetUp)),
+        Sort::Skills => Some((tr!("Add skill"), Door::AddSkill)),
+        Sort::Servers => Some((tr!("Add server"), Door::AddServer)),
+        Sort::Rules => Some((tr!("Open folder"), Door::OpenFolder)),
+        Sort::Commands => Some((tr!("Add prompt"), Door::AddPrompt)),
+        Sort::Hooks => Some((tr!("Set up agents"), Door::SetUp)),
         Sort::Subagents | Sort::Plugins => None,
     }
 }
@@ -90,7 +90,7 @@ pub(super) fn join_names(names: &[&str]) -> String {
     match names {
         [] => String::new(),
         [one] => (*one).to_string(),
-        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+        [first @ .., last] => tr_f!("{} and {last}", first.join(", "), last = last),
     }
 }
 
@@ -163,7 +163,7 @@ pub(super) fn set_test_world(world: Option<World>) {
 
 impl CustomizePage {
     pub(super) fn new(theme: Theme, window: &mut Window, cx: &mut Context<SettingsView>) -> CustomizePage {
-        let search = cx.new(|cx| Field::new("Search skills, servers, rules\u{2026}", theme, 13.0, window, cx));
+        let search = cx.new(|cx| Field::new(tr!("Search skills, servers, rules\u{2026}"), theme, 13.0, window, cx));
         let typing = cx.subscribe(&search, |_, _, _: &FieldEvent, cx| cx.notify());
         CustomizePage {
             shelf: Shelf::new(),
@@ -371,7 +371,7 @@ impl SettingsView {
     // ---- what is drawn --------------------------------------------------------------------------------------------------------
 
     pub(super) fn customize_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
-        vec![("Customize", String::new(), WORDS, None)]
+        vec![(tr!("Customize"), String::new(), WORDS, None)]
     }
 
     /// What the page says, for tests and scripts.
@@ -411,7 +411,7 @@ impl SettingsView {
                         .iter()
                         .map(|row| {
                             let marks: Vec<&str> = row.agents.iter().map(|id| id.spec().key).collect();
-                            let scopes: Vec<&str> = row.scopes.iter().map(|scope| scope_word(*scope)).collect();
+                            let scopes: Vec<&str> = row.scopes.iter().map(|scope| scope_key(*scope)).collect();
                             format!("{} [{}; {}]", row.name, scopes.join("+"), marks.join(","))
                         })
                         .collect();
@@ -432,16 +432,16 @@ impl SettingsView {
 
     pub(super) fn customize_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let mut items: Vec<Item> = self.library_look_items(cx);
-        items.push(Item::About(LEAD));
+        items.push(Item::About(tr!(LEAD)));
         if self.customize.adding {
             items.push(Item::Block {
-                label: "Add to the library",
+                label: tr!("Add to the library"),
                 words: "library add new form prompt skill server mcp folder command address",
                 body: self.customize_form(window, cx).into_any_element(),
             });
         }
         let narrow = window.viewport_size().width < px(NARROW);
-        items.push(Item::Card { label: "Customize", words: WORDS, body: self.customize_body(narrow, window, cx).into_any_element() });
+        items.push(Item::Card { label: tr!("Customize"), words: WORDS, body: self.customize_body(narrow, window, cx).into_any_element() });
         items
     }
 
@@ -461,7 +461,7 @@ impl SettingsView {
                     .gap(px(controls::SM))
                     .child(self.library_import_block(cx))
                     .child(named(
-                        widgets::button("customize-form-close", "Close", widgets::Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        widgets::button("customize-form-close", tr!("Close"), widgets::Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                             this.customize.adding = false;
                             cx.notify();
                         })),
@@ -493,7 +493,7 @@ impl SettingsView {
             None => div()
                 .w_full()
                 .py(px(controls::XL))
-                .child(controls::state_block(controls::Phase::Loading, controls::Room::Page, "Reading what your agents have\u{2026}", &theme).named("customize-loading")),
+                .child(controls::state_block(controls::Phase::Loading, controls::Room::Page, tr!("Reading what your agents have\u{2026}"), &theme).named("customize-loading")),
             Some(list) if rows.is_empty() => self.customize_empty(list, sort, &query, cx),
             Some(list) => self.customize_list(list, &rows, &here, narrow, cx),
         };
@@ -575,32 +575,32 @@ impl SettingsView {
         let ticks = self.customize.ticks;
         let in_a_project = self.front.is_some();
         if ticks.user && ticks.library && (ticks.project || !in_a_project) {
-            return SharedString::from("All places");
+            return SharedString::from(tr!("All places"));
         }
         let mut named: Vec<String> = Vec::new();
         if ticks.user {
-            named.push("User".to_string());
+            named.push(tr!("User").to_string());
         }
         if ticks.project && in_a_project {
             named.push(self.customize_project_words());
         }
         if ticks.library {
-            named.push("Library".to_string());
+            named.push(tr!("Library").to_string());
         }
         if ticks.built_in {
-            named.push("Built in".to_string());
+            named.push(tr!("Built in").to_string());
         }
         match named.len() {
-            0 => SharedString::from("No place"),
+            0 => SharedString::from(tr!("No place")),
             1 => SharedString::from(named.remove(0)),
-            more => SharedString::from(format!("{more} places")),
+            more => SharedString::from(tr_f!("{more} places", more = more)),
         }
     }
 
     fn customize_project_words(&self) -> String {
         match &self.front {
-            Some(front) => format!("Project: {}", front.name),
-            None => "Project".to_string(),
+            Some(front) => tr_f!("Project: {}", front.name),
+            None => tr!("Project").to_string(),
         }
     }
 
@@ -608,14 +608,14 @@ impl SettingsView {
     fn customize_scope_menu(&self, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let ticks = self.customize.ticks;
-        let mut lines: Vec<(Scope, String, &'static str)> = vec![(Scope::User, "User".to_string(), "your home folder")];
+        let mut lines: Vec<(Scope, String, &'static str)> = vec![(Scope::User, tr!("User").to_string(), tr!("your home folder"))];
         if self.front.is_some() {
-            lines.push((Scope::Project, self.customize_project_words(), "this folder"));
+            lines.push((Scope::Project, self.customize_project_words(), tr!("this folder")));
         }
-        lines.push((Scope::Library, "Library".to_string(), "kept by Cursio"));
-        lines.push((Scope::BuiltIn, "Built in".to_string(), "put there by the agent"));
+        lines.push((Scope::Library, tr!("Library").to_string(), tr!("kept by Cursio")));
+        lines.push((Scope::BuiltIn, tr!("Built in").to_string(), tr!("put there by the agent")));
         let rows = lines.into_iter().map(|(scope, label, note)| {
-            let id = format!("customize-scope-{}", scope_word(scope).to_lowercase().replace(' ', "-"));
+            let id = format!("customize-scope-{}", scope_key(scope).to_lowercase().replace(' ', "-"));
             let on = ticks.has(scope);
             let row = div()
                 .id(SharedString::from(id.clone()))
@@ -651,7 +651,7 @@ impl SettingsView {
                 .tone(&theme, Tone::Floating)
                 .edge(&theme, Tone::Floating)
                 .shadow(crate::design::shadow(&theme, Tone::Floating))
-                .child(div().px(px(controls::SM)).h(px(24.0)).flex().items_center().text_size(px(11.0)).text_color(theme.text_faint).child("Show things from"))
+                .child(div().px(px(controls::SM)).h(px(24.0)).flex().items_center().text_size(px(11.0)).text_color(theme.text_faint).child(tr!("Show things from")))
                 .children(rows),
             || "customize-scope-menu".to_string(),
         )
@@ -685,7 +685,7 @@ impl SettingsView {
     fn customize_agents(&self, here: &[VendorId], cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let all = named(
-            controls::segment("customize-agent-all", "All agents", self.customize.filter.is_none(), theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            controls::segment("customize-agent-all", tr!("All agents"), self.customize.filter.is_none(), theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.customize.filter = None;
                 this.customize.open = None;
                 cx.notify();
@@ -724,7 +724,7 @@ impl SettingsView {
                 drawn.push(self.customize_detail(row, here, narrow, cx).into_any_element());
             }
         }
-        let cut = (rows.len() > MOST_ROWS).then(|| format!("Showing the first {MOST_ROWS} of {}. Search to narrow them.", rows.len()));
+        let cut = (rows.len() > MOST_ROWS).then(|| tr_f!("Showing the first {MOST_ROWS} of {}. Search to narrow them.", rows.len(), MOST_ROWS = MOST_ROWS));
         let notes: Vec<String> = list
             .notes
             .iter()
@@ -753,7 +753,7 @@ impl SettingsView {
             .filter(|card| card.customize.cell(sort).standing() == Standing::DoesNotRead)
             .map(|card| card.display_name)
             .collect();
-        (!names.is_empty()).then(|| format!("Cursio does not read the {} of {} yet.", things(sort), join_names(&names)))
+        (!names.is_empty()).then(|| tr_f!("Cursio does not read the {} of {} yet.", things(sort), join_names(&names)))
     }
 
     /// The words of a row: its name, where it is kept, and what it says of itself.
@@ -782,7 +782,7 @@ impl SettingsView {
     fn customize_from(&self, row: &Thing<'_>) -> String {
         match row.source {
             Source::Cursio => return "Cursio".to_string(),
-            Source::Plugin => return "Plugin".to_string(),
+            Source::Plugin => return tr!("Plugin").to_string(),
             Source::Library | Source::Own => {}
         }
         let words: Vec<String> = row
@@ -807,11 +807,11 @@ impl SettingsView {
         let cross = here.len() > 1 && self.customize.filter.is_none() && !row.agents.is_empty();
         let ours = matches!(row.source, Source::Cursio | Source::Library);
         let quiet = if row.agents.is_empty() {
-            if ours { "not given yet" } else { "no agent reads it" }
+            if ours { tr!("not given yet") } else { tr!("no agent reads it") }
         } else if ours {
-            "linked by Cursio"
+            tr!("linked by Cursio")
         } else {
-            "its own file"
+            tr!("its own file")
         };
         let marks = div()
             .flex_none()
@@ -843,35 +843,37 @@ impl SettingsView {
             let card = agent.spec();
             let cell = card.customize.cell(sort);
             let has = row.agents.contains(&agent);
+            // The two sentences that a narrow line keeps whole (`short_words` knows them by their first words in English): known here by the cell they come from, which is the same in every language.
+            let whole = matches!(cell, Cell::Not(_) | Cell::Unknown);
             let own = row.entries.iter().find(|entry| entry.agent == Some(agent) && entry.reading != Reading::Read);
             let (words, action): (String, Option<(&'static str, Has)>) = match cell {
-                Cell::Not(_) => (format!("has no {}", sort.noun()), None),
-                Cell::Unknown => (format!("Cursio does not read its {}", things(sort)), None),
+                Cell::Not(_) => (tr_f!("has no {}", sort.noun()), None),
+                Cell::Unknown => (tr_f!("Cursio does not read its {}", things(sort)), None),
                 Cell::Has(_) if cursio => match sort {
-                    Sort::Servers => ((if has { "has Cursio's tools" } else { "does not have them" }).to_string(), None),
+                    Sort::Servers => ((if has { tr!("has Cursio's tools") } else { tr!("does not have them") }).to_string(), None),
                     _ => {
                         let state = row.entries.iter().find(|entry| entry.agent == Some(agent)).map(|entry| entry.note.clone()).filter(|note| !note.is_empty());
-                        (state.unwrap_or_else(|| (if has { "set up" } else { "not set up" }).to_string()), None)
+                        (state.unwrap_or_else(|| (if has { tr!("set up") } else { tr!("not set up") }).to_string()), None)
                     }
                 },
                 Cell::Has(_) if from_library && matches!(sort, Sort::Skills | Sort::Servers) => match Who::try_from(agent).ok().and_then(|who| self.library_state_of(if sort == Sort::Skills { store::Kind::Skill } else { store::Kind::Server }, &row.name, who)) {
-                    Some(Has::Installed) => (format!("a link Cursio made in its {}", sort.noun()), Some(("Take", Has::Installed))),
-                    Some(Has::Not) => ("not given".to_string(), Some(("Give", Has::Not))),
-                    Some(Has::Different(_)) => (format!("has its own with that name, in its {}", sort.noun()), None),
-                    None if has => (format!("a link Cursio made in its {}", sort.noun()), None),
-                    None => ("not given".to_string(), None),
+                    Some(Has::Installed) => (tr_f!("a link Cursio made in its {}", sort.noun()), Some((tr!("Take"), Has::Installed))),
+                    Some(Has::Not) => (tr!("not given").to_string(), Some((tr!("Give"), Has::Not))),
+                    Some(Has::Different(_)) => (tr_f!("has its own with that name, in its {}", sort.noun()), None),
+                    None if has => (tr_f!("a link Cursio made in its {}", sort.noun()), None),
+                    None => (tr!("not given").to_string(), None),
                 },
-                Cell::Has(_) if has => (format!("its own, in its {}", sort.noun()), None),
-                Cell::Has(_) => ("does not have it".to_string(), None),
+                Cell::Has(_) if has => (tr_f!("its own, in its {}", sort.noun()), None),
+                Cell::Has(_) => (tr!("does not have it").to_string(), None),
             };
             let words = match own {
                 Some(entry) => match &entry.reading {
-                    Reading::Unreadable(why) => format!("{words}, but it {why}"),
+                    Reading::Unreadable(why) => tr_f!("{words}, but it {why}", words = words, why = why),
                     Reading::Read => words,
                 },
                 None => words,
             };
-            let words = if narrow { short_words(&words, has, from_library || cursio) } else { words };
+            let words = if narrow && !whole { short_words(&words, has, from_library || cursio) } else { words };
             let line_id = format!("customize-line-{}-{}-{}", sort.slug(), crate::probe::slug(&row.name, || "thing".to_string()), card.key);
             let name = row.name.clone();
             let button = action.map(|(label, state)| {
@@ -911,7 +913,7 @@ impl SettingsView {
             )
         }).collect();
         let file = row.entries.iter().find_map(|entry| entry.file.clone());
-        let open_file = file.map(|path| self.customize_action("customize-open-file", "Open file", cx, move |_, _, cx| cx.emit(SettingsEvent::OpenPath(path.clone()))));
+        let open_file = file.map(|path| self.customize_action("customize-open-file", tr!("Open file"), cx, move |_, _, cx| cx.emit(SettingsEvent::OpenPath(path.clone()))));
         let remove = (from_library && matches!(sort, Sort::Skills | Sort::Servers | Sort::Commands)).then(|| {
             let kind = match sort {
                 Sort::Skills => store::Kind::Skill,
@@ -921,8 +923,8 @@ impl SettingsView {
             self.library_remove_button(kind, &row.name, cx)
         });
         let door: Option<(&'static str, &'static str, Go)> = match (sort, cursio) {
-            (Sort::Servers, true) => Some(("customize-open-tools", "Open Tools", Go::Tools)),
-            (Sort::Hooks | Sort::Skills, true) => Some(("customize-set-up", "Set up agents", Go::Teach)),
+            (Sort::Servers, true) => Some(("customize-open-tools", tr!("Open Tools"), Go::Tools)),
+            (Sort::Hooks | Sort::Skills, true) => Some(("customize-set-up", tr!("Set up agents"), Go::Teach)),
             _ => None,
         };
         let foot = div()
@@ -965,8 +967,8 @@ impl SettingsView {
         let theme = self.theme;
         // Cursio's own plugins are not an agent's: they have a page of their own in the settings, and the Plugins pill says where.
         let plugins = (sort == Sort::Plugins)
-            .then(|| self.customize_action("customize-plugins-link", "Cursio's own plugins are in Settings", cx, |this, window, cx| this.customize_go(Go::Plugins, window, cx)));
-        let computer = self.customize.computer.as_ref().map(|name| format!("These are {}'s files, not {name}'s.", crate::this_computer::in_a_sentence()));
+            .then(|| self.customize_action("customize-plugins-link", tr!("Cursio's own plugins are in Settings"), cx, |this, window, cx| this.customize_go(Go::Plugins, window, cx)));
+        let computer = self.customize.computer.as_ref().map(|name| tr_f!("These are {}'s files, not {name}'s.", crate::this_computer::in_a_sentence(), name = name));
         div()
             .w_full()
             .px(px(controls::MD))
@@ -974,7 +976,7 @@ impl SettingsView {
             .flex_col()
             .gap(px(controls::XS))
             .children(plugins)
-            .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_faint).child(FOOT))
+            .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_faint).child(tr!(FOOT)))
             .children(computer.map(|line| named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_faint).child(SharedString::from(line)), || "customize-computer".to_string())))
     }
 }
@@ -991,25 +993,31 @@ fn mark(card: &VendorSpec, size: f32, theme: Theme) -> Div {
     widgets::brand_tile(size, crate::design::R_SMALL, crate::mark::auto_rgb(card.key), face_of(card.key), None, theme)
 }
 
-/// A place as a person says it.
-pub(super) fn scope_word(scope: Scope) -> &'static str {
+/// A place as a script and the dump know it, and as the id of its row in the menu is made: the English word, whatever language the window speaks (`scope_word` is the one a person reads).
+fn scope_key(scope: Scope) -> &'static str {
     match scope {
-        Scope::User => "User",
-        Scope::Project => "Project",
-        Scope::Library => "Library",
-        Scope::BuiltIn => "Built in",
+        Scope::User => tr_const!("User"),
+        Scope::Project => tr_const!("Project"),
+        Scope::Library => tr_const!("Library"),
+        Scope::BuiltIn => tr_const!("Built in"),
     }
 }
 
-/// The line of an agent in a window under 600 points: two or three words.
+/// A place as a person says it.
+pub(super) fn scope_word(scope: Scope) -> &'static str {
+    tr!(scope_key(scope))
+}
+
+/// The line of an agent in a window under 600 points: two or three words. The two sentences that stay whole are told by their first words in English, which is what
+/// the tests of this function hold to; the page itself no longer asks it about them (`customize_detail` knows them by their cell, in any language).
 fn short_words(words: &str, has: bool, ours: bool) -> String {
     if words.starts_with("has no") || words.starts_with("Cursio does not read") {
         return words.to_string();
     }
     match (has, ours) {
-        (true, true) => "linked by Cursio",
-        (true, false) => "its own",
-        (false, true) => "not given",
+        (true, true) => tr!("linked by Cursio"),
+        (true, false) => tr!("its own"),
+        (false, true) => tr!("not given"),
         (false, false) => "",
     }
     .to_string()

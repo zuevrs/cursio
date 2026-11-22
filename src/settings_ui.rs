@@ -129,6 +129,9 @@ mod perf_window_tests;
 // What the Projects page tells of a folder that was said from nowhere, with the example of the system it is read on.
 #[cfg(test)]
 mod root_words_tests;
+// A page, a group and a few lines of the Computers and Terminal pages in the words of the window, and the names that stay out of the language.
+#[cfg(test)]
+mod language_tests;
 
 /// What the bar's popover of the automations asks `SettingsView::show_schedules` for when it wants the empty form and not the form of a
 /// template (whose place in `schedule_form::TEMPLATES` is what it is asked for otherwise).
@@ -232,8 +235,9 @@ const UNDO_STEP: f32 = 0.5;
 /// the steps between.
 const QUIET_SECONDS: (u64, u64) = (0, 300);
 const QUIET_STEP: u64 = 5;
-/// The languages that dictation is offered in; any other is in the file.
-const LANGUAGES: [(&str, &str); 3] = [("System", ""), ("English", "en-US"), ("\u{420}\u{443}\u{441}\u{441}\u{43a}\u{438}\u{439}", "ru-RU")];
+/// The languages that dictation is offered in; any other is in the file. A language is named in its own letters in every language of the window (English, Russian),
+/// and their codes are the system's: only `System` is a word of the window's, asked for where the choices are made (`tr!(*label)`).
+const LANGUAGES: [(&str, &str); 3] = [(tr_const!("System"), ""), ("English", "en-US"), ("\u{420}\u{443}\u{441}\u{441}\u{43a}\u{438}\u{439}", "ru-RU")];
 
 /// How many lines a pane may keep to scroll back through: the steps of the
 /// setting (the file may say any number up to the most).
@@ -421,15 +425,17 @@ impl Page {
     /// (Until build242 the group had no word drawn: the name of a page says what it is and the room said which belong together. Six of the ten
     /// settings lists that were looked at name their groups, and a person who looks for a page by its kind of thing, a `Work` page or an `Agents` one,
     /// finds it by that word faster than by the room, so the word is drawn and the room between groups is the name's own height.)
+    /// What this returns is the group's KEY, the English word: `group_head` asks the language layer for the word it draws, and the name that a script
+    /// finds the head by (`settings-group-personal`) is made of the key, so that it does not change with the language.
     fn group(self) -> &'static str {
         match self {
-            Page::General | Page::Appearance | Page::Notifications | Page::Shortcuts | Page::Dictation => "Personal",
-            Page::Projects | Page::Terminal => "Work",
-            Page::Agents | Page::Rail | Page::Customize | Page::Subscriptions => "Agents",
-            Page::Tools | Page::Computers | Page::Permissions => "Integrations",
-            Page::Schedules | Page::Plugins => "Automation",
+            Page::General | Page::Appearance | Page::Notifications | Page::Shortcuts | Page::Dictation => tr_const!("Personal"),
+            Page::Projects | Page::Terminal => tr_const!("Work"),
+            Page::Agents | Page::Rail | Page::Customize | Page::Subscriptions => tr_const!("Agents"),
+            Page::Tools | Page::Computers | Page::Permissions => tr_const!("Integrations"),
+            Page::Schedules | Page::Plugins => tr_const!("Automation"),
             // Diagnostics is listed with About (b2609): the two are the pages that say what this Cursio is and how it stands, and they are the group at the foot of the list.
-            Page::About | Page::Diagnostics => "About",
+            Page::About | Page::Diagnostics => tr_const!("About"),
         }
     }
 
@@ -471,25 +477,25 @@ impl Page {
 
     fn title(self) -> &'static str {
         match self {
-            Page::General => "General",
-            Page::Appearance => "Appearance",
-            Page::Terminal => "Terminal",
-            Page::Projects => "Projects",
-            Page::Shortcuts => "Keyboard",
-            Page::Dictation => "Dictation",
-            Page::Notifications => "Notifications",
-            Page::Agents => "Agents",
-            Page::Tools => "Tools",
-            Page::Computers => "Computers",
-            Page::Customize => "Customize",
-            Page::Schedules => "Automations",
+            Page::General => tr!("General"),
+            Page::Appearance => tr!("Appearance"),
+            Page::Terminal => tr!("Terminal"),
+            Page::Projects => tr!("Projects"),
+            Page::Shortcuts => tr!("Keyboard"),
+            Page::Dictation => tr!("Dictation"),
+            Page::Notifications => tr!("Notifications"),
+            Page::Agents => tr!("Agents"),
+            Page::Tools => tr!("Tools"),
+            Page::Computers => tr!("Computers"),
+            Page::Customize => tr!("Customize"),
+            Page::Schedules => tr!("Automations"),
             // Cursio's own, as the lead of the page says: what each agent installs for itself is in Customize (`build172`, C7).
-            Page::Plugins => "Cursio plugins",
-            Page::Rail => "Rail",
+            Page::Plugins => tr!("Cursio plugins"),
+            Page::Rail => tr!("Rail"),
             // What the page says, in the words of a person who has never met a plan's limit (fix417, his A852: he did not know what `Subscriptions` was for). Its name for scripts is still `subscriptions`.
-            Page::Subscriptions => "Usage and limits",
-            Page::About => "About",
-            Page::Diagnostics => tr_const!("Diagnostics"),
+            Page::Subscriptions => tr!("Usage and limits"),
+            Page::About => tr!("About"),
+            Page::Diagnostics => tr!("Diagnostics"),
             Page::Permissions => tr!("macOS permissions"),
         }
     }
@@ -507,7 +513,21 @@ impl Page {
             Page::Subscriptions => "subscriptions".to_string(),
             // `page-permissions`, `page: permissions`: the name does not carry the `macOS` of the title, and does not change with the language.
             Page::Permissions => "permissions".to_string(),
-            _ => self.title().to_lowercase(),
+            // The others are named as their English titles are, in lower case. Written out, because the title is asked for through the language layer: a name made of it
+            // would be Russian in a Russian window, and `page-general` and `page: general` do not change with the language (`tests/pages.rs` holds each to its title).
+            Page::General => "general".to_string(),
+            Page::Appearance => "appearance".to_string(),
+            Page::Terminal => "terminal".to_string(),
+            Page::Projects => "projects".to_string(),
+            Page::Dictation => "dictation".to_string(),
+            Page::Notifications => "notifications".to_string(),
+            Page::Agents => "agents".to_string(),
+            Page::Tools => "tools".to_string(),
+            Page::Computers => "computers".to_string(),
+            Page::Customize => "customize".to_string(),
+            Page::Rail => "rail".to_string(),
+            Page::About => "about".to_string(),
+            Page::Diagnostics => "diagnostics".to_string(),
         }
     }
 }
@@ -727,7 +747,7 @@ fn read_tools() -> Vec<ToolEntry> {
 /// What the Tools page says when the system cannot tell where Cursio's own program is, and so no agent can be given the program that serves
 /// its tools: the cause in plain words, and the one thing a person can do (no setting names the path: the program is what the system started).
 pub(crate) fn lost_program_words(error: &std::io::Error) -> String {
-    format!("Cursio cannot tell where its own program is: {}. Open Cursio again from its app and try again", crate::io_words::why(error))
+    tr_f!("Cursio cannot tell where its own program is: {}. Open Cursio again from its app and try again", crate::io_words::why(error))
 }
 
 /// How far the steps of reaching a computer have come: a mark and a few words
@@ -1083,30 +1103,30 @@ pub struct SettingsView {
 
 impl SettingsView {
     pub fn new(config: &Config, theme: Theme, chosen: ThemeChoice, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let program = cx.new(|cx| Field::new("A program, like my-agent", theme, 13.0, window, cx));
+        let program = cx.new(|cx| Field::new(tr!("A program, like my-agent"), theme, 13.0, window, cx));
         let history_file = cx.new(|cx| {
-            let mut field = Field::new("Where the shell keeps it, like ~/.cache/zsh/history", theme, 13.0, window, cx);
+            let mut field = Field::new(tr!("Where the shell keeps it, like ~/.cache/zsh/history"), theme, 13.0, window, cx);
             field.preset(&config.terminal.history_file, window, cx);
             field
         });
         let fallback = cx.new(|cx| {
-            let mut field = Field::new("Symbols Nerd Font Mono, ...", theme, 13.0, window, cx);
+            let mut field = Field::new(tr!("Symbols Nerd Font Mono, ..."), theme, 13.0, window, cx);
             field.preset(&crate::termfont::list_text(&fallback_names(&config.font)), window, cx);
             field
         });
-        let root_field = cx.new(|cx| Field::new("A folder, like ~/code", theme, 13.0, window, cx));
-        let agent_name = cx.new(|cx| Field::new("A name, like My agent", theme, 13.0, window, cx));
-        let agent_command = cx.new(|cx| Field::new("What starts it, like my-agent --fast", theme, 13.0, window, cx));
-        let machine_name = cx.new(|cx| Field::new("Name", theme, 13.0, window, cx));
+        let root_field = cx.new(|cx| Field::new(tr!("A folder, like ~/code"), theme, 13.0, window, cx));
+        let agent_name = cx.new(|cx| Field::new(tr!("A name, like My agent"), theme, 13.0, window, cx));
+        let agent_command = cx.new(|cx| Field::new(tr!("What starts it, like my-agent --fast"), theme, 13.0, window, cx));
+        let machine_name = cx.new(|cx| Field::new(tr!("Name"), theme, 13.0, window, cx));
         let machine_host = cx.new(|cx| Field::new(page_words::MACHINE_HOST_HINT, theme, 13.0, window, cx));
-        let search = cx.new(|cx| Field::new("Search", theme, 13.0, window, cx));
+        let search = cx.new(|cx| Field::new(tr!("Search"), theme, 13.0, window, cx));
         let terminal_command = cx.new(|cx| {
-            let mut field = Field::new("A program, like fish or tmux new -A -s main", theme, 13.0, window, cx);
+            let mut field = Field::new(tr!("A program, like fish or tmux new -A -s main"), theme, 13.0, window, cx);
             field.preset(&config.terminal_command, window, cx);
             field
         });
         let this_mac_name = cx.new(|cx| {
-            let mut field = Field::new("A name, like Studio", theme, 13.0, window, cx);
+            let mut field = Field::new(tr!("A name, like Studio"), theme, 13.0, window, cx);
             field.preset(&config.this_mac_name, window, cx);
             field
         });
@@ -1338,12 +1358,12 @@ impl SettingsView {
     /// The Terminal page, taken to the row of the Option key and lit for a moment as a search lights the row it found (the palette's `Change
     /// option key behavior`).
     pub fn show_option_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.show_row(Page::Terminal, crate::os_words::system_words("Option as Meta"), window, cx);
+        self.show_row(Page::Terminal, tr!(crate::os_words::system_words(tr_const!("Option as Meta"))), window, cx);
     }
 
     /// The Terminal page, taken to the row of the cursor's blink interval and lit (the palette's `Change cursor blink interval`).
     pub fn show_cursor_blink_interval(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.show_row(Page::Terminal, "Blink interval", window, cx);
+        self.show_row(Page::Terminal, tr!("Blink interval"), window, cx);
     }
 
     /// A page open at one of its rows, which is lit for a moment where it is, as `open_result` does for a row that was picked from what a search
@@ -1464,7 +1484,7 @@ impl SettingsView {
     /// Settings that are seldom wanted, behind a line that opens them: it says what is in the group, and has the chevron that
     /// shows whether it is open. `id` is its name to the scripts, as `settings-advanced-{id}`.
     fn advanced(&self, id: &'static str, about: &'static str, items: Vec<Item>, cx: &mut Context<Self>) -> Item {
-        self.advanced_titled(id, "Advanced", about, items, cx)
+        self.advanced_titled(id, tr!("Advanced"), about, items, cx)
     }
 
     /// The same under a title of its own (the Agents page's group is called More).
@@ -2047,7 +2067,7 @@ impl SettingsView {
                 }
                 Ok(spec) => {
                     if let Some(other) = self.used_by(which, &spec) {
-                        self.refused = Some(format!("{other} uses that already"));
+                        self.refused = Some(tr_f!("{other} uses that already", other = other));
                         cx.notify();
                         return;
                     }
@@ -2083,12 +2103,12 @@ impl SettingsView {
             return;
         }
         if name.is_empty() || command.is_empty() {
-            self.agent_note = Some("A name, and what starts it: both are needed".to_string());
+            self.agent_note = Some(tr!("A name, and what starts it: both are needed").to_string());
             cx.notify();
             return;
         }
         if self.config.agents.iter().any(|one| one.name.trim().eq_ignore_ascii_case(&name)) {
-            self.agent_note = Some("There is one with that name already".to_string());
+            self.agent_note = Some(tr!("There is one with that name already").to_string());
             cx.notify();
             return;
         }
@@ -2282,13 +2302,13 @@ impl SettingsView {
                     Ok(done) if done.code == 0 => {
                         let entries = welcome::parse_lines(&done.stdout);
                         if entries.is_empty() {
-                            There::Unsaid("Cursio there did not say how the agents are".to_string())
+                            There::Unsaid(tr!("Cursio there did not say how the agents are").to_string())
                         } else {
                             There::Seen(entries)
                         }
                     }
                     Ok(_) => There::Unsaid(
-                        "Cursio there is older and cannot say what is set up: bring it up to date with Update there".to_string(),
+                        tr!("Cursio there is older and cannot say what is set up: bring it up to date with Update there").to_string(),
                     ),
                     Err(why) => There::Unsaid(why.to_string()),
                 };
@@ -2398,8 +2418,8 @@ impl SettingsView {
                 // What went wrong is told as it was; what went right in a few words.
                 let said = match lines.iter().find(|line| line.bad) {
                     Some(line) => (line.text.clone(), true),
-                    None if remove => ("Taken away".to_string(), false),
-                    None => ("Given: it takes them up the next time it starts".to_string(), false),
+                    None if remove => (tr!("Taken away").to_string(), false),
+                    None => (tr!("Given: it takes them up the next time it starts").to_string(), false),
                 };
                 // A change that went wrong opens the row that says why: the word on the row has not changed, and nothing else would tell.
                 if said.1 {
@@ -2534,7 +2554,7 @@ impl SettingsView {
             // From the name to what starts it, and from there it is done.
             "enter" if in_name => {
                 if self.agent_name.read(cx).text().trim().is_empty() {
-                    self.agent_note = Some("A name, and what starts it: both are needed".to_string());
+                    self.agent_note = Some(tr!("A name, and what starts it: both are needed").to_string());
                     cx.notify();
                 } else {
                     let focus = self.agent_command.read(cx).focus.clone();
@@ -2776,7 +2796,7 @@ impl SettingsView {
                 None => select,
             };
             // None of the palette's colours is the line's while one of the theme's own is (the two rows of the line's colour share one setting): the chip says so.
-            let select = if id == "focus-border-palette" { select.empty("None") } else { select };
+            let select = if id == "focus-border-palette" { select.empty(tr!("None")) } else { select };
             return div().flex_none().child(select);
         }
         let theme = self.theme;
@@ -3489,18 +3509,18 @@ impl SettingsView {
             .flex_col()
             .gap(px(10.0))
             .child(self.block_title(
-                "Programs that are agents",
-                "Programs Cursio follows as agents, besides those it knows",
+                tr!("Programs that are agents"),
+                tr!("Programs Cursio follows as agents, besides those it knows"),
             ))
             .when(!listed.is_empty(), |column| column.child(div().flex().flex_wrap().gap(px(6.0)).children(chips)))
             .child(div().flex().items_center().gap(px(8.0)).child(field).child(named(
-                widgets::button("add-program", "Add", if ready { Kind::Primary } else { Kind::Secondary }, theme)
+                widgets::button("add-program", tr!("Add"), if ready { Kind::Primary } else { Kind::Secondary }, theme)
                     .disabled(!ready)
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.add_program(window, cx))),
                 || "add-program".to_string(),
             )))
             .child(self.note_under_field(self.bad_name.then(|| {
-                SharedString::from("That is not the name of a program: letters, digits and - _ . + only.")
+                SharedString::from(tr!("That is not the name of a program: letters, digits and - _ . + only."))
             })))
     }
 
@@ -3557,12 +3577,12 @@ impl SettingsView {
             .flex_col()
             .gap(px(10.0))
             .child(self.block_title(
-                "Programs for the palette",
-                "Started from the palette in a new tab",
+                tr!("Programs for the palette"),
+                tr!("Started from the palette in a new tab"),
             ))
             .when(!listed.is_empty(), |column| column.child(self.list_card(listed)))
             .child(div().flex().items_center().gap(px(8.0)).child(name).child(command).child(named(
-                widgets::button("add-agent", "Add", if ready { Kind::Primary } else { Kind::Secondary }, theme)
+                widgets::button("add-agent", tr!("Add"), if ready { Kind::Primary } else { Kind::Secondary }, theme)
                     .disabled(!ready)
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.add_agent(window, cx))),
                 || "add-agent".to_string(),
@@ -3672,17 +3692,17 @@ impl SettingsView {
         match &self.access {
             Access::Ready => None,
             Access::Undecided => Some(self.row(
-                "Microphone and speech",
-                "macOS has not been asked yet: it asks the first time you dictate, or now",
+                tr!("Microphone and speech"),
+                tr!("macOS has not been asked yet: it asks the first time you dictate, or now"),
                 "permission allow access",
                 named(
-                    widgets::button("allow-voice", "Allow\u{2026}", Kind::Primary, self.theme)
+                    widgets::button("allow-voice", tr!("Allow\u{2026}"), Kind::Primary, self.theme)
                         .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::AllowVoice))),
                     || "allow-voice".to_string(),
                 ),
             )),
             Access::Refused(why) => Some(self.row_told(
-                "Microphone and speech",
+                tr!("Microphone and speech"),
                 Some((SharedString::from(why.clone()), self.theme.danger)),
                 "permission denied access",
                 div(),
@@ -3698,7 +3718,7 @@ impl SettingsView {
                 Some(why) => (SharedString::from(why.clone()), self.theme.danger),
                 None => (
                     SharedString::from(
-                        "Press the keys you want. Esc leaves it as it is, Backspace turns it off".to_string(),
+                        tr!("Press the keys you want. Esc leaves it as it is, Backspace turns it off").to_string(),
                     ),
                     self.theme.text,
                 ),
@@ -3773,7 +3793,7 @@ impl SettingsView {
     fn add_root(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let typed = self.root_field.read(cx).text().trim().to_string();
         if typed.is_empty() {
-            self.root_note = Some("A folder, like ~/code".to_string());
+            self.root_note = Some(tr!("A folder, like ~/code").to_string());
             cx.notify();
             return;
         }
@@ -3784,10 +3804,10 @@ impl SettingsView {
         let root = typed.trim().trim_end_matches(crate::os_paths::separators()).to_string();
         let home = roots::home();
         let note = match projects::expand_root(&root, home.as_deref()) {
-            _ if root == "~" => Some("That is the whole home folder: name a folder in it, like ~/code".to_string()),
+            _ if root == "~" => Some(tr!("That is the whole home folder: name a folder in it, like ~/code").to_string()),
             None => Some(say_it_from_words()),
-            Some(folder) if !folder.is_dir() => Some(format!("{root} is not a folder here")),
-            Some(_) if self.config.project_roots.iter().any(|one| one == &root) => Some(format!("{root} is looked in already")),
+            Some(folder) if !folder.is_dir() => Some(tr_f!("{root} is not a folder here", root = root)),
+            Some(_) if self.config.project_roots.iter().any(|one| one == &root) => Some(tr_f!("{root} is looked in already", root = root)),
             Some(_) => None,
         };
         self.root_note = note;
@@ -3810,14 +3830,14 @@ impl SettingsView {
     fn region_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let mut items = vec![self.row_mac_only(
             mac_only::MacOnly::RegionKey,
-            self.shortcut_detail(Shortcut::Region, "Draw a frame; the picture goes to the agent"),
+            self.shortcut_detail(Shortcut::Region, tr!("Draw a frame; the picture goes to the agent")),
             "hotkey global region screenshot picture capture frame",
             || self.shortcut(Shortcut::Region, cx),
         )];
         // Talking after the picture goes with the key above it, which is a Mac's alone: where the key has a line in place of its control, so has no switch under it.
         if self.config.region.enabled && !mac_only::windows_here() {
             items.push(self.row(
-                "Talk after the picture",
+                tr!("Talk after the picture"),
                 "",
                 "voice microphone region screenshot",
                 self.switch("region-talk", self.config.region.talk, Pick::RegionTalk, cx),
@@ -3851,25 +3871,25 @@ impl SettingsView {
             // not a Mac's alone (`mac_only`) and are titled as their shortcuts are named, which is also how the page says that a program already holds one (`Shell::problems`).
             self.row_told(
                 shortcut_name(Shortcut::Window),
-                self.shortcut_detail(Shortcut::Window, "Works from any app. Press it again to hide Cursio"),
+                self.shortcut_detail(Shortcut::Window, tr!("Works from any app. Press it again to hide Cursio")),
                 "hotkey global summon window",
                 self.shortcut(Shortcut::Window, cx),
             ),
             // The fourth key is the bar's: Windows brings it too (`shell/place.rs`, `quick.rs`), so its row has its well on a PC as on a Mac.
             self.row_told(
                 shortcut_name(Shortcut::QuickEntry),
-                self.shortcut_detail(Shortcut::QuickEntry, "A field over every window: words, a file or a picture to an agent"),
+                self.shortcut_detail(Shortcut::QuickEntry, tr!("A field over every window: words, a file or a picture to an agent")),
                 "hotkey global quick entry bar prompt field send agent",
                 self.shortcut(Shortcut::QuickEntry, cx),
             ),
             self.row_mac_only(
                 mac_only::MacOnly::MenuBarClick,
-                note(crate::os_words::system_words("Opens the Quick Entry bar, or the menu. A right click always opens the menu, and Option shows or hides the window")),
+                note(tr!(crate::os_words::system_words(tr_const!("Opens the Quick Entry bar, or the menu. A right click always opens the menu, and Option shows or hides the window")))),
                 "menu bar icon click left right quick entry bar menu status item",
                 || {
                     self.segments(
                         "menubar-click",
-                        &[("Quick Entry", config::MenubarClick::Bar), ("Menu", config::MenubarClick::Menu)],
+                        &[(tr!("Quick Entry"), config::MenubarClick::Bar), (tr!("Menu"), config::MenubarClick::Menu)],
                         self.config.menubar_click,
                         Pick::MenubarClick,
                         cx,
@@ -3878,7 +3898,7 @@ impl SettingsView {
             ),
             self.row_told(
                 shortcut_name(Shortcut::Agents),
-                self.shortcut_detail(Shortcut::Agents, "Opens the agent that waits most"),
+                self.shortcut_detail(Shortcut::Agents, tr!("Opens the agent that waits most")),
                 "hotkey global rail inbox card waiting",
                 self.shortcut(Shortcut::Agents, cx),
             ),
@@ -3893,16 +3913,16 @@ impl SettingsView {
         if !mac_only::windows_here() {
             items.push(self.pointer(
                 shortcut_name(Shortcut::Dictation),
-                "Set on the Dictation page",
+                tr!("Set on the Dictation page"),
                 "link-dictation-key",
-                "Open Dictation",
+                tr!("Open Dictation"),
                 Page::Dictation,
                 cx,
             ));
         }
         items.push(self.row_told(
             shortcut_name(Shortcut::NextWaiting),
-            self.shortcut_detail(Shortcut::NextWaiting, "Press again for the next"),
+            self.shortcut_detail(Shortcut::NextWaiting, tr!("Press again for the next")),
             "hotkey global rail jump next waiting agent asks finished failed longest cycle",
             self.shortcut(Shortcut::NextWaiting, cx),
         ));
@@ -3910,7 +3930,7 @@ impl SettingsView {
         items.extend(self.trouble.iter().map(|line| Item::Trouble(SharedString::from(line.clone()))));
         // The presets choose every key of the groups at once, so they stand before the groups and not among them (build170 p4).
         items.push(self.key_preset_item(cx));
-        items.push(Item::Heading("In the window"));
+        items.push(Item::Heading(tr!("In the window")));
         items.extend(self.keyboard_items(cx));
         items
     }
@@ -3919,14 +3939,14 @@ impl SettingsView {
         let voice = &self.config.voice;
         // The words are heard by the Mac's own recogniser, so on Windows the page is the one row with its line in place of the switch, and no key, mode or language
         // that would do nothing under it (`mac_only`; the entries of the search say the same, `searchable_of`).
-        let told = Some((SharedString::from("Hold the key, speak, let go: the words are typed in the pane"), self.theme.text_dim));
+        let told = Some((SharedString::from(tr!("Hold the key, speak, let go: the words are typed in the pane")), self.theme.text_dim));
         let mut items = vec![self.row_mac_only(mac_only::MacOnly::Dictation, told, "voice talk microphone speech", || {
             self.switch("dictation", voice.enabled, Pick::Dictation, cx)
         })];
         if voice.enabled && !mac_only::windows_here() {
             let voice_mode = self.segments(
                 "voice-mode",
-                &[("Hold", config::VoiceMode::Hold), ("Toggle", config::VoiceMode::Toggle)],
+                &[(tr!("Hold"), config::VoiceMode::Hold), (tr!("Toggle"), config::VoiceMode::Toggle)],
                 voice.mode,
                 Pick::DictationMode,
                 cx,
@@ -3935,7 +3955,7 @@ impl SettingsView {
             let voice_device = self.switch("voice-device", voice.on_device, Pick::DictationOnDevice, cx);
             let languages = {
                 let mut options: Vec<(SharedString, String)> =
-                    LANGUAGES.iter().map(|(label, code)| (SharedString::from(*label), code.to_string())).collect();
+                    LANGUAGES.iter().map(|(label, code)| (SharedString::from(tr!(*label)), code.to_string())).collect();
                 // A language that was written in the file is shown as it is.
                 if !options.iter().any(|(_, code)| *code == voice.language) {
                     options.push((SharedString::from(voice.language.clone()), voice.language.clone()));
@@ -3952,26 +3972,26 @@ impl SettingsView {
             items.extend(self.access_row(cx));
             items.extend([
                 self.row(
-                    "The key works as",
+                    tr!("The key works as"),
                     "",
                     "hold toggle push to talk",
                     voice_mode,
                 ),
                 self.row(
-                    "Press Return after the words",
+                    tr!("Press Return after the words"),
                     page_words::SENDS_AT_ONCE,
                     "enter send submit",
                     voice_send,
                 ),
                 self.row(
-                    "Recognize on this Mac",
-                    "Your voice stays here if the language is installed",
+                    tr!("Recognize on this Mac"),
+                    tr!("Your voice stays here if the language is installed"),
                     "offline privacy on device",
                     voice_device,
                 ),
                 self.row(
-                    "Language",
-                    "Another language is set in config.toml by its code, like de-DE",
+                    tr!("Language"),
+                    tr!("Another language is set in config.toml by its code, like de-DE"),
                     "speech english russian",
                     languages,
                 ),
@@ -4006,20 +4026,20 @@ impl SettingsView {
             self.differing(
                 &view,
                 Key::NotifyEnabled,
-                self.row("Banners", "All banners at once, while you are elsewhere", "notifications alerts banner", notifications),
+                self.row(tr!("Banners"), tr!("All banners at once, while you are elsewhere"), "notifications alerts banner", notifications),
                 cx,
             ),
             // The number on the Dock icon is its own switch, the master of the Badge column of the grid (the asks that wait stand ticked there as
             // they always counted): it does not depend on the banners. Both rows work on every system: on Windows the number is laid over the
             // button of the window on the taskbar (`os_taskbar`), so neither is a Mac's alone (`mac_only`) any more.
             self.row_told(
-                "Dock badge",
-                dim(crate::os_words::system_words("The number on the Dock icon, for the states ticked under Badge")),
+                tr!("Dock badge"),
+                dim(tr!(crate::os_words::system_words(tr_const!("The number on the Dock icon, for the states ticked under Badge")))),
                 "badge dock icon count number red asks waiting not in front",
                 self.switch("dock-badge", self.config.dock_badge(), Pick::DockBadge, cx),
             ),
             self.row_told(
-                "Dock badge counts",
+                tr!("Dock badge counts"),
                 dim(notify_grid::dock_counts_detail(counts_now)),
                 "badge dock icon count number counts waiting done finished failed unseen tabs waiting_and_done",
                 self.segments(
@@ -4064,41 +4084,41 @@ impl SettingsView {
             let told_buttons = self.switch("told-buttons", told.banner_buttons, Pick::NotifyButtons, cx);
             let told_limit = self.switch("told-limit-reset", told.limit_reset, Pick::NotifyLimitReset, cx);
             items.extend([
-                self.differing(&view, Key::NotifyBell, self.row("Bell", "A program’s bell, while you are elsewhere", "beep sound", told_bell), cx),
+                self.differing(&view, Key::NotifyBell, self.row(tr!("Bell"), tr!("A program’s bell, while you are elsewhere"), "beep sound", told_bell), cx),
                 self.differing(
                     &view,
                     Key::NotifyPrograms,
-                    self.row("Messages from programs", "A program’s own notices, while you are elsewhere", "osc escape sequence", told_programs),
+                    self.row(tr!("Messages from programs"), tr!("A program’s own notices, while you are elsewhere"), "osc escape sequence", told_programs),
                     cx,
                 ),
                 self.differing(
                     &view,
                     Key::NotifyFinishedAfter,
-                    self.row("When a command ends", "Tells you if it ran this long", "finished long running command", told_finished),
+                    self.row(tr!("When a command ends"), tr!("Tells you if it ran this long"), "finished long running command", told_finished),
                     cx,
                 ),
                 self.row(
-                    "Say how it ended",
-                    "Adds the exit code, in shells that say where commands are",
+                    tr!("Say how it ended"),
+                    tr!("Adds the exit code, in shells that say where commands are"),
                     "notify notification tell exit status code failed failure worked command banner shell marks terminal background",
                     told_how,
                 ),
                 self.differing(
                     &view,
                     Key::NotifyAgentIdle,
-                    self.row("An agent that goes quiet", "Done or waiting, after this long", "idle waiting silent", told_quiet),
+                    self.row(tr!("An agent that goes quiet"), tr!("Done or waiting, after this long"), "idle waiting silent", told_quiet),
                     cx,
                 ),
-                self.row("Buttons on banners", page_words::BANNER_BUTTONS_ABOUT, page_words::BANNER_BUTTONS_WORDS, told_buttons),
-                self.row("Tell me when a limit resets", page_words::LIMIT_RESET_ABOUT, page_words::LIMIT_RESET_WORDS, told_limit),
+                self.row(tr!("Buttons on banners"), page_words::BANNER_BUTTONS_ABOUT, page_words::BANNER_BUTTONS_WORDS, told_buttons),
+                self.row(tr!("Tell me when a limit resets"), page_words::LIMIT_RESET_ABOUT, page_words::LIMIT_RESET_WORDS, told_limit),
             ]);
         }
         // Going on by itself needs no banner, so the row is not one of those that hang under them.
         let go_on = self.switch("settings-limit-go-on", self.config.limit_go_on, Pick::LimitGoOn, cx);
-        items.push(self.row("Go on when a limit resets", page_words::LIMIT_GO_ON_ABOUT, page_words::LIMIT_GO_ON_WORDS, go_on));
+        items.push(self.row(tr!("Go on when a limit resets"), page_words::LIMIT_GO_ON_ABOUT, page_words::LIMIT_GO_ON_WORDS, go_on));
         // The earlier line of a limit stands in the Thread and needs no banner either.
         let near = self.switch("settings-limit-near", self.config.limit_near, Pick::LimitNear, cx);
-        items.push(self.row(page_words::LIMIT_NEAR, page_words::LIMIT_NEAR_ABOUT, page_words::LIMIT_NEAR_WORDS, near));
+        items.push(self.row(tr!(page_words::LIMIT_NEAR), tr!(page_words::LIMIT_NEAR_ABOUT), page_words::LIMIT_NEAR_WORDS, near));
         items
     }
 
@@ -4129,10 +4149,10 @@ impl SettingsView {
         match page {
             // The four rows that stood at the end of Appearance, in the order the page draws them (`general_page.rs`); their words are those of the rows.
             Page::General => vec![
-                ("New tab opens", new_tab_row::other_key(self.config.new_tab()).to_string(), new_tab_row::NEW_TAB_WORDS, None),
+                (tr!("New tab opens"), new_tab_row::other_key(self.config.new_tab()).to_string(), new_tab_row::NEW_TAB_WORDS, None),
                 (terminal_page::menu_bar_title(), terminal_page::menu_bar_about().to_string(), terminal_page::menu_bar_words(), None),
                 (
-                    "Open Cursio at login",
+                    tr!("Open Cursio at login"),
                     self.login_item_row().detail.to_string(),
                     login_item::login_item_words(),
                     None,
@@ -4141,40 +4161,40 @@ impl SettingsView {
             ],
             Page::Appearance => {
                 let mut rows = vec![
-                ("Theme", page_words::auto_follows().to_string(), "dark light colours appearance auto system mode follows when Cursio opens", None),
+                (tr!("Theme"), page_words::auto_follows().to_string(), "dark light colours appearance auto system mode follows when Cursio opens", None),
                 (
-                    "Color scheme",
-                    terminal_page::COLOR_SCHEME_ABOUT.to_string(),
+                    tr!("Color scheme"),
+                    tr!(terminal_page::COLOR_SCHEME_ABOUT).to_string(),
                     "theme colour color scheme palette solarized gruvbox nord dracula tokyo catppuccin one dark rose pine everforest kanagawa ayu monokai github slate dawn day lotus swatches enter keeps it previews each as you move",
                     None,
                 ),
-                ("Tabs", terminal_page::TABS_ABOUT.to_string(), "vertical horizontal sidebar side top strip list agents layout where every tab says how its agent is", None),
+                (tr!("Tabs"), tr!(terminal_page::TABS_ABOUT).to_string(), "vertical horizontal sidebar side top strip list agents layout where every tab says how its agent is", None),
                 (
-                    "Interface size",
-                    terminal_page::INTERFACE_SIZE_ABOUT.to_string(),
+                    tr!("Interface size"),
+                    tr!(terminal_page::INTERFACE_SIZE_ABOUT).to_string(),
                     "ui scale zoom interface size bigger smaller chrome magnify percent display retina text of the panes has its own size",
                     None,
                 ),
                 (
-                    "Density",
-                    terminal_page::DENSITY_ABOUT.to_string(),
+                    tr!("Density"),
+                    tr!(terminal_page::DENSITY_ABOUT).to_string(),
                     "density compact comfortable tight rows spacing dense roomy lists sessions files changes tabs palette",
                     None,
                 ),
-                ("Pane style", terminal_page::PANE_STYLE_ABOUT.to_string(), terminal_page::PANE_STYLE_WORDS, None),
-                ("Agent icons", terminal_page::AGENT_ICONS_ABOUT.to_string(), terminal_page::AGENT_ICONS_WORDS, None),
+                (tr!("Pane style"), tr!(terminal_page::PANE_STYLE_ABOUT).to_string(), terminal_page::PANE_STYLE_WORDS, None),
+                (tr!("Agent icons"), tr!(terminal_page::AGENT_ICONS_ABOUT).to_string(), terminal_page::AGENT_ICONS_WORDS, None),
                 (rail_page::COLOUR_ROW.0, rail_page::COLOUR_ROW.1.to_string(), rail_page::COLOUR_ROW.2, None),
                 (rail_page::SHELL_ROW.0, rail_page::SHELL_ROW.1.to_string(), rail_page::SHELL_ROW.2, None),
-                ("File icons", terminal_page::FILE_ICONS_ABOUT.to_string(), terminal_page::FILE_ICONS_WORDS, None),
+                (tr!("File icons"), tr!(terminal_page::FILE_ICONS_ABOUT).to_string(), terminal_page::FILE_ICONS_WORDS, None),
                 (
-                    "Tab details",
+                    tr!("Tab details"),
                     String::new(),
                     "tab details facts branch git dirty files changed ports localhost server last message agent said sidebar overview card",
                     None,
                 ),
                 // The row `Tab position` (it was `Tab list side`) stands right after `Tab details` and before `Tab list` (the page's order, `terminal_page.rs`).
                 (
-                    "Tab position",
+                    tr!("Tab position"),
                     terminal_page::tabs_side_words(crate::config::TabsPlace::of(&self.config)).to_string(),
                     terminal_page::TABS_SIDE_WORDS,
                     None,
@@ -4196,41 +4216,41 @@ impl SettingsView {
                 ),
                 // The row `Bar when the list is away` stands right after `Tab list` (design40; the page's order, `terminal_page.rs`).
                 (
-                    "Bar when the list is away",
+                    tr!("Bar when the list is away"),
                     terminal_page::chrome_away_words(self.config.tabs == crate::config::TabsLayout::Vertical).to_string(),
                     terminal_page::CHROME_AWAY_WORDS,
                     None,
                 ),
-                ("Model under Threads", terminal_page::MODEL_ROWS_ABOUT.to_string(), terminal_page::MODEL_ROWS_WORDS, None),
-                ("Interface style", String::new(), terminal_page::INTERFACE_STYLE_WORDS, None),
-                ("Buttons", terminal_page::BUTTONS_ABOUT.to_string(), terminal_page::BUTTONS_WORDS, None),
+                (tr!("Model under Threads"), tr!(terminal_page::MODEL_ROWS_ABOUT).to_string(), terminal_page::MODEL_ROWS_WORDS, None),
+                (tr!("Interface style"), String::new(), terminal_page::INTERFACE_STYLE_WORDS, None),
+                (tr!("Buttons"), tr!(terminal_page::BUTTONS_ABOUT).to_string(), terminal_page::BUTTONS_WORDS, None),
                 // After `Buttons`, which opens its lists the same way, and before the import (the page's order, `terminal_page.rs`).
-                ("Scheme editor", scheme_editor_row::ABOUT.to_string(), scheme_editor_row::WORDS, None),
+                (tr!("Scheme editor"), scheme_editor_row::ABOUT.to_string(), scheme_editor_row::WORDS, None),
                 // After the scheme editor and before the import (the page's order, `terminal_page.rs`).
-                ("Empty Thread background", terminal_page::THREAD_BACKGROUND_ABOUT.to_string(), terminal_page::THREAD_BACKGROUND_WORDS, None),
+                (tr!("Empty Thread background"), tr!(terminal_page::THREAD_BACKGROUND_ABOUT).to_string(), terminal_page::THREAD_BACKGROUND_WORDS, None),
                 // After `Thread background` and before the import (the page's order, `terminal_page.rs`).
                 (tr!("Text contrast"), terminal_page::text_contrast_about().to_string(), terminal_page::TEXT_CONTRAST_WORDS, None),
                 (
-                    "Import from another terminal",
+                    tr!("Import from another terminal"),
                     String::new(),
                     "import migrate move bring ghostty wezterm iterm iterm2 alacritty terminal.app settings colours colors theme another terminal scrollback option key config is copied first",
                     None,
                 ),
                 ];
                 // The rows `Light` and `Dark` stand after the last row of the group (`Pane style`, beside Density) while Auto is chosen (`theme_pair.rs`).
-                let at = rows.iter().position(|(title, ..)| *title == "Pane style").map_or(rows.len(), |last| last + 1);
+                let at = rows.iter().position(|(title, ..)| *title == tr!("Pane style")).map_or(rows.len(), |last| last + 1);
                 rows.splice(at..at, self.theme_pair_searchable());
                 // The row `Scene parallax` stands right under `Empty Thread background` while the background is the scene of a plugin that offers steps (`scene_rows.rs`).
-                let at = rows.iter().position(|(title, ..)| *title == "Empty Thread background").map_or(rows.len(), |row| row + 1);
+                let at = rows.iter().position(|(title, ..)| *title == tr!("Empty Thread background")).map_or(rows.len(), |row| row + 1);
                 rows.splice(at..at, self.scene_follow_searchable());
                 rows
             }
             Page::Notifications => {
                 let mut entries = vec![
-                    ("Banners", "All banners at once, while you are elsewhere".to_string(), "notifications alerts banner", None),
-                    ("Dock badge", crate::os_words::system_words("The number on the Dock icon, for the states ticked under Badge").to_string(), "badge dock icon count number red asks waiting not in front", None),
+                    (tr!("Banners"), tr!("All banners at once, while you are elsewhere").to_string(), "notifications alerts banner", None),
+                    (tr!("Dock badge"), tr!(crate::os_words::system_words(tr_const!("The number on the Dock icon, for the states ticked under Badge"))).to_string(), "badge dock icon count number red asks waiting not in front", None),
                     (
-                        "Dock badge counts",
+                        tr!("Dock badge counts"),
                         notify_grid::DOCK_COUNTS_DETAIL.to_string(),
                         "badge dock icon count number counts waiting done finished failed unseen tabs waiting_and_done",
                         None,
@@ -4241,58 +4261,58 @@ impl SettingsView {
                 ];
                 if self.config.notifications.enabled {
                     entries.extend([
-                        ("Bell", "A program\u{2019}s bell, while you are elsewhere".to_string(), "beep sound", None),
+                        (tr!("Bell"), tr!("A program\u{2019}s bell, while you are elsewhere").to_string(), "beep sound", None),
                         (
-                            "Messages from programs",
-                            "A program\u{2019}s own notices, while you are elsewhere".to_string(),
+                            tr!("Messages from programs"),
+                            tr!("A program\u{2019}s own notices, while you are elsewhere").to_string(),
                             "osc escape sequence",
                             None,
                         ),
-                        ("When a command ends", "Tells you if it ran this long".to_string(), "finished long running command", None),
+                        (tr!("When a command ends"), tr!("Tells you if it ran this long").to_string(), "finished long running command", None),
                         (
-                            "Say how it ended",
-                            "Adds the exit code, in shells that say where commands are".to_string(),
+                            tr!("Say how it ended"),
+                            tr!("Adds the exit code, in shells that say where commands are").to_string(),
                             "notify notification tell exit status code failed failure worked command banner shell marks terminal background",
                             None,
                         ),
-                        ("An agent that goes quiet", "Done or waiting, after this long".to_string(), "idle waiting silent", None),
-                        ("Buttons on banners", page_words::BANNER_BUTTONS_ABOUT.to_string(), page_words::BANNER_BUTTONS_WORDS, None),
-                        ("Tell me when a limit resets", page_words::LIMIT_RESET_ABOUT.to_string(), page_words::LIMIT_RESET_WORDS, None),
+                        (tr!("An agent that goes quiet"), tr!("Done or waiting, after this long").to_string(), "idle waiting silent", None),
+                        (tr!("Buttons on banners"), page_words::BANNER_BUTTONS_ABOUT.to_string(), page_words::BANNER_BUTTONS_WORDS, None),
+                        (tr!("Tell me when a limit resets"), page_words::LIMIT_RESET_ABOUT.to_string(), page_words::LIMIT_RESET_WORDS, None),
                     ]);
                 }
-                entries.push(("Go on when a limit resets", page_words::LIMIT_GO_ON_ABOUT.to_string(), page_words::LIMIT_GO_ON_WORDS, None));
-                entries.push((page_words::LIMIT_NEAR, page_words::LIMIT_NEAR_ABOUT.to_string(), page_words::LIMIT_NEAR_WORDS, None));
+                entries.push((tr!("Go on when a limit resets"), page_words::LIMIT_GO_ON_ABOUT.to_string(), page_words::LIMIT_GO_ON_WORDS, None));
+                entries.push((tr!(page_words::LIMIT_NEAR), tr!(page_words::LIMIT_NEAR_ABOUT).to_string(), page_words::LIMIT_NEAR_WORDS, None));
                 entries
             }
             Page::Shortcuts => {
                 let mut entries = vec![
                     (
                         shortcut_name(Shortcut::Window),
-                        shortcut_detail(Shortcut::Window, "Works from any app. Press it again to hide Cursio"),
+                        shortcut_detail(Shortcut::Window, tr!("Works from any app. Press it again to hide Cursio")),
                         "hotkey global summon window",
                         None,
                     ),
                     (
                         shortcut_name(Shortcut::QuickEntry),
-                        shortcut_detail(Shortcut::QuickEntry, "A field over every window: words, a file or a picture to an agent"),
+                        shortcut_detail(Shortcut::QuickEntry, tr!("A field over every window: words, a file or a picture to an agent")),
                         "hotkey global quick entry bar prompt field send agent",
                         None,
                     ),
                     (
-                        "Click on the menu bar icon",
-                        crate::os_words::system_words("Opens the Quick Entry bar, or the menu. A right click always opens the menu, and Option shows or hides the window").to_string(),
+                        tr!("Click on the menu bar icon"),
+                        tr!(crate::os_words::system_words(tr_const!("Opens the Quick Entry bar, or the menu. A right click always opens the menu, and Option shows or hides the window"))).to_string(),
                         "menu bar icon click left right quick entry bar menu status item",
                         None,
                     ),
                     (
                         shortcut_name(Shortcut::Agents),
-                        shortcut_detail(Shortcut::Agents, "Opens the agent that waits most"),
+                        shortcut_detail(Shortcut::Agents, tr!("Opens the agent that waits most")),
                         "hotkey global rail inbox card waiting",
                         None,
                     ),
                     (
                         shortcut_name(Shortcut::Region),
-                        shortcut_detail(Shortcut::Region, "Draw a frame; the picture goes to the agent"),
+                        shortcut_detail(Shortcut::Region, tr!("Draw a frame; the picture goes to the agent")),
                         "hotkey global region screenshot picture capture frame",
                         None,
                     ),
@@ -4302,11 +4322,11 @@ impl SettingsView {
                     entries.insert(0, (tr!("Keys that work from any app"), tr!(PC_KEYS_ABOUT).to_string(), PC_KEYS_WORDS, None));
                 }
                 if self.config.region.enabled && !mac_only::windows_here() {
-                    entries.push(("Talk after the picture", String::new(), "voice microphone region screenshot", None));
+                    entries.push((tr!("Talk after the picture"), String::new(), "voice microphone region screenshot", None));
                 }
                 entries.push((
                     shortcut_name(Shortcut::NextWaiting),
-                    shortcut_detail(Shortcut::NextWaiting, "Press again for the next"),
+                    shortcut_detail(Shortcut::NextWaiting, tr!("Press again for the next")),
                     "hotkey global rail jump next waiting agent asks finished failed longest cycle",
                     None,
                 ));
@@ -4316,8 +4336,8 @@ impl SettingsView {
             }
             Page::Dictation => {
                 let mut entries = vec![(
-                    "Dictation",
-                    "Hold the key, speak, let go: the words are typed in the pane".to_string(),
+                    tr!("Dictation"),
+                    tr!("Hold the key, speak, let go: the words are typed in the pane").to_string(),
                     "voice talk microphone speech",
                     None,
                 )];
@@ -4332,25 +4352,25 @@ impl SettingsView {
                     match &self.access {
                         Access::Ready => {}
                         Access::Undecided => entries.push((
-                            "Microphone and speech",
-                            "macOS has not been asked yet: it asks the first time you dictate, or now".to_string(),
+                            tr!("Microphone and speech"),
+                            tr!("macOS has not been asked yet: it asks the first time you dictate, or now").to_string(),
                             "permission allow access",
                             None,
                         )),
                         Access::Refused(why) => {
-                            entries.push(("Microphone and speech", why.clone(), "permission denied access", None));
+                            entries.push((tr!("Microphone and speech"), why.clone(), "permission denied access", None));
                         }
                     }
                     entries.extend([
-                        ("The key works as", String::new(), "hold toggle push to talk", None),
-                        ("Press Return after the words", page_words::SENDS_AT_ONCE.to_string(), "enter send submit", None),
+                        (tr!("The key works as"), String::new(), "hold toggle push to talk", None),
+                        (tr!("Press Return after the words"), page_words::SENDS_AT_ONCE.to_string(), "enter send submit", None),
                         (
-                            "Recognize on this Mac",
-                            "Your voice stays here if the language is installed".to_string(),
+                            tr!("Recognize on this Mac"),
+                            tr!("Your voice stays here if the language is installed").to_string(),
                             "offline privacy on device",
                             None,
                         ),
-                        ("Language", "Another language is set in config.toml by its code, like de-DE".to_string(), "speech english russian", None),
+                        (tr!("Language"), tr!("Another language is set in config.toml by its code, like de-DE").to_string(), "speech english russian", None),
                     ]);
                 }
                 entries
@@ -4358,57 +4378,57 @@ impl SettingsView {
             Page::Projects => self.projects_searchable(),
             Page::Terminal => vec![
                 (
-                    "Copy on select",
-                    "Copies selected text to the clipboard when you let go of the mouse".to_string(),
+                    tr!("Copy on select"),
+                    tr!("Copies selected text to the clipboard when you let go of the mouse").to_string(),
                     "clipboard mouse selected text is copied as soon as you let go",
                     None,
                 ),
-                ("Flash copied text", terminal_page::COPY_FLASH.0.to_string(), terminal_page::COPY_FLASH.1, None),
+                (tr!("Flash copied text"), tr!(terminal_page::COPY_FLASH.0).to_string(), terminal_page::COPY_FLASH.1, None),
                 (
-                    "Ask before pasting several lines",
-                    "Confirms multi-line pastes when bracketed paste is off".to_string(),
+                    tr!("Ask before pasting several lines"),
+                    tr!("Confirms multi-line pastes when bracketed paste is off").to_string(),
                     "paste confirm multiline multiple lines warning bracketed paste shell safety",
                     None,
                 ),
                 (
-                    "Let programs copy to the clipboard",
-                    crate::os_words::system_words("tmux and vim over ssh copy to this Mac, only while you are in their pane").to_string(),
+                    tr!("Let programs copy to the clipboard"),
+                    tr!(crate::os_words::system_words(tr_const!("tmux and vim over ssh copy to this Mac, only while you are in their pane"))).to_string(),
                     "clipboard osc 52 paste copy program programs tmux vim ssh remote write off allow escape sequence",
                     None,
                 ),
                 (tr!("Open web links in"), tr!("Where a click on a web link in a pane opens it").to_string(), trusted_links::WEB_LINKS_WORDS, None),
-                ("Links that open apps", trusted_links::APP_LINKS.0.to_string(), trusted_links::APP_LINKS.1, None),
-                ("Trusted links", String::new(), trusted_links::TRUSTED_LINKS_WORDS, None),
-                (crate::os_words::system_words("Option as Meta"), terminal_page::OPTION_KEY.0.to_string(), terminal_page::OPTION_KEY.1, None),
+                (tr!("Links that open apps"), trusted_links::APP_LINKS.0.to_string(), trusted_links::APP_LINKS.1, None),
+                (tr!("Trusted links"), String::new(), trusted_links::TRUSTED_LINKS_WORDS, None),
+                (tr!(crate::os_words::system_words(tr_const!("Option as Meta"))), tr!(terminal_page::OPTION_KEY.0).to_string(), terminal_page::OPTION_KEY.1, None),
                 (
-                    "Secure Keyboard Entry",
+                    tr!("Secure Keyboard Entry"),
                     terminal_page::secure_about().to_string(),
                     "secure keyboard entry input password privacy keylogger event tap protect typing always lock",
                     None,
                 ),
                 (
-                    "Protect password prompts",
-                    "Secure Keyboard Entry comes on at a password prompt, but not inside tmux".to_string(),
+                    tr!("Protect password prompts"),
+                    tr!("Secure Keyboard Entry comes on at a password prompt, but not inside tmux").to_string(),
                     "password prompt sudo ssh passphrase automatic secure keyboard entry protect echo off tmux screen multiplexer limit",
                     None,
                 ),
-                ("Prefer generated titles", terminal_page::TAB_TITLE.0.to_string(), terminal_page::TAB_TITLE.1, None),
+                (tr!("Prefer generated titles"), tr!(terminal_page::TAB_TITLE.0).to_string(), terminal_page::TAB_TITLE.1, None),
                 (
-                    "Make hard-to-read colours readable",
+                    tr!("Make hard-to-read colours readable"),
                     self.min_contrast_words().to_string(),
                     "contrast readable illegible dim dark colour color floor minimum contrast",
                     None,
                 ),
-                ("Force theme palette for text", terminal_page::FORCE_PALETTE.0.to_string(), terminal_page::FORCE_PALETTE.1, None),
-                ("Visual bell", String::new(), "flash beep sound the pane flashes when a program rings the bell", None),
-                ("Padding", terminal_page::PADDING.0.to_string(), terminal_page::PADDING.1, None),
-                ("Smooth scrolling", terminal_page::SMOOTH_SCROLL.0.to_string(), terminal_page::SMOOTH_SCROLL.1, None),
-                ("Overscroll", self.overscroll_words().to_string(), terminal_page::OVERSCROLL.1, None),
-                ("Scroll speed", terminal_page::scroll_speed_words().0.to_string(), terminal_page::scroll_speed_words().1, None),
-                ("Scrollbar", terminal_page::SCROLLBAR.0.to_string(), terminal_page::SCROLLBAR.1, None),
+                (tr!("Force theme palette for text"), tr!(terminal_page::FORCE_PALETTE.0).to_string(), terminal_page::FORCE_PALETTE.1, None),
+                (tr!("Visual bell"), String::new(), "flash beep sound the pane flashes when a program rings the bell", None),
+                (tr!("Padding"), tr!(terminal_page::PADDING.0).to_string(), terminal_page::PADDING.1, None),
+                (tr!("Smooth scrolling"), tr!(terminal_page::SMOOTH_SCROLL.0).to_string(), terminal_page::SMOOTH_SCROLL.1, None),
+                (tr!("Overscroll"), self.overscroll_words().to_string(), terminal_page::OVERSCROLL.1, None),
+                (tr!("Scroll speed"), terminal_page::scroll_speed_words().0.to_string(), terminal_page::scroll_speed_words().1, None),
+                (tr!("Scrollbar"), tr!(terminal_page::SCROLLBAR.0).to_string(), terminal_page::SCROLLBAR.1, None),
                 (
-                    "Scrollback lines",
-                    "From the next start".to_string(),
+                    tr!("Scrollback lines"),
+                    tr!("From the next start").to_string(),
                     "history lines buffer scroll back memory output each pane keeps more lines use more memory",
                     None,
                 ),
@@ -4419,103 +4439,103 @@ impl SettingsView {
                     None,
                 ),
                 (
-                    "Show the rest of a command",
+                    tr!("Show the rest of a command"),
                     crate::typeahead::words::about().to_string(),
                     "suggest autosuggest complete history inline grey continue warp fish",
                     None,
                 ),
                 (
-                    "Tab menu",
-                    "Tab at a prompt lists completions".to_string(),
+                    tr!("Tab menu"),
+                    tr!("Tab at a prompt lists completions").to_string(),
                     "tab complete completion menu list flags subcommands options folders warp zsh fish arrows enter escape",
                     None,
                 ),
-                ("Save each command at once", "zsh, in new panes".to_string(), "history zsh inc_append_history write save file", None),
+                (tr!("Save each command at once"), tr!("zsh, in new panes").to_string(), "history zsh inc_append_history write save file", None),
                 (
-                    "Let shells say where commands are",
-                    "Marks and jumping between prompts need it; applies to new panes".to_string(),
+                    tr!("Let shells say where commands are"),
+                    tr!("Marks and jumping between prompts need it; applies to new panes").to_string(),
                     "shell integration prompts commands start end zsh bash fish startup file osc 133 cmd up down jump between prompts running shell keeps",
                     None,
                 ),
                 (
-                    "Mark each command",
-                    "A tick in the margin shows how it ended; Copy and more on hover".to_string(),
+                    tr!("Mark each command"),
+                    tr!("A tick in the margin shows how it ended; Copy and more on hover").to_string(),
                     "command blocks marks margin tick strip each command exit status copy command copy output select output fix with agent rerun gutter",
                     None,
                 ),
                 (
-                    "Fold old prompts",
-                    "A prompt of several lines shrinks to one once its command has run".to_string(),
+                    tr!("Fold old prompts"),
+                    tr!("A prompt of several lines shrinks to one once its command has run").to_string(),
                     "transient prompts fold collapse compact old prompt one line multi line starship powerlevel10k pure history header",
                     None,
                 ),
-                ("Echo at once on remote panes", terminal_page::REMOTE_ECHO.0.to_string(), terminal_page::REMOTE_ECHO.1, None),
-                ("Format JSON", terminal_page::LENS_JSON.0.to_string(), terminal_page::LENS_JSON.1, None),
-                ("Fold stack frames", terminal_page::LENS_FRAMES.0.to_string(), terminal_page::LENS_FRAMES.1, None),
-                ("Fold long output", terminal_page::LENS_LONG.0.to_string(), terminal_page::LENS_LONG.1, None),
-                ("History file", String::new(), "history file histfile path commands where zsh bash fish", Some(ADVANCED_TERMINAL)),
+                (tr!("Echo at once on remote panes"), tr!(terminal_page::REMOTE_ECHO.0).to_string(), terminal_page::REMOTE_ECHO.1, None),
+                (tr!("Format JSON"), tr!(terminal_page::LENS_JSON.0).to_string(), terminal_page::LENS_JSON.1, None),
+                (tr!("Fold stack frames"), tr!(terminal_page::LENS_FRAMES.0).to_string(), terminal_page::LENS_FRAMES.1, None),
+                (tr!("Fold long output"), tr!(terminal_page::LENS_LONG.0).to_string(), terminal_page::LENS_LONG.1, None),
+                (tr!("History file"), String::new(), "history file histfile path commands where zsh bash fish", Some(ADVANCED_TERMINAL)),
                 (
-                    "Family",
+                    tr!("Family"),
                     String::new(),
                     "font family typeface monospace menlo monaco mono jetbrains fira courier terminal every pane",
                     None,
                 ),
-                ("Size", String::new(), "font size zoom bigger smaller terminal text what every pane uses", None),
+                (tr!("Size"), String::new(), "font size zoom bigger smaller terminal text what every pane uses", None),
                 (
-                    "Line height",
-                    "1.00 is the default; box lines still join".to_string(),
+                    tr!("Line height"),
+                    tr!("1.00 is the default; box lines still join").to_string(),
                     "font line height spacing leading gap rows terminal one line to the next",
                     None,
                 ),
                 (
-                    "Ligatures",
-                    "Joins -> => != where the font has them".to_string(),
+                    tr!("Ligatures"),
+                    tr!("Joins -> => != where the font has them").to_string(),
                     "font ligatures ligature arrows programming code calt terminal forms jetbrains mono fira code cascadia never across a change of colour nor at the cursor",
                     None,
                 ),
                 (
-                    "Weight",
-                    "A family without that weight is drawn regular".to_string(),
+                    tr!("Weight"),
+                    tr!("A family without that weight is drawn regular").to_string(),
                     "font weight light medium regular thin heavy terminal",
                     None,
                 ),
-                ("Cell width", terminal_page::CELL_WIDTH.0.to_string(), terminal_page::CELL_WIDTH.1, None),
-                ("Thicker text", terminal_page::THICKEN.0.to_string(), terminal_page::THICKEN.1, None),
+                (tr!("Cell width"), tr!(terminal_page::CELL_WIDTH.0).to_string(), terminal_page::CELL_WIDTH.1, None),
+                (tr!("Thicker text"), tr!(terminal_page::THICKEN.0).to_string(), terminal_page::THICKEN.1, None),
                 (
-                    "Fallback fonts",
+                    tr!("Fallback fonts"),
                     String::new(),
                     "font fallback symbols nerd powerline icons emoji missing glyph tofu terminal",
                     None,
                 ),
-                ("Font preview", String::new(), "font preview sample terminal", None),
-                ("Shape", terminal_page::CURSOR_SHAPE.0.to_string(), terminal_page::CURSOR_SHAPE.1, None),
-                ("Blink", terminal_page::CURSOR_BLINK.0.to_string(), terminal_page::CURSOR_BLINK.1, None),
-                ("Blink speed", terminal_page::CURSOR_BLINK_SPEED.0.to_string(), terminal_page::CURSOR_BLINK_SPEED.1, None),
-                ("Blink interval", terminal_page::CURSOR_BLINK_INTERVAL.0.to_string(), terminal_page::CURSOR_BLINK_INTERVAL.1, None),
-                ("Fade", self.fade_words().to_string(), terminal_page::CURSOR_FADE.1, None),
-                ("Cursor trail", terminal_page::CURSOR_TRAIL.0.to_string(), terminal_page::CURSOR_TRAIL.1, None),
+                (tr!("Font preview"), String::new(), "font preview sample terminal", None),
+                (tr!("Shape"), tr!(terminal_page::CURSOR_SHAPE.0).to_string(), terminal_page::CURSOR_SHAPE.1, None),
+                (tr!("Blink"), tr!(terminal_page::CURSOR_BLINK.0).to_string(), terminal_page::CURSOR_BLINK.1, None),
+                (tr!("Blink speed"), tr!(terminal_page::CURSOR_BLINK_SPEED.0).to_string(), terminal_page::CURSOR_BLINK_SPEED.1, None),
+                (tr!("Blink interval"), tr!(terminal_page::CURSOR_BLINK_INTERVAL.0).to_string(), terminal_page::CURSOR_BLINK_INTERVAL.1, None),
+                (tr!("Fade"), self.fade_words().to_string(), terminal_page::CURSOR_FADE.1, None),
+                (tr!("Cursor trail"), tr!(terminal_page::CURSOR_TRAIL.0).to_string(), terminal_page::CURSOR_TRAIL.1, None),
                 (tr!("Cursor glow"), tr!(terminal_page::CURSOR_GLOW.0).to_string(), terminal_page::CURSOR_GLOW.1, None),
-                ("Match the program's background", terminal_page::MATCH_BACKGROUND.0.to_string(), terminal_page::MATCH_BACKGROUND.1, None),
-                ("Padding colour", terminal_page::PADDING_COLOUR.0.to_string(), terminal_page::PADDING_COLOUR.1, None),
-                ("Extended palette", terminal_page::EXTENDED_PALETTE.0.to_string(), terminal_page::EXTENDED_PALETTE.1, None),
-                ("Round selection corners", selection_rows::SELECTION_ROUND.0.to_string(), selection_rows::SELECTION_ROUND.1, None),
-                ("Selection colours", String::new(), selection_rows::SELECTION_COLOURS_WORDS, None),
-                ("Keep panes even", pane_rows::AUTOBALANCE.0.to_string(), pane_rows::AUTOBALANCE.1, None),
-                ("Fade panes that are not in front", pane_rows::FADE.0.to_string(), pane_rows::FADE.1, None),
-                ("Amount of the fade", pane_rows::FADE_AMOUNT.0.to_string(), pane_rows::FADE_AMOUNT.1, None),
-                ("Fade panes when the window is in the back", pane_rows::FADE_WINDOW.0.to_string(), pane_rows::FADE_WINDOW.1, None),
-                ("Line round the pane in front", pane_rows::BORDER_COLOUR.0.to_string(), pane_rows::BORDER_COLOUR.1, None),
-                ("Palette colour for the line", pane_rows::BORDER_PALETTE.0.to_string(), pane_rows::BORDER_PALETTE.1, None),
-                ("Strength of the line", pane_rows::BORDER_STRENGTH.0.to_string(), pane_rows::BORDER_STRENGTH.1, None),
-                ("Movement of the line", pane_rows::border_animation_about().to_string(), pane_rows::BORDER_ANIMATION.1, None),
-                ("Focus follows mouse", pane_rows::FOCUS_MOUSE.0.to_string(), pane_rows::FOCUS_MOUSE.1, None),
+                (tr!("Match the program's background"), tr!(terminal_page::MATCH_BACKGROUND.0).to_string(), terminal_page::MATCH_BACKGROUND.1, None),
+                (tr!("Padding colour"), tr!(terminal_page::PADDING_COLOUR.0).to_string(), terminal_page::PADDING_COLOUR.1, None),
+                (tr!("Extended palette"), tr!(terminal_page::EXTENDED_PALETTE.0).to_string(), terminal_page::EXTENDED_PALETTE.1, None),
+                (tr!("Round selection corners"), selection_rows::SELECTION_ROUND.0.to_string(), selection_rows::SELECTION_ROUND.1, None),
+                (tr!("Selection colours"), String::new(), selection_rows::SELECTION_COLOURS_WORDS, None),
+                (tr!("Keep panes even"), pane_rows::AUTOBALANCE.0.to_string(), pane_rows::AUTOBALANCE.1, None),
+                (tr!("Fade panes that are not in front"), pane_rows::FADE.0.to_string(), pane_rows::FADE.1, None),
+                (tr!("Amount of the fade"), pane_rows::FADE_AMOUNT.0.to_string(), pane_rows::FADE_AMOUNT.1, None),
+                (tr!("Fade panes when the window is in the back"), pane_rows::FADE_WINDOW.0.to_string(), pane_rows::FADE_WINDOW.1, None),
+                (tr!("Line round the pane in front"), pane_rows::BORDER_COLOUR.0.to_string(), pane_rows::BORDER_COLOUR.1, None),
+                (tr!("Palette colour for the line"), pane_rows::BORDER_PALETTE.0.to_string(), pane_rows::BORDER_PALETTE.1, None),
+                (tr!("Strength of the line"), pane_rows::BORDER_STRENGTH.0.to_string(), pane_rows::BORDER_STRENGTH.1, None),
+                (tr!("Movement of the line"), pane_rows::border_animation_about().to_string(), pane_rows::BORDER_ANIMATION.1, None),
+                (tr!("Focus follows mouse"), pane_rows::FOCUS_MOUSE.0.to_string(), pane_rows::FOCUS_MOUSE.1, None),
                 (
-                    "Keep each pane\u{2019}s history on disk",
-                    "Restores the last 5,000 lines after a restart; off deletes them".to_string(),
+                    tr!("Keep each pane\u{2019}s history on disk"),
+                    tr!("Restores the last 5,000 lines after a restart; off deletes them").to_string(),
                     "scrollback history save disk persist restore restart crash lines private colours folder only you can read",
                     None,
                 ),
-                ("Terminal command", String::new(), terminal_command_row::TERMINAL_COMMAND_WORDS, None),
+                (tr!("Terminal command"), String::new(), terminal_command_row::TERMINAL_COMMAND_WORDS, None),
             ],
             Page::Agents => {
                 let orchestration = &self.config.orchestration;
@@ -4528,11 +4548,11 @@ impl SettingsView {
                     // The page as `agent_page_items` lays it out: the row that stands for the list and the head (a search for an agent or for how it stands finds the page by it), the frames
                     // of the picked agent, then what belongs to the page and to no one agent.
                     (catalogue_page::AGENT_LIST, String::new(), catalogue_page::AGENT_LIST_WORDS, None),
-                    (catalogue_page::agent_page::FRAME_STARTS.0, String::new(), catalogue_page::agent_page::FRAME_STARTS.1, None),
-                    (catalogue_page::agent_page::FRAME_CURSIO.0, String::new(), catalogue_page::agent_page::FRAME_CURSIO.1, None),
-                    (catalogue_page::agent_page::FRAME_HAS.0, String::new(), catalogue_page::agent_page::FRAME_HAS.1, None),
-                    (catalogue_page::agent_page::FRAME_SESSIONS.0, String::new(), catalogue_page::agent_page::FRAME_SESSIONS.1, None),
-                    (catalogue_page::agent_page::FOOT.0, String::new(), catalogue_page::agent_page::FOOT.1, None),
+                    (tr!(catalogue_page::agent_page::FRAME_STARTS.0), String::new(), catalogue_page::agent_page::FRAME_STARTS.1, None),
+                    (tr!(catalogue_page::agent_page::FRAME_CURSIO.0), String::new(), catalogue_page::agent_page::FRAME_CURSIO.1, None),
+                    (tr!(catalogue_page::agent_page::FRAME_HAS.0), String::new(), catalogue_page::agent_page::FRAME_HAS.1, None),
+                    (tr!(catalogue_page::agent_page::FRAME_SESSIONS.0), String::new(), catalogue_page::agent_page::FRAME_SESSIONS.1, None),
+                    (tr!(catalogue_page::agent_page::FOOT.0), String::new(), catalogue_page::agent_page::FOOT.1, None),
                     (catalogue_page::profiles_card::PROFILES, String::new(), catalogue_page::profiles_card::PROFILES_WORDS, None),
                     (catalogue_page::find::FIND_AGENT, String::new(), catalogue_page::find::FIND_AGENT_WORDS, None),
                     (
@@ -4542,7 +4562,7 @@ impl SettingsView {
                         more,
                     ),
                     (
-                        "Note at the start of a session",
+                        tr!("Note at the start of a session"),
                         teach_page::tell_agents_words(self.config.tell_agents),
                         "tell agents hint session start cursio",
                         more,
@@ -4561,13 +4581,13 @@ impl SettingsView {
                 ));
                 entries.extend([
                     (
-                        "Agents may start agents",
+                        tr!("Agents may start agents"),
                         teach_page::caps_words_under(self.config.remote_control, orchestration.enabled, orchestration.max_depth, orchestration.max_children),
                         "teach orchestration subagents spawn start agents allow cap limit off on",
                         more,
                     ),
-                    ("Levels down", "One is an agent and the agents it started".to_string(), "teach orchestration depth levels nested grandchildren cap limit", more),
-                    ("Agents each", "How many an agent may have at work at once; finished ones are not counted".to_string(), "teach orchestration children each at once cap limit", more),
+                    (tr!("Levels down"), tr!("One is an agent and the agents it started").to_string(), "teach orchestration depth levels nested grandchildren cap limit", more),
+                    (tr!("Agents each"), tr!("How many an agent may have at work at once; finished ones are not counted").to_string(), "teach orchestration children each at once cap limit", more),
                     (teach_page::work_limit_title(), teach_page::work_limit_about().to_string(), teach_page::WORK_LIMIT_WORDS, more),
                     (
                         teach_page::HELPERS_OPEN,
@@ -4582,20 +4602,20 @@ impl SettingsView {
                         more,
                     ),
                     (
-                        "Let agents bring a tab to the front",
+                        tr!("Let agents bring a tab to the front"),
                         teach_page::focus_words_under(self.config.remote_control, self.config.agents_may_focus).to_string(),
                         "teach tab tabs focus front go note move allow agents bring may_focus",
                         more,
                     ),
                     (tr!(instructions_row::CUSTOM_INSTRUCTIONS), String::new(), instructions_row::CUSTOM_INSTRUCTIONS_WORDS, more),
                     (
-                        "Keep a checkpoint at each turn",
+                        tr!("Keep a checkpoint at each turn"),
                         checkpoints_page::CHECKPOINTS_ABOUT.to_string(),
                         "checkpoint checkpoints undo turn snapshot git back restore revert thread chat",
                         more,
                     ),
                     (
-                        "Checkpoint limits",
+                        tr!("Checkpoint limits"),
                         checkpoints_page::limits_words(&files, &size, &one),
                         "checkpoint limits files megabytes mib size too big large",
                         more,
@@ -4623,22 +4643,22 @@ impl SettingsView {
             }
             Page::Rail => vec![
                 (
-                    "Show",
-                    "Smart shows it only while Cursio is behind".to_string(),
+                    tr!("Show"),
+                    tr!("Smart shows it only while Cursio is behind").to_string(),
                     "rail edge pill strip notch smart auto always never off point at it to open it in front too",
                     None,
                 ),
-                ("Side", "Which edge of the window the rail sits on".to_string(), "rail left right edge drag move across", None),
+                (tr!("Side"), tr!("Which edge of the window the rail sits on").to_string(), "rail left right edge drag move across", None),
                 (
-                    "Position",
-                    "Drag the rail along its edge, or put it back in the middle".to_string(),
+                    tr!("Position"),
+                    tr!("Drag the rail along its edge, or put it back in the middle").to_string(),
                     "rail middle center drag move reset along the edge to the other one",
                     None,
                 ),
-                ("Take an answer back for", "Esc takes a picked answer back".to_string(), "undo esc", None),
+                (tr!("Take an answer back for"), tr!("Esc takes a picked answer back").to_string(), "undo esc", None),
                 (
-                    "Show agents started outside Cursio",
-                    crate::os_words::system_words("In iTerm or an editor\u{2019}s terminal, once set up").to_string(),
+                    tr!("Show agents started outside Cursio"),
+                    tr!(crate::os_words::system_words(tr_const!("In iTerm or an editor\u{2019}s terminal, once set up"))).to_string(),
                     "outside elsewhere iterm cursor vscode terminal ssh under the others with the app they run in",
                     None,
                 ),
@@ -4657,8 +4677,8 @@ impl SettingsView {
             Page::Computers => {
                 let words = page_words::COMPUTERS_WORDS;
                 let mut rows = vec![
-                    ("Your computers", String::new(), words, None),
-                    ("Add a computer", String::new(), words, None),
+                    (tr!("Your computers"), String::new(), words, None),
+                    (tr!("Add a computer"), String::new(), words, None),
                     (page_words::name_this_computer(), String::new(), this_mac_name_row::THIS_MAC_NAME_WORDS, None),
                 ];
                 // The row `Only online` stands once the list has a computer (`computers_items`): the table has it under the same condition.
@@ -4671,33 +4691,33 @@ impl SettingsView {
             Page::Plugins => {
                 if !self.plugins.known {
                     return vec![(
-                        "Plugins",
+                        tr!("Plugins"),
                         String::new(),
                         "plugins plugin small programs commands chips tabs extensions older server app quit end sessions",
                         None,
                     )];
                 }
                 let mut entries = vec![(
-                    "Plugins",
+                    tr!("Plugins"),
                     String::new(),
                     "plugins plugin small programs commands chips tabs extensions new write agent reload all folder",
                     None,
                 )];
                 if self.plugins.asking.as_ref().is_some_and(|asking| self.plugins.list.iter().any(|plugin| &plugin.id == asking)) {
-                    entries.push(("Turn on a plugin", String::new(), "plugins turn on enable trust approve code runs account", None));
+                    entries.push((tr!("Turn on a plugin"), String::new(), "plugins turn on enable trust approve code runs account", None));
                 }
                 if self.plugins.list.is_empty() {
-                    entries.push(("No plugins yet", String::new(), "plugins none empty folder config cursio plugins new", None));
+                    entries.push((tr!("No plugins yet"), String::new(), "plugins none empty folder config cursio plugins new", None));
                 } else {
                     entries.push((
-                        "Installed plugins",
+                        tr!("Installed plugins"),
                         String::new(),
                         "plugins installed running off failed needs approval invalid safe mode reload logs switch settings update rollback",
                         None,
                     ));
                 }
                 entries.push((
-                    "Get plugins",
+                    tr!("Get plugins"),
                     String::new(),
                     "plugins get install url github repository folder catalog check updates outdated",
                     None,
@@ -5191,7 +5211,7 @@ fn group_head(over: Over, theme: &Theme) -> AnyElement {
                 .items_center()
                 .text_size(px(GROUP_NAME_SIZE))
                 .text_color(theme.text_faint)
-                .child(name),
+                .child(tr!(name)),
             move || format!("settings-group-{}", name.to_lowercase()),
         )
         .into_any_element(),
@@ -5231,12 +5251,12 @@ const PC_KEYS_WORDS: &str = "hotkey global keys any app altgr ctrl alt summon an
 /// that the two never differ.
 fn shortcut_name(which: Shortcut) -> &'static str {
     match which {
-        Shortcut::Window => "Show Cursio",
-        Shortcut::Dictation => "Dictation key",
-        Shortcut::Agents => "Answer agents",
-        Shortcut::Region => "Point at the screen",
-        Shortcut::NextWaiting => "Next agent that waits",
-        Shortcut::QuickEntry => "Quick Entry",
+        Shortcut::Window => tr!("Show Cursio"),
+        Shortcut::Dictation => tr!("Dictation key"),
+        Shortcut::Agents => tr!("Answer agents"),
+        Shortcut::Region => tr!("Point at the screen"),
+        Shortcut::NextWaiting => tr!("Next agent that waits"),
+        Shortcut::QuickEntry => tr!("Quick Entry"),
         Shortcut::Capture => tr!("Capture the window in front"),
     }
 }
@@ -5248,7 +5268,7 @@ fn dock_counts_pick(counts: Option<config::DockCounts>) -> Pick {
 
 /// A number of seconds, or that it is off.
 fn seconds_shown(seconds: u64) -> String {
-    if seconds == 0 { "Off".to_string() } else { crate::elapsed::took_secs(seconds) }
+    if seconds == 0 { tr!("Off").to_string() } else { crate::elapsed::took_secs(seconds) }
 }
 
 /// The step below a number of seconds, on the steps of the stepper, when there
@@ -5278,9 +5298,12 @@ pub(crate) fn describe_key(on: bool, spec: &str) -> String {
 /// empty well says that as well as the word `Off` did, and every well of the page is then one look, a well with keys in it or none.
 fn shortcut_shown(recording: bool, on: bool, spec: &str) -> String {
     if recording {
-        "Press the keys\u{2026}".to_string()
+        tr!("Press the keys\u{2026}").to_string()
     } else if !on {
         String::new()
+    } else if hotkey::parse(spec).is_err() {
+        // The dump says it in English (`describe_key`, which the scripts read); a person is told in the window's language, with the spec put in first.
+        tr_f!("{keys} (not valid)", keys = format!("{spec:?}"))
     } else {
         describe_key(true, spec)
     }
@@ -5328,8 +5351,8 @@ impl Render for SettingsView {
         // The head says which page this is, and while a search runs how much it found: nothing more. (What was looked for is in
         // the field, and a search that found nothing says so below, where the results would be.)
         let (title, about) = if searching {
-            let about = if found.is_empty() { String::new() } else { format!("{} found", found.len()) };
-            ("Search", about)
+            let about = if found.is_empty() { String::new() } else { tr_f!("{} found", found.len()) };
+            (tr!("Search"), about)
         } else {
             (self.page.title(), String::new())
         };
@@ -5375,11 +5398,11 @@ impl Render for SettingsView {
                     controls::state_block(
                         controls::Phase::Empty,
                         controls::Room::Page,
-                        format!("No setting matches \u{201c}{query}\u{201d}"),
+                        tr_f!("No setting matches \u{201c}{query}\u{201d}", query = query),
                         &theme,
                     )
                     .icon(assets::SEARCH)
-                    .hint("Try another word, or look through the pages at the left")
+                    .hint(tr!("Try another word, or look through the pages at the left"))
                     .named("state-settings-search"),
                 )
             });
@@ -5518,7 +5541,7 @@ impl Render for SettingsView {
 /// system the window runs on writes one (a disk of Windows has a letter, and a folder in it a backslash: `C:\Work\git`).
 fn say_it_from_words() -> String {
     let at_the_root = if crate::keymap::windows::windows_keys() { "C:\\Work\\git" } else { "/srv/git" };
-    format!("Say it from the home folder (~/code) or from the root of the disk ({at_the_root})")
+    tr_f!("Say it from the home folder (~/code) or from the root of the disk ({at_the_root})", at_the_root = at_the_root)
 }
 
 /// Which of the folders are not folders. It asks the disk of each, so it is for a thread that is not the window's.
@@ -5532,16 +5555,13 @@ fn missing_folders(folders: &[std::path::PathBuf]) -> Vec<std::path::PathBuf> {
 fn roots_found_line(found: Option<&[std::path::PathBuf]>, any_named: bool) -> Option<String> {
     match (found, any_named) {
         (_, false) => None,
-        (None, true) => Some("Looking for git repositories\u{2026}".to_string()),
-        (Some([]), true) => Some("No git repository found in these folders".to_string()),
+        (None, true) => Some(tr!("Looking for git repositories\u{2026}").to_string()),
+        (Some([]), true) => Some(tr!("No git repository found in these folders").to_string()),
         (Some(found), true) => {
             let names: Vec<String> = found.iter().take(8).map(|project| projects::name_of(project)).collect();
             let more = found.len().saturating_sub(names.len());
-            let mut text = format!("Found {}: {}", found.len(), names.join(", "));
-            if more > 0 {
-                text.push_str(&format!(" and {more} more"));
-            }
-            Some(text)
+            let list = names.join(", ");
+            Some(if more > 0 { tr_f!("Found {}: {} and {more} more", found.len(), list, more = more) } else { tr_f!("Found {}: {}", found.len(), list) })
         }
     }
 }

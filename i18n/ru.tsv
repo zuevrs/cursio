@@ -210,3 +210,11 @@ and {} more in Review	и ещё {} в Review
 {count} File Changed	{count} файл изменён	{count} файла изменено	{count} файлов изменено
 {count}{more} row	{count}{more} строка	{count}{more} строки	{count}{more} строк
 {count} column	{count} столбец	{count} столбца	{count} столбцов
+Integrations	Интеграции
+Usage and limits	Использование и лимиты
+Say where ssh goes: user@host, or a name from your ssh config	Скажите, куда идёт ssh: user@host или имя из ssh config
+There is one with that name already	Такое имя уже есть
+Already added as {shown}	Уже добавлен как {shown}
+Multiplies wheel and trackpad; Option on a wheel is five times faster	Умножает колесо и трекпад; Option на колесе — в пять раз быстрее
+{keys} (not valid)	{keys} (недопустимо)
+{points} pt	{points} пт
