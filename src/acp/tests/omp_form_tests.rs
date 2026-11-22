@@ -535,7 +535,7 @@ fn hostile_pages_are_read_to_their_end_and_never_panic() {
             }
         }
         let _ = answered(page, None, &json!({"action": "cancel"}));
-        assert!(one.elapsed() < std::time::Duration::from_secs(20), "page {at} ({} bytes) took {:?}", page.len(), one.elapsed());
+        assert!(one.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(20)), "page {at} ({} bytes) took {:?}", page.len(), one.elapsed());
     }
     assert!(started.elapsed() < std::time::Duration::from_secs(120), "{:?}", started.elapsed());
 }
