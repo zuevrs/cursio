@@ -1174,7 +1174,8 @@ fn run_setup(shell: &Path, flags: &[&str], new: &Path, top: &Path, name: &str, c
     };
     let mut process = crate::os_exec::command(shell);
     process.args(flags);
-    crate::os_shell::push_line(&mut process, shell, command);
+    // A line that begins in quotes is a string to PowerShell and no command (`"C:\Program Files\x.exe" --a`): the call operator makes it the one it was written as (`limits::spelt_for`).
+    crate::os_shell::push_line(&mut process, shell, &crate::limits::spelt_for(shell, command));
     process
         .current_dir(new)
         .env("CURSIO_WORKTREE", new)

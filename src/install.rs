@@ -490,9 +490,15 @@ fn hold_within(folder: &Path, wait: std::time::Duration) -> Option<std::fs::File
     }
 }
 
+/// The attributes of a file of Windows that stay with it when it is written again: Hidden and System (`C:\Users\me\.claude\settings.json` that a person hid so that it stays out of
+/// the way), which a new file has not unless it is made with them. The others (Archive, which every new file has, and Read-only, which is refused before the write) are not carried.
+#[cfg(windows)]
+const KEPT_ATTRIBUTES: u32 = 0x2 | 0x4;
+
 /// A new, empty file for what `target` is to say next, made with the mode that `target` has from its first moment. One made with
 /// the default mode and given the old one after the writing is readable by others for as long as the writing takes, and that
-/// is a config with a token in it. What a crash left at `staging` is taken away, not written into.
+/// is a config with a token in it. What a crash left at `staging` is taken away, not written into. On Windows it is made with the Hidden and System attributes that `target`
+/// has (a file replaced by it would have lost them: `KEPT_ATTRIBUTES`).
 pub(crate) fn staging_file(staging: &Path, target: &Path) -> std::io::Result<std::fs::File> {
     use crate::os_fs::{OpenOptionsExt as _, PermissionsExt as _};
     let mode = std::fs::metadata(target).ok().map(|metadata| metadata.permissions().mode() & 0o7777);
@@ -501,6 +507,14 @@ pub(crate) fn staging_file(staging: &Path, target: &Path) -> std::io::Result<std
     options.write(true).create_new(true);
     if let Some(mode) = mode {
         options.mode(mode);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt as _;
+        let kept = std::fs::metadata(target).map_or(0, |metadata| metadata.file_attributes() & KEPT_ATTRIBUTES);
+        if kept != 0 {
+            std::os::windows::fs::OpenOptionsExt::attributes(&mut options, kept);
+        }
     }
     let file = options.open(staging)?;
     // The mask of the process takes bits off the mode that a file is made with; the old file's own are what this one has.
@@ -531,11 +545,103 @@ fn refuse_read_only(path: &Path, target: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether `path` is a device that the system has under a name in every folder, and so no file to write into or to read a text from: on Windows `NUL` and `CON` (`C:\any\folder\NUL` is
+/// the null device). They open, but have no metadata ("Incorrect function"), so the question `is_file` comes back as an error and a guard of the form `metadata(path)` and `is_file` let them
+/// by, and the open that followed failed in the system's words. A path that is not there is none (a config is made from the template then), and nor is a path that cannot be opened for another
+/// reason: the open that follows says why.
+pub(crate) fn is_a_device_without_metadata(path: &Path) -> bool {
+    use crate::os_fs::OpenOptionsExt as _;
+    let Err(error) = std::fs::metadata(path) else { return false };
+    if error.kind() == std::io::ErrorKind::NotFound {
+        return false;
+    }
+    std::fs::OpenOptions::new().read(true).custom_flags(crate::os_fs::O_NONBLOCK).open(path).is_ok_and(|file| file.metadata().is_err())
+}
+
+/// Whether the file at `path` is JSON by its name, which is what the agents' settings files are (`settings.json`, `hooks.json`, `.claude.json`).
+fn is_json(path: &Path) -> bool {
+    path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("json"))
+}
+
+/// The number of a JSON text (the digits as the file has them) that would not come back as it is when the text is read and written again here, if there is one; strings are not looked in. The
+/// reader keeps a number as an `i64`, a `u64` or an `f64` and writes it from there (`serde_json` is not built with `arbitrary_precision`), so an integer of more than 19 digits would be written
+/// `1.2345678901234568e29` and a decimal of more than 17 digits with its last ones changed, with nothing said.
+fn first_lossy_number(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut at = 0;
+    let mut in_string = false;
+    while at < bytes.len() {
+        let byte = bytes[at];
+        if in_string {
+            match byte {
+                b'\\' => at += 1,
+                b'"' => in_string = false,
+                _ => {}
+            }
+            at += 1;
+            continue;
+        }
+        match byte {
+            b'"' => {
+                in_string = true;
+                at += 1;
+            }
+            b'-' | b'0'..=b'9' => {
+                let end = at + bytes[at..].iter().take_while(|byte| matches!(**byte, b'-' | b'+' | b'.' | b'e' | b'E' | b'0'..=b'9')).count();
+                let token = &text[at..end];
+                if !number_is_kept(token) {
+                    return Some(token.to_string());
+                }
+                at = end;
+            }
+            _ => at += 1,
+        }
+    }
+    None
+}
+
+/// Whether a number of a JSON text, as the file has it, is written back with the same value and the same kind: an integer that an `i64` or a `u64` holds, or a decimal whose digits are the digits
+/// of the `f64` it is read as (`decimal_of`).
+fn number_is_kept(token: &str) -> bool {
+    if !token.contains(['.', 'e', 'E']) {
+        return token.parse::<i64>().is_ok() || token.parse::<u64>().is_ok();
+    }
+    let Ok(value) = token.parse::<f64>() else { return false };
+    let Some(written) = serde_json::Number::from_f64(value) else { return false };
+    decimal_of(token).is_some_and(|read| decimal_of(&written.to_string()) == Some(read))
+}
+
+/// A JSON number as its sign, its digits with no zero at either end, and the power of ten they are multiplied by: two spellings of one value come out the same (`1.5e3` and `1500.0`), and
+/// zero has no sign.
+fn decimal_of(token: &str) -> Option<(bool, String, i64)> {
+    let (negative, rest) = match token.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, token),
+    };
+    let (mantissa, power) = match rest.split_once(['e', 'E']) {
+        Some((mantissa, power)) => (mantissa, power.parse::<i64>().ok()?),
+        None => (rest, 0),
+    };
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let digits = format!("{whole}{fraction}");
+    let power = power - i64::try_from(fraction.len()).ok()?;
+    let from_first = digits.trim_start_matches('0');
+    let kept = from_first.trim_end_matches('0');
+    if kept.is_empty() {
+        return Some((false, String::new(), 0));
+    }
+    Some((negative, kept.to_string(), power + i64::try_from(from_first.len() - kept.len()).ok()?))
+}
+
 fn rewrite_with(
     path: &Path,
     edit: impl FnOnce(Option<&str>) -> Result<Option<String>, String>,
     keep: Backup,
 ) -> Result<Wrote, String> {
+    // A device is no file: refused before a turn is taken (a lock is made in its folder) or anything is read from it.
+    if is_a_device_without_metadata(path) {
+        return Err(tr_f!("{path} is not a file, so nothing is written to it", path = path.display()));
+    }
     let target = target_of(path)?;
     let _held = hold(&target);
     let before = match crate::os_fs::read_text(&target) {
@@ -546,6 +652,16 @@ fn rewrite_with(
     let Some(after) = edit(before.as_deref()).map_err(|problem| format!("{} {problem}", path.display()))? else {
         return Ok(Wrote::Nothing);
     };
+    // The text that was read is written again from what was made of it, and a number that is not kept in that is not the person's number any more: the file is left as it is.
+    if is_json(path)
+        && let Some(number) = before.as_deref().and_then(first_lossy_number)
+    {
+        return Err(tr_f!(
+            "{path} has a number that cannot be written back as it is ({number}), so nothing was changed; make it a string, or give it fewer digits, then try again",
+            path = path.display(),
+            number = number
+        ));
+    }
     refuse_read_only(path, &target)?;
     // Whatever fails below, the file that was there is still as it was: the new one is made beside it and takes its place last.
     let io = |error: std::io::Error| format!("{}; nothing was changed", crate::io_words::cannot("write", path.display(), &error));

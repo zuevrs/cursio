@@ -501,24 +501,110 @@ fn is_windows_name(program: &str) -> bool {
     matches!(program.rsplit(['\\', '/']).next(), Some("cursio.cmd" | "cursio.exe"))
 }
 
+/// How long the status line that the user had may take to print before it is given up (`run_original_within`): the bar of Claude Code is redrawn at every
+/// message, and a line that does not end is no line that will print. A line that works takes a second or two (PowerShell starts in one, and a computer that is busy with
+/// builds and a virus scan takes ten for a line that starts two of them: the tests of this file met that), so the limit is far over what a line needs and is only for one that never ends.
+const ORIGINAL_MOST: Duration = Duration::from_secs(30);
+
+/// `line` as the shell that is to read it needs it said. The line of the status bar is what the person wrote for the shell that Claude Code runs it in; PowerShell reads a
+/// line that begins in quotes as a string and then words that are no command (`"C:\Program Files\x.exe" --a` prints nothing), and the call operator `&` makes it
+/// the command it was meant as. Every other line, and every other shell (sh, `cmd`, a bash), reads it as it is.
+pub(crate) fn spelt_for(shell: &Path, line: &str) -> String {
+    let begins = line.trim_start();
+    if crate::os_shell::dialect_of(shell) == crate::os_shell::Dialect::PowerShell && begins.starts_with(['"', '\'']) {
+        format!("& {begins}")
+    } else {
+        line.to_string()
+    }
+}
+
+/// The bash of Git for Windows that stands beside this `git`: Git installs `cmd\git.exe` (and `bin\git.exe`, and `mingw64\bin\git.exe`) and the shell that Claude Code runs a
+/// status line in at `bin\bash.exe` or `usr\bin\bash.exe` of the same root. Only that root is looked in: the `bash.exe` of the system folder starts WSL, which is another
+/// computer's shell with other paths, and a git that is not one of Git for Windows' has none beside it.
+#[cfg(any(windows, test))]
+pub(crate) fn git_bash_beside(git: &Path) -> Option<PathBuf> {
+    let named = |folder: &Path| folder.file_name().map(|name| name.to_string_lossy().to_ascii_lowercase());
+    let folder = git.parent()?;
+    let mut root = folder.parent()?;
+    match named(folder)?.as_str() {
+        "cmd" => {}
+        "bin" => {
+            if matches!(named(root).as_deref(), Some("mingw64" | "mingw32" | "clangarm64")) {
+                root = root.parent()?;
+            }
+        }
+        _ => return None,
+    }
+    [root.join("bin").join("bash.exe"), root.join("usr").join("bin").join("bash.exe")].into_iter().find(|bash| bash.is_file())
+}
+
+/// The shell that Claude Code runs a status line in on Windows, as far as it can be found: the file that `CLAUDE_CODE_GIT_BASH_PATH` names (its own variable for it,
+/// `variable` is its value) where there is one, else the bash that stands beside the `git` that Cursio found. None where neither is a file, and the caller goes on with the shell of
+/// the pane.
+#[cfg(any(windows, test))]
+pub(crate) fn claude_bash_in(variable: Option<std::ffi::OsString>, git: Option<&Path>) -> Option<PathBuf> {
+    variable.filter(|named| !named.is_empty()).map(PathBuf::from).filter(|file| file.is_file()).or_else(|| git.and_then(git_bash_beside))
+}
+
+/// The shell that runs the status line of the person, and the line as that shell reads it. On a Unix `/bin/sh`, as it was written out in place. On Windows the line was written
+/// for the bash that Claude Code starts it with (`bash ~/.claude/statusline.sh` is no line of PowerShell), so it goes to that bash where Cursio finds it (`claude_bash_in`: Claude
+/// Code's own variable, else Git's), and where it does not, to the shell of the pane, with the call operator put in front of a line that begins in quotes (`spelt_for`).
+fn original_shell(command: &str) -> (PathBuf, String) {
+    #[cfg(windows)]
+    if let Some(bash) = claude_bash_in(std::env::var_os("CLAUDE_CODE_GIT_BASH_PATH"), crate::disk::git().as_deref()) {
+        return (bash, command.to_string());
+    }
+    let shell = crate::os_shell::plain_shell();
+    let line = spelt_for(&shell, command);
+    (shell, line)
+}
+
 /// Runs the status line command that the user had, with what Claude Code gave, and gives back what it printed, as
 /// it was.
 fn run_original(command: &str, input: &[u8]) -> Option<Vec<u8>> {
+    run_original_within(command, input, ORIGINAL_MOST)
+}
+
+/// `run_original` for a limit that is given. A line that has not printed all it has by then is ended and is no line: None, as for a line that cannot be started, so that
+/// what the bar says is the limits that Cursio has. What it printed when it ended in time is given back as it was, whatever its code.
+pub(crate) fn run_original_within(command: &str, input: &[u8], limit: Duration) -> Option<Vec<u8>> {
     // (It is told that it is inside Cursio's: see `statusline_command`.)
-    let shell = crate::os_shell::plain_shell();
+    let (shell, line) = original_shell(command);
     let mut original = crate::os_exec::command(&shell);
     original.args(crate::os_shell::command_args(&shell));
-    crate::os_shell::push_line(&mut original, &shell, command);
+    crate::os_shell::push_line(&mut original, &shell, &line);
     let mut child = original.env(INSIDE, "1").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let mut stdin = child.stdin.take()?;
+    let mut stdout = child.stdout.take()?;
     let input = input.to_vec();
-    // A thread gives it what it is to read, so that a command that prints before it has read all of it does not wait on us.
-    let writer = std::thread::spawn(move || {
+    // A thread gives it what it is to read, so that a command that prints before it has read all of it does not wait on us. It is not waited for: a line that
+    // never reads what it was given leaves it at the end of its pipe, which breaks when the line is ended.
+    std::thread::spawn(move || {
         let _ = stdin.write_all(&input);
     });
-    let output = child.wait_with_output().ok()?;
-    let _ = writer.join();
-    Some(output.stdout)
+    // Another reads what it prints, to the end of its pipe, and hands it over: the wait for it is the limit.
+    let (sender, printed) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = stdout.read_to_end(&mut bytes);
+        let _ = sender.send(bytes);
+    });
+    let began = Instant::now();
+    let Ok(bytes) = printed.recv_timeout(limit) else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return None;
+    };
+    // The end of its pipe is the end of the line, nearly always; one that closed it and goes on is given what is left of its time, and ended after it.
+    while child.try_wait().ok().flatten().is_none() {
+        if began.elapsed() >= limit {
+            let _ = child.kill();
+            let _ = child.wait();
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    Some(bytes)
 }
 
 /// A short word of what was told: `5h 24% · 7d 41%`.

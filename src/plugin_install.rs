@@ -2,7 +2,8 @@
 //! (`rollback`), remote staleness checks (`outdated`), and catalog search (`search`).
 //!
 //! All git operations invoke the system `git` binary with `GIT_TERMINAL_PROMPT=0`,
-//! `-c core.hooksPath=/dev/null` (so repository hooks never execute), `Stdio::piped()`,
+//! `-c core.hooksPath=` the null device of the system (`/dev/null`, `NUL` on Windows, so repository hooks never execute),
+//! on Windows `-c credential.helper=` (no helper opens a window), `Stdio::piped()`,
 //! `.process_group(0)`, and a hard timeout that kills the entire process group on expiry.
 
 use crate::config::{self, Config};
@@ -458,11 +459,49 @@ fn resolve_bare_name_in_catalogs(name: &str, opts: &InstallOptions) -> Result<Re
     }
 }
 
-/// Runs `git` with `GIT_TERMINAL_PROMPT=0`, `-c core.hooksPath=/dev/null`, `Stdio::piped()`,
+/// Runs `git` with `GIT_TERMINAL_PROMPT=0`, `-c core.hooksPath=` the null device of the system (`git_leading_args`), `Stdio::piped()`,
 /// `.process_group(0)`, and a hard timeout that kills the process group on expiry. The program is the git that `disk::git` found, run by
 /// its way from the root; where none is found nothing is run (fix114 q1).
 pub fn run_git_command(args: &[&str], cwd: Option<&Path>, timeout: Duration) -> Result<String, String> {
     run_git_with(crate::disk::git(), std::env::var_os("PATH"), args, cwd, timeout)
+}
+
+/// The arguments that stand before what is asked of git, whatever that is: no hook of the repository runs (`core.hooksPath` is the null device of the system, `/dev/null` on a Unix and
+/// `NUL` on Windows), no file system monitor is started, and a clone from a folder is allowed. On Windows no credential helper is asked either: the Git for Windows that a PC has names
+/// `helper-selector` in its system config, which opens a window to ask which account to use, and a clone or a fetch of the installer must never wait for a person at a window (nothing
+/// here may ask for one: `GIT_TERMINAL_PROMPT=0` and `GIT_ASKPASS` do not stop it). An empty `credential.helper` clears the list of helpers, the system's too. A Unix has no such helper in
+/// the config of git as it is given, and keeps what its system has.
+pub(crate) fn git_leading_args(windows: bool) -> Vec<String> {
+    let mut args = vec![
+        "-c".to_string(),
+        format!("core.hooksPath={}", crate::os_paths::null_device()),
+        "-c".to_string(),
+        "core.fsmonitor=false".to_string(),
+        "-c".to_string(),
+        "protocol.file.allow=always".to_string(),
+    ];
+    if windows {
+        args.extend(["-c".to_string(), "credential.helper=".to_string()]);
+    }
+    args
+}
+
+/// The command that `run_git_with` starts, built and not started: the program, the environment that it is given whole (nothing of ours is added), the arguments that
+/// stand before the ones that were asked for, and the folder it works in. A test reads the list of its arguments and runs none of it.
+pub(crate) fn git_command(git: &Path, env_vars: &BTreeMap<String, String>, args: &[&str], cwd: Option<&Path>) -> std::process::Command {
+    let mut cmd = crate::os_exec::command(git);
+    cmd.env_clear()
+        .envs(env_vars)
+        .args(git_leading_args(cfg!(windows)))
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    crate::os_process::own_group(&mut cmd);
+    if let Some(dir) = cwd {
+        cmd.current_dir(dir);
+    }
+    cmd
 }
 
 /// `run_git_command` with the git that was found and the PATH of the process handed in, so that a test needs no change of the environment.
@@ -491,24 +530,7 @@ fn run_git_with(
 
     // A git that nobody found is not started as the bare name `git`: the system would look that up on the PATH of whatever started Cursio.
     let git_bin = git.ok_or_else(|| crate::disk::GIT_NOT_INSTALLED.to_string())?;
-    let mut cmd = crate::os_exec::command(git_bin);
-    cmd.env_clear()
-        .envs(&env_vars)
-        .arg("-c")
-        .arg(format!("core.hooksPath={}", crate::os_paths::null_device()))
-        .arg("-c")
-        .arg("core.fsmonitor=false")
-        .arg("-c")
-        .arg("protocol.file.allow=always")
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    crate::os_process::own_group(&mut cmd);
-
-    if let Some(dir) = cwd {
-        cmd.current_dir(dir);
-    }
+    let mut cmd = git_command(&git_bin, &env_vars, args, cwd);
 
     let mut child = cmd.spawn().map_err(|e| crate::io_words::not_started("git", &e))?;
     let pid = child.id();

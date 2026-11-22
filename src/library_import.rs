@@ -103,6 +103,10 @@ pub fn read_regular_capped(path: &Path, most: u64) -> Result<String, String> {
     use std::io::Read as _;
     use crate::os_fs::OpenOptionsExt as _;
     let io = |error: std::io::Error| crate::io_words::cannot("read", path.display(), &error);
+    // A device that Windows has under a name in every folder (`NUL`, `CON`) opens but has no metadata: it is no file, and the person is told so, not what the system says of the call.
+    if crate::install::is_a_device_without_metadata(path) {
+        return Err(format!("{} is not a regular file", path.display()));
+    }
     let meta = std::fs::metadata(path).map_err(io)?;
     if !meta.is_file() {
         return Err(format!("{} is not a regular file", path.display()));

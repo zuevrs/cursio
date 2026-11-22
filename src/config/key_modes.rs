@@ -99,9 +99,11 @@ impl KeyModes {
         read
     }
 
-    /// The mode with this name, as the id `key-mode:NAME` says it (the case of the letters does not matter).
+    /// The mode with this name, as the id `key-mode:NAME` says it (the case of the letters does not matter, for any letter: the way the twice-check of `read_one` lowers them, so
+    /// that two names it takes for one are one here too, and `Работа` is found by `работа`).
     pub fn named(&self, name: &str) -> Option<&KeyMode> {
-        self.modes.iter().find(|mode| mode.name.eq_ignore_ascii_case(name))
+        let wanted = name.to_lowercase();
+        self.modes.iter().find(|mode| mode.name.to_lowercase() == wanted)
     }
 }
 

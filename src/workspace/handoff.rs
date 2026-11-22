@@ -582,12 +582,23 @@ impl Workspace {
             Some(path) => handoff::first_prompt(from, &folder, Where::File(path)),
             None => handoff::first_prompt(from, &folder, Where::Inline(&markdown)),
         };
+        let mut no_spelling = false;
         let line = if target.chat {
             target.command.clone()
         } else {
+            // What is typed is spelt for the shell that the new tab starts with: a PowerShell reads a `'` doubled and not as sh writes it, and `cmd` reads a `"`.
+            // Another computer's tab is what it always was, a POSIX one: this PC's shell says nothing of the shell there.
+            let dialect = if self.machine.is_some() { crate::os_shell::Dialect::Posix } else { handoff::tab_dialect() };
             // The new tab is opened in the folder of the source; an agent that would leave the home folder is told to stay in it (`launch_folder`).
-            let command = source.cwd.as_deref().map_or_else(|| target.command.clone(), |dir| handoff::command_kept_in(&target.command, dir));
-            handoff::terminal_with_prompt(target.product, &command, &prompt)
+            let command = source.cwd.as_deref().map_or_else(|| target.command.clone(), |dir| handoff::command_kept_in_for(dialect, &target.command, dir));
+            match handoff::terminal_with_prompt_for(dialect, target.product, &command, &prompt) {
+                Some(line) => line,
+                // A line break is a key to the line editor of PowerShell and `cmd`: the agent is started without the message, and the person is told below.
+                None => {
+                    no_spelling = true;
+                    command
+                }
+            }
         };
         self.open_tab(source.cwd.clone(), Some(format!("{line}\r")), window, cx);
         let pane = self.tabs.get(self.active).map(|tab| tab.focused);
@@ -608,6 +619,10 @@ impl Workspace {
                 }
             }
             None => cx.emit(WorkspaceEvent::Tell(words)),
+        }
+        // Said last, so that it is what stays on the screen: the agent has no brief and the person has to give it one.
+        if no_spelling {
+            cx.emit(WorkspaceEvent::Tell(no_spelling_of_brief_words(&target.label)));
         }
         cx.notify();
     }
@@ -760,6 +775,11 @@ pub(super) fn session_file_missing_words() -> String {
 /// The file of a past session was there and could not be read into a brief: nothing was handed off, and the same way on.
 pub(super) fn hand_off_failed_words() -> String {
     crate::io_words::with_next("That session could not be read: nothing was handed off", "Open the session in a tab, then hand it off from there")
+}
+
+/// The first message of a hand-off has no spelling in the shell of the new tab (a line break, in PowerShell or `cmd`): the agent was started without it.
+fn no_spelling_of_brief_words(agent: &str) -> String {
+    tr_f!("{agent} was started without the hand-off brief: this shell cannot take a message of several lines as its first one", agent = agent)
 }
 
 pub(super) fn unsent_brief_words(saved: Option<&Path>) -> String {
