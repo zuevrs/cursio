@@ -21,7 +21,7 @@ pub(super) const THIS_MAC_KEY: &str = "__this_mac__";
 pub(super) const ANSWER_ROOM: f32 = 34.0;
 
 /// What the button that puts Cursio on a computer says when it is rested on: what it does, since the strip has room for one sentence.
-const INSTALL_TOOLTIP: &str = "Copies this Cursio to ~/.local/bin/cursio there, if it is the same kind of computer";
+const INSTALL_TOOLTIP: &str = tr_const!("Copies this Cursio to ~/.local/bin/cursio there, if it is the same kind of computer");
 
 /// What the row `Only online` says under its title (his A1046c), and what the search matches it against: the page's row and the search's table share them. The line says what the switch does in the page's one
 /// sentence: no full stop, no more than 72 letters.
@@ -129,7 +129,7 @@ fn capital(words: &str) -> String {
 
 /// The refusal that is about the name and not about the address: it stands under the name's box, and every other one under the
 /// address's (P3-18 of the third audit: "That address is not valid" stood under the name box, two lines from the address it was about).
-pub(super) const NAME_TAKEN: &str = "There is one with that name already";
+pub(super) const NAME_TAKEN: &str = tr_const!("There is one with that name already");
 
 /// A sentence for a place that may wrap it: its last two words are joined by a no-break space, so that no word is left alone on the
 /// last line (P3-16 of the third audit: at 640 points `is.` stood by itself under "Cursio is not on that computer. Install it there,
@@ -150,12 +150,12 @@ pub(super) struct Refused {
 
 /// What the form says when nothing is in the address box. It names both forms `remote::is_place` takes, as the box's hint does
 /// (`page_words::MACHINE_HOST_HINT`).
-pub(super) const ADDRESS_MISSING: &str = "Say where ssh goes: user@host, or a name from your ssh config";
+pub(super) const ADDRESS_MISSING: &str = tr_const!("Say where ssh goes: user@host, or a name from your ssh config");
 
 /// What the form says of an address that is no place (a space in it, a dash at its start, a user with no host). It names the same two
 /// forms and not only `not valid`, so that the person knows what to write. One line at 640 points: the row under the box is one line
 /// tall (`NOTE_HEIGHT`) and a second line would stand over `Name it`.
-pub(super) const ADDRESS_NOT_VALID: &str = "That address is not valid: use user@host or an ssh config name";
+pub(super) const ADDRESS_NOT_VALID: &str = tr_const!("That address is not valid: use user@host or an ssh config name");
 
 /// How much of a name `address_taken` shows: the line under the box is one line at 640 points, and a name may be of wide letters.
 const ADDRESS_TAKEN_NAME_MOST: usize = 18;
@@ -167,13 +167,13 @@ const ADDRESS_TAKEN_NAME_MOST: usize = 18;
 pub(super) fn address_taken(name: &str) -> String {
     let name = name.trim();
     if name.is_empty() {
-        return "Already added".to_string();
+        return tr!("Already added").to_string();
     }
     let shown = crate::graphemes::head(name, ADDRESS_TAKEN_NAME_MOST);
     if shown.len() < name.len() {
-        format!("Already added as {}\u{2026}", shown.trim_end())
+        tr_f!("Already added as {}\u{2026}", shown.trim_end())
     } else {
-        format!("Already added as {shown}")
+        tr_f!("Already added as {shown}", shown = shown)
     }
 }
 
@@ -196,7 +196,7 @@ fn cut_name(name: &str) -> String {
 pub(super) fn machine_to_add(name: &str, host: &str, existing: &[MachineConfig]) -> Result<(String, String), Refused> {
     let (name, host) = (name.trim(), host.trim());
     if host.is_empty() {
-        return Err(Refused { note: ADDRESS_MISSING.to_string(), name_made: false });
+        return Err(Refused { note: tr!(ADDRESS_MISSING).to_string(), name_made: false });
     }
     if remote::is_place(host)
         && let Some(one) = existing.iter().find(|one| one.host.trim().eq_ignore_ascii_case(host))
@@ -206,10 +206,10 @@ pub(super) fn machine_to_add(name: &str, host: &str, existing: &[MachineConfig])
     let name_made = name.is_empty();
     let name = if name_made { name_from_host(host) } else { cut_name(name) };
     if !name.is_empty() && existing.iter().any(|one| one.name.trim().eq_ignore_ascii_case(&name)) {
-        return Err(Refused { note: NAME_TAKEN.to_string(), name_made });
+        return Err(Refused { note: tr!(NAME_TAKEN).to_string(), name_made });
     }
     if name.is_empty() || !remote::is_place(host) {
-        return Err(Refused { note: ADDRESS_NOT_VALID.to_string(), name_made: false });
+        return Err(Refused { note: tr!(ADDRESS_NOT_VALID).to_string(), name_made: false });
     }
     Ok((name, host.to_string()))
 }
@@ -351,11 +351,11 @@ pub(super) struct Extras {
 impl Extras {
     pub(super) fn new(theme: Theme, window: &mut Window, cx: &mut Context<SettingsView>) -> Extras {
         let field = |hint: &str, window: &mut Window, cx: &mut Context<SettingsView>| cx.new(|cx| Field::new(hint.to_string(), theme, 13.0, window, cx));
-        let port_here = field("Port here", window, cx);
-        let port_there = field("Port there (the same)", window, cx);
-        let port_label = field("Label, if any", window, cx);
-        let path_here = field(&format!("On {}: a file to send, or the folder to fetch into (Downloads)", crate::this_computer::in_a_sentence()), window, cx);
-        let path_there = field("On that computer: where it goes, or the file to fetch", window, cx);
+        let port_here = field(tr!("Port here"), window, cx);
+        let port_there = field(tr!("Port there (the same)"), window, cx);
+        let port_label = field(tr!("Label, if any"), window, cx);
+        let path_here = field(&tr_f!("On {}: a file to send, or the folder to fetch into (Downloads)", crate::this_computer::in_a_sentence()), window, cx);
+        let path_there = field(tr!("On that computer: where it goes, or the file to fetch"), window, cx);
         let changes = vec![cx.subscribe(&path_there, |this, _, _: &FieldEvent, cx| this.look_far(cx))];
         // Only a scripted picture touches them before the page is open (it shows one reading of this Mac that never changes).
         #[cfg_attr(not(feature = "offscreen"), allow(unused_mut))]
@@ -628,15 +628,15 @@ impl SettingsView {
         // How it goes, and the offers to reconnect or go back, are under the line: it is pressed open for them.
         self.computers.unfolded.insert(name.clone());
         if let Some(command) = remote_update::runs_own_program(&machine) {
-            let said = format!(
+            let said = tr_f!(
                 "{name} runs Cursio from {command}, as its entry in the file says: a build put in ~/.cursio/bin would never be \
-                 used there. Take `command` out of the entry, or bring that program up to date yourself."
+                 used there. Take `command` out of the entry, or bring that program up to date yourself.", name = name, command = command
             );
             self.computers.updates.insert(name, Updating::Failed(said));
             cx.notify();
             return;
         }
-        let first = if back { "Going back\u{2026}".to_string() } else { remote_update::Step::Asking.words() };
+        let first = if back { tr!("Going back\u{2026}").to_string() } else { remote_update::Step::Asking.words() };
         self.computers.updates.insert(name.clone(), Updating::Busy(first));
         cx.notify();
         let (tx, mut rx) = futures::channel::mpsc::unbounded::<Progress>();
@@ -656,7 +656,7 @@ impl SettingsView {
                             let helpers = remote::helper_dirs(&exe);
                             remote_update::update(&job, &remote_update::Platform::own(), &exe, &helpers, crate::BUILD, &mut tell)
                         }
-                        Err(error) => Err(format!("cannot tell where this program is: {}", crate::io_words::why(&error))),
+                        Err(error) => Err(tr_f!("cannot tell where this program is: {}", crate::io_words::why(&error))),
                     }
                 };
                 let _ = tx.unbounded_send(Progress::Done(done));
@@ -709,7 +709,7 @@ impl SettingsView {
         let typed = if remote_text.is_empty() { local.clone() } else { format!("{local}:{remote_text}") };
         let outcome = forward::parse_ports(&typed).and_then(|(local, remote)| {
             if let Some(other) = self.config.forwards.iter().find(|one| one.local == local) {
-                return Err(format!("Port {local} here is forwarded already, for {}.", other.machine));
+                return Err(tr_f!("Port {local} here is forwarded already, for {}.", other.machine, local = local));
             }
             forward::local_free(local)?;
             Ok((local, remote))
@@ -749,7 +749,7 @@ impl SettingsView {
                     match direction {
                         transfer::Direction::Send => {
                             if here.is_empty() {
-                                return Err(format!("Say which file of {} to send.", crate::this_computer::in_a_sentence()));
+                                return Err(tr_f!("Say which file of {} to send.", crate::this_computer::in_a_sentence()));
                             }
                             transfer::prepare_send(&ssh, &machine.host, &local_path(&here), &there)
                         }
@@ -823,11 +823,13 @@ impl SettingsView {
             Err(outcome) => {
                 let (words, failed) = match outcome {
                     Ok(()) => {
-                        let (what, to) = match plan.direction {
-                            transfer::Direction::Send => ("Sent", format!("{name}:{}", plan.to)),
-                            transfer::Direction::Fetch => ("Fetched", plan.to.clone()),
+                        // One whole sentence for each way, with the file, its size and where it went as holes: the verb is not a word to put into a sentence of another shape.
+                        let (from, size) = (base_name(&plan.from), transfer::megabytes(plan.size));
+                        let said = match plan.direction {
+                            transfer::Direction::Send => tr_f!("Sent {} ({}) to {to}.", from, size, to = format!("{name}:{}", plan.to)),
+                            transfer::Direction::Fetch => tr_f!("Fetched {} ({}) to {to}.", from, size, to = plan.to),
                         };
-                        (format!("{what} {} ({}) to {to}.", base_name(&plan.from), transfer::megabytes(plan.size)), false)
+                        (said, false)
                     }
                     Err(failure) => (failure.words(), failure != transfer::Failure::Cancelled),
                 };
@@ -885,7 +887,7 @@ impl SettingsView {
                     let home = home.or_else(|| far.ask(Question::Home).ok().and_then(|told| told.home));
                     let told = transfer::folder_to_list(&folder, home.as_deref())
                         .map(|dir| far.ask(Question::List { dir }))
-                        .unwrap_or_else(|| Err("home is not known".to_string()));
+                        .unwrap_or_else(|| Err(tr!("home is not known").to_string()));
                     (home, told)
                 })
                 .await;
@@ -942,7 +944,7 @@ impl SettingsView {
         self.computers.open = Some((name.to_string(), block));
         self.computers.port_note = None;
         if block == Block::Files {
-            let hint = format!("On {name}: where it goes, or the file to fetch");
+            let hint = tr_f!("On {name}: where it goes, or the file to fetch", name = name);
             self.computers.path_there.update(cx, |field, cx| field.set_placeholder(hint, window, cx));
             self.look_far(cx);
         }
@@ -1118,7 +1120,7 @@ impl SettingsView {
                             .gap(px(controls::SM))
                             .when(reconnect, |row| {
                                 row.child(named(
-                                    widgets::chip(("reconnect-machine", ix), "Reconnect now", true, theme).on_click(
+                                    widgets::chip(("reconnect-machine", ix), tr!("Reconnect now"), true, theme).on_click(
                                         cx.listener(move |_, _: &ClickEvent, _, cx| {
                                             cx.emit(SettingsEvent::ReconnectMachine(reconnect_name.clone()))
                                         }),
@@ -1128,7 +1130,7 @@ impl SettingsView {
                             })
                             .when_some(rollback, |row, build| {
                                 row.child(named(
-                                    widgets::chip(("rollback-machine", ix), SharedString::from(format!("Roll back to {build}")), false, theme)
+                                    widgets::chip(("rollback-machine", ix), SharedString::from(tr_f!("Roll back to {build}", build = build)), false, theme)
                                         .disabled(busy)
                                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                             this.update_machine(&back_name, true, cx)
@@ -1146,7 +1148,7 @@ impl SettingsView {
         let theme = self.theme;
         let shown = self.computers.open.as_ref().filter(|(open, _)| open == name).map(|(_, block)| *block);
         let forwards = self.config.forwards_of(name).len();
-        let ports_label = if forwards == 0 { "Ports".to_string() } else { format!("Ports ({forwards})") };
+        let ports_label = if forwards == 0 { tr!("Ports").to_string() } else { tr_f!("Ports ({forwards})", forwards = forwards) };
         let behind = self.builds.get(name).is_some_and(remote::Build::is_behind);
         let asking = self.asking(name);
         let agents_open = self.agents_there.as_deref() == Some(name);
@@ -1200,7 +1202,7 @@ impl SettingsView {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
             .child(
-                menu_item(("try-machine", ix), format!("try-machine-{ix}"), "Check".into(), false, asking).on_click(cx.listener(
+                menu_item(("try-machine", ix), format!("try-machine-{ix}"), tr!("Check").into(), false, asking).on_click(cx.listener(
                     move |this, _: &ClickEvent, _, cx| {
                         this.computers.menu = None;
                         this.try_machine(&try_name, cx);
@@ -1218,8 +1220,8 @@ impl SettingsView {
                     .gap(px(2.0))
                     .rounded(px(design::R_SMALL))
                     .tooltip(widgets::tip(
-                        "Watch this computer",
-                        Some("Keeps its agents on the rail even when no tab is open"),
+                        tr!("Watch this computer"),
+                        Some(tr!("Keeps its agents on the rail even when no tab is open")),
                         None,
                         theme,
                     ))
@@ -1229,7 +1231,7 @@ impl SettingsView {
                             .items_center()
                             .justify_between()
                             .gap(px(controls::SM))
-                            .child(div().text_size(px(12.5)).text_color(theme.text).child("Watch"))
+                            .child(div().text_size(px(12.5)).text_color(theme.text).child(tr!("Watch")))
                             .child(self.switch_for(
                                 ("watch-machine", ix),
                                 format!("watch-machine-{ix}"),
@@ -1243,11 +1245,11 @@ impl SettingsView {
                             .text_size(px(11.0))
                             .line_height(px(15.0))
                             .text_color(theme.text_dim)
-                            .child("Keeps its agents on the rail when closed"),
+                            .child(tr!("Keeps its agents on the rail when closed")),
                     ),
             )
             .child(
-                menu_item(("agents-machine", ix), format!("agents-machine-{ix}"), "Agents".into(), agents_open, false).on_click(
+                menu_item(("agents-machine", ix), format!("agents-machine-{ix}"), tr!("Agents").into(), agents_open, false).on_click(
                     cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.computers.menu = None;
                         this.toggle_agents_there(&agents_name, cx);
@@ -1255,7 +1257,7 @@ impl SettingsView {
                 ),
             )
             .child(
-                menu_item(("update-machine", ix), format!("update-machine-{ix}"), "Update there".into(), behind, asking).on_click(
+                menu_item(("update-machine", ix), format!("update-machine-{ix}"), tr!("Update there").into(), behind, asking).on_click(
                     cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.computers.menu = None;
                         this.update_machine(&update_name, false, cx);
@@ -1267,7 +1269,7 @@ impl SettingsView {
                     menu_item(
                         ("rollback-machine-menu", ix),
                         format!("rollback-machine-{ix}"),
-                        SharedString::from(format!("Roll back to {build}")),
+                        SharedString::from(tr_f!("Roll back to {build}", build = build)),
                         false,
                         busy,
                     )
@@ -1291,7 +1293,7 @@ impl SettingsView {
                 })),
             )
             .child(
-                menu_item(("files-machine", ix), format!("files-machine-{ix}"), "Files".into(), shown == Some(Block::Files), false)
+                menu_item(("files-machine", ix), format!("files-machine-{ix}"), tr!("Files").into(), shown == Some(Block::Files), false)
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         this.computers.menu = None;
                         this.toggle_block(&files_name, Block::Files, window, cx);
@@ -1354,11 +1356,11 @@ impl SettingsView {
                 let (local, remote_port, on) = (one.local, one.remote, one.on);
                 let state = if on { forward::state(name, local) } else { None };
                 let (word, color, why) = match (&state, on) {
-                    (_, false) => ("off".to_string(), theme.text_faint, None),
-                    (None, true) => ("starts when the computer is open".to_string(), theme.text_dim, None),
-                    (Some(forward::State::Listening), _) => ("listening".to_string(), theme.ok, None),
-                    (Some(forward::State::Starting), _) => ("starting\u{2026}".to_string(), theme.text_dim, None),
-                    (Some(forward::State::Lost(why)), _) => ("lost, trying again".to_string(), theme.warn, Some(why.clone())),
+                    (_, false) => (tr!("off").to_string(), theme.text_faint, None),
+                    (None, true) => (tr!("starts when the computer is open").to_string(), theme.text_dim, None),
+                    (Some(forward::State::Listening), _) => (tr!("listening").to_string(), theme.ok, None),
+                    (Some(forward::State::Starting), _) => (tr!("starting\u{2026}").to_string(), theme.text_dim, None),
+                    (Some(forward::State::Lost(why)), _) => (tr!("lost, trying again").to_string(), theme.warn, Some(why.clone())),
                     (Some(state), _) => (state.word().to_string(), theme.danger, state.why().map(str::to_string)),
                 };
                 let label = one.label.clone().filter(|label| !label.is_empty());
@@ -1393,7 +1395,7 @@ impl SettingsView {
                             .child(div().flex_none().text_size(px(12.0)).text_color(color).child(SharedString::from(word)))
                             .when(failed, |row| {
                                 row.child(named(
-                                    widgets::chip(("forward-retry", local as usize), "Try again", false, theme).on_click(cx.listener(
+                                    widgets::chip(("forward-retry", local as usize), tr!("Try again"), false, theme).on_click(cx.listener(
                                         move |_, _: &ClickEvent, _, cx| {
                                             forward::retry(&retry_name, local);
                                             cx.notify();
@@ -1403,7 +1405,7 @@ impl SettingsView {
                                 ))
                             })
                             .child(named(
-                                widgets::chip(("forward-open", local as usize), "Open", false, theme)
+                                widgets::chip(("forward-open", local as usize), tr!("Open"), false, theme)
                                     .disabled(!on)
                                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.open_url(&open_name))),
                                 move || format!("forward-open-{local}"),
@@ -1429,9 +1431,9 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(controls::SM))
-            .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(format!(
+            .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(tr_f!(
                 "Ports of {name} on {}, open while {name} is",
-                crate::this_computer::in_a_sentence()
+                crate::this_computer::in_a_sentence(), name = name
             ))))
             .children(rows)
             .child(
@@ -1444,7 +1446,7 @@ impl SettingsView {
                     .child(self.text_box("forward-remote", &self.computers.port_there, false, window, cx).w(px(150.0)))
                     .child(self.text_box("forward-label", &self.computers.port_label, false, window, cx).flex_1())
                     .child(named(
-                        widgets::button(("add-forward", ix), "Forward", Kind::Secondary, theme)
+                        widgets::button(("add-forward", ix), tr!("Forward"), Kind::Secondary, theme)
                             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.add_forward(&add_name, window, cx))),
                         move || format!("add-forward-{ix}"),
                     )),
@@ -1476,8 +1478,8 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(controls::SM))
-            .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(format!(
-                "Send a file to {name} or fetch one. Nothing is written over without asking."
+            .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(tr_f!(
+                "Send a file to {name} or fetch one. Nothing is written over without asking.", name = name
             ))))
             .child(self.text_box("files-here", &self.computers.path_here, false, window, cx))
             .child(self.text_box("files-there", &self.computers.path_there, false, window, cx))
@@ -1505,13 +1507,13 @@ impl SettingsView {
                     .items_center()
                     .gap(px(controls::SM))
                     .child(named(
-                        widgets::button(("send-file", ix), "Send \u{2192}", Kind::Secondary, theme)
+                        widgets::button(("send-file", ix), tr!("Send \u{2192}"), Kind::Secondary, theme)
                             .disabled(!idle || here.is_empty())
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.start_moving(&send_name, transfer::Direction::Send, cx))),
                         move || format!("send-file-{ix}"),
                     ))
                     .child(named(
-                        widgets::button(("fetch-file", ix), "\u{2190} Fetch", Kind::Secondary, theme)
+                        widgets::button(("fetch-file", ix), tr!("\u{2190} Fetch"), Kind::Secondary, theme)
                             .disabled(!idle)
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.start_moving(&fetch_name, transfer::Direction::Fetch, cx))),
                         move || format!("fetch-file-{ix}"),
@@ -1532,7 +1534,7 @@ impl SettingsView {
         };
         let line = |text: String, color: Hsla| div().text_size(px(12.0)).line_height(px(17.0)).text_color(color).child(SharedString::from(text));
         match moving {
-            Moving::Preparing { machine } => div().flex().flex_col().child(line(format!("Asking {machine}\u{2026}"), theme.text_dim)),
+            Moving::Preparing { machine } => div().flex().flex_col().child(line(tr_f!("Asking {machine}\u{2026}", machine = machine), theme.text_dim)),
             Moving::Confirming { plan, .. } => div()
                 .flex()
                 .flex_col()
@@ -1543,14 +1545,13 @@ impl SettingsView {
                         .flex()
                         .gap(px(controls::SM))
                         .child(named(
-                            widgets::chip(("transfer-go", ix), "Go on", true, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.confirm_moving(cx))),
+                            widgets::chip(("transfer-go", ix), tr!("Go on"), true, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.confirm_moving(cx))),
                             move || format!("transfer-go-{ix}"),
                         ))
-                        .child(cancel("Cancel", cx)),
+                        .child(cancel(tr!("Cancel"), cx)),
                 ),
             Moving::Underway { plan, done, cancel: flag, .. } => {
                 let fraction = if plan.size == 0 { 1.0 } else { (*done as f32 / plan.size as f32).clamp(0.0, 1.0) };
-                let verb = if plan.direction == transfer::Direction::Send { "Sending" } else { "Fetching" };
                 let ending = flag.load(Ordering::SeqCst);
                 div()
                     .flex()
@@ -1558,9 +1559,12 @@ impl SettingsView {
                     .gap(px(controls::XS))
                     .child(line(
                         if ending {
-                            "Stopping\u{2026}".to_string()
+                            tr!("Stopping\u{2026}").to_string()
+                        } else if plan.direction == transfer::Direction::Send {
+                            // A whole sentence for each way, not a verb put into one.
+                            tr_f!("Sending {}: {} of {}", base_name(&plan.from), transfer::megabytes(*done), transfer::megabytes(plan.size))
                         } else {
-                            format!("{verb} {}: {} of {}", base_name(&plan.from), transfer::megabytes(*done), transfer::megabytes(plan.size))
+                            tr_f!("Fetching {}: {} of {}", base_name(&plan.from), transfer::megabytes(*done), transfer::megabytes(plan.size))
                         },
                         theme.text_dim,
                     ))
@@ -1572,7 +1576,7 @@ impl SettingsView {
                             .tone(&theme, Tone::Sunken)
                             .child(div().h_full().rounded_full().bg(theme.text_dim).w(gpui_kit::relative(fraction))),
                     )
-                    .child(div().flex().child(cancel("Cancel", cx)))
+                    .child(div().flex().child(cancel(tr!("Cancel"), cx)))
             }
             Moving::Finished { words, failed, .. } => {
                 div().flex().flex_col().children(words.lines().map(|text| line(text.to_string(), if *failed { theme.danger } else { theme.text_dim })))
@@ -1766,9 +1770,9 @@ impl SettingsView {
                         .flex_wrap()
                         .items_center()
                         .gap(px(controls::MD))
-                        .child(one_meter("CPU", latest.and_then(|r| r.cpu), cpu_bars))
-                        .child(one_meter("Memory", latest.map(|r| r.memory), mem_bars))
-                        .child(one_meter("Disk", latest.map(|r| r.disk), disk_bars)),
+                        .child(one_meter(tr!("CPU"), latest.and_then(|r| r.cpu), cpu_bars))
+                        .child(one_meter(tr!("Memory"), latest.map(|r| r.memory), mem_bars))
+                        .child(one_meter(tr!("Disk"), latest.map(|r| r.disk), disk_bars)),
                 )
                 .child(
                     div()
@@ -1850,7 +1854,7 @@ impl SettingsView {
     /// computers is taken to that row with it open: the first computer that was added, the only one when there is one (P3-13 of the
     /// third audit). A row that is already open is left as it is, and so is a list that has no computer yet.
     pub(super) fn open_the_computer_behind(&mut self, page: Page, title: &str, typed: &str) {
-        if page != Page::Computers || title != "Your computers" {
+        if page != Page::Computers || title != tr!("Your computers") {
             return;
         }
         let behind = |word: &str| {
@@ -1881,7 +1885,7 @@ impl SettingsView {
                 key: THIS_MAC_KEY.to_string(),
                 name: self.this_mac_shown(),
                 host: None,
-                state: Some(("Ready".to_string(), theme.ok)),
+                state: Some((tr!("Ready").to_string(), theme.ok)),
                 dot: theme.ok,
             },
             cx,
@@ -1894,8 +1898,8 @@ impl SettingsView {
     pub(super) fn computers_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let words = page_words::COMPUTERS_WORDS;
         let mut items = vec![
-            Item::Block { label: "Your computers", words, body: self.machine_list(window, cx).into_any_element() },
-            Item::Block { label: "Add a computer", words, body: self.machine_form(window, cx).into_any_element() },
+            Item::Block { label: tr!("Your computers"), words, body: self.machine_list(window, cx).into_any_element() },
+            Item::Block { label: tr!("Add a computer"), words, body: self.machine_form(window, cx).into_any_element() },
             // Last, so that nothing above it moves: what this Mac is called in the list of tabs and in the list above (`this_mac_name_row.rs`).
             Item::Block {
                 label: page_words::name_this_computer(),
@@ -1921,13 +1925,13 @@ impl SettingsView {
     pub(super) fn standing_of(&self, name: &str) -> Option<(String, Hsla, Hsla)> {
         let theme = self.theme;
         Some(match self.standing.get(name)? {
-            Standing::Trying => ("Checking\u{2026}".to_string(), theme.text_dim, theme.text_faint),
-            Standing::Installing => ("Installing\u{2026}".to_string(), theme.text_dim, theme.text_faint),
-            Standing::Reached(_) => ("Ready".to_string(), theme.ok, theme.ok),
+            Standing::Trying => (tr!("Checking\u{2026}").to_string(), theme.text_dim, theme.text_faint),
+            Standing::Installing => (tr!("Installing\u{2026}").to_string(), theme.text_dim, theme.text_faint),
+            Standing::Reached(_) => (tr!("Ready").to_string(), theme.ok, theme.ok),
             Standing::Failed(why) => match failed_needs(why) {
                 Some(needs @ remote::Needs::Cursio) => (capital(needs.short()), theme.warn, theme.waiting),
                 Some(needs) => (capital(needs.short()), theme.danger, theme.danger),
-                None => ("Offline".to_string(), theme.danger, theme.danger),
+                None => (tr!("Offline").to_string(), theme.danger, theme.danger),
             },
         })
     }
@@ -1940,17 +1944,17 @@ impl SettingsView {
         let (name, host) = (machine.name.trim(), machine.host.as_str());
         let said = |sentence: String, color: Hsla| Told { sentence, color, mend: None, how: None, details: None };
         Some(match self.standing.get(name)? {
-            Standing::Trying => said(format!("Asking {host}\u{2026}"), theme.text_dim),
-            Standing::Installing => said(format!("Putting Cursio on {host}\u{2026}"), theme.text_dim),
+            Standing::Trying => said(tr_f!("Asking {host}\u{2026}", host = host), theme.text_dim),
+            Standing::Installing => said(tr_f!("Putting Cursio on {host}\u{2026}", host = host), theme.text_dim),
             Standing::Reached(put) => match (self.builds.get(name).filter(|build| build.is_behind()), put) {
                 (Some(build), _) => {
                     let sentence = match build {
-                        remote::Build::Other(id) => format!("Another build of Cursio is there ({id}; this is {}).", crate::BUILD),
-                        _ => "An older Cursio is there.".to_string(),
+                        remote::Build::Other(id) => tr_f!("Another build of Cursio is there ({id}; this is {}).", crate::BUILD, id = id),
+                        _ => tr!("An older Cursio is there.").to_string(),
                     };
                     Told { mend: Some(Mend::Update), ..said(sentence, theme.warn) }
                 }
-                (None, Some(put)) => said(format!("Cursio is installed at {put} and answers"), theme.text_dim),
+                (None, Some(put)) => said(tr_f!("Cursio is installed at {put} and answers", put = put), theme.text_dim),
                 (None, None) => return None,
             },
             Standing::Failed(why) => {
@@ -2049,21 +2053,21 @@ impl SettingsView {
         let name = name.to_string();
         match mend {
             Mend::TryAgain => named(
-                widgets::button(("try-machine", ix), "Try again", Kind::Secondary, theme)
+                widgets::button(("try-machine", ix), tr!("Try again"), Kind::Secondary, theme)
                     .disabled(asking)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.try_machine(&name, cx))),
                 move || format!("try-machine-{ix}"),
             )
             .into_any_element(),
             Mend::Install => named(
-                widgets::button(("install-machine", ix), "Install there", Kind::Secondary, theme)
-                    .tooltip(INSTALL_TOOLTIP)
+                widgets::button(("install-machine", ix), tr!("Install there"), Kind::Secondary, theme)
+                    .tooltip(tr!(INSTALL_TOOLTIP))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.install_machine(&name, cx))),
                 move || format!("install-machine-{ix}"),
             )
             .into_any_element(),
             Mend::Wake(info) => named(
-                widgets::button(("wake-machine", ix), "Wake", Kind::Secondary, theme).tooltip(crate::wake::WAKE_TOOLTIP).on_click(
+                widgets::button(("wake-machine", ix), tr!("Wake"), Kind::Secondary, theme).tooltip(crate::wake::WAKE_TOOLTIP).on_click(
                     cx.listener(move |this, _: &ClickEvent, _, cx| {
                         let _ = crate::wake::wake(&info.mac, &info.broadcast);
                         crate::wake::mark_sent(&name);
@@ -2076,14 +2080,14 @@ impl SettingsView {
             )
             .into_any_element(),
             Mend::Update => named(
-                widgets::button(("behind-machine", ix), "Update there", Kind::Secondary, theme)
+                widgets::button(("behind-machine", ix), tr!("Update there"), Kind::Secondary, theme)
                     .disabled(asking)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.update_machine(&name, false, cx))),
                 move || format!("behind-machine-{ix}"),
             )
             .into_any_element(),
             Mend::SeeHow => named(
-                widgets::button(("howto-machine", ix), "See what to do", Kind::Secondary, theme).on_click(cx.listener(
+                widgets::button(("howto-machine", ix), tr!("See what to do"), Kind::Secondary, theme).on_click(cx.listener(
                     move |this, _: &ClickEvent, _, cx| {
                         this.computers.unfolded.insert(name.clone());
                         cx.notify();
@@ -2183,7 +2187,7 @@ impl SettingsView {
                     .gap(px(controls::SM))
                     .when(reached, |row| {
                         row.child(named(
-                            widgets::button(("open-machine", ix), "Open", Kind::Secondary, theme)
+                            widgets::button(("open-machine", ix), tr!("Open"), Kind::Secondary, theme)
                                 .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::OpenMachine(open_name.clone())))),
                             move || format!("open-machine-{ix}"),
                         ))
@@ -2192,7 +2196,7 @@ impl SettingsView {
                                 controls::icon_button(("more-machine", ix), assets::MORE, theme)
                                     .selected(menu_open)
                                     .opens_list(menu_open)
-                                    .tooltip(widgets::tip("More", None, None, theme))
+                                    .tooltip(widgets::tip(tr!("More"), None, None, theme))
                                     .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                                         if this.computers.menu.as_ref().is_some_and(|(open, _)| open == &more_name) {
                                             this.computers.menu = None;
@@ -2208,7 +2212,7 @@ impl SettingsView {
                     })
                     .when(failed && !strip_tries, |row| {
                         row.child(named(
-                            widgets::button(("try-machine", ix), "Try again", Kind::Secondary, theme)
+                            widgets::button(("try-machine", ix), tr!("Try again"), Kind::Secondary, theme)
                                 .disabled(asking)
                                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.try_machine(&try_name, cx))),
                             move || format!("try-machine-{ix}"),
@@ -2216,7 +2220,7 @@ impl SettingsView {
                     })
                     .when(details.is_some(), |row| {
                         row.child(named(
-                            widgets::chip(("details-machine", ix), "Details", details_open, theme).h(px(22.0)).on_click(cx.listener(
+                            widgets::chip(("details-machine", ix), tr!("Details"), details_open, theme).h(px(22.0)).on_click(cx.listener(
                                 move |this, _: &ClickEvent, _, cx| {
                                     if !this.computers.details_open.remove(&details_name) {
                                         this.computers.details_open.insert(details_name.clone());
@@ -2231,7 +2235,7 @@ impl SettingsView {
                     .child(named(
                         controls::icon_button(("forget-machine", ix), assets::CLOSE, theme)
                             .on(Tone::Card)
-                            .tooltip(widgets::tip("Remove this computer", Some("Nothing on that computer is touched"), None, theme))
+                            .tooltip(widgets::tip(tr!("Remove this computer"), Some(tr!("Nothing on that computer is touched")), None, theme))
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.forget_machine(forget_name.clone(), cx))),
                         move || format!("forget-machine-{ix}"),
                     )),
@@ -2284,7 +2288,7 @@ impl SettingsView {
             )
             .when(standing.is_none(), |line| {
                 line.child(div().flex_none().flex().items_center().child(named(
-                    widgets::button(("try-machine", ix), "Check", Kind::Secondary, theme)
+                    widgets::button(("try-machine", ix), tr!("Check"), Kind::Secondary, theme)
                         .disabled(asking)
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.try_machine(&try_name, cx))),
                     move || format!("try-machine-{ix}"),
@@ -2317,7 +2321,7 @@ impl SettingsView {
         for (ix, machine) in self.config.machines.iter().enumerate() {
             rows.push(self.computer_row(ix, machine, window, cx));
         }
-        div().flex_none().flex().flex_col().gap(px(8.0)).child(self.block_title("Your computers", "")).child(named(self.list_card(rows), || "machine-list".to_string()))
+        div().flex_none().flex().flex_col().gap(px(8.0)).child(self.block_title(tr!("Your computers"), "")).child(named(self.list_card(rows), || "machine-list".to_string()))
     }
 
     /// A way to add a computer: where ssh goes, in one field, and the names that the ssh config gives. What it is called is asked for
@@ -2373,25 +2377,25 @@ impl SettingsView {
         let name_field = name_open.then(|| self.text_box("machine-name", &self.machine_name, false, window, cx).flex_none().w(px(MACHINE_NAME_BOX)));
         // A refusal stands next to the box it is about: the address's under the address, the name's under the name.
         let note = self.machine_note.clone();
-        let about_name = note.as_deref() == Some(NAME_TAKEN);
+        let about_name = note.as_deref() == Some(tr!(NAME_TAKEN));
         let (address_note, name_note) = if about_name { (None, note) } else { (note, None) };
         div()
             .flex_none()
             .flex()
             .flex_col()
             .gap(px(10.0))
-            .child(self.block_title("Add a computer", ""))
+            .child(self.block_title(tr!("Add a computer"), ""))
             .when(!suggestions.is_empty(), |column| {
-                column.child(suggestion_row("From your ssh config", theme.text_dim, suggestions))
+                column.child(suggestion_row(tr!("From your ssh config"), theme.text_dim, suggestions))
             })
             .when(!seen_before.is_empty(), |column| {
-                column.child(suggestion_row("Recent SSH hosts", theme.text_faint, seen_before))
+                column.child(suggestion_row(tr!("Recent SSH hosts"), theme.text_faint, seen_before))
             })
             .when_some(goes_to, |column, goes_to| {
                 column.child(div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(goes_to)))
             })
             .child(div().flex().items_center().gap(px(8.0)).child(host).child(named(
-                widgets::button("add-machine", "Connect", if ready { Kind::Primary } else { Kind::Secondary }, theme)
+                widgets::button("add-machine", tr!("Connect"), if ready { Kind::Primary } else { Kind::Secondary }, theme)
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.add_machine(window, cx))),
                 || "add-machine".to_string(),
             )))
@@ -2400,7 +2404,7 @@ impl SettingsView {
             .child(named(
                 self.row_stop(
                     // The chip of the select, with the chevron that says which way the field under it goes: it is read as a control and not as a label.
-                    controls::fold_chip("machine-name-open", "Name it", name_open, &theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    controls::fold_chip("machine-name-open", tr!("Name it"), name_open, &theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.computers.name_open = !this.computers.name_open;
                         cx.notify();
                     })),
@@ -2434,13 +2438,13 @@ impl SettingsView {
                 div()
                     .text_size(px(12.0))
                     .text_color(theme.text_dim)
-                    .child(SharedString::from(format!(
-                        "Lets Cursio see when the agents on {name} work, wait or are done. Set up writes to their settings only when you press it; the old file is kept beside it."
+                    .child(SharedString::from(tr_f!(
+                        "Lets Cursio see when the agents on {name} work, wait or are done. Set up writes to their settings only when you press it; the old file is kept beside it.", name = name
                     ))),
             );
         match self.there.get(name) {
             None | Some(There::Looking) => {
-                block = block.child(controls::state_block(controls::Phase::Loading, controls::Room::Panel, "Looking for agents there\u{2026}", &theme));
+                block = block.child(controls::state_block(controls::Phase::Loading, controls::Room::Panel, tr!("Looking for agents there\u{2026}"), &theme));
             }
             Some(There::Unsaid(why)) => {
                 let (again, mono) = (name.to_string(), SharedString::from(self.config.font.family.clone()));
@@ -2449,8 +2453,8 @@ impl SettingsView {
                     cx.listener(move |this, _: &ClickEvent, _, cx| this.look_there(&again, cx)),
                 );
                 block = block.child(
-                    controls::StateBlock::failed(controls::Room::Panel, "The agents there did not answer", controls::Why::said(why, mono), retry, &theme)
-                        .hint("Check that Cursio answers on that computer"),
+                    controls::StateBlock::failed(controls::Room::Panel, tr!("The agents there did not answer"), controls::Why::said(why, mono), retry, &theme)
+                        .hint(tr!("Check that Cursio answers on that computer")),
                 );
             }
             Some(There::Seen(entries)) => {
@@ -2468,7 +2472,7 @@ impl SettingsView {
                             .pt(px(4.0))
                             .text_size(px(11.5))
                             .text_color(theme.text_faint)
-                            .child(SharedString::from(format!("Not found on {}: {}", controls::Host::Computer(name).in_a_sentence(), absent.join(", ")))),
+                            .child(SharedString::from(tr_f!("Not found on {}: {}", controls::Host::Computer(name).in_a_sentence(), absent.join(", ")))),
                     );
                 }
             }
@@ -2491,24 +2495,24 @@ impl SettingsView {
         let agent = entry.agent;
         let (detail, color) = match &entry.standing {
             How::Absent => (String::new(), theme.text_dim),
-            How::Open => ("Not set up".to_string(), theme.text_dim),
-            How::Some(have, all) => (format!("Partly set up ({have} of {all})"), theme.warn),
-            How::Untrusted => ("Set up, and Codex does not trust it yet".to_string(), theme.warn),
-            How::Old => ("An older Cursio\u{2019}s extension is there".to_string(), theme.warn),
-            How::Done => (format!("Set up in {}", entry.place), theme.ok),
-            How::Itself => ("Needs nothing: it says how it is by itself".to_string(), theme.ok),
+            How::Open => (tr!("Not set up").to_string(), theme.text_dim),
+            How::Some(have, all) => (tr_f!("Partly set up ({have} of {all})", have = have, all = all), theme.warn),
+            How::Untrusted => (tr!("Set up, and Codex does not trust it yet").to_string(), theme.warn),
+            How::Old => (tr!("An older Cursio\u{2019}s extension is there").to_string(), theme.warn),
+            How::Done => (tr_f!("Set up in {}", entry.place), theme.ok),
+            How::Itself => (tr!("Needs nothing: it says how it is by itself").to_string(), theme.ok),
             How::Trouble(problem) => (problem.clone(), theme.danger),
         };
         let working = busy == Some(agent);
         let (set_name, take_name) = (machine.to_string(), machine.to_string());
         let word = probe::slug(agent.title(), String::new);
         let button = if working {
-            Some(div().text_size(px(12.0)).text_color(theme.text_dim).child("Working\u{2026}").into_any_element())
+            Some(div().text_size(px(12.0)).text_color(theme.text_dim).child(tr!("Working\u{2026}")).into_any_element())
         } else if entry.standing.can_set_up() {
             let slug = word.clone();
             Some(
                 named(
-                    widgets::button(("there-setup", ix), "Set up", Kind::Secondary, theme)
+                    widgets::button(("there-setup", ix), tr!("Set up"), Kind::Secondary, theme)
                         .disabled(busy.is_some())
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change_there(&set_name, agent, false, cx))),
                     move || format!("there-setup-{slug}"),
@@ -2519,7 +2523,7 @@ impl SettingsView {
             let slug = word.clone();
             Some(
                 named(
-                    widgets::button(("there-takeout", ix), "Take out", Kind::Quiet, theme)
+                    widgets::button(("there-takeout", ix), tr!("Take out"), Kind::Quiet, theme)
                         .disabled(busy.is_some())
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change_there(&take_name, agent, true, cx))),
                     move || format!("there-takeout-{slug}"),
@@ -2578,14 +2582,14 @@ impl SettingsView {
         self.machine_named(name)?;
         let steps = |marks: [Mark; 3], words: [&'static str; 3]| Steps { marks, words };
         Some(match self.standing.get(name) {
-            None => steps([Mark::Todo; 3], ["Reach it over ssh", "Look for Cursio there", "Open it as a tab"]),
-            Some(Standing::Trying) => steps([Mark::Now, Mark::Todo, Mark::Todo], ["Reaching it over ssh", "Look for Cursio there", "Open it as a tab"]),
-            Some(Standing::Installing) => steps([Mark::Done, Mark::Now, Mark::Todo], ["Reached over ssh", "Putting Cursio there", "Open it as a tab"]),
-            Some(Standing::Reached(_)) => steps([Mark::Done, Mark::Done, Mark::Now], ["Reached over ssh", "Cursio answers there", "Open it as a tab"]),
+            None => steps([Mark::Todo; 3], [tr!("Reach it over ssh"), tr!("Look for Cursio there"), tr!("Open it as a tab")]),
+            Some(Standing::Trying) => steps([Mark::Now, Mark::Todo, Mark::Todo], [tr!("Reaching it over ssh"), tr!("Look for Cursio there"), tr!("Open it as a tab")]),
+            Some(Standing::Installing) => steps([Mark::Done, Mark::Now, Mark::Todo], [tr!("Reached over ssh"), tr!("Putting Cursio there"), tr!("Open it as a tab")]),
+            Some(Standing::Reached(_)) => steps([Mark::Done, Mark::Done, Mark::Now], [tr!("Reached over ssh"), tr!("Cursio answers there"), tr!("Open it as a tab")]),
             Some(Standing::Failed(why)) if remote::is_missing(why) => {
-                steps([Mark::Done, Mark::Missing, Mark::Todo], ["Reached over ssh", "Cursio is not there yet", "Open it as a tab"])
+                steps([Mark::Done, Mark::Missing, Mark::Todo], [tr!("Reached over ssh"), tr!("Cursio is not there yet"), tr!("Open it as a tab")])
             }
-            Some(Standing::Failed(_)) => steps([Mark::Failed, Mark::Todo, Mark::Todo], ["It did not answer over ssh", "Look for Cursio there", "Open it as a tab"]),
+            Some(Standing::Failed(_)) => steps([Mark::Failed, Mark::Todo, Mark::Todo], [tr!("It did not answer over ssh"), tr!("Look for Cursio there"), tr!("Open it as a tab")]),
         })
     }
 

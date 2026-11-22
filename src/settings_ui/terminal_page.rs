@@ -6,32 +6,32 @@ use crate::workspace::sidebar_swipe::{Heard, Verdict, last_heard};
 
 /// What each of the cursor's rows says under its title, and the words a search for it goes by: the page and its search read the same ones.
 pub(super) const CURSOR_SHAPE: (&str, &str) = (
-    "Auto is what the program asks for",
+    tr_const!("Auto is what the program asks for"),
     "cursor shape block rounded soft corners bar beam underline caret terminal pane auto program asks stays whatever it asks outline without the keyboard",
 );
 pub(super) const CURSOR_BLINK: (&str, &str) = (
-    "Auto blinks when the program asks for it",
+    tr_const!("Auto blinks when the program asks for it"),
     "cursor blink blinking flash steady caret terminal pane off on auto program asks reduced motion in the pane that has the keyboard",
 );
 pub(super) const CURSOR_BLINK_SPEED: (&str, &str) = (
-    "Normal is about half a second lit and half a second dark",
+    tr_const!("Normal is about half a second lit and half a second dark"),
     "cursor blink speed slow normal fast custom rate pace pulse caret terminal pane",
 );
 pub(super) const CURSOR_BLINK_INTERVAL: (&str, &str) = (
-    "The time between blinks in milliseconds, used when Blink speed is Custom; a press makes it so",
+    tr_const!("The time between blinks in milliseconds, used when Blink speed is Custom; a press makes it so"),
     "cursor blink interval time between blinks milliseconds ms custom speed rate delay caret terminal pane",
 );
 /// How far a press of the interval's buttons moves it, in milliseconds.
 const BLINK_STEP: u32 = 50;
 pub(super) const CURSOR_FADE: (&str, &str) = (
-    "A blinking cursor fades in and out and does not switch",
+    tr_const!("A blinking cursor fades in and out and does not switch"),
     "cursor fade fades smooth soft blink blinking opacity ease terminal pane in out switch",
 );
 /// The fade's line while the blink is off: the fade does nothing then.
-const CURSOR_FADE_IDLE: &str = "Does nothing while Blink is off";
+const CURSOR_FADE_IDLE: &str = tr_const!("Does nothing while Blink is off");
 /// What the cursor trail's row says under its title, and the words a search for it goes by (`build186`, l3).
 pub(super) const CURSOR_TRAIL: (&str, &str) = (
-    "A cursor that jumps leaves a short trail of fading cells; not where the system is asked for less motion",
+    tr_const!("A cursor that jumps leaves a short trail of fading cells; not where the system is asked for less motion"),
     "cursor trail jump jumps leaves fading cells follow glow streak motion animation reduce terminal pane caret",
 );
 /// What the cursor glow's row says under its title, and the words a search for it goes by (b2511).
@@ -42,23 +42,23 @@ pub(super) const CURSOR_GLOW: (&str, &str) = (
 
 /// What the copy flash's row says under its title, and the words a search for it goes by.
 pub(super) const COPY_FLASH: (&str, &str) = (
-    "The cells you copied light up for a moment; not where the system is asked for less motion",
+    tr_const!("The cells you copied light up for a moment; not where the system is asked for less motion"),
     "copy flash shine glow highlight copied text selection fade animation motion reduce flash terminal pane",
 );
 
 /// What the row of the tab titles says under its title, and the words a search for it goes by.
 pub(super) const TAB_TITLE: (&str, &str) = (
-    "Show the running program and its folder instead of the titles that programs set",
+    tr_const!("Show the running program and its folder instead of the titles that programs set"),
     "tab title names generated shell program title osc heading pane head name tabs folder directory ssh vim automatic prefer generated titles",
 );
 
 /// What the row of the forced palette says under its title, and the words a search for it goes by (Rex: "Force theme palette for text").
 pub(super) const FORCE_PALETTE: (&str, &str) = (
-    "Maps 24-bit and 256-colour text to the nearest of the theme\u{2019}s 16 colours, then corrects contrast",
+    tr_const!("Maps 24-bit and 256-colour text to the nearest of the theme\u{2019}s 16 colours, then corrects contrast"),
     "force theme palette colors colours text map nearest ansi 16 sixteen rgb truecolor 24-bit 256 extended oklab program programs contrast scheme",
 );
 /// What the minimum contrast's line says while the forced palette is on: it is included then, whatever its own switch says.
-const MIN_CONTRAST_INCLUDED: &str = "Included automatically while Force theme palette for text is on";
+const MIN_CONTRAST_INCLUDED: &str = tr_const!("Included automatically while Force theme palette for text is on");
 
 /// What the Option row says under its title, and the words a search for it goes by (the page and its search read the same ones). The sentence
 /// of Auto, which is what the row has been since b1423, says what it leaves to the layout (`OptionKey::Auto`: a key whose character under Option is
@@ -67,23 +67,23 @@ const MIN_CONTRAST_INCLUDED: &str = "Included automatically while Force theme pa
 /// to the panes of each Computer too, since the key is turned into bytes here and not on the computer (`workspace::settings::apply_config`,
 /// `Shell::apply_config`); Rex says the same of its own.
 pub(super) const OPTION_KEY: (&str, &str) = (
-    "Alt sends Escape before the key; Special types the layout\u{2019}s characters. Auto sends Alt, except where the layout types a plain sign, as the German @, | and [. Applies to every Terminal, also on another computer",
+    tr_const!("Alt sends Escape before the key; Special types the layout\u{2019}s characters. Auto sends Alt, except where the layout types a plain sign, as the German @, | and [. Applies to every Terminal, also on another computer"),
     "alt escape keyboard shells expect meta option special characters accents left right side one auto layout sign",
 );
 
 /// What each of the scrolling rows says under its title, and the words a search for it goes by (as the cursor's: the page and its search read the same).
 pub(super) const SMOOTH_SCROLL: (&str, &str) = (
-    "Moves the text by the pixel and glides the steps of a wheel",
+    tr_const!("Moves the text by the pixel and glides the steps of a wheel"),
     "smooth scrolling scroll pixel pixels trackpad wheel glide ease animation motion terminal pane rows whole lines reduce motion",
 );
 pub(super) const OVERSCROLL: (&str, &str) = (
-    "Gives a little at the ends of the history and springs back",
+    tr_const!("Gives a little at the ends of the history and springs back"),
     "overscroll rubber band bounce pull spring elastic end top bottom history live screen momentum inertia trackpad terminal pane",
 );
 /// What the row of the scroll speed says under its title, as a Mac says it and as a PC does (its key is Alt: `os_words::system_words`), and the words a search for it goes by.
 pub(super) fn scroll_speed_words() -> (&'static str, &'static str) {
     (
-        crate::os_words::system_words("Multiplies wheel and trackpad; Option on a wheel is five times faster"),
+        tr!(crate::os_words::system_words(tr_const!("Multiplies wheel and trackpad; Option on a wheel is five times faster"))),
         "scroll speed faster slower fast slow slowest fastest wheel trackpad mouse multiplier option alt five times terminal pane",
     )
 }
@@ -91,36 +91,36 @@ pub(super) fn scroll_speed_words() -> (&'static str, &'static str) {
 /// It does not answer to `prompt` or `password`: a search for those finds the rows that are about prompts and passwords, and
 /// `perf_window_tests` pins what a search for `prompt` gives.
 pub(super) const REMOTE_ECHO: (&str, &str) = (
-    "Shows what you type at once when a computer is slow to answer",
+    tr_const!("Shows what you type at once when a computer is slow to answer"),
     "echo at once remote computer ssh slow link latency lag typing dim underlined predictive local echo mosh pane letters",
 );
 /// What the rows of the pane's ground say under their titles, and the words a search for them goes by (the page and its search read the same).
 pub(super) const MATCH_BACKGROUND: (&str, &str) = (
-    "The band round a program's screen and the head take its colour",
+    tr_const!("The band round a program's screen and the head take its colour"),
     "match program background colour color editor vim neovim helix emacs band padding border edge pane head whole screen alternate screen paints one colour theme",
 );
 pub(super) const PADDING_COLOUR: (&str, &str) = (
-    "The pane's own colour, or the colour of the cells at the edge",
+    tr_const!("The pane's own colour, or the colour of the cells at the edge"),
     "padding colour color band border edge extend background carried cells status line panel pane terminal round screen",
 );
 /// The row of the extended palette (`extended_palette`, build118 t3): what it says under its title, and the words a search for it goes by.
 pub(super) const EXTENDED_PALETTE: (&str, &str) = (
-    "Colours 16 to 255 come from the look, not from xterm",
+    tr_const!("Colours 16 to 255 come from the look, not from xterm"),
     "extended palette 256 colours colors cube grey gray greys ramp ansi xterm generate generated palette-generate harmonious oklab look theme scheme programs bat fzf vim neovim btop",
 );
 /// The overscroll's line while smooth scrolling is off: a pane that moves by whole rows has nothing to pull.
-const OVERSCROLL_IDLE: &str = "Does nothing while Smooth scrolling is off";
+const OVERSCROLL_IDLE: &str = tr_const!("Does nothing while Smooth scrolling is off");
 
 /// The five steps of `scroll_speed` with the names that the row shows (`config::SCROLL_SPEED_STEPS`).
 const SCROLL_SPEED_CHOICES: [(&str, f32); 5] = config::SCROLL_SPEED_STEPS;
 
 /// What the two font rows that change how a glyph sits in its cell say under their titles, and the words a search for them goes by.
 pub(super) const CELL_WIDTH: (&str, &str) = (
-    "100% is the font\u{2019}s own width; the text stays in the middle of its cell",
+    tr_const!("100% is the font\u{2019}s own width; the text stays in the middle of its cell"),
     "font cell width character width letter spacing tracking wider narrower looser tighter columns grid terminal monospace percent points adjust-cell-width ghostty",
 );
 pub(super) const THICKEN: (&str, &str) = (
-    "Adds a second stroke: light is a quarter pixel, strong is half",
+    tr_const!("Adds a second stroke: light is a quarter pixel, strong is half"),
     "font thicken thicker bolder heavier stroke embolden weight thin text fat retina screen light strong off font-thicken ghostty",
 );
 /// How far a press on the cell width's arrows moves it, in per cent.
@@ -128,7 +128,7 @@ const CELL_STEP: f32 = 5.0;
 
 /// What the row of the room round a pane's text says under its title, and the words a search for it goes by.
 pub(super) const PADDING: (&str, &str) = (
-    "The room round the text of a pane; 12 is as it always was",
+    tr_const!("The room round the text of a pane; 12 is as it always was"),
     "padding pane margin room space border gutter edge inset around the text terminal panes how close the text is to the edge",
 );
 /// How far a press on the padding's arrows moves it, in points.
@@ -136,22 +136,22 @@ const PADDING_STEP: f32 = 2.0;
 
 /// What the Scrollbar row says under its title, and the words a search for it goes by.
 pub(super) const SCROLLBAR: (&str, &str) = (
-    "Automatic shows it while the history moves",
+    tr_const!("Automatic shows it while the history moves"),
     "scrollbar scroll bar thumb history track always never hide show automatic fade overlay terminal pane scrolling",
 );
 
 /// What the three rows of the output lenses say under their titles, and the words a search for them goes by. Each says what the switch is for, the door of
 /// the lens, and that a lens starts only when it is asked for: off hides the door and does nothing more.
 pub(super) const LENS_JSON: (&str, &str) = (
-    "Its line in a block\u{2019}s More list; a lens starts only when asked",
+    tr_const!("Its line in a block\u{2019}s More list; a lens starts only when asked"),
     "output lens json format formatting pretty print raw object array api response command block more list line hide show terminal",
 );
 pub(super) const LENS_FRAMES: (&str, &str) = (
-    "Its line in a block\u{2019}s More list; a lens starts only when asked",
+    tr_const!("Its line in a block\u{2019}s More list; a lens starts only when asked"),
     "output lens stack trace stacktrace frames fold unfold panic exception error backtrace library runtime command block more list line hide show terminal",
 );
 pub(super) const LENS_LONG: (&str, &str) = (
-    "Its More line and palette command; a lens starts only when asked",
+    tr_const!("Its More line and palette command; a lens starts only when asked"),
     "output lens long output fold unfold flood lines screens command block more list line palette command hide show terminal",
 );
 /// What the search is matched against for the row `Interface style`, beside its title: the page's row and the search's table share it.
@@ -211,6 +211,11 @@ pub(super) fn window_follows_list_about() -> &'static str {
 }
 pub(super) const WINDOW_FOLLOWS_LIST_WORDS: &str =
     "resize the window with the tab list window width follows list narrower wider put away bring back hide show sidebar side column panes keep width size screen full screen maximised grow shrink";
+/// A size in points as a stepper says it (`12 pt`): the number is made first and whole, since a hole of the table cannot carry a format spec, and the unit stands in the one
+/// sentence that the table holds.
+pub(super) fn points_shown(points: f32) -> String {
+    tr_f!("{points} pt", points = format!("{points:.0}"))
+}
 /// How often the window looks at the readout of the row `Tab list` while it is on the screen.
 const SWIPE_LOOK: std::time::Duration = std::time::Duration::from_millis(500);
 /// The words of the readout under the sentence: how long since the last gesture that went sideways (the seconds while they are few, then the window's one way of saying how long since, `elapsed`).
@@ -266,24 +271,24 @@ pub(super) const CHROME_AWAY_WORDS: &str =
     "bar when the list is away top buttons chrome window lights traffic hover pointer mouse over hide show always quiet pill corner tab list put away hidden vertical tabs one row reveal appear rex";
 /// What the row says under its title: what the window does with its top buttons while the list is away, and why the choice does nothing where there is no list.
 pub(super) fn chrome_away_words(vertical: bool) -> &'static str {
-    if vertical { "Whether the top buttons stay drawn while the list is away" } else { "Does nothing while Tabs is Horizontal: there is no list" }
+    if vertical { tr!("Whether the top buttons stay drawn while the list is away") } else { tr!("Does nothing while Tabs is Horizontal: there is no list") }
 }
 /// What the search is matched against for the row `Model under Threads` (`list_rows`, build138 t3), beside its title.
 pub(super) const MODEL_ROWS_WORDS: &str =
     "model under threads thread rows list second line agent name claude codex sonnet opus haiku vertical tabs sessions panel show hide quiet one more line";
 /// What the row says under its title: where the line stands.
-pub(super) const MODEL_ROWS_ABOUT: &str = "The agent and its model under the name, in the tab list and in Sessions";
+pub(super) const MODEL_ROWS_ABOUT: &str = tr_const!("The agent and its model under the name, in the tab list and in Sessions");
 
 /// The line under `Menu bar icon`, in the words of the system (`os_words::system_words`): the Mac's Option-click on the icon, which shows or hides the window at once (`statusbar.rs`),
 /// and on a PC, where the icon stands in the tray (`tray.rs`, `build300_win_long_tail_window_place`), what the icon does there. The page and the index of its search both read this, so
 /// that a row is not found by one line and shown with another.
 pub(super) fn menu_bar_about() -> &'static str {
-    crate::os_words::system_words("\u{2325}-click shows or hides the window")
+    tr!(crate::os_words::system_words(tr_const!("\u{2325}-click shows or hides the window")))
 }
 /// The title of the row of the icon of the program, in the words of the system: the Mac's menu bar has it, and a PC keeps it in the tray (`Tray icon`). The page and the index of its
 /// search both read this, as they read `menu_bar_about`.
 pub(super) fn menu_bar_title() -> &'static str {
-    crate::os_words::system_words("Menu bar icon")
+    tr!(crate::os_words::system_words(tr_const!("Menu bar icon")))
 }
 /// The words that find the row of the icon of the program, in the words of the system: a PC says the notification area where a Mac says the menu bar.
 pub(super) fn menu_bar_words() -> &'static str {
@@ -292,18 +297,18 @@ pub(super) fn menu_bar_words() -> &'static str {
 /// The line under `Secure Keyboard Entry`, in the words of the system (`os_words::system_words`): the other programs are those of the computer the window is on, which a PC
 /// calls a PC. The page and the index of its search both read this, so that a row is not found by one line and shown with another.
 pub(super) fn secure_about() -> &'static str {
-    crate::os_words::system_words("Other programs on this Mac cannot read what you type in Cursio")
+    tr!(crate::os_words::system_words(tr_const!("Other programs on this Mac cannot read what you type in Cursio")))
 }
 /// The word of the file that a press on the switch of the row `Model under Threads` writes: on is `with_model`, off is `title`.
 fn model_rows_pick(on: bool) -> Pick {
     Pick::ListRows(config::ListRows::from_switch(on))
 }
 /// What the row `Buttons` says under its title, and what the search matches it against: the page's row and the search's table share them.
-pub(super) const BUTTONS_ABOUT: &str = "Which buttons the top bar and a pane\u{2019}s head show";
+pub(super) const BUTTONS_ABOUT: &str = tr_const!("Which buttons the top bar and a pane\u{2019}s head show");
 pub(super) const BUTTONS_WORDS: &str = "buttons top bar head pane hide show customize customise toolbar icons calm quiet clutter tab buttons pane buttons split float zoom find board new task";
 /// What the rows `Density` and `Pane style` say under their titles, one line each (build170 p1): what the compact choice changes.
-pub(super) const DENSITY_ABOUT: &str = "Compact makes list and palette rows lower";
-pub(super) const PANE_STYLE_ABOUT: &str = "Compact: a lower pane head and less room";
+pub(super) const DENSITY_ABOUT: &str = tr_const!("Compact makes list and palette rows lower");
+pub(super) const PANE_STYLE_ABOUT: &str = tr_const!("Compact: a lower pane head and less room");
 pub(super) const PANE_STYLE_WORDS: &str = "pane style compact comfortable head header title bar tight spacing dense roomy panes padding lower smaller";
 /// What the row `Text contrast` says under its title (`text_contrast`, b2025), one short line as the rows beside it have, and what the search matches it against: the page's
 /// row and the search's table share them. The text of a pane is not this row's: it has its own switch, `Make hard-to-read colours readable`, on the Terminal page.
@@ -314,30 +319,30 @@ pub(super) const TEXT_CONTRAST_WORDS: &str = "text contrast higher normal words 
 /// What the row `Empty Thread background` says under its title, and what the search matches it against (`design30_thread_glyph_field`, b2636): the page's row and the
 /// search's table share them. The line says what the row is for, in the page's one sentence: no full stop, no more than 72 letters. The words are those of the five choices (the
 /// field of glyphs, Plain, Aurora, Dot grid and Dusk) and those a person looks for a backdrop by, and the old title's own (`thread background`).
-pub(super) const THREAD_BACKGROUND_ABOUT: &str = "What stands behind an empty Thread before its first message";
+pub(super) const THREAD_BACKGROUND_ABOUT: &str = tr_const!("What stands behind an empty Thread before its first message");
 pub(super) const THREAD_BACKGROUND_WORDS: &str = "empty thread background thread background glyphs letters characters field texture pattern ripple rings matrix new thread room backdrop wallpaper animation motion off plain none aurora colour color lights soft drift dot dots grid pointer mouse dusk gradient sunset violet warm";
 /// What the row `File icons` says under its title, and what the search matches it against (`build148`): the page's row and the search's table share them.
-pub(super) const FILE_ICONS_ABOUT: &str = "Colour tints the icon of a file by its type and puts one before each name in Changes";
+pub(super) const FILE_ICONS_ABOUT: &str = tr_const!("Colour tints the icon of a file by its type and puts one before each name in Changes");
 pub(super) const FILE_ICONS_WORDS: &str = "file icons calm colour color tint type language extension rust python markdown json folder files tree changes list glyph quiet grey gray";
 /// What the row `Agent icons` says under its title, and what the search matches it against (`build201_tabs_calm` t2, A667: he looked for the stack of cards and found no setting; A681 of 2026-11-09 made
 /// it two looks, Plain and Colour, and the stack is in both, so there is no switch for it and the line says what each look is, in the page's one sentence: no full stop, no more than 72 letters). The
 /// page's row and the search's table share both, and the words are the ones a person looks for the stack by (`stack`, `stacked`, `pile`, `cards`, `tabs`, `more`) as well as what the row has always
 /// been found by (`brand`, `tile` and `raised` too: they are the old words of the file, which `colour` reads).
-pub(super) const AGENT_ICONS_ABOUT: &str = "Plain: one quiet style. Colour: each agent in its own colours";
+pub(super) const AGENT_ICONS_ABOUT: &str = tr_const!("Plain: one quiet style. Colour: each agent in its own colours");
 pub(super) const AGENT_ICONS_WORDS: &str =
     "agent icons logo marks plain colour color brand disc tile raised card cards stack stacked pile tabs several panes more multicolour original own colours quiet calm a colour or picture chosen for a tab";
 /// The looks of the row `Agent icons` as it names them, each with the word of the file that it stands for (the table that the row is drawn from). The old words `brand`, `tile` and `cards` are
 /// read as `colour` by the file (`config.rs`), so a window that has one of them shows `Colour` lit.
-pub(super) const AGENT_ICON_LOOKS: [(&str, config::AgentIcons); 2] = [("Plain", config::AgentIcons::Plain), ("Colour", config::AgentIcons::Colour)];
+pub(super) const AGENT_ICON_LOOKS: [(&str, config::AgentIcons); 2] = [(tr_const!("Plain"), config::AgentIcons::Plain), (tr_const!("Colour"), config::AgentIcons::Colour)];
 /// The word over the first card of the page, whose rows (the theme, its colours and the tabs) have no name of their own the way the groups under them
 /// have (`design51`, his A835: "everything neatly divided and described").
-pub(super) const FIRST_CARD: &str = "Theme and tabs";
+pub(super) const FIRST_CARD: &str = tr_const!("Theme and tabs");
 /// What the rows `Color scheme`, `Tabs` and `Interface size` say under their titles: they were the three rows of the page with nothing under them (`design51`).
 /// One sentence each, no full stop, and short enough to stand on ONE line in the words' column of the row (280 points for `Color scheme`, 292 for `Tabs`,
 /// 418 for `Interface size`, where the app opens), so that a row keeps the 59 that a row with a line has; the page's rows and the search's table share them.
-pub(super) const COLOR_SCHEME_ABOUT: &str = "The look of the window and the Terminal";
-pub(super) const TABS_ABOUT: &str = "Along the top, or in a list at the side";
-pub(super) const INTERFACE_SIZE_ABOUT: &str = "Scales the whole window; panes keep their own text size";
+pub(super) const COLOR_SCHEME_ABOUT: &str = tr_const!("The look of the window and the Terminal");
+pub(super) const TABS_ABOUT: &str = tr_const!("Along the top, or in a list at the side");
+pub(super) const INTERFACE_SIZE_ABOUT: &str = tr_const!("Scales the whole window; panes keep their own text size");
 
 impl SettingsView {
     pub(super) fn appearance_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
@@ -350,15 +355,15 @@ impl SettingsView {
         );
         // The two styles are two cards, a live miniature of the window in each, with one line under them (`style_cards.rs`).
         let interface_style = self.style_cards(cx);
-        let agent_icons = self.segments("agent-icons", &AGENT_ICON_LOOKS, config.agent_icons, Pick::AgentIcons, cx);
+        let agent_icons = self.segments("agent-icons", &AGENT_ICON_LOOKS.map(|(label, look)| (tr!(label), look)), config.agent_icons, Pick::AgentIcons, cx);
         // When an icon of a tab shows its colour, where `Agent icons` says how colourful it is.
         let tab_icon_colour = self.segments(
             "tab-icon-colour",
             &[
-                ("Always", config::TabIconColour::Always),
-                ("Active panes", config::TabIconColour::ActivePanes),
-                ("Active tabs", config::TabIconColour::ActiveTabs),
-                ("Never", config::TabIconColour::Never),
+                (tr!("Always"), config::TabIconColour::Always),
+                (tr!("Active panes"), config::TabIconColour::ActivePanes),
+                (tr!("Active tabs"), config::TabIconColour::ActiveTabs),
+                (tr!("Never"), config::TabIconColour::Never),
             ],
             config.tab_icon_colour,
             Pick::TabIconColour,
@@ -367,7 +372,7 @@ impl SettingsView {
         // How a pane that has no agent in it is drawn on its tab: as its program, or as one quiet prompt.
         let shell_icons = self.segments(
             "shell-icons",
-            &[("Drawn", config::ShellIcons::Drawn), ("Plain", config::ShellIcons::Plain)],
+            &[(tr!("Drawn"), config::ShellIcons::Drawn), (tr!("Plain"), config::ShellIcons::Plain)],
             config.shell_icons,
             Pick::ShellIcons,
             cx,
@@ -375,7 +380,7 @@ impl SettingsView {
         // How the icons of the files are drawn in the Files tree and in the Changes list: the quiet grey they have, or a tint for each type.
         let file_icons = self.segments(
             "settings-file-icons",
-            &[("Calm", config::FileIcons::Calm), ("Colour", config::FileIcons::Colour)],
+            &[(tr!("Calm"), config::FileIcons::Calm), (tr!("Colour"), config::FileIcons::Colour)],
             config.file_icons,
             Pick::FileIcons,
             cx,
@@ -402,20 +407,20 @@ impl SettingsView {
         );
         let density = self.segments(
             "density",
-            &[("Comfortable", config::Density::Comfortable), ("Compact", config::Density::Compact)],
+            &[(tr!("Comfortable"), config::Density::Comfortable), (tr!("Compact"), config::Density::Compact)],
             config.density,
             Pick::Density,
             cx,
         );
         let pane_style = self.segments(
             "pane-style",
-            &[("Comfortable", config::PaneStyle::Comfortable), ("Compact", config::PaneStyle::Compact)],
+            &[(tr!("Comfortable"), config::PaneStyle::Comfortable), (tr!("Compact"), config::PaneStyle::Compact)],
             config.pane_style,
             Pick::PaneStyle,
             cx,
         );
         let buttons = div().flex().items_center().gap(px(controls::SM)).children(
-            [("customize-bar-buttons", "Top bar\u{2026}", crate::chrome_buttons::Place::Bar), ("customize-pane-buttons", "Pane head\u{2026}", crate::chrome_buttons::Place::Pane)]
+            [("customize-bar-buttons", tr!("Top bar\u{2026}"), crate::chrome_buttons::Place::Bar), ("customize-pane-buttons", tr!("Pane head\u{2026}"), crate::chrome_buttons::Place::Pane)]
                 .map(|(name, label, place)| {
                     named(
                         widgets::button(name, label, Kind::Secondary, self.theme)
@@ -439,7 +444,7 @@ impl SettingsView {
         // places added, so the page has no row for the strip's own; it is a list under a chip, as every choice of four words is (`controls::SELECT_FROM`), and its words keep the names of a track's (`tabs-side-top` ...).
         let tabs_side = self.segments(
             "tabs-side",
-            &[("Top", config::TabsPlace::Top), ("Bottom", config::TabsPlace::Bottom), ("Left", config::TabsPlace::Left), ("Right", config::TabsPlace::Right)],
+            &[(tr!("Top"), config::TabsPlace::Top), (tr!("Bottom"), config::TabsPlace::Bottom), (tr!("Left"), config::TabsPlace::Left), (tr!("Right"), config::TabsPlace::Right)],
             config::TabsPlace::of(config),
             Pick::TabsPlace,
             cx,
@@ -448,7 +453,7 @@ impl SettingsView {
         // What the window does with its top buttons while the list is put away (`chrome_when_list_away`, design40): drawn as they were, or only under the pointer.
         let chrome_away = self.segments(
             "chrome-when-list-away",
-            &[("Always", config::ChromeWhenListAway::Always), ("On hover", config::ChromeWhenListAway::Hover)],
+            &[(tr!("Always"), config::ChromeWhenListAway::Always), (tr!("On hover"), config::ChromeWhenListAway::Hover)],
             config.chrome_when_list_away(),
             Pick::ChromeWhenListAway,
             cx,
@@ -457,7 +462,7 @@ impl SettingsView {
         // What a tab says of itself: one switch for each fact, saved as the list `tab_facts`.
         let shown = config.tab_facts;
         let details = div().flex().items_center().gap(px(controls::LG)).children(
-            [("branch", "Branch", crate::facts::Fact::Branch), ("ports", "Ports", crate::facts::Fact::Ports), ("last", "Last message", crate::facts::Fact::Last)]
+            [("branch", tr!("Branch"), crate::facts::Fact::Branch), ("ports", tr!("Ports"), crate::facts::Fact::Ports), ("last", tr!("Last message"), crate::facts::Fact::Last)]
                 .into_iter()
                 .enumerate()
                 .map(|(at, (word, label, fact))| {
@@ -475,59 +480,59 @@ impl SettingsView {
         // the scripts of the suite click those two without scrolling in a window 700 high, so nothing may stand above them that was not there.
         let pair = self.theme_pair_items(cx);
         let mut items = vec![
-            Item::Heading(FIRST_CARD),
+            Item::Heading(tr!(FIRST_CARD)),
             self.row_tall(
-                "Theme",
+                tr!("Theme"),
                 page_words::auto_follows(),
                 "dark light colours appearance auto system mode follows when Cursio opens",
                 self.theme_presets(cx),
             ),
             self.row(
-                "Color scheme",
-                COLOR_SCHEME_ABOUT,
+                tr!("Color scheme"),
+                tr!(COLOR_SCHEME_ABOUT),
                 "theme colour color scheme palette solarized gruvbox nord dracula tokyo catppuccin one dark rose pine everforest kanagawa ayu monokai github slate dawn day lotus swatches enter keeps it previews each as you move",
                 scheme,
             ),
             self.row_tall(
-                "Tabs",
-                TABS_ABOUT,
+                tr!("Tabs"),
+                tr!(TABS_ABOUT),
                 "vertical horizontal sidebar side top strip list agents layout where every tab says how its agent is",
                 self.tabs_presets(cx),
             ),
-            Item::Heading("Size and text"),
+            Item::Heading(tr!("Size and text")),
             self.row(
-                "Interface size",
-                INTERFACE_SIZE_ABOUT,
+                tr!("Interface size"),
+                tr!(INTERFACE_SIZE_ABOUT),
                 "ui scale zoom interface size bigger smaller chrome magnify percent display retina text of the panes has its own size",
                 ui_scale,
             ),
             self.row(
-                "Density",
-                DENSITY_ABOUT,
+                tr!("Density"),
+                tr!(DENSITY_ABOUT),
                 "density compact comfortable tight rows spacing dense roomy lists sessions files changes tabs palette",
                 density,
             ),
             // Beside Density, and like it a choice of two: how tall the head of a pane is. Below the controls that the scripts click unscrolled.
-            self.row("Pane style", PANE_STYLE_ABOUT, PANE_STYLE_WORDS, pane_style),
+            self.row(tr!("Pane style"), tr!(PANE_STYLE_ABOUT), PANE_STYLE_WORDS, pane_style),
             // What was one card of twelve rows (`Tabs and menu bar`) is two, each under the word that says what its rows are for (build170 p1): the
             // icons and the list of the tabs. What happens when Cursio starts is the first card of General (build242). Light and Dark go before the
             // icons while Auto is the theme.
-            Item::Heading("Icons"),
-            self.row("Agent icons", AGENT_ICONS_ABOUT, AGENT_ICONS_WORDS, agent_icons),
+            Item::Heading(tr!("Icons")),
+            self.row(tr!("Agent icons"), tr!(AGENT_ICONS_ABOUT), AGENT_ICONS_WORDS, agent_icons),
             self.row(super::rail_page::COLOUR_ROW.0, super::rail_page::COLOUR_ROW.1, super::rail_page::COLOUR_ROW.2, tab_icon_colour),
             self.row(super::rail_page::SHELL_ROW.0, super::rail_page::SHELL_ROW.1, super::rail_page::SHELL_ROW.2, shell_icons),
             // The icons of the other two lists stand beside the icons of the tabs: Calm is what they always were (build148).
-            self.row("File icons", FILE_ICONS_ABOUT, FILE_ICONS_WORDS, file_icons),
-            Item::Heading("Tab list"),
+            self.row(tr!("File icons"), tr!(FILE_ICONS_ABOUT), FILE_ICONS_WORDS, file_icons),
+            Item::Heading(tr!("Tab list")),
             self.row(
-                "Tab details",
+                tr!("Tab details"),
                 "",
                 "tab details facts branch git dirty files changed ports localhost server last message agent said sidebar overview card",
                 details,
             ),
             // The edge the list stands at, with the rows about the list and not straight under the `Tabs` pictures (a row there pushes Interface size and
             // Density down past what the scripts click without scrolling): it is a choice of two beside the layout's two, a row after what a tab says of itself.
-            self.row("Tab position", tabs_side_words(config::TabsPlace::of(config)), TABS_SIDE_WORDS, tabs_side),
+            self.row(tr!("Tab position"), tabs_side_words(config::TabsPlace::of(config)), TABS_SIDE_WORDS, tabs_side),
             // How the list is shown, in the place of the two rows that were here (his A980b: `Sidebar swipe` and `Auto-hide the tab list`): after the edge it stands at and not straight under the `Tabs` pictures, as a row
             // there would push Interface size and Density down past what the scripts of the suite click without scrolling (`what_the_scripts_click_on_the_appearance_page_...`). With the list at the side it may be
             // hidden at the edge (`tabs_hide`); with the tabs along the top the row says it has nothing to hide. While it is hidden at the edge, a second line under its sentence says what the last gesture the window heard came
@@ -536,45 +541,46 @@ impl SettingsView {
             // Whether the window's width follows the list's (`window_follows_list`, his A1046a): right after the row of the list, whose words it is about. Off unless the person turns it on.
             self.row(tr!("Resize the window with the tab list"), window_follows_list_about(), WINDOW_FOLLOWS_LIST_WORDS, window_follows_list),
             // What the window's top buttons do while the list is put away: after the rows about the list, as they all are (design40).
-            self.row("Bar when the list is away", chrome_away_words(config.tabs == config::TabsLayout::Vertical), CHROME_AWAY_WORDS, chrome_away),
+            self.row(tr!("Bar when the list is away"), chrome_away_words(config.tabs == config::TabsLayout::Vertical), CHROME_AWAY_WORDS, chrome_away),
             // The line under a Thread's name, in the tab list and in Sessions: after the rows about the list (`list_rows`).
-            self.row("Model under Threads", MODEL_ROWS_ABOUT, MODEL_ROWS_WORDS, model_rows),
+            self.row(tr!("Model under Threads"), tr!(MODEL_ROWS_ABOUT), MODEL_ROWS_WORDS, model_rows),
             // The two interface styles, a picture of each (build119): a tall row that stands AFTER every row that a script clicks without scrolling
             // in a window 700 high (`what_the_scripts_click_on_the_appearance_page_is_where_they_look_for_it`), as the row `Pane style` does.
-            Item::Heading("Window style"),
-            self.row_chips("Interface style", "", INTERFACE_STYLE_WORDS, interface_style),
+            Item::Heading(tr!("Window style")),
+            self.row_chips(tr!("Interface style"), "", INTERFACE_STYLE_WORDS, interface_style),
             // Two buttons, one for each list of Customize View; each puts the settings away and opens its list over the window.
-            self.row("Buttons", BUTTONS_ABOUT, BUTTONS_WORDS, buttons),
+            self.row(tr!("Buttons"), tr!(BUTTONS_ABOUT), BUTTONS_WORDS, buttons),
             // The editor of a colour scheme opens over the window the same way, the settings put away to let the window be its preview
             // (`build185_rex_theme_editor`): it stands beside `Buttons`, after every row that a script clicks without scrolling.
             self.scheme_editor_item(cx),
             // What an empty Thread has behind its room (`design30_thread_glyph_field`): after every row that a script clicks without scrolling, as the
             // rows of this group are.
-            self.row("Empty Thread background", THREAD_BACKGROUND_ABOUT, THREAD_BACKGROUND_WORDS, thread_background),
+            self.row(tr!("Empty Thread background"), tr!(THREAD_BACKGROUND_ABOUT), THREAD_BACKGROUND_WORDS, thread_background),
             // How far the words of the window stand from what is behind them (b2025): the last row of the look's own, after every row that a script clicks without scrolling (a row
             // above `Light` or `Interface style` would push them down) and before the import.
             self.row(tr!("Text contrast"), text_contrast_about(), TEXT_CONTRAST_WORDS, text_contrast),
             // An action more than a setting: a group of its own, last.
             Item::Break,
             self.row(
-                "Import from another terminal",
+                tr!("Import from another terminal"),
                 "",
                 "import migrate move bring ghostty wezterm iterm iterm2 alacritty terminal.app settings colours colors theme another terminal scrollback option key config is copied first",
                 named(
-                    widgets::button("import-terminal", "Import\u{2026}", Kind::Secondary, self.theme)
+                    widgets::button("import-terminal", tr!("Import\u{2026}"), Kind::Secondary, self.theme)
                         .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Import))),
                     || "import-terminal".to_string(),
                 ),
             ),
         ];
         if !pair.is_empty() {
-            let at = items.iter().position(|item| matches!(item, Item::Heading("Icons"))).unwrap_or(items.len());
-            items.splice(at..at, std::iter::once(Item::Heading("Light and dark looks")).chain(pair));
+            let icons = tr!("Icons");
+            let at = items.iter().position(|item| matches!(item, Item::Heading(heading) if *heading == icons)).unwrap_or(items.len());
+            items.splice(at..at, std::iter::once(Item::Heading(tr!("Light and dark looks"))).chain(pair));
         }
         // While the background is the scene of a plugin that offers steps for how far its layers follow the pointer, the row of the steps stands right under the row of the background (`scene_rows.rs`).
         let follow = self.scene_follow_items(cx);
         if !follow.is_empty() {
-            let at = items.iter().position(|item| matches!(item, Item::Row(row) if row.title == "Empty Thread background")).map_or(items.len(), |row| row + 1);
+            let at = items.iter().position(|item| matches!(item, Item::Row(row) if row.title == tr!("Empty Thread background"))).map_or(items.len(), |row| row + 1);
             items.splice(at..at, follow);
         }
         items
@@ -714,11 +720,11 @@ impl SettingsView {
         let meta = self.segments(
             "option-as-meta",
             &[
-                ("Alt", config::OptionKey::Alt),
-                ("Special", config::OptionKey::Special),
-                ("Left", config::OptionKey::Left),
-                ("Right", config::OptionKey::Right),
-                ("Auto", config::OptionKey::Auto),
+                (tr!("Alt"), config::OptionKey::Alt),
+                (tr!("Special"), config::OptionKey::Special),
+                (tr!("Left"), config::OptionKey::Left),
+                (tr!("Right"), config::OptionKey::Right),
+                (tr!("Auto"), config::OptionKey::Auto),
             ],
             config.terminal.option(),
             Pick::OptionKey,
@@ -739,9 +745,9 @@ impl SettingsView {
         let bar = self.segments(
             "terminal-scrollbar",
             &[
-                ("Automatic", config::ScrollbarSetting::Automatic),
-                ("Always", config::ScrollbarSetting::Always),
-                ("Never", config::ScrollbarSetting::Never),
+                (tr!("Automatic"), config::ScrollbarSetting::Automatic),
+                (tr!("Always"), config::ScrollbarSetting::Always),
+                (tr!("Never"), config::ScrollbarSetting::Never),
             ],
             config.terminal.scrollbar,
             Pick::TerminalScrollbar,
@@ -749,14 +755,14 @@ impl SettingsView {
         );
         let app_links = self.segments(
             "terminal-app-links",
-            &[("Ask first", config::AppLinks::Ask), ("Always", config::AppLinks::Always), ("Never", config::AppLinks::Never)],
+            &[(tr!("Ask first"), config::AppLinks::Ask), (tr!("Always"), config::AppLinks::Always), (tr!("Never"), config::AppLinks::Never)],
             config.terminal.app_links,
             Pick::AppLinks,
             cx,
         );
         let web_links = self.segments(
             "terminal-web-links",
-            &[(tr!("System"), config::WebLinks::System), (tr!("Cursio"), config::WebLinks::Cursio)],
+            &[(tr!("System"), config::WebLinks::System), ("Cursio", config::WebLinks::Cursio)],
             config.terminal.web_links,
             Pick::WebLinks,
             cx,
@@ -798,7 +804,7 @@ impl SettingsView {
         let room_stepper = named(
             self.stepper(
                 "terminal-padding",
-                format!("{room:.0} pt"),
+                points_shown(room),
                 (room > room_least + 0.001).then(|| Pick::TerminalPadding((room - PADDING_STEP).max(room_least))),
                 (room < room_most - 0.001).then(|| Pick::TerminalPadding((room + PADDING_STEP).min(room_most))),
                 cx,
@@ -806,37 +812,37 @@ impl SettingsView {
             || "terminal-padding".to_string(),
         );
         vec![
-            Item::Heading("Copy and paste"),
+            Item::Heading(tr!("Copy and paste")),
             self.row(
-                "Copy on select",
-                "Copies selected text to the clipboard when you let go of the mouse",
+                tr!("Copy on select"),
+                tr!("Copies selected text to the clipboard when you let go of the mouse"),
                 "clipboard mouse selected text is copied as soon as you let go",
                 copy,
             ),
-            self.row("Flash copied text", COPY_FLASH.0, COPY_FLASH.1, copy_flash),
+            self.row(tr!("Flash copied text"), tr!(COPY_FLASH.0), COPY_FLASH.1, copy_flash),
             self.row(
-                "Ask before pasting several lines",
-                "Confirms multi-line pastes when bracketed paste is off",
+                tr!("Ask before pasting several lines"),
+                tr!("Confirms multi-line pastes when bracketed paste is off"),
                 "paste confirm multiline multiple lines warning bracketed paste shell safety",
                 paste_confirm,
             ),
             self.row(
-                "Let programs copy to the clipboard",
-                crate::os_words::system_words("tmux and vim over ssh copy to this Mac, only while you are in their pane"),
+                tr!("Let programs copy to the clipboard"),
+                tr!(crate::os_words::system_words(tr_const!("tmux and vim over ssh copy to this Mac, only while you are in their pane"))),
                 "clipboard osc 52 paste copy program programs tmux vim ssh remote write off allow escape sequence",
                 programs_copy,
             ),
             self.row(tr!("Open web links in"), tr!("Where a click on a web link in a pane opens it"), super::trusted_links::WEB_LINKS_WORDS, web_links),
             // What a program's link may do on this Mac stands with what a program may copy to it: a card of its own over one row is not a card
             // (`terminal_calm.rs`), so the row is the last of this one and the kinds that were said Always for (`trusted_links.rs`) follow it.
-            self.row("Links that open apps", super::trusted_links::APP_LINKS.0, super::trusted_links::APP_LINKS.1, app_links),
+            self.row(tr!("Links that open apps"), super::trusted_links::APP_LINKS.0, super::trusted_links::APP_LINKS.1, app_links),
             Item::Block {
-                label: "Trusted links",
+                label: tr!("Trusted links"),
                 words: super::trusted_links::TRUSTED_LINKS_WORDS,
                 body: self.trusted_links_block(cx).into_any_element(),
             },
-            Item::Heading("Keyboard"),
-            self.row(crate::os_words::system_words("Option as Meta"), OPTION_KEY.0, OPTION_KEY.1, meta),
+            Item::Heading(tr!("Keyboard")),
+            self.row(tr!(crate::os_words::system_words(tr_const!("Option as Meta"))), tr!(OPTION_KEY.0), OPTION_KEY.1, meta),
             // The call that keeps other programs from reading the keys is the Mac's alone (`secure_input.rs`): on Windows the two rows keep their titles and say that they are not
             // here, in place of switches that do nothing (`mac_only`).
             self.row_mac_only(
@@ -847,90 +853,90 @@ impl SettingsView {
             ),
             self.row_mac_only(
                 mac_only::MacOnly::PasswordPrompts,
-                Some((SharedString::from("Secure Keyboard Entry comes on at a password prompt, but not inside tmux"), self.theme.text_dim)),
+                Some((SharedString::from(tr!("Secure Keyboard Entry comes on at a password prompt, but not inside tmux")), self.theme.text_dim)),
                 "password prompt sudo ssh passphrase automatic secure keyboard entry protect echo off tmux screen multiplexer limit",
                 || secure_auto,
             ),
-            Item::Heading("Display"),
-            self.row("Prefer generated titles", TAB_TITLE.0, TAB_TITLE.1, generated),
+            Item::Heading(tr!("Display")),
+            self.row(tr!("Prefer generated titles"), tr!(TAB_TITLE.0), TAB_TITLE.1, generated),
             self.row(
-                "Make hard-to-read colours readable",
+                tr!("Make hard-to-read colours readable"),
                 self.min_contrast_words(),
                 "contrast readable illegible dim dark colour color floor minimum contrast",
                 min_contrast,
             ),
-            self.row("Force theme palette for text", FORCE_PALETTE.0, FORCE_PALETTE.1, force_palette),
-            self.row("Visual bell", "", "flash beep sound the pane flashes when a program rings the bell", bell),
-            self.row("Padding", PADDING.0, PADDING.1, room_stepper),
-            Item::Heading("Scrolling"),
-            self.row("Smooth scrolling", SMOOTH_SCROLL.0, SMOOTH_SCROLL.1, smooth),
-            self.row("Overscroll", self.overscroll_words(), OVERSCROLL.1, pulled),
-            self.row("Scroll speed", scroll_speed_words().0, scroll_speed_words().1, speed),
-            self.row("Scrollbar", SCROLLBAR.0, SCROLLBAR.1, bar),
+            self.row(tr!("Force theme palette for text"), tr!(FORCE_PALETTE.0), FORCE_PALETTE.1, force_palette),
+            self.row(tr!("Visual bell"), "", "flash beep sound the pane flashes when a program rings the bell", bell),
+            self.row(tr!("Padding"), tr!(PADDING.0), PADDING.1, room_stepper),
+            Item::Heading(tr!("Scrolling")),
+            self.row(tr!("Smooth scrolling"), tr!(SMOOTH_SCROLL.0), SMOOTH_SCROLL.1, smooth),
+            self.row(tr!("Overscroll"), self.overscroll_words(), OVERSCROLL.1, pulled),
+            self.row(tr!("Scroll speed"), scroll_speed_words().0, scroll_speed_words().1, speed),
+            self.row(tr!("Scrollbar"), tr!(SCROLLBAR.0), SCROLLBAR.1, bar),
             self.row(
-                "Scrollback lines",
-                "From the next start",
+                tr!("Scrollback lines"),
+                tr!("From the next start"),
                 "history lines buffer scroll back memory output each pane keeps more lines use more memory",
                 scrollback,
             ),
-            Item::Heading("Commands"),
+            Item::Heading(tr!("Commands")),
             // The `cursio` command on the PATH, which a terminal outside Cursio and the panes inside it run (`command_row`).
             self.command_line_item(cx),
             self.row(
-                "Show the rest of a command",
+                tr!("Show the rest of a command"),
                 crate::typeahead::words::about(),
                 "suggest autosuggest complete history inline grey continue warp fish",
                 suggest,
             ),
             self.row(
-                "Tab menu",
-                "Tab at a prompt lists completions",
+                tr!("Tab menu"),
+                tr!("Tab at a prompt lists completions"),
                 "tab complete completion menu list flags subcommands options folders warp zsh fish arrows enter escape",
                 tab_menu,
             ),
             self.row(
-                "Save each command at once",
-                "zsh, in new panes",
+                tr!("Save each command at once"),
+                tr!("zsh, in new panes"),
                 "history zsh inc_append_history write save file",
                 at_once,
             ),
             self.row(
-                "Let shells say where commands are",
-                "Marks and jumping between prompts need it; applies to new panes",
+                tr!("Let shells say where commands are"),
+                tr!("Marks and jumping between prompts need it; applies to new panes"),
                 "shell integration prompts commands start end zsh bash fish startup file osc 133 cmd up down jump between prompts running shell keeps",
                 shell_says,
             ),
             self.row(
-                "Mark each command",
-                "A tick in the margin shows how it ended; Copy and more on hover",
+                tr!("Mark each command"),
+                tr!("A tick in the margin shows how it ended; Copy and more on hover"),
                 "command blocks marks margin tick strip each command exit status copy command copy output select output fix with agent rerun gutter",
                 marks,
             ),
             self.row(
-                "Fold old prompts",
-                "A prompt of several lines shrinks to one once its command has run",
+                tr!("Fold old prompts"),
+                tr!("A prompt of several lines shrinks to one once its command has run"),
                 "transient prompts fold collapse compact old prompt one line multi line starship powerlevel10k pure history header",
                 folded,
             ),
-            self.row("Echo at once on remote panes", REMOTE_ECHO.0, REMOTE_ECHO.1, echo),
-            Item::Heading("Output lenses"),
-            self.row("Format JSON", LENS_JSON.0, LENS_JSON.1, lens_json),
-            self.row("Fold stack frames", LENS_FRAMES.0, LENS_FRAMES.1, lens_frames),
-            self.row("Fold long output", LENS_LONG.0, LENS_LONG.1, lens_long),
+            self.row(tr!("Echo at once on remote panes"), tr!(REMOTE_ECHO.0), REMOTE_ECHO.1, echo),
+            Item::Heading(tr!("Output lenses")),
+            self.row(tr!("Format JSON"), tr!(LENS_JSON.0), LENS_JSON.1, lens_json),
+            self.row(tr!("Fold stack frames"), tr!(LENS_FRAMES.0), LENS_FRAMES.1, lens_frames),
+            self.row(tr!("Fold long output"), tr!(LENS_LONG.0), LENS_LONG.1, lens_long),
             // A command that ends is told of where the notifications are set: the time it has to run and how it is told are there, once.
             self.pointer(
-                "When a command ends",
-                "Set on the Notifications page",
+                tr!("When a command ends"),
+                tr!("Set on the Notifications page"),
                 "link-command-ends",
-                "Open Notifications",
+                tr!("Open Notifications"),
                 Page::Notifications,
                 cx,
             ),
             self.advanced(
                 ADVANCED_TERMINAL,
-                "Where the shell keeps its history",
+                tr!("Where the shell keeps its history"),
                 vec![Item::Block {
-                    label: "History file",
+                    label: tr!("History file"),
                     words: "history file histfile path commands where zsh bash fish",
                     body: self.history_file_block(window, cx).into_any_element(),
                 }],
@@ -944,26 +950,26 @@ impl SettingsView {
         .chain(self.selection_items(window, cx))
         .chain(self.pane_items(cx))
         .chain([
-            Item::Heading("History on disk"),
+            Item::Heading(tr!("History on disk")),
             self.row(
-                "Keep each pane\u{2019}s history on disk",
-                "Restores the last 5,000 lines after a restart; off deletes them",
+                tr!("Keep each pane\u{2019}s history on disk"),
+                tr!("Restores the last 5,000 lines after a restart; off deletes them"),
                 "scrollback history save disk persist restore restart crash lines private colours folder only you can read",
                 kept,
             ),
             // Agents are carried on where agents are set: this page is about what a pane keeps, and says where the rest is.
             self.pointer(
-                "Carry on agents after a restart",
-                "Set on the Agents page",
+                tr!("Carry on agents after a restart"),
+                tr!("Set on the Agents page"),
                 "link-carry-on-agents",
-                "Open Agents",
+                tr!("Open Agents"),
                 Page::Agents,
                 cx,
             ),
             // What a new Terminal pane runs: the block is at the foot, under its own heading, so that nothing above it moves (`terminal_command_row.rs`).
-            Item::Heading("New Terminal pane"),
+            Item::Heading(tr!("New Terminal pane")),
             Item::Block {
-                label: "Terminal command",
+                label: tr!("Terminal command"),
                 words: super::terminal_command_row::TERMINAL_COMMAND_WORDS,
                 body: self.terminal_command_block(window, cx).into_any_element(),
             },
@@ -977,11 +983,11 @@ impl SettingsView {
         let shape = self.segments(
             "cursor-shape",
             &[
-                ("Auto", config::CursorShapeSetting::Auto),
-                ("Block", config::CursorShapeSetting::Block),
-                ("Rounded", config::CursorShapeSetting::Rounded),
-                ("Bar", config::CursorShapeSetting::Bar),
-                ("Underline", config::CursorShapeSetting::Underline),
+                (tr!("Auto"), config::CursorShapeSetting::Auto),
+                (tr!("Block"), config::CursorShapeSetting::Block),
+                (tr!("Rounded"), config::CursorShapeSetting::Rounded),
+                (tr!("Bar"), config::CursorShapeSetting::Bar),
+                (tr!("Underline"), config::CursorShapeSetting::Underline),
             ],
             terminal.cursor_shape,
             Pick::CursorShape,
@@ -989,7 +995,7 @@ impl SettingsView {
         );
         let blink = self.segments(
             "cursor-blink",
-            &[("Off", config::CursorBlink::Off), ("On", config::CursorBlink::On), ("Auto", config::CursorBlink::Auto)],
+            &[(tr!("Off"), config::CursorBlink::Off), (tr!("On"), config::CursorBlink::On), (tr!("Auto"), config::CursorBlink::Auto)],
             terminal.cursor_blink,
             Pick::CursorBlink,
             cx,
@@ -997,10 +1003,10 @@ impl SettingsView {
         let speed = self.segments(
             "cursor-blink-speed",
             &[
-                ("Slow", config::CursorBlinkSpeed::Slow),
-                ("Normal", config::CursorBlinkSpeed::Normal),
-                ("Fast", config::CursorBlinkSpeed::Fast),
-                ("Custom", config::CursorBlinkSpeed::Custom),
+                (tr!("Slow"), config::CursorBlinkSpeed::Slow),
+                (tr!("Normal"), config::CursorBlinkSpeed::Normal),
+                (tr!("Fast"), config::CursorBlinkSpeed::Fast),
+                (tr!("Custom"), config::CursorBlinkSpeed::Custom),
             ],
             terminal.cursor_blink_speed,
             Pick::CursorBlinkSpeed,
@@ -1030,13 +1036,13 @@ impl SettingsView {
         // The glow is its own switch too, and needs no blink: it is the light behind a cursor that is drawn solid (b2511).
         let glow = self.switch("cursor-glow", terminal.cursor_glow, Pick::CursorGlow, cx);
         vec![
-            Item::Heading("Cursor"),
-            self.row("Shape", CURSOR_SHAPE.0, CURSOR_SHAPE.1, shape),
-            self.row("Blink", CURSOR_BLINK.0, CURSOR_BLINK.1, blink),
-            self.row("Blink speed", CURSOR_BLINK_SPEED.0, CURSOR_BLINK_SPEED.1, speed),
-            self.row("Blink interval", CURSOR_BLINK_INTERVAL.0, CURSOR_BLINK_INTERVAL.1, interval),
-            self.row("Fade", self.fade_words(), CURSOR_FADE.1, fade),
-            self.row("Cursor trail", CURSOR_TRAIL.0, CURSOR_TRAIL.1, trail),
+            Item::Heading(tr!("Cursor")),
+            self.row(tr!("Shape"), tr!(CURSOR_SHAPE.0), CURSOR_SHAPE.1, shape),
+            self.row(tr!("Blink"), tr!(CURSOR_BLINK.0), CURSOR_BLINK.1, blink),
+            self.row(tr!("Blink speed"), tr!(CURSOR_BLINK_SPEED.0), CURSOR_BLINK_SPEED.1, speed),
+            self.row(tr!("Blink interval"), tr!(CURSOR_BLINK_INTERVAL.0), CURSOR_BLINK_INTERVAL.1, interval),
+            self.row(tr!("Fade"), self.fade_words(), CURSOR_FADE.1, fade),
+            self.row(tr!("Cursor trail"), tr!(CURSOR_TRAIL.0), CURSOR_TRAIL.1, trail),
             words_named(self.row(tr!("Cursor glow"), tr!(CURSOR_GLOW.0), CURSOR_GLOW.1, glow), "settings-words-cursor-glow"),
         ]
     }
@@ -1048,16 +1054,16 @@ impl SettingsView {
         let extended = self.switch("extended-palette", self.config.terminal.extended_palette, Pick::ExtendedPalette, cx);
         let padding = self.segments(
             "padding-colour",
-            &[("Background", config::PaddingColour::Background), ("Extend", config::PaddingColour::Extend)],
+            &[(tr!("Background"), config::PaddingColour::Background), (tr!("Extend"), config::PaddingColour::Extend)],
             self.config.terminal.padding_colour,
             Pick::PaddingColour,
             cx,
         );
         vec![
-            Item::Heading("Pane colours"),
-            self.row("Match the program's background", MATCH_BACKGROUND.0, MATCH_BACKGROUND.1, matched),
-            self.row("Padding colour", PADDING_COLOUR.0, PADDING_COLOUR.1, padding),
-            self.row("Extended palette", EXTENDED_PALETTE.0, EXTENDED_PALETTE.1, extended),
+            Item::Heading(tr!("Pane colours")),
+            self.row(tr!("Match the program's background"), tr!(MATCH_BACKGROUND.0), MATCH_BACKGROUND.1, matched),
+            self.row(tr!("Padding colour"), tr!(PADDING_COLOUR.0), PADDING_COLOUR.1, padding),
+            self.row(tr!("Extended palette"), tr!(EXTENDED_PALETTE.0), EXTENDED_PALETTE.1, extended),
         ]
     }
 
@@ -1075,12 +1081,12 @@ impl SettingsView {
     /// What the minimum contrast's row says under its title: what it does, or that it is included while the forced palette is on (the search table
     /// says the same).
     pub(super) fn min_contrast_words(&self) -> &'static str {
-        if self.config.terminal.force_palette { MIN_CONTRAST_INCLUDED } else { "Lifts text that blends into its background" }
+        if self.config.terminal.force_palette { tr!(MIN_CONTRAST_INCLUDED) } else { tr!("Lifts text that blends into its background") }
     }
 
     /// What the fade row says under its title: what it does, or that it does nothing while the blink is off (the search table says the same).
     pub(super) fn fade_words(&self) -> &'static str {
-        if self.fade_matters() { CURSOR_FADE.0 } else { CURSOR_FADE_IDLE }
+        if self.fade_matters() { tr!(CURSOR_FADE.0) } else { tr!(CURSOR_FADE_IDLE) }
     }
 
     /// Whether the fade can show: it is the blink's, and a cursor that never blinks has none.
@@ -1105,7 +1111,7 @@ impl SettingsView {
 
     /// What the overscroll row says under its title: what it does, or that it does nothing while smooth scrolling is off (the search table says the same).
     pub(super) fn overscroll_words(&self) -> &'static str {
-        if self.overscroll_matters() { OVERSCROLL.0 } else { OVERSCROLL_IDLE }
+        if self.overscroll_matters() { tr!(OVERSCROLL.0) } else { tr!(OVERSCROLL_IDLE) }
     }
 
     /// Whether the overscroll can show: a pane that moves by whole rows is never pulled.
@@ -1226,7 +1232,7 @@ impl SettingsView {
                 .max_w(px(420.0))
                 .children(chips)
                 .when(measuring, |list| {
-                    list.child(div().h(px(26.0)).flex().items_center().text_size(px(12.0)).text_color(theme.text_dim).child("Looking for more\u{2026}"))
+                    list.child(div().h(px(26.0)).flex().items_center().text_size(px(12.0)).text_color(theme.text_dim).child(tr!("Looking for more\u{2026}")))
                 }),
             || "font-family".to_string(),
         );
@@ -1235,7 +1241,7 @@ impl SettingsView {
         let size_stepper = named(
             self.stepper(
                 "font-size",
-                format!("{size:.0} pt"),
+                points_shown(size),
                 (size - 1.0 >= TEXT_SIZES.0).then_some(Pick::FontSize(size - 1.0)),
                 (size + 1.0 <= TEXT_SIZES.1).then_some(Pick::FontSize(size + 1.0)),
                 cx,
@@ -1258,12 +1264,12 @@ impl SettingsView {
         let ligatures = self.switch("font-ligatures", crate::termfont::ligatures_on(font), Pick::FontLigatures, cx);
         // The three words are the steps; a file that says a number of its own (350) gets a fourth, `Custom 350`, while it says so.
         let mut weights: Vec<(SharedString, config::FontWeight)> = vec![
-            ("Light".into(), config::FontWeight::Light),
-            ("Regular".into(), config::FontWeight::Regular),
-            ("Medium".into(), config::FontWeight::Medium),
+            (tr!("Light").into(), config::FontWeight::Light),
+            (tr!("Regular").into(), config::FontWeight::Regular),
+            (tr!("Medium").into(), config::FontWeight::Medium),
         ];
         if let config::FontWeight::Custom(number) = font.weight {
-            weights.push((format!("Custom {number}").into(), font.weight));
+            weights.push((tr_f!("Custom {number}", number = number).into(), font.weight));
         }
         let weight = self.choices("font-weight", weights, font.weight, Pick::FontWeight, cx);
         // The cell's width is shown in per cent, also when the file says points (the nearest share at this size); a press writes per cent.
@@ -1284,46 +1290,46 @@ impl SettingsView {
         );
         let thicken = self.segments(
             "font-thicken",
-            &[("Off", config::Thicken::Off), ("Light", config::Thicken::Light), ("Strong", config::Thicken::Strong)],
+            &[(tr!("Off"), config::Thicken::Off), (tr!("Light"), config::Thicken::Light), (tr!("Strong"), config::Thicken::Strong)],
             font.thicken,
             Pick::FontThicken,
             cx,
         );
         vec![
-            Item::Heading("Terminal font"),
+            Item::Heading(tr!("Terminal font")),
             self.row(
-                "Family",
+                tr!("Family"),
                 "",
                 "font family typeface monospace menlo monaco mono jetbrains fira courier terminal every pane",
                 picker,
             ),
-            self.row("Size", "", "font size zoom bigger smaller terminal text what every pane uses", size_stepper),
+            self.row(tr!("Size"), "", "font size zoom bigger smaller terminal text what every pane uses", size_stepper),
             self.row(
-                "Line height",
-                "1.00 is the default; box lines still join",
+                tr!("Line height"),
+                tr!("1.00 is the default; box lines still join"),
                 "font line height spacing leading gap rows terminal one line to the next",
                 line_stepper,
             ),
             self.row(
-                "Ligatures",
-                "Joins -> => != where the font has them",
+                tr!("Ligatures"),
+                tr!("Joins -> => != where the font has them"),
                 "font ligatures ligature arrows programming code calt terminal forms jetbrains mono fira code cascadia never across a change of colour nor at the cursor",
                 ligatures,
             ),
             self.row(
-                "Weight",
-                "A family without that weight is drawn regular",
+                tr!("Weight"),
+                tr!("A family without that weight is drawn regular"),
                 "font weight light medium regular thin heavy terminal",
                 weight,
             ),
-            self.row("Cell width", CELL_WIDTH.0, CELL_WIDTH.1, width_stepper),
-            self.row("Thicker text", THICKEN.0, THICKEN.1, thicken),
+            self.row(tr!("Cell width"), tr!(CELL_WIDTH.0), CELL_WIDTH.1, width_stepper),
+            self.row(tr!("Thicker text"), tr!(THICKEN.0), THICKEN.1, thicken),
             Item::Block {
-                label: "Fallback fonts",
+                label: tr!("Fallback fonts"),
                 words: "font fallback symbols nerd powerline icons emoji missing glyph tofu terminal",
                 body: self.fallback_block(window, cx).into_any_element(),
             },
-            Item::Block { label: "Font preview", words: "font preview sample terminal", body: self.font_preview().into_any_element() },
+            Item::Block { label: tr!("Font preview"), words: "font preview sample terminal", body: self.font_preview().into_any_element() },
         ]
     }
 
@@ -1342,7 +1348,7 @@ impl SettingsView {
                     .gap(px(controls::XS))
                     .text_size(px(12.0))
                     .child(glyph(mark, controls::ICON, color))
-                    .child(div().text_color(if there { theme.text } else { theme.text_dim }).child(SharedString::from(if there { name } else { format!("{name} (not installed)") }))),
+                    .child(div().text_color(if there { theme.text } else { theme.text_dim }).child(SharedString::from(if there { name } else { tr_f!("{name} (not installed)", name = name) }))),
                 move || format!("font-fallback-{}-{slug}", if there { "yes" } else { "no" }),
             )
         });
@@ -1353,8 +1359,8 @@ impl SettingsView {
             .flex_col()
             .gap(px(controls::SM))
             .child(self.block_title(
-                "Fallback fonts",
-                "Drawn in place of a glyph the font lacks, like Nerd Font symbols",
+                tr!("Fallback fonts"),
+                tr!("Drawn in place of a glyph the font lacks, like Nerd Font symbols"),
             ))
             .child(
                 div()
@@ -1363,12 +1369,12 @@ impl SettingsView {
                     .gap(px(controls::SM))
                     .child(field)
                     .child(named(
-                        widgets::button("font-fallback-use", "Use", Kind::Secondary, theme)
+                        widgets::button("font-fallback-use", tr!("Use"), Kind::Secondary, theme)
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.use_fallback(window, cx))),
                         || "font-fallback-use".to_string(),
                     ))
                     .child(named(
-                        widgets::button("font-fallback-reset", "Reset", Kind::Quiet, theme)
+                        widgets::button("font-fallback-reset", tr!("Reset"), Kind::Quiet, theme)
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.reset_fallback(window, cx))),
                         || "font-fallback-reset".to_string(),
                     )),
@@ -1449,7 +1455,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(controls::SM))
-            .child(self.block_title("Preview", ""))
+            .child(self.block_title(tr!("Preview"), ""))
             .child(named(body, || "font-preview".to_string()))
     }
 
@@ -1461,17 +1467,17 @@ impl SettingsView {
         let kind = crate::history::Kind::of(&crate::pty::shell_name()).unwrap_or(crate::history::Kind::Zsh);
         let reading = match crate::history::locate(kind, &env, &self.config.terminal.history_file) {
             Some((path, crate::history::Origin::Named)) => {
-                format!("Reading {}, as you said.", crate::history::shown(&path, &env))
+                tr_f!("Reading {}, as you said.", crate::history::shown(&path, &env))
             }
-            Some((path, crate::history::Origin::Startup(from))) => format!(
+            Some((path, crate::history::Origin::Startup(from))) => tr_f!(
                 "Reading {}, which {} says.",
                 crate::history::shown(&path, &env),
                 crate::history::shown(&from, &env)
             ),
             Some((path, crate::history::Origin::Usual)) => {
-                format!("Reading {}, where {} keeps it.", crate::history::shown(&path, &env), kind.name())
+                tr_f!("Reading {}, where {} keeps it.", crate::history::shown(&path, &env), kind.name())
             }
-            None => "There is no home folder to look in.".to_string(),
+            None => tr!("There is no home folder to look in.").to_string(),
         };
         let field = self.text_box("history-file-field", &self.history_file, false, window, cx).flex_1();
         div()
@@ -1480,8 +1486,8 @@ impl SettingsView {
             .flex_col()
             .gap(px(controls::SM))
             .child(self.block_title(
-                "History file",
-                "Where your shell keeps its history, if Cursio does not find it",
+                tr!("History file"),
+                tr!("Where your shell keeps its history, if Cursio does not find it"),
             ))
             .child(
                 div()
@@ -1490,12 +1496,12 @@ impl SettingsView {
                     .gap(px(controls::SM))
                     .child(field)
                     .child(named(
-                        widgets::button("history-file-use", "Use", Kind::Secondary, theme)
+                        widgets::button("history-file-use", tr!("Use"), Kind::Secondary, theme)
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.use_history_file(window, cx))),
                         || "history-file-use".to_string(),
                     ))
                     .child(named(
-                        widgets::button("history-file-clear", "Reset", Kind::Quiet, theme)
+                        widgets::button("history-file-clear", tr!("Reset"), Kind::Quiet, theme)
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.clear_history_file(window, cx))),
                         || "history-file-clear".to_string(),
                     )),
