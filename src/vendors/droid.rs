@@ -417,8 +417,10 @@ pub const SPEC: VendorSpec = VendorSpec {
         source: "Factory's own favicon (https://factory.ai/favicon.svg, fetched 2026-11-20), converted: the pinwheel without the square it stands on and with its fill made currentColor; it has no hue of its own, so none is written",
     },
     settings_sheet: None,
-    // Droid has effort levels (`-r`, valid levels depend on the model, the default is per model) and no saved page lists their names, so it has no
-    // word of its own for a top stop and no art of its own yet: the look that an agent with no card takes.
+    // Droid has effort levels (`-r`, valid levels depend on the model, the default is per model), and the names are the account's, not a list that a card could hold: `droid exec --help` ends with a block
+    // `Model details:` that has one line for each model, `- NAME: supports reasoning: Yes|No; supported: [LEVELS]; default: LEVEL` (SEEN, 2026-11-21, Droid 1.17.0, help text only). With no account
+    // (a home with no sign-in) the block shows only `Auto Model: supports reasoning: No; supported: [none]; default: none`, and a signed-in account lists the real models; none was seen, so no level
+    // is named here. It has no word of its own for a top stop and no art of its own yet: the look that an agent with no card takes. Owed: a signed-in account's block, from which the names are read.
     effort_look: DEFAULT_EFFORT_LOOK,
     // The start words of `droid exec` and what each lets it do (Factory's page for it): `power::POWER`.
     power: POWER,

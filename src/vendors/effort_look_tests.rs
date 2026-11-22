@@ -9,8 +9,8 @@ use std::collections::HashSet;
 
 /// The cards that take the default look, the look of an agent with no card, because no show of their own was drawn for them. The list only shrinks: a card that is given a
 /// look of its own leaves it, and every rule below holds for that card from then on. Mended to the new fact (the cards of Droid and Antigravity), which are the two so far:
-/// Droid, because no saved page lists the levels of its effort (its `-r` takes the levels of its model, which no page names); Antigravity, because every kind of show that
-/// the card draws is already some agent's.
+/// Droid, because the names of its effort levels are the account's (its `-r` takes the levels of its model, and `droid exec --help` lists them for each model of a signed-in account; none was seen,
+/// mended to the new fact on 2026-11-21); Antigravity, because every kind of show that the card draws is already some agent's.
 const ON_THE_DEFAULT_LOOK: &[VendorId] = &[VendorId::Droid, VendorId::Antigravity];
 
 /// How light a colour `0xRRGGBB` is, as the web counts luminance (WCAG 2.x), 0 black to 1 white.
