@@ -355,6 +355,8 @@ pub fn calm(line: &str) -> Option<String> {
         "Receiving objects" => "downloading",
         "Resolving deltas" => "unpacking",
         "Updating files" | "Checking out files" => "writing the files",
+        // A repository of Git LFS: its large files come down in the filter that checks them out, after every object is there.
+        "Filtering content" => tr!("downloading the large files"),
         _ => return None,
     };
     let percent = rest.split_once('%').and_then(|(digits, _)| digits.trim().parse::<u8>().ok()).filter(|percent| *percent <= 100);

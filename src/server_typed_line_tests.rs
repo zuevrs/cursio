@@ -261,10 +261,12 @@ fn a_piece_that_is_refused_is_not_kept() {
 #[test]
 fn a_key_that_is_not_followed_reads_what_was_typed_and_deletes_nothing() {
     let seat = seat(SAFE);
-    // Control-U kills the line in some shells and the part before the cursor in others, and Control-W a word: none of them is followed, so none takes anything out of what is read.
+    // Control-U kills the line in some shells and the part before the cursor in others, and Control-W a word: none of them is followed, so none takes anything out of what is read. What the
+    // shell may hold after a key that took text out is less than is read, so a line that such a key may have cut asks for full access (`a_line_that_a_key_may_have_cut_...`): Control-U and
+    // Control-W after the text are refused here, and Control-K at the end of the line has nothing to take and is let through. What is read after each is what was typed.
     for kill in ["ctrl-u", "ctrl-w", "ctrl-k"] {
         assert_eq!(send(&seat, NEARLY, false), None);
-        assert_eq!(press(&seat, &names(&[kill])), None, "{kill}");
+        assert_eq!(press(&seat, &names(&[kill])), if kill == "ctrl-k" { None } else { Some(refusal()) }, "{kill}");
         assert_eq!(send(&seat, "s", false), Some(refusal()), "{kill} deletes nothing from what is read");
         drop_the_line(&seat);
     }
@@ -285,6 +287,75 @@ fn a_key_that_is_not_followed_reads_what_was_typed_and_deletes_nothing() {
     assert_eq!(send(&seat, "codex -s ", false), None);
     assert_eq!(press(&seat, &names(&["tab"])), None);
     assert_eq!(send(&seat, "danger-full-access", false), Some(refusal()));
+}
+
+/// The shell runs what is left of the line when a key took text out of it, and that is not what was typed (b3202): `echo # `, Control-U and `claude --dangerously-skip-permissions` reads as a
+/// note after `echo`, and the shell runs the start, for the key took the `#` out. The keys that take text out are not followed (the shells differ on where they cut), so a line that one of them
+/// may have cut asks for what it could be, full access whatever it names: a Manager that has less refuses it, and one that has full access types it. A line with no such key, and a key that has
+/// no text to take, are read as they always were.
+#[test]
+fn a_line_that_a_key_may_have_cut_asks_for_full_access_whatever_it_names() {
+    let (hidden, start) = ("echo # ", "claude --dangerously-skip-permissions");
+    let seat = seat(SAFE);
+    // The example as one text, with the Return and without, and in two sends where the key comes after the text that it takes out.
+    for enter in [false, true] {
+        assert_eq!(send(&seat, &format!("{hidden}\u{15}{start}"), enter), Some(refusal()), "one text, enter {enter}");
+        drop_the_line(&seat);
+        assert_eq!(send(&seat, hidden, false), None);
+        assert_eq!(send(&seat, &format!("\u{15}{start}"), enter), Some(refusal()), "two texts, enter {enter}");
+        drop_the_line(&seat);
+        // The same text with no key in it asks for nothing: the `#` makes the start a note, as it always did.
+        assert_eq!(send(&seat, &format!("{hidden}{start}"), enter), None, "no key, enter {enter}");
+        drop_the_line(&seat);
+    }
+    // `cursio keys`, in one call: each key that takes text out, where the cursor is before the text or after it.
+    let table: [(&[&str], &str); 5] = [(&[], "ctrl-u"), (&[], "ctrl-w"), (&["home"], "ctrl-k"), (&["home"], "alt-d"), (&[], "alt-backspace")];
+    for (before, key) in table {
+        let mut keys = letters(hidden);
+        keys.extend(names(before));
+        keys.push(key.to_string());
+        keys.extend(letters(start));
+        keys.push("enter".to_string());
+        assert_eq!(press(&seat, &keys), Some(refusal()), "{key} after {before:?}");
+        drop_the_line(&seat);
+    }
+    // One key at a time: the letters are let through, the key that may cut the line is the one that is refused, and it is not kept, so the shell never has it: the `#` still holds.
+    assert_eq!(press(&seat, &letters(hidden)), None);
+    assert_eq!(press(&seat, &names(&["ctrl-u"])), Some(refusal()));
+    assert_eq!(send(&seat, start, true), None, "the refused key was not typed");
+    // A key that has no text to take takes none, and is let through as before: Control-U, Control-W and Alt-Backspace at the start of a line or on an empty one, Control-K and Alt-D at the end.
+    let cases: [(&[&str], &[&str]); 7] = [
+        (&[], &["ctrl-u"]),
+        (&[], &["ctrl-w"]),
+        (&[], &["alt-backspace"]),
+        (&["home"], &["ctrl-w"]),
+        (&["home"], &["alt-backspace"]),
+        (&[], &["ctrl-k"]),
+        (&[], &["alt-d"]),
+    ];
+    for (move_to, keys) in cases {
+        drop_the_line(&seat);
+        // An empty line for the first three, a line with text in it for the others.
+        let text_first = !move_to.is_empty() || keys[0] == "ctrl-k" || keys[0] == "alt-d";
+        if text_first {
+            assert_eq!(send(&seat, "ls", false), None);
+        }
+        assert_eq!(press(&seat, &[names(move_to), names(keys)].concat()), None, "{move_to:?} {keys:?}");
+    }
+    drop_the_line(&seat);
+    // The doors for another computer (`--machine`) read the same lines the same way.
+    let (text, enter) = (format!("{hidden}\u{15}{start}"), true);
+    assert_eq!(typed_text_read(&text, enter).1, crate::vendors::power::Level::Full);
+    assert_eq!(typed_text_read(&format!("{hidden}{start}"), enter).1, crate::vendors::power::Level::Unknown);
+    let mut keys = letters(hidden);
+    keys.push("ctrl-u".to_string());
+    keys.extend(letters(start));
+    keys.push("enter".to_string());
+    assert_eq!(typed_keys_read(&keys).1, crate::vendors::power::Level::Full);
+    assert_eq!(typed_keys_read(&names(&["ctrl-u"])).1, crate::vendors::power::Level::Unknown, "a key with nothing to take");
+    // A Manager that has full access has nothing to be refused for.
+    let seat = self::seat(FULL);
+    assert_eq!(send(&seat, &text, true), None);
 }
 
 #[test]

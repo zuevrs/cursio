@@ -2189,6 +2189,8 @@ fn open_regular(path: &Path) -> Option<File> {
 /// their words as a block of its own (`acp::begins_with_the_note`): `asked` goes on
 /// to the block of their words.
 pub fn title_of(text: &str) -> Option<String> {
+    // An escape sequence is taken out whole, with what it carries (a colour, a title of the window): its tail is no word of a title, and what a colour stood in front of is where the line begins.
+    let text = crate::escapes::without_escapes(text);
     let line = text.lines().map(str::trim).find(|line| !line.is_empty())?;
     let machine_made = line.starts_with('<')
         || line.starts_with("Caveat:")
@@ -2211,7 +2213,7 @@ pub fn title_of(text: &str) -> Option<String> {
 /// person's standing instructions is turned away (`acp::begins_with_the_note`): an agent that names a session by what it was first told has
 /// no word of the person's in it. None where there are no words in it.
 pub(crate) fn name_of(name: &str) -> Option<String> {
-    let words = words_of(name);
+    let words = words_of(&crate::escapes::without_escapes(name));
     if words.is_empty() || crate::acp::begins_with_the_note(&words) {
         return None;
     }
@@ -2410,12 +2412,24 @@ mod tests {
     #[test]
     fn a_title_has_no_control_characters_or_marks_that_turn_text_round_whatever_the_agent_wrote() {
         let title = title_of("fix \u{1b}]0;evil\u{7} the \u{202e}build\u{200f}\tnow").unwrap();
-        assert_eq!(title, "fix ]0;evil the build now");
+        // An escape sequence is taken out whole, with what it carries (b3301): its tail (`]0;evil`) is no word of the title. The pin said the tail stayed.
+        assert_eq!(title, "fix the build now");
         assert_eq!(title_of("\u{1b}\u{7}"), None);
         // What another computer says of a session is read the same way, and is no longer than a title is.
         let told = Told { product: Product::Claude, id: "a".into(), title: format!("x\u{1b}[31m{}", "y".repeat(5000)), cwd: "/p".into(), secs_ago: 5, archived: false, named: false };
         let title = told.past(SystemTime::now()).title;
         assert!(!title.contains('\u{1b}') && title.chars().count() <= TITLE, "{title:?}");
+    }
+
+    #[test]
+    fn a_coloured_compiler_error_as_the_first_message_gives_its_words_and_none_of_its_colour() {
+        // What `cargo` prints in colour (b3301): each colour is an escape sequence, and what stands in it (`1`, `38;5;9`, `0`) is no word of a title.
+        let error = "\u{1b}[1m\u{1b}[38;5;9merror[E0425]\u{1b}[0m\u{1b}[1m: cannot find value `x` in this scope\u{1b}[0m\n \u{1b}[1m\u{1b}[38;5;12m--> \u{1b}[0msrc/main.rs:2:5";
+        assert_eq!(title_of(error).as_deref(), Some("error[E0425]: cannot find value `x` in this scope"));
+        // A name is read the same way.
+        assert_eq!(name_of("\u{1b}[1m\u{1b}[38;5;9merror[E0425]\u{1b}[0m: cannot find value").as_deref(), Some("error[E0425]: cannot find value"));
+        // A line that is only colour has no words, and the title is of the line after it.
+        assert_eq!(title_of("\u{1b}[0m\nfix the build").as_deref(), Some("fix the build"));
     }
 
     #[cfg(unix)]

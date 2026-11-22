@@ -287,3 +287,25 @@ fn install_through_the_agents_own_program_says_one_line_and_never_the_persons_se
         assert!(!line.text.contains(SECRET), "a line of words shows what the person's settings say: {line:?}");
     }
 }
+
+/// A program that comes out well and prints a warning (an agent whose organization turned servers off still writes the entry, and says so) has its warning shown under the result, as a
+/// quiet line of its own: it is not a failure. What it says on its error stream is one, and so is a line of its other stream that begins with the word. A confirmation that is no warning
+/// is not shown again, and a program that says nothing shows nothing new (b3217, b3233).
+#[cfg(unix)]
+#[test]
+fn a_warning_that_the_agents_program_printed_where_it_came_out_well_is_shown_under_the_result() {
+    if child_folder().is_some() {
+        lines_of("", "", false);
+        return;
+    }
+    let test = "agent_files_tests::mcp_stand_in_tests::a_warning_that_the_agents_program_printed_where_it_came_out_well_is_shown_under_the_result";
+    let warned = lines_of(test, "echo \"warning: MCP servers are turned off by your organization\" >&2; exit 0", false);
+    assert_eq!(warned.len(), 2, "{warned:?}");
+    assert!(!warned[0].bad && warned[0].text.starts_with("Claude Code: Cursio's tools are on its list"), "{warned:?}");
+    assert_eq!((warned[1].bad, warned[1].text.as_str()), (false, "Claude Code: warning: MCP servers are turned off by your organization"), "{warned:?}");
+    let said_aloud = lines_of(test, "echo \"Added MCP server cursio\"; echo \"Warning: servers are turned off by your organization\"; exit 0", false);
+    assert_eq!(said_aloud.len(), 2, "{said_aloud:?}");
+    assert_eq!(said_aloud[1].text, "Claude Code: Warning: servers are turned off by your organization", "{said_aloud:?}");
+    let confirmed = lines_of(test, "echo \"Added MCP server cursio\"; exit 0", false);
+    assert_eq!(confirmed.len(), 1, "a confirmation is no warning: {confirmed:?}");
+}

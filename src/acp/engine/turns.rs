@@ -220,6 +220,12 @@ impl Engine {
 
     /// The end of a turn, as it was said by the agent or as the last try failed: its footer, what is told of it, and the next in line.
     pub(super) fn turn_ended(&mut self, result: Result<Value, Failure>, out: &mut Vec<Out>) {
+        // A prompt answered with `-32800` while a Stop (or a Send now) is on is the turn that the person stopped: ACP has an agent that was asked to stop answer the request that way as well as
+        // with the stop reason `cancelled` (b3297), and the turn ends as that one does. With no Stop on, the same code is an error that the agent made, and is a failure.
+        let result = match result {
+            Err(failure) if failure.code == REQUEST_CANCELLED && self.cancelling.is_some() => Ok(json!({"stopReason": "cancelled"})),
+            other => other,
+        };
         // An agent that ended the turn well after it said only that it failed (Cursor's `Please sign in to continue`), or after its adapter said
         // that its tries were over (pi's `Retry finished, resuming.`), failed it (`failed.rs`).
         let result = self.ended_in_failure(result);

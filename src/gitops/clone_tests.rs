@@ -182,6 +182,8 @@ fn a_progress_line_of_git_is_said_in_a_few_calm_words() {
         ("Resolving deltas:  12% (1/8)", Some("unpacking 12%")),
         ("Updating files: 100% (25/25), done.", Some("writing the files 100%")),
         ("Checking out files:  50% (1/2)", Some("writing the files 50%")),
+        // A repository of Git LFS: the large files are fetched by the filter, after the objects are all there, and git says `Filtering content`.
+        ("Filtering content:  42% (2/5), 1.20 MiB | 3.00 MiB/s", Some("downloading the large files 42%")),
         ("  Receiving objects:   7% (1/14)  ", Some("downloading 7%")),
         ("Receiving objects: 400% (1/1)", Some("downloading")),
         ("Cloning into 'repo'...", None),
