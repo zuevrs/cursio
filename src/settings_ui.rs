@@ -2852,7 +2852,7 @@ impl SettingsView {
             };
             // A word that has a tip carries a box over it that is only there to be rested on: it takes no press, so the word under it is pressed as it was.
             match tips.iter().find(|(at, _)| *at == ix) {
-                Some((_, words)) => tab.child(div().id(SharedString::from(format!("{id}-tip-{ix}"))).absolute().size_full().tooltip(widgets::tip(*words, None, None, theme))),
+                Some((_, words)) => tab.child(div().id(SharedString::from(format!("{id}-tip-{ix}"))).absolute().size_full().tooltip(widgets::tip(words, None, None, theme))),
                 None => tab,
             }
         });
