@@ -42,8 +42,9 @@
 //! them painted over, so a grid is resized by `os_pty::resize_grid`, which leaves the lines that scrolled off where they are. The console takes its size when it
 //! reads the signal, not when the call returns: what a program prints right after (the echo of a key) is in the rows that it paints and the grid has not seen it, so
 //! a pane resized while its program prints can lose a line at the top of its screen (a key typed at once lost one in 12 of 46 runs of four resizes, and none
-//! in 50 runs that waited for the painting, as `display_tests` does). Colours of 16, 256 and 24 bits, bold and underline, box drawing, wide characters, a
-//! variation selector and a combining mark come out of the console as the grid takes them (`display_tests`).
+//! in 50 runs that waited for the painting, as `display_tests` does). A shell that reads its keys through the console (the bash of Git for Windows) takes a new size when it next reads a
+//! key and loses that key, at once or long after the size, in about one line in three: a pane writes the Shift key behind each new size, which is the one that is lost (`frames::SIZE_TAKEN`).
+//! Colours of 16, 256 and 24 bits, bold and underline, box drawing, wide characters, a variation selector and a combining mark come out of the console as the grid takes them (`display_tests`).
 //!
 //! The flags that `CreatePseudoConsole` is given are none: `win::open_console` passes 0, as `alacritty_terminal` 0.26 does. Of the four that the call takes only
 //! `PSEUDOCONSOLE_INHERIT_CURSOR` (1) is written in anything that is here to read (`consoleapi.h` of the Windows SDK 10.0.26100.0, the `windows-sys` and `windows` crates);

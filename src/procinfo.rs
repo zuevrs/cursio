@@ -446,12 +446,15 @@ pub fn cwd_of(pid: i32) -> Option<PathBuf> {
     std::fs::read_link(format!("/proc/{pid}/cwd")).ok().filter(|path| !path.as_os_str().is_empty())
 }
 
-/// A Windows console has no folder of a process to ask for here (M4): none.
+/// The folder that the process `pid` works in, as the block of the process says it (`windows_cwd`): none for a process that is gone or that this one may not read.
 #[cfg(windows)]
 pub fn cwd_of(pid: i32) -> Option<PathBuf> {
-    let _ = pid;
-    None
+    windows_cwd::of(u32::try_from(pid).ok()?)
 }
+
+/// Where the folder of a program of Windows is read from.
+#[cfg(windows)]
+mod windows_cwd;
 
 /// The name and working directory of the pty's foreground process. `last` is what the look before this one found of
 /// the same pty (see `Looked`).
@@ -493,8 +496,8 @@ pub fn foreground(master_fd: i32, last: &mut Looked) -> Option<(String, Option<P
 }
 
 /// What runs in front of a Windows pane: the deepest program under the pane's own (`front_of`), by the name of its file with no `.exe`
-/// (`program_name`), which a tab and the rail say. The folder is not told (the process block of another program is read in M4: a shell says its
-/// own, `marks`). `shell` is the number of the pane's program, in the place of the descriptor of a Unix; `None` for a number that no program has.
+/// (`program_name`), which a tab and the rail say. The folder is not told here (a shell says its own, `marks`, and the one that says none is asked
+/// for its folder by the server, `cwd_of`). `shell` is the number of the pane's program, in the place of the descriptor of a Unix; `None` for a number that no program has.
 #[cfg(windows)]
 pub fn foreground(shell: i32, last: &mut Looked) -> Option<(String, Option<PathBuf>)> {
     let rows = windows_list::processes();

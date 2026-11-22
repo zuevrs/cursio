@@ -8,7 +8,7 @@
 //! pane that asks needs the screen of an agent (NEEDS AN AGENT); a banner (`notify`) and the front of a tab (`tab go`) are the window's, and the verbs say that no
 //! window was told (NEEDS A WINDOW). Each test says which of its lines is the one that has the other half.
 
-use super::verbs_tests::{Cli, Said, Started, server_of, server_with, system_shell, within};
+use super::verbs_tests::{Cli, Said, Started, places, server_of, server_with, start_server_with, status, system_shell, within};
 use super::*;
 use crate::testkit::scratch::Scratch;
 use std::path::Path;
@@ -674,6 +674,25 @@ fn agent_start_runs_a_command_in_a_pane_of_its_own_prompt_types_into_it_and_expl
     assert_eq!((started["folder"].as_str(), started["shares_folder"].as_bool(), started["worktree"].is_null()), (Some(home.as_str()), Some(true), true), "{said:?}");
 }
 
+#[test]
+fn an_agent_whose_program_ended_before_it_said_a_word_is_done_once_its_shell_has_been_quiet_at_the_prompt_for_the_grace_and_not_only_after_the_limit() {
+    let fixture = Fixture::new("family-agent-ended");
+    let home = fixture.home().to_string_lossy().into_owned();
+
+    // A command that ends at once: the pane stays, with its shell at the prompt again, and that is all there is to tell that the program is over.
+    let said = fixture.cursio(&["agent", "start", "--name", "short", "--cwd", &home, "--", "cmd", "/c", "echo", "short-lived"]);
+    assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
+    let pane: u32 = said.out.trim().parse().unwrap_or_else(|_| panic!("the number of the pane: {said:?}"));
+    fixture.shows(pane, "short-lived");
+
+    // A pseudo-console has no echo flag to say the shell is at rest, so the quiet of the pane does, after the grace and well before the limit of a minute.
+    let explained = within(Duration::from_secs(30), "the program of the line to be told over", || {
+        let said = fixture.cursio(&["agent", "explain", "short"]);
+        said.out.contains("\nstate: done (wait_state: idle)\n").then_some(said)
+    });
+    assert!(explained.out.contains("\nmessage: its program ended and its shell is back\n"), "{explained:?}");
+}
+
 /// How the program in each pane that `ps` lists ended, by the number of the pane (none while it runs).
 fn exits(fixture: &Fixture) -> Vec<(u32, Option<i64>)> {
     let listed: serde_json::Value = serde_json::from_str(&fixture.cursio(&["ps", "--json"]).out).expect("ps --json is JSON");
@@ -820,4 +839,205 @@ fn run_asks_the_server_what_the_pane_runs_and_types_the_line_for_it_where_the_sh
         assert_eq!((said.code, said.out.as_str(), said.err.as_str()), (3, "", ""), "{shell}: {said:?}");
         assert_eq!(fixture.cursio(&["ps"]).out, "no panes\n", "{shell}: the pane of a run is closed when it ends");
     }
+}
+
+/// How long after the window gave a pane a new size a line was typed, in words (none: no new size, to tell what a line is without one).
+fn when_typed(wait: Option<u64>) -> String {
+    wait.map_or("with no new size".to_string(), |ms| format!("{ms} ms after a new size"))
+}
+
+/// A line that was typed into a pane some time after the window gave the pane a new size, and what became of it: what the screen shows of it, what the shell made of it, and what the console said.
+struct Typed {
+    wait: Option<u64>,
+    size: (u16, u16),
+    marker: String,
+    /// The row of the pane's screen that shows the line as it was typed (as the server reads the screen), empty where no row does.
+    row: String,
+    /// What the line `echo MARKER > MARKER.txt` made of its file: the marker where the shell was given the line whole, an empty file where it was given it without its first letter (`cho` is no
+    /// command, and the shell makes the file all the same), none where there is no file.
+    file: Option<String>,
+    /// When the keys were sent, from the new size (or from the start of the line where there was none), and each piece that the server passed on to the window after that, with its time.
+    keys_at: Duration,
+    said: Vec<(Duration, Vec<u8>)>,
+}
+
+impl Typed {
+    fn shell_has_it_whole(&self) -> bool {
+        self.file.as_deref().is_some_and(|text| text.trim() == self.marker)
+    }
+
+    /// When the console first said `needle`, in milliseconds from the new size.
+    fn said_at(&self, needle: &str) -> String {
+        let found = self.said.iter().find(|(_, bytes)| bytes.windows(needle.len()).any(|part| part == needle.as_bytes()));
+        found.map_or("-".to_string(), |(at, _)| format!("+{}", at.as_millis()))
+    }
+
+    /// One line for the line typed: when the keys went, and when the console painted its screen again, the shell drew its prompt again, and the line was echoed.
+    fn summary(&self) -> String {
+        let (repaint, prompt, echo) = (self.said_at("\x1b[H"), self.said_at("\r$\x1b[K"), self.said_at(&format!("cho {}", self.marker)));
+        let state = if self.shell_has_it_whole() { "whole" } else { "LOST" };
+        format!("{} {} {}x{}: keys {} ms; painted {repaint}, prompt {prompt}, echo {echo}: {state}", self.marker, when_typed(self.wait), self.size.0, self.size.1, self.keys_at.as_millis())
+    }
+
+    fn describe(&self) -> String {
+        let said: Vec<String> = self.said.iter().take(12).map(|(at, bytes)| format!("+{}ms {}", at.as_millis(), bytes.escape_ascii())).collect();
+        format!("{}; the screen shows {:?}, the file is {:?}; the console said {}", self.summary(), self.row.trim(), self.file, said.join(" | "))
+    }
+}
+
+/// What a pane of a shell makes of a line that is typed after each of `waits` from the window's giving the pane a new size, `rounds_each` lines for each. The sizes are those that a window is given when it
+/// is made wider and narrower and a panel opens beside the pane, and the line is sent as a window sends its keys (`wire::input`), over the connection that sent the size, by a window that looks at
+/// the pane (`Attach`) and hears what the pane prints. `prompt` is the last letter of the shell's prompt.
+fn lines_after_a_resize(shell: &Path, prompt: char, rounds_each: usize, waits: &[Option<u64>]) -> Vec<Typed> {
+    use std::io::Write as _;
+    use std::sync::{Arc, Mutex};
+    use std::time::Instant;
+    const SIZES: [(u16, u16); 4] = [(100, 30), (60, 20), (120, 40), (80, 24)];
+    let scratch = Scratch::new("family-shell-keys");
+    let home = scratch.create().to_path_buf();
+    let (_, key_file, _) = places(&home);
+    let _server = start_server_with(&home, "first.log", &home.join("no-config.toml"), Some(shell));
+    within(Duration::from_secs(60), "the server to answer", || status(&key_file));
+    // The window: greeted and welcomed, and read from so that what the server says to it never waits for a reader; what a pane prints is kept, with its time, for the line that is typed.
+    let mut window = UnixStream::connect(&key_file).expect("the server to be reached");
+    window.write_all(&wire::control(&Request::Hello { version: wire::VERSION, outside: false, native: false, tabs: false })).expect("the greeting to be sent");
+    let said = Arc::new(Mutex::new((Instant::now(), Vec::<(Duration, Vec<u8>)>::new())));
+    let (mut heard, keep) = (window.try_clone().expect("the connection to be shared"), said.clone());
+    std::thread::spawn(move || {
+        while let Ok(frame) = wire::read_raw(&mut heard) {
+            if let Ok(wire::Outgoing::Output { data, .. }) = frame.into_outgoing() {
+                let mut kept = keep.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                let at = kept.0.elapsed();
+                kept.1.push((at, data));
+            }
+        }
+    });
+    let mut line = Line::over(UnixStream::connect(&key_file).expect("the server")).expect("the greeting");
+    let launch = Launch { cwd: Some(home.to_string_lossy().into_owned()), name: None, input: None, parent_pane: None, idem: None };
+    let Reply::Launched { pane } = line.call(&Request::Launch(launch)).expect("an answer") else { panic!("the server did not start a pane") };
+    window.write_all(&wire::control(&Request::Attach { pane, cols: 0, rows: 0, cell_w: 8, cell_h: 16 })).expect("the attach to be sent");
+    let screen = |line: &mut Line| match line.call(&Request::Read { pane, lines: 0, marked: false }).expect("an answer") {
+        Reply::Text { text, .. } => text,
+        other => panic!("the server answered {other:?}"),
+    };
+    let at_the_prompt = |text: &str| text.lines().rfind(|row| !row.trim().is_empty()).is_some_and(|row| row.trim_end().ends_with(prompt));
+    within(Duration::from_secs(60), "the shell to show its prompt", || at_the_prompt(&screen(&mut line)).then_some(()));
+    let mut typed = Vec::new();
+    for round in 0..rounds_each * waits.len() {
+        let wait = waits[round % waits.len()];
+        let size = SIZES[(round + round / waits.len()) % SIZES.len()];
+        let marker = format!("Q{round:03}");
+        *said.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = (Instant::now(), Vec::new());
+        let began = Instant::now();
+        if let Some(wait) = wait {
+            window.write_all(&wire::control(&Request::Resize { pane, cols: size.0, rows: size.1, cell_w: 8, cell_h: 16 })).expect("the size to be sent");
+            std::thread::sleep(Duration::from_millis(wait));
+        }
+        let keys_at = began.elapsed();
+        window.write_all(&wire::input(pane, format!("echo {marker} > {marker}.txt\r").as_bytes())).expect("the keys to be sent");
+        // The shell has answered when its prompt is back below a line that has the marker in it.
+        let seen = within(Duration::from_secs(30), &format!("the shell to answer the line {round}"), || {
+            let text = screen(&mut line);
+            (text.contains(&marker) && at_the_prompt(&text)).then_some(text)
+        });
+        let row = seen.lines().map(str::trim_end).find(|row| row.contains(&format!("{marker}.txt"))).unwrap_or_default().to_string();
+        let file = std::fs::read_to_string(home.join(format!("{marker}.txt"))).ok();
+        let heard = std::mem::take(&mut said.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).1);
+        typed.push(Typed { wait, size, marker, row, file, keys_at, said: heard });
+    }
+    typed
+}
+
+/// The rows of a study in words: for each wait, how many lines were typed and in how many the shell was given the line without its first letter. Err with those and the particulars of the first
+/// that were lost, where any were.
+fn lines_report(typed: &[Typed]) -> Result<(), String> {
+    let mut words = Vec::new();
+    let mut seen: Vec<Option<u64>> = Vec::new();
+    for line in typed {
+        if seen.contains(&line.wait) {
+            continue;
+        }
+        let these: Vec<&Typed> = typed.iter().filter(|other| other.wait == line.wait).collect();
+        let lost = these.iter().filter(|line| !line.shell_has_it_whole()).count();
+        words.push(format!("{}: {} lines, {lost} lost their first letter", when_typed(line.wait), these.len()));
+        seen.push(line.wait);
+    }
+    let lost: Vec<String> = typed.iter().filter(|line| !line.shell_has_it_whole()).map(Typed::describe).collect();
+    let words = words.join("\n");
+    for line in typed {
+        println!("{}", line.summary());
+    }
+    println!("{words}\n{}", lost.iter().take(3).cloned().collect::<Vec<_>>().join("\n"));
+    if lost.is_empty() { Ok(()) } else { Err(format!("{words}\n{}", lost.iter().take(3).cloned().collect::<Vec<_>>().join("\n"))) }
+}
+
+/// The bash of Git for Windows takes a new size of its console when it next reads a key, and used to lose that key: the first letter of a line typed after the size (`os_conpty::frames::SIZE_TAKEN`).
+/// Five lines are typed after each of three waits from a new size, and the file that each line makes says what the shell was given of it.
+#[test]
+fn a_line_typed_soon_after_a_resize_comes_whole_into_a_git_bash_pane_and_out_of_it() {
+    let Some(bash) = super::pane_folder_tests::a_git_bash() else {
+        eprintln!("NOT RUN: no bash.exe of Git for Windows was found on this computer");
+        return;
+    };
+    lines_report(&lines_after_a_resize(&bash, '$', 5, &[Some(0), Some(50), Some(200)])).unwrap_or_else(|rows| panic!("{rows}"));
+}
+
+/// The folder that `ps` tells for `pane`: none while the pane is not listed.
+fn folder_told(fixture: &Fixture, pane: u32) -> Option<String> {
+    let listed: serde_json::Value = serde_json::from_str(&fixture.cursio(&["ps", "--json"]).out).ok()?;
+    listed.as_array()?.iter().find(|row| row["pane"].as_u64() == Some(u64::from(pane)))?["folder"].as_str().map(str::to_string)
+}
+
+/// Waits until `ps` tells `folder` for `pane`, in any case and with or without a `\` at the end of it.
+fn folder_told_is(fixture: &Fixture, pane: u32, folder: &Path) {
+    let spelt = |folder: &str| folder.replace('/', "\\").trim_end_matches('\\').to_lowercase();
+    let wanted = spelt(&folder.to_string_lossy());
+    within(Duration::from_secs(30), &format!("ps to tell {wanted} for pane {pane}"), || folder_told(fixture, pane).filter(|told| spelt(told) == wanted).map(drop));
+}
+
+/// A pane that begins in `began_in`, whose shell is told to go to `there` and then back to the folder that has both, by the lines that `go` and `back` make: the folder that `ps` tells is each of them in
+/// its turn, and stays the last for more looks than one (the server looks at its panes every 700 ms).
+fn a_cd_is_followed(fixture: &Fixture, ready: &str, go: fn(&Path) -> String, back: &str) {
+    let (began_in, there) = (fixture.home().join("began-in"), fixture.home().join("went-to"));
+    std::fs::create_dir(&began_in).unwrap();
+    std::fs::create_dir(&there).unwrap();
+    let spawned = fixture.cursio(&["spawn", "--name", "walker", "--cwd", &began_in.to_string_lossy()]);
+    assert_eq!((spawned.code, spawned.err.as_str()), (0, ""), "{spawned:?}");
+    let pane: u32 = spawned.out.trim().parse().unwrap_or_else(|_| panic!("the number of the pane: {spawned:?}"));
+    fixture.shows(pane, ready);
+    folder_told_is(fixture, pane, &began_in);
+    let number = pane.to_string();
+    let said = fixture.cursio(&["send", &number, &go(&there)]);
+    assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
+    folder_told_is(fixture, pane, &there);
+    std::thread::sleep(Duration::from_millis(1800));
+    folder_told_is(fixture, pane, &there);
+    let said = fixture.cursio(&["send", &number, back]);
+    assert_eq!((said.code, said.err.as_str()), (0, ""), "{said:?}");
+    folder_told_is(fixture, pane, fixture.home());
+}
+
+fn cd_of_cmd(there: &Path) -> String {
+    format!("cd /d \"{}\"", there.display())
+}
+
+#[test]
+fn a_cd_in_a_cmd_pane_that_says_no_folder_is_followed_by_the_folder_that_ps_tells() {
+    // Shell integration is off, so `cmd` is started with no `PROMPT` of ours and says nothing of where it goes, as a `cmd` that the pane was started with does: the folder that `ps` tells (and a
+    // window with it: the Files panel, the folder of a new split, the name of the tab) is the one that the system says the program is in.
+    let fixture = Fixture::with_config("family-cd-silent", |_| "[terminal]\nshell_integration = false\n".to_string());
+    a_cd_is_followed(&fixture, "began-in>", cd_of_cmd, "cd ..");
+}
+
+#[test]
+fn a_cd_in_a_cmd_pane_whose_shell_says_its_folder_is_followed_by_its_own_word() {
+    let fixture = Fixture::new("family-cd-marks");
+    a_cd_is_followed(&fixture, "began-in>", cd_of_cmd, "cd ..");
+}
+
+#[test]
+fn a_set_location_in_a_powershell_pane_is_followed_by_the_word_of_the_prompt_and_not_put_back_by_the_folder_that_the_process_began_in() {
+    // PowerShell moves no folder of its process with `Set-Location`: what the system says of it is where it began, and a pane whose shell says its own folder is not asked.
+    let fixture = Fixture::in_shell("family-cd-powershell", "powershell");
+    a_cd_is_followed(&fixture, "began-in>", |there| format!("Set-Location -LiteralPath '{}'", there.display()), "Set-Location ..");
 }

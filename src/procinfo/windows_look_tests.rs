@@ -80,3 +80,35 @@ fn the_time_and_the_memory_of_this_program_are_what_the_pane_lists_of_it() {
     // The tests have run for a moment already: some processor time has been used, and it is told in milliseconds and not in the ticks of the system's clock (a tenth of a microsecond).
     assert!(ms > 0 && ms < 24 * 3600 * 1000, "{ms}");
 }
+
+#[cfg(windows)]
+#[test]
+fn the_letters_of_a_current_directory_are_a_folder_as_it_is_written_everywhere_else() {
+    let folder = |text: &str| windows_cwd::folder_of(&text.encode_utf16().collect::<Vec<u16>>()).map(|path| path.to_string_lossy().into_owned());
+    // The block keeps a `\` at the end of the folder: a folder has none, and a root keeps the one that makes it a place.
+    assert_eq!(folder(r"C:\Users\me\").as_deref(), Some(r"C:\Users\me"));
+    assert_eq!(folder(r"C:\Users\me").as_deref(), Some(r"C:\Users\me"));
+    assert_eq!(folder(r"C:\").as_deref(), Some(r"C:\"));
+    assert_eq!(folder(r"d:\").as_deref(), Some(r"d:\"));
+    assert_eq!(folder("D:\\a b\\c d\\").as_deref(), Some("D:\\a b\\c d"));
+    assert_eq!(folder("C:\\\u{43f}\u{440}\u{43e}\u{435}\u{43a}\u{442}\\").as_deref(), Some("C:\\\u{43f}\u{440}\u{43e}\u{435}\u{43a}\u{442}"), "letters that are not of the first 128");
+    assert_eq!(folder(r"\\host\share\dir\").as_deref(), Some(r"\\host\share\dir"));
+    // What is no place of a drive or of a share is no folder.
+    for letters in ["", r"C:", r"\", "dir\\", "1:\\x", "/tmp/x"] {
+        assert_eq!(folder(letters), None, "{letters:?}");
+    }
+    assert_eq!(windows_cwd::folder_of(&[0xd800, u16::from(b':')]), None, "letters that are no text");
+}
+
+#[cfg(windows)]
+#[test]
+fn the_folder_that_a_process_block_says_for_this_program_is_the_one_it_is_in() {
+    let before = std::env::current_dir().expect("a folder this test runs in");
+    let said = windows_cwd::of(std::process::id()).expect("the block of this program is read");
+    let after = std::env::current_dir().expect("a folder this test runs in");
+    // A test of this binary may move the folder of the whole program for a moment, so it is one of the two that were there around the question; the system writes the letters that it was
+    // given, and a person's `C:\x` is not told `c:\x\`.
+    let same = |one: &std::path::Path, other: &std::path::Path| one.to_string_lossy().trim_end_matches('\\').eq_ignore_ascii_case(other.to_string_lossy().trim_end_matches('\\'));
+    assert!(same(&said, &before) || same(&said, &after), "the block said {said:?}; the program was in {before:?} and then in {after:?}");
+    assert_eq!(windows_cwd::of(0), None);
+}

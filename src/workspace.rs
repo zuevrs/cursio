@@ -782,6 +782,10 @@ mod split_best_fit_tests;
 // `Send Key`: an entry `send-ctrl-u` of `[keys]` types a key into the Terminal pane that has the keyboard (`build132_rex_small_parity` t1, b648).
 #[cfg(all(test, feature = "offscreen"))]
 mod send_key_window_tests;
+// Control-C in a Terminal pane on a PC, and the line that starts an agent in the shell of a pane.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "windows_pane_keys_tests.rs"]
+mod windows_pane_keys_tests;
 // One mark for each tab of the horizontal strip: the tile in front and a quiet `+N` (`build133`, t1).
 #[cfg(all(test, feature = "offscreen"))]
 mod strip_mark_tests;

@@ -670,10 +670,8 @@ impl Typed for PowerShell {
 
 /// `cmd`: a word in `"`, the only quote it has. A text with a `"` in it has no spelling (a Windows name never has one), and a `%name%` that names a
 /// variable is read by `cmd` even between quotes, which no spelling of a typed line stops, so it is left as it is.
-#[cfg(any(all(windows, feature = "gui"), test))]
 pub(crate) struct Cmd;
 
-#[cfg(any(all(windows, feature = "gui"), test))]
 impl Typed for Cmd {
     fn quote(&self, text: &str) -> Option<String> {
         if text.chars().any(|ch| ch.is_ascii_control() || ch == '"') {
@@ -696,6 +694,7 @@ impl Typed for Cmd {
         format!("{first} && {second}")
     }
 
+    #[cfg(any(feature = "gui", test))]
     fn with_variable(&self, name: &str, value: &str, command: &str) -> Option<String> {
         // `set "NAME=value"` is read to its closing quote whatever the value holds (a space, `&`, `|`, `^`), and a `\` before that quote is the value's own:
         // `quote` writes it twice for a program that is started, and `set` is none. A `"` is the one thing that has no spelling in it.
@@ -707,7 +706,7 @@ impl Typed for Cmd {
 }
 
 /// The spelling of the shell that `shell` is. Only the window of a Windows asks (`typed_form`) and the tests, which try every shell on every system: a Unix
-/// types into the POSIX shell always, so `Cmd` and this stand behind that `cfg` and not behind `allow(dead_code)` (`dead_rules`).
+/// types into the POSIX shell always, so this stands behind that `cfg` and not behind `allow(dead_code)` (`dead_rules`).
 #[cfg(any(all(windows, feature = "gui"), test))]
 pub(crate) fn form_of(shell: &Path) -> &'static dyn Typed {
     match dialect_of(shell) {
@@ -730,6 +729,34 @@ pub(crate) fn typed_form() -> &'static dyn Typed {
     {
         form_of(Path::new(&crate::pty::user_shell()))
     }
+}
+
+/// The line that starts `command` in a new pane with `prompt` as the one word after it, typed into the shell `shell` that the pane starts with: what the server types for
+/// the `agents.start` of a plugin. A prompt of white space alone is none. A Unix types into the POSIX shell always (`typed_form`), and so does a Git Bash on Windows: the
+/// prompt is a word in `'` with a `'` inside it written `'\''`, a line break and a tab kept, as this line was always written. None where `shell` has no spelling of the prompt
+/// (`start_line_in`): the caller says why, and nothing is typed.
+pub(crate) fn start_line(command: &str, prompt: Option<&str>, shell: &Path) -> Option<String> {
+    #[cfg(windows)]
+    let dialect = dialect_of(shell);
+    #[cfg(not(windows))]
+    let dialect = {
+        let _ = shell;
+        Dialect::Posix
+    };
+    start_line_in(dialect, command, prompt)
+}
+
+/// `start_line` for a shell of this `dialect`. PowerShell reads `'` doubled where POSIX reads `'\''`, and `cmd` has the `"` only, so a prompt typed in the POSIX form is a
+/// different prompt in each (`claude 'it'\''s'` is the end of the line in PowerShell). Neither has a spelling of a control character (`Typed::quote`: the line editor of the
+/// shell reads it as a key, a line break sends the line), so a prompt with a line break or a tab has no line there; `cmd` has none of a `"` either.
+pub(crate) fn start_line_in(dialect: Dialect, command: &str, prompt: Option<&str>) -> Option<String> {
+    let Some(prompt) = prompt.map(str::trim).filter(|prompt| !prompt.is_empty()) else { return Some(format!("{command}\n")) };
+    let word = match dialect {
+        Dialect::Posix => format!("'{}'", prompt.replace('\'', "'\\''")),
+        Dialect::PowerShell => PowerShell.quote(prompt)?,
+        Dialect::Cmd => Cmd.quote(prompt)?,
+    };
+    Some(format!("{command} {word}\n"))
 }
 
 #[cfg(test)]

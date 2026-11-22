@@ -241,6 +241,62 @@ pub(super) const ROWS: &[Row] = &[
         #[cfg(test)]
         seen: "src/acp/tests/omp_retry_line.rs",
     },
+    // Windows says a dropped connection in its own words, which what runs there prints as the system gave them (a Rust client writes `... connection error: An existing connection was forcibly closed by the remote host.
+    // (os error 10054)`), and in the language of the PC when it is not English: the number of the error is the one word that stays (`tests` below have each as such a client gives it).
+    Row {
+        agent: None,
+        words: "an existing connection was forcibly closed by the remote host",
+        kind: Kind::Connection,
+        #[cfg(test)]
+        sample: "An existing connection was forcibly closed by the remote host. (os error 10054)",
+        #[cfg(test)]
+        seen: "src/acp/engine/retry.rs",
+    },
+    Row {
+        agent: None,
+        words: "os error 10054",
+        kind: Kind::Connection,
+        #[cfg(test)]
+        sample: "Eine vorhandene Verbindung wurde vom Remotehost geschlossen. (os error 10054)",
+        #[cfg(test)]
+        seen: "src/acp/engine/retry.rs",
+    },
+    Row {
+        agent: None,
+        words: "a connection attempt failed",
+        kind: Kind::Connection,
+        #[cfg(test)]
+        sample: "A connection attempt failed because the connected party did not properly respond after a period of time, or established connection failed because connected host has failed to respond. (os error 10060)",
+        #[cfg(test)]
+        seen: "src/acp/engine/retry.rs",
+    },
+    Row {
+        agent: None,
+        words: "os error 10060",
+        kind: Kind::Connection,
+        #[cfg(test)]
+        sample: "Ein Verbindungsversuch ist fehlgeschlagen, da die Gegenstelle nach einer bestimmten Zeitspanne nicht richtig reagiert hat, oder die hergestellte Verbindung war fehlerhaft, da der verbundene Host nicht reagiert hat. (os error 10060)",
+        #[cfg(test)]
+        seen: "src/acp/engine/retry.rs",
+    },
+    Row {
+        agent: None,
+        words: "no connection could be made because the target machine actively refused it",
+        kind: Kind::Connection,
+        #[cfg(test)]
+        sample: "No connection could be made because the target machine actively refused it. (os error 10061)",
+        #[cfg(test)]
+        seen: "src/acp/engine/retry.rs",
+    },
+    Row {
+        agent: None,
+        words: "os error 10061",
+        kind: Kind::Connection,
+        #[cfg(test)]
+        sample: "Es konnte keine Verbindung hergestellt werden, da der Zielcomputer die Verbindung verweigerte. (os error 10061)",
+        #[cfg(test)]
+        seen: "src/acp/engine/retry.rs",
+    },
 ];
 
 /// The most of a failure's words that is read: a failure is a line or two, and a hostile one is not read past this (what is past it
@@ -822,6 +878,31 @@ mod tests {
             let source = std::fs::read_to_string(&file).unwrap_or_else(|why| panic!("{}: {why}", file.display()));
             assert!(source.contains(row.sample), "{:?} is not in {}", row.sample, row.seen);
         }
+    }
+
+    /// What a client that runs on a PC says when the connection to the service drops, does not come, or is refused: the line of a Rust client (the error of `reqwest` with the system's words after it),
+    /// of Go and of .NET, in English and in the language of the PC (German here; the number of the error is the one word that stays in every language).
+    const WINDOWS_LINES: [&str; 8] = [
+        "error sending request for url (https://api.anthropic.com/v1/messages): client error (SendRequest): connection error: An existing connection was forcibly closed by the remote host. (os error 10054)",
+        "error sending request for url (https://api.anthropic.com/v1/messages): client error (SendRequest): connection error: Eine vorhandene Verbindung wurde vom Remotehost geschlossen. (os error 10054)",
+        "error sending request for url (https://api.anthropic.com/v1/messages): client error (Connect): tcp connect error: A connection attempt failed because the connected party did not properly respond after a period of time, or established connection failed because connected host has failed to respond. (os error 10060)",
+        "error sending request for url (https://api.anthropic.com/v1/messages): client error (Connect): tcp connect error: Ein Verbindungsversuch ist fehlgeschlagen, da die Gegenstelle nach einer bestimmten Zeitspanne nicht richtig reagiert hat, oder die hergestellte Verbindung war fehlerhaft, da der verbundene Host nicht reagiert hat. (os error 10060)",
+        "error sending request for url (http://127.0.0.1:11434/api/chat): client error (Connect): tcp connect error: No connection could be made because the target machine actively refused it. (os error 10061)",
+        "error sending request for url (http://127.0.0.1:11434/api/chat): client error (Connect): tcp connect error: Es konnte keine Verbindung hergestellt werden, da der Zielcomputer die Verbindung verweigerte. (os error 10061)",
+        "Post \"https://api.anthropic.com/v1/messages\": read tcp 192.168.1.5:50123->160.79.104.10:443: wsarecv: An existing connection was forcibly closed by the remote host.",
+        "System.Net.Http.HttpRequestException: An error occurred while sending the request. ---> System.IO.IOException: Unable to read data from the transport connection: An existing connection was forcibly closed by the remote host. ---> System.Net.Sockets.SocketException (10054): An existing connection was forcibly closed by the remote host.",
+    ];
+
+    #[test]
+    fn a_connection_that_windows_drops_or_refuses_is_asked_again_by_the_words_of_its_system_and_by_the_number_of_its_error() {
+        for line in WINDOWS_LINES {
+            assert_eq!(verdict(line), EIGHT, "{line}");
+            assert_eq!(kind_of(None, &failure(INTERNAL_ERROR, line, None)), Some(Kind::Connection), "{line}");
+        }
+        // The number is read where the system says it as an error (`os error N`), and nowhere that it is only a number: a port is no failure of the connection.
+        assert_eq!(verdict("the server listens on port 10054 and is up"), Verdict::Never(Why::Unknown));
+        // A word of the table that stands beside a limit is still a limit, which is the person's to lift, as it is for every row.
+        assert_eq!(verdict("429 rate limit reached: a connection attempt failed (os error 10060)"), Verdict::Never(Why::Limit));
     }
 
     #[test]

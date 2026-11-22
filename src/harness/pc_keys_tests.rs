@@ -1,9 +1,10 @@
 //! What `cmd` means in a script on a PC: the host's secondary key, Control, for a held modifier (`click X Y cmd`), and for a key (`key cmd-t`) the chord that the same command of the window has there.
 
-use super::{held_keys, host_keys_of};
+use super::{as_pressed, held_keys, host_keys_of};
 use crate::keymap::chord::Chord;
 use crate::keymap::table::ROWS;
 use crate::keymap::windows::{ENTRIES, Plan, as_a_pc};
+use gpui_kit::Keystroke;
 
 #[test]
 fn a_script_that_says_cmd_presses_control_on_a_pc() {
@@ -101,4 +102,70 @@ fn a_script_presses_the_chord_that_its_command_has_on_a_pc() {
             }
         }
     });
+}
+
+/// How the keyboard mapper of Windows reads a chord on a US keyboard (`map_key_equivalent`): Shift and a sign, or a digit, are the shifted sign, and the Shift is spent.
+fn read_on_a_us_keyboard(mut chord: Keystroke) -> Keystroke {
+    const SHIFTED: [(&str, &str); 21] = [
+        ("`", "~"), ("1", "!"), ("2", "@"), ("3", "#"), ("4", "$"), ("5", "%"), ("6", "^"), ("7", "&"), ("8", "*"), ("9", "("), ("0", ")"), ("-", "_"),
+        ("=", "+"), ("[", "{"), ("]", "}"), ("\\", "|"), (";", ":"), ("'", "\""), (",", "<"), (".", ">"), ("/", "?"),
+    ];
+    if chord.modifiers.shift
+        && let Some((_, shifted)) = SHIFTED.iter().find(|(plain, _)| *plain == chord.key)
+    {
+        chord.key = (*shifted).to_string();
+        chord.modifiers.shift = false;
+    }
+    chord
+}
+
+/// The keystroke that a script's words become for the window of a PC, with the mapper of a US keyboard.
+fn pressed(words: &str) -> Keystroke {
+    let keystroke = Keystroke::parse_with_os(words, gpui_kit::OperatingSystem::Windows).expect("words of a key");
+    as_pressed(keystroke, read_on_a_us_keyboard)
+}
+
+#[test]
+fn a_script_presses_control_shift_and_a_sign_as_a_hand_does_on_a_pc_and_leaves_every_other_key_as_it_was_written() {
+    as_a_pc(|| {
+        // Shift is spent on the sign: the board's key, `ctrl-shift-\`, reaches the window as `ctrl-|`, which is what its keymap holds for it (the platform's mapper turned the binding the same way).
+        let board = pressed("ctrl-shift-\\");
+        assert_eq!((board.key.as_str(), board.modifiers.control, board.modifiers.shift), ("|", true, false));
+        // Every chord of the PC's table that holds Control or Alt, Shift and a sign arrives with Shift spent, and the board's is one of them.
+        let held: Vec<&str> = ENTRIES
+            .iter()
+            .filter_map(|entry| match &entry.plan {
+                Plan::Keys(binds) => Some(*binds),
+                _ => None,
+            })
+            .flatten()
+            .flat_map(|bind| bind.chords.iter().copied())
+            .collect();
+        let signs: Vec<&str> = held
+            .into_iter()
+            .filter(|chord| {
+                let written = Keystroke::parse_with_os(chord, gpui_kit::OperatingSystem::Windows).expect("a chord of the table");
+                written.modifiers.shift && (written.modifiers.control || written.modifiers.alt) && read_on_a_us_keyboard(written.clone()) != written
+            })
+            .collect();
+        assert!(signs.contains(&"ctrl-shift-\\"), "the board's key is a chord with Control, Shift and a sign: {signs:?}");
+        for chord in signs {
+            let hears = pressed(chord);
+            assert!(!hears.modifiers.shift, "{chord}: Shift is spent on the sign, as a hand's press has it");
+            assert!(hears.modifiers.control || hears.modifiers.alt, "{chord}: the modifiers that are left are kept");
+        }
+        // A typed sign, a letter, a named key and a chord that no sign makes is left as written.
+        for words in ["shift-1", "shift-/", "a", "ctrl-shift-p", "ctrl-shift-tab", "alt-shift-left", "ctrl-/", "escape"] {
+            let written = Keystroke::parse_with_os(words, gpui_kit::OperatingSystem::Windows).expect("words of a key");
+            assert_eq!(pressed(words), written, "{words}");
+        }
+    });
+}
+
+#[test]
+fn a_script_presses_every_key_as_it_was_written_on_a_mac_and_in_the_windows_own_tests() {
+    for words in ["ctrl-shift-\\", "cmd-shift-\\", "alt-shift--", "cmd-shift-]"] {
+        let written = Keystroke::parse_with_os(words, gpui_kit::OperatingSystem::Mac).expect("words of a key");
+        assert_eq!(as_pressed(written.clone(), |_| panic!("the mapper is asked of a PC only")), written, "{words}");
+    }
 }

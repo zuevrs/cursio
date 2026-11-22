@@ -662,3 +662,49 @@ fn opencode_apply_patch_files_diff_task_subagent_and_pi_startup_notify_and_exten
     talk.says(chat::Input::Answer { ask: ui_ask, choice: Some(1) });
     assert_eq!(talk.sent.last().unwrap()["result"]["outcome"]["optionId"], "choice-1");
 }
+
+/// The path that a card shows for what a tool names with an address of a file.
+fn shown_path(raw: &str) -> Option<String> {
+    dialect::normalize_path(raw).map(|span| span.path)
+}
+
+#[test]
+fn an_address_of_a_file_on_windows_is_shown_as_the_path_it_names_with_no_slash_of_the_address_before_the_drive() {
+    assert_eq!(shown_path("file:///C:/x").as_deref(), Some("C:/x"));
+    assert_eq!(shown_path("file:///C:/a%20b").as_deref(), Some("C:/a b"), "the escape of a space is read");
+    assert_eq!(shown_path("file://localhost/C:/x").as_deref(), Some("C:/x"), "the host of this computer is no part of the path");
+    assert_eq!(shown_path("file://C:/x").as_deref(), Some("C:/x"), "some programs leave the slash of the address out");
+    assert_eq!(shown_path("file:///d:/").as_deref(), Some("d:/"));
+    // A share of another computer is its name and the share, written as Windows writes them with slashes.
+    assert_eq!(shown_path("file://host/share/x").as_deref(), Some("//host/share/x"));
+    assert_eq!(shown_path("file://host/share/a%20b.txt").as_deref(), Some("//host/share/a b.txt"));
+    // The line that the card points at is read after such a path, and the colon of the drive is no part of one.
+    let span = dialect::normalize_path("file:///C:/work/a.rs:7").expect("a path");
+    assert_eq!((span.path.as_str(), span.lines), ("C:/work/a.rs", Some((7, 7))));
+    let span = dialect::normalize_path("file:///C:/work/a.rs#L10-L12").expect("a path");
+    assert_eq!((span.path.as_str(), span.lines), ("C:/work/a.rs", Some((10, 12))));
+}
+
+#[test]
+fn an_address_of_a_file_on_unix_is_shown_as_it_always_was_and_a_path_is_never_read_for_escapes() {
+    assert_eq!(shown_path("file:///work/src/acp.rs").as_deref(), Some("/work/src/acp.rs"));
+    assert_eq!(shown_path("file://localhost/work/src/acp.rs").as_deref(), Some("/work/src/acp.rs"));
+    assert_eq!(shown_path("file:///work/a%20b.rs").as_deref(), Some("/work/a b.rs"));
+    // What is not an escape is left as it is, and so is what would not read as text or would break a line of the card.
+    assert_eq!(shown_path("file:///work/100%.rs").as_deref(), Some("/work/100%.rs"));
+    assert_eq!(shown_path("file:///work/a%+1b.rs").as_deref(), Some("/work/a%+1b.rs"));
+    assert_eq!(shown_path("file:///work/%FF.rs").as_deref(), Some("/work/%FF.rs"));
+    assert_eq!(shown_path("file:///work/a%0Ab.rs").as_deref(), Some("/work/a%0Ab.rs"));
+    // A path that no address says, which a person or a program wrote as a path, has a percent sign that is only that, and its colon in front of a number is a line.
+    assert_eq!(shown_path("/work/a%20b.rs").as_deref(), Some("/work/a%20b.rs"));
+    assert_eq!(shown_path("C:/work/a.rs").as_deref(), Some("C:/work/a.rs"));
+    assert_eq!(shown_path("src/acp.rs:12").as_deref(), Some("src/acp.rs"));
+}
+
+#[test]
+fn the_card_of_a_tool_that_names_a_file_by_its_address_on_windows_shows_the_path() {
+    let input = json!({"filePath": "file:///C:/work/my%20app/src/acp.rs", "offset": 5, "limit": 10});
+    let span = dialect::file_span_of(Some(&input), None).expect("a file");
+    assert_eq!(span.path, "C:/work/my app/src/acp.rs");
+    assert_eq!(span.lines, Some((5, 14)));
+}

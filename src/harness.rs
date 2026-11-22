@@ -266,8 +266,21 @@ fn script_file(name: &str) -> String {
 /// The keystroke that the words of a script name (`cmd-shift-p`, `escape`). The words come from a file, so they are never a static string:
 /// they are read with this host's own spelling of the keys (`Keystroke::parse_with_os`), as the kit's keymap loader reads a binding.
 fn keystroke_of_words(words: &str, cx: &gpui_kit::AsyncApp) -> Result<Keystroke, gpui_kit::InvalidKeystrokeError> {
-    let os = cx.update(|cx| cx.platform_info().os);
-    Keystroke::parse_with_os(&host_keys_of(words), os)
+    let (os, mapper) = cx.update(|cx| (cx.platform_info().os, cx.keyboard_mapper().clone()));
+    let keystroke = Keystroke::parse_with_os(&host_keys_of(words), os)?;
+    Ok(as_pressed(keystroke, |chord| gpui_kit::KeybindingKeystroke::new_with_mapper(chord, false, mapper.as_ref()).inner().clone()))
+}
+
+/// A keystroke of a script as the window of a PC is given it when a hand presses the same keys. The system names a press by the character that the key types, and Shift is spent on
+/// turning a sign or a digit into its shifted sign: Control, Shift and the backslash arrive as `ctrl-|`, never as `ctrl-shift-\`. The window's keymap is made the same way (the
+/// platform's keyboard mapper turns `ctrl-shift-\` into `ctrl-|` when it is bound), so a keystroke that is dispatched as the words say it matches no binding that holds Shift and a
+/// sign, and the key reaches the program in the pane as the byte that it types (`^\`) instead of opening what it is bound to. `read` is the mapper's own reading of a chord. It is
+/// asked for a chord that holds Control or Alt (a typed sign is no chord, and a script that presses one has always pressed it as written), and only on a PC: a Mac reads its keys as they are.
+fn as_pressed(keystroke: Keystroke, read: impl FnOnce(Keystroke) -> Keystroke) -> Keystroke {
+    if !crate::keymap::windows::windows_keys() || !(keystroke.modifiers.control || keystroke.modifiers.alt) {
+        return keystroke;
+    }
+    read(keystroke)
 }
 
 /// The words of a key as this host says them. A script is written once for every host and says `cmd` for the key that a Mac calls Command, which is the key that

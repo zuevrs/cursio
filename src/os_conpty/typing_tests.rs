@@ -212,6 +212,25 @@ fn what_the_writer_of_a_pane_writes_of_a_long_line_of_the_ends_of_a_line_of_unic
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+#[test]
+fn the_first_key_after_a_new_size_of_the_console_is_written_behind_a_key_that_the_program_reads_nothing_of_and_after_the_console_had_time_to_take_the_size() {
+    let (process, handle) = stand_in(READS_TEXT);
+    let pane = PaneWriter::start(&handle);
+    // What `resize` queues as it gives the console a size, and the key that is typed at once.
+    let began = Instant::now();
+    pane.write(super::frames::SIZE_TAKEN.to_vec());
+    pane.write(vec![b'x', END as u8]);
+    let said = read_done(&handle);
+    let waited = began.elapsed();
+    let wrote = pane.ends_within(Duration::from_secs(10));
+    handle.kill();
+    let mut process = process;
+    let _ = ended_within(&mut process, Duration::from_secs(10));
+    assert_eq!(said, done_for("x"), "the program read the one letter and nothing of the key before it");
+    assert!(waited >= super::frames::SIZE_SETTLES, "the letter was read {waited:?} after the size, with the console not given {:?} to take it", super::frames::SIZE_SETTLES);
+    assert!(wrote, "the writer of the pane is over");
+}
+
 /// A shell on a console of 100 columns, what it drew kept as the screen that a pane makes of it, and the keys of the person typed through the writer of
 /// the pane.
 struct Typed {
