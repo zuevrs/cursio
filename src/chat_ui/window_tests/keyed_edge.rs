@@ -48,12 +48,12 @@ pub(super) fn painted_at(window: &Window, at: (f32, f32, f32, f32)) -> Vec<Paint
 
 /// The line of a point that was painted round the box `at`: its colour and width. The last one painted, which is the one on top.
 pub(super) fn line_at(window: &Window, at: (f32, f32, f32, f32)) -> Option<(gpui_kit::Hsla, f32)> {
-    painted_at(window, at).into_iter().filter(|quad| quad.width > 0.0).map(|quad| (quad.line, quad.width)).last()
+    painted_at(window, at).into_iter().filter(|quad| quad.width > 0.0).map(|quad| (quad.line, quad.width)).next_back()
 }
 
 /// The fill and the corner of the card that was painted round the box `at`: the last of the quads that have a fill.
 pub(super) fn card_at(window: &Window, at: (f32, f32, f32, f32)) -> Option<(gpui_kit::Hsla, f32)> {
-    painted_at(window, at).into_iter().filter_map(|quad| quad.fill.map(|fill| (fill, quad.corner))).last()
+    painted_at(window, at).into_iter().filter_map(|quad| quad.fill.map(|fill| (fill, quad.corner))).next_back()
 }
 
 /// What eases in (about 200 ms of the wall clock) comes to rest.
