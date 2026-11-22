@@ -118,7 +118,7 @@ fn cut(text: &str, most: usize) -> String {
 fn words_of(option: &model::Opt, place: usize) -> String {
     let label = model::one_line(&option.label);
     let words = if label.is_empty() { model::one_line(&option.value) } else { label };
-    if words.is_empty() { format!("Option {}", place + 1) } else { cut(&words, MOST_OPTION) }
+    if words.is_empty() { tr_f!("Choice {number}", number = place + 1) } else { cut(&words, MOST_OPTION) }
 }
 
 /// A single checkbox: a choice of many that has one option, which omp answers with its value or with nothing.
