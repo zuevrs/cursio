@@ -721,6 +721,11 @@ impl ChatView {
                 Offer::Thread(earlier) => thread_tail(earlier, at, theme).into_iter().collect(),
                 _ => Vec::new(),
             };
+            // A skill of the Library and a command of the agent have a tip that says where each came from on its last line, under the name and the note; a row of the window's own has none
+            // (`doors` says which rows are the window's, as the part that a row stands in does).
+            let mut tip = offer.tip_lines(offering.doors.get(at).copied().flatten().is_some());
+            let tip_hint = tip.pop().map(SharedString::from);
+            let tip_rows: Vec<widgets::TipRow> = tip.into_iter().map(|line| (SharedString::from(line), None)).collect();
             rows.push(named(
                 div()
                     .id(("offer", at))
@@ -739,6 +744,7 @@ impl ChatView {
                         gpui_kit::component::global_state::GlobalState::suppress_text_selection(cx);
                     })
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.offer_accept(Some(at), window, cx)))
+                    .when(tip_hint.is_some(), move |this| this.tooltip(widgets::tip_rows_of(tip_rows, tip_hint, theme)))
                     // What kind of thing it is, as the pill of a mention shows it.
                     .child(div().flex_none().child(glyph(offer_icon(offer), crate::controls::ICON, dim(theme))))
                     .child(name_box)
