@@ -79,6 +79,15 @@ impl Field {
             Field::Text(text) => &text.name,
         }
     }
+
+    /// Whether the page requires an answer to it (its `required` attribute, which a group of radios or checkboxes has where one of its controls has it). A field that it does not
+    /// require may be skipped: the card does not list it as required, and the answer then carries nothing for it.
+    pub fn required(&self) -> bool {
+        match self {
+            Field::Choice(choice) => choice.required,
+            Field::Text(text) => text.required,
+        }
+    }
 }
 
 /// A part of a section, in the order of the page.

@@ -62,15 +62,17 @@ fn write_to_xd_device_is_a_call_with_quiet_intent_and_never_an_edit() {
     );
     assert!(omp_rpc::tool_locations(&args, None).is_empty());
 
+    // Mended on purpose (b3374): this row said the raw name of the tool (`Calling agent_start`); it now says what the call does, in words of our own
+    // (`chat_tools/call_verbs_tests.rs` pins the verbs for each state).
     #[cfg(feature = "gui")]
     {
         assert_eq!(
             crate::chat_tools::words(&tool, chat::ToolState::Running),
-            ("Calling".to_string(), "agent_start".to_string())
+            ("Starting".to_string(), "a helper".to_string())
         );
         assert_eq!(
             crate::chat_tools::words(&tool, chat::ToolState::Done),
-            ("Called".to_string(), "agent_start".to_string())
+            ("Started".to_string(), "a helper".to_string())
         );
     }
 

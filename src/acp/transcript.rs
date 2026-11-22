@@ -827,7 +827,7 @@ fn downscale_to_data_uri(bytes: &[u8]) -> Option<String> {
     None
 }
 
-fn decode_rgba(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+pub(super) fn decode_rgba(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     if let Some(decoded) = decode_png_rgba(bytes) {
         return Some(decoded);
     }
@@ -1319,6 +1319,11 @@ impl Transcript {
         // (a Stop before the answer, a second line while a tool ran) were joined into one.
         if words && id.is_none() && self.gemini_replay {
             draws.extend(self.whole_asked());
+        }
+        // The standing instructions that went before the person's words, as a block of their own (`system_paragraph::first_turn_note`), are no message of the person: the block that
+        // begins a message and begins with the note is left out, and the words that follow it are the message. A later block that says the same words is part of what was said.
+        if words && super::system_paragraph::begins_with_the_note(&piece) && self.asked.as_ref().is_none_or(|(_, said, files)| said.is_empty() && files.is_empty()) {
+            return draws;
         }
         let (_, said, _) = self.asked.get_or_insert((id, String::new(), Vec::new()));
         // What is not words (a picture, a file) is on a line of its own.

@@ -52,6 +52,7 @@ impl Engine {
                 pictures: Vec::new(),
                 spare: None,
                 secret: true,
+                optional: false,
             })
             .collect();
         let form = elicit::Form { message: String::new(), fields, pictures: Vec::new(), later: false, secret_to: Some(request.file.clone()) };

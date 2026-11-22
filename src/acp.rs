@@ -97,6 +97,8 @@ pub(crate) use self::cli::spawn_failure_events;
 pub use self::dialect::subagent_args_of;
 // The one table of the internal addresses that omp's dialect knows: what a Thread reads as the speech of a device (`chat::quiet`).
 pub(crate) use self::dialect::is_omp_uri;
+// The one test of whether a text is the note of the person's standing instructions that goes before their words (`system_paragraph::first_turn_note`), which no replay and no title takes for what the person said.
+pub(crate) use self::system_paragraph::begins_with_the_note;
 pub(crate) use self::engine::{FETCHING_START_WITHIN, folders_here, launcher_silent_words, lines_seen};
 #[cfg(test)]
 pub(crate) use self::engine::{Engine, Ev, learned_settings};

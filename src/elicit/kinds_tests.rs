@@ -40,6 +40,7 @@ fn a_line_is_refused_for_what_the_agent_bounded_and_for_nothing_else() {
         pictures: Vec::new(),
         spare: None,
         secret: false,
+        optional: false,
     };
     let line = field(Kind::Text { default: None, fewest: Some(2), most: Some(4) });
     assert_eq!(line.refused("ab"), None);

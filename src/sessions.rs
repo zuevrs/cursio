@@ -2184,14 +2184,18 @@ fn open_regular(path: &Path) -> Option<File> {
 
 /// A line to tell a session by, out of what the user asked first: its first
 /// line of words. What the agents put in the place of words (what a command
-/// said, what the program of an editor added, a reminder) is not a title.
+/// said, what the program of an editor added, a reminder) is not a title, and
+/// nor is the note of the person's standing instructions that Cursio puts before
+/// their words as a block of its own (`acp::begins_with_the_note`): `asked` goes on
+/// to the block of their words.
 pub fn title_of(text: &str) -> Option<String> {
     let line = text.lines().map(str::trim).find(|line| !line.is_empty())?;
     let machine_made = line.starts_with('<')
         || line.starts_with("Caveat:")
         || line.starts_with("[Request interrupted")
         || line.starts_with("# AGENTS.md")
-        || line.starts_with("AGENTS.md instructions");
+        || line.starts_with("AGENTS.md instructions")
+        || crate::acp::begins_with_the_note(line);
     if machine_made {
         return None;
     }
@@ -2203,11 +2207,12 @@ pub fn title_of(text: &str) -> Option<String> {
 }
 
 /// A name that a person or an agent gave a session, as one line of words, cut as a title is. It is not turned away for how it begins, as
-/// `title_of` turns away a line that a program made: what a command or an editor said is not a name that someone chose. None where there
-/// are no words in it.
+/// `title_of` turns away a line that a program made: what a command or an editor said is not a name that someone chose. Only the note of the
+/// person's standing instructions is turned away (`acp::begins_with_the_note`): an agent that names a session by what it was first told has
+/// no word of the person's in it. None where there are no words in it.
 pub(crate) fn name_of(name: &str) -> Option<String> {
     let words = words_of(name);
-    if words.is_empty() {
+    if words.is_empty() || crate::acp::begins_with_the_note(&words) {
         return None;
     }
     Some(shorten(&words, TITLE))

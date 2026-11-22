@@ -228,7 +228,10 @@ pub fn card(page: &str, retry: Option<&Retry>) -> Option<Card> {
             properties.insert(format!("{key}__other"), other);
         }
         properties.insert(key.clone(), schema);
-        required.push(Value::String(key));
+        // What the page requires is what the card requires: a field that it does not may be skipped (`elicit::Field::optional`), and the answer then has nothing for it.
+        if form.fields[place].required() {
+            required.push(Value::String(key));
+        }
     }
     let message = match asked.as_slice() {
         [only] => cut(questions.get(*only).map_or("", String::as_str), MOST_QUESTION),
@@ -287,11 +290,17 @@ pub fn answered(page: &str, retry: Option<&Retry>, result: &Value) -> Answered {
     let form = model::read(page);
     let asked = asked_in(&form, retry);
     let mut submitted: Map<String, Value> = retry.map(|retry| retry.held.clone()).unwrap_or_default();
+    // The lines of text that the page does not require and that the person skipped: nothing was answered for them, and omp's own check would make an empty answer of that.
+    let mut skipped: Vec<String> = Vec::new();
     for &place in &asked {
         let key = key_of(place);
         let name = form.fields[place].name().to_string();
         let entry = match &form.fields[place] {
             Field::Choice(choice) => entry_of_choice(choice, content, &key),
+            Field::Text(text) if !text.required && !content.contains_key(&key) => {
+                skipped.push(name.clone());
+                None
+            }
             Field::Text(text) => Some(entry_of_text(text, content, &key)),
         };
         match entry {
@@ -304,7 +313,13 @@ pub fn answered(page: &str, retry: Option<&Retry>, result: &Value) -> Answered {
         }
     }
     let problems = match check(&form, &submitted) {
-        Ok(data) => return Answered::Data(data),
+        Ok(mut data) => {
+            // A name that the page also holds as a hidden value keeps that value: only what the person skipped is left out.
+            for name in skipped.iter().filter(|name| !form.hidden.iter().any(|(hidden, _)| hidden == *name)) {
+                data.remove(name);
+            }
+            return Answered::Data(data);
+        }
         Err(problems) => problems,
     };
     let round = retry.map_or(0, |retry| retry.round).saturating_add(1);

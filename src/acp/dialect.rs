@@ -1732,6 +1732,13 @@ pub const MOST_EMBEDDED: u64 = 256 << 10;
 pub const MOST_PICTURES: usize = 8;
 pub const MOST_PICTURE_BYTES: u64 = 8 << 20;
 
+/// The most that a picture weighs, as a file, when it goes inside a message as it is: a picture over it goes as a smaller copy of itself (`smaller_picture`), in the request only, and the file and
+/// what the window shows of it stay as they were. This is our own safe number and no provider's: the service behind an agent refuses a request whole when one picture in it is over a size of its
+/// own, and what it refuses it refuses for the whole turn, so the person's words and every other picture fail with it. The sizes that the services say differ and change, the least that is known is
+/// about 5 MB of base64 (a file of 3.75 MiB), and this is under that, with room for the words and for a service that counts the bytes another way. It is under `wire::MOST_IMAGE`, over which a picture
+/// goes as a link and not inside the message.
+pub const MOST_PICTURE_SENT: u64 = 3 << 20;
+
 /// What the pictures of one message have taken so far of `MOST_PICTURES` and `MOST_PICTURE_BYTES`.
 #[derive(Default)]
 pub struct PictureBudget {
@@ -1749,6 +1756,68 @@ impl PictureBudget {
         self.bytes += size;
         true
     }
+}
+
+/// How much a PNG with no compression in it weighs, for a picture of `width` by `height` pixels of `channels` bytes each (`term_images::encode_uncompressed_png`): the signature, the
+/// header and the end, the one byte before each row, the few bytes that each block of 65,535 of them has, and the two of the head of the stream and the four of its sum.
+fn png_weight(width: usize, height: usize, channels: usize) -> usize {
+    let raw = height.saturating_mul(width.saturating_mul(channels).saturating_add(1));
+    raw.saturating_add(63).saturating_add(5 * raw.div_ceil(65_535).max(1))
+}
+
+/// A smaller copy of a picture, to go in the request in the place of the picture itself (`file_block`): the same picture with its sides taken down by one factor, as a PNG that weighs no more than
+/// `bound` bytes. Each pixel of the copy is the average of the pixels that it stands for, so that the letters of a screenshot are still letters, and what was clear stays clear. The copy is written with no
+/// compression, which is why its weight is known before it is made (three bytes a pixel, four where something of the picture is not opaque); the picture itself is not touched. None where this
+/// cannot read the picture (`transcript::decode_rgba`: a PNG of eight bits to a sample that is not interlaced and whose pixels are at most 64 MiB, and any other kind where the window reads one) or where
+/// nothing of it would be left within `bound`: the picture then goes as it is.
+pub(super) fn smaller_picture(bytes: &[u8], bound: u64) -> Option<Vec<u8>> {
+    let (width, height, rgba) = super::transcript::decode_rgba(bytes)?;
+    let (width, height) = (width as usize, height as usize);
+    if width == 0 || height == 0 || rgba.len() != width.checked_mul(height)?.checked_mul(4)? {
+        return None;
+    }
+    let bound = usize::try_from(bound).ok()?;
+    let channels = if rgba.iter().skip(3).step_by(4).all(|alpha| *alpha == 255) { 3 } else { 4 };
+    // The sides that fit: by the area that `bound` leaves at this many bytes a pixel, and a little less at a time where the head and the bytes before the rows take too much of it.
+    let mut scale = (((bound / channels) as f64) / ((width * height) as f64)).sqrt().min(1.0);
+    let (across, down) = loop {
+        let across = (((width as f64) * scale) as usize).max(1);
+        let down = (((height as f64) * scale) as usize).max(1);
+        if png_weight(across, down, channels) <= bound {
+            break (across, down);
+        }
+        if across == 1 && down == 1 {
+            return None;
+        }
+        scale *= 0.95;
+    };
+    let mut pixels = Vec::with_capacity(across * down * channels);
+    for row in 0..down {
+        let (from_y, to_y) = (row * height / down, ((row + 1) * height / down).clamp(row * height / down + 1, height));
+        for column in 0..across {
+            let (from_x, to_x) = (column * width / across, ((column + 1) * width / across).clamp(column * width / across + 1, width));
+            // The colours count by how much of them shows, and the clearness is the mean of the pixels'.
+            let (mut red, mut green, mut blue, mut shown) = (0u64, 0u64, 0u64, 0u64);
+            for y in from_y..to_y {
+                for x in from_x..to_x {
+                    let at = (y * width + x) * 4;
+                    let alpha = u64::from(rgba[at + 3]);
+                    red += u64::from(rgba[at]) * alpha;
+                    green += u64::from(rgba[at + 1]) * alpha;
+                    blue += u64::from(rgba[at + 2]) * alpha;
+                    shown += alpha;
+                }
+            }
+            let count = ((to_y - from_y) * (to_x - from_x)) as u64;
+            let mean = |sum: u64| (sum + shown / 2).checked_div(shown).map_or(0, |mean| mean as u8);
+            pixels.extend_from_slice(&[mean(red), mean(green), mean(blue)]);
+            if channels == 4 {
+                pixels.push(((shown + count / 2) / count) as u8);
+            }
+        }
+    }
+    let png = crate::term_images::encode_uncompressed_png(across as u32, down as u32, if channels == 3 { 2 } else { 6 }, &pixels)?;
+    (png.len() <= bound).then_some(png)
 }
 
 /// What goes along with a message may be taken by the agent in four shapes, and which of them it takes is part of the agent: the two

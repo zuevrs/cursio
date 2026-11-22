@@ -1162,6 +1162,8 @@ impl Engine {
             Retry(String, Option<String>),
             /// It is asked again, in this stage.
             Again(Stage),
+            /// A field that the agent does not require was let go of (`Skip`, Escape): it is left with no answer, and the form goes on without it.
+            Skipped,
             /// The form is let go of.
             GiveUp,
         }
@@ -1181,6 +1183,9 @@ impl Engine {
         let step = match (&field.kind, given, stage) {
             // A step of the pager (`to`) from a card with nothing on it is not letting go of the form.
             (_, Given::Nothing, Stage::Field) if to.is_some() => Step::Empty,
+            // A field that the agent does not require, let go of, is skipped and the form goes on; one that it requires lets go of the whole form, as it did. (A Stop never comes
+            // here: it ends every question that waits.)
+            (_, Given::Nothing, Stage::Field) if field.optional => Step::Skipped,
             (Kind::Text { .. } | Kind::Number { .. }, Given::Nothing, _) => Step::GiveUp,
             (_, Given::Nothing, Stage::Own) => Step::Again(Stage::Field),
             (_, Given::Nothing, _) => Step::GiveUp,
@@ -1303,6 +1308,48 @@ impl Engine {
                 self.line(out, Block::Tool, &shown);
                 self.on_to_the_next_ask(out);
             }
+            Step::Skipped => {
+                let what = first_line(&ask.title).unwrap_or_default();
+                let shown = format!("  {}", self.look.dim(&format!("\u{b7} skipped: {}", cut(&what, self.room().saturating_sub(12)))));
+                // Where it goes on to: the next field, or, at the last of a form that is paged through, the first that the agent requires and that has no answer.
+                let next = if at + 1 < form.fields.len() {
+                    Some(at + 1)
+                } else if paged {
+                    form.fields.iter().position(|each| !each.optional && held_of(each, &content).is_none())
+                } else {
+                    None
+                };
+                // A field that has its own card is shut with the word that it was skipped; the one card of a form that is paged through goes on to the next field.
+                if !paged {
+                    self.window(out, chat::Event::Answered { id: chat_id, label: Some(chat::SKIPPED.to_string()), ok: false });
+                }
+                if let Some(next) = next {
+                    self.line(out, Block::Tool, &shown);
+                    let chat_id = if paged { chat_id } else { self.next_ask() };
+                    let next = self.field_pending(id, form, next, content, Stage::Field, chat_id);
+                    self.asks.push_front(next);
+                    self.draw_ask(out);
+                    return;
+                }
+                // The last field: what was given to the others is the answer, and a form that was given nothing at all is let go of, as one that is dismissed is.
+                if content.is_empty() {
+                    if paged {
+                        self.window(out, chat::Event::Answered { id: chat_id, label: Some(chat::SKIPPED.to_string()), ok: false });
+                    }
+                    out.push(Out::Agent(reply(&id, elicit::cancelled())));
+                    let shown = format!("  {}", self.look.dim("\u{b7} not answered"));
+                    self.line(out, Block::Tool, &shown);
+                    self.on_to_the_next_ask(out);
+                    return;
+                }
+                if paged {
+                    let said: Vec<String> = form.fields.iter().filter_map(|each| said_of(each, &content)).collect();
+                    self.window(out, chat::Event::Answered { id: chat_id, label: Some(said.join(" \u{b7} ")), ok: true });
+                }
+                out.push(Out::Agent(reply(&id, elicit::accepted(content))));
+                self.line(out, Block::Tool, &shown);
+                self.on_to_the_next_ask(out);
+            }
             Step::Empty => {
                 let next = self.field_pending(id, form, to.unwrap_or(at), content, Stage::Field, chat_id);
                 self.asks.push_front(next);
@@ -1324,7 +1371,7 @@ impl Engine {
                 if paged {
                     // The card goes where the pager said, or to the next field, or at the last to the first that was left with no answer.
                     let next = to.or_else(|| {
-                        if at + 1 < form.fields.len() { Some(at + 1) } else { form.fields.iter().position(|each| held_of(each, &content).is_none()) }
+                        if at + 1 < form.fields.len() { Some(at + 1) } else { form.fields.iter().position(|each| !each.optional && held_of(each, &content).is_none()) }
                     });
                     if let Some(next) = next {
                         // Going on with an answer is answering, and the screen says so as it does for an answer; going back says nothing.
