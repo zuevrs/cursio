@@ -91,6 +91,8 @@ fn n_stays_where_it_is_after_the_last_piece_and_p_goes_back_up_from_there(cx: &m
     let project = project("hop_end", 2000, &at);
     let scene = scene(cx, project.path(), false);
     open(cx, &scene, "f.txt", files::Mark::Modified, Some(gitops::Scope::Unstaged));
+    // More presses than pieces: the view comes to rest at the end of the change, where the last pieces are all within one screen and no piece can
+    // be brought to the top. There `n` has nowhere to go, and `p` goes back to the start of the piece that is read.
     for _ in 0..24 {
         press(cx, &scene, "n");
     }
