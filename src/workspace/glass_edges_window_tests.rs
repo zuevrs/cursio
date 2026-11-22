@@ -604,10 +604,13 @@ fn a_panel_and_the_panes_beside_it_and_two_panes_have_the_gap_of_8_in_both_looks
 }
 
 /// The tabs along the top with the Sessions panel open at the left of the panes (there is no list to hold the Sessions in place), alone and with the Files dock at the right: the panel, the
-/// dock and the pane begin at one top, the foot of the bar's row, and what lies between the foot of the tabs in that row and the top of the cards is the one gutter of 8, in both looks and
-/// at both sizes, as it is at the other three sides of the cards. (The strip's own box is the whole height of the row, so the gutter is read from the chips and not from it.)
+/// dock and the pane begin at one top, the foot of the bar's row, and what lies between the foot of the tabs in that row and the top of the cards is what lies above the tabs (the chips
+/// stand on the middle of the row, `row_of_the_bar`), in both looks and at both sizes. (The strip's own box is the whole height of the row, so the space is read from the chips and not from it.)
+/// Mended to the new fact (2026-11-22, the squash of `pack_small_mends_mac_1120`): the test was written before `dd60d60e7` (2026-11-21), which gave the strip a row of its own, 46 (40 in the compact
+/// look), and chips of their own, 34 (32), from one table (`design::top_row`): the chips stand on the middle of the row, 6 (4) from its top and from its foot, so the cards begin 6 (4) under
+/// them, where the test read the gutter of 8 that the other three sides of the cards have.
 #[gpui_kit::test]
-fn with_the_tabs_along_the_top_the_sessions_panel_and_the_dock_begin_the_gutter_of_8_under_the_tabs_where_the_pane_does(cx: &mut TestAppContext) {
+fn with_the_tabs_along_the_top_the_sessions_panel_and_the_dock_begin_at_the_foot_of_the_bar_where_the_pane_does(cx: &mut TestAppContext) {
     for name in ["tabs along the top, Sessions panel at left", "tabs along the top, Sessions panel at left and Files dock at right"] {
         let scene = *SCENES.iter().find(|scene| scene.name == name).expect("the scene is in the table");
         for (look, style) in LOOKS {
@@ -627,9 +630,10 @@ fn with_the_tabs_along_the_top_the_sessions_panel_and_the_dock_begin_the_gutter_
                 assert_eq!(beside.iter().filter(|(_, card)| card.is_some()).count(), if scene.files.is_some() { 2 } else { 1 }, "{what}: the cards beside the panes are not the ones the scene opened");
                 for (card, rect) in beside.into_iter().filter_map(|(card, rect)| Some((card, rect?))) {
                     assert!(
-                        (under_the_tabs(rect.y) - GUTTER).abs() <= SAME,
-                        "{what}: the {card} begins {} under the tabs and should {GUTTER} (tab {chip:?}, card {rect:?}, bar {bar})",
-                        under_the_tabs(rect.y)
+                        (under_the_tabs(rect.y) - chip[1]).abs() <= SAME,
+                        "{what}: the {card} begins {} under the tabs and should {} (the space above them: the chips stand on the middle of the row) (tab {chip:?}, card {rect:?}, bar {bar})",
+                        under_the_tabs(rect.y),
+                        chip[1]
                     );
                     assert!((rect.y - panes[0].1.y).abs() <= SAME, "{what}: the {card} begins at y={} and the pane at y={}", rect.y, panes[0].1.y);
                     assert!((rect.y - bar).abs() <= SAME, "{what}: the {card} begins at y={} and the bar's row ends at {bar}", rect.y);

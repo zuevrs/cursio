@@ -4239,7 +4239,7 @@ impl OmpRpcBridge {
         let mut notes = Vec::new();
         for (name, why) in unstarted {
             if self.tool_servers_told.insert(name.clone()) {
-                let words = tr_f!("The tool server {name} did not start: {why}", name = name, why = why);
+                let words = tr_f!("The MCP server {name} did not start: {why}", name = name, why = why);
                 notes.push(session_update_notice(&self.session_id, json!({"sessionUpdate": "notice", "level": "info", "message": words})));
             }
         }
