@@ -33,7 +33,7 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2Controller, ICoreWebView2Controller3, ICoreWebView2CreateCoreWebView2CompositionControllerCompletedHandler, ICoreWebView2Environment, ICoreWebView2Environment3, ICoreWebView2Environment15, ICoreWebView2Find, ICoreWebView2FindOptions, ICoreWebView2Profile2, ICoreWebView2Settings,
 };
 use webview2_com::{AcceleratorKeyPressedEventHandler, ClearBrowsingDataCompletedHandler, CreateCoreWebView2CompositionControllerCompletedHandler, CursorChangedEventHandler, FindMatchCountChangedEventHandler, FindStartCompletedHandler, FocusChangedEventHandler};
-use windows::Win32::Foundation::{HWND, POINT, RECT};
+use windows::Win32::Foundation::{HWND, POINT};
 use windows::core::{HSTRING, IUnknown, Interface, PCWSTR};
 
 /// A page that has nothing to show yet: a page of the colour of the system's own, so that a new tab is not a white block in a dark window (the same words as the Mac's blank page).
