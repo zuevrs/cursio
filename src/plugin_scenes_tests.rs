@@ -45,9 +45,10 @@ fn heavy(dir: &Path, rel: &str, size: u64) {
     fs::OpenOptions::new().write(true).open(&path).expect("the file").set_len(size).expect("its length");
 }
 
-/// The manifest of a plugin that is data only and gives `scenes` (the text of its `[[backgrounds]]`).
+/// The manifest of a plugin that is data only and gives `scenes` (the text of its `[[backgrounds]]`). It declares `places`, which a plugin that gives scenes must (`places_guard_tests` is where
+/// one that does not is refused).
 fn manifest_text(id: &str, scenes: &str) -> String {
-    format!("id = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\nprotocol = 1\n[engines]\ncursio = \"{BACKGROUNDS_SINCE}\"\n{scenes}")
+    format!("id = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\nprotocol = 1\ncapabilities = [\"places\"]\n[engines]\ncursio = \"{BACKGROUNDS_SINCE}\"\n{scenes}")
 }
 
 /// The text of one scene: its id, its name and its layers as (path, depth).
@@ -326,7 +327,7 @@ fn a_plugin_with_a_program_gives_its_scenes_as_one_with_none_does_and_one_that_g
     fs::create_dir_all(&both).expect("the folder");
     fs::write(
         both.join("plugin.toml"),
-        format!("id = \"both\"\nname = \"Both\"\nversion = \"0.1.0\"\nprotocol = 1\nrun = [\"sh\", \"run.sh\"]\n[engines]\ncursio = \"{BACKGROUNDS_SINCE}\"\n{}", scene("b", "B", &[("a.png", 0.0)])),
+        format!("id = \"both\"\nname = \"Both\"\nversion = \"0.1.0\"\nprotocol = 1\nrun = [\"sh\", \"run.sh\"]\ncapabilities = [\"places\"]\n[engines]\ncursio = \"{BACKGROUNDS_SINCE}\"\n{}", scene("b", "B", &[("a.png", 0.0)])),
     )
     .expect("the manifest");
     put(&both, "a.png", &jpeg());
@@ -352,7 +353,8 @@ fn nothing_of_a_scene_goes_over_the_wire_the_summary_of_a_plugin_that_gives_scen
     let mut approvals = ApprovalStore::default();
     let texts = [
         ("with-scenes", manifest_text("with-scenes", &scene("d", "D", &[("a.png", 0.0)]))),
-        ("without", "id = \"without\"\nname = \"Without\"\nversion = \"0.1.0\"\nprotocol = 1\nrun = [\"sh\", \"run.sh\"]\n".to_string()),
+        // It says the same word as the other one does, so that the two summaries are the same but for the scenes (a summary has `capabilities` only where a plugin declares some).
+        ("without", "id = \"without\"\nname = \"Without\"\nversion = \"0.1.0\"\nprotocol = 1\nrun = [\"sh\", \"run.sh\"]\ncapabilities = [\"places\"]\n".to_string()),
     ];
     for (id, text) in &texts {
         let dir = root.join(id);

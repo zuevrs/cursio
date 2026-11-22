@@ -6,7 +6,7 @@
 //!
 //! The server of a computer with no window has the data types (the manifest's `[[backgrounds]]` is read and checked by every build) and no use for the rest.
 
-use crate::plugin_host::{ApprovalStore, discover_one, is_valid_plugin_id};
+use crate::plugin_host::{ApprovalStore, discover_one, is_valid_plugin_id, places};
 use crate::plugin_proto::{
     MAX_BACKGROUND_LAYERS, MAX_LAYER_DEPTH, MAX_PARALLAX, MAX_PICTURE_BYTES, MAX_SCENE_BYTES, PluginBackgroundLayer, PluginBackgroundSpec, PluginManifest, PluginSettingSpec, SettingKind,
 };
@@ -330,10 +330,17 @@ fn read_scene(plugin: &str, spec: &PluginBackgroundSpec, root: &Path) -> Result<
     })
 }
 
-/// The scenes that one plugin's manifest names, read from its folder `dir`: each is whole or left out with its reason, and a scene that is left out stops no other.
+/// The scenes that one plugin's manifest names, read from its folder `dir`: each is whole or left out with its reason, and a scene that is left out stops no other. The ground behind an
+/// empty Thread is a place, so a plugin that did not declare `places` gives none (`places::BACKGROUND`): every scene of it is left out with `permission_denied` and its folder is not read.
 pub fn read_pack(manifest: &PluginManifest, dir: &Path) -> Found {
     let mut found = Found::default();
     if manifest.backgrounds.is_empty() {
+        return found;
+    }
+    if let Err(denied) = places::check(manifest, &places::BACKGROUND) {
+        for spec in &manifest.backgrounds {
+            found.skipped.push(Skipped { plugin: manifest.id.clone(), scene: spec.id.clone(), why: denied.reason() });
+        }
         return found;
     }
     let root = match std::fs::canonicalize(dir) {
@@ -442,3 +449,8 @@ mod pixel_tests;
 #[cfg(all(test, windows))]
 #[path = "plugin_scenes_junction_tests.rs"]
 mod junction_tests;
+
+// It builds the plugin of the scene tests, which the offscreen build alone has (it draws the pictures with the `image` crate).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "plugin_scenes_guard_tests.rs"]
+mod guard_tests;

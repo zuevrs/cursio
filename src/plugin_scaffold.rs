@@ -406,7 +406,7 @@ description = "Short summary shown in Settings -> Plugins"
 protocol = 1
 run = ["target/release/my-plugin"]
 build = ["cargo", "build", "--release"]
-# Optional: plain words for what the plugin uses; the Turn on card shows them as "Declares: ..." (declared, not enforced).
+# Optional: plain words for what the plugin uses; the Turn on card shows them as "Declares: ..." (declared, not enforced), but "places", which Cursio keeps (below).
 capabilities = ["panes.read", "ui.rail"]
 # Optional: the lowest Cursio build it runs on; Turn on refuses an older Cursio and says which one is needed.
 engines = { cursio = "0.1.0-alpha.1" }
@@ -435,7 +435,11 @@ default = "owner/repo"
 ```
 
 `capabilities` is optional: up to 24 plain words (lower case, digits, `.`, `-`, `_`, from a letter) for what the plugin uses. The Turn on card
-shows them as `Declares: ...` and says they are declared, not enforced: Cursio checks none of them, so do not rely on them for safety.
+shows them as `Declares: ...` and says they are declared, not enforced: Cursio checks none of them, so do not rely on them for safety, but one.
+
+`places` is the word that Cursio keeps. A plugin that fills a place of the window (the chip by a pane's title with `ui.place.set`, the ground behind an empty Thread with `[[backgrounds]]`)
+must have written `capabilities = ["places"]`: without it `ui.place.set` is refused with `permission_denied` (taking a chip away too) and its scenes are left out. The Turn on card shows it as
+`Places: ...` and says it is declared, enforced, and Settings -> Places lists every place with the shape of its data and its limits. A plugin that adds the word is turned on again.
 
 `engines` is optional too, and goes above the first table: `engines.cursio` is the lowest Cursio build the plugin runs on (a version such as `0.1.0-alpha.1`). Turn on refuses an older Cursio and says which
 one is needed. The first line of `src/cursio_plugin.rs` is the stamp of the SDK (`// cursio-plugin-sdk: 1`, or `1.2` with a minor): a stamp that is not a number,

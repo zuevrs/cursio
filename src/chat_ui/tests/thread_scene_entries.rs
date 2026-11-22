@@ -100,7 +100,7 @@ fn a_plugin_that_is_turned_off_and_on_again_gives_the_scene_back_to_a_choice_tha
     std::fs::write(
         dir.join("plugin.toml"),
         format!(
-            "id = \"forest\"\nname = \"Forest\"\nversion = \"0.1.0\"\nprotocol = 1\n[engines]\ncursio = \"{}\"\n[[backgrounds]]\nid = \"dawn\"\nname = \"Forest dawn\"\n[[backgrounds.layers]]\npicture = \"sky.png\"\n",
+            "id = \"forest\"\nname = \"Forest\"\nversion = \"0.1.0\"\nprotocol = 1\ncapabilities = [\"places\"]\n[engines]\ncursio = \"{}\"\n[[backgrounds]]\nid = \"dawn\"\nname = \"Forest dawn\"\n[[backgrounds.layers]]\npicture = \"sky.png\"\n",
             crate::plugin_proto::BACKGROUNDS_SINCE
         ),
     )

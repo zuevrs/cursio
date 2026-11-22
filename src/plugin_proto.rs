@@ -93,6 +93,8 @@ pub const ERR_UNKNOWN_METHOD: &str = "unknown_method";
 pub const ERR_BAD_PARAMS: &str = "bad_params";
 pub const ERR_TIMEOUT: &str = "timeout";
 pub const ERR_NOT_YOURS: &str = "not_yours";
+/// The plugin did not declare the word of `capabilities` that the call asks for (the first one that Cursio keeps: `places`, b2702).
+pub const ERR_PERMISSION_DENIED: &str = "permission_denied";
 
 // ---- Line-delimited JSON RPC framing ----------------------------------------
 
@@ -160,7 +162,7 @@ impl RpcResponse {
 }
 
 /// Error object with a small-word `code` (`refused`, `busy_typing`, `cap_reached`,
-/// `unknown_method`, `bad_params`, `timeout`, `not_yours`) and human-readable `message`.
+/// `unknown_method`, `bad_params`, `timeout`, `not_yours`, `permission_denied`) and human-readable `message`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RpcError {
     #[serde(deserialize_with = "deserialize_code")]
@@ -690,7 +692,8 @@ pub struct PluginManifest {
     #[serde(default)]
     pub openers: Vec<PluginOpenerSpec>,
     /// What the plugin says it uses, as plain words (`capabilities = ["panes.read", "ui.panel"]`), shown on the card that asks to turn it on. Declared and
-    /// not enforced: Cursio checks none of it.
+    /// not enforced: Cursio checks none of it but for the word `places` (b2702), the one that it keeps: a plugin that did not declare it is refused the places of the window
+    /// (`plugin_host::places`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub capabilities: Vec<String>,
     /// What the plugin asks of the Cursio that runs it (`[engines] cursio = "0.2.0"`: the lowest build it runs on).
@@ -1224,7 +1227,7 @@ pub enum HostCall {
         pane: u32,
         text: String,
     },
-    /// `ui.place.set { place, data }`: the plugin fills a place of the window (`PLACES`) with `data`, or takes what it put there away with `data` of null. At most ten a second
+    /// `ui.place.set { place, data }`: the plugin fills a place of the window (`plugin_host::places::TABLE`) with `data`, or takes what it put there away with `data` of null. At most ten a second
     /// for each place, and the newest is the one that stays.
     UiPlaceSet {
         place: String,
@@ -1576,7 +1579,7 @@ pub struct PluginSummary {
     /// installed from a source, and for a server that does not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub came_from: Option<String>,
-    /// What the plugin declares (`capabilities` in its manifest), each word once, in the order it wrote them. Declared and not enforced; empty for a
+    /// What the plugin declares (`capabilities` in its manifest), each word once, in the order it wrote them. Declared and not enforced, but for `places`; empty for a
     /// plugin that says nothing, and for a server that does not say.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub capabilities: Vec<String>,
@@ -1753,8 +1756,9 @@ pub struct PluginListedTool {
 
 /// The place next to the title of a pane's head: one chip (an icon or a picture, words, a tone, and a command that a press runs for that pane).
 pub const PLACE_PANE_CHIP: &str = "pane.chip";
-/// The places of the window that a plugin may fill with `ui.place.set`. A place that comes after this one is added at the end of the list.
-pub const PLACES: [&str; 1] = [PLACE_PANE_CHIP];
+/// The ground behind an empty Thread, which a plugin fills with scenes of its manifest and not with `ui.place.set` (b2697). Every place has its row in `plugin_host::places::TABLE`,
+/// which is the one list of places (the permission that each asks, the shape and the limits); a place that comes after these is added at the end of that table.
+pub const PLACE_THREAD_BACKGROUND: &str = "thread.background";
 /// The longest words of a chip as the host passes them on (the window cuts them to the room of the head and says them whole in the tooltip).
 pub const MAX_PLACE_WORDS: usize = 120;
 /// The longest words of the tooltip of a chip.

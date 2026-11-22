@@ -1,10 +1,10 @@
 //! What a plugin says about itself that a turn-on reads: the words it declares for what it uses (`capabilities`), the lowest Cursio it runs on
 //! (`engines.cursio`) and the SDK it was made with (the stamp on the first line of its copy of the SDK, `src/cursio_plugin.rs`).
 //!
-//! None of it is a promise that Cursio keeps for the plugin. A declared word is shown to the person who turns the plugin on and is not enforced:
-//! the plugin runs as the person either way, and the card says so. The other two only tell whether THIS Cursio is new enough, so a plugin that
-//! needs a newer one is refused at the turn-on in words that say which, and not at its first call to something that is not there. A manifest
-//! that says none of these, and a plugin with no copy of the SDK, are as they always were.
+//! A declared word is shown to the person who turns the plugin on, and ONE of them is a promise that Cursio keeps: `places` (`places::PERMISSION`, b2702), which a plugin must have
+//! declared to fill any place of the window, and the card says of it that it is enforced. Every other word is not enforced: the plugin runs as the person either way, and the card
+//! says so. The other two keys only tell whether THIS Cursio is new enough, so a plugin that needs a newer one is refused at the turn-on in words that say which, and not at its
+//! first call to something that is not there. A manifest that says none of these, and a plugin with no copy of the SDK, are as they always were.
 
 use super::*;
 
@@ -14,6 +14,12 @@ pub const CAPABILITY_LONGEST: usize = 40;
 
 /// The quiet words that stand with the declared ones, on the card and in a terminal.
 pub const NOT_ENFORCED: &str = "declared, not enforced";
+
+/// The quiet words that stand with a declared word that Cursio keeps (`ENFORCED_WORDS`).
+pub const ENFORCED: &str = tr_const!("declared, enforced");
+
+/// The words of `capabilities` that Cursio keeps and does not only show. A word that is not here is only declared.
+pub const ENFORCED_WORDS: [&str; 1] = [places::PERMISSION];
 
 /// Where a plugin that is written in Rust keeps its copy of the SDK.
 const SDK_FILE: &str = "src/cursio_plugin.rs";
@@ -39,10 +45,33 @@ pub fn declared(manifest: &PluginManifest) -> Vec<String> {
     words
 }
 
-/// The line of the turn-on that says what a plugin declares, or none when it declares nothing: `Declares: panes.read, ui.panel`.
+/// Whether Cursio keeps the word (`ENFORCED_WORDS`) and does not only show it.
+pub fn is_enforced(word: &str) -> bool {
+    ENFORCED_WORDS.contains(&word)
+}
+
+/// Of the words that a plugin declares, the ones that Cursio does NOT keep: what `declared, not enforced` is said of.
+pub fn not_enforced(words: &[String]) -> Vec<&str> {
+    words.iter().map(String::as_str).filter(|word| !is_enforced(word)).collect()
+}
+
+/// Whether the words that a plugin declares have the one that lets it fill the places of the window.
+pub fn declares_places(words: &[String]) -> bool {
+    words.iter().any(|word| word == places::PERMISSION)
+}
+
+/// The line of the turn-on that says what a plugin declares and Cursio does not keep, or none when there is none: `Declares: panes.read, ui.panel`. The word that Cursio keeps
+/// has its own line (`places_line`).
 pub fn declares_line(manifest: &PluginManifest) -> Option<String> {
     let words = declared(manifest);
+    let words = not_enforced(&words);
     (!words.is_empty()).then(|| format!("Declares: {}", words.join(", ")))
+}
+
+/// The line of the turn-on that says which places of the window a plugin may fill, or none when it did not declare `places`: `Places: the ground behind an empty Thread, a chip by
+/// the title of each pane's head`. The places are the rows of the table that the host checks (`places::TABLE`), so a place that is added is said here with no line of its own.
+pub fn places_line(manifest: &PluginManifest) -> Option<String> {
+    declares_places(&declared(manifest)).then(|| format!("Places: {}", places::words_of_places().join(", ")))
 }
 
 /// What `validate_manifest` asks of the two keys: no more than `CAPABILITIES_MOST` words, each of them plain, and a lowest Cursio that is a version.

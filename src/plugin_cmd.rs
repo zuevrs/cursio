@@ -303,14 +303,20 @@ fn enable_lines(
     if let Some(declares) = plugin_host::needs::declares_line(manifest) {
         lines.push(format!("{declares} ({})", plugin_host::needs::NOT_ENFORCED));
     }
+    // The one word that Cursio keeps (b2702): the places of the window the plugin may fill, from the table that the host checks.
+    if let Some(places) = plugin_host::needs::places_line(manifest) {
+        lines.push(format!("{places} ({})", plugin_host::needs::ENFORCED));
+    }
     // A plugin that checks the end of a turn says what that lets it do and what it never does (b1508).
     if manifest.checks_turns {
         lines.push(crate::turn_check::CHECKS_TURNS_LINE.to_string());
     }
-    // The scenes a plugin gives for the ground behind an empty Thread, named as the plugin named them (b2697): what the person is turning on.
+    // The scenes a plugin gives for the ground behind an empty Thread, named as the plugin named them (b2697): what the person is turning on. Scenes of a plugin that did not declare
+    // `places` are left out (`plugin_scenes::read_pack`), which its author is told here and not only in the log.
     if !manifest.backgrounds.is_empty() {
         let names: Vec<String> = manifest.backgrounds.iter().map(|scene| said(&scene.name)).collect();
-        lines.push(format!("Scenes:  {}", names.join(", ")));
+        let left_out = plugin_host::places::check(manifest, &plugin_host::places::BACKGROUND).err().map(|denied| format!(" (left out: it did not declare `{}`)", denied.permission));
+        lines.push(format!("Scenes:  {}{}", names.join(", "), left_out.unwrap_or_default()));
     }
     lines.push(format!("Env:     {env_display}"));
     lines
@@ -1432,4 +1438,8 @@ mod plugin_cmd_scenes_tests;
 #[cfg(test)]
 #[path = "plugin_cmd_shown_tests.rs"]
 mod plugin_cmd_shown_tests;
+// What `enable` says of the one word that Cursio keeps, `places` (b2702).
+#[cfg(test)]
+#[path = "plugin_cmd_places_tests.rs"]
+mod plugin_cmd_places_tests;
 

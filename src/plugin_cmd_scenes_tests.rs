@@ -5,9 +5,10 @@ use super::*;
 use crate::plugin_proto::{BACKGROUNDS_SINCE, PluginManifest};
 use crate::testkit::scratch::Scratch;
 
+/// The scenes of a plugin that declares `places`, which a plugin that gives scenes must (`plugin_cmd_places_tests` says what `enable` tells of one that does not).
 fn scenes() -> String {
     format!(
-        "[engines]\ncursio = \"{BACKGROUNDS_SINCE}\"\n[[backgrounds]]\nid = \"dawn\"\nname = \"Forest dawn\"\n[[backgrounds.layers]]\npicture = \"sky.png\"\n[[backgrounds]]\nid = \"dusk\"\nname = \" Forest dusk \"\n[[backgrounds.layers]]\npicture = \"sky.png\"\n"
+        "capabilities = [\"places\"]\n[engines]\ncursio = \"{BACKGROUNDS_SINCE}\"\n[[backgrounds]]\nid = \"dawn\"\nname = \"Forest dawn\"\n[[backgrounds.layers]]\npicture = \"sky.png\"\n[[backgrounds]]\nid = \"dusk\"\nname = \" Forest dusk \"\n[[backgrounds.layers]]\npicture = \"sky.png\"\n"
     )
 }
 
