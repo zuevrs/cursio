@@ -125,7 +125,9 @@ fn bound(arrived: &Typed, layout: Option<&Layout>, keys: &KeysConfig) -> bool {
     })
 }
 
-/// What the window does with a key that went down, if it is the window's or the browser's.
+/// What the window does with a key that went down, if it is the window's or the browser's. Only the browser's own keys are `route`'s answer: its other two (the page's, the window's) are a Mac's, where every chord of the window has
+/// Command and a bare key or one with Shift is typing. On a PC the window's chords are Alt's and Control with Shift's (and `f6`), so the window's are the ones that the table binds, and what is typed or edited is the page's because
+/// the table binds none of it (copy, paste, undo, the arrows). The three chords of the table that are on a key that a field edits with (`Ctrl+Shift+X`, `Ctrl+Shift+Up` and `Down`) are the window's, as the table has them.
 fn decide(press: &Press, layout: Option<&Layout>, binds: &dyn Fn(&Typed, Option<&Layout>) -> bool) -> Option<Event> {
     // The Windows key is the system's: no chord of the window has it, and no page is given it.
     if press.held.win {
@@ -188,7 +190,7 @@ fn wants_layout(press: &Press) -> bool {
 }
 
 /// The key as the toolkit names it with the modifiers that are held, where it has one: none for a modifier by itself, a key that is made of another (the input method's) and a sign when no layout is told.
-pub(super) fn stroke_of(press: &Press, layout: Option<&Layout>) -> Option<Stroke> {
+fn stroke_of(press: &Press, layout: Option<&Layout>) -> Option<Stroke> {
     let Held { ctrl, alt, shift, .. } = press.held;
     let (key, shift) = match fixed(press.vkey) {
         Some(key) => (key, shift),
@@ -279,6 +281,14 @@ mod tests {
             (down(0x09, 0, CTRL_SHIFT), true),
             (down(0x22, 0, CTRL), true),
             (down(0x5D, 0, NONE), true),
+            (letter('x', CTRL_SHIFT), true),
+            (down(0x26, 0, CTRL_SHIFT), true),
+            (down(0x28, 0, CTRL_SHIFT), true),
+            (down(0x26, 0, CTRL), false),
+            (down(0x25, 0, CTRL), false),
+            (down(0x25, 0, CTRL_SHIFT), false),
+            (down(0x08, 0, CTRL), false),
+            (letter('y', CTRL), false),
             (letter('k', CTRL), false),
             (letter('c', CTRL), false),
             (letter('v', CTRL), false),
