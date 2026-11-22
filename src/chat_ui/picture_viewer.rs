@@ -213,20 +213,20 @@ type Prepared = (Arc<RenderImage>, (u32, u32), bool);
 /// header that says more than `MOST_SIDE` or `MOST_PIXELS` is not decoded, nor is one that says nothing), the pixels, and whether they
 /// came in more than one frame (only the first is decoded). The words of a picture that cannot be shown are its error.
 fn prepare(picture: &ThreadPicture, svg: gpui_kit::SvgRenderer) -> Result<Prepared, String> {
-    let image = picture.read().map_err(|error| format!("The picture could not be opened: {}.", crate::io_words::why(&error)))?;
+    let image = picture.read().map_err(|error| tr_f!("The picture could not be opened: {}.", crate::io_words::why(&error)))?;
     let Some((width, height)) = pictures::pixels_of(&image.bytes) else {
-        return Err("This picture is too large to be shown here, or it cannot be read.".to_string());
+        return Err(tr!("This picture is too large to be shown here, or it cannot be read.").to_string());
     };
     if width > MOST_SIDE || height > MOST_SIDE || u64::from(width) * u64::from(height) > MOST_PIXELS {
-        return Err(format!("This picture is too large to be shown here ({width} \u{d7} {height} pixels)."));
+        return Err(tr_f!("This picture is too large to be shown here ({width} \u{d7} {height} pixels).", width = width, height = height));
     }
     // A picture that moves is shown by its first frame: the others are not decoded.
     let (image, animated) = match (image.format, first_frame_of(&image.bytes)) {
         (gpui_kit::ImageFormat::Gif, Some((first, animated))) => (gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Gif, first), animated),
-        (gpui_kit::ImageFormat::Gif, None) => return Err("This picture cannot be read.".to_string()),
+        (gpui_kit::ImageFormat::Gif, None) => return Err(tr!("This picture cannot be read.").to_string()),
         (_, _) => (image, false),
     };
-    let data = image.to_image_data(svg).map_err(|_| "This picture cannot be read.".to_string())?;
+    let data = image.to_image_data(svg).map_err(|_| tr!("This picture cannot be read.").to_string())?;
     Ok((data, (width, height), animated))
 }
 
@@ -414,7 +414,7 @@ impl PictureViewer {
             Of::File(path) => path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default(),
             Of::Bytes(_) => self.picture.alt.trim().to_string(),
         };
-        let name = if name.is_empty() { "Picture".to_string() } else { name };
+        let name = if name.is_empty() { tr!("Picture").to_string() } else { name };
         crate::graphemes::head(&name, 60).to_string()
     }
 }
@@ -446,7 +446,7 @@ impl Render for PictureViewer {
         let fit_chip = {
             let this = this.clone();
             crate::probe::named(
-                crate::controls::chip("viewer-fit", "Fit", theme).on_click(move |_: &ClickEvent, _, cx| this.update(cx, |this, cx| this.fit(cx))),
+                crate::controls::chip("viewer-fit", tr!("Fit"), theme).on_click(move |_: &ClickEvent, _, cx| this.update(cx, |this, cx| this.fit(cx))),
                 || "viewer-fit".to_string(),
             )
         };
@@ -454,7 +454,7 @@ impl Render for PictureViewer {
             Of::File(path) if !narrow && crate::links::is_picture_file(path) => {
                 let path = path.clone();
                 Some(crate::probe::named(
-                    crate::controls::chip("viewer-open", "Open in default app", theme).on_click(move |_: &ClickEvent, _, _| crate::links::open_picture(&path)),
+                    crate::controls::chip("viewer-open", tr!("Open in default app"), theme).on_click(move |_: &ClickEvent, _, _| crate::links::open_picture(&path)),
                     || "viewer-open".to_string(),
                 ))
             }
@@ -464,7 +464,7 @@ impl Render for PictureViewer {
             let close = close.clone();
             crate::probe::named(
                 crate::controls::icon_button("viewer-close", assets::CLOSE, theme)
-                    .tip("Close", Some("Esc"))
+                    .tip(tr!("Close"), Some(tr!("Esc")))
                     .on_click(move |_: &ClickEvent, window, cx| close(window, cx)),
                 || "viewer-close".to_string(),
             )
@@ -494,26 +494,26 @@ impl Render for PictureViewer {
                 ))
             })
             .when(narrow, |bar| bar.child(div().flex_1()))
-            .child(button("viewer-zoom-out", assets::MINUS, "Zoom out", |this, cx| this.zoom_by(1.0 / STEP, (0.0, 0.0), cx)))
+            .child(button("viewer-zoom-out", assets::MINUS, tr!("Zoom out"), |this, cx| this.zoom_by(1.0 / STEP, (0.0, 0.0), cx)))
             .children(zoom_words.map(|zoom| {
                 crate::probe::named(
                     div().w(px(44.0)).flex_none().text_center().text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(zoom)),
                     || "viewer-zoom".to_string(),
                 )
             }))
-            .child(button("viewer-zoom-in", assets::PLUS, "Zoom in", |this, cx| this.zoom_by(STEP, (0.0, 0.0), cx)))
+            .child(button("viewer-zoom-in", assets::PLUS, tr!("Zoom in"), |this, cx| this.zoom_by(STEP, (0.0, 0.0), cx)))
             .child(fit_chip)
             .children(open_chip)
             .child(close_button);
 
         let body: AnyElement = match &self.load {
-            Load::Reading => centred("Reading\u{2026}", theme),
+            Load::Reading => centred(tr!("Reading\u{2026}"), theme),
             Load::Failed(words) => {
                 let again = match &self.picture.of {
                     Of::File(path) if crate::links::is_picture_file(path) => {
                         let path = path.clone();
                         Some(crate::probe::named(
-                            crate::controls::chip("viewer-open", "Open in default app", theme).on_click(move |_: &ClickEvent, _, _| crate::links::open_picture(&path)),
+                            crate::controls::chip("viewer-open", tr!("Open in default app"), theme).on_click(move |_: &ClickEvent, _, _| crate::links::open_picture(&path)),
                             || "viewer-open".to_string(),
                         ))
                     }
@@ -599,7 +599,7 @@ impl Render for PictureViewer {
                                     .border_color(design::edge(&theme, Tone::Floating))
                                     .text_size(px(THREAD_META))
                                     .text_color(dim(theme))
-                                    .child("This picture moves: the first frame is shown"),
+                                    .child(tr!("This picture moves: the first frame is shown")),
                             ),
                         || "viewer-note".to_string(),
                     )

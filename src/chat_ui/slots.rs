@@ -925,14 +925,14 @@ fn more_button(theme: Theme, menu: impl Fn(PopupMenu, &mut Window, &mut Context<
         .key_context(crate::controls::stop_context("chat-more"));
     let button = if foot { field::foot_chip(button, theme) } else { button };
     // Its tooltip is not drawn over the list it opens: the list says what the dots are (`widgets::TipGate`).
-    let wrapper = widgets::list_button(id, button, Anchor::BottomLeft, menu, widgets::tip("More", Some("What did not fit in this width"), None, theme));
+    let wrapper = widgets::list_button(id, button, Anchor::BottomLeft, menu, widgets::tip(tr!("More"), Some(tr!("What did not fit in this width")), None, theme));
     named(wrapper, || "chat-more".to_string()).into_any_element()
 }
 
 /// The `+` as a row of the list, for a bar that has no room for it.
 fn attach_row(view: &WeakEntity<ChatView>) -> PopupMenuItem {
     let view = view.clone();
-    PopupMenuItem::element(move |_, _| named(div().w_full().text_size(px(MENU_WORDS)).child("Attach files"), || "chat-more-attach".to_string()))
+    PopupMenuItem::element(move |_, _| named(div().w_full().text_size(px(MENU_WORDS)).child(tr!("Attach files")), || "chat-more-attach".to_string()))
         .on_click(move |_, _, cx| {
             view.update(cx, |this, cx| this.pick_files(cx)).ok();
         })
@@ -955,7 +955,7 @@ fn plugin_row(view: &WeakEntity<ChatView>, action: &ComposerAction) -> PopupMenu
 
 /// The voice as a row of the list.
 fn voice_row() -> PopupMenuItem {
-    PopupMenuItem::element(move |_, _| named(div().w_full().text_size(px(MENU_WORDS)).child("Dictate"), || "chat-more-voice".to_string()))
+    PopupMenuItem::element(move |_, _| named(div().w_full().text_size(px(MENU_WORDS)).child(tr!("Dictate")), || "chat-more-voice".to_string()))
         .on_click(|_, _, _| crate::summon::send(crate::summon::Command::Dictate))
 }
 
@@ -1043,7 +1043,7 @@ impl ChatView {
             let button = named(
                 round_button(("chat-plugin", place), action.icon, theme, field::FOOT_CHIP)
                     .stop(format!("chat-plugin-{place}"))
-                    .tooltip(widgets::tip_with(action.title.clone(), format!("Plugin \u{b7} {}", action.plugin_name), theme))
+                    .tooltip(widgets::tip_with(action.title.clone(), tr_f!("Plugin \u{b7} {}", action.plugin_name), theme))
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                         cx.emit(ChatEvent::PluginAction { plugin: plugin.clone(), action: command.clone() });
                     })),

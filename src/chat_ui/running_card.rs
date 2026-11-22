@@ -101,7 +101,7 @@ impl ChatView {
             .flex()
             .flex_col()
             .gap(px(anatomy::GAP))
-            .child(anatomy::sub(dim(theme)).truncate().child("Left running by the agent"))
+            .child(anatomy::sub(dim(theme)).truncate().child(tr!("Left running by the agent")))
             .children(rows);
         self.chrome(named(list, || "chat-running-card".to_string()).into_any_element())
     }

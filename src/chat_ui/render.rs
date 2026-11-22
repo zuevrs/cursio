@@ -181,7 +181,7 @@ fn plus_list(view: WeakEntity<ChatView>) -> impl Fn(PopupMenu, &mut Window, &mut
 fn plus_button(theme: Theme, ink: gpui_kit::Hsla, view: WeakEntity<ChatView>, cx: &mut App) -> widgets::ListButton {
     let none = gpui_kit::transparent_black();
     let look = ButtonCustomVariant::new(cx).color(none).foreground(ink).hover(none).active(attach_fills(&theme).pressed);
-    widgets::list_button("chat-attach-list", plus_base().custom(look), Anchor::BottomLeft, plus_list(view), widgets::tip("Attach files", None, None, theme))
+    widgets::list_button("chat-attach-list", plus_base().custom(look), Anchor::BottomLeft, plus_list(view), widgets::tip(tr!("Attach files"), None, None, theme))
 }
 
 /// The disc of the `+` that is seen: `field::PLUS_CIRCLE` across, in the middle of the button's box, in the fill that the `+` has at rest and the one it has when it is pointed at
@@ -629,7 +629,7 @@ impl ChatView {
             .with_list_padding(px(S4 + if has_todos { TODOS_ROOM } else { 0.0 }), px(S5))
             .with_log_room(room)
             .with_kind(move |row, cx| kinds.read_with(cx, |this, cx| this.row_kind(row, cx)).unwrap_or("other"))
-            .with_jump_button_label("Back to the latest")
+            .with_jump_button_label(tr!("Back to the latest"))
             // The pill comes up and goes down over `Tempo::LEAVE`; where motion is not wanted it is there or not.
             .with_jump_button_transition(if widgets::moves() { widgets::Tempo::LEAVE.time } else { Duration::ZERO })
             .with_jump_button_renderer(move |button| {

@@ -5,12 +5,12 @@
 use super::*;
 
 /// The word of the button.
-const NEW_THREAD: &str = "New Thread";
+const NEW_THREAD: &str = tr_const!("New Thread");
 
 /// The row of the note number `ix`: its words and its button.
 pub(super) fn row(ix: usize, text: &str, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let offer = button::Offer {
-        label: NEW_THREAD,
+        label: tr!(NEW_THREAD),
         words: "chat-note-instruction",
         button: "chat-note-instruction-new",
         bad: false,
@@ -25,7 +25,7 @@ impl ChatView {
     pub(super) fn new_thread_from_note(&mut self, cx: &mut Context<Self>) {
         let busy = self.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || log.asked().is_some());
         if busy {
-            self.quiet("The agent is at work. Stop it first, then start a new Thread.", cx);
+            self.quiet(tr!("The agent is at work. Stop it first, then start a new Thread."), cx);
             return;
         }
         cx.emit(ChatEvent::NewChat);

@@ -1482,7 +1482,20 @@ mod translations {
         // Lowered by 135 where fifteen more files of the Thread (`chat_ui/agent_tabs.rs` to `chat_ui/carry_summary.rs`, group B of the same slice) were put behind the language; what stays is the words that an agent's offers are matched by, the summary that is handed to the agent, the name of an environment variable and the three words that other files build their lines from (`Continue with`, `Allow this action?`, `Earlier session`): 1051 to 916.
         // Lowered by 129 where sixteen more files (`chat_ui/code_blocks.rs` to `chat_ui/isolation.rs`, group C) were put behind the language; what stays is the context that is handed to the agent, the words that an agent's offers are matched by, the letters of the file types, the alphabet of the glyph field and the three lines that tell how a worktree is made or stopped: 916 to 787.
         // Lowered by 43 where the last nine files (`chat_ui/issue_chip.rs` to `chat_ui/mermaid.rs`, group D) were put behind the language; what stays is the tables of words that the parsers of TeX and of the diagrams read, the kind that a drawing says of itself, the line that a script is told of a run and three error words of the TeX parser that `write!` builds: 787 to 744.
-        ("Thread", 740),
+        // Lowered by 154 with group A of the language layer's slice 9 (the Thread's model menu, the sheets of omp's settings, its notes and the room of a new Thread: 14 files of `src/chat_ui`): what
+        // they said in bare English is asked for through `tr!`, `tr_f!`, `tr_n!` and `tr_const!` now, and the eight texts that stay bare there are names (environment variables, a key of omp's
+        // config, a probe) and words a script is told; the row is 1228 to 1074 (the scanner of this file said so).
+        // Lowered by 162 with group B of the same slice (the rest of omp's sheets, the pictures and their menu, the plan door, the paste chip, the reviewer's card and menu: 19 files of `src/chat_ui`):
+        // the texts are asked for through `tr!`, `tr_f!`, `tr_n!` and `tr_const!` now; what stays bare there is the key contexts of the keymap, the words of two dumps that scripts read and the
+        // brief that the reviewing agent is given (a prompt, not a text of the window); the row is 1074 to 912 (the scanner of this file said so).
+        // Lowered by 160 with group C of the same slice (the reviewer's offer and verdicts, the rows and the rich text of the Thread, the selection bar, the ways to send, the side question's cards, the
+        // slash commands, the start page, the stops and the strip, the references to another Thread: 21 files of `src/chat_ui`): the texts are asked for through the layer now; what stays bare there
+        // is a variable of the environment, the key context of the selection bar, the name a side's pane is known by, the block that goes along with a message and is read back from it, the start
+        // of a steering line and the words of a dump that scripts read; the row is 912 to 752 (the scanner of this file said so).
+        // Lowered by 107 with group D of the same slice (the end of a turn and its hold, `Undo All`, the Thread that could not be drawn, the methods of the view by zone, the drawings of a fence and the
+        // dates of a row: 15 files of `src/chat_ui`): the texts are asked for through the layer now; what stays bare there is the words of the dumps that scripts read, an ARIA key name and the name
+        // of an environment variable; the row is 752 to 645 (the scanner of this file said so).
+        ("Thread", 161),
         // Lowered by 1 where the sheet of an agent's settings left (`agent_page_retire`): one bare text of a window file that is not Settings, Thread or Workspace went with it (the scanner of this file
         // said so); 941 to 940.
         // Lowered by 20 with the group B of `i18n_other_a` (his A1033, the editor's lines and the dictation's `Heard nothing`): 21 texts went behind `tr!`, `tr_f!` and `tr_const!` and one

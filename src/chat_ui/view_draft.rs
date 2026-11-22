@@ -99,7 +99,7 @@ impl ChatView {
             // A Thread with no agent has no start to wait for: its field is shut, and said it connects to nothing before, so it still does.
             connecting_words(&log.who, self.terminal.read(cx).chat_command())
         } else {
-            "Open the Thread first".to_string()
+            tr!("Open the Thread first").to_string()
         };
         if placeholder != self.says {
             self.composer.update(cx, |input, cx| input.set_placeholder(placeholder.clone(), window, cx));
@@ -1283,10 +1283,10 @@ impl ChatView {
         facts.error.clear();
         let summary = super::carry_summary::summary_of(&facts).unwrap_or_default();
         let switched = crate::accounts::product_for_command(&[], &who)
-            .ok_or_else(|| format!("{who} has no accounts"))
+            .ok_or_else(|| tr_f!("{who} has no accounts", who = who))
             .and_then(|product| crate::accounts::use_profile(product, &profile));
         if let Err(error) = switched {
-            self.terminal.update(cx, |terminal, cx| terminal.note(&format!("The account did not switch: {error}"), cx));
+            self.terminal.update(cx, |terminal, cx| terminal.note(&tr_f!("The account did not switch: {error}", error = error), cx));
             return;
         }
         cx.emit(ChatEvent::CarryOn(summary));
@@ -1337,11 +1337,11 @@ impl ChatView {
 /// What the Stop at the right end of the bar says, in its tip and to a screen reader (the button itself has no word, only the square):
 /// `Stop`, and `Stopping\u{2026}` from a press until the turn is over.
 pub(super) fn stop_words(stopping: bool) -> &'static str {
-    if stopping { "Stopping\u{2026}" } else { "Stop" }
+    if stopping { tr!("Stopping\u{2026}") } else { tr!("Stop") }
 }
 
 /// What the Stop says once the agent has not heard it for `STOP_WAIT`: the press now is the second stop, which ends a program that does not stop.
-pub(super) const FORCE_STOP: &str = "Force stop";
+pub(super) const FORCE_STOP: &str = tr_const!("Force stop");
 
 /// How long a Stop of this window may stand, with the turn still at work, before the Thread says that the agent has not stopped and the button
 /// offers the second stop. It is the wait of the engine (`CANCEL_TAKES`, ten seconds), after which the engine's own screen says that the agent is not
@@ -1401,7 +1401,7 @@ impl StopLook {
         match self {
             StopLook::Stop => stop_words(false),
             StopLook::Stopping => stop_words(true),
-            StopLook::Force => FORCE_STOP,
+            StopLook::Force => tr!(FORCE_STOP),
         }
     }
 }
@@ -1522,7 +1522,7 @@ impl ChatView {
             button.cursor_default().tooltip(widgets::tip(look.words(), None, None, theme))
         } else {
             // Force stop has no key in its tip: its word says what the press does now, and Escape does the same as ever.
-            let key = (look == StopLook::Stop).then(|| "Esc".to_string());
+            let key = (look == StopLook::Stop).then(|| tr!("Esc").to_string());
             button
                 .cursor_pointer()
                 .tooltip(widgets::tip(look.words(), None, key, theme))

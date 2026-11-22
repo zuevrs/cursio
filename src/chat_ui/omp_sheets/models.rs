@@ -97,14 +97,14 @@ pub(super) fn is_free(fact: &ModelFact) -> bool {
 /// The price column: `free`, the state omp declares (`included`, `varies`), `$3\u{b7}15`, or nothing where omp gave no price.
 pub(super) fn price_words(fact: &ModelFact) -> String {
     match fact.pricing.as_str() {
-        "free" => return "free".to_string(),
-        "included" => return "included".to_string(),
-        "variable" => return "varies".to_string(),
-        "unknown" => return "unknown".to_string(),
+        "free" => return tr!("free").to_string(),
+        "included" => return tr!("included").to_string(),
+        "variable" => return tr!("varies").to_string(),
+        "unknown" => return tr!("unknown").to_string(),
         _ => {}
     }
     if is_free(fact) {
-        return "free".to_string();
+        return tr!("free").to_string();
     }
     match (fact.price_in, fact.price_out) {
         (Some(input), Some(output)) => format!("${}\u{b7}{}", price_leg(input), price_leg(output)),
@@ -115,21 +115,21 @@ pub(super) fn price_words(fact: &ModelFact) -> String {
 /// The price in the preview: `$3 in \u{b7} $15 out \u{b7} $0.3 cache`, or the state omp declares in words.
 pub(super) fn price_detail(fact: &ModelFact) -> String {
     match fact.pricing.as_str() {
-        "free" => return "free".to_string(),
-        "included" => return "included".to_string(),
-        "variable" => return "price varies".to_string(),
-        "unknown" => return "price unknown".to_string(),
+        "free" => return tr!("free").to_string(),
+        "included" => return tr!("included").to_string(),
+        "variable" => return tr!("price varies").to_string(),
+        "unknown" => return tr!("price unknown").to_string(),
         _ => {}
     }
     let mut parts = Vec::new();
     if let Some(input) = fact.price_in {
-        parts.push(format!("${} in", price_leg(input)));
+        parts.push(tr_f!("${} in", price_leg(input)));
     }
     if let Some(output) = fact.price_out {
-        parts.push(format!("${} out", price_leg(output)));
+        parts.push(tr_f!("${} out", price_leg(output)));
     }
     if fact.price_cache.is_some_and(|cache| cache > 0.0) {
-        parts.push(format!("${} cache", price_leg(fact.price_cache.unwrap_or_default())));
+        parts.push(tr_f!("${} cache", price_leg(fact.price_cache.unwrap_or_default())));
     }
     parts.join(" \u{b7} ")
 }
@@ -144,39 +144,39 @@ fn chips_of(fact: &ModelFact, roles: &[Role]) -> Vec<Chip> {
 fn glance_of(fact: &ModelFact, current: bool, roles: &[Role], used: Option<u64>) -> Glance {
     let mut facts: Vec<(String, String)> = Vec::new();
     if let Some(window) = fact.window {
-        facts.push(("ctx".to_string(), count_words(window)));
+        facts.push((tr!("ctx").to_string(), count_words(window)));
     }
     if let Some(out) = fact.max_out {
-        facts.push(("out".to_string(), count_words(out)));
+        facts.push((tr!("out").to_string(), count_words(out)));
     }
     let price = price_detail(fact);
     if !price.is_empty() {
-        facts.push(("price".to_string(), format!("{price} per M")));
+        facts.push((tr!("price").to_string(), tr_f!("{price} per M", price = price)));
     }
-    facts.push(("reasoning".to_string(), if fact.reasoning { "yes" } else { "no" }.to_string()));
+    facts.push((tr!("reasoning").to_string(), if fact.reasoning { tr!("yes") } else { tr!("no") }.to_string()));
     if fact.vision {
-        facts.push(("vision".to_string(), "yes".to_string()));
+        facts.push((tr!("vision").to_string(), tr!("yes").to_string()));
     }
     if let Some(int) = fact.intelligence {
-        facts.push(("intelligence".to_string(), format!("{}", int.round() as u64)));
+        facts.push((tr!("intelligence").to_string(), format!("{}", int.round() as u64)));
     }
     if let Some(speed) = fact.speed {
-        facts.push(("speed".to_string(), format!("{} t/s", speed_words(speed))));
+        facts.push((tr!("speed").to_string(), tr_f!("{} t/s", speed_words(speed))));
     }
     let mut chips = Vec::new();
     if current {
-        chips.push(Chip { text: "current".to_string(), by_hand: true });
+        chips.push(Chip { text: tr!("current").to_string(), by_hand: true });
     }
     chips.extend(chips_of(fact, roles));
     let warn = match (used, fact.window) {
         (Some(used), Some(window)) if used > window => {
-            format!("The Thread is {} and this model reads {}: omp compacts it first.", count_words(used), count_words(window))
+            tr_f!("The Thread is {} and this model reads {}: omp compacts it first.", count_words(used), count_words(window))
         }
         _ => String::new(),
     };
     let blurb = fact.blurb.trim();
     if !blurb.is_empty() {
-        facts.push(("about".to_string(), blurb.to_string()));
+        facts.push((tr!("about").to_string(), blurb.to_string()));
     }
     Glance { title: fact.name.clone(), facts, turns: Vec::new(), chips, warn }
 }
@@ -187,19 +187,19 @@ fn row(fact: &ModelFact, current: bool, roles: &[Role], used: Option<u64>, lead:
     if let (Some(used), Some(window)) = (used, fact.window)
         && used > window
     {
-        badges.push(Badge::new(&format!("ctx>{}", count_words(window)), Mood::Warn, "The Thread is longer than this model reads: omp compacts it before it switches"));
+        badges.push(Badge::new(&format!("ctx>{}", count_words(window)), Mood::Warn, tr!("The Thread is longer than this model reads: omp compacts it before it switches")));
     }
     if fact.new {
-        badges.push(Badge::new("new", Mood::New, "A model that was released lately"));
+        badges.push(Badge::new(tr!("new"), Mood::New, tr!("A model that was released lately")));
     }
     if fact.beta {
-        badges.push(Badge::new("beta", Mood::Warn, "A model that is still in preview"));
+        badges.push(Badge::new(tr!("beta"), Mood::Warn, tr!("A model that is still in preview")));
     }
     if is_free(fact) && fact.pricing != "included" {
-        badges.push(Badge::new("free", Mood::Good, "This model costs nothing"));
+        badges.push(Badge::new(tr!("free"), Mood::Good, tr!("This model costs nothing")));
     }
     if fact.recommended {
-        badges.push(Badge::new("recommended", Mood::Plain, "One of the models its provider recommends"));
+        badges.push(Badge::new(tr!("recommended"), Mood::Plain, tr!("One of the models its provider recommends")));
     }
     badges.truncate(3);
     let dim_to = if !fact.provider.is_empty() && fact.value.starts_with(&format!("{}/", fact.provider)) { fact.provider.chars().count() + 1 } else { 0 };
@@ -240,7 +240,7 @@ fn role_row(role: &Role, models: &[ModelFact], current: &str) -> Item {
         mono: true,
         current: value == current,
         group: 0,
-        tip: format!("The model that the role {} is set for", role.name),
+        tip: tr_f!("The model that the role {} is set for", role.name),
         glance: fact.map(|fact| glance_of(fact, value == current, &[], None)),
         role: true,
         ..Item::default()
@@ -258,23 +258,23 @@ pub(super) fn props(facts: &[ModelFact], current: &str, roles: &[Role], used: Op
         facts.iter().zip(&marks).map(|(fact, mark)| row(fact, fact.value == current, roles, used, model_marks::lead_of(*mark, has_marks))).collect();
     items.extend(roles.iter().map(|role| role_row(role, facts, current)));
     Props {
-        title: "Switch model".to_string(),
-        subtitle: "Session only. A role's model is set in Settings.".to_string(),
-        placeholder: "Search models, @ for roles\u{2026}".to_string(),
+        title: tr!("Switch model").to_string(),
+        subtitle: tr!("Session only. A role's model is set in Settings.").to_string(),
+        placeholder: tr!("Search models, @ for roles\u{2026}").to_string(),
         icon: assets::ZAP,
-        noun: "models",
+        noun: tr_const!("models"),
         size: Size::Md,
         layout: Layout::Rows,
         columns: vec![
-            Column { head: "Int", width: 32.0 },
+            Column { head: tr!("Int"), width: 32.0 },
             Column { head: "t/s", width: 40.0 },
-            Column { head: "Ctx", width: 40.0 },
+            Column { head: tr!("Ctx"), width: 40.0 },
             Column { head: "$/M", width: 76.0 },
         ],
         groups: vec![Group { label: String::new() }],
         items,
         actions: actions(),
-        empty: "No models to list".to_string(),
+        empty: tr!("No models to list").to_string(),
         ..Props::default()
     }
 }
@@ -284,8 +284,8 @@ pub(super) fn props(facts: &[ModelFact], current: &str, roles: &[Role], used: Op
 /// and does nothing is worse than none (`build72_omp_windows_2` q1).
 pub(super) fn actions() -> Vec<Action> {
     vec![
-        Action { what: Do::Close, label: "Close".to_string(), key: "Esc", primary: false, left: false, off: None },
-        Action { what: Do::Pick, label: "Use for session".to_string(), key: "\u{21b5}", primary: true, left: false, off: None },
+        Action { what: Do::Close, label: tr!("Close").to_string(), key: tr!("Esc"), primary: false, left: false, off: None },
+        Action { what: Do::Pick, label: tr!("Use for session").to_string(), key: "\u{21b5}", primary: true, left: false, off: None },
     ]
 }
 

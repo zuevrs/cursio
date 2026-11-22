@@ -514,7 +514,7 @@ impl ChatView {
     pub(super) fn read_terminal(&mut self, cx: &mut Context<Self>) {
         let made = match self.mentions.terminal.as_ref().and_then(|source| source(cx, context::TERMINAL_LINES)) {
             Some((title, tail)) => context::terminal_snapshot(&title, &tail),
-            None => Err("there is no terminal beside this Thread".to_string()),
+            None => Err(tr!("there is no terminal beside this Thread").to_string()),
         };
         self.context_made(context::Kind::Terminal, made, cx);
     }
@@ -564,7 +564,7 @@ impl ChatView {
         let path = match keep_context_file(&bytes, word, snapshot.kind.extension(), &context_dir()) {
             Ok(path) => path,
             Err(why) => {
-                self.terminal.update(cx, |terminal, cx| terminal.note(&format!("{lead}: it could not be kept for the message: {}", crate::io_words::why(&why)), cx));
+                self.terminal.update(cx, |terminal, cx| terminal.note(&tr_f!("{lead}: it could not be kept for the message: {}", crate::io_words::why(&why), lead = lead), cx));
                 return false;
             }
         };
@@ -573,7 +573,7 @@ impl ChatView {
             return true;
         }
         if !self.room_for(&text) {
-            let most = if snapshot.kind == context::Kind::Annotation { crate::browser::annotate::full_words() } else { format!("{MOST_FILES} files are the most that go along with a message") };
+            let most = if snapshot.kind == context::Kind::Annotation { crate::browser::annotate::full_words() } else { tr_f!("{most} files are the most that go along with a message", most = MOST_FILES) };
             self.terminal.update(cx, |terminal, cx| terminal.note(&format!("{lead}: {most}"), cx));
             return false;
         }
@@ -679,7 +679,7 @@ impl ChatView {
                     })
                     // The same sheet that `/skills` opens (`open_skills`).
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_skills(cx)))
-                    .child("Manage skills\u{2026}"),
+                    .child(tr!("Manage skills\u{2026}")),
                 || "chat-offers-manage".to_string(),
             )
         });
@@ -778,7 +778,7 @@ impl ChatView {
             files: true,
             directories: false,
             multiple: true,
-            prompt: Some("Attach".into()),
+            prompt: Some(tr!("Attach").into()),
         });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = asked.await {
@@ -978,8 +978,8 @@ impl ChatView {
         self.dismissed_suggestions.insert(error_key(&cmd, code));
         self.suggested_error = None;
         let words = match code {
-            Some(code) => format!("Fix `{cmd}` (exit {code})"),
-            None => format!("Fix `{cmd}`"),
+            Some(code) => tr_f!("Fix `{cmd}` (exit {code})", cmd = cmd, code = code),
+            None => tr_f!("Fix `{cmd}`", cmd = cmd),
         };
         self.add_text(&words, window, cx);
     }
@@ -1060,11 +1060,11 @@ impl ChatView {
                     .cursor_pointer()
                     .hover_tone(&theme, Tone::Raised)
                     .pressed_tone(&theme, Tone::Raised)
-                    .tooltip(widgets::tip_with("Add all".to_string(), "Add the files to your message \u{b7} not sent until you press Send".to_string(), theme))
+                    .tooltip(widgets::tip_with(tr!("Add all").to_string(), tr!("Add the files to your message \u{b7} not sent until you press Send").to_string(), theme))
                     .on_click(move |_: &ClickEvent, _, cx| {
                         all.update(cx, |this, cx| this.accept_all_suggested(cx)).ok();
                     })
-                    .child("Add all"),
+                    .child(tr!("Add all")),
                 || "chat-suggest-add-all".to_string(),
             )
         });
@@ -1106,11 +1106,11 @@ impl ChatView {
             let command = div().min_w_0().truncate().font_family(self.mono.clone()).text_size(px(META)).text_color(dim).child(SharedString::from(line));
             let mut parts = vec![
                 glyph(assets::PLUS, 12.0, theme.text_faint).flex_none().into_any_element(),
-                div().flex_none().text_size(px(META)).text_color(dim).child("Add the error of").into_any_element(),
+                div().flex_none().text_size(px(META)).text_color(dim).child(tr!("Add the error of")).into_any_element(),
                 named(command, || "chat-suggest-error-command".to_string()).into_any_element(),
             ];
             // The code is said where the tool gave one: a code that was made up would be a fact that nobody told.
-            parts.extend(code.map(|code| div().flex_none().text_size(px(META)).text_color(theme.text_faint).child(SharedString::from(format!("exit {code}"))).into_any_element()));
+            parts.extend(code.map(|code| div().flex_none().text_size(px(META)).text_color(theme.text_faint).child(SharedString::from(tr_f!("exit {code}", code = code))).into_any_element()));
             let (title, tip) = error_chip_tip(&cmd, code);
             ghost_chip(
                 "chat-suggest-error",
@@ -1238,7 +1238,7 @@ impl ChatView {
         });
         // What a mention names is being read: its pill is there as a dashed outline until it is.
         let reading = self.mentions.reading.iter().enumerate().map(|(at, (kind, words))| {
-            let label = format!("Reading @{}\u{2026}", kind.word());
+            let label = tr_f!("Reading @{}\u{2026}", kind.word());
             let tip = words.clone();
             named(
                 div()
@@ -1265,7 +1265,7 @@ impl ChatView {
         let path_offers = self.path_offers.iter().enumerate().map(|(ix, path)| {
             let view = view.clone();
             let name = Path::new(path).file_name().map_or_else(|| path.clone(), |name| name.to_string_lossy().into_owned());
-            let label = format!("Add the path of {name}");
+            let label = tr_f!("Add the path of {name}", name = name);
             named(
                 div()
                     .id(("chat-path-offer", ix))

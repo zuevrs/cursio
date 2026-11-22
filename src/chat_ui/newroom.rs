@@ -780,7 +780,7 @@ impl ChatView {
         // The branch is read once for each folder by `surroundings`, which the footer of this frame has asked already, and kept under the folder of the disk.
         let on_disk = self.branch_folder(cx);
         let branch = self.cached_branch.as_ref().and_then(|(cwd, branch)| (self.local && *cwd == on_disk).then(|| branch.clone()).flatten());
-        let who = if agentless { "Choose an agent".to_string() } else if who.is_empty() { "The agent".to_string() } else { who };
+        let who = if agentless { tr!("Choose an agent").to_string() } else if who.is_empty() { tr!("The agent").to_string() } else { who };
         Facts { who, agentless, folder: folder_of(&path), branch, computer: self.machine.clone(), this_mac: self.this_mac.clone() }
     }
 
@@ -835,7 +835,7 @@ impl ChatView {
         // the pane is open (a tip that was due to come stands nowhere then), as it is not on the name in the head.
         let menu_open = self.placing.menu_open.as_ref().is_some_and(|open| open(cx));
         let element = crate::controls::key_stop(element, &handle, "chat-new-agent", &theme)
-            .when(!menu_open, |element| element.tooltip(widgets::tip_with("Switch agent\u{2026}".to_string(), who.to_string(), theme)));
+            .when(!menu_open, |element| element.tooltip(widgets::tip_with(tr!("Switch agent\u{2026}").to_string(), who.to_string(), theme)));
         named(element, || "chat-new-agent".to_string()).into_any_element()
     }
 

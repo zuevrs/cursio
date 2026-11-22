@@ -449,7 +449,7 @@ impl PickerSheet {
         } else if !self.props.no_match.is_empty() {
             self.props.no_match.to_string()
         } else {
-            format!("No {} match \"{}\"", self.props.noun, query.trim())
+            tr_f!("No {noun} match \"{words}\"", noun = tr!(self.props.noun), words = query.trim())
         }
     }
 }
@@ -574,7 +574,7 @@ impl PickerSheet {
         let close = named(
             controls::icon_button(SharedString::from(close_name.clone()), assets::CLOSE, theme)
                 .on(Tone::Floating)
-                .tip("Close", Some("Esc"))
+                .tip(tr!("Close"), Some(tr!("Esc")))
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SheetEvent::Close))),
             move || close_name.clone(),
         );
@@ -885,7 +885,7 @@ impl PickerSheet {
                     .justify_end()
                     .font_family(self.mono.clone())
                     .text_size(px(12.0))
-                    .text_color(if fact == "free" { theme.ok } else { theme.text_dim })
+                    .text_color(if fact == tr!("free") { theme.ok } else { theme.text_dim })
                     .child(SharedString::from(fact)),
             );
         }
@@ -1060,7 +1060,7 @@ impl PickerSheet {
     /// The keys that work, for the middle of the foot.
     fn hints(&self) -> String {
         // A table that only tells has no row to move to.
-        let mut parts = if self.props.layout == Layout::Info { Vec::new() } else { vec!["Up Down move".to_string()] };
+        let mut parts = if self.props.layout == Layout::Info { Vec::new() } else { vec![tr!("Up Down move").to_string()] };
         for action in &self.foot_actions() {
             if !action.key.is_empty() {
                 parts.push(format!("{} {}", action.key, action.label.to_lowercase()));
@@ -1077,7 +1077,7 @@ impl PickerSheet {
         let off = action.off.is_some() || matches!(what, Do::Pick | Do::PickOther) && (self.lit.is_none() || self.load != Load::Ready);
         let reason = action.off;
         let label = match what {
-            Do::Copy(at) if self.copied == Some(at) => "Copied".to_string(),
+            Do::Copy(at) if self.copied == Some(at) => tr!("Copied").to_string(),
             _ => action.label.clone(),
         };
         named(
@@ -1179,7 +1179,7 @@ fn tag(badge: &Badge, theme: &Theme) -> AnyElement {
 
 /// A role that a model is set for: a box with a solid outline when the person set it, a dashed one when omp chose it.
 fn chip_view(chip: &Chip, theme: &Theme) -> AnyElement {
-    let ink = if chip.text == "current" { theme.ok } else { theme.text_dim };
+    let ink = if chip.text == tr!("current") { theme.ok } else { theme.text_dim };
     div()
         .flex_none()
         .px(px(5.0))

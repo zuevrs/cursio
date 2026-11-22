@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 const TREE_WITHIN: Duration = Duration::from_secs(8);
 
 /// What a refusal says when the agent is at work: the Thread is not taken back under it.
-const BUSY: &str = "Stop what the agent is doing, or answer it, and then go back.";
+const BUSY: &str = tr_const!("Stop what the agent is doing, or answer it, and then go back.");
 
 /// How soon after one Escape another one is a double Escape, the way to omp's rewind. The time is this window's own: omp's code for it is not among
 /// what was studied.
@@ -43,7 +43,7 @@ impl ChatView {
             return;
         }
         if !self.local {
-            self.quiet("The prompts are read from files on this computer. Look through them from omp's own screen on the other one.", cx);
+            self.quiet(tr!("The prompts are read from files on this computer. Look through them from omp's own screen on the other one."), cx);
             return;
         }
         self.close_settings(window, cx);
@@ -110,7 +110,7 @@ impl ChatView {
             return;
         }
         if !self.terminal.read(cx).chat().is_some_and(|log| log.ready) {
-            self.quiet("omp is not ready yet. Open the tree again in a moment.", cx);
+            self.quiet(tr!("omp is not ready yet. Open the tree again in a moment."), cx);
             return;
         }
         self.close_settings(window, cx);
@@ -184,7 +184,7 @@ impl ChatView {
         open.tree.seen = seq;
         let sheet = open.sheet.clone();
         match nothing {
-            Some(why) => sheet.update(cx, |sheet, cx| sheet.fail(format!("omp could not read the tree of this session: {why}"), cx)),
+            Some(why) => sheet.update(cx, |sheet, cx| sheet.fail(tr_f!("omp could not read the tree of this session: {why}", why = why), cx)),
             None => sheet.update(cx, |sheet, cx| sheet.set_props(props, Scope::Folder, cx)),
         }
     }
@@ -196,7 +196,7 @@ impl ChatView {
         let (start, sheet) = (open.tree.start, open.sheet.clone());
         let told = self.terminal.read(cx).chat().and_then(|log| log.tree.as_ref()).filter(|told| told.seq > start).map(|told| told.complete);
         match told {
-            None => sheet.update(cx, |sheet, cx| sheet.fail(tree::NO_ANSWER.to_string(), cx)),
+            None => sheet.update(cx, |sheet, cx| sheet.fail(tr!(tree::NO_ANSWER).to_string(), cx)),
             Some(true) => {}
             Some(false) => {
                 if let Some(open) = &mut self.picker_sheet {
@@ -218,7 +218,7 @@ impl ChatView {
         let start = self.picker_sheet.as_ref().map_or(0, |open| open.tree.start);
         let verdict = match self.terminal.read(cx).chat() {
             None => return,
-            Some(log) if log.working.is_some() || log.asked().is_some() => Err(BUSY),
+            Some(log) if log.working.is_some() || log.asked().is_some() => Err(tr!(BUSY)),
             Some(log) => {
                 let turns = log.tree.as_ref().filter(|told| told.seq > start).map(|told| told.turns.as_slice()).unwrap_or_default();
                 tree::thread_ix(turns, &id, &log.items)

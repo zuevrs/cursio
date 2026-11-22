@@ -122,15 +122,15 @@ fn question_el(hold: &TurnHold, theme: Theme, view: &WeakEntity<ChatView>, stack
             .key_context(crate::controls::stop_context(id.to_string()))
     };
     let line = || div().h(px(LINE)).flex().items_center().gap(px(S1)).pl(px(super::user_box::TEXT_IN));
-    let question = named(div().flex_none().mr(px(S1)).text_size(px(THREAD_META)).text_color(theme.text).child("Done?"), || "turn-hold-question".to_string());
+    let question = named(div().flex_none().mr(px(S1)).text_size(px(THREAD_META)).text_color(theme.text).child(tr!("Done?")), || "turn-hold-question".to_string());
     let done = named(
-        button("turn-hold-done-anyway", "Done anyway", widgets::Kind::Quiet).on_click(move |_: &ClickEvent, _, cx| {
+        button("turn-hold-done-anyway", tr!("Done anyway"), widgets::Kind::Quiet).on_click(move |_: &ClickEvent, _, cx| {
             release.update(cx, |_, cx| cx.emit(ChatEvent::TurnRelease)).ok();
         }),
         || "turn-hold-done-anyway".to_string(),
     );
     let tell_the_agent = named(
-        button("turn-hold-tell-agent", "Tell the agent", widgets::Kind::Secondary).on_click(move |_: &ClickEvent, window, cx| {
+        button("turn-hold-tell-agent", tr!("Tell the agent"), widgets::Kind::Secondary).on_click(move |_: &ClickEvent, window, cx| {
             let draft = draft.clone();
             tell.update(cx, |this, cx| this.tell_the_agent(&draft, window, cx)).ok();
         }),

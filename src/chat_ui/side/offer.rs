@@ -59,21 +59,21 @@ pub(crate) enum Why {
 impl Why {
     /// What is said of it, for a note or a line of a script: plain, lower case, no full stop. `who` is the agent's name.
     pub(crate) fn words(self, who: &str) -> String {
-        let who = if who.trim().is_empty() { "this agent" } else { who.trim() };
+        let who = if who.trim().is_empty() { tr!("this agent") } else { who.trim() };
         match self {
-            Why::NoThread => "there is no Thread here".to_string(),
-            Why::Loading => "the Thread is still opening".to_string(),
-            Why::Ended => "the Thread has ended".to_string(),
-            Why::DidNotOpen => "the Thread did not open".to_string(),
-            Why::NothingSaid => "nothing has been said in this Thread yet".to_string(),
-            Why::CannotFork => format!("{who} did not say it can fork a session"),
+            Why::NoThread => tr!("there is no Thread here").to_string(),
+            Why::Loading => tr!("the Thread is still opening").to_string(),
+            Why::Ended => tr!("the Thread has ended").to_string(),
+            Why::DidNotOpen => tr!("the Thread did not open").to_string(),
+            Why::NothingSaid => tr!("nothing has been said in this Thread yet").to_string(),
+            Why::CannotFork => tr_f!("{who} did not say it can fork a session", who = who),
             // The words of the tip of the agent's row in the list of agents say the same fact (`agent_list::lack_sentence`), so that a person who is refused
             // here has been told it there: what the side needs, a mode in which the agent only reads, is the card's, not a thing for a person to know.
-            Why::NoWay => format!("{who} has no side questions"),
-            Why::NoSession => "this Thread has no session of the agent's to ask beside".to_string(),
-            Why::NoLine => "this Thread was started in a way that a side cannot follow".to_string(),
-            Why::Far => "a side is not built for an agent on another computer".to_string(),
-            Why::NoPane => "this window cannot start a side here".to_string(),
+            Why::NoWay => tr_f!("{who} has no side questions", who = who),
+            Why::NoSession => tr!("this Thread has no session of the agent's to ask beside").to_string(),
+            Why::NoLine => tr!("this Thread was started in a way that a side cannot follow").to_string(),
+            Why::Far => tr!("a side is not built for an agent on another computer").to_string(),
+            Why::NoPane => tr!("this window cannot start a side here").to_string(),
             Why::NoFolder => folder_missing_words(),
         }
     }
@@ -82,7 +82,7 @@ impl Why {
 /// The words of a Thread whose folder is gone, for a side and for a review: the fact and the way on (the Thread's own note says the same in the
 /// engine's `removed_note`). Plain, with no full stop at the end, as the other `Why` words are, because they follow a colon in a note.
 pub(crate) fn folder_missing_words() -> String {
-    crate::io_words::with_next("the folder this Thread works in is not there", "Start a new Thread in the project to go on")
+    crate::io_words::with_next(tr!("the folder this Thread works in is not there"), tr!("Start a new Thread in the project to go on"))
 }
 
 /// What a side of a Thread is made of, when one may be asked.

@@ -69,8 +69,8 @@ pub(super) enum StripItem {
 pub(super) fn computer_item_words(machine: Option<&str>, link: LinkState) -> String {
     let base = super::cursor::computer_words(machine);
     match link {
-        LinkState::Reconnecting => format!("{base} \u{b7} Reconnecting\u{2026}"),
-        LinkState::Lost => format!("{base} \u{b7} Disconnected"),
+        LinkState::Reconnecting => tr_f!("{base} \u{b7} Reconnecting\u{2026}", base = base),
+        LinkState::Lost => tr_f!("{base} \u{b7} Disconnected", base = base),
         LinkState::Up | LinkState::Working | LinkState::Ended => base,
     }
 }
@@ -217,8 +217,8 @@ pub(super) struct GoalWords {
 fn goal_state(goal: &Goal) -> String {
     let said = goal.status.trim().to_ascii_lowercase();
     match said.as_str() {
-        "" => "active".to_string(),
-        "completed" | "complete" | "done" => "done".to_string(),
+        "" => tr!("active").to_string(),
+        "completed" | "complete" | "done" => tr!("done").to_string(),
         _ => said,
     }
 }
@@ -253,7 +253,7 @@ impl GoalWords {
         ways.retain(|way| goal.takes(way.action()));
         // One line: an objective that the agent wrote over several lines is read as one.
         let objective = goal.objective.split_whitespace().collect::<Vec<_>>().join(" ");
-        GoalWords { head: format!("Goal \u{b7} {}", goal_state(goal)), objective, budget: goal.budget_words(), tone, ways }
+        GoalWords { head: tr_f!("Goal \u{b7} {}", goal_state(goal)), objective, budget: goal.budget_words(), tone, ways }
     }
 }
 

@@ -17,13 +17,13 @@ use std::any::Any;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 /// What the card says first: that the drawing broke, in the Thread's word.
-pub(super) const TITLE: &str = "This Thread could not be drawn";
+pub(super) const TITLE: &str = tr_const!("This Thread could not be drawn");
 
 /// What it says next: the agent is not in it, and what the first button does.
-pub(super) const LINE: &str = "The agent is not affected. Reload draws it again.";
+pub(super) const LINE: &str = tr_const!("The agent is not affected. Reload draws it again.");
 
 /// The first button: the rows are made again from what the Thread holds.
-pub(super) const RELOAD: &str = "Reload";
+pub(super) const RELOAD: &str = tr_const!("Reload");
 
 /// Why the Thread stands as a card: the first words of the panic, cleaned the way the window log cleans them.
 pub(super) struct Undrawn {
@@ -93,7 +93,7 @@ pub(super) fn why_of(payload: &(dyn Any + Send)) -> String {
         .or_else(|| payload.downcast_ref::<String>().cloned())
         .unwrap_or_default();
     let said = crate::window_log::clean(&said, 140);
-    if said.is_empty() { "no words".to_string() } else { said }
+    if said.is_empty() { tr!("no words").to_string() } else { said }
 }
 
 /// Runs `draw`; a panic in it is caught where it happened and its words are what comes back.
@@ -171,7 +171,7 @@ impl ChatView {
         // The door to the agent's own screen is there for every agent that has one, and for one that Cursio does not know (`chat_states::silent`).
         let screen = self.terminal.read(cx).chat().is_none_or(|log| crate::sessions::Product::named(&log.who).is_none_or(|product| product.has_screen(self.local)));
         let reload = named(
-            widgets::button("chat-undrawn-reload", RELOAD, widgets::Kind::Primary, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.reload_drawing(cx))),
+            widgets::button("chat-undrawn-reload", tr!(RELOAD), widgets::Kind::Primary, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.reload_drawing(cx))),
             || "chat-undrawn-reload".to_string(),
         );
         let terminal = screen.then(|| {
@@ -187,8 +187,8 @@ impl ChatView {
             .items_center()
             .gap(px(S3))
             .max_w(px(420.0))
-            .child(div().text_center().text_size(px(PROSE)).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(theme.text).child(TITLE))
-            .child(div().text_center().text_size(px(PROSE)).text_color(theme.text_dim).child(LINE))
+            .child(div().text_center().text_size(px(PROSE)).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(theme.text).child(tr!(TITLE)))
+            .child(div().text_center().text_size(px(PROSE)).text_color(theme.text_dim).child(tr!(LINE)))
             .when(!why.is_empty(), |card| {
                 card.child(named(
                     div().text_center().text_size(px(META)).text_color(theme.text_faint).child(SharedString::from(why)),

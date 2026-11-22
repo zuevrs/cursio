@@ -379,14 +379,14 @@ impl AgentTabs {
             let (name, slug, mark) = match tab {
                 Tab::Star => {
                     let star = glyph(if lit { assets::STAR_FILLED } else { assets::STAR }, crate::controls::ICON, theme.text);
-                    ("Starred models".to_string(), "star".to_string(), star.into_any_element())
+                    (tr!("Starred models").to_string(), "star".to_string(), star.into_any_element())
                 }
                 Tab::Agent(who) => {
                     let tile = widgets::disc(TAB_MARK, crate::mark::auto_rgb(&who.name), agent_list::face_of(&who.name), None, *theme);
                     (who.name.clone(), who.slug(), tile.into_any_element())
                 }
                 // The tabs have no place for an agent that waits for a sign-in, for the Terminal or for the way to add an agent: they stand under the plus.
-                Tab::More => ("More agents".to_string(), "more".to_string(), glyph(assets::PLUS, crate::controls::ICON, theme.text).into_any_element()),
+                Tab::More => (tr!("More agents").to_string(), "more".to_string(), glyph(assets::PLUS, crate::controls::ICON, theme.text).into_any_element()),
             };
             let key = format!("chat-model-tab-{slug}");
             let tab = div()
@@ -508,7 +508,7 @@ impl AgentTabs {
                     continue;
                 }
                 Entry::Nothing => {
-                    let label = quiet_label_element("No model matches", "chat-model-nothing".to_string(), self.live.clone())(window, cx);
+                    let label = quiet_label_element(tr!("No model matches"), "chat-model-nothing".to_string(), self.live.clone())(window, cx);
                     lines.push(div().w_full().px(px(8.0)).py(px(S1)).child(label).into_any_element());
                     continue;
                 }
@@ -642,12 +642,12 @@ fn door_row(door: &Door, theme: &Theme) -> AnyElement {
             let shell = crate::mark::head_tile(None, None);
             let tile = crate::mark::tile(ROW_MARK + 2.0, shell.tint, shell.face, None, *theme, "agent-list-terminal-mark");
             let keys = agent_list::terminal_keys().map(|keys| quiet(SharedString::from(keys)));
-            named(row.child(tile).child(words(SharedString::from("Terminal"))).child(quiet(SharedString::from(agent_list::TERMINAL_NOTE))).children(keys), || "chat-agent-terminal".to_string())
+            named(row.child(tile).child(words(SharedString::from(tr!("Terminal")))).child(quiet(SharedString::from(agent_list::TERMINAL_NOTE))).children(keys), || "chat-agent-terminal".to_string())
                 .into_any_element()
         }
         Door::Add => named(
             row.child(div().flex_none().w(px(ROW_MARK + 2.0)).flex().justify_center().child(glyph(assets::PLUS, crate::controls::ICON_SMALL, theme.text_dim))).child(
-                div().flex_1().min_w_0().truncate().text_size(px(MENU_WORDS)).text_color(theme.text_dim).child("Add an agent\u{2026}"),
+                div().flex_1().min_w_0().truncate().text_size(px(MENU_WORDS)).text_color(theme.text_dim).child(tr!("Add an agent\u{2026}")),
             ),
             || "chat-agent-add".to_string(),
         )

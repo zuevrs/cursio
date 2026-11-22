@@ -61,14 +61,14 @@ impl ThreadPicture {
                 use std::io::Read as _;
                 let meta = std::fs::metadata(path)?;
                 if !meta.is_file() {
-                    return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "it is not a file"));
+                    return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, tr!("it is not a file")));
                 }
                 if meta.len() > MOST_BYTES {
-                    return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "it is too big"));
+                    return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, tr!("it is too big")));
                 }
                 let mut bytes = Vec::with_capacity(meta.len() as usize);
                 std::fs::File::open(path)?.take(MOST_BYTES).read_to_end(&mut bytes)?;
-                let format = kind_of(&bytes).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "it is no picture that can be kept"))?;
+                let format = kind_of(&bytes).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, tr!("it is no picture that can be kept")))?;
                 Ok(Image::from_bytes(format, bytes))
             }
         }
@@ -102,16 +102,16 @@ fn kind_of(bytes: &[u8]) -> Option<ImageFormat> {
 fn lines_of(picture: &ThreadPicture, door: &WeakEntity<ChatView>) -> Vec<Line> {
     let mut lines = Vec::new();
     let (copied, on) = (picture.clone(), door.clone());
-    lines.push(Line::new("Copy image", "copy", move |_, cx| copy_image(copied.clone(), on.clone(), cx)));
+    lines.push(Line::new(tr!("Copy image"), "copy", move |_, cx| copy_image(copied.clone(), on.clone(), cx)));
     let (kept, on) = (picture.clone(), door.clone());
-    lines.push(Line::new("Save image as\u{2026}", "save", move |_, cx| {
+    lines.push(Line::new(tr!("Save image as\u{2026}"), "save", move |_, cx| {
         on.update(cx, |this, cx| this.save_picture(kept.clone(), cx)).ok();
     }));
     if let Of::File(path) = &picture.of
         && crate::links::is_picture_file(path)
     {
         let path = path.clone();
-        lines.push(Line::new("Open in default app", "open", move |_, _| crate::links::open_picture(&path)));
+        lines.push(Line::new(tr!("Open in default app"), "open", move |_, _| crate::links::open_picture(&path)));
     }
     lines
 }
@@ -125,7 +125,7 @@ fn copy_image(picture: ThreadPicture, door: WeakEntity<ChatView>, cx: &mut App) 
                 cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_image(&image)));
             }
             Err(error) => {
-                door.update(cx, |this, cx| this.picture_note(format!("The picture was not copied: {}", crate::io_words::why(&error)), cx)).ok();
+                door.update(cx, |this, cx| this.picture_note(tr_f!("The picture was not copied: {}", crate::io_words::why(&error)), cx)).ok();
             }
         }
     })
@@ -147,7 +147,7 @@ impl ChatView {
             let read = cx.background_executor().spawn(async move { picture.read() }).await;
             this.update(cx, |this, cx| match read {
                 Ok(image) => this.save_visual(name, image.bytes, cx),
-                Err(error) => this.picture_note(format!("The picture was not saved: {}", crate::io_words::why(&error)), cx),
+                Err(error) => this.picture_note(tr_f!("The picture was not saved: {}", crate::io_words::why(&error)), cx),
             })
             .ok();
         })

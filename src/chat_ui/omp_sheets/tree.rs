@@ -13,24 +13,24 @@ use std::collections::HashMap;
 use std::time::SystemTime;
 
 /// What the list says when there is nothing in it, and when the words that were typed find nothing of it.
-pub(super) const EMPTY: &str = "No turns yet";
-pub(super) const NO_MATCH: &str = "No matching turns";
+pub(super) const EMPTY: &str = tr_const!("No turns yet");
+pub(super) const NO_MATCH: &str = tr_const!("No matching turns");
 
 /// What a turn with no words says: a message that was only a picture.
-const NO_WORDS: &str = "(no words)";
+const NO_WORDS: &str = tr_const!("(no words)");
 
 /// The line under the head while nothing else is to be said: what a pick does.
-pub(super) const WHAT_IT_DOES: &str = "Go back to just before a turn: its words come back into the field.";
+pub(super) const WHAT_IT_DOES: &str = tr_const!("Go back to just before a turn: its words come back into the field.");
 /// The line while the other branches are on their way, and when they could not come.
-pub(super) const READING_OTHERS: &str = "Reading the other branches\u{2026}";
-pub(super) const OTHERS_LOST: &str = "The other branches could not be read.";
+pub(super) const READING_OTHERS: &str = tr_const!("Reading the other branches\u{2026}");
+pub(super) const OTHERS_LOST: &str = tr_const!("The other branches could not be read.");
 /// What the window says when omp does not answer at all.
-pub(super) const NO_ANSWER: &str = "omp did not answer. The session may be too long for this window to read.";
+pub(super) const NO_ANSWER: &str = tr_const!("omp did not answer. The session may be too long for this window to read.");
 
 /// Why a pick that cannot be done was not.
-pub(super) const GONE: &str = "That turn is no longer in the list. Open the window again.";
-pub(super) const UNEVEN: &str = "The Thread and omp do not agree on how many turns there have been, so nothing was changed.";
-pub(super) const OTHER_WORDS: &str = "The Thread says something else at that turn than omp does, so nothing was changed.";
+pub(super) const GONE: &str = tr_const!("That turn is no longer in the list. Open the window again.");
+pub(super) const UNEVEN: &str = tr_const!("The Thread and omp do not agree on how many turns there have been, so nothing was changed.");
+pub(super) const OTHER_WORDS: &str = tr_const!("The Thread says something else at that turn than omp does, so nothing was changed.");
 
 /// How many letters of a turn its row shows: a row is one line. The search reads all of what was kept of it.
 const LABEL_CHARS: usize = 200;
@@ -59,19 +59,19 @@ pub(super) struct Facts<'a> {
 /// What a window of the tree lists, by the clock `now`.
 pub(super) fn props(facts: &Facts, now: SystemTime) -> Props {
     Props {
-        title: if facts.rewind { "Rewind" } else { "Session tree" }.to_string(),
-        subtitle: if facts.rewind { "Go back to an earlier turn" } else { "The turns of this session" }.to_string(),
-        placeholder: "Search turns\u{2026}".to_string(),
+        title: if facts.rewind { tr!("Rewind") } else { tr!("Session tree") }.to_string(),
+        subtitle: if facts.rewind { tr!("Go back to an earlier turn") } else { tr!("The turns of this session") }.to_string(),
+        placeholder: tr!("Search turns\u{2026}").to_string(),
         icon: assets::GIT_BRANCH,
-        noun: "turns",
+        noun: tr_const!("turns"),
         size: Size::Md,
         layout: Layout::Plain,
-        columns: vec![Column { head: "when", width: 44.0 }],
+        columns: vec![Column { head: tr!("when"), width: 44.0 }],
         groups: vec![Group { label: String::new() }],
         items: rows(facts.turns, now),
         actions: actions(),
-        empty: EMPTY.to_string(),
-        no_match: NO_MATCH,
+        empty: tr!(EMPTY).to_string(),
+        no_match: tr!(NO_MATCH),
         note: note(facts),
         ..Props::default()
     }
@@ -83,18 +83,18 @@ fn note(facts: &Facts) -> String {
         return said.to_string();
     }
     match (facts.complete, facts.error) {
-        (true, Some(why)) => format!("{OTHERS_LOST} omp said: {why}"),
-        (true, None) => WHAT_IT_DOES.to_string(),
-        (false, _) if facts.late => OTHERS_LOST.to_string(),
-        (false, _) => READING_OTHERS.to_string(),
+        (true, Some(why)) => tr_f!("The other branches could not be read. omp said: {why}", why = why),
+        (true, None) => tr!(WHAT_IT_DOES).to_string(),
+        (false, _) if facts.late => tr!(OTHERS_LOST).to_string(),
+        (false, _) => tr!(READING_OTHERS).to_string(),
     }
 }
 
 /// The buttons of the foot: Close, and the main one, last.
 pub(super) fn actions() -> Vec<Action> {
     vec![
-        Action { what: Do::Close, label: "Close".to_string(), key: "Esc", primary: false, left: false, off: None },
-        Action { what: Do::Pick, label: "Go back to here".to_string(), key: "\u{21b5}", primary: true, left: false, off: None },
+        Action { what: Do::Close, label: tr!("Close").to_string(), key: tr!("Esc"), primary: false, left: false, off: None },
+        Action { what: Do::Pick, label: tr!("Go back to here").to_string(), key: "\u{21b5}", primary: true, left: false, off: None },
     ]
 }
 
@@ -127,14 +127,14 @@ fn row(turn: &TreeTurn, depth: usize, fork: bool, now: SystemTime) -> Item {
     let at = turn.at.and_then(crate::asked::time_of_millis);
     let mut badges = Vec::new();
     if fork {
-        badges.push(Badge::new("fork", Mood::Plain, "The session went more than one way from here"));
+        badges.push(Badge::new(tr!("fork"), Mood::Plain, tr!("The session went more than one way from here")));
     }
     if !turn.on_path {
-        badges.push(Badge::new("dropped", Mood::Plain, "This turn is on another branch: picking it takes the Thread there"));
+        badges.push(Badge::new(tr!("dropped"), Mood::Plain, tr!("This turn is on another branch: picking it takes the Thread there")));
     }
     Item {
         id: turn.id.clone(),
-        label: if line.is_empty() { NO_WORDS.to_string() } else { cut(&line) },
+        label: if line.is_empty() { tr!(NO_WORDS).to_string() } else { cut(&line) },
         facts: vec![at.map_or_else(String::new, |at| elapsed::span(now.duration_since(at).map_or(0, |gone| gone.as_secs())))],
         badges,
         tip: at.map_or_else(String::new, |at| elapsed::ago_at(now, at)),
@@ -182,7 +182,7 @@ pub(super) enum Place {
 /// That is what `get_branch_messages` counts by, which a rewind is done with, so the two lists must be as long as each other, and the words must be
 /// the same at the place; where they are not, nothing is gone back to, because a wrong turn would take files and words away from the person.
 pub(super) fn thread_ix(turns: &[TreeTurn], id: &str, items: &[chat::Item]) -> Result<Place, &'static str> {
-    let turn = turns.iter().find(|turn| turn.id == id).ok_or(GONE)?;
+    let turn = turns.iter().find(|turn| turn.id == id).ok_or(tr!(GONE))?;
     if !turn.on_path {
         return Ok(Place::Branch);
     }
@@ -196,11 +196,11 @@ pub(super) fn thread_ix(turns: &[TreeTurn], id: &str, items: &[chat::Item]) -> R
         })
         .collect();
     if way.len() != asked.len() {
-        return Err(UNEVEN);
+        return Err(tr!(UNEVEN));
     }
-    let k = way.iter().position(|turn| turn.id == id).ok_or(GONE)?;
+    let k = way.iter().position(|turn| turn.id == id).ok_or(tr!(GONE))?;
     let (at, said) = asked[k];
-    if same_words(&turn.text, said) { Ok(Place::Message(at)) } else { Err(OTHER_WORDS) }
+    if same_words(&turn.text, said) { Ok(Place::Message(at)) } else { Err(tr!(OTHER_WORDS)) }
 }
 
 #[cfg(test)]

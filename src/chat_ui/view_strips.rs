@@ -165,7 +165,7 @@ impl ChatView {
         if self.tell(&chat::Input::CancelSubagent { id: id.clone() }, cx) {
             self.cancelled_subagents.insert(id.clone());
             // That it was stopped is what the person asked for, not a failure: a plain note.
-            self.terminal.update(cx, |terminal, cx| terminal.note_plainly(&format!("Stopped subagent {agent}#{id}"), cx));
+            self.terminal.update(cx, |terminal, cx| terminal.note_plainly(&tr_f!("Stopped subagent {agent}#{id}", agent = agent, id = id), cx));
         }
         cx.notify();
     }
@@ -327,7 +327,7 @@ impl ChatView {
                                 icon_button(("queue-more", n), assets::MORE, theme, cx),
                                 Anchor::BottomRight,
                                 menu,
-                                widgets::tip("More", None, None, theme),
+                                widgets::tip(tr!("More"), None, None, theme),
                             )),
                             move || format!("queue-more-{n}"),
                         )
@@ -484,7 +484,7 @@ impl ChatView {
         }
         let term = self.terminal.read(cx);
         if term.reconnecting || term.lost {
-            let text = if term.reconnecting { "Reconnecting\u{2026}" } else { "Disconnected" };
+            let text = if term.reconnecting { tr!("Reconnecting\u{2026}") } else { tr!("Disconnected") };
             let dot = if term.reconnecting {
                 widgets::spinner(12.0, theme.warn, "chat-reconnect-spin")
             } else {
@@ -568,9 +568,9 @@ impl ChatView {
         let label = if let Some(notice) = retry {
             retry_line(notice, theme)
         } else if turns && verb.is_none() {
-            widgets::Shimmer::new("Working").id("chat-working").font_weight(FontWeight::MEDIUM).into_any_element()
+            widgets::Shimmer::new(tr!("Working")).id("chat-working").font_weight(FontWeight::MEDIUM).into_any_element()
         } else {
-            div().font_weight(FontWeight::MEDIUM).text_color(theme.text).child("Working").into_any_element()
+            div().font_weight(FontWeight::MEDIUM).text_color(theme.text).child(tr!("Working")).into_any_element()
         };
         Some(
             pill.child(crate::work_motion::dots(crate::work_motion::Place::Pill, told, theme, "chat-working-spin"))
@@ -701,7 +701,7 @@ pub(super) fn quiet_body(quiet: &chat::Quiet, name: &str, theme: Theme, width: f
                 .flex()
                 .flex_col()
                 .gap(px(2.0))
-                .child(line("Details", theme.text_faint, META, FontWeight::MEDIUM))
+                .child(line(tr!("Details"), theme.text_faint, META, FontWeight::MEDIUM))
                 .child(line(&quiet.details, theme.text_faint, META, FontWeight::NORMAL)),
             move || format!("{details}-details"),
         ));

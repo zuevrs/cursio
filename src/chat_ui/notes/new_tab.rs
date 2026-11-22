@@ -16,11 +16,11 @@ use super::*;
 use crate::sessions::Past;
 
 /// The word of the button, the same as the window of the sessions has for it.
-const NEW_TAB: &str = "New tab";
+const NEW_TAB: &str = tr_const!("New tab");
 
 /// What the window says while it waits for the agent to open a session in this Thread (`omp_sheets::host`, `resume_here`). It is a line for the wait, so it does not stay
 /// beside what came of it: `open_refused_by_itself` takes it back when the open failed or was taken over by a new tab (`fix200` t2, his b836).
-pub(in crate::chat_ui) const ON_ITS_WAY: &str = "Opening the session\u{2026}";
+pub(in crate::chat_ui) const ON_ITS_WAY: &str = tr_const!("Opening the session\u{2026}");
 
 /// How many letters of a session's title and of its folder's name the line that says where a tab was opened keeps: the title is the person's first words in the
 /// session and may be a paragraph, a folder's last name is short as a rule.
@@ -40,7 +40,7 @@ pub(in crate::chat_ui) struct Refusal {
 /// The row of the note number `ix`: its words and its button.
 pub(super) fn row(ix: usize, text: &str, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let offer = button::Offer {
-        label: NEW_TAB,
+        label: tr!(NEW_TAB),
         words: "chat-note-refused",
         button: "chat-note-refused-tab",
         bad: true,
@@ -131,7 +131,7 @@ fn failure_after(log: &crate::chat::ChatLog, rows: usize) -> Option<Failed> {
     for (at, item) in log.items.iter().enumerate().skip(rows) {
         match item {
             crate::chat::Item::Note { text, bad: true } if crate::chat::is_open_failure(text) => {
-                let on_its_way = matches!(&log.items[rows], crate::chat::Item::Note { text, bad: false } if text == ON_ITS_WAY);
+                let on_its_way = matches!(&log.items[rows], crate::chat::Item::Note { text, bad: false } if text == tr!(ON_ITS_WAY));
                 let ends_the_act = on_its_way && at == rows + 1 && log.items.len() == at + 1;
                 return Some(Failed { at, words: text.clone(), ends_the_act });
             }
@@ -156,7 +156,7 @@ fn opened_words(past: &Past) -> String {
     let flat = past.title.split_whitespace().collect::<Vec<_>>().join(" ");
     let title = if flat.is_empty() { crate::asked::UNTITLED.to_string() } else { cut(&flat, TITLE_LETTERS) };
     let folder = cut(&crate::sessions::folder_name(&past.cwd), FOLDER_LETTERS);
-    if folder.is_empty() { format!("Opened in a new tab: {title}") } else { format!("Opened in a new tab: {title} ({folder})") }
+    if folder.is_empty() { tr_f!("Opened in a new tab: {title}", title = title) } else { tr_f!("Opened in a new tab: {title} ({folder})", title = title, folder = folder) }
 }
 
 #[cfg(test)]

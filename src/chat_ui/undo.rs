@@ -100,12 +100,12 @@ fn line_row(n: usize, line: Line, theme: Theme, view: &WeakEntity<ChatView>) -> 
         .into_any_element()
     };
     let (words, ways) = match line {
-        Line::Doing => ("Undoing\u{2026}".to_string(), Vec::new()),
+        Line::Doing => (tr!("Undoing\u{2026}").to_string(), Vec::new()),
         Line::Asked { words, rest } => {
-            let go = rest.then(|| button("undo-rest", "Undo the rest", theme.text, Box::new(|this, cx| this.undo_go(cx))));
-            (words, go.into_iter().chain([button("undo-cancel", "Cancel", dim(theme), Box::new(|this, cx| this.close_undo(cx)))]).collect())
+            let go = rest.then(|| button("undo-rest", tr!("Undo the rest"), theme.text, Box::new(|this, cx| this.undo_go(cx))));
+            (words, go.into_iter().chain([button("undo-cancel", tr!("Cancel"), dim(theme), Box::new(|this, cx| this.close_undo(cx)))]).collect())
         }
-        Line::Failed(error) => (error, vec![button("undo-close", "Close", dim(theme), Box::new(|this, cx| this.close_undo(cx)))]),
+        Line::Failed(error) => (error, vec![button("undo-close", tr!("Close"), dim(theme), Box::new(|this, cx| this.close_undo(cx)))]),
     };
     named(
         div()
@@ -187,7 +187,7 @@ pub(super) fn checkpoint_row(ix: usize, turn: Turn, files: usize, theme: Theme, 
     let again = turn.clone();
     let click_view = view.clone();
     let undo = named(
-        quiet(("turn-undo", n), "Undo", dim(theme)).on_click(move |_: &ClickEvent, _, cx| {
+        quiet(("turn-undo", n), tr!("Undo"), dim(theme)).on_click(move |_: &ClickEvent, _, cx| {
             let again = again.clone();
             click_view.update(cx, |this, cx| this.begin_undo(again, cx)).ok();
         }),
@@ -313,7 +313,7 @@ impl ChatView {
             return;
         };
         match read {
-            Ok(reading) if reading.is_back() => self.undo_failed(id, "The files are as they were before this turn already".to_string()),
+            Ok(reading) if reading.is_back() => self.undo_failed(id, tr!("The files are as they were before this turn already").to_string()),
             // Nobody changed anything since: there is nothing to ask.
             Ok(reading) if reading.conflicts.is_empty() => {
                 if may_undo(self, cx) {

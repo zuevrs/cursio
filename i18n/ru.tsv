@@ -203,3 +203,10 @@ To keep more, raise {key} in the config file.	Чтобы сохранять бо
 {n} call	{n} вызов	{n} вызова	{n} вызовов
 /{name} is not available in a Thread.	Команда /{name} недоступна в Thread.
 No agent is installed yet.	Ни один агент ещё не установлен.
+# The Thread's own words that src/chat_ui/tests/language_thread_words.rs reads, one row for each kind of text the Thread asks for: the key of a const, a sentence with holes, a counted noun
+This Thread could not be drawn	Этот Thread не удалось отобразить
+and {} more in Review	и ещё {} в Review
+{calls}, {at_work} at work	{calls}, в работе: {at_work}
+{count} File Changed	{count} файл изменён	{count} файла изменено	{count} файлов изменено
+{count}{more} row	{count}{more} строка	{count}{more} строки	{count}{more} строк
+{count} column	{count} столбец	{count} столбца	{count} столбцов

@@ -41,8 +41,8 @@ impl BarAction {
     /// What the button says.
     pub(super) fn label(self) -> &'static str {
         match self {
-            BarAction::Quote => "Quote",
-            BarAction::Copy => "Copy",
+            BarAction::Quote => tr!("Quote"),
+            BarAction::Copy => tr!("Copy"),
         }
     }
 

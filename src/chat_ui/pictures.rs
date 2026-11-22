@@ -105,7 +105,7 @@ fn is_drawable(picture: &chat::AskPicture) -> bool {
 /// the strip can be drawn, and the height of the others in a row where some can), and named for a script.
 fn unavailable(name: String, dim: gpui_kit::Hsla) -> AnyElement {
     named(
-        div().size_full().flex().items_center().justify_center().text_size(px(THREAD_META)).text_color(dim).child("Picture unavailable"),
+        div().size_full().flex().items_center().justify_center().text_size(px(THREAD_META)).text_color(dim).child(tr!("Picture unavailable")),
         move || name.clone(),
     )
     .into_any_element()
@@ -196,7 +196,7 @@ fn tile(id: u64, at: usize, picture: &chat::AskPicture, height: f32, theme: Them
             this.cursor_pointer()
                 .hover_tone(&theme, Tone::Sunken)
                 .pressed_tone(&theme, Tone::Sunken)
-                .tooltip(widgets::tip("Open the picture", None, None, theme))
+                .tooltip(widgets::tip(tr!("Open the picture"), None, None, theme))
                 .on_click(move |_: &ClickEvent, window, cx| on(Act::OpenPicture(at), window, cx))
                 // The menu of the picture opens where the right button is let go (`picture_menu`), but not for a picture that was not drawn.
                 .on_mouse_up(gpui_kit::MouseButton::Right, move |event: &gpui_kit::MouseUpEvent, window, cx| {
@@ -447,7 +447,7 @@ pub(super) fn block(node: &MarkdownNode, theme: Theme, door: &WeakEntity<ChatVie
         move || {
             failed.set(true);
             let words_name = words_name.clone();
-            named(div().text_size(px(THREAD_META)).text_color(dim(theme)).child("Picture unavailable"), move || words_name).into_any_element()
+            named(div().text_size(px(THREAD_META)).text_color(dim(theme)).child(tr!("Picture unavailable")), move || words_name).into_any_element()
         }
     };
     match drawn {
@@ -478,7 +478,7 @@ const REMOTE_WORDS_MOST: usize = 160;
 /// end; a press opens the address as every link does. It was an empty gap that said nothing of what had been there.
 fn remote_words(alt: &str, url: &str, theme: Theme, name: String, door: &WeakEntity<ChatView>) -> AnyElement {
     let place = crate::chat_tools::page(url, &[]).map_or_else(|| url.to_string(), |page| format!("{}{}", page.host, page.path));
-    let called = alt_words(alt).unwrap_or_else(|| "Picture".to_string());
+    let called = alt_words(alt).unwrap_or_else(|| tr!("Picture").to_string());
     let (address, door) = (url.to_string(), door.clone());
     let line = div()
         .id(SharedString::from(name.clone()))
@@ -519,7 +519,7 @@ fn address_tail(url: &str) -> &str {
 /// The words that stand in a sentence where a picture on the web would: what it was called, or else the last part of its address (`address_tail`), cut as
 /// `remote_words` cuts. Never nothing: one with no name and no address to read a name from is `Picture`, so a sentence is never left with an empty stretch.
 fn sentence_words(alt: &str, url: &str) -> String {
-    alt_words(alt).or_else(|| alt_words(address_tail(url))).unwrap_or_else(|| "Picture".to_string())
+    alt_words(alt).or_else(|| alt_words(address_tail(url))).unwrap_or_else(|| tr!("Picture").to_string())
 }
 
 /// The words for a node of the Markdown that is a picture at an `http` or `https` address, none for any other node (a picture at a `file:` or `data:` address, a link, a word).
@@ -621,7 +621,7 @@ pub(super) fn tool_box((width, height): (u32, u32)) -> (f32, f32) {
 
 /// What stands where a picture of a tool's card cannot be drawn: one quiet line, named for a script.
 fn tool_unavailable(name: String, theme: Theme) -> AnyElement {
-    tool_said(name, "Picture unavailable", theme)
+    tool_said(name, tr!("Picture unavailable"), theme)
 }
 
 /// One quiet line where a picture of a tool's card is not drawn, with the words that say why (and none of where the file is).
@@ -655,7 +655,7 @@ fn tool_thumb_file(path: PathBuf, ix: usize, at: usize, theme: Theme, door: &Wea
         .rounded(px(R_SMALL))
         .overflow_hidden()
         .cursor_pointer()
-        .tooltip(widgets::tip("Open the picture", None, None, theme))
+        .tooltip(widgets::tip(tr!("Open the picture"), None, None, theme))
         .on_click(move |_: &ClickEvent, _, cx| {
             if !press_failed.get() {
                 press_door.update(cx, |this, cx| this.view_picture(pressed.clone(), cx)).ok();

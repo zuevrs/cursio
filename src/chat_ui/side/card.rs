@@ -21,11 +21,11 @@ use std::time::{Duration, Instant};
 const FIELD_LINES: usize = 4;
 
 /// What the head says under the name of the card, in the one place it is said.
-pub(super) const USES: &str = "Uses this Thread's context. Nothing is added to it.";
+pub(super) const USES: &str = tr_const!("Uses this Thread's context. Nothing is added to it.");
 /// What the card says to a question that begins with a slash: the side takes words, not the Thread's commands or the agent's.
-pub(super) const NO_COMMANDS: &str = "Commands are not run on the side. Ask in words.";
+pub(super) const NO_COMMANDS: &str = tr_const!("Commands are not run on the side. Ask in words.");
 /// What the card says while a question that was asked before the side was open waits for it (`SideCard::ask`, `send_held`).
-pub(super) const WAITS: &str = "Your question goes as soon as the side is open.";
+pub(super) const WAITS: &str = tr_const!("Your question goes as soon as the side is open.");
 
 /// The card asks to be taken away: the person closed it, or the Thread it is beside ended.
 pub(in crate::chat_ui) struct Closed;
@@ -126,7 +126,7 @@ impl SideCard {
         let view = cx.new(|cx| ChatView::new(terminal.clone(), theme, mono.clone(), true, window, cx));
         // The view of the rows knows the Thread that the side is beside: it is the Thread's field that `Add to the Thread` puts an answer in.
         view.update(cx, |view, _| view.set_beside(parent.clone(), thread));
-        let field = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).auto_grow(1, FIELD_LINES).submit_on_enter(true).placeholder(says::ASK));
+        let field = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).auto_grow(1, FIELD_LINES).submit_on_enter(true).placeholder(tr!(says::ASK)));
         let field_focus = gpui_kit::Focusable::focus_handle(&field, cx);
         let listening = vec![
             // What the side's program tells: the phase moves, a question of the agent's is answered with no, and the rows are drawn again. A
@@ -192,7 +192,7 @@ impl SideCard {
             sent: None,
             live: live_line::Live::default(),
             tick: None,
-            placeholder: says::ASK,
+            placeholder: tr!(says::ASK),
             room,
             fit,
             // The card begins where the hand last put one in this window (none: where it comes).
@@ -294,7 +294,7 @@ impl SideCard {
             return;
         }
         if text.starts_with('/') {
-            self.said = Some(NO_COMMANDS.into());
+            self.said = Some(tr!(NO_COMMANDS).into());
             cx.notify();
             return;
         }
@@ -477,7 +477,7 @@ impl SideCard {
         let button = match button {
             says::Button::Send { lit } => {
                 let colours = send_colours(theme, lit, false);
-                let tip = widgets::tip("Send", None, Some("Return".to_string()), theme);
+                let tip = widgets::tip(tr!("Send"), None, Some(tr!("Return").to_string()), theme);
                 named(
                     round("chat-side-send", colours.fill)
                         .cursor_pointer()
@@ -485,7 +485,7 @@ impl SideCard {
                         .active(move |style| style.bg(colours.press))
                         .tooltip(tip)
                         .role(gpui_kit::Role::Button)
-                        .aria_label("Send")
+                        .aria_label(tr!("Send"))
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.ask(window, cx)))
                         .child(glyph(assets::SEND, controls::ICON, colours.text)),
                     || "side-send".to_string(),
@@ -619,12 +619,12 @@ impl SideCard {
         let end = if stopping {
             named(div().flex_none().child(view_draft::stop_words(true)), || "chat-side-no-answer-stopping".to_string())
         } else {
-            let stop = cards::error_button(Button::new("chat-side-no-answer-stop").label("Stop"), theme, cx)
+            let stop = cards::error_button(Button::new("chat-side-no-answer-stop").label(tr!("Stop")), theme, cx)
                 .key_context(controls::stop_context("chat-side-no-answer-stop"))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.stop(cx)));
             named(div().flex_none().child(stop), || "chat-side-no-answer-stop".to_string())
         };
-        let words = named(div().min_w_0().truncate().child(says::NO_ANSWER), || "chat-side-no-answer-words".to_string());
+        let words = named(div().min_w_0().truncate().child(tr!(says::NO_ANSWER)), || "chat-side-no-answer-words".to_string());
         named(
             div()
                 .flex_none()
@@ -750,13 +750,13 @@ impl Render for SideCard {
             div().id("chat-side-close-stop").track_focus(&self.close_focus).flex_none().child(named(
                 controls::icon_button("chat-side-close", assets::CLOSE, theme)
                     .on(Tone::Floating)
-                    .tip("Close", Some("Esc"))
+                    .tip(tr!("Close"), Some(tr!("Esc")))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close(cx))),
                 || "chat-side-close".to_string(),
             )),
         );
-        let uses = named(anatomy::sub(theme.text_dim).child(USES), || "chat-side-uses".to_string());
-        let title = named(anatomy::head(&theme, "Ask on the side", [uses]), || "chat-side-title".to_string());
+        let uses = named(anatomy::sub(theme.text_dim).child(tr!(USES)), || "chat-side-uses".to_string());
+        let title = named(anatomy::head(&theme, tr!("Ask on the side"), [uses]), || "chat-side-title".to_string());
         // The agent's own mark, while an answer is on its way: it breathes as a working dot does (and sits still where motion is not wanted), so that the
         // head of the card says who works. At rest the head has the two lines and the close button, as it had.
         let mark = busy.then(|| {
@@ -790,7 +790,7 @@ impl Render for SideCard {
             // The row breathes while the side opens, as the head's mark does while it answers: the card is alive and has not stopped.
             Phase::Starting => Some(named(
                 div().flex_none().child(widgets::breathing(
-                    anatomy::sub(theme.text_dim).flex_none().px(px(anatomy::PAD)).pb(px(anatomy::GAP)).child("Opening the side\u{2026}"),
+                    anatomy::sub(theme.text_dim).flex_none().px(px(anatomy::PAD)).pb(px(anatomy::GAP)).child(tr!("Opening the side\u{2026}")),
                     "chat-side-opening-pulse",
                 )),
                 || "chat-side-starting".to_string(),
@@ -801,7 +801,7 @@ impl Render for SideCard {
         // A question that waits for the side says so, for as long as there is a question in the field; otherwise it is what was said of a line that
         // was not sent.
         let holding = self.waiting && matches!(self.phase, Phase::Starting) && !self.field.read(cx).value().trim().is_empty();
-        let note = if holding { Some(SharedString::from(WAITS)) } else { self.said.clone() }.map(|words| padded(words, theme.text_dim, "chat-side-note"));
+        let note = if holding { Some(SharedString::from(tr!(WAITS))) } else { self.said.clone() }.map(|words| padded(words, theme.text_dim, "chat-side-note"));
         let field = (!matches!(self.phase, Phase::Failed(_))).then(|| self.ask_field(say.button, window, cx));
         // The one dim line under the question says what the side does; a question with no word of an answer for a minute has the line that says so, with
         // the way to end it, in its place (the side is not said to have failed: it may yet answer).

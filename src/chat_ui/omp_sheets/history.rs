@@ -10,8 +10,8 @@ use crate::sessions::{self, Prompt};
 use std::time::SystemTime;
 
 /// What the list says when there is nothing in it, and when the words that were typed find nothing of it.
-pub(super) const EMPTY: &str = "No history yet";
-pub(super) const NO_MATCH: &str = "No matching history";
+pub(super) const EMPTY: &str = tr_const!("No history yet");
+pub(super) const NO_MATCH: &str = tr_const!("No matching history");
 
 /// How many letters of a prompt its row shows: a row is one line. The whole prompt is what the search reads and what is put in the field.
 const LABEL_CHARS: usize = 200;
@@ -24,19 +24,19 @@ pub(super) fn props(prompts: &[Prompt], now: SystemTime) -> Props {
 /// `props` on a clock that is `offset` seconds east of UTC (a test says which, so that its days do not depend on where it runs).
 pub(super) fn props_with(prompts: &[Prompt], now: SystemTime, offset: i64) -> Props {
     Props {
-        title: "History".to_string(),
-        subtitle: "Prompts from every session".to_string(),
-        placeholder: "Search prompts\u{2026}".to_string(),
+        title: tr!("History").to_string(),
+        subtitle: tr!("Prompts from every session").to_string(),
+        placeholder: tr!("Search prompts\u{2026}").to_string(),
         icon: assets::HISTORY,
-        noun: "prompts",
+        noun: tr_const!("prompts"),
         size: Size::Md,
         layout: Layout::Plain,
-        columns: vec![Column { head: "when", width: 44.0 }],
-        groups: DAYS.iter().map(|day| Group { label: (*day).to_string() }).collect(),
+        columns: vec![Column { head: tr!("when"), width: 44.0 }],
+        groups: DAYS.iter().map(|day| Group { label: tr!(*day).to_string() }).collect(),
         items: prompts.iter().map(|prompt| row(prompt, now, offset)).collect(),
         actions: actions(),
-        empty: EMPTY.to_string(),
-        no_match: NO_MATCH,
+        empty: tr!(EMPTY).to_string(),
+        no_match: tr!(NO_MATCH),
         ..Props::default()
     }
 }
@@ -71,8 +71,8 @@ fn cut(line: &str) -> String {
 /// The buttons of the foot: Close, and Insert, the main one, last.
 pub(super) fn actions() -> Vec<Action> {
     vec![
-        Action { what: Do::Close, label: "Close".to_string(), key: "Esc", primary: false, left: false, off: None },
-        Action { what: Do::Pick, label: "Insert".to_string(), key: "\u{21b5}", primary: true, left: false, off: None },
+        Action { what: Do::Close, label: tr!("Close").to_string(), key: tr!("Esc"), primary: false, left: false, off: None },
+        Action { what: Do::Pick, label: tr!("Insert").to_string(), key: "\u{21b5}", primary: true, left: false, off: None },
     ]
 }
 

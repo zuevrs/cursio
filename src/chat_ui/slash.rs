@@ -334,12 +334,12 @@ impl ChatView {
             return;
         }
         if found.is_empty() {
-            let noun = match which {
-                Builtin::Model => "model",
-                Builtin::Thinking => "level",
-                _ => "mode",
+            let said = match which {
+                Builtin::Model => tr!("No model has these words."),
+                Builtin::Thinking => tr!("No level has these words."),
+                _ => tr!("No mode has these words."),
             };
-            self.quiet(&format!("No {noun} has these words."), cx);
+            self.quiet(said, cx);
             return;
         }
         // The word that was typed stays where it is the agent's own for the command (`/agents` of OpenCode), as the person wrote it.

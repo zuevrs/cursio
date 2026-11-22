@@ -88,7 +88,7 @@ impl ChatView {
                 menu = menu.item(
                     PopupMenuItem::element(move |_, _| {
                         named(
-                            crate::controls::menu_line("Edit message", crate::controls::MenuLook::default(), true, theme),
+                            crate::controls::menu_line(tr!("Edit message"), crate::controls::MenuLook::default(), true, theme),
                             move || format!("msg-menu-edit-{ix}"),
                         )
                     })

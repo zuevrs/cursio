@@ -16,7 +16,7 @@ pub(super) mod leaves;
 
 /// What the field of the new Thread starts with, over the plan: one line that says what the plan is for, so that the plan, sent as it stands, asks for
 /// something (a list of steps alone would be a message with no request in it).
-pub(crate) const LEAD: &str = "Implement this plan:";
+pub(crate) const LEAD: &str = tr_const!("Implement this plan:");
 
 /// What a plan card is at, as far as the door is concerned.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -140,7 +140,7 @@ pub(crate) fn text_of(item: &Item) -> Option<String> {
 
 /// What the field of a new Thread holds: the lead, a blank line and the plan whole.
 pub(crate) fn draft(plan: &str) -> String {
-    format!("{LEAD}\n\n{plan}")
+    format!("{}\n\n{plan}", tr!(LEAD))
 }
 
 /// Whether the item ends the turn that holds what stands before it: the message of a person that begins the next one, or the footer of this one.
@@ -252,7 +252,7 @@ pub(super) fn under(key: String, ix: usize, inset: f32, theme: Theme, view: &Wea
     let (copy, implement, save) = (view.clone(), view.clone(), view.clone());
     let copy_key = key.clone();
     let copy_button = named(
-        quiet(("plan-copy", ix), if copied { "Copied" } else { "Copy plan" }, dim(theme)).on_click(move |_: &ClickEvent, _, cx| {
+        quiet(("plan-copy", ix), if copied { tr!("Copied") } else { tr!("Copy plan") }, dim(theme)).on_click(move |_: &ClickEvent, _, cx| {
             copy.update(cx, |this, cx| this.copy_plan(ix, cx)).ok();
         }),
         move || format!("chat-plan-copy-{copy_key}"),
@@ -269,7 +269,7 @@ pub(super) fn under(key: String, ix: usize, inset: f32, theme: Theme, view: &Wea
     });
     let implement_key = key.clone();
     let implement_button = named(
-        quiet(("plan-implement", ix), "Implement in a new Thread", dim(theme)).disabled(door == Door::Copy).on_click(move |_: &ClickEvent, _, cx| {
+        quiet(("plan-implement", ix), tr!("Implement in a new Thread"), dim(theme)).disabled(door == Door::Copy).on_click(move |_: &ClickEvent, _, cx| {
             implement.update(cx, |this, cx| this.implement_plan(ix, cx)).ok();
         }),
         move || format!("chat-plan-implement-{implement_key}"),

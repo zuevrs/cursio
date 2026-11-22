@@ -406,8 +406,8 @@ impl ChatView {
             Vec::new()
         } else {
             vec![
-                button("chat-find-prev", assets::CHEVRON_UP, "Previous match", "Shift Enter", Box::new(cx.listener(|this, _: &ClickEvent, _, cx| this.find_step(false, cx)))),
-                button("chat-find-next", assets::CHEVRON_DOWN, "Next match", "Enter", Box::new(cx.listener(|this, _: &ClickEvent, _, cx| this.find_step(true, cx)))),
+                button("chat-find-prev", assets::CHEVRON_UP, tr!("Previous match"), tr!("Shift Enter"), Box::new(cx.listener(|this, _: &ClickEvent, _, cx| this.find_step(false, cx)))),
+                button("chat-find-next", assets::CHEVRON_DOWN, tr!("Next match"), tr!("Enter"), Box::new(cx.listener(|this, _: &ClickEvent, _, cx| this.find_step(true, cx)))),
             ]
         };
         // The three switches that the Terminal's bar has (the kit of the two bars: `Aa`, `ab`, `.*`) stand beside the field where the bar has room for them and in a
@@ -436,8 +436,8 @@ impl ChatView {
             .child(button(
                 "chat-find-close",
                 assets::CLOSE,
-                "Close",
-                "Esc",
+                tr!("Close"),
+                tr!("Esc"),
                 Box::new(cx.listener(|this, _: &ClickEvent, window, cx| this.close_find(window, cx))),
             ));
         let bar = div()
