@@ -15,12 +15,15 @@ fn items() -> Vec<Item> {
     [(Slot::Attach, HEIGHT), (Slot::Model, 190.0), (Slot::Voice, HEIGHT), (Slot::Send, HEIGHT)].into_iter().map(|(slot, width)| Item { slot, width }).collect()
 }
 
-/// The chip with its name whole is 300 points; with its mark and its level it is 70, and with its mark alone 28.
+/// The chip with its name whole is 300 points; with its mark and its level it is 70, and with its mark alone `HEIGHT`.
 const WITH_ROOM: Short = Short { level: Some(70.0), mark: HEIGHT, full: Some(300.0) };
 
-/// The bar that leaves the chip of `model` points the words' least and no more: the `+` with its inset and gap, and the model, the voice and the send with a gap before each.
+/// The bar that leaves the chip of `model` points the words' least and no more: the `+` with its inset and gap, and the model, the voice and the send with a gap before each, and the
+/// inset that the last control stands in from the bar's end (`field::SEND_INSET`). Mended to the facts of today's main (2026-11-22, the squash of `pack_small_mends_mac_1120`): this
+/// pack was written before main gave the end of the row that inset (his A1037g) and before the bar's controls were 24 points high, so it had neither the term nor the controls' size
+/// by name; the test said 28 and 286 in numbers, and the sums below take them from `HEIGHT` and `GAP`.
 fn wanted(model: f32) -> f32 {
-    field::TEXT_LEAST + field::PLUS_INSET + HEIGHT + GAP + GAP + model + GAP + HEIGHT + GAP + HEIGHT
+    field::TEXT_LEAST + field::PLUS_INSET + HEIGHT + GAP + GAP + model + GAP + HEIGHT + GAP + HEIGHT + field::SEND_INSET
 }
 
 #[test]
@@ -58,14 +61,17 @@ fn a_row_that_has_no_more_than_the_short_chip_is_as_it_was() {
 
 #[test]
 fn the_stacked_cards_bar_says_the_name_by_the_room_that_is_left() {
-    // The `+`, the voice and the send are 28 each, the chip is 190 with the short name, and a gap stands between the four: 286 held. The chip with its name whole is 300, so it is held at 396.
+    // The `+`, the voice and the send are `HEIGHT` each and a gap stands between the four (`beside`: what the three controls and the three gaps hold), the chip is 190 with the short name:
+    // that is held at `beside` + 190. The chip with its name whole is 300, so it is held at `beside` + 300. (Mended to the new fact: the numbers were 28 each, 286 and 396, and the bar's
+    // controls are 24 now.)
+    let beside = 3.0 * HEIGHT + 3.0 * GAP;
     let at = |width: f32| stacked_forms(width, &items(), Some(WITH_ROOM)).unwrap_or_else(|| panic!("{width} has room for the four"));
-    let (plan, form) = at(400.0);
+    let (plan, form) = at(beside + 300.0 + 4.0);
     assert_eq!((form, plan.model), (Form::Full, None), "a bar that holds the four with the name whole says it whole");
     let (plan, form) = at(350.0);
     assert_eq!(form, Form::Full);
-    assert!(plan.model.is_some_and(|room| (room - 254.0).abs() < 0.01), "the name is cut at the room that is left: {plan:?}");
-    let (plan, form) = at(286.0);
+    assert!(plan.model.is_some_and(|room| (room - (350.0 - beside)).abs() < 0.01), "the name is cut at the room that is left: {plan:?}");
+    let (plan, form) = at(beside + 190.0);
     assert_eq!((form, plan.model), (Form::Whole, None), "a bar that holds the short chip and no more is as it was");
-    assert_eq!(at(285.9).1, Form::Level);
+    assert_eq!(at(beside + 190.0 - 0.1).1, Form::Level);
 }

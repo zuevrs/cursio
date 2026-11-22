@@ -32,7 +32,9 @@ fn a_tool_server_whose_program_is_not_there_is_told_once_in_one_quiet_line_that_
     let notes = notes_of(&told);
     assert_eq!(notes.len(), 1, "one line for the server that did not start: {told:?}");
     assert_eq!(notes[0].0, "info", "a quiet line, and no error");
-    assert_eq!(notes[0].1, "The tool server docs did not start: cursio-test-no-such-tool-server is not on this computer");
+    // Mended to the new fact (2026-11-22, the squash of the packs of the laptop): the line says `MCP server`, the word of the person who set the server up, and not `tool server`,
+    // which `words_insiders_tests` keeps out of everything a person reads.
+    assert_eq!(notes[0].1, "The MCP server docs did not start: cursio-test-no-such-tool-server is not on this computer");
 
     // The same list is read again by the next session of the same program (a load, a fork): the line is not said again.
     let (_, told) = bridge.from_engine(&new_session(3, servers));
@@ -53,6 +55,6 @@ fn a_program_that_cannot_be_run_is_told_by_its_reason_in_words_and_never_by_the_
     let notes = notes_of(&told);
     assert_eq!(notes.len(), 1, "one line: {told:?}");
     let words = &notes[0].1;
-    assert!(words.starts_with("The tool server plain did not start: "), "{words}");
+    assert!(words.starts_with("The MCP server plain did not start: "), "{words}");
     assert!(!words.contains("os error"), "the reason is in words: {words}");
 }
