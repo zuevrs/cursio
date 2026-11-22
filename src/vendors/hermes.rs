@@ -199,9 +199,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     // The baseline of the protocol: a program on stdio. It says no `mcpCapabilities`.
     tools_door: super::ToolsDoor::Stdio,
     lacks_question_tool: false,
-    // No line: its own page gives none, and the one a third party gives is a `curl | bash` that Windows would refuse. The homepage is in the
-    // catalogue's `Meta`, where a person is sent to look.
-    install: &[],
+    // The installer at its own address, SEEN 2026-11-21: `https://hermes-agent.nousresearch.com/install.sh` answered 200 with a script of 68 KB, which refuses Windows ("On Windows use
+    // install.ps1"). Shown, copied or typed into a tab, never run by Cursio. It is a line for a Unix shell, so a PC is told where its installer is, in words (`windows` below), and is shown
+    // no line. The homepage is in the catalogue's `Meta`.
+    install: &[super::first_hour::InstallWay { label: "curl", line: "curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash" }],
     // `hermes acp --setup` is its sign-in at a terminal. A person whose model comes through a router on their own Mac goes through the same
     // setup and gives the router's address as the provider's: Cursio reads and writes no key and no address of it.
     sign_in: "hermes acp --setup",
@@ -260,8 +261,13 @@ pub const SPEC: VendorSpec = VendorSpec {
     // `-m` takes is not seen, and `--reasoning LEVEL` is a flag whose levels are not in hand.
     terminal_picks: super::terminal_picks::TerminalPicks::NONE,
     forced_effort: None,
-    // Nothing is written of Windows: no page says whether `hermes` runs there, or by what name.
-    windows: super::windows::OnWindows::UNKNOWN,
+    // SEEN 2026-11-21: its installer for Windows is a script at `https://hermes-agent.nousresearch.com/install.ps1` (94 KB, its first line "Hermes Agent bootstrap"). How that script is run is on no
+    // page that was read, so the card says where it is, in words, and shows no line. No page says whether `hermes` runs on Windows by the name it has here, where it puts its program or what it
+    // asks of the computer, so nothing else of Windows is written.
+    windows: super::windows::OnWindows {
+        install_words: Some("Its installer for Windows is the script at https://hermes-agent.nousresearch.com/install.ps1."),
+        ..super::windows::OnWindows::UNKNOWN
+    },
     session_picks: super::session_picks::NO_PICKS,
     // No reader: nothing of Hermes' own list of what runs has been looked at.
     #[cfg(feature = "gui")]

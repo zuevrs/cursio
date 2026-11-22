@@ -50,10 +50,14 @@ fn it_tells_cursio_by_itself_because_it_has_no_hooks_and_its_thread_carries_its_
     assert_eq!(gets.less(), [crate::welcome::plan::Less::TellsItself, crate::welcome::plan::Less::NoSkillsFolder], "the plan says why it is given less");
 }
 
+// Mended to the new fact (the real look of 2026-11-21): the installer at `https://hermes-agent.nousresearch.com/install.sh` is the one line of the card (the test was `no_line_to_install_it_is_shown_anywhere_
+// because_its_page_gives_none`, and held that the card has none). A PC is still shown no line: that script refuses Windows, and the card says where the other one is, in words (`windows.rs`).
 #[test]
-fn no_line_to_install_it_is_shown_anywhere_because_its_page_gives_none() {
+fn the_one_line_to_install_it_is_its_installers_own_and_a_pc_is_shown_no_line() {
+    const LINE: &str = "curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash";
     let spec = hermes();
-    assert!(spec.install.is_empty());
-    assert!(windows::install_here(spec).is_empty());
-    assert_eq!(crate::firstrun::install_line(agent()), None);
+    assert_eq!(spec.install.iter().map(|way| (way.label, way.line)).collect::<Vec<_>>(), [("curl", LINE)]);
+    assert!(windows::install_for(spec, true).is_empty());
+    assert_eq!(windows::install_here(spec).is_empty(), cfg!(windows));
+    assert_eq!(crate::firstrun::install_line(agent()), if cfg!(windows) { None } else { Some(LINE) });
 }

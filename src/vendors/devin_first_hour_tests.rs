@@ -29,15 +29,17 @@ fn devin_is_shown_its_installer_first_and_its_cask_after_it_and_the_first_is_the
     assert!(devin().install.iter().all(|way| !way.line.contains('\n') && !way.line.ends_with(' ')), "each is one line with no Return");
 }
 
+// Mended to the new fact (the real look of 2026-11-21: Devin's installer for Windows is the text at `https://cli.devin.ai/install.ps1`): the words said "Look at https://docs.devin.ai/cli for how to
+// install it on Windows." and named the homepage of the Agents page, for no page that was read gave the installer's address. They name that address now, and still hold no command: the form that
+// runs the script is on no page that was read.
 #[test]
-fn a_pc_is_shown_where_the_page_of_devin_is_and_never_a_line_for_a_unix_shell() {
-    // Both of its lines are for a Unix shell (`curl ... | bash`, `brew`), and no page that was read says how it is put on a PC: so the card says where to look.
+fn a_pc_is_shown_where_the_installer_of_devin_is_and_never_a_line_for_a_unix_shell() {
+    // Both of its lines are for a Unix shell (`curl ... | bash`, `brew`), and no page that was read says how the installer for a PC is run: so the card says where it is.
     assert!(install_for(devin(), true).is_empty(), "no line for Windows: {:?}", install_for(devin(), true).iter().map(|way| way.line).collect::<Vec<_>>());
-    let words = devin().windows.words().expect("a card that has no line for Windows has words that say where to look");
-    let page = crate::catalogue::builtin().into_iter().find(|entry| entry.name == "Devin").expect("Devin is on the Agents page").homepage;
-    assert!(!page.is_empty() && words.contains(&page), "the page is the homepage of the Agents page ({page}): {words:?}");
+    let words = devin().windows.words().expect("a card that has no line for Windows has words that say where its installer is");
+    assert_eq!(words, "Its installer for Windows is the script at https://cli.devin.ai/install.ps1.");
     assert_eq!(words.matches("://").count(), 1, "one address: {words:?}");
-    assert!(words.starts_with("Look at") && words.contains("Windows"), "{words:?}");
+    assert!(words.starts_with("Its installer for Windows") && words.contains("install.ps1"), "{words:?}");
     for command in ["curl", "irm ", "iex", "|", "&&", "bash", "powershell", "winget", "npm", "scoop", "brew"] {
         assert!(!words.to_lowercase().contains(command), "no way that nobody here has proved: {command} in {words:?}");
     }

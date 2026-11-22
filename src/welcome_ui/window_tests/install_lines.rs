@@ -26,6 +26,9 @@ fn control(agent: Agent) -> &'static str {
         _ if agent.id() == crate::vendors::VendorId::Antigravity => "agent-install-terminal-antigravity",
         // Devin CLI (its card): the agents that were named first are constants of `Agent`, and the ones that came with a card are told by their card.
         other if other == Agent::from(crate::vendors::VendorId::Devin) => "agent-install-terminal-devin",
+        // Added with the lines that the cards of dsh and Hermes Agent have since the real look of 2026-11-21 (item 4): the name is the slug of the card's name, as the Agents page and the Thread's band give it.
+        Agent::Dsh => "agent-install-terminal-dsh",
+        other if other == Agent::from(crate::vendors::VendorId::Hermes) => "agent-install-terminal-hermes-agent",
         _ => panic!("{agent:?} has no install line"),
     }
 }
@@ -45,7 +48,9 @@ fn each_install_line_has_a_control_that_asks_for_that_line_to_be_typed_in_a_new_
     // names its page, as Cursor Agent's does, so there it stays seven.
     // Mended again (the card of Devin CLI): both lines of Devin are for a Unix shell and its card says where to look on Windows, as Cursor Agent's does, so it is the eleventh agent with a line off Windows and
     // none on it.
-    assert_eq!(lines.len(), if cfg!(windows) { 7 } else { 11 }, "the agents that have a line that is known: {lines:?}");
+    // Mended to the new fact (the real look of 2026-11-21, item 4): the last two cards that had no line have one, so all thirteen agents have a line on a Mac and Linux; dsh's is the npm line of its package, which a
+    // PC is shown as it stands (so eight there), and Hermes Agent's is `curl ... | bash`, which its installer refuses on Windows, where its card says where its other installer is, as Cursor Agent's does.
+    assert_eq!(lines.len(), if cfg!(windows) { 8 } else { 13 }, "the agents that have a line that is known: {lines:?}");
 
     // The controls wait for the press-down that shows the lines, as the lines do.
     for (agent, _) in &lines {

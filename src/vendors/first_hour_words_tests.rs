@@ -31,13 +31,18 @@ fn a_pc_is_shown_the_npm_line_of_claude_code_and_the_page_of_cursor_agent_never_
     assert_eq!(names(install_for(cursor, false)), names(cursor.install), "another system: the card as it was");
     assert_eq!(get_it_for(Agent::Cursor, false), Some(GetIt::Line(cursor.install[0].line)), "another system: its line");
 
-    // The agents that have no way anywhere are shown nothing on either system (Grok left this list on 2026-11-19, when its card named the npm package: the new test of its
-    // card, `grok_tune_tests`, says which line it is shown; Hermes Agent is on it: no page that was read gives a line for it, and none is made up).
-    for agent in [Agent::Dsh, Agent::from(VendorId::Hermes)] {
-        for windows in [false, true] {
-            assert_eq!(get_it_for(agent, windows), None, "{agent:?} on windows={windows}");
-        }
-    }
+    // Mended to the new fact (the real look of 2026-11-21): this list of the agents that have no way anywhere, shown nothing on either system, is empty. Grok left it on 2026-11-19, when its card
+    // named the npm package (`grok_tune_tests` says which line it is shown); dsh and Hermes Agent were the last two and have a line now. dsh's is the npm line of its package and a PC is shown it as
+    // it stands, as for Grok and pi (npm runs there); Hermes Agent's is `curl ... | bash`, which its installer refuses on Windows, so there a PC is given words that say where its other installer
+    // is and no line.
+    let dsh = VendorId::Dsh.spec();
+    assert_eq!(get_it_for(Agent::Dsh, false), Some(GetIt::Line("npm install -g @deepseek-ai/dsh")));
+    assert_eq!(get_it_for(Agent::Dsh, true), Some(GetIt::Line("npm install -g @deepseek-ai/dsh")), "the one line of dsh is npm's, which a PC runs too");
+    assert_eq!(names(install_for(dsh, true)), names(dsh.install));
+    let hermes = VendorId::Hermes.spec();
+    assert_eq!(get_it_for(Agent::from(VendorId::Hermes), false), Some(GetIt::Line("curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash")));
+    let words = hermes.windows.words().expect("Hermes Agent's card says where its installer for Windows is");
+    assert_eq!(get_it_for(Agent::from(VendorId::Hermes), true), Some(GetIt::Words(words)), "a PC is given the words and not the line of a Unix shell");
 }
 
 /// The words of Cursor Agent say where its page is (the one the Agents page gives it) and the word that says to look there; they hold nothing that could be run

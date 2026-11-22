@@ -435,6 +435,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     tools_door: super::ToolsDoor::Stdio,
     // It has a question tool of its own (`droid.ask_user`); how that arrives over ACP is not seen.
     lacks_question_tool: false,
+    // The installer line of Factory's own page for a Mac and Linux. A PC is told its own, in words (`windows` below), and is shown no line.
     install: &[super::first_hour::InstallWay { label: "curl", line: "curl -fsSL https://app.factory.ai/cli | sh" }],
     // What is typed is the program, whose first screen asks. SEEN on 1.17.0 with no sign-in: a login wall of logo, `v1.17.0`, a hint line, a welcome box and `Please login with your Factory
     // account to continue.` over three rows, `Login`, `Sign in to a Factory Custom Deployment` and `Exit`; and a `FACTORY_API_KEY` that is no key ends it with `Authentication failed.
@@ -498,9 +499,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     terminal_picks: super::terminal_picks::TerminalPicks::NONE,
     // No setting that forces a level of effort is named on a saved page.
     forced_effort: None,
-    // The install block of its page has a tab named Windows and the command inside it was not kept: no way, no folder and no need is written.
+    // SEEN 2026-11-21: Factory's own installer for Windows is the script at `https://app.factory.ai/cli/windows`, run in PowerShell as `irm https://app.factory.ai/cli/windows | iex` (the script pins
+    // `$version = "1.17.1"`, the number its feed named that day). The words quote that line and the card shows no line: a line of a card is typed into a new tab, and the tab of a PC is not known
+    // to be PowerShell's (`irm` and `iex` are its own words, and a `cmd` tab refuses them). The Mac's `curl` line is not for it either. No way, no folder and no need is written.
     windows: super::windows::OnWindows {
-        install_words: Some("Look at https://factory.ai/product/cli for how to install it on Windows."),
+        install_words: Some("Its installer for Windows is Factory's own, run in PowerShell: irm https://app.factory.ai/cli/windows | iex"),
         ..super::windows::OnWindows::UNKNOWN
     },
     session_picks: super::session_picks::NO_PICKS,

@@ -25,7 +25,6 @@ pub(super) const UNKNOWN: &[(&str, &str)] = &[
     ("side", "unknown: a real Hermes (a mode that only reads, and what a fork holds of a turn at work)"),
     ("wake", "unknown: a real Hermes (a recorded handshake that shows a session come back with what was said)"),
     ("lacks_question_tool", "unknown: a real Hermes"),
-    ("install", "unknown: a page (its own page gives no line to install it)"),
     ("known_bad", "unknown: a page (no version of it is named as one that does not work)"),
     ("first_screen.signed_in", "unknown: a real Hermes (the exit codes of `hermes acp --check` and whether it needs a provider)"),
     ("extension", "unknown: a page"),
@@ -42,7 +41,7 @@ pub(super) const UNKNOWN: &[(&str, &str)] = &[
     ("customize.plugins", "unknown: a page"),
     ("terminal_picks", "unknown: a real Hermes (whether `-m` takes the id that a Thread shows, `custom:glm-5.3-flash`, and which levels `--reasoning` takes)"),
     ("forced_effort", "unknown: a page (no setting that forces a level is named)"),
-    ("windows", "unknown: a page (nothing of it on Windows is saved; only a run on a Windows computer settles it)"),
+    ("windows", "unknown: a page (nothing of it on Windows is saved but where its installer is; only a run on a Windows computer settles the rest)"),
     ("session_picks", "unknown: a real Hermes (what its screen records of what a person chose)"),
     ("air", "unknown: a page"),
     ("screen_only", "unknown: a real Hermes (what only its screen can do)"),
@@ -82,7 +81,6 @@ fn every_unknown_cell_is_empty_in_the_card_and_none_is_named_twice() {
             "side" => spec.side.is_none(),
             "wake" => !spec.wake.comes_back(),
             "lacks_question_tool" => !spec.lacks_question_tool,
-            "install" => spec.install.is_empty(),
             "known_bad" => spec.known_bad.is_empty(),
             "first_screen.signed_in" => spec.first_screen.signed_in == crate::vendors::first_hour::SignedIn::NOTHING,
             "extension" => spec.extension.is_none(),
@@ -99,7 +97,8 @@ fn every_unknown_cell_is_empty_in_the_card_and_none_is_named_twice() {
             "customize.plugins" => matches!(spec.customize.plugins, Cell::Unknown),
             "terminal_picks" => spec.terminal_picks == crate::vendors::terminal_picks::TerminalPicks::NONE,
             "forced_effort" => spec.forced_effort.is_none(),
-            "windows" => spec.windows == crate::vendors::windows::OnWindows::UNKNOWN,
+            // Mended to the new fact (the real look of 2026-11-21): the slice says where its installer for Windows is (`install_words`) and nothing else, so it is `UNKNOWN` but for those words.
+            "windows" => spec.windows == crate::vendors::windows::OnWindows { install_words: spec.windows.install_words, ..crate::vendors::windows::OnWindows::UNKNOWN },
             "session_picks" => spec.session_picks == crate::vendors::session_picks::NO_PICKS,
             "air" => spec.air.is_empty(),
             "screen_only" => spec.screen_only.is_empty(),
@@ -115,6 +114,6 @@ fn the_count_of_unknown_cells_is_the_one_the_report_of_the_card_gives() {
     // 40. `version_args` (`--version` prints the line), `session` (the id of a Thread's session is the id that `--resume` takes: the door) and `mode_look` (the descriptions of its three modes) were
     // seen and left the table. `terminal_model_flag` was taken out once and is back: `-m/--model` applies to `-z/--oneshot` and `--tui`, which is not said of the screen that a pane runs. The three
     // that only the window's build has (`running`, `join`, `model_list`) are not counted here. Mended again (the real look of 2026-11-21): `update_feed` (the latest release of its repository, and the line
-    // `hermes update` from its own `--help`) left the table: 36.
-    assert_eq!(UNKNOWN.len(), 36);
+    // `hermes update` from its own `--help`) left the table: 36. Mended again (the same day): `install` (the installer at its own address, `curl ... | bash`) left it: 35.
+    assert_eq!(UNKNOWN.len(), 35);
 }

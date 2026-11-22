@@ -383,7 +383,8 @@ pub fn install_lines() -> Vec<(Agent, &'static str)> {
 pub enum GetIt {
     /// A command: shown whole, and typed into a terminal by a button when the person asks (never run).
     Line(&'static str),
-    /// A sentence that says where to look, with no command in it: nothing is typed from it.
+    /// A sentence that says where to look: nothing is typed from it. It may quote the line that an agent's own page gives for a system whose shell Cursio does not know (Droid's `irm ... | iex` is
+    /// PowerShell's, and the tab that a button opens on a PC is not known to be PowerShell's); a card that has no such line names an address and holds no command.
     Words(&'static str),
 }
 
@@ -482,18 +483,20 @@ mod tests {
         // Where there is a command for the state of the sign-in it is only a question.
         assert_eq!(check_of(Agent::Claude).command, Some(&["auth", "status"][..]));
         assert_eq!(check_of(Agent::Codex).command, Some(&["login", "status"][..]));
-        // Two agents have no line on any system (dsh and Hermes Agent: Grok had none until its card named the npm package of the registry's entry, mended to that deliberate change on 2026-11-19; Hermes Agent's card gives no install line because no page that was read has one);
+        // No agent has no line on any system now (dsh and Hermes Agent were the last two: Grok had none until its card named the npm package of the registry's entry, mended to that deliberate change on 2026-11-19;
+        // dsh and Hermes Agent have one since the real look of 2026-11-21, the npm line of the package and the installer of the agent's own address);
         // on Windows an agent whose card says it has no native way has none either (`vendors::windows`,
         // `build180` t1; no card says it since `build228` t1b: Codex and OpenCode are native there), nor has one whose card says where to look in the place of a line
-        // (mended to the new fact, `build264` item 1: Cursor Agent, for which `get_it` has those words), so there the count is those, if any, and the one.
+        // (mended to the new fact, `build264` item 1: Cursor Agent, for which `get_it` has those words), so there the count is those, if any, and no one else.
         let no_line_there = if cfg!(windows) {
             Agent::all().iter().filter(|agent| agent.spec().windows.way == crate::vendors::windows::Way::NeedsWsl || agent.spec().windows.install_words.is_some()).count()
         } else {
             0
         };
-        // Mended to the new fact (the Antigravity card, item 4): the twelfth card holds the installer line that its program was put on a Mac with, so two have none (dsh and Hermes Agent;
-        // Grok left the list on 2026-11-19); on Windows Antigravity is counted in `no_line_there` with Cursor Agent, for it says where to look in the place of a line.
-        assert_eq!(Agent::all().iter().filter(|agent| install_line(**agent).is_none()).count(), 2 + no_line_there);
+        // Mended to the new fact (the Antigravity card, item 4): the twelfth card holds the installer line that its program was put on a Mac with; on Windows Antigravity is counted in `no_line_there` with Cursor Agent,
+        // for it says where to look in the place of a line. Mended again (the real look of 2026-11-21, item 4): dsh and Hermes Agent hold a line, so the two that were counted before are no more; on Windows
+        // Hermes Agent joins the cards that say where to look.
+        assert_eq!(Agent::all().iter().filter(|agent| install_line(**agent).is_none()).count(), no_line_there);
     }
 
     /// The cards that are left with the general words of `sign_in_note` on purpose, each with its reason: none is. A card that is added is told in `own_sign_in_note` (the match there has no catch-all
@@ -818,24 +821,30 @@ mod tests {
         // Mended to the new fact (`build263b`): on Windows Claude's card names its npm line, for the first line is `curl ... | bash`, which a PowerShell cannot run.
         let claude_line = if cfg!(windows) { "@anthropic-ai/claude-code" } else { "claude.ai/install.sh" };
         assert!(lines.iter().any(|(agent, line)| *agent == Agent::Claude && line.contains(claude_line)), "{lines:?}");
-        // An agent that has no known way is not given a line made up for it (Grok left this list when its card named the package of the registry's entry, 2026-11-19).
-        assert!(lines.iter().all(|(agent, _)| !matches!(*agent, Agent::Dsh) && *agent != Agent::from(crate::vendors::VendorId::Hermes)), "{lines:?}");
+        // An agent that has no known way is not given a line made up for it (Grok left this list when its card named the package of the registry's entry, 2026-11-19). Mended to the new fact (the real look of
+        // 2026-11-21, item 4): the last two that were on it have a line, dsh the npm line of its package everywhere and Hermes Agent the installer of its own address where a Unix shell runs it.
+        let hermes = Agent::from(crate::vendors::VendorId::Hermes);
+        assert!(lines.iter().any(|(agent, line)| *agent == Agent::Dsh && *line == "npm install -g @deepseek-ai/dsh"), "{lines:?}");
+        assert_eq!(lines.iter().any(|(agent, _)| *agent == hermes), !cfg!(windows), "{lines:?}");
         // What the first screen draws is `get_its`: those lines, and, beside them in the order of the rows, the words of an agent whose card says where to look in the place of a line
-        // (Cursor Agent, Droid, Antigravity and Devin CLI, on Windows, with no control to type anything); never a line for it.
+        // (Cursor Agent, Droid, Hermes Agent, Antigravity and Devin CLI, on Windows, with no control to type anything); never a line for it.
         let its = get_its();
         let with_a_line: Vec<Agent> = its.iter().filter(|(_, how)| matches!(how, GetIt::Line(_))).map(|(agent, _)| *agent).collect();
         assert_eq!(with_a_line, known);
         let with_words: Vec<Agent> = its.iter().filter(|(_, how)| matches!(how, GetIt::Words(_))).map(|(agent, _)| *agent).collect();
         // Mended to the new fact (the card of Droid): its card says where to look on Windows too, as Cursor Agent's does.
         // Mended to the new fact (the Antigravity pack, item 4): on Windows the twelfth card has words in the place of its line too, and stands after Cursor Agent and Droid in the order of the rows.
-        let droid = Agent::of_program("droid").expect("Droid has a card");
         // Mended to the new fact (the card of Devin CLI): the installer of its page and its cask are for a Unix shell, so on Windows its card has words in the place of its line too, and stands after Antigravity's.
-        let words_on_windows: Vec<Agent> = [Agent::Cursor, droid]
-            .into_iter()
-            .chain(Agent::all().iter().copied().filter(|agent| matches!(agent.id(), crate::vendors::VendorId::Antigravity | crate::vendors::VendorId::Devin)))
-            .collect();
+        // Mended to the new fact (the real look of 2026-11-21, item 4): Hermes Agent's installer refuses Windows, so its card has words there too; the five are told by their cards, in the order of the rows.
+        let words_on_windows: Vec<Agent> = Agent::all().iter().copied().filter(|agent| agent.spec().windows.install_words.is_some()).collect();
+        let named: Vec<crate::vendors::VendorId> = words_on_windows.iter().map(|agent| agent.id()).collect();
+        assert_eq!(
+            named,
+            [crate::vendors::VendorId::Cursor, crate::vendors::VendorId::Droid, crate::vendors::VendorId::Hermes, crate::vendors::VendorId::Antigravity, crate::vendors::VendorId::Devin],
+            "the cards that say where to look, in the order of the rows"
+        );
         assert_eq!(with_words, if cfg!(windows) { words_on_windows } else { Vec::new() });
-        assert!(its.iter().all(|(agent, _)| !matches!(*agent, Agent::Dsh)), "{its:?}");
+        assert!(its.iter().any(|(agent, how)| *agent == Agent::Dsh && matches!(how, GetIt::Line(_))), "dsh is shown its npm line on every system: {its:?}");
     }
 
     #[cfg(unix)]

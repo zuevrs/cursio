@@ -43,10 +43,12 @@ fn the_button_types_the_first_line_of_the_agents_card_and_asks_for_nothing_else(
         ("OpenCode", "agent-install-terminal-opencode", VendorId::OpenCode),
         ("pi", "agent-install-terminal-pi", VendorId::Pi),
         ("omp", "agent-install-terminal-omp", VendorId::Omp),
+        // Mended to the new fact (the real look of 2026-11-21, item 4): dsh was the card with no line and has the npm line of its package now, on every system.
+        ("dsh", "agent-install-terminal-dsh", VendorId::Dsh),
     ] {
         let room = not_installed(cx, who);
         let seen = spots(cx, room.handle);
-        // An agent that has no line on this system has no button that types one; every one of these seven has a line on every system, Windows too (`vendors::windows`,
+        // An agent that has no line on this system has no button that types one; every one of these eight has a line on every system, Windows too (`vendors::windows`,
         // `build228` t1b), but Cursor Agent on Windows (mended to the new fact, `build264` item 1): its card has a line for a Unix shell only and says where to look, so it has
         // the button that shows those words (`chat-ended-install`) and none that types.
         if crate::vendors::windows::install_here(vendor.spec()).is_empty() {
@@ -74,9 +76,11 @@ fn the_button_types_the_first_line_of_the_agents_card_and_asks_for_nothing_else(
 
 #[gpui_kit::test]
 fn an_agent_whose_card_has_no_line_has_no_button_and_no_line_to_show(cx: &mut TestAppContext) {
-    // dsh has no line that is known to be right: nothing to type, so neither `Show how to install` nor the button is drawn. Mended to a deliberate change (2026-11-19): Grok was in
-    // this list; its card names the npm package of its registry entry now, so the test above, which goes over every card that has a line, draws its button.
-    let who = "dsh";
+    // An agent with no line that is known to be right: nothing to type, so neither `Show how to install` nor the button is drawn. Mended to a deliberate change (2026-11-19): Grok was in
+    // this list; its card names the npm package of its registry entry now, so the test above, which goes over every card that has a line, draws its button. Mended again to the new fact
+    // (the real look of 2026-11-21, item 4): dsh was the last card with no line and has the npm line of its package now, so the test above takes it in, and the case here is a program that
+    // no card names.
+    let who = "Mine";
     let room = not_installed(cx, who);
     let seen = spots(cx, room.handle);
     assert!(seen.contains_key("chat-state-card") && seen.contains_key("chat-state-retry"), "{who}: {seen:?}");

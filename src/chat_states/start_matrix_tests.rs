@@ -248,7 +248,8 @@ fn a_program_too_old_for_cursio_and_a_program_that_is_not_there_with_no_way_to_i
         assert_eq!(start_buttons(DeadEnd::Stopped, who, TOO_OLD, false, false, false, true), [DeadEndButton::ResumeThread, DeadEndButton::OpenAgents, DeadEndButton::OpenInTerminal], "{who}");
         assert!(!start_buttons(DeadEnd::Stopped, who, "the agent ended (exit code 2)", false, false, false, true).contains(&DeadEndButton::OpenAgents), "{who}");
     }
-    // A program that is not there, and a card with no line or words that say how to get it (dsh's): `Try again` was all there was.
+    // A program that is not there, and a card with no line or words that say how to get it: `Try again` was all there was. Mended to the new fact (the real look of 2026-11-21, item 4): dsh's card was the
+    // last that had neither and has its npm line now, so no card of the matrix is in this case; the flag says it, and the name is a label (the window test below draws it for a program that no card names).
     assert_eq!(start_buttons(DeadEnd::NotInstalled, "dsh", "dsh is not installed", false, true, false, true), [DeadEndButton::TryAgain, DeadEndButton::OpenAgents]);
     assert_eq!(
         state_buttons_of(DeadEnd::NotInstalled, "dsh", false, true, false, true),
@@ -273,19 +274,21 @@ fn the_cards_that_got_a_second_way_draw_it_and_a_press_on_it_says_so(cx: &mut Te
     let home = crate::vendors::dsh::TestHome::new("start-matrix-second-way");
     home.make_the_screen();
     let hello = |who: &str, session: Option<&str>| Event::Hello { who: who.into(), cwd: "/w".into(), ready: false, session: session.map(str::to_string) };
-    // dsh whose program is not there: the engine's own frames for a start that could not run it, in a pane that was started with the card's line.
-    let program = "/nonexistent/dsh";
-    let command = command_of(VendorId::Dsh, Some(program));
-    let args: Vec<String> = ["--name", "dsh", "--"].into_iter().map(str::to_string).chain(std::iter::once(program.to_string())).chain(line_of(VendorId::Dsh).into_iter().skip(1)).collect();
+    // An agent whose program is not there and whose way to install it is not known: the engine's own frames for a start that could not run it, in a pane that was started with its line. Mended to the new fact
+    // (the real look of 2026-11-21, item 4): this was dsh, the last card with no line to install it; its card has the npm line now and the band shows how to install it (and no Agents page besides), so the
+    // case is a program that no card names.
+    let program = "/nonexistent/mine";
+    let command = format!("\"$CURSIO_BIN\" acp --name \"Mine\" -- {program} acp");
+    let args: Vec<String> = ["--name", "Mine", "--", program, "acp"].into_iter().map(str::to_string).collect();
     let options = parse_acp_args(&args, true, true, 80).expect("the card's line is one that `cursio acp` reads");
     let (_, _, not_there) = spawn_failure_events(&options, program, &std::io::Error::new(std::io::ErrorKind::NotFound, "No such file or directory (os error 2)"));
-    // A session that is gone, a program that is too old, and dsh that is not there: who, what the engine said, the line the pane
+    // A session that is gone, a program that is too old, and a program that is not there and has no way to install it: who, what the engine said, the line the pane
     // was started with, the button, and what a press on it says.
     type Case = (&'static str, Vec<Event>, Option<String>, &'static str, Way);
     let cases: [Case; 3] = [
         ("Claude Code", vec![Event::Reset, hello("Claude Code", Some("sess-gone")), bad("no session: Resource not found"), Event::Over], None, "chat-state-new-thread", Way::NewThread),
         ("Codex", vec![Event::Reset, hello("Codex", Some("sess-old")), bad(TOO_OLD), Event::Over], None, "chat-state-open-agents", Way::OpenAgents),
-        ("dsh", Vec::new(), Some(command), "chat-state-open-agents", Way::OpenAgents),
+        ("Mine", Vec::new(), Some(command), "chat-state-open-agents", Way::OpenAgents),
     ];
     for (who, told, command, button, way) in cases {
         let room = room_of(cx, true, told);
