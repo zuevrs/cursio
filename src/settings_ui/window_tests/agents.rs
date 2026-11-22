@@ -122,6 +122,8 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("task-worktree-*", "a segment: the pill of a tab whose root is 24 high (fix377_worktree_is_a_choice: Ask, Always and Never for how a new Task starts)"),
     ("sound-volume-*", "a segment: the pill of a tab whose root is 24 high (b2025: Quiet, Normal and Loud, how loud the tones of the grid's Sound column are)"),
     ("text-contrast-*", "a segment: the pill of a tab whose root is 24 high (b2025: Normal and Higher, how far the words of the window stand from what is behind them)"),
+    // Mended to the new fact (his A1062f, rule 8): the track of the row `Display language` is a track of segments like the four above.
+    ("language-*", "a segment: the pill of a tab whose root is 24 high (his A1062f: English, Русский and Automatic, the language of the window's words)"),
     ("trusted-kind-*", "how the links of a trusted kind begin, inside its row of the list `Trusted links` (build186, l1): words, and its Remove is `trusted-link-remove-*`, which is held to the rule"),
     ("state-trusted-links-empty-*", "the title and the hint of the empty block of the trusted kinds of link (build186, l1): words, not a control"),
     ("state-roots-empty-*", "the title and the hint of the empty block of the folders to look in: words, not a control"),

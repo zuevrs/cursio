@@ -8,7 +8,7 @@
 use super::*;
 
 impl SettingsView {
-    /// The rows of General, in the order they are read: what a new tab is, then the icon in the Mac's menu bar, the login item and the sleep of the Mac.
+    /// The rows of General, in the order they are read: what a new tab is, then the icon in the Mac's menu bar, the login item, the sleep of the Mac and the language of the words.
     pub(super) fn general_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let config = &self.config;
         let keep_awake = self.segments(
@@ -16,6 +16,16 @@ impl SettingsView {
             &[("Off", config::KeepAwake::Off), ("While agents work", config::KeepAwake::WhileWorking)],
             config.keep_awake,
             Pick::KeepAwake,
+            cx,
+        );
+        // The words of the window, in a track of three: the two languages that the window has, each named in its own words (whatever the window speaks now), and the system's list. The
+        // choice is written and read when Cursio opens (`i18n.rs`), and the line under the row says so. `Automatic` says what it follows when it is rested on.
+        let language = self.segments_tipped(
+            "language",
+            &[(tr!("English"), config::Language::En), (tr!("Русский"), config::Language::Ru), (tr!("Automatic"), config::Language::Auto)],
+            config.language,
+            Pick::Language,
+            &[(2, tr!(page_words::LANGUAGE_AUTO_TIP))],
             cx,
         );
         vec![
@@ -31,6 +41,7 @@ impl SettingsView {
             ),
             self.login_item_item(cx),
             self.row(page_words::keep_awake(), page_words::keep_awake_about(), page_words::KEEP_AWAKE_WORDS, keep_awake),
+            self.row(tr!(page_words::LANGUAGE), tr!(page_words::LANGUAGE_ABOUT), page_words::LANGUAGE_WORDS, language),
         ]
     }
 }

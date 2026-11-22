@@ -623,6 +623,9 @@ pub enum Pick {
     WindowFollowsList(bool),
     /// Whether the list names only the computers that are connected now (`computers_only_online`, `workspace/sidebar_computers.rs`).
     ComputersOnlyOnline(bool),
+    /// Which language the window's words are in (`language`): all three words are written, `auto` too, so that a press and the file say the same thing. It is read once, when
+    /// Cursio starts (`i18n.rs`), so the window that is open keeps the words it has.
+    Language(config::Language),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -1058,6 +1061,7 @@ impl Pick {
             }
             Pick::WindowFollowsList(on) => one("", "window_follows_list", Setting::Bool(*on)),
             Pick::ComputersOnlyOnline(on) => one("", "computers_only_online", Setting::Bool(*on)),
+            Pick::Language(language) => one("", "language", Setting::Text(language.word().to_string())),
         }
     }
 
