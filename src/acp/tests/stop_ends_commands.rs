@@ -205,7 +205,7 @@ fn only_a_stop_of_the_persons_ends_anything_a_turn_that_ended_by_itself_or_faile
 fn only_claude_code_codex_dsh_and_droid_end_the_commands_of_a_stopped_turn_and_no_other_card_is_looked_at() {
     let saying: Vec<&str> = crate::vendors::all().iter().filter(|id| id.spec().acp_quirks.stop_ends_commands()).map(|id| id.spec().key).collect();
     // dsh joined the two on 2026-11-11: its Stop leaves a job that the model ran in the background, as seen on the real wire (`stop_dsh_jobs.rs`).
-    // Mended to the new fact (b3433, 2026-11-22): Droid joined them. A real run of November 2026 saw its Stop end the turn as `cancelled` and keep the process that the
+    // Mended to the new fact (2026-11-22): Droid joined them. A real run of November 2026 saw its Stop end the turn as `cancelled` and keep the process that the
     // turn had started, so the pin that listed three cards lists four, in the order of the registry.
     assert_eq!(saying, ["claude", "codex", "dsh", "droid"], "the four whose Stop was seen to leave a command (rows 2 and 20 of the real sweeps, dsh's job, and Droid's process); the others end it themselves");
     for id in crate::vendors::all().iter().copied().filter(|id| !id.spec().acp_quirks.stop_ends_commands() && id.spec().default_acp_command.is_some()) {
@@ -313,7 +313,7 @@ fn an_end_that_is_answered_after_the_next_turn_began_still_says_its_note_for_the
     assert_eq!(notes_of(&talk.heard()), [codex_words().to_string()], "it is the note of the Stop that asked, said when the answer came");
 }
 
-// ---- Droid (b3433)
+// ---- Droid
 
 /// What Droid's card says under a Stop that came while a command ran and that the end did not take away (none where the card says nothing).
 fn droid_words(command_ran: bool) -> Option<&'static str> {

@@ -4,7 +4,7 @@
 //! them into ONE message of the person, the whole preamble with the words glued to its closing tag. The replay leaves the preamble out, as it leaves out the
 //! wake report of a helper, and only when a chunk is the whole of it, both tags. Chunks in the recorded order and of the recorded sizes, no real agent.
 //!
-//! The same load tells two more things that nobody typed or that the chunks do not keep apart (b3468): the placeholder that Gemini CLI writes for the answer of a tool
+//! The same load tells two more things that nobody typed or that the chunks do not keep apart: the placeholder that Gemini CLI writes for the answer of a tool
 //! (`[Function Response: NAME]`, which its own text of a record gives for a part that is no words), and the records of the user that follow each other with no answer
 //! between them (a Stop before the answer), which the transcript joined into one message because no chunk has an id. No recorded replay of a turn that used a tool is kept
 //! (the one that was recorded has a typed message and its answer only): the placeholder is typed as the program writes it, and the chunks in the order of a saved record, a typed

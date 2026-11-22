@@ -67,7 +67,7 @@ fn a_stop_while_codex_dsh_or_droid_runs_a_command_says_that_it_may_still_be_runn
 #[test]
 fn only_codex_dsh_and_droid_say_that_their_stop_leaves_commands_running() {
     let saying: Vec<&str> = crate::vendors::all().iter().filter(|id| id.spec().acp_quirks.stop_leaves_commands()).map(|id| id.spec().key).collect();
-    // Mended to the new fact (b3433, 2026-11-22): Droid joined Codex and dsh, the pin said two. A real run of November 2026 saw its Stop end the turn as `cancelled`
+    // Mended to the new fact (2026-11-22): Droid joined Codex and dsh, the pin said two. A real run of November 2026 saw its Stop end the turn as `cancelled`
     // and keep the process that the command had started.
     assert_eq!(saying, ["codex", "dsh", "droid"], "the agents that were seen to go on with a command after the Stop (row 20 of the first real sweep, and Droid's process); the others end it");
 }

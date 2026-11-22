@@ -82,7 +82,7 @@ pub fn droid_folder() -> PathBuf {
 
 // ---- the Stop -------------------------------------------------------------------------------
 
-/// What Droid's Stop does with a command that is running, as a real run of November 2026 saw it (b3433): it
+/// What Droid's Stop does with a command that is running, as a real run of November 2026 saw it: it
 /// answers `session/cancel` with `stopReason: cancelled` at once and keeps the process that the command had started, and nothing it says tells the person so. Nothing was tried against that process: no
 /// `session/close`, no message that asks Droid to end it. So Cursio does what it does for Codex and dsh, whose Stops leave a command too: the line of the Stop says that the command may still be running, and a moment
 /// after it Cursio ends the shells that the turn started (`stop_ends_commands`) and says what it ended; where it found none, the note says that the command goes on. Whether the command stands under the

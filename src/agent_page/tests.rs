@@ -154,7 +154,7 @@ fn an_agent_that_is_not_installed_has_no_program_and_stands_as_not_installed() {
     assert_eq!(data.stand, Stand::NotInstalled);
     assert_eq!(data.program, None);
     // The card says what Gemini CLI does not keep, in its own words, and no count is drawn for what Cursio does not read.
-    // Mended to the new fact (b3257, 2026-11-22): the card's reason named an experimental flag, which the help of a real 0.68.0 does not have, and was reworded; this pin held the old words, and holds
+    // Mended to the new fact (2026-11-22): the card's reason named an experimental flag, which the help of a real 0.68.0 does not have, and was reworded; this pin held the old words, and holds
     // now that the page says the card's own reason whatever it is.
     let skills = data.has.iter().find(|has| has.kind == Thing::Skills).expect("a row for every kind");
     let crate::vendors::customize::Cell::Not(reason) = VendorId::Gemini.spec().customize.skills else { panic!("the card of Gemini CLI says it has none of the kind that Cursio reads") };
