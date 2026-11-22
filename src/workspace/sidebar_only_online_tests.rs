@@ -13,6 +13,7 @@ use crate::workspace::popover_kit::spots;
 use crate::workspace::sidebar::computers_tests::{add, told};
 use crate::workspace::sidebar_hide_tests::{listen, run, settle};
 use crate::workspace::tab_list_rows_tests::open;
+use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::collections::BTreeMap;
 
@@ -167,6 +168,14 @@ fn the_computer_in_front_stays_listed_whatever_its_link_says(cx: &mut TestAppCon
 #[gpui_kit::test]
 fn the_length_of_the_list_counts_what_is_left_out_and_the_line_that_says_so(cx: &mut TestAppContext) {
     let (_guard, handle, view, _clock) = open(cx, &[(FRONT, "mine")], false);
+    // Mended to the NEW fact: the length is what the list can scroll by, and in the 700 points that `open` gives a window the whole list fits, so it can scroll by only the room under it (`LIST_END`) whatever it holds
+    // and the two lengths were both 20. A short window makes the list scroll, as in `sidebar_computers_tests`, and then the length follows what the list holds.
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(gpui_kit::px(1000.0), gpui_kit::px(300.0)));
+        window.bounds_changed(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
     four_computers(cx, &view);
     let before = length(cx, handle, &view);
     switch(cx, &view, true);
