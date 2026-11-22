@@ -513,9 +513,9 @@ const MOST_DETAIL: usize = 48;
 /// The most files that go along with one message.
 const MOST_FILES: usize = 8;
 /// What the chat says when something the user did could not be said to the agent, and why (see `ChatView::tell`).
-const NOT_SENT_RECONNECTING: &str = "not sent: reconnecting";
-const NOT_SENT_SIGNING_IN: &str = "not sent: signing in";
-const NOT_SENT_TOO_LONG: &str = "not sent: too long";
+const NOT_SENT_RECONNECTING: &str = tr_const!("not sent: reconnecting");
+const NOT_SENT_SIGNING_IN: &str = tr_const!("not sent: signing in");
+const NOT_SENT_TOO_LONG: &str = tr_const!("not sent: too long");
 /// The most commands or files that are offered while a message is written, and how many of them are in sight.
 const OFFERS_MOST: usize = 40;
 /// Eight, so that the empty `@` of a folder that has a terminal and earlier Threads shows all of the ways to name something it has (the diff, the branch, the terminal,
@@ -802,10 +802,10 @@ pub(crate) fn is_picture(path: &Path) -> bool {
 /// where the agent takes none, which the window knows from `Event::Takes`). None when it is to go.
 fn refusal_words(name: &str, size: u64, picture: bool, who: &str) -> Option<String> {
     if size > chat::MOST_FILE {
-        Some(format!("{name} is larger than {} MB, so it was not attached", chat::MOST_FILE >> 20))
+        Some(tr_f!("{name} is larger than {} MB, so it was not attached", chat::MOST_FILE >> 20, name = name))
     } else if picture {
-        let who = if who.is_empty() { "The agent" } else { who };
-        Some(format!("{who} takes no pictures, so {name} was not attached"))
+        let who = if who.is_empty() { tr!("The agent") } else { who };
+        Some(tr_f!("{who} takes no pictures, so {name} was not attached", who = who, name = name))
     } else {
         None
     }
@@ -827,7 +827,7 @@ impl Render for PicturePreview {
         use gpui_kit::{ObjectFit, StyledImage as _, img};
         let picture = if self.gone {
             named(
-                div().w(px(280.0)).py(px(S1)).text_size(px(META)).text_color(dim(self.theme)).child("The picture is no longer on the disk"),
+                div().w(px(280.0)).py(px(S1)).text_size(px(META)).text_color(dim(self.theme)).child(tr!("The picture is no longer on the disk")),
                 || "chat-picture-gone".to_string(),
             )
             .into_any_element()
@@ -908,7 +908,7 @@ fn pasted_names(paths: &[&str], dir: &Path) -> Vec<Option<String>> {
         .map(|path| {
             is_pasted(path, dir).then(|| {
                 seen += 1;
-                if seen == 1 { "Pasted image".to_string() } else { format!("Pasted image {seen}") }
+                if seen == 1 { tr!("Pasted image").to_string() } else { tr_f!("Pasted image {seen}", seen = seen) }
             })
         })
         .collect()
@@ -1783,7 +1783,7 @@ impl ChatView {
                 .scroll_bounce(false)
                 .auto_grow(field::REST_ROWS, field::MAX_ROWS)
                 .submit_on_enter(true)
-                .placeholder("Ask anything")
+                .placeholder(tr!("Ask anything"))
         });
         let focus = gpui_kit::Focusable::focus_handle(&composer, cx);
         // A long conversation is built from its last rows on: the way to the rest is the first row (see `chat_msgs::first_from`).
@@ -1819,7 +1819,7 @@ impl ChatView {
         let waiting = terminal.read(cx).chat().map_or(0, waiting_at_end);
         let told = terminal.read(cx).chat().map_or(0, |log| log.told);
         let states = cx.new(|cx| States::new(terminal.clone(), look_of(theme), mono.clone(), local, cx));
-        let find_field = cx.new(|cx| Field::new("Find in this Thread", theme, 13.0, window, cx));
+        let find_field = cx.new(|cx| Field::new(tr!("Find in this Thread"), theme, 13.0, window, cx));
         let (ask, ask_typing) = ask_dock::AskState::new(theme, window, cx);
         let told_at_first = terminal.read(cx).chat().map_or(0, |log| log.told);
         let swaps_at_first = terminal.read(cx).chat().map_or(0, |log| log.swaps);

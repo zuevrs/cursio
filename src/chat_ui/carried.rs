@@ -81,9 +81,9 @@ pub(super) fn words(facts: &Facts) -> String {
 
 /// What the card says before the level: where the work came from and how many turns of it there were.
 fn lead(facts: &Facts) -> String {
-    let mut out = format!("Carried over from {}", facts.from);
+    let mut out = tr_f!("Carried over from {}", facts.from);
     if facts.turns > 0 {
-        out.push_str(&format!(": {} {}", facts.turns, if facts.turns == 1 { "turn" } else { "turns" }));
+        out.push_str(&format!(": {}", tr_n!(facts.turns, "{n} turn", "{n} turns")));
     }
     out
 }
@@ -176,7 +176,7 @@ fn open_brief(path: PathBuf, ix: usize, theme: Theme, view: &WeakEntity<ChatView
         .text_size(px(THREAD_META))
         .text_color(dim(theme))
         .hover(move |style| style.text_color(theme.text))
-        .child("Open the brief")
+        .child(tr!("Open the brief"))
         .on_click(move |_: &ClickEvent, _, cx| {
             cx.stop_propagation();
             on.update(cx, |_, cx| cx.emit(ChatEvent::OpenFile(path.clone()))).ok();

@@ -161,9 +161,9 @@ impl Standing {
     /// The word of the card.
     pub fn word(self) -> &'static str {
         match self {
-            Standing::Open => "Open",
-            Standing::Closed => "Closed",
-            Standing::Merged => "Merged",
+            Standing::Open => tr!("Open"),
+            Standing::Closed => tr!("Closed"),
+            Standing::Merged => tr!("Merged"),
         }
     }
 
@@ -198,7 +198,7 @@ impl Known {
         let title = crate::graphemes::head(self.title.trim(), MOST_TITLE);
         let cut = if title.len() < self.title.trim().len() { "\u{2026}" } else { "" };
         let label = if title.is_empty() { format!("#{number}") } else { format!("#{number} {title}{cut}") };
-        (label, format!("{} \u{b7} {}", if self.pull { "Pull request" } else { "Issue" }, self.standing.word()))
+        (label, format!("{} \u{b7} {}", if self.pull { tr!("Pull request") } else { tr!("Issue") }, self.standing.word()))
     }
 }
 

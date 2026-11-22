@@ -42,19 +42,19 @@ pub(super) fn terminal_keys() -> Option<&'static str> {
     crate::keymap::live::keys_or("new-terminal", "\u{2325}\u{2318}T")
 }
 /// The second line of the row `Terminal`.
-pub(crate) const TERMINAL_NOTE: &str = "a plain shell, no agent";
+pub(crate) const TERMINAL_NOTE: &str = tr_const!("a plain shell, no agent");
 /// What a choice of the tile `Browser` of the new tab's page is told as (`PageEvent::Chose`): not the id of an agent, and no agent of the catalogue has it. The tab becomes a
 /// Browser, the other kind of tab that is no agent's (`Workspace::open_browser_tab`).
 pub(crate) const BROWSER: &str = "browser";
 /// The second line of the tile `Browser`: it is the one browser of the window, which an agent drives with its browser tool as well.
-pub(crate) const BROWSER_NOTE: &str = "the web, in a tab that an agent can use too";
+pub(crate) const BROWSER_NOTE: &str = tr_const!("the web, in a tab that an agent can use too");
 /// What the list says where no agent is here at all (and `Add an agent…` is the line under it).
-pub(crate) const NONE_HERE: &str = "No agent is installed yet.";
+pub(crate) const NONE_HERE: &str = tr_const!("No agent is installed yet.");
 /// What a choice of the last line, `Add an agent…`, is told as (`PickAgent`): not the id of an agent, and no agent of the catalogue has it. The window opens
 /// the Agents page of Settings with the whole catalogue on it (`WorkspaceEvent::AgentCatalogue`); nothing is installed or run by it.
 pub(crate) const ADD_AGENT: &str = "add-an-agent";
 /// The words of the last line of the list.
-const ADD_WORDS: &str = "Add an agent\u{2026}";
+const ADD_WORDS: &str = tr_const!("Add an agent\u{2026}");
 
 /// An agent of the list.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -86,7 +86,7 @@ pub(crate) struct AgentRow {
 
 /// What the row of an agent says of the panes that run it now: `2 open`, and nothing for none.
 pub(crate) fn open_words(open: usize) -> Option<String> {
-    (open > 0).then(|| format!("{open} open"))
+    (open > 0).then(|| tr_f!("{open} open", open = open))
 }
 
 impl AgentRow {
@@ -146,9 +146,9 @@ const LACKS_JOIN: &str = " \u{b7} ";
 /// they went to the thing, said before they go (the refusal of the key says the same of the side, `side::Why::NoWay`). A word that is none of the three says nothing.
 fn lack_sentence(fact: &str, who: &str) -> Option<String> {
     Some(match fact {
-        NO_SIDE_QUESTIONS => format!("Ask on the side is not offered for {who}"),
-        STOPS_TO_SEND => format!("Send now stops {who}'s turn and sends the message as a new one"),
-        NO_USAGE_NUMBERS => format!("{who} does not tell how much of its plan is left"),
+        NO_SIDE_QUESTIONS => tr_f!("Ask on the side is not offered for {who}", who = who),
+        STOPS_TO_SEND => tr_f!("Send now stops {who}'s turn and sends the message as a new one", who = who),
+        NO_USAGE_NUMBERS => tr_f!("{who} does not tell how much of its plan is left", who = who),
         _ => return None,
     })
 }
@@ -244,7 +244,7 @@ fn add_row(theme: Theme, inner: f32) -> AnyElement {
             .text_size(px(12.5))
             .text_color(theme.text_dim)
             .child(div().flex_none().w(px(20.0)).flex().justify_center().child(glyph(assets::PLUS, crate::controls::ICON_SMALL, theme.text_dim)))
-            .child(div().flex_1().min_w_0().truncate().child(ADD_WORDS)),
+            .child(div().flex_1().min_w_0().truncate().child(tr!(ADD_WORDS))),
         || "chat-agent-add".to_string(),
     )
     .into_any_element()
@@ -259,8 +259,8 @@ fn terminal_row(theme: Theme, inner: f32) -> AnyElement {
         .min_w_0()
         .flex()
         .flex_col()
-        .child(div().truncate().text_size(px(12.5)).text_color(theme.text).child("Terminal"))
-        .child(div().truncate().text_size(px(11.0)).text_color(theme.text_faint).child(TERMINAL_NOTE));
+        .child(div().truncate().text_size(px(12.5)).text_color(theme.text).child(tr!("Terminal")))
+        .child(div().truncate().text_size(px(11.0)).text_color(theme.text_faint).child(tr!(TERMINAL_NOTE)));
     named(
         div()
             .w(px(inner))
@@ -280,12 +280,12 @@ fn terminal_row(theme: Theme, inner: f32) -> AnyElement {
 /// list says in a line or two of its own width.
 pub(crate) fn foot_words(level: HandoffMode) -> String {
     let carries = match level {
-        HandoffMode::Full => "Carries this Thread.",
-        HandoffMode::SummaryAndDiff => "Carries a summary and the changes.",
-        HandoffMode::PlanOnly => "Carries the plan and the to-dos.",
+        HandoffMode::Full => tr!("Carries this Thread."),
+        HandoffMode::SummaryAndDiff => tr!("Carries a summary and the changes."),
+        HandoffMode::PlanOnly => tr!("Carries the plan and the to-dos."),
     };
     let option = crate::keymap::chord::Mods { alt: true, ..crate::keymap::chord::Mods::NONE };
-    format!("{carries} Hold {} for a new tab.", option.glyphs())
+    tr_f!("{carries} Hold {} for a new tab.", option.glyphs(), carries = carries)
 }
 
 /// The items of the list on `menu`: the head, the row `Terminal` for an empty Thread, the agents that are here (or the words that say that none is), the last line
@@ -293,7 +293,7 @@ pub(crate) fn foot_words(level: HandoffMode) -> String {
 fn items(mut menu: PopupMenu, list: &AgentList, pick: &PickAgent, theme: Theme, width: f32) -> PopupMenu {
     let inner = inner_of(width);
     // `agent-list` is the head of the list: the scripts know it by it.
-    menu = menu.item(PopupMenuItem::element(move |_, _| named(heading("Agent", theme), || "agent-list".to_string())).disabled(true));
+    menu = menu.item(PopupMenuItem::element(move |_, _| named(heading(tr!("Agent"), theme), || "agent-list".to_string())).disabled(true));
     // A Thread that has said nothing can be a shell instead: the row comes first, so that the first thing a key lights is what a person who wanted a
     // Terminal came for, and the agents follow as they always did.
     if list.terminal {
@@ -311,7 +311,7 @@ fn items(mut menu: PopupMenu, list: &AgentList, pick: &PickAgent, theme: Theme, 
     if list.rows.is_empty() {
         menu = menu.item(
             PopupMenuItem::element(move |_, _| {
-                named(div().w(px(inner)).pb(px(design::XS)).text_size(px(11.5)).line_height(relative(1.4)).text_color(theme.text_dim).child(NONE_HERE), || "agent-list-none".to_string())
+                named(div().w(px(inner)).pb(px(design::XS)).text_size(px(11.5)).line_height(relative(1.4)).text_color(theme.text_dim).child(tr!(NONE_HERE)), || "agent-list-none".to_string())
             })
             .disabled(true),
         );

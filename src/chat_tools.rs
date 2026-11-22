@@ -63,7 +63,7 @@ pub fn binary_words(lines: &[Detail]) -> Option<String> {
     }
     // The breaks between the lines are bytes of it too.
     bytes += seen - 1;
-    Some(format!("binary output, {} {}", crate::diff::thousands(bytes), if bytes == 1 { "byte" } else { "bytes" }))
+    Some(tr_n!(bytes, "binary output, {shown} byte", "binary output, {shown} bytes", shown = crate::diff::thousands(bytes)))
 }
 
 /// The printed lines of the details, without the escapes of the terminal, and the notes that stand for lines that were left out:
@@ -110,19 +110,19 @@ pub struct Said {
 /// `Read` when it did.
 fn looking_verb(looks: Looks, state: ToolState) -> &'static str {
     match (looks, state) {
-        (Looks::Read, ToolState::Running) => "Reading",
-        (Looks::List, ToolState::Running) => "Listing",
-        (Looks::Search, ToolState::Running) => "Searching",
-        (Looks::Read, _) => "Read",
-        (Looks::List, ToolState::Stopped) => "List",
-        (Looks::List, _) => "Listed",
-        (Looks::Search, ToolState::Stopped) => "Search",
-        (Looks::Search, _) => "Searched",
+        (Looks::Read, ToolState::Running) => tr!("Reading"),
+        (Looks::List, ToolState::Running) => tr!("Listing"),
+        (Looks::Search, ToolState::Running) => tr!("Searching"),
+        (Looks::Read, _) => tr!("Read"),
+        (Looks::List, ToolState::Stopped) => tr!("List"),
+        (Looks::List, _) => tr!("Listed"),
+        (Looks::Search, ToolState::Stopped) => tr!("Search"),
+        (Looks::Search, _) => tr!("Searched"),
     }
 }
 
 /// The verb of a command that goes on and has no verb of its own in its title.
-const RUNNING: &str = "Running";
+const RUNNING: &str = tr_const!("Running");
 
 /// The words that a title of a command may begin with, which are its verb and not part of the command (`Run`, `bash`, `$`).
 const COMMAND_VERBS: &[&str] = &["run", "running", "ran", "bash", "shell", "execute", "terminal", "$"];
@@ -130,9 +130,9 @@ const COMMAND_VERBS: &[&str] = &["run", "running", "ran", "bash", "shell", "exec
 /// The verb of a command whose title has none of its own: `Running` while it goes, `Run` where it was stopped and `Ran` where it ended.
 fn command_verb(state: ToolState) -> &'static str {
     match state {
-        ToolState::Running => RUNNING,
-        ToolState::Stopped => "Run",
-        ToolState::Done | ToolState::Failed => "Ran",
+        ToolState::Running => tr!(RUNNING),
+        ToolState::Stopped => tr!("Run"),
+        ToolState::Done | ToolState::Failed => tr!("Ran"),
     }
 }
 
@@ -141,39 +141,39 @@ pub fn said(tool: &Tool, state: ToolState) -> Said {
     let going = state == ToolState::Running;
     let title = tool.title.trim();
     let (verbs, now, then): (&[&str], &str, &str) = match tool.kind.as_str() {
-        "execute" => (COMMAND_VERBS, RUNNING, command_verb(state)),
-        "read" => (&["read", "reading", "view", "open", "cat"], "Reading", "Read"),
+        "execute" => (COMMAND_VERBS, tr!(RUNNING), command_verb(state)),
+        "read" => (&["read", "reading", "view", "open", "cat"], tr!("Reading"), tr!("Read")),
         "edit" | "write" => {
             let wrote = tool.kind == "write"
                 || first_word(title).is_some_and(|word| matches!(word.as_str(), "write" | "writing" | "wrote" | "create" | "creating" | "created"));
             (
                 &["edit", "editing", "edited", "write", "writing", "wrote", "create", "creating", "created", "update", "updating", "modify", "patch", "apply"],
-                if wrote { "Writing" } else { "Editing" },
+                if wrote { tr!("Writing") } else { tr!("Editing") },
                 match (wrote, state == ToolState::Stopped) {
-                    (true, true) => "Write",
-                    (true, false) => "Wrote",
-                    (false, true) => "Edit",
-                    (false, false) => "Edited",
+                    (true, true) => tr!("Write"),
+                    (true, false) => tr!("Wrote"),
+                    (false, true) => tr!("Edit"),
+                    (false, false) => tr!("Edited"),
                 },
             )
         }
-        "delete" => (&["delete", "deleting", "remove", "removing", "rm"], "Deleting", "Deleted"),
-        "move" => (&["move", "moving", "rename", "renaming", "mv"], "Moving", "Moved"),
-        "search" => (&["grep", "glob", "search", "searching", "searched", "find", "list", "ls", "websearch"], "Searching", if state == ToolState::Stopped { "Search" } else { "Searched" }),
-        "fetch" => (&["fetch", "fetching", "fetched", "webfetch", "web"], "Fetching", if state == ToolState::Stopped { "Fetch" } else { "Fetched" }),
+        "delete" => (&["delete", "deleting", "remove", "removing", "rm"], tr!("Deleting"), tr!("Deleted")),
+        "move" => (&["move", "moving", "rename", "renaming", "mv"], tr!("Moving"), tr!("Moved")),
+        "search" => (&["grep", "glob", "search", "searching", "searched", "find", "list", "ls", "websearch"], tr!("Searching"), if state == ToolState::Stopped { tr!("Search") } else { tr!("Searched") }),
+        "fetch" => (&["fetch", "fetching", "fetched", "webfetch", "web"], tr!("Fetching"), if state == ToolState::Stopped { tr!("Fetch") } else { tr!("Fetched") }),
         // The query is the whole of the title unless the title is worded round it: `web_query` reads that, so no word of it is the verb.
         WEB_SEARCH => (
             &[],
-            "Searching the web",
-            if state == ToolState::Stopped { "Search the web" } else { "Searched the web" },
+            tr!("Searching the web"),
+            if state == ToolState::Stopped { tr!("Search the web") } else { tr!("Searched the web") },
         ),
-        "call" => (&["call", "calling", "called"], "Calling", "Called"),
+        "call" => (&["call", "calling", "called"], tr!("Calling"), tr!("Called")),
         "other"
             if first_word(title).is_some_and(|word| matches!(word.as_str(), "call" | "calling" | "called"))
                 || (server_of(title).is_none()
                     && (tool.args.is_some() || (!title.is_empty() && !title.contains(char::is_whitespace)))) =>
         {
-            (&["call", "calling", "called"], "Calling", "Called")
+            (&["call", "calling", "called"], tr!("Calling"), tr!("Called"))
         }
         _ => (&[], "", ""),
     };
@@ -311,7 +311,7 @@ pub fn described_words(tool: &Tool, purpose: Option<&str>) -> Option<String> {
         return None;
     }
     let row = said(tool, ToolState::Running);
-    if row.looks.is_some() || row.verb != RUNNING || !says_little_or_much(&row.object) {
+    if row.looks.is_some() || row.verb != tr!(RUNNING) || !says_little_or_much(&row.object) {
         return None;
     }
     Some(format!("{} {purpose}", row.verb))
@@ -863,14 +863,13 @@ pub struct Family {
 pub fn running_words(count: usize) -> Option<String> {
     match count {
         0 => None,
-        1 => Some("1 subagent running".to_string()),
-        _ => Some(format!("{count} subagents running")),
+        count => Some(tr_n!(count, "{n} subagent running", "{n} subagents running")),
     }
 }
 
 /// How many calls a child agent made, in words: `1 call`, `12 calls`.
 pub fn calls_words(count: usize) -> String {
-    if count == 1 { "1 call".to_string() } else { format!("{count} calls") }
+    tr_n!(count, "{n} call", "{n} calls")
 }
 
 // ---- the plan that is pinned over the field --------------------------------------------------------------------------
@@ -889,7 +888,7 @@ pub struct Strip {
 impl Strip {
     /// `Plan 2/5`.
     pub fn words(&self) -> String {
-        format!("Plan {}/{}", self.done, self.of)
+        tr_f!("Plan {}/{}", self.done, self.of)
     }
 }
 
@@ -1050,12 +1049,12 @@ pub fn hunks_from_details(fallback_path: Option<&str>, details: &[Detail]) -> Ve
 /// What a hunk that names a place the folder does not hold is refused with: one sentence for the three looks of `resolve_hunk_path` (a `..` in the path, a share or a device of Windows
 /// that the folder is not on, and a real path that resolves outside the folder), so that the words are written once.
 fn outside_the_folder(raw: &str) -> String {
-    format!("Refused path outside the folder: {raw}")
+    tr_f!("Refused path outside the folder: {raw}", raw = raw)
 }
 
 fn resolve_hunk_path(cwd: &std::path::Path, raw: &str) -> Result<std::path::PathBuf, String> {
     if cwd.as_os_str().is_empty() {
-        return Err("No folder for hunk path".to_string());
+        return Err(tr!("No folder for hunk path").to_string());
     }
     let cleaned = raw.trim().trim_matches(|c: char| matches!(c, '`' | '\'' | '"'));
     let direct = std::path::Path::new(cleaned);
@@ -1080,10 +1079,10 @@ fn resolve_hunk_path(cwd: &std::path::Path, raw: &str) -> Result<std::path::Path
         return Err(outside_the_folder(raw));
     }
     if std::fs::symlink_metadata(&candidate).is_ok_and(|m| m.file_type().is_symlink()) {
-        return Err(format!("Refused symlink path: {raw}"));
+        return Err(tr_f!("Refused symlink path: {raw}", raw = raw));
     }
-    let canon_cwd = crate::os_fs::canonical(cwd).map_err(|err| format!("Resolving the folder failed: {}", crate::io_words::why(&err)))?;
-    let canon_target = crate::os_fs::canonical(&candidate).map_err(|err| format!("Reading {raw} failed: {}", crate::io_words::why(&err)))?;
+    let canon_cwd = crate::os_fs::canonical(cwd).map_err(|err| tr_f!("Resolving the folder failed: {}", crate::io_words::why(&err)))?;
+    let canon_target = crate::os_fs::canonical(&candidate).map_err(|err| tr_f!("Reading {raw} failed: {}", crate::io_words::why(&err), raw = raw))?;
     // By the words of the places: a real path of 248 letters or more keeps the `\\?\` in front that the folder, which is shorter, has not (`canonical`).
     if !crate::os_fs::is_within(&canon_target, &canon_cwd) {
         return Err(outside_the_folder(raw));
@@ -1132,10 +1131,10 @@ pub fn patch_content_with_hunk(content: &str, path_display: &str, hunk: &ToolHun
             }
             return Ok(format!("{mark}{out}"));
         }
-        return Err(format!("Conflict in {path_display}: file on disk is not empty"));
+        return Err(tr_f!("Conflict in {path_display}: file on disk is not empty", path_display = path_display));
     }
     if expected.len() > file_lines.len() {
-        return Err(format!("Conflict in {path_display}: file on disk has fewer lines than expected by hunk"));
+        return Err(tr_f!("Conflict in {path_display}: file on disk has fewer lines than expected by hunk", path_display = path_display));
     }
     let mut matches = Vec::new();
     for start in 0..=(file_lines.len() - expected.len()) {
@@ -1145,8 +1144,8 @@ pub fn patch_content_with_hunk(content: &str, path_display: &str, hunk: &ToolHun
     }
     let pos = match matches.as_slice() {
         [only] => *only,
-        [] => return Err(format!("Conflict in {path_display}: hunk lines no longer match file on disk")),
-        _ => return Err(format!("Conflict in {path_display}: hunk matches multiple locations ambiguously")),
+        [] => return Err(tr_f!("Conflict in {path_display}: hunk lines no longer match file on disk", path_display = path_display)),
+        _ => return Err(tr_f!("Conflict in {path_display}: hunk matches multiple locations ambiguously", path_display = path_display)),
     };
     let mut updated = Vec::with_capacity(file_lines.len() - expected.len() + replacement.len());
     updated.extend_from_slice(&file_lines[..pos]);
@@ -1174,9 +1173,9 @@ pub fn apply_hunk(cwd: &std::path::Path, fallback_path: Option<&str>, hunk: &Too
         .path
         .as_deref()
         .or(fallback_path)
-        .ok_or_else(|| "No file path associated with hunk".to_string())?;
+        .ok_or_else(|| tr!("No file path associated with hunk").to_string())?;
     let target = resolve_hunk_path(cwd, raw_path)?;
-    let content = std::fs::read_to_string(&target).map_err(|err| format!("Reading {raw_path} failed: {}", crate::io_words::why_at(&target, &err)))?;
+    let content = std::fs::read_to_string(&target).map_err(|err| tr_f!("Reading {raw_path} failed: {}", crate::io_words::why_at(&target, &err), raw_path = raw_path))?;
     let updated = patch_content_with_hunk(&content, raw_path, hunk, reverse)?;
     if reverse && updated.is_empty() && !content.is_empty() {
         // The lines of the hunk are the whole of the file: a file that the turn wrote whole, and what a card that takes lines out would put back of it is an empty file. One that the call made
@@ -1188,7 +1187,7 @@ pub fn apply_hunk(cwd: &std::path::Path, fallback_path: Option<&str>, hunk: &Too
             left_words(raw_path)
         });
     }
-    write_whole(&target, &updated).map_err(|err| format!("Writing {raw_path} failed: {}", crate::io_words::why(&err)))?;
+    write_whole(&target, &updated).map_err(|err| tr_f!("Writing {raw_path} failed: {}", crate::io_words::why(&err), raw_path = raw_path))?;
     Ok(target)
 }
 
@@ -1232,13 +1231,13 @@ pub fn revert_turn_hunks_marking(cwd: &std::path::Path, hunks: &[(Option<String>
             .path
             .as_deref()
             .or(fallback.as_deref())
-            .ok_or_else(|| "No file path associated with hunk".to_string())?;
+            .ok_or_else(|| tr!("No file path associated with hunk").to_string())?;
         let target = resolve_hunk_path(cwd, raw_path)?;
         targets[at] = target.clone();
         let current = if let Some((_, _, content, ..)) = staged.iter().find(|(p, ..)| *p == target) {
             content.clone()
         } else {
-            std::fs::read_to_string(&target).map_err(|err| format!("Reading {raw_path} failed: {}", crate::io_words::why_at(&target, &err)))?
+            std::fs::read_to_string(&target).map_err(|err| tr_f!("Reading {raw_path} failed: {}", crate::io_words::why_at(&target, &err), raw_path = raw_path))?
         };
         let next = patch_content_with_hunk(&current, raw_path, hunk, true)?;
         if let Some(entry) = staged.iter_mut().find(|(p, ..)| *p == target) {
@@ -1259,7 +1258,7 @@ pub fn revert_turn_hunks_marking(cwd: &std::path::Path, hunks: &[(Option<String>
             }
             continue;
         }
-        write_whole(&target, &content).map_err(|err| format!("Writing {raw_path} failed: {}", crate::io_words::why(&err)))?;
+        write_whole(&target, &content).map_err(|err| tr_f!("Writing {raw_path} failed: {}", crate::io_words::why(&err), raw_path = raw_path))?;
         written.push(target);
     }
     let put_back = targets.iter().map(|target| written.contains(target)).collect();

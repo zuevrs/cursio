@@ -10,7 +10,7 @@ mod turn_files;
 pub use turn_files::changed_files;
 
 /// What is said of a turn whose checkpoints are not there any more.
-const GONE: &str = "The checkpoint of this turn is gone: it was cleared away, or the project's git was changed.";
+const GONE: &str = tr_const!("The checkpoint of this turn is gone: it was cleared away, or the project's git was changed.");
 
 /// A turn that was kept: where its files are, and by what name.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,7 +70,7 @@ pub fn read(turn: &Turn) -> Result<Reading, String> {
     let turns = checkpoint::turns(&turn.root, &turn.scope).map_err(|error| error.to_string())?;
     let found = turns.into_iter().find(|one| one.n == turn.n);
     let (Some(start), Some(end)) = (found.as_ref().and_then(|one| one.start.clone()), found.and_then(|one| one.end)) else {
-        return Err(GONE.to_string());
+        return Err(tr!(GONE).to_string());
     };
     let plan = checkpoint::undo_plan(&turn.root, &start, &end, &[]).map_err(|error| error.to_string())?;
     Ok(Reading::of(start, end, &plan))
@@ -188,7 +188,7 @@ pub fn turns_to_undo(items: &[Item], keep: usize) -> Vec<Turn> {
 /// The checkpoint at the start of a turn: how the files were before it began, which is what taking it back puts them to.
 fn start_of(turn: &Turn) -> Result<Checkpoint, String> {
     let turns = checkpoint::turns(&turn.root, &turn.scope).map_err(|error| error.to_string())?;
-    turns.into_iter().find(|one| one.n == turn.n).and_then(|one| one.start).ok_or_else(|| GONE.to_string())
+    turns.into_iter().find(|one| one.n == turn.n).and_then(|one| one.start).ok_or_else(|| tr!(GONE).to_string())
 }
 
 /// An object name as git writes one, so that it cannot be taken for an option.
@@ -202,7 +202,7 @@ fn is_object_name(text: &str) -> bool {
 /// made is taken away). This asks git, and is not for the thread of a window.
 pub fn preview_revert(repo: &Path, oid: &str) -> Result<Vec<(String, usize, usize)>, String> {
     if !is_object_name(oid) {
-        return Err(format!("`{oid}` is not the name of a checkpoint"));
+        return Err(tr_f!("`{oid}` is not the name of a checkpoint", oid = oid));
     }
     let now = checkpoint::tree_now(repo).map_err(|error| error.to_string())?;
     // From what the files are to what they would be: the lines that are "added" are those that the revert puts in.
@@ -231,10 +231,10 @@ pub fn preview_turns(turns: &[Turn]) -> Result<Vec<(String, usize, usize)>, Stri
 /// What is asked before the files of a turn go back, from what the preview says: "Undo 3 files (+12 -5)", or that there is nothing to put back.
 pub fn preview_words(changed: &[(String, usize, usize)]) -> String {
     if changed.is_empty() {
-        return "Files already match this checkpoint".to_string();
+        return tr!("Files already match this checkpoint").to_string();
     }
     let (added, removed) = changed.iter().fold((0, 0), |(added, removed), (_, put, taken)| (added + put, removed + taken));
-    format!("Undo {} {} (+{} -{})", crate::diff::thousands(changed.len()), files(changed.len()), crate::diff::thousands(added), crate::diff::thousands(removed))
+    tr_n!(changed.len(), "Undo {shown} file (+{added} -{removed})", "Undo {shown} files (+{added} -{removed})", shown = crate::diff::thousands(changed.len()), added = crate::diff::thousands(added), removed = crate::diff::thousands(removed))
 }
 
 /// Takes the turn back; the files that are `overwrite` are put back even though they were changed since. This asks git and writes the
@@ -250,12 +250,14 @@ pub fn restored_words(report: &Report) -> String {
     let put = report.restored.len() + report.deleted.len();
     let kept = report.conflicts().len();
     let left = report.skipped.iter().filter(|one| !matches!(one.why, Why::Changed | Why::AlreadyBack)).count();
-    let mut said = if put == 0 { "Nothing restored".to_string() } else { format!("{} {} restored", crate::diff::thousands(put), files(put)) };
+    let mut said = if put == 0 { tr!("Nothing restored").to_string() } else { tr_n!(put, "{shown} file restored", "{shown} files restored", shown = crate::diff::thousands(put)) };
     if kept > 0 {
-        said.push_str(&format!(", {} you changed {} kept", crate::diff::thousands(kept), if kept == 1 { "was" } else { "were" }));
+        said.push_str(", ");
+        said.push_str(&tr_n!(kept, "{shown} you changed was kept", "{shown} you changed were kept", shown = crate::diff::thousands(kept)));
     }
     if left > 0 {
-        said.push_str(&format!(", {} could not be put back", crate::diff::thousands(left)));
+        said.push_str(", ");
+        said.push_str(&tr_f!("{shown} could not be put back", shown = crate::diff::thousands(left)));
     }
     said
 }
@@ -265,32 +267,27 @@ pub fn restored_words(report: &Report) -> String {
 pub fn changed_since_words(changed: &[String], rest: usize) -> String {
     let name = |path: &String| Path::new(path).file_name().map_or_else(|| path.clone(), |name| name.to_string_lossy().into_owned());
     let who = match changed {
-        [one] => format!("{} changed", name(one)),
-        many => format!("{} files changed", crate::diff::thousands(many.len())),
+        [one] => tr_f!("{name} changed", name = name(one)),
+        many => tr_n!(many.len(), "{shown} file changed", "{shown} files changed", shown = crate::diff::thousands(many.len())),
     };
     match (rest, changed.len()) {
-        (0, _) => format!("{who} since this turn: there is nothing else to put back"),
-        (_, 1) => format!("{who} since this turn, so it stays as it is"),
-        _ => format!("{who} since this turn, so they stay as they are"),
+        (0, _) => tr_f!("{who} since this turn: there is nothing else to put back", who = who),
+        (_, 1) => tr_f!("{who} since this turn, so it stays as it is", who = who),
+        _ => tr_f!("{who} since this turn, so they stay as they are", who = who),
     }
-}
-
-/// "file" or "files", for `count` of them.
-pub fn files(count: usize) -> &'static str {
-    if count == 1 { "file" } else { "files" }
 }
 
 /// The limits of the checkpoints as plain values: how many files, how much in all, and how large a file may be.
 pub fn limit_words(limits: &checkpoint::Limits) -> (String, String, String) {
     use crate::diff::thousands;
-    (format!("{} files", thousands(limits.max_files)), format!("{} MiB", thousands((limits.max_bytes >> 20) as usize)), format!("{} MiB", thousands((limits.max_file >> 20) as usize)))
+    (tr_f!("{} files", thousands(limits.max_files)), tr_f!("{} MiB", thousands((limits.max_bytes >> 20) as usize)), tr_f!("{} MiB", thousands((limits.max_file >> 20) as usize)))
 }
 
 /// What a turn that was kept says of itself under its end: "3 files changed". A turn that changed none says nothing.
 pub fn row_words(changed: usize) -> String {
     match changed {
         0 => String::new(),
-        count => format!("{} {} changed", crate::diff::thousands(count), files(count)),
+        count => tr_n!(count, "{shown} file changed", "{shown} files changed", shown = crate::diff::thousands(count)),
     }
 }
 

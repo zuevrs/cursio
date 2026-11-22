@@ -8,7 +8,7 @@ use gpui_kit::RenderOnce;
 /// things that are worth knowing about the field.
 pub(super) fn greeting(who: &str, cwd: &str, (commands, files): (bool, bool), theme: Theme) -> AnyElement {
     let dim = dim(theme);
-    let name = if who.is_empty() { "The agent".to_string() } else { who.to_string() };
+    let name = if who.is_empty() { tr!("The agent").to_string() } else { who.to_string() };
     let face = match crate::mark::auto_logo(who) {
         Some(logo) => widgets::Face::Logo(logo),
         None => widgets::Face::Initials(crate::rail::monogram(who)),
@@ -20,9 +20,9 @@ pub(super) fn greeting(who: &str, cwd: &str, (commands, files): (bool, bool), th
         _ => cwd.to_string(),
     };
     let reach = match (commands, files) {
-        (true, true) => Some("/ for commands, @ for files"),
-        (true, false) => Some("/ for commands"),
-        (false, true) => Some("@ for files"),
+        (true, true) => Some(tr!("/ for commands, @ for files")),
+        (true, false) => Some(tr!("/ for commands")),
+        (false, true) => Some(tr!("@ for files")),
         (false, false) => None,
     };
     div()
@@ -48,7 +48,7 @@ pub(super) fn greeting(who: &str, cwd: &str, (commands, files): (bool, bool), th
                 .gap(px(S1))
                 .text_size(px(META))
                 .text_color(dim)
-                .child("Write below.")
+                .child(tr!("Write below."))
                 .children(reach),
         )
         .into_any_element()
@@ -167,7 +167,8 @@ pub(super) fn starting_words(who: &str) -> String {
 pub(super) fn starting_words_for(who: &str, preparing: Option<u32>) -> String {
     match preparing {
         Some(secs) => crate::adapters::preparing_line(who, secs),
-        None => format!("Starting {}\u{2026}", if who.is_empty() { "the agent" } else { who }),
+        None if who.is_empty() => tr!("Starting the agent\u{2026}").to_string(),
+        None => tr_f!("Starting {who}\u{2026}", who = who),
     }
 }
 
@@ -220,7 +221,7 @@ pub(super) fn connecting_words(who: &str, command: Option<&str>) -> String {
         .map(|product| product.spec().chip_label)
         .or_else(|| crate::vendors::by_name(said).map(|vendor| vendor.spec().chip_label))
         .unwrap_or(said);
-    format!("Connecting to {}", if name.is_empty() { "the agent" } else { name })
+    if name.is_empty() { tr!("Connecting to the agent").to_string() } else { tr_f!("Connecting to {name}", name = name) }
 }
 
 /// How long an agent that is starting may say nothing before the line under `Starting` says what is known of why: what its card calls a typical start
@@ -277,7 +278,7 @@ pub(super) fn is_busy(load: f64, cores: usize) -> bool {
 
 /// What the line says of a busy Mac: `The Mac is busy (load 16)`, the load as a whole number, the way `uptime` words it.
 pub(super) fn busy_words(load: f64) -> String {
-    format!("The Mac is busy (load {})", load.round() as u64)
+    tr_f!("The Mac is busy (load {})", load.round() as u64)
 }
 
 #[cfg(test)]
@@ -358,13 +359,13 @@ fn silent_words_for(who: &str, command: Option<&str>, local: bool, bad: Option<&
     let download = program
         .first()
         .filter(|first| crate::asked::fetches(first))
-        .map(|first| format!(" {} may still be downloading it.", crate::os_paths::last_part(first)))
+        .map(|first| format!(" {}", tr_f!("{launcher} may still be downloading it.", launcher = crate::os_paths::last_part(first))))
         .unwrap_or_default();
     let busy = busy_clause(local).map(|words| format!(" {words}.")).unwrap_or_default();
     if product.is_some_and(|product| product.has_screen(local)) {
-        format!("It has not answered yet.{download}{busy} Its Terminal may show why.")
+        tr_f!("It has not answered yet.{download}{busy} Its Terminal may show why.", download = download, busy = busy)
     } else {
-        format!("It has not answered yet.{download}{busy}")
+        tr_f!("It has not answered yet.{download}{busy}", download = download, busy = busy)
     }
 }
 
@@ -427,7 +428,7 @@ impl RenderOnce for Starting {
         let slow = self.slow_shell && self.preparing.is_none();
         if steady() {
             let line = first(starting_words_for(&self.who, self.preparing));
-            return if slow { stacked(line, under(SLOW_SHELL.to_string())) } else { line.into_any_element() };
+            return if slow { stacked(line, under(tr!(SLOW_SHELL).to_string())) } else { line.into_any_element() };
         }
         let now = widgets::now();
         let already = self.already;
@@ -456,7 +457,7 @@ impl RenderOnce for Starting {
             .detach();
         }
         if waited < after {
-            return if slow { stacked(line, under(SLOW_SHELL.to_string())) } else { line.into_any_element() };
+            return if slow { stacked(line, under(tr!(SLOW_SHELL).to_string())) } else { line.into_any_element() };
         }
         let silent = silent_words_for(&self.who, self.command.as_deref(), self.local, self.bad);
         stacked(line, under(under_starting(slow, silent)))
@@ -466,12 +467,12 @@ impl RenderOnce for Starting {
 /// What the line under `Starting` says when the shell that starts the agent was slow to start (`Terminal::slow_shell`, told by the server's notes: the wait for the
 /// shell gave up with its echo still on): the line that starts the agent is read by the shell only once it has got through its startup files, so the agent
 /// starts late whatever it does. It is a fact of the start from the moment it is known, before the wait for the agent's first word is over.
-pub(super) const SLOW_SHELL: &str = "Your shell is slow to start, so the agent starts late.";
+pub(super) const SLOW_SHELL: &str = tr_const!("Your shell is slow to start, so the agent starts late.");
 
 /// The words under `Starting` once the wait for the agent's first word is over (`silent`, from `silent_words_for`): with a slow shell what is known of why the
 /// start takes long goes first, since the agent has not been started at all while the shell is not through, and the agent's own silence follows it.
 pub(super) fn under_starting(slow_shell: bool, silent: String) -> String {
-    if slow_shell { format!("{SLOW_SHELL} {silent}") } else { silent }
+    if slow_shell { format!("{} {silent}", tr!(SLOW_SHELL)) } else { silent }
 }
 
 impl ChatView {
@@ -583,16 +584,16 @@ pub(super) fn suggestion_name(label: &str) -> String {
 /// What the tooltip of a suggested file's chip says: what a press does, and under it the file and that nothing is said by it (the one thing
 /// that a ghost must not leave open: an offer that looks like an attachment is taken for one that was sent).
 pub(super) fn file_chip_tip(path: &str) -> (&'static str, String) {
-    ("Add to your message", format!("{path} \u{b7} not sent until you press Send"))
+    (tr!("Add to your message"), tr_f!("{path} \u{b7} not sent until you press Send", path = path))
 }
 
 /// The same for the chip of the command that failed last: what it was and how it ended, and that nothing is said by it.
 pub(super) fn error_chip_tip(command: &str, code: Option<i32>) -> (&'static str, String) {
     let ended = match code {
-        Some(code) => format!("{command} exited with {code}"),
-        None => format!("{command} failed"),
+        Some(code) => tr_f!("{command} exited with {code}", command = command, code = code),
+        None => tr_f!("{command} failed", command = command),
     };
-    ("Add to your message", format!("{ended} \u{b7} not sent until you press Send"))
+    (tr!("Add to your message"), tr_f!("{ended} \u{b7} not sent until you press Send", ended = ended))
 }
 
 /// A suggestion, drawn as what it is: an offer, and not a file that goes with the message. It stands over the field's frame, on a row of its
@@ -640,7 +641,7 @@ pub(super) fn ghost_chip(
             .cursor_pointer()
             .hover_tone(&theme, Tone::Floating)
             .on_click(dismiss)
-            .tip_beside(widgets::tip("Dismiss", None, None, theme))
+            .tip_beside(widgets::tip(tr!("Dismiss"), None, None, theme))
             .child(glyph(assets::CLOSE, crate::controls::ICON_SMALL, theme.text_faint)),
         {
             let name = name.clone();
@@ -978,14 +979,12 @@ pub(super) fn derive_suggestions(log: &chat::ChatLog) -> (Vec<String>, Option<Fa
 /// 394 points or more), a `Medium` one the files and not the commands (the longest words are 280 points and need a Thread of about 332, and a
 /// Medium pane holds Threads from 254), and a `Small` or `Tiny` one only what the field is for.
 pub(super) fn hint_words(commands: bool, files: bool, class: Class) -> String {
-    let mut words = "Ask anything".to_string();
-    if files && class >= Class::Medium {
-        words.push_str(", @ for files");
+    match (files && class >= Class::Medium, commands && class >= Class::Wide) {
+        (false, false) => tr!("Ask anything").to_string(),
+        (true, false) => tr!("Ask anything, @ for files").to_string(),
+        (false, true) => tr!("Ask anything, / for commands").to_string(),
+        (true, true) => tr!("Ask anything, @ for files, / for commands").to_string(),
     }
-    if commands && class >= Class::Wide {
-        words.push_str(", / for commands");
-    }
-    words
 }
 
 /// What the empty field says by what the Thread is doing: the words of a follow-up input, which says how the next message goes. The first message of a
@@ -2236,7 +2235,7 @@ pub(super) fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEnt
         .items_center()
         .gap(px(2.0))
         .children(buttons)
-        .when(copied, |this| this.child(div().px(px(S1)).text_size(px(THREAD_META)).text_color(theme.text_faint).child("Copied")))
+        .when(copied, |this| this.child(div().px(px(S1)).text_size(px(THREAD_META)).text_color(theme.text_faint).child(tr!("Copied"))))
         .children(time);
     // While a question is under the message its buttons stay in sight; under every answer, the last of a turn that is over too (his A933g), they fade in with the
     // pointer (`Pointed`, which the layer over the message's column, `pointer_here`, tells).
@@ -2339,27 +2338,27 @@ pub(super) fn revert_questions(ix: usize, confirm: Option<Vec<String>>, asking: 
 /// The way on of the pill that asks about dirty files (`revert-confirm-N`): it overwrites them and puts the files back, which is Undo (T3-10);
 /// under the edit box it goes on to send the edited words after it.
 pub(super) fn overwrite_words(then: Then) -> &'static str {
-    if then == Then::Send { "Overwrite & send" } else { "Overwrite & undo" }
+    if then == Then::Send { tr!("Overwrite & send") } else { tr!("Overwrite & undo") }
 }
 
 /// The way on of the question under a message (`msg-revert-yes-N`): putting files back is Undo, as the card that ends a turn says it (`Undo all`);
 /// the message's own arrow says "Go back to here" (T3-10). Under the edit box it says what else it does.
 pub(super) fn undo_words(then: Then) -> &'static str {
-    if then == Then::Send { "Undo files and send" } else { "Undo" }
+    if then == Then::Send { tr!("Undo files and send") } else { tr!("Undo") }
 }
 
 /// What the pill of a revert says of the dirty files that going on would overwrite: the one that conflicts, by its name, or how many there are.
 pub(super) fn dirty_words(conflicts: &[String]) -> String {
     if conflicts.len() == 1 {
-        format!("Dirty file conflicts: {}", conflicts[0])
+        tr_f!("Dirty file conflicts: {}", conflicts[0])
     } else {
-        format!("{} dirty files would be overwritten", crate::diff::thousands(conflicts.len()))
+        tr_n!(conflicts.len(), "{shown} dirty file would be overwritten", "{shown} dirty files would be overwritten", shown = crate::diff::thousands(conflicts.len()))
     }
 }
 
 /// The last line of the list of files that taking the conversation back would change, when the list is cut: `and 12 more`.
 pub(super) fn and_more_words(more: usize) -> String {
-    format!("and {} more", crate::diff::thousands(more))
+    tr_f!("and {shown} more", shown = crate::diff::thousands(more))
 }
 
 /// The pill that says which dirty files would be overwritten by taking the conversation back (`revert-confirm-N` goes on and overwrites
@@ -2426,7 +2425,7 @@ pub(super) fn revert_pill(ix: usize, conflicts: &[String], then: Then, theme: Th
                                 })
                                 .ok();
                         })
-                        .child("Cancel"),
+                        .child(tr!("Cancel")),
                     move || format!("revert-cancel-{ix}"),
                 )),
         )
@@ -2441,10 +2440,10 @@ pub(super) fn revert_pill(ix: usize, conflicts: &[String], then: Then, theme: Th
 /// words of the one that ends a turn (`Undo all`), for the same thing, putting the files back (T3-10); the message's own arrow says "Go back to here".
 pub(super) fn revert_bar(ix: usize, preview: &Preview, then: Then, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
     let (words, tone, files, ready) = match preview {
-        Preview::Reading => ("Checking what would change\u{2026}".to_string(), dim(theme), &[][..], false),
+        Preview::Reading => (tr!("Checking what would change\u{2026}").to_string(), dim(theme), &[][..], false),
         Preview::Ready(files) if files.is_empty() => (crate::chat_checkpoint::preview_words(files), dim(theme), &[][..], true),
         Preview::Ready(files) => (crate::chat_checkpoint::preview_words(files), theme.warn, &files[..], true),
-        Preview::Failed(why) => (format!("The files that would change are not known: {why}"), theme.warn, &[][..], true),
+        Preview::Failed(why) => (tr_f!("The files that would change are not known: {why}", why = why), theme.warn, &[][..], true),
     };
     let button = |id: &'static str, label: &'static str, fill: gpui_kit::Hsla, hover: gpui_kit::Hsla, ink: gpui_kit::Hsla, live: bool| {
         let on = view.clone();
@@ -2526,8 +2525,8 @@ pub(super) fn revert_bar(ix: usize, preview: &Preview, then: Then, theme: Theme,
                             theme.text,
                             ready,
                         ))
-                        .children((then == Then::Send).then(|| button("msg-revert-keep", "Keep files and send", theme.pill_hover, crate::design::press(&theme), theme.text, true)))
-                        .child(button("msg-revert-cancel", "Cancel", theme.pill_hover, crate::design::press(&theme), theme.text_dim, true)),
+                        .children((then == Then::Send).then(|| button("msg-revert-keep", tr!("Keep files and send"), theme.pill_hover, crate::design::press(&theme), theme.text, true)))
+                        .child(button("msg-revert-cancel", tr!("Cancel"), theme.pill_hover, crate::design::press(&theme), theme.text_dim, true)),
                 ),
         )
         .children(list);
@@ -2605,20 +2604,20 @@ pub(super) fn queue_menu(
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     let view = view.clone();
     move |mut menu, _, _| {
-        let mut rows = vec![("Edit", "queue-edit")];
+        let mut rows = vec![(tr!("Edit"), "queue-edit")];
         // The group of a row: the engine's queue ends where the messages that wait for the agent begin.
         let (from, to) = if place >= first_held { (first_held, total) } else { (0, first_held) };
         if place > from {
-            rows.push(("Move up", "queue-up"));
+            rows.push((tr!("Move up"), "queue-up"));
         }
         if place + 1 < to {
-            rows.push(("Move down", "queue-down"));
+            rows.push((tr!("Move down"), "queue-down"));
         }
         // The line becomes a question on the side where the Thread may have one and the line carries no files (the side's field takes words).
         if side && files.is_empty() {
             rows.push((tr!("Move to side"), "queue-side"));
         }
-        rows.push(("Take it back", "queue-remove"));
+        rows.push((tr!("Take it back"), "queue-remove"));
         for (label, name) in rows {
             let (view, text, files) = (view.clone(), text.clone(), files.clone());
             menu = menu.item(
@@ -2912,7 +2911,7 @@ pub(super) fn file_card(path: &str, called: Option<&str>, size: Option<u64>, lin
     let name = media_row::name_on_chip(path, None);
     let extension = Path::new(path).extension().map(|extension| extension.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
     let media = AttachmentMedia::new().child(glyph(assets::FILE, crate::controls::ICON, theme.text_dim));
-    let kind = if extension.is_empty() { "File".to_string() } else { extension.to_ascii_uppercase() };
+    let kind = if extension.is_empty() { tr!("File").to_string() } else { extension.to_ascii_uppercase() };
     attachment_card(name, path.to_string(), media, kind, size, lines, id, theme)
 }
 
@@ -2994,8 +2993,7 @@ pub(super) fn attachment_card(name: String, tip: String, media: AttachmentMedia,
 /// at again; what the window kept for a message is, once: see `kept_weight`).
 pub(super) fn weight_words(size: Option<u64>, lines: Option<usize>) -> Option<String> {
     match (lines, size) {
-        (Some(1), _) => Some("1 line".to_string()),
-        (Some(lines), _) => Some(format!("{} lines", crate::diff::thousands(lines))),
+        (Some(lines), _) => Some(tr_n!(lines, "{shown} line", "{shown} lines", shown = crate::diff::thousands(lines))),
         (None, Some(bytes)) => Some(bytes_shown(bytes)),
         (None, None) => None,
     }
@@ -3072,9 +3070,9 @@ fn read_weight(path: &Path) -> Option<KeptWeight> {
 /// How big a file is, in the words of the one who looks at it.
 pub(super) fn bytes_shown(bytes: u64) -> String {
     match bytes {
-        0..=1023 => format!("{bytes} B"),
-        1024..=1_048_575 => format!("{:.0} KB", bytes as f64 / 1024.0),
-        _ => format!("{:.1} MB", bytes as f64 / 1_048_576.0),
+        0..=1023 => tr_f!("{bytes} B", bytes = bytes),
+        1024..=1_048_575 => tr_f!("{size} KB", size = format!("{:.0}", bytes as f64 / 1024.0)),
+        _ => tr_f!("{size} MB", size = format!("{:.1}", bytes as f64 / 1_048_576.0)),
     }
 }
 

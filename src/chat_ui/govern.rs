@@ -303,11 +303,11 @@ pub(super) fn category(kind: &str, title: &str, ask_details: &[Detail], tool_det
 /// What a remembered permission is called in words, for the tip of the chip and of the button.
 pub(super) fn words_of_key(key: &str) -> String {
     match key {
-        "read" => "reads".to_string(),
-        "search" => "searches".to_string(),
-        "think" => "thinking".to_string(),
-        "fetch" => "page fetches".to_string(),
-        "edit" => "edits inside the project".to_string(),
+        "read" => tr!("reads").to_string(),
+        "search" => tr!("searches").to_string(),
+        "think" => tr!("thinking").to_string(),
+        "fetch" => tr!("page fetches").to_string(),
+        "edit" => tr!("edits inside the project").to_string(),
         other => match other.strip_prefix("execute:") {
             Some(command) => format!("`{command}`"),
             None => other.to_string(),
@@ -637,7 +637,7 @@ pub(super) fn drift(plan: &[String], changed: &[&str], cwd: &str) -> Vec<String>
 
 /// `1 file`, `3 files`.
 fn files_words(count: usize) -> String {
-    format!("{} {}", crate::diff::thousands(count), if count == 1 { "file" } else { "files" })
+    tr_n!(count, "{shown} file", "{shown} files", shown = crate::diff::thousands(count))
 }
 
 /// The files of a drift in a line: the first few, and how many more.
@@ -645,7 +645,8 @@ fn names_shown(files: &[String], cwd: &str) -> String {
     const SHOWN: usize = 3;
     let mut line = files.iter().take(SHOWN).map(|path| relative(path, cwd)).collect::<Vec<_>>().join(", ");
     if files.len() > SHOWN {
-        line.push_str(&format!(" +{} more", crate::diff::thousands(files.len() - SHOWN)));
+        line.push(' ');
+        line.push_str(&tr_f!("+{shown} more", shown = crate::diff::thousands(files.len() - SHOWN)));
     }
     line
 }
@@ -783,8 +784,7 @@ impl ChatView {
         let words = keys.iter().map(|key| words_of_key(key)).collect::<Vec<_>>().join(", ");
         let answered = match self.govern.auto {
             0 => String::new(),
-            1 => " 1 ask was answered for you.".to_string(),
-            count => format!(" {count} asks were answered for you."),
+            count => format!(" {}", tr_n!(count, "{n} ask was answered for you.", "{n} asks were answered for you.")),
         };
         let view = cx.entity().downgrade();
         Some(named(
@@ -803,15 +803,15 @@ impl ChatView {
                 .cursor_pointer()
                 .hover(|style| style.bg(theme.pill_hover))
                 .tooltip(widgets::tip_with(
-                    "Always allowed in this session".to_string(),
-                    format!("{words}.{answered} Press to be asked again."),
+                    tr!("Always allowed in this session").to_string(),
+                    tr_f!("{words}.{answered} Press to be asked again.", words = words, answered = answered),
                     theme,
                 ))
                 .on_click(move |_: &ClickEvent, _, cx| {
                     view.update(cx, |this, cx| this.reset_allowed(cx)).ok();
                 })
                 .child(glyph(assets::ZAP, crate::controls::ICON_SMALL, dim))
-                .child(SharedString::from(format!("Allowing {}", self.session_allowed_tools.len())))
+                .child(SharedString::from(tr_f!("Allowing {}", self.session_allowed_tools.len())))
                 .child(glyph(assets::CLOSE, crate::controls::ICON_SMALL, theme.text_faint)),
             || "chat-footer-allow-reset".to_string(),
         )
@@ -837,7 +837,7 @@ pub(super) fn drift_banner(ix: usize, strays: &Strays, theme: Theme, mono: &Shar
                     .text_size(px(THREAD_META))
                     .text_color(dim)
                     .child(glyph(assets::CHECK, 12.0, theme.ok))
-                    .child(SharedString::from(format!("{} accepted into the plan", files_words(strays.accepted)))),
+                    .child(SharedString::from(tr_f!("{} accepted into the plan", files_words(strays.accepted)))),
                 || "chat-drift-accepted".to_string(),
             )
             .into_any_element()
@@ -877,7 +877,7 @@ pub(super) fn drift_banner(ix: usize, strays: &Strays, theme: Theme, mono: &Shar
                                 .text_size(px(THREAD_ROW))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme.text)
-                                .child(SharedString::from(format!("Spec drift: {} outside the plan", files_words(strays.pending.len())))),
+                                .child(SharedString::from(tr_f!("Spec drift: {} outside the plan", files_words(strays.pending.len())))),
                         )
                         .child(
                             div()
@@ -890,14 +890,14 @@ pub(super) fn drift_banner(ix: usize, strays: &Strays, theme: Theme, mono: &Shar
                         ),
                 )
                 .child(div().flex_none().flex().items_center().gap(px(S1)).child(named(
-                    button("drift-accept", "Accept into plan", "Treat these files as part of the plan").on_click(move |_: &ClickEvent, _, cx| {
+                    button("drift-accept", tr!("Accept into plan"), tr!("Treat these files as part of the plan")).on_click(move |_: &ClickEvent, _, cx| {
                         let files = files.clone();
                         accept.update(cx, |this, cx| this.accept_drift(ix, files, cx)).ok();
                     }),
                     || "chat-drift-accept".to_string(),
                 ))
                 .child(named(
-                    button("drift-open", "Open in Changes", "See these changes in the list of changes").on_click(move |_: &ClickEvent, _, cx| {
+                    button("drift-open", tr!("Open in Changes"), tr!("See these changes in the list of changes")).on_click(move |_: &ClickEvent, _, cx| {
                         open.update(cx, |_, cx| cx.emit(ChatEvent::Review)).ok();
                     }),
                     || "chat-drift-changes".to_string(),

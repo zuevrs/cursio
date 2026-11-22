@@ -51,7 +51,7 @@ pub(super) fn shown(words: &str) -> Option<(String, usize)> {
 
 /// The last line of a card that left lines out.
 pub(super) fn more_words(left: usize) -> String {
-    format!("and {left} more {}", if left == 1 { "line" } else { "lines" })
+    tr_n!(left, "and {n} more line", "and {n} more lines")
 }
 
 /// What a card is built from, as a row holds it between frames.

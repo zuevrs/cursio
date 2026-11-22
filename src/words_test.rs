@@ -1477,7 +1477,12 @@ mod translations {
         // left is the image store's, which is no window file: 1233 to 1228 (settle_h_1120 met this row over `agent_page_retire`; the scanner of this file said so).
         // Lowered by 4 with the box that edits a message as the twin of the field (`fix_thread_fields_edge_edit_box_1120`, his A1037b): its `Cancel` pill (the text, the tip and the `Esc` of the tip)
         // and its `Send` pill are gone, and the one row of the field's own controls that stands in their place has its tips through `tr!` (`Attach files`, `Dictate`) or from `send_ways`: 1228 to 1224.
-        ("Thread", 1224),
+        // Lowered by 177 where the first seven files of the Thread (`chat_checkpoint.rs`, `chat_msgs.rs`, `chat_offer.rs`, `chat_tools.rs`, `chat_ui.rs`, `chat_ui/access.rs`, `chat_ui/agent_list.rs`)
+        // were put behind `tr!`, `tr_f!`, `tr_n!` and `tr_const!` (slice 8 of the language layer, group A): 1228 to 1051 (the scanner of this file said so).
+        // Lowered by 135 where fifteen more files of the Thread (`chat_ui/agent_tabs.rs` to `chat_ui/carry_summary.rs`, group B of the same slice) were put behind the language; what stays is the words that an agent's offers are matched by, the summary that is handed to the agent, the name of an environment variable and the three words that other files build their lines from (`Continue with`, `Allow this action?`, `Earlier session`): 1051 to 916.
+        // Lowered by 129 where sixteen more files (`chat_ui/code_blocks.rs` to `chat_ui/isolation.rs`, group C) were put behind the language; what stays is the context that is handed to the agent, the words that an agent's offers are matched by, the letters of the file types, the alphabet of the glyph field and the three lines that tell how a worktree is made or stopped: 916 to 787.
+        // Lowered by 43 where the last nine files (`chat_ui/issue_chip.rs` to `chat_ui/mermaid.rs`, group D) were put behind the language; what stays is the tables of words that the parsers of TeX and of the diagrams read, the kind that a drawing says of itself, the line that a script is told of a run and three error words of the TeX parser that `write!` builds: 787 to 744.
+        ("Thread", 740),
         // Lowered by 1 where the sheet of an agent's settings left (`agent_page_retire`): one bare text of a window file that is not Settings, Thread or Workspace went with it (the scanner of this file
         // said so); 941 to 940.
         // Lowered by 20 with the group B of `i18n_other_a` (his A1033, the editor's lines and the dictation's `Heard nothing`): 21 texts went behind `tr!`, `tr_f!` and `tr_const!` and one

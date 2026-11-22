@@ -59,9 +59,9 @@ impl Failure {
     /// What the card says in its head, in a few words.
     pub fn words(&self) -> String {
         match self {
-            Failure::Unsupported(name) => format!("No preview for a {name} yet"),
-            Failure::Empty => "Nothing to draw".to_string(),
-            Failure::TooBig => "Too big to draw".to_string(),
+            Failure::Unsupported(name) => tr_f!("No preview for a {name} yet", name = name),
+            Failure::Empty => tr!("Nothing to draw").to_string(),
+            Failure::TooBig => tr!("Too big to draw").to_string(),
         }
     }
 }
@@ -104,27 +104,27 @@ pub fn kind_of(source: &str) -> Option<String> {
     let word = lines.first()?.split_whitespace().next()?.to_ascii_lowercase();
     Some(
         match word.as_str() {
-            "graph" | "flowchart" | "flowchart-elk" => "flowchart",
-            "sequencediagram" => "sequence diagram",
-            "statediagram" | "statediagram-v2" => "state diagram",
-            "classdiagram" | "classdiagram-v2" => "class diagram",
-            "erdiagram" => "ER diagram",
-            "gantt" => "Gantt chart",
-            "pie" => "pie chart",
-            "journey" => "user journey",
-            "gitgraph" => "git graph",
-            "mindmap" => "mind map",
-            "timeline" => "timeline",
-            "quadrantchart" => "quadrant chart",
-            "requirementdiagram" => "requirement diagram",
-            "c4context" | "c4container" | "c4component" | "c4dynamic" | "c4deployment" => "C4 diagram",
-            "sankey-beta" => "Sankey diagram",
-            "xychart-beta" => "chart",
-            "block-beta" => "block diagram",
-            "architecture-beta" => "architecture diagram",
-            "packet-beta" => "packet diagram",
-            "kanban" => "kanban board",
-            _ => "diagram",
+            "graph" | "flowchart" | "flowchart-elk" => tr!("flowchart"),
+            "sequencediagram" => tr!("sequence diagram"),
+            "statediagram" | "statediagram-v2" => tr!("state diagram"),
+            "classdiagram" | "classdiagram-v2" => tr!("class diagram"),
+            "erdiagram" => tr!("ER diagram"),
+            "gantt" => tr!("Gantt chart"),
+            "pie" => tr!("pie chart"),
+            "journey" => tr!("user journey"),
+            "gitgraph" => tr!("git graph"),
+            "mindmap" => tr!("mind map"),
+            "timeline" => tr!("timeline"),
+            "quadrantchart" => tr!("quadrant chart"),
+            "requirementdiagram" => tr!("requirement diagram"),
+            "c4context" | "c4container" | "c4component" | "c4dynamic" | "c4deployment" => tr!("C4 diagram"),
+            "sankey-beta" => tr!("Sankey diagram"),
+            "xychart-beta" => tr!("chart"),
+            "block-beta" => tr!("block diagram"),
+            "architecture-beta" => tr!("architecture diagram"),
+            "packet-beta" => tr!("packet diagram"),
+            "kanban" => tr!("kanban board"),
+            _ => tr!("diagram"),
         }
         .to_string(),
     )
@@ -150,7 +150,7 @@ pub fn draw(source: &str, colors: &Colors) -> Result<Drawing, Failure> {
             Ok(flow.draw(colors, "state diagram"))
         }
         "sequencediagram" => sequence(&lines[1..], colors),
-        _ => Err(Failure::Unsupported(kind_of(source).unwrap_or_else(|| "diagram".to_string()))),
+        _ => Err(Failure::Unsupported(kind_of(source).unwrap_or_else(|| tr!("diagram").to_string()))),
     }
 }
 

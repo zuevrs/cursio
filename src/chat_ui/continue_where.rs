@@ -24,18 +24,18 @@ use crate::chat::ChatLog;
 use crate::sessions::Product;
 
 /// The button: the last turn is run again from where omp left it.
-pub(crate) const CONTINUE: &str = "Continue where it stopped";
+pub(crate) const CONTINUE: &str = tr_const!("Continue where it stopped");
 
 /// The line beside it: what happened to the turn above, in the Thread's own word for it.
-pub(crate) const STOPPED: &str = "The last turn did not finish.";
+pub(crate) const STOPPED: &str = tr_const!("The last turn did not finish.");
 
 /// The line beside it where a restart cut the turn (`Terminal::restart_cut`, `SavedAgent::in_turn`), and not the agent's program that died: the Thread's own words, which are
 /// as true here, with the cause that the person did not see added to them. It is the one quiet line that a Thread carried on after a restart adds to the strip.
-pub(crate) const CUT_BY_RESTART: &str = "The last turn did not finish: the restart cut it.";
+pub(crate) const CUT_BY_RESTART: &str = tr_const!("The last turn did not finish: the restart cut it.");
 
 /// The line of the strip: the cause where a restart cut the turn (`Terminal::restart_cut`), the Thread's own word where the agent's program died in it.
 pub(crate) fn strip_words(cut_by_restart: bool) -> &'static str {
-    if cut_by_restart { CUT_BY_RESTART } else { STOPPED }
+    if cut_by_restart { tr!(CUT_BY_RESTART) } else { tr!(STOPPED) }
 }
 
 /// What the press says to every agent but omp (b2412): to go on, and to check before it repeats. The plain word `continue` that stood here made a real omp run its cut tool again
@@ -48,7 +48,7 @@ pub(crate) const GO_ON_WORDS: &str = tr_const!(
 
 /// What the press says to the agent of this Thread: omp has its own plain words (`WORDS`), which a real omp ran the cut tool again for; every other agent is told `GO_ON_WORDS`.
 pub(crate) fn press_words(who: &str) -> &'static str {
-    if matches!(Product::named(who), Some(Product::Omp)) { WORDS } else { tr!(GO_ON_WORDS) }
+    if matches!(Product::named(who), Some(Product::Omp)) { tr!(WORDS) } else { tr!(GO_ON_WORDS) }
 }
 
 /// Whether anything but a note stands after the rows that the agent told at the load (`history`): a message of the person's, or a turn that ran since. The notes that the
@@ -60,7 +60,7 @@ fn said_since_back(log: &ChatLog) -> bool {
 /// What the press says to omp, as the person's own message: plain words, which omp takes as it takes any message, and which made a real omp run again the tool
 /// that was cut off (2026-11-05). Not its `/retry`, which runs again a turn that failed and said `Nothing to retry.` there, and not a flag: omp refuses
 /// `--restore` together with `--mode`.
-pub(crate) const WORDS: &str = "Continue where you stopped.";
+pub(crate) const WORDS: &str = tr_const!("Continue where you stopped.");
 
 /// Whether the rows lived in a Thread end in a turn that began and never ended: the last thing that the person's messages and the footers say is a message
 /// that the agent took (not one that waits in the queue) with no footer after it. The rows that the agent told at the load (`history`) are not asked: they
@@ -134,7 +134,7 @@ impl ChatView {
         }
         let theme = self.theme;
         let press = named(
-            widgets::button("chat-continue", CONTINUE, widgets::Kind::Secondary, theme)
+            widgets::button("chat-continue", tr!(CONTINUE), widgets::Kind::Secondary, theme)
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.continue_where_it_stopped(cx))),
             || "chat-continue".to_string(),
         );

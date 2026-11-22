@@ -17,7 +17,7 @@ pub(super) const MOST_DEPTH: usize = 4;
 const MOST_SUMMARY: usize = 200;
 
 /// The word that a fold says when its `<details>` has no `<summary>`, as a browser does.
-pub(super) const NO_SUMMARY: &str = "Details";
+pub(super) const NO_SUMMARY: &str = tr_const!("Details");
 
 /// The longest line that is read for the closing tags that stand in it outside a span of code: a longer one is counted as it stands, which is the
 /// same answer for a line that holds no span of code, and costs a pass.
@@ -183,7 +183,7 @@ fn fold_of(text: &str, first: &Line, last: &Line) -> Option<(Part, usize)> {
     let inside = &text[inside_from..inside_to];
     let (summary, body_from) = match summary_of(inside) {
         Some((words, after)) => (words, inside_from + after),
-        None => (NO_SUMMARY.to_string(), inside_from),
+        None => (tr!(NO_SUMMARY).to_string(), inside_from),
     };
     Some((Part::Fold { summary, open, body: body_from..inside_to }, last.start + closing + 10))
 }
@@ -231,6 +231,6 @@ fn summary_of(inside: &str) -> Option<(String, usize)> {
     let plain = crate::chat_msgs::plain_of(&said);
     let one_line = plain.split_whitespace().collect::<Vec<_>>().join(" ");
     let cut = crate::graphemes::head(&one_line, MOST_SUMMARY);
-    let summary = if cut.is_empty() { NO_SUMMARY.to_string() } else { cut.to_string() };
+    let summary = if cut.is_empty() { tr!(NO_SUMMARY).to_string() } else { cut.to_string() };
     Some((summary, words_from + close + "</summary>".len()))
 }

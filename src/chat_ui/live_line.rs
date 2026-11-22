@@ -58,7 +58,7 @@ pub(super) const QUIET_FROM: u64 = 60;
 pub(super) const WAITS_FROM: u64 = 20;
 /// What the line says of a turn that knows none of the words below: no call goes on, no thought is the last word, and the last row is none of the
 /// three that `between_steps` has words for.
-const WORKING: &str = "Working";
+const WORKING: &str = tr_const!("Working");
 /// What the line says of a turn in which nothing has come since the message that began it, or whose last row is the result of a call that ended and
 /// none goes on after it: the agent is working out what to do next (his A937c: Cursor and the others say what a turn is at, and `Working` was all of it).
 /// Like the next one it is asked for through `tr!` where it is said, so that a table of a language may give it other words.
@@ -113,8 +113,11 @@ pub(super) struct LiveLine {
 /// What the line says of an agent that has been at work and has told nothing for `quiet_secs`: none before `QUIET_FROM`. `agent` is the name
 /// of its card (`Claude Code`), and `the agent` where it has none.
 pub(super) fn quiet_words(agent: &str, quiet_secs: u64) -> Option<String> {
-    let agent = if agent.trim().is_empty() { "the agent" } else { agent.trim() };
-    (quiet_secs >= QUIET_FROM).then(|| format!("no word from {agent} for {}", crate::elapsed::took_secs(quiet_secs)))
+    let agent = agent.trim();
+    (quiet_secs >= QUIET_FROM).then(|| {
+        let took = crate::elapsed::took_secs(quiet_secs);
+        if agent.is_empty() { tr_f!("no word from the agent for {took}", took = took) } else { tr_f!("no word from {agent} for {took}", agent = agent, took = took) }
+    })
 }
 
 /// What the line says of an agent whose last word is a thought that says it waits for the person (`Facts::waits`). The question that it asked in
@@ -123,15 +126,15 @@ pub(super) fn quiet_words(agent: &str, quiet_secs: u64) -> Option<String> {
 /// test `acp::tests::codex_waits` pins both). So the line says Stop first, and does not say that the words go as they are written. `agent` is
 /// the name of its card (`Codex`), and `The agent` where it has none.
 pub(super) fn waits_words(agent: &str) -> String {
-    let agent = if agent.trim().is_empty() { "The agent" } else { agent.trim() };
-    format!("{agent} may be waiting for your answer: press Stop, then write it in the field")
+    let agent = if agent.trim().is_empty() { tr!("The agent") } else { agent.trim() };
+    tr_f!("{agent} may be waiting for your answer: press Stop, then write it in the field", agent = agent)
 }
 
 /// What the line says of an agent that has not stopped ten seconds after a Stop of this window (`Facts::not_stopped`): the button at the field is
 /// Force stop then, and the line says why. `agent` is the name of its card (`Claude Code`), and `The agent` where it has none.
 pub(super) fn not_stopped_words(agent: &str) -> String {
-    let agent = if agent.trim().is_empty() { "The agent" } else { agent.trim() };
-    format!("{agent} has not stopped")
+    let agent = if agent.trim().is_empty() { tr!("The agent") } else { agent.trim() };
+    tr_f!("{agent} has not stopped", agent = agent)
 }
 
 /// The seconds after a Stop of this window from which the line counts them (`Stopped::Pressed`): a stop that the agent hears at once is over before a number could be read.
@@ -201,7 +204,7 @@ pub(super) fn words(working: bool, doing: Option<&str>, secs: u64) -> Option<Liv
     if !working {
         return None;
     }
-    let (verb, rest) = doing.map(doing_parts).filter(|(verb, _)| !verb.is_empty()).unwrap_or((WORKING, ""));
+    let (verb, rest) = doing.map(doing_parts).filter(|(verb, _)| !verb.is_empty()).unwrap_or((tr!(WORKING), ""));
     Some(LiveLine {
         verb: crate::graphemes::head(verb, VERB_MOST).to_string(),
         rest: crate::graphemes::head(rest, REST_MOST).to_string(),
@@ -221,12 +224,12 @@ pub(super) fn words(working: bool, doing: Option<&str>, secs: u64) -> Option<Liv
 pub(super) fn words_with(working: bool, doing: Option<&str>, secs: u64, tries: Option<crate::chat::Retrying>) -> Option<LiveLine> {
     let mut line = words(working, doing, secs)?;
     let Some(tries) = tries else { return Some(line) };
-    line.tries = Some(format!("Retry {} of {}", tries.attempt, tries.of));
+    line.tries = Some(tr_f!("Retry {} of {}", tries.attempt, tries.of));
     if let Some(left) = tries.left {
-        line.verb = "Retrying".to_string();
+        line.verb = tr!("Retrying").to_string();
         line.rest.clear();
         line.time = None;
-        line.count = Some(format!("in {}", crate::elapsed::span_fine(left.max(1))));
+        line.count = Some(tr_f!("in {span}", span = crate::elapsed::span_fine(left.max(1))));
         line.stop = true;
     }
     Some(line)
@@ -836,7 +839,7 @@ impl Live {
                 // words of a turn between its calls, `Planning next moves`; the agent's own text is `Working` here too, for the line is silent under it and the notice
                 // of a silent minute is the one thing that it may say, `Facts::writes`) since the frame that saw the count of its news as it is now. The whole words
                 // are compared and not the verb. A run of pictures that is not stepped has no time to count it on.
-                let plain = line.verb == WORKING || facts.doing.as_deref().is_some_and(is_between_steps);
+                let plain = line.verb == tr!(WORKING) || facts.doing.as_deref().is_some_and(is_between_steps);
                 let quiet = (!facts.steady && tries.is_none() && plain)
                     .then(|| quiet_words(facts.agent, now.saturating_duration_since(heard_at).as_secs()))
                     .flatten();
@@ -960,7 +963,7 @@ pub(super) fn rest_el(verb: &str, rest: &str) -> Div {
 fn stop_button(theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let view = view.clone();
     named(
-        super::cards::error_button(Button::new("chat-live-stop").label("Stop"), theme, cx)
+        super::cards::error_button(Button::new("chat-live-stop").label(tr!("Stop")), theme, cx)
             .key_context(crate::controls::stop_context("chat-live-stop"))
             .on_click(move |_: &ClickEvent, _, cx| {
                 view.update(cx, |this, cx| this.press_stop(cx)).ok();

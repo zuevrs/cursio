@@ -68,10 +68,10 @@ impl Kind {
     /// it is where it has none (`The element`, `The pasted text`).
     pub fn lead(self) -> String {
         match self {
-            Kind::Element => "The element".to_string(),
-            Kind::Paste => "The pasted text".to_string(),
-            Kind::Thread => "The earlier Thread".to_string(),
-            Kind::Annotation => "The annotation".to_string(),
+            Kind::Element => tr!("The element").to_string(),
+            Kind::Paste => tr!("The pasted text").to_string(),
+            Kind::Thread => tr!("The earlier Thread").to_string(),
+            Kind::Annotation => tr!("The annotation").to_string(),
             Kind::Review => tr!("The review").to_string(),
             Kind::Window => tr!("The window").to_string(),
             Kind::Diff | Kind::Terminal | Kind::Folder | Kind::Url | Kind::Symbol | Kind::Git => format!("@{}", self.word()),
@@ -81,16 +81,16 @@ impl Kind {
     /// What its pill says it is, under its name.
     pub fn title(self) -> &'static str {
         match self {
-            Kind::Diff => "Changes",
-            Kind::Terminal => "Terminal",
-            Kind::Folder => "Folder",
-            Kind::Url => "Page",
-            Kind::Symbol => "Symbol",
-            Kind::Element => "Element",
-            Kind::Paste => "Pasted text",
-            Kind::Thread => "Earlier Thread",
-            Kind::Annotation => "Annotation",
-            Kind::Git => "Git",
+            Kind::Diff => tr!("Changes"),
+            Kind::Terminal => tr!("Terminal"),
+            Kind::Folder => tr!("Folder"),
+            Kind::Url => tr!("Page"),
+            Kind::Symbol => tr!("Symbol"),
+            Kind::Element => tr!("Element"),
+            Kind::Paste => tr!("Pasted text"),
+            Kind::Thread => tr!("Earlier Thread"),
+            Kind::Annotation => tr!("Annotation"),
+            Kind::Git => tr!("Git"),
             Kind::Review => tr!("Review"),
             Kind::Window => tr!("Window"),
         }
@@ -298,8 +298,13 @@ pub fn diff_counts(patch: &str) -> (usize, usize, usize) {
 
 /// What the pill of a patch is called. A count from a thousand up has its commas, as the rest of the window writes it (b215).
 pub fn diff_label(files: usize, added: usize, removed: usize, branch: bool) -> String {
-    let files = if files == 1 { "1 file".to_string() } else { format!("{} files", crate::diff::thousands(files)) };
-    format!("{}{files} +{} -{}", if branch { "Branch: " } else { "" }, crate::diff::thousands(added), crate::diff::thousands(removed))
+    let files = tr_n!(files, "{shown} file", "{shown} files", shown = crate::diff::thousands(files));
+    let (added, removed) = (crate::diff::thousands(added), crate::diff::thousands(removed));
+    if branch {
+        tr_f!("Branch: {files} +{added} -{removed}", files = files, added = added, removed = removed)
+    } else {
+        tr_f!("{files} +{added} -{removed}", files = files, added = added, removed = removed)
+    }
 }
 
 /// A patch that is cut at the end of a line before `limit`, with a line that says that it goes on.
@@ -860,7 +865,7 @@ pub fn url_snapshot(url: &str, body: &[u8]) -> Result<Snapshot, String> {
     let raw = String::from_utf8_lossy(body);
     let page = if is_html(&raw) { page_text(&raw) } else { Page { text: raw.trim().to_string(), ..Page::default() } };
     if page.text.is_empty() && page.title.is_empty() && page.description.is_empty() {
-        return Err("the page has no words in it (it may be one that its scripts make)".to_string());
+        return Err(tr!("the page has no words in it (it may be one that its scripts make)").to_string());
     }
     let mut text: String = page.text.chars().take(MOST_PAGE_TEXT).collect();
     if page.text.chars().count() > MOST_PAGE_TEXT {
@@ -941,7 +946,7 @@ fn files_said(files: usize) -> String {
 /// A commit as the words that go along: what `git show` said of it, under a line that names it and one that counts what it changed.
 pub fn commit_snapshot(git: &GitRef, shown: &str) -> Result<Snapshot, String> {
     if shown.trim().is_empty() {
-        return Err(format!("the commit {} has nothing to show", git.name));
+        return Err(tr_f!("the commit {} has nothing to show", git.name));
     }
     let (files, added, removed) = diff_counts(shown);
     let text = format!("# Commit {}: {}\n# {}, +{added} -{removed}\n\n{}", git.name, git.subject, files_said(files), clip_patch(shown, MOST_PATCH));
@@ -954,9 +959,9 @@ pub fn branch_snapshot(git: &GitRef, beyond: &gitops::Beyond) -> Result<Snapshot
     let name = &git.name;
     let changes = !beyond.patch.trim().is_empty();
     let mut text = match &beyond.base {
-        Some(base) if beyond.commits.is_empty() && !changes => return Err(format!("the branch {name} has nothing that {base} has not")),
+        Some(base) if beyond.commits.is_empty() && !changes => return Err(tr_f!("the branch {name} has nothing that {base} has not", name = name, base = base)),
         Some(base) => format!("# Branch {name}: what it has that {base} has not\n"),
-        None if beyond.commits.is_empty() => return Err(format!("the branch {name} has no commits")),
+        None if beyond.commits.is_empty() => return Err(tr_f!("the branch {name} has no commits", name = name)),
         None => format!("# Branch {name}: its newest commits\n"),
     };
     if changes {
@@ -1017,8 +1022,8 @@ pub fn read(root: &Path, want: &Want, files: &[String]) -> Result<Snapshot, Stri
         Want::Folder(path) => read_folder(root, path, files),
         Want::Url(url) => url_snapshot(url, &fetch(url)?),
         Want::Symbol(symbol) => {
-            let text = std::fs::read_to_string(root.join(&symbol.path)).map_err(|why| format!("{} could not be read: {}", symbol.path, crate::io_words::why(&why)))?;
-            let text = symbol_text(&text, symbol).ok_or_else(|| format!("{} is not in {} any more", symbol.name, symbol.path))?;
+            let text = std::fs::read_to_string(root.join(&symbol.path)).map_err(|why| tr_f!("{} could not be read: {}", symbol.path, crate::io_words::why(&why)))?;
+            let text = symbol_text(&text, symbol).ok_or_else(|| tr_f!("{} is not in {} any more", symbol.name, symbol.path))?;
             Ok(Snapshot { kind: Kind::Symbol, label: symbol.name.clone(), text })
         }
         Want::Thread(thread, tools) => Ok(Snapshot { kind: Kind::Thread, label: super::thread_refs::label_of(thread), text: super::thread_refs::read(thread, root, *tools)? }),
@@ -1060,7 +1065,7 @@ fn read_folder(root: &Path, folder: &str, files: &[String]) -> Result<Snapshot, 
     let prefix = format!("{folder}/");
     let mut inside: Vec<&String> = files.iter().filter(|path| path.starts_with(&prefix)).collect();
     if inside.is_empty() {
-        return Err(format!("{folder}/ has no files that are listed"));
+        return Err(tr_f!("{folder}/ has no files that are listed", folder = folder));
     }
     inside.sort();
     let more = inside.len().saturating_sub(MOST_LISTED);
@@ -1112,7 +1117,7 @@ fn fetch_with(program: &std::ffi::OsStr, url: &str) -> Result<Vec<u8>, String> {
         if let Some(err) = child.stderr.take() {
             let _ = err.take(2048).read_to_string(&mut why);
         }
-        return Err(format!("the page could not be fetched: {}", why_it_could_not_fetch(&why)));
+        return Err(tr_f!("the page could not be fetched: {}", why_it_could_not_fetch(&why)));
     }
     Ok(body)
 }

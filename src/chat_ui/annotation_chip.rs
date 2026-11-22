@@ -92,10 +92,10 @@ impl ChatView {
     /// a message holds `annotate::MOST_PICKS` elements.
     pub fn takes_annotation(&self) -> Result<(), String> {
         if self.editing.is_some() {
-            return Err("Finish editing the message first, then pick an element".to_string());
+            return Err(tr!("Finish editing the message first, then pick an element").to_string());
         }
         if !self.local {
-            return Err("This Thread runs on another computer, which cannot read an element picked here".to_string());
+            return Err(tr!("This Thread runs on another computer, which cannot read an element picked here").to_string());
         }
         if !annotate::room(self.annotation_files().count()) {
             return Err(annotate::full_words());
@@ -112,7 +112,7 @@ impl ChatView {
         let numbered = Annotation { n, ..annotation.clone() }.bounded();
         let snapshot = Snapshot { kind: Kind::Annotation, label: numbered.label(), text: numbered.file_text() };
         if !self.keep_context(snapshot, cx) {
-            return Err("The element could not be kept for the message".to_string());
+            return Err(tr!("The element could not be kept for the message").to_string());
         }
         cx.notify();
         Ok(n)

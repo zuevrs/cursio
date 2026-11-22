@@ -32,10 +32,10 @@ fn lines_of(url: &str, door: &Door) -> Vec<Line> {
     }
     if crate::links::click_opens(url) {
         let (url, door) = (url.to_string(), door.clone());
-        lines.push(Line::new("Open link", "open", move |_, cx| view_links::follow(&door, &url, cx)));
+        lines.push(Line::new(tr!("Open link"), "open", move |_, cx| view_links::follow(&door, &url, cx)));
     }
     let url = url.to_string();
-    lines.push(Line::new("Copy link", "copy", move |_, cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(url.clone()))));
+    lines.push(Line::new(tr!("Copy link"), "copy", move |_, cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(url.clone()))));
     lines
 }
 

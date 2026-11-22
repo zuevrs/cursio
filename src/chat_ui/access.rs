@@ -37,18 +37,18 @@ impl Level {
     /// The word on the chip and the title of the row.
     pub(super) fn word(self) -> &'static str {
         match self {
-            Level::Supervised => "Supervised",
-            Level::AutoEdits => "Auto-accept edits",
-            Level::Full => "Full access",
+            Level::Supervised => tr!("Supervised"),
+            Level::AutoEdits => tr!("Auto-accept edits"),
+            Level::Full => tr!("Full access"),
         }
     }
 
     /// What the level allows, as one line under its title.
     pub(super) fn allows(self) -> &'static str {
         match self {
-            Level::Supervised => "Ask before commands and file changes.",
-            Level::AutoEdits => "Apply edits, ask before other actions.",
-            Level::Full => "Run commands and edits without asking.",
+            Level::Supervised => tr!("Ask before commands and file changes."),
+            Level::AutoEdits => tr!("Apply edits, ask before other actions."),
+            Level::Full => tr!("Run commands and edits without asking."),
         }
     }
 
@@ -63,7 +63,7 @@ impl Level {
 }
 
 /// What the switch of the plan says it does.
-pub(super) const PLAN_WORDS: &str = "Explore and propose a plan before changing anything.";
+pub(super) const PLAN_WORDS: &str = tr_const!("Explore and propose a plan before changing anything.");
 
 /// One fact of an agent: its option, one of the option's values, and the level that value is.
 #[derive(Clone, Copy, Debug)]
@@ -285,7 +285,7 @@ pub(super) fn tall(plan: &Plan, room: Option<f32>) -> f32 {
     // The rows of the other values are the agent's own (`cards::mode_item`): each at the lines of its own note in the same width.
     rows.extend(plan.others.iter().map(|row| card_kit::row_height(newroom::menus::lines(&row.note, note), false)));
     if plan.plan.is_some() {
-        rows.push(card_kit::row_height(newroom::menus::lines(PLAN_WORDS, note - SWITCH_W - S2), false));
+        rows.push(card_kit::row_height(newroom::menus::lines(tr!(PLAN_WORDS), note - SWITCH_W - S2), false));
     }
     let rule = if plan.rows.is_empty() || plan.plan.is_none() { 0.0 } else { 5.0 };
     (10.0 + rows.iter().sum::<f32>() + 2.0 * rows.len().saturating_sub(1) as f32 + rule + 4.0).min(newroom::MENU_HIGH)
@@ -319,7 +319,7 @@ fn plan_element(switch: &PlanSwitch, live: LiveTheme) -> impl Fn(&mut Window, &m
     move |_, _| {
         let theme = live.get();
         let track = named(switch_look(on, theme), || "chat-access-plan-track".to_string());
-        let body = card_kit::Row::new(Lead::Glyph(assets::LIST, theme.text_dim), "Plan").note(PLAN_WORDS).note_max(NOTE_MAX).parts(stem.clone()).lead_part("dot").tail(track).build(&theme);
+        let body = card_kit::Row::new(Lead::Glyph(assets::LIST, theme.text_dim), tr!("Plan")).note(tr!(PLAN_WORDS)).note_max(NOTE_MAX).parts(stem.clone()).lead_part("dot").tail(track).build(&theme);
         named(body, {
             let key = key.clone();
             move || key.clone()
@@ -438,7 +438,7 @@ impl ChatView {
         // In a list among others the menu needs a name over it, as the mode's did.
         let rows = menu(&plan, live.clone(), view);
         let listed_live = live;
-        let listed = move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| rows(menu.item(quiet_label("Access", "chat-more-mode".to_string(), listed_live.clone())), window, cx);
+        let listed = move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| rows(menu.item(quiet_label(tr!("Access"), "chat-more-mode".to_string(), listed_live.clone())), window, cx);
         let entry = slots::Entry::new(slots::Slot::Mode, chip.into_any_element()).listed(listed);
         Some(match compact {
             Some(small) => entry.compact(small),

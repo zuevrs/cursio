@@ -18,6 +18,7 @@ mod strip_left;
 mod strip_levels;
 mod strip_lists;
 mod going_back;
+mod language_thread_a;
 mod new_page;
 mod pill_record;
 mod pill_settles;

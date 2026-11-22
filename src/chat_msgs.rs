@@ -48,12 +48,12 @@ impl Action {
     /// What the button is, in a word or two, for its tip.
     pub fn label(self) -> &'static str {
         match self {
-            Action::Copy => "Copy",
+            Action::Copy => tr!("Copy"),
             // The arrow cuts the Thread back to this message: "Go back to here" (T3-10). Taking FILES back is `Undo`; the action keeps its name `revert` for scripts.
-            Action::Revert => "Go back to here",
-            Action::Fork => "Fork from here",
-            Action::SendNow => "Send now",
-            Action::Review => "Review with\u{2026}",
+            Action::Revert => tr!("Go back to here"),
+            Action::Fork => tr!("Fork from here"),
+            Action::SendNow => tr!("Send now"),
+            Action::Review => tr!("Review with\u{2026}"),
             Action::AddToThread => tr!("Add to the Thread"),
         }
     }
@@ -63,9 +63,9 @@ impl Action {
         match self {
             Action::Copy => None,
             Action::Revert => None,
-            Action::Fork => Some("Branch a new Thread seeded up to this turn"),
-            Action::SendNow => Some("Ask the agent to stop, and say this first. The others stay queued"),
-            Action::Review => Some("Another agent reads this turn, and only reads"),
+            Action::Fork => Some(tr!("Branch a new Thread seeded up to this turn")),
+            Action::SendNow => Some(tr!("Ask the agent to stop, and say this first. The others stay queued")),
+            Action::Review => Some(tr!("Another agent reads this turn, and only reads")),
             Action::AddToThread => None,
         }
     }
@@ -473,7 +473,7 @@ pub fn quote(words: &str) -> String {
     // The field is not made for a megabyte: what is left out is said in a line of the quote.
     let left = words.lines().skip(MOST_QUOTED).count();
     if left > 0 {
-        lines.push(format!("> (and {left} more lines, not quoted)"));
+        lines.push(tr_f!("> (and {left} more lines, not quoted)", left = left));
     }
     format!("{}\n\n", lines.join("\n"))
 }
@@ -529,9 +529,9 @@ impl Earlier {
     /// `Show 300 earlier (1,240 more)`; the last step has no more to say.
     pub fn words(&self) -> String {
         if self.hidden > self.step {
-            format!("Show {} earlier ({} more)", crate::diff::thousands(self.step), crate::diff::thousands(self.hidden))
+            tr_f!("Show {} earlier ({} more)", crate::diff::thousands(self.step), crate::diff::thousands(self.hidden))
         } else {
-            format!("Show {} earlier", crate::diff::thousands(self.step))
+            tr_f!("Show {} earlier", crate::diff::thousands(self.step))
         }
     }
 }

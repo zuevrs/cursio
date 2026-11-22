@@ -199,3 +199,7 @@ The browser you chose is used: {}	Используется выбранный в
 This folder has {what}, which is too many for undo to keep.	В этой папке {what}: это слишком много файлов, чтобы отмена могла их сохранить.
 This folder has {what}, which is too much for undo to keep.	В этой папке {what}: это слишком большой объём, чтобы отмена могла его сохранить.
 To keep more, raise {key} in the config file.	Чтобы сохранять больше, увеличьте {key} в файле настроек.
+# The Thread's words that src/chat_ui/tests/language_thread_a.rs reads in Russian, one for each kind of text that had to be put behind the language by hand: a counted noun (src/chat_tools.rs), a sentence with a hole (src/chat_offer.rs) and the text of a const (src/chat_ui/agent_list.rs)
+{n} call	{n} вызов	{n} вызова	{n} вызовов
+/{name} is not available in a Thread.	Команда /{name} недоступна в Thread.
+No agent is installed yet.	Ни один агент ещё не установлен.

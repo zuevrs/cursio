@@ -577,7 +577,7 @@ impl Render for EffortCard {
             .items_baseline()
             .gap(px(S2))
             .min_w_0()
-            .child(named(div().flex_none().text_size(px(MENU_WORDS)).text_color(theme.text_dim).child("Effort"), || "chat-effort-title".to_string()))
+            .child(named(div().flex_none().text_size(px(MENU_WORDS)).text_color(theme.text_dim).child(tr!("Effort")), || "chat-effort-title".to_string()))
             .child(named(self.name_div(&named_now, name_for, beat.t, &theme).text_size(px(15.0)).font_weight(FontWeight::MEDIUM).min_w_0(), || "chat-effort-name".to_string()));
         let reset = stops.default.filter(|&default| default != shown).map(|default| {
             named(
@@ -591,9 +591,9 @@ impl Render for EffortCard {
                     .justify_center()
                     .cursor_pointer()
                     .hover(move |this| this.bg(design::hover(&theme, Tone::Floating)))
-                    .tooltip(widgets::tip("Back to the recommended level", None, None, theme))
+                    .tooltip(widgets::tip(tr!("Back to the recommended level"), None, None, theme))
                     .role(gpui_kit::Role::Button)
-                    .aria_label("Back to the recommended level")
+                    .aria_label(tr!("Back to the recommended level"))
                     // A press on a stop and a press on the arrow are one choice: the level is asked of the agent once, and the handle goes there.
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         cx.stop_propagation();
@@ -690,7 +690,7 @@ impl Render for EffortCard {
                 _ => {}
             }
         });
-        let said = format!("Effort, {said}");
+        let said = tr_f!("Effort, {said}", said = said);
         named(
             div()
                 .id("chat-effort-body")

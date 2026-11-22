@@ -72,7 +72,7 @@ impl ChatView {
         if !self.ask_files_open(cx) {
             return;
         }
-        let asked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some("Attach".into()) });
+        let asked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some(tr!("Attach").into()) });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = asked.await {
                 this.update(cx, |this, cx| this.ask_attach(&paths, cx)).ok();
@@ -152,14 +152,14 @@ impl ChatView {
                 .rounded(px(crate::design::R_SMALL))
                 .cursor_pointer()
                 .hover_tone(&theme, Tone::Sunken)
-                .tooltip(widgets::tip("Attach files", Some("A picture or a file goes to the agent with your answer"), None, theme))
+                .tooltip(widgets::tip(tr!("Attach files"), Some(tr!("A picture or a file goes to the agent with your answer")), None, theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     // The button is in the row for words, and a press that is the button's is not the row's.
                     cx.stop_propagation();
                     this.ask_pick_files(cx);
                 }))
                 .child(glyph(assets::FILE_PLUS, 12.0, dim))
-                .child(div().text_size(px(META)).text_color(dim).child("Attach")),
+                .child(div().text_size(px(META)).text_color(dim).child(tr!("Attach"))),
             || "chat-ask-attach".to_string(),
         )
         .into_any_element());

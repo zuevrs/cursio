@@ -365,9 +365,9 @@ impl Find {
         } else if self.pattern_is_invalid() {
             tr!("Invalid pattern").to_string()
         } else if self.matches.is_empty() {
-            "No matches".to_string()
+            tr!("No matches").to_string()
         } else {
-            format!("{} of {}", self.current + 1, self.matches.len())
+            tr_f!("{} of {}", self.current + 1, self.matches.len())
         }
     }
 }
