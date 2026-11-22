@@ -186,7 +186,7 @@ const READ_BACK: &[(&str, &str, &str, &str)] = &[
     ("src/acp/engine/session.rs", "no session: ", "src/chat_ui/side/words.rs", "no session"),
     ("src/acp/engine/session.rs", "could not start and was left out", "src/chat/asides.rs", " could not start"),
     ("src/acp/engine/session.rs", "could not start and was left out", "src/chat/asides.rs", " and was left out"),
-    ("src/acp/engine/session.rs", "Sign in: {}", "src/waiting.rs", "sign in"),
+    ("src/acp/engine/session.rs", "Sign in: {name}", "src/waiting.rs", "sign in"),
     ("src/acp/engine/session.rs", "signing in failed", "src/chat_states/errors_form.rs", "signing_in_failed"),
     ("src/acp/engine/session.rs", "model `{requested}` is not offered by", "src/chat_states/errors_form.rs", "model+is_not_offered_by"),
     ("src/acp/engine/session.rs", "did not change to", "src/chat/setting_notes.rs", " did not change to "),

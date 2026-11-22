@@ -2801,7 +2801,8 @@ impl SettingsView {
         }
         let theme = self.theme;
         let tabs = options.into_iter().enumerate().map(|(ix, (label, _))| {
-            let slug = probe::slug(&label, || ix.to_string());
+            // The name is made of the English of the label: in a Russian window the word is another, and a word with no Latin letters has none for a name (`i18n::source`).
+            let slug = probe::slug(crate::i18n::source(&label), || ix.to_string());
             let name = move || format!("{id}-{slug}");
             // The rows that take the press on a box of the whole hit height over the pill (the pill alone is 18 high): the keys of the field and the width of the column are among them.
             let tall = id == "font" || id == "settings-thread-sleep" || id == "settings-thread-calls" || id == "settings-switch-carries" || id == "settings-file-icons";
