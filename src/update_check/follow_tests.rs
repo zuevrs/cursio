@@ -131,7 +131,8 @@ fn a_tab_is_waited_in_for_ten_minutes_at_the_most_each_time() {
     assert_eq!(follow::BOUND.as_secs(), 600);
 }
 
-/// The lines that Return may follow: plain words, as the cards of the six agents that have a line say them.
+/// The lines that Return may follow: plain words, as the cards that have a line say them. Mended to the new fact (2026-11-21): the sentence said "the six agents", and Grok, Droid, Hermes Agent,
+/// Devin CLI and Antigravity have a line each since; Gemini CLI and dsh are told and have none.
 #[test]
 fn the_update_line_of_each_card_that_has_one_is_plain_enough_to_run_with_return() {
     for vendor in crate::vendors::VendorId::ALL {
