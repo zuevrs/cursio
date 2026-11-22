@@ -1165,7 +1165,16 @@ impl Engine {
             dialect::Shape::Left => None,
             dialect::Shape::Image if !pictures.take(size) => Some(link(takes)),
             dialect::Shape::Image => match std::fs::read(file) {
-                Ok(bytes) => Some(json!({"type": "image", "data": crate::mcp::base64(&bytes), "mimeType": mime.unwrap_or("image/png")})),
+                Ok(bytes) => {
+                    // One large picture must not fail the whole turn: a picture over what is sent as it is (`dialect::MOST_PICTURE_SENT`) goes as a smaller copy of itself, in this request only.
+                    // The file, and what the window shows of it, are the picture that the person sent. A picture that cannot be made smaller goes as it is.
+                    let smaller = if bytes.len() as u64 > dialect::MOST_PICTURE_SENT { dialect::smaller_picture(&bytes, dialect::MOST_PICTURE_SENT) } else { None };
+                    let (bytes, mime) = match smaller {
+                        Some(smaller) => (smaller, "image/png"),
+                        None => (bytes, mime.unwrap_or("image/png")),
+                    };
+                    Some(json!({"type": "image", "data": crate::mcp::base64(&bytes), "mimeType": mime}))
+                }
                 Err(_) => Some(link(takes)),
             },
             dialect::Shape::Embedded => match std::fs::read_to_string(file) {

@@ -77,7 +77,9 @@ fn the_common_form_is_one_card_of_three_questions_each_asked_by_the_words_of_its
     let mut keys: Vec<&str> = properties.keys().map(String::as_str).collect();
     keys.sort_unstable();
     assert_eq!(keys, ["q0", "q0__other", "q1", "q1__other", "q2"], "a line of words of the person's own beside each group, and none beside a line of text");
-    assert_eq!(card.schema["required"], json!(["q0", "q1", "q2"]));
+    // Mended on purpose (b3681): the card used to list every field as required, whatever the page said, and so no field could be skipped. It lists what the page requires (`required` on a
+    // control), and this page requires nothing: `acp/tests/omp_form_skip.rs` pins what a skip does.
+    assert_eq!(card.schema["required"], json!([]));
     // A choice of one: the options by the places that they have in the form, the one that is ticked as the one that is recommended.
     let db = &properties["q0"];
     assert_eq!((db["type"].as_str(), db["title"].as_str()), (Some("string"), Some("Which database?")));

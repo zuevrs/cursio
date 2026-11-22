@@ -25,11 +25,15 @@ mod tool_pictures;
 mod tool_titles;
 mod tools;
 mod picture_alone;
+// One large picture goes as a smaller copy of itself, in the request only, so that it cannot fail the whole turn.
+mod picture_sent_smaller;
 mod annotations;
 mod send_now_compact;
 mod folder_removed;
 mod steer_files;
 mod mcp_library;
+// A Library server goes to the agent by the whole path of its program.
+mod mcp_library_paths;
 mod turns;
 mod perf_thread;
 mod model_start;
@@ -847,6 +851,8 @@ mod codex_note_late;
 mod plan_holds;
 mod stop_marker_replay;
 mod replay_context;
+// The person's standing instructions, told with the first turn, are no message of the person: a replay and a title leave them out.
+mod replay_note;
 mod claude_helpers_visible;
 mod codex_spare_row;
 mod claude_rate_limit;
@@ -1012,6 +1018,8 @@ mod omp_multi_select_tests;
 mod queue_in_its_own_folder;
 // omp 19.1.0 asks its `ask` tool as one `form` request with a page of HTML: the form read, the card, the answer and the bridge (b3661).
 mod omp_form_tests;
+// A field of that form that its page does not require is skipped by Skip and by Escape, and only a Stop or a field that is required lets the form go (b3681).
+mod omp_form_skip;
 // Where `Sign in` of a Thread goes when the agent's page ends in a code: the card's own line at the terminal of the pane, and the way out of the agent's own attempt; the way back after it.
 mod sign_in_route;
 // A Claude Thread whose agent asked to be woken later (`ScheduleWakeup`, `CronCreate`) is not let go of while the wakeup is to come.

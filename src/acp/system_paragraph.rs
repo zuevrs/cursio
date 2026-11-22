@@ -128,3 +128,12 @@ pub(super) fn takes_field(agent: VendorId) -> bool {
 pub(super) fn first_turn_note(text: &str) -> String {
     format!("Standing instructions from the user, set in Cursio's Settings for every agent:\n\n{text}")
 }
+
+/// Whether `text` begins with the first line of the note (`first_turn_note`). The standing instructions are no message of the person, so the replay of a session leaves out the block that
+/// begins with that line (`transcript::Transcript::user_chunk`) and no session is titled by it (`sessions::title_of`). The line is read from the note itself and is typed nowhere else,
+/// so that a change of its words changes what is left out with it. Only a text that BEGINS with the line is the note: one that mentions standing instructions, or quotes the line later, is a message.
+pub(crate) fn begins_with_the_note(text: &str) -> bool {
+    let note = first_turn_note("");
+    let head = note.lines().next().unwrap_or_default();
+    !head.is_empty() && text.trim_start().starts_with(head)
+}

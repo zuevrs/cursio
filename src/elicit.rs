@@ -52,6 +52,9 @@ pub struct Field {
     /// The line of text asks for a secret: the agent's own flag says so (`flagged_secret`), or the words of what it asks do (`says_secret`). What is
     /// typed goes to the agent and to nothing else (`chat::Shape::secret`, `chat::KEPT_PRIVATE`).
     pub secret: bool,
+    /// The agent does not require an answer to it: the form says which fields it requires (`required`), and this one is not among them. The person may skip it (`Skip` and
+    /// Escape), and the form goes on without it; only a Stop lets the whole form go. A form that does not say which are required has them all required, as it always had.
+    pub optional: bool,
 }
 
 /// A form: what it says, and what it asks.
@@ -199,7 +202,7 @@ fn field_of(key: &str, schema: &Value) -> Option<Field> {
         Some(_) => return None,
     };
     let secret = matches!(kind, Kind::Text { .. }) && (flagged_secret(schema) || says_secret(&title) || note.as_deref().is_some_and(says_secret));
-    Some(Field { key: key.to_string(), title, note, notes, kind, other: None, pictures: Vec::new(), spare: None, secret })
+    Some(Field { key: key.to_string(), title, note, notes, kind, other: None, pictures: Vec::new(), spare: None, secret, optional: false })
 }
 
 /// Whether the agent's own schema of a field says that it is a secret: JSON Schema's `writeOnly`, the `password` format, or a flag of its own.
@@ -286,6 +289,8 @@ pub fn form_cut(params: &Value) -> Option<(Form, usize)> {
     let properties = params.get("requestedSchema")?.get("properties")?.as_object()?;
     let mut keys: Vec<&String> = properties.keys().collect();
     keys.sort_by(|a, b| natural(a, b));
+    // Which fields the form requires, where it says: the rest may be skipped. A form with no such list (or one that is no list of names) requires all of them.
+    let required: Option<Vec<&str>> = params.get("requestedSchema").and_then(|schema| schema.get("required")).and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).collect());
     let mut fields: Vec<Field> = Vec::new();
     let mut left_out = 0;
     for key in &keys {
@@ -300,6 +305,7 @@ pub fn form_cut(params: &Value) -> Option<(Form, usize)> {
         }
         // A form with a field that cannot be asked as it was meant is not asked at all: the rest of it would send what the agent cannot use.
         let mut field = field_of(key, &properties[key.as_str()])?;
+        field.optional = required.as_ref().is_some_and(|required| !required.contains(&key.as_str()));
         for suffix in ["__other", "_custom", "_note"] {
             let beside = format!("{key}{suffix}");
             if let Some(other) = properties.get(&beside)

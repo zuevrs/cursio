@@ -1301,8 +1301,20 @@ pub(super) fn press_of_switch(available: Option<Form>, flight: Option<Flight>, r
     }
 }
 
-/// What is typed in a shell to start or resume a conversation of `product`: the pane's own recorded chat command first, then the
-/// configured `[[agent]]` in `candidates`, and `Product::chat` when neither names one.
+/// Whose Thread a line starts: the agent that its `--name` says, where that names one that is known (`Product::named`, the name the rail has for it), and else the agent
+/// whose program the line runs after its `--` (`vendors::by_binary`: the program itself, or the package that a launcher such as `npx` is told to run). None where the line
+/// names nothing that is known.
+fn product_of_line(line: &str) -> Option<sessions::Product> {
+    let runs = |word: &str| crate::vendors::by_binary(word).and_then(|vendor| sessions::Product::try_from(vendor).ok());
+    crate::chat_states::who_of_command(line).and_then(|who| sessions::Product::named(agents::plain(&who))).or_else(|| {
+        let tail = agents::acp_command_of(line)?;
+        crate::os_exec::program_of(tail).and_then(runs).or_else(|| tail.split_whitespace().skip(1).find(|word| !word.starts_with('-')).and_then(runs))
+    })
+}
+
+/// What is typed in a shell to start or resume a conversation of `product`: the pane's own recorded chat command first (where it is the line of this agent: a pane that
+/// went on with another one still holds the line of the one before, which starts the wrong agent), then the configured `[[agent]]` in `candidates`, and `Product::chat`
+/// when neither names one.
 pub(super) fn chat_command_for_product(
     product: sessions::Product,
     recorded: Option<&str>,
@@ -1323,6 +1335,7 @@ pub(super) fn chat_command_for_product(
             })
     };
     let base = recorded
+        .filter(|line| product_of_line(line) == Some(product))
         .and_then(agents::fresh_chat_command)
         .or_else(configured)
         .or_else(|| product.chat(None))?;
@@ -1361,6 +1374,11 @@ pub(super) fn switch_button(shows_chat: bool) -> SwitchButton {
 #[cfg(test)]
 #[path = "forms_dsh_tests.rs"]
 mod forms_dsh_tests;
+
+// The pane's recorded Thread line is taken only where it is the line of the agent that is asked for.
+#[cfg(test)]
+#[path = "forms_recorded_line_tests.rs"]
+mod forms_recorded_line_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_unwritten_tests.rs"]

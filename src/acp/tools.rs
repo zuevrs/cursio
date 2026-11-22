@@ -376,8 +376,32 @@ pub fn command_can_start(command: &str, path_var: Option<&str>) -> Result<(), St
     Err(format!("{cmd} was not found"))
 }
 
+/// The program of a server of the Library by its whole path, which is how the agent is given it (`McpServerSpec::command`): the agent starts the server with an environment of
+/// its own and in a folder of its own, where a bare name (`npx`) may be found nowhere, or somewhere else, and a relative path leads elsewhere. A bare name is the file that
+/// `command_can_start` finds for it in the folders of `path_var` (`agents::find`, as `agents::on_path` finds one in those of this program: the first of them that has it, by the ending
+/// that a program has where programs are run by their ending: `npx.cmd`); a path with a folder in it that is not from the root is made whole with the folder that this program runs in
+/// (the session's, which the agent is started in); one that is whole is left as it is. A command that cannot start is left alone: `command_can_start` says why, in its words.
+fn whole_command(command: &str, path_var: Option<&str>) -> String {
+    let cmd = command.trim();
+    if crate::os_exec::has_separator(cmd) {
+        let way = Path::new(cmd);
+        let from_the_root = way.is_absolute() || way.components().next().is_some_and(|first| matches!(first, std::path::Component::Prefix(_) | std::path::Component::RootDir));
+        return match std::env::current_dir() {
+            Ok(here) if !from_the_root => {
+                // `.` stands for the folder itself and is no part of a way that is made whole.
+                let mut whole = here;
+                whole.extend(way.components().filter(|part| !matches!(part, std::path::Component::CurDir)));
+                whole.to_string_lossy().into_owned()
+            }
+            _ => cmd.to_string(),
+        };
+    }
+    let dirs = crate::agents::path_dirs(std::ffi::OsStr::new(path_var.unwrap_or("/usr/bin:/bin")));
+    crate::agents::find(cmd, &dirs).map_or_else(|| cmd.to_string(), |program| program.to_string_lossy().into_owned())
+}
+
 /// Resolves `cursio mcp` followed by the enabled Library MCP servers (`library.rs`), leaving out any server whose command cannot start
-/// and returning a quiet note for each one left out. Secrets in `env` are never included in the note. What a folder's own files name
+/// and returning a quiet note for each one left out; the program of each that is kept goes by its whole path (`whole_command`). Secrets in `env` are never included in the note. What a folder's own files name
 /// (`.mcp.json`, `.cursor/mcp.json`) is for the agent to read by itself: none of it is in this list.
 pub fn servers_for_session(
     scope: &ToolScope,
@@ -398,7 +422,7 @@ pub fn servers_for_session(
             continue;
         }
         match command_can_start(&spec.command, path_var.as_deref()) {
-            Ok(()) => servers.push(spec),
+            Ok(()) => servers.push(McpServerSpec { command: whole_command(&spec.command, path_var.as_deref()), ..spec }),
             Err(why) => notes.push(format!("MCP server {} could not start ({why}) and was left out.", spec.name)),
         }
     }

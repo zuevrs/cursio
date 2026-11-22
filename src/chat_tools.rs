@@ -136,10 +136,33 @@ fn command_verb(state: ToolState) -> &'static str {
     }
 }
 
+/// A call that the agent names by a tool of its own, and whose title is no more than that name (omp's write to the device `xd://agent_start`: the title is `agent_start`, and what the
+/// call is for is beside it), is said as what it does, in words of our own: `Starting a helper` while it goes, `Started a helper` when it did (and when it did not: the row marks that in
+/// its own way, as it does for `Ran`), `Start a helper` when it was stopped before it did. The name is read without its case, its underscores and its spaces. Only a call that a stand-in
+/// or a recorded trace sends under such a name is here; a call of any other name keeps the words it had (`Calling agent_stop`), and so does one of another kind.
+fn call_by_its_name(tool: &Tool, state: ToolState) -> Option<Said> {
+    if tool.kind != "other" {
+        return None;
+    }
+    let name: String = tool.title.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect();
+    let words = match (name.as_str(), state) {
+        ("agentstart", ToolState::Running) => tr!("Starting a helper"),
+        ("agentstart", ToolState::Stopped) => tr!("Start a helper"),
+        ("agentstart", ToolState::Done | ToolState::Failed) => tr!("Started a helper"),
+        _ => return None,
+    };
+    let (verb, object) = words.split_once(' ').unwrap_or((words, ""));
+    Some(Said { verb: verb.to_string(), object: object.to_string(), looks: None, raw: None })
+}
+
 /// `words`, and what else the row of the call is told (`Said`).
 pub fn said(tool: &Tool, state: ToolState) -> Said {
+    if let Some(row) = call_by_its_name(tool, state) {
+        return row;
+    }
     let going = state == ToolState::Running;
     let title = tool.title.trim();
+    let given = given_command(tool);
     let (verbs, now, then): (&[&str], &str, &str) = match tool.kind.as_str() {
         "execute" => (COMMAND_VERBS, tr!(RUNNING), command_verb(state)),
         "read" => (&["read", "reading", "view", "open", "cat"], tr!("Reading"), tr!("Read")),
@@ -181,7 +204,7 @@ pub fn said(tool: &Tool, state: ToolState) -> Said {
         Some(word) if verbs.contains(&word.as_str()) => title[title.find(char::is_whitespace).unwrap_or(title.len())..].trim(),
         _ if tool.kind == "execute" => {
             if let Some((lead, rest)) = own_leading_verb(title) {
-                return Said { verb: lead.to_string(), object: rest.to_string(), looks: None, raw: None };
+                return Said { verb: lead.to_string(), object: rest.to_string(), looks: None, raw: given.map(str::to_string) };
             }
             title
         }
@@ -195,6 +218,8 @@ pub fn said(tool: &Tool, state: ToolState) -> Said {
     let written = object.trim().trim_matches('`').trim();
     let several = going && written.lines().filter(|line| !line.trim().is_empty()).nth(1).is_some();
     let raw = (tool.kind == "execute" && !written.is_empty() && (written != worded || several)).then(|| written.to_string());
+    // Where the title is no command line the command is the one that the agent gave beside it.
+    let raw = given.map(str::to_string).or(raw);
     let object = worded;
     // A command that only looks is said as what it looks at, as the read, the listing or the search of a tool of the agent's own is; one that
     // did not go well is said as the command that ran.
@@ -203,7 +228,7 @@ pub fn said(tool: &Tool, state: ToolState) -> Said {
         && !crate::activity::went_badly(tool)
         && let Some((looks, object)) = crate::activity::inspection(object)
     {
-        let raw = Some(written.to_string()).filter(|written| !written.is_empty());
+        let raw = given.map(str::to_string).or_else(|| Some(written.to_string()).filter(|written| !written.is_empty()));
         return Said { verb: looking_verb(looks, state).to_string(), object, looks: Some(looks), raw };
     }
     // What a search was for is its pattern and its places, not the flags and the quotes of the command line that Claude Code words it as, and the
@@ -317,9 +342,27 @@ pub fn described_words(tool: &Tool, purpose: Option<&str>) -> Option<String> {
     Some(format!("{} {purpose}", row.verb))
 }
 
-/// The command of a call of the `execute` kind as the agent worded it: its title without the verb that may stand before it (`Run`, `bash`, `$`) and without the backticks that
-/// an adapter puts round it. Empty where the title says no command, only the name of the tool (`Terminal`) or words of the agent's own (`Checking git status`).
+/// The command of a call of the `execute` kind as the agent worded it: the command it gave beside its title where the title is no command line (`given_command`), and else the
+/// title without the verb that may stand before it (`Run`, `bash`, `$`) and without the backticks that an adapter puts round it. Empty where the title says no command, only the
+/// name of the tool (`Terminal`) or words of the agent's own (`Checking git status`).
 pub fn written(tool: &Tool) -> &str {
+    given_command(tool).unwrap_or_else(|| command_of_title(tool))
+}
+
+/// The command that a call of the `execute` kind was given beside a title that is no command line (`Tool::args`): omp words a call of its shell by what it is for
+/// (`Running deploy`, `Checking the build`) and says the command itself apart, so the card that the row opens to holds that line. None for a call of another kind, for one of a tool
+/// of a server (what it was given is no command line), for a title that says the very command already (`Run ls -la`, backticks, `Bash:`), and for a call given none or only space.
+fn given_command(tool: &Tool) -> Option<&str> {
+    if tool.kind != "execute" || server_of(tool.title.trim()).is_some() {
+        return None;
+    }
+    let given = tool.args.as_deref()?.trim().trim_matches('`').trim();
+    (!given.is_empty() && given != command_of_title(tool)).then_some(given)
+}
+
+/// The command that the title of a call of the `execute` kind says: the title without the verb that may stand before it (`Run`, `bash`, `$`) and without the backticks that an
+/// adapter puts round it. Empty where the title says no command, only the name of the tool (`Terminal`) or words of the agent's own (`Checking git status`).
+fn command_of_title(tool: &Tool) -> &str {
     let title = tool.title.trim();
     // The order of `said`: a verb of a command (`Run`, `Bash:`) is taken off first, and only a title that does not begin with one can be words with a verb of their own.
     let command = match first_word(title) {
@@ -1372,6 +1415,8 @@ mod disk_failure_tests;
 #[cfg(test)]
 mod command_looks_tests;
 #[cfg(test)]
+mod omp_command_tests;
+#[cfg(test)]
 mod binary_words_tests;
 #[cfg(test)]
 mod byte_order_mark_tests;
@@ -1383,6 +1428,8 @@ mod made_file_tests;
 mod odd_names_tests;
 #[cfg(test)]
 mod windows_places_tests;
+#[cfg(test)]
+mod call_verbs_tests;
 #[cfg(test)]
 mod command_follow_tests;
 #[cfg(test)]
