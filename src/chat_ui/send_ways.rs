@@ -85,6 +85,9 @@ pub(super) struct SendFacts {
     pub(super) takes_files: bool,
     /// The message that is written has files with it.
     pub(super) files: bool,
+    /// The message that is written begins with `/` and no command of the window's own takes it (`ChatView::agent_command`): it is a command of the agent's screen, which the agent runs
+    /// as its next prompt and does not run where it is put into the turn that is at work as words. It waits for the end of the turn, whatever key sends it.
+    pub(super) slash: bool,
     /// What the person chose for the keys.
     pub(super) choice: Choice,
 }
@@ -99,14 +102,16 @@ impl SendFacts {
             steers: log.send_now_tip().is_none(),
             takes_files: log.takes_in_turn,
             files,
+            // What is written is not known here: the field says it (`ChatView::send_facts`).
+            slash: false,
             choice,
         }
     }
 
     /// Whether Command and Return may take the message into the turn: the agent does it, the turn is neither ending nor waiting for an answer, and the
-    /// message is of a kind that the agent takes in.
+    /// message is of a kind that the agent takes in (not a command of the agent's screen, and files only where the agent takes them).
     pub(super) fn may_steer(self) -> bool {
-        self.steers && !self.stopping && !self.asked && (!self.files || self.takes_files)
+        self.steers && !self.stopping && !self.asked && !self.slash && (!self.files || self.takes_files)
     }
 }
 
@@ -149,8 +154,8 @@ pub(super) fn ways(facts: SendFacts) -> Ways {
 }
 
 /// The line under the rows of the tip where Command and Return queues as Return does and the person may wonder why: the agent has no way to take a
-/// message into a turn, or has none for files. None where the reason is plain (a turn that is being stopped, a question that waits) or where there
-/// is no wonder.
+/// message into a turn, or has none for files, or the message is a command of the agent's screen (`/compact`). None where the reason is plain (a turn that
+/// is being stopped, a question that waits) or where there is no wonder.
 pub(super) fn why_it_waits(facts: SendFacts) -> Option<&'static str> {
     if !facts.working || facts.stopping || facts.asked || facts.may_steer() {
         return None;
@@ -159,13 +164,21 @@ pub(super) fn why_it_waits(facts: SendFacts) -> Option<&'static str> {
     if facts.choice.with == SendWith::CommandReturn && facts.choice.at_work == SendWhileWorking::Queue {
         return None;
     }
-    Some(if facts.steers { tr!(FILES_WAIT) } else { tr!(TURN_END_ONLY) })
+    Some(if !facts.steers {
+        tr!(TURN_END_ONLY)
+    } else if facts.slash {
+        tr!(SLASH_WAITS)
+    } else {
+        tr!(FILES_WAIT)
+    })
 }
 
 /// For an agent that has no way to take a message into a turn.
 pub(super) const TURN_END_ONLY: &str = tr_const!("This agent takes it only when its turn ends");
 /// For an agent that takes words into a turn and not files (Codex, omp).
 pub(super) const FILES_WAIT: &str = tr_const!("Files wait for the turn to end");
+/// For a message that is a command of the agent's screen (`/compact`): the agent runs it as a prompt, so it waits for the turn to end.
+pub(super) const SLASH_WAITS: &str = tr_const!("A / command waits for the turn to end");
 
 /// The keys of the tip, as the system says them: a Mac's glyphs, and on a PC the chord that the field takes there (`keymap::live::chord_or`). The field reads Return, Command and
 /// Return (the library's secondary key: Control on a PC) and Shift and Return.
@@ -230,8 +243,8 @@ impl ChatView {
         let stopping = self.stopping(cx);
         let choice = self.send_choice;
         match self.terminal.read(cx).chat() {
-            Some(log) => SendFacts::of(log, files, stopping, choice),
-            None => SendFacts { working: false, stopping, asked: false, steers: false, takes_files: false, files, choice },
+            Some(log) => SendFacts { slash: self.agent_command(cx), ..SendFacts::of(log, files, stopping, choice) },
+            None => SendFacts { working: false, stopping, asked: false, steers: false, takes_files: false, files, slash: false, choice },
         }
     }
 
@@ -287,7 +300,7 @@ mod tests {
     use super::*;
 
     /// A turn at work, an agent that steers the words of a message, and a message of words alone.
-    const STEERS: SendFacts = SendFacts { working: true, stopping: false, asked: false, steers: true, takes_files: false, files: false, choice: Choice::TODAY };
+    const STEERS: SendFacts = SendFacts { working: true, stopping: false, asked: false, steers: true, takes_files: false, files: false, slash: false, choice: Choice::TODAY };
 
     /// The same facts for a person who chose these keys.
     fn chose(facts: SendFacts, with: SendWith, at_work: SendWhileWorking) -> SendFacts {
@@ -331,6 +344,30 @@ mod tests {
         let facts = SendFacts { asked: true, ..STEERS };
         assert_eq!(ways(facts), Ways { plain: SendAs::Queue, command: SendAs::Queue });
         assert_eq!(tip(facts).hint, None, "the card says what waits");
+    }
+
+    #[test]
+    fn a_command_of_the_agent_waits_for_the_turn_whatever_key_sent_it() {
+        // `/compact` and the like go to the agent as its next prompt: put into the turn as words they are words, and not the command.
+        let slash = SendFacts { slash: true, ..STEERS };
+        assert_eq!(ways(slash), Ways { plain: SendAs::Queue, command: SendAs::Queue }, "Command and Return, which steers words, queues it as Return does");
+        // Where the person chose that the key that sends steers, and where Command and Return is that key, it is still the end of the turn that it waits for.
+        for with in [SendWith::Return, SendWith::CommandReturn] {
+            let facts = chose(slash, with, SendWhileWorking::Steer);
+            assert_eq!(ways(facts), Ways { plain: SendAs::Queue, command: SendAs::Queue }, "{with:?}");
+        }
+        // The tip says so, in the line that tells why a key queues; where nothing is at work and where the reason is plain it says nothing new.
+        assert_eq!(tip(slash).hint, Some(SLASH_WAITS));
+        assert_eq!(rows_of(slash), ["Queue \u{21a9}", "Queue \u{2318}\u{21a9}", "New line \u{21e7}\u{21a9}"]);
+        assert_eq!(ways(SendFacts { working: false, ..slash }), Ways { plain: SendAs::Send, command: SendAs::Send });
+        assert_eq!(tip(SendFacts { working: false, ..slash }).hint, None);
+        assert_eq!(tip(SendFacts { stopping: true, ..slash }).hint, None);
+        assert_eq!(tip(SendFacts { asked: true, ..slash }).hint, None);
+        // Where Command and Return is the one key that sends and it was asked to queue, it is queued as asked: nothing to wonder at.
+        assert_eq!(tip(chose(slash, SendWith::CommandReturn, SendWhileWorking::Queue)).hint, None);
+        // An agent that cannot steer says what it said before, and a message that is no command steers as it did.
+        assert_eq!(tip(SendFacts { steers: false, ..slash }).hint, Some(TURN_END_ONLY));
+        assert_eq!(ways(STEERS).command, SendAs::Steer);
     }
 
     #[test]
@@ -386,7 +423,7 @@ mod tests {
 
     #[test]
     fn the_words_of_the_tip_are_plain_and_short() {
-        for words in [TURN_END_ONLY, FILES_WAIT] {
+        for words in [TURN_END_ONLY, FILES_WAIT, SLASH_WAITS] {
             assert!(words.chars().count() <= 44, "a tip is one line: {words}");
             assert!(!words.contains('!') && words.is_ascii(), "{words}");
         }

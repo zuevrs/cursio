@@ -445,10 +445,30 @@ fn first_line(bytes: &[u8]) -> String {
     cut
 }
 
+/// The one line of warning that a program said and still came out well, for a quiet line under the result (b3217, b3233): the first line that it said on its error stream, and where it said none
+/// there, the first on the other that begins with the word `warning` (any case, a mark or a bracket before it is no matter). A confirmation is no warning, and a program that said nothing has
+/// none. It is made as the line of a failure is (`first_line`): the secrets out of it, the controls gone, cut at a whole cluster.
+fn warning_of(out: &[u8], err: &[u8]) -> String {
+    let said = crate::acp::program_text(out);
+    let warns: Vec<&str> = said.lines().filter(|line| line.trim_start_matches(|letter: char| !letter.is_alphanumeric()).to_ascii_lowercase().starts_with("warn")).collect();
+    [first_line(err), first_line(warns.join("\n").as_bytes())].into_iter().find(|line| !line.is_empty()).unwrap_or_default()
+}
+
 /// Runs a command of an agent's, and says how it came out. The program has no terminal to ask a person on (it leads a session of its own, as
 /// git does) and nothing to read, and it has `patience()` to end in: past that, it and what it started are ended. A failure is told in one
 /// line, the program's own words where it has any.
 pub(crate) fn run(program: &Path, words: &[String]) -> Result<String, String> {
+    heard(program, words).map(|heard| heard.said)
+}
+
+/// What a program that came out well said: its words, which `run` gives, and the warning in them, where there was one (`warning_of`).
+struct Heard {
+    said: String,
+    warning: String,
+}
+
+/// `run`, with the warning that a program that came out well said kept beside its words, for the caller that tells it (`change_one`).
+fn heard(program: &Path, words: &[String]) -> Result<Heard, String> {
     let mut command = crate::os_exec::command(program);
     command.args(words).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     crate::gitops::lead_group(&mut command);
@@ -471,7 +491,7 @@ pub(crate) fn run(program: &Path, words: &[String]) -> Result<String, String> {
     let until = Instant::now() + crate::gitops::GRACE;
     let (out, err) = (out.take(until), err.take(until));
     if status.success() {
-        return Ok(crate::acp::program_text(&out.bytes).trim().to_string());
+        return Ok(Heard { said: crate::acp::program_text(&out.bytes).trim().to_string(), warning: warning_of(&out.bytes, &err.bytes) });
     }
     let why = [first_line(&err.bytes), first_line(&out.bytes)].into_iter().find(|why| !why.is_empty());
     Err(why.unwrap_or_else(|| format!("it failed ({})", status.code().unwrap_or(-1))))
@@ -677,12 +697,18 @@ pub fn change_one(agent: Agent, remove: bool, dry: bool, all: bool, serve: &[Str
         }
         return out;
     }
-    match run(&program, &put_on) {
-        Ok(_) => out.push(Line::said(format!(
-            "{}: Cursio's tools are on its list ({} mcp{shown_serve}); it takes them up the next time it starts",
-            agent.title(),
-            exe.display()
-        ))),
+    match heard(&program, &put_on) {
+        Ok(heard) => {
+            out.push(Line::said(format!(
+                "{}: Cursio's tools are on its list ({} mcp{shown_serve}); it takes them up the next time it starts",
+                agent.title(),
+                exe.display()
+            )));
+            // A warning that it said where it came out well (a server that the organization turned off is written to the list and not loaded) is shown under the result, as a quiet line, and not lost.
+            if !heard.warning.is_empty() {
+                out.push(Line::said(format!("{}: {}", agent.title(), heard.warning)));
+            }
+        }
         Err(why) => out.push(Line::failed(format!("{}: {why}", agent.title()))),
     }
     out

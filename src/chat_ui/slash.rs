@@ -76,6 +76,21 @@ impl ChatView {
         }
     }
 
+    /// Whether what is written is a message that begins with `/` and that no command of the window's own takes: a command of the agent's screen, which goes to the agent as it was typed
+    /// (`run_typed` leaves it as it is). The agent runs it as its next prompt and not as words that are put into the turn that is at work, so it waits for the end of the turn whatever key sends it
+    /// (`send_ways`).
+    pub(super) fn agent_command(&self, cx: &App) -> bool {
+        let value = self.composer.read(cx).value();
+        let text = value.trim();
+        if !text.starts_with('/') {
+            return false;
+        }
+        // Where there is no Thread to run a command in, the window runs none, and the words are the agent's.
+        let Some(talk) = self.talk(cx) else { return true };
+        let skills = self.mentions.skills.clone().unwrap_or_default();
+        slash_doors::typed(&talk, &skills, text).is_none() && chat_offer::said(&talk, &skills, text) == Said::Agent
+    }
+
     /// A command of the agent's own screen that is typed with files in the message: the files are no reason for the model to be told it in
     /// words. The Thread says where it is, and the field keeps the words and the files, which nothing was done with. Whether it was one.
     pub(super) fn hold_screen_command(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {

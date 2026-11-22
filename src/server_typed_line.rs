@@ -7,8 +7,11 @@
 //! The keys of a line editor that are followed exactly are the characters (they go in at the cursor), Backspace and Delete, the arrows, Home and End and their Control forms
 //! (`ctrl-a`, `ctrl-e`, `ctrl-b`, `ctrl-f`, `ctrl-h`, `ctrl-d`); Return ends the line (unless a backslash or an open quote goes on with it, which the next piece does) and Control-C
 //! drops it. A key that makes text this reader cannot follow (completion, history, the kill ring, transposing, a key with Alt) does not guess: the line is then read twice, as what
-//! the followed keys made of it and as everything that was typed into it in the order it came, and the higher reading is the line's, which is never less of what was typed. The
-//! deletions that are not followed (`ctrl-u`, `ctrl-k`, `ctrl-w`) delete nothing here, so a line that is read has at least the characters that the shell has.
+//! the followed keys made of it and as everything that was typed into it in the order it came, and the higher reading is the line's, which is never less of what was typed. A key that takes
+//! text OUT is not covered by that: the shell then holds less than is read, and what it holds can be a start that a `#`, a quote or a word that the key took out hid from every reading
+//! (`echo # `, Control-U, `claude --dangerously-skip-permissions` reads as a note after `echo` and runs as the start). The deletions are not followed (`ctrl-u`, `ctrl-w`, `ctrl-k`, `alt-d`,
+//! `alt-backspace`: the shells differ on where each cuts, and no name is in the text that is left to find what it reveals), so a line that one of them may have cut, which had text for the
+//! key to take (`Line::killed`), asks for full access whatever it names, as a line that was cut at its front and names an agent does. A key with nothing to take takes nothing.
 //! A line of more than `MOST` characters is not kept whole: what is cut off at its front is looked at for the name of an agent (`Line::named`) before it goes, and a line that was cut and
 //! names an agent asks for full access, as a line that a bound of the reader cut does (`power::names_an_agent`).
 //!
@@ -54,6 +57,9 @@ pub(super) struct Line {
     cut: bool,
     /// Whether what was cut off names an agent (or may: the end of it and the beginning of what is kept are looked at together, so that a name that the cut falls in is found).
     named: bool,
+    /// Whether a key that takes text out of a line (Control-U, Control-W, Control-K, Alt with D or Backspace) came while there was text for it to take: the shell may hold less than is
+    /// read, and the line asks for full access (`Typing::floor`). A key where there is nothing to take does not set it.
+    killed: bool,
 }
 
 /// What typing something makes of a pane's line: the lines that the shell is given to run and the one that it is left holding, as texts to read, and the line that the pane holds
@@ -68,6 +74,8 @@ pub(super) struct Typing {
     cut: bool,
     /// Whether what was cut off names an agent.
     named: bool,
+    /// Whether a key may have taken text out of any of them (`Line::killed`).
+    killed: bool,
     /// The line that the pane holds once all of it is typed.
     pub(super) after: Line,
     /// The right to write into the pane that this typing took when it read the line, held until the piece is written (`Server::keep_typing` gives it back for the call to hold) or until the
@@ -134,9 +142,10 @@ pub(super) enum Typed<'a> {
 
 impl Typing {
     /// The least that a reading of these lines asks for: full access where the front of a line was cut off and the line names an agent anywhere (what was cut off, or what is left), for
-    /// what stood in the part that is not here is not known and a helper never starts with more power than its Manager; nothing that is known otherwise.
+    /// what stood in the part that is not here is not known and a helper never starts with more power than its Manager; and full access where a key may have taken text out of a line,
+    /// whatever the line names, for what the shell runs is then what is left of it, which no reading of what was typed has; nothing that is known otherwise.
     pub(super) fn floor(&self) -> power::Level {
-        if self.cut && (self.named || power::names_an_agent(&self.text())) { power::Level::Full } else { power::Level::Unknown }
+        if self.killed || (self.cut && (self.named || power::names_an_agent(&self.text()))) { power::Level::Full } else { power::Level::Unknown }
     }
 
     /// The lines as one text for the reader of a start, whose commands are the reader's own to find (`power::asked_by`).
@@ -144,10 +153,11 @@ impl Typing {
         self.reads.join("\n")
     }
 
-    /// What was cut off and what it names, kept for the end of the typing.
+    /// What was cut off and what it names, and whether a key may have cut the line, kept for the end of the typing.
     fn cut_off(&mut self, line: &Line) {
         self.cut |= line.cut;
         self.named |= line.named;
+        self.killed |= line.killed;
     }
 }
 
@@ -167,7 +177,10 @@ impl Line {
                 typing.reads.push(whole.clone());
                 typing.cut |= cut;
                 typing.named |= cut && power::names_an_agent(last);
-                line = if *enter || last.is_empty() { Line::default() } else { Line { cursor: tail.len(), chars: tail.clone(), stream: tail, lost: true, cut, named: cut && typing.named } };
+                // Whether a key that takes text out is in a paste that is not followed is not worked out: where one is in it, it is taken to have had text to take.
+                typing.killed |= line.killed || holds_kill(text);
+                let killed = (line.killed && !text.contains(['\n', '\r'])) || holds_kill(last);
+                line = if *enter || last.is_empty() { Line::default() } else { Line { cursor: tail.len(), chars: tail.clone(), stream: tail, lost: true, cut, named: cut && typing.named, killed } };
                 typing.after = line;
                 return typing;
             }
@@ -231,6 +244,8 @@ impl Line {
                 '\x06' => self.cursor = (self.cursor + 1).min(self.chars.len()),
                 '\x7f' | '\x08' => self.backspace(),
                 '\x04' => self.delete(),
+                // The keys that take text out of the line are not followed either, and a line that one of them may have cut is marked (`kill`).
+                '\x15' | '\x17' | '\x0b' => self.kill(ch),
                 // A tab completes, and every other control character is a key of the line editor that this reader does not follow.
                 ch if ch.is_control() => self.lost = true,
                 ch => self.insert(ch),
@@ -258,6 +273,8 @@ impl Line {
                     (Some('H'), "") | (Some('~'), "1" | "7") => self.cursor = 0,
                     (Some('F'), "") | (Some('~'), "4" | "8") => self.cursor = self.chars.len(),
                     (Some('~'), "3") => self.delete(),
+                    // Alt with Delete: the word after the cursor.
+                    (Some('~'), "3;3") => self.kill('d'),
                     _ => self.lost = true,
                 }
             }
@@ -271,6 +288,11 @@ impl Line {
                     _ => self.lost = true,
                 }
             }
+            // Alt with D takes the word after the cursor, and Alt with Backspace the word before it.
+            Some(key @ ('d' | 'D' | '\x7f' | '\x08')) => {
+                chars.next();
+                self.kill(key);
+            }
             Some(_) => {
                 chars.next();
                 self.lost = true;
@@ -278,6 +300,18 @@ impl Line {
             // An Escape by itself changes nothing in a line.
             None => {}
         }
+    }
+
+    /// A key that takes text out of the line, which is not followed: the line is read as it is and as everything that was typed into it (`lost`), and it is marked (`killed`) where the key had
+    /// text to take. Control-U takes what is before the cursor in one shell and the whole line in another, so any text in the line is text for it; Control-W and Alt with Backspace take a
+    /// word before the cursor, so there has to be text before it; Control-K and Alt with D take what is after the cursor.
+    fn kill(&mut self, key: char) {
+        self.lost = true;
+        self.killed |= match key {
+            '\x15' => !self.chars.is_empty(),
+            '\x17' | '\x7f' | '\x08' => self.cursor > 0,
+            _ => self.cursor < self.chars.len(),
+        };
     }
 
     /// A character goes in at the cursor. What is past twice `MOST` is cut off at the front (down to `MOST`, so that a long line costs no more for each character than a short one),
@@ -327,6 +361,11 @@ impl Line {
             *self = Line::default();
         }
     }
+}
+
+/// Whether `text` has a key that takes text out of a line in it: Control-U, Control-W or Control-K, or an Escape and then D or Backspace (Alt with them), or Alt with Delete.
+fn holds_kill(text: &str) -> bool {
+    text.contains(['\x15', '\x17', '\x0b']) || ["\x1bd", "\x1bD", "\x1b\x7f", "\x1b\x08", "\x1b[3;3~"].iter().any(|key| text.contains(key))
 }
 
 /// Whether the first `past` characters of `chars` name an agent, with the few that follow them, so that a name that the cut falls in is found.
