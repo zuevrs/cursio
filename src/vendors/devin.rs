@@ -42,7 +42,7 @@ const CUSTOMIZE: super::customize::Customize = {
 };
 
 /// How Devin lists its sessions: Cursio reads no file of Devin's (they are in `~/.local/share/devin/cli/sessions.db`, SQLite, SEEN, and nothing here reads that), and Devin says what it has when it is asked (ACP `session/list`, which
-/// its `initialize` advertises as Gemini CLI's and Droid's do, and whose answer `asked` keeps).
+/// its `initialize` advertises (SEEN on devin 3000.14.30821, 2026-11-21: `list` stands with `additionalDirectories`, `close` and `delete` among its session capabilities), which was not sent to a real Devin, and whose answer `asked` keeps).
 pub struct DevinAsked;
 
 pub static ASKED: DevinAsked = DevinAsked;
@@ -309,7 +309,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // ask. Nothing in it asks for a quirk, so the card keeps `NO_QUIRKS`: `acp/tests/devin_read_turn.rs` gives the engine those frames as the program sent them (the record cut each at 300
     // characters, so the `rawInput` of the call is not in the test) and pins that one row begins and ends and nobody is asked. How a COMMAND's result is worded was not in that turn.
     acp_quirks: &super::NO_QUIRKS,
-    // Its sessions are the ones it says it has when it is asked, as Gemini CLI's and Droid's are (`ASKED` above): the Sessions panel lists them and a row goes back to one by `session.resume_words`.
+    // Its sessions are the ones it says it has when it is asked (`ASKED` above; its `initialize` advertises `session/list`, SEEN on 3000.14.30821, and no `session/list` was sent to it): the Sessions panel lists them and a row goes back to one by `session.resume_words`.
     asked_sessions: Some(&ASKED),
     mark: super::VendorMark {
         ink: super::MarkInk::Mono,
