@@ -53,7 +53,8 @@ fn the_reference_says_what_the_key_does_and_what_its_default_is() {
     for word in ["| `\"thread\"` |", "`thread`", "`terminal`", "\u{2325}\u{2318}T", "\u{2325}\u{2318}N", "CURSIO_SCRIPT"] {
         assert!(row.contains(word), "the row of new_tab does not say {word}: {row}");
     }
-    for keys in ["| New Thread | \u{2325}\u{2318}N |", "| New Terminal | \u{2325}\u{2318}T |"] {
+    // Mended to the new fact: since the keys of bf1e15dc8 a new Thread has a second way, Command-N, and the table says it.
+    for keys in ["| New Thread | \u{2325}\u{2318}N or \u{2318}N |", "| New Terminal | \u{2325}\u{2318}T |"] {
         assert!(REFERENCE.lines().any(|line| line == keys), "the shortcuts table has no line {keys}");
     }
 }
