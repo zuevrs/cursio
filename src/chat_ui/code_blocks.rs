@@ -1043,14 +1043,14 @@ pub(crate) fn prose_style_for(theme: Theme, words: &str, narrow: bool) -> TextVi
     prose_style(theme).table(table).table_cell(table_cell().whitespace_nowrap())
 }
 
-/// How big a heading of this level is: a step for each level, as far as the words that it stands over (the prose is 15: the first three
-/// levels are 24, 19 and 16.5, Cursor's glass steps, and the others are the size of the words; they were 22, 18 and 16 over a prose of 14,
-/// and 20, 17 and 15.5 over one of 13).
+/// How much bigger than the Thread's text each of the first three levels of heading is, as a multiple of it (`PROSE`): the sizes of the headings are these times the text, so that a
+/// heading follows the text where the text changes size. The other levels are the size of the text.
+pub(super) const HEADING_STEPS: [f32; 3] = [1.428, 1.318, 1.214];
+
+/// How big a heading of this level is: a step of `HEADING_STEPS` over the words that it stands over for each of the first three levels, and the size of the words for the others.
 pub(super) fn heading_size(level: u8) -> f32 {
     match level {
-        1 => 24.0,
-        2 => 19.0,
-        3 => 16.5,
+        1..=3 => PROSE * HEADING_STEPS[usize::from(level) - 1],
         _ => PROSE,
     }
 }
@@ -1058,9 +1058,9 @@ pub(super) fn heading_size(level: u8) -> f32 {
 /// The line of a heading as a multiple of its size: Cursor's glass headings are set on 1.3.
 pub(super) const HEADING_LINE: f32 = 1.3;
 
-/// How tall one line of a heading of this level is, in whole points: `HEADING_LINE` of its size, to the nearest point (31 for the 24, 25 for the 19, 21 for the 16.5 and 20 for the
-/// words' own 15). GPUI draws a line at the half point at the finest, so a heading of 19 on 1.3 (24.7) stood 24.5 high, one of 16.5 (21.45) 21.5 and one of 15 (19.5) 19.5, and every
-/// row under a heading was a half point off the whole points that the lines of the prose (24) and of a row of work (22 in a box of 26) stand on.
+/// How tall one line of a heading of this level is, in whole points: `HEADING_LINE` of its size, to the nearest point. GPUI draws a line at the half point at the finest, so a
+/// heading on 1.3 of a size that is not whole stood a half point off, and every row under a heading was a half point off the whole points that the lines of the prose (24) and of a row of
+/// work (22 in a box of 26) stand on.
 pub(super) fn heading_line(level: u8) -> f32 {
     (heading_size(level) * HEADING_LINE + 0.5).floor()
 }
@@ -1112,7 +1112,7 @@ pub(super) fn shared_block_view(
                 .w_full()
                 .text_size(px(heading_size(*level)))
                 .font_weight(FontWeight::SEMIBOLD)
-                // A line of whole points (`heading_line`): 1.3 of 19 is 24.7, which GPUI draws as 24.5.
+                // A line of whole points (`heading_line`): 1.3 of a size is not a whole number of points, which GPUI draws at the half point at the finest.
                 .line_height(px(heading_line(*level)))
                 .child(prose_view_moving(("said-head", id), words.clone(), theme, view, motion, narrow)),
             move || format!("chat-heading-{id}"),
