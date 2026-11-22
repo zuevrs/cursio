@@ -47,8 +47,8 @@ const CUSTOMIZE: super::customize::Customize = {
         // own folder (`library_skills.rs`) and the first screen's Continue link the Cursio skill there (`welcome/plan.rs`). The guide says nothing of whether Grok follows a link that leaves `skills/`, and
         // `09-plugins.md` (Troubleshooting) says it does NOT load a plugin's skill that links outside the plugin: so that is a question for one real run and for the owner, not a side effect of a cell.
         skills: Cell::Unknown,
-        // `07-mcp-servers.md`: TOML in `~/.grok/config.toml` and `.grok/config.toml`, which `grok mcp add` writes (SEEN, `mcp_config_rel` below). Unknown because the reader of a card with no settings
-        // sheet takes a servers file as JSON only (`customize::servers_of`), so a `config.toml` would be drawn as a file that is not JSON.
+        // `07-mcp-servers.md`: TOML in `~/.grok/config.toml` and `.grok/config.toml`, which `grok mcp add` writes (SEEN, `mcp_config_rel` below). Unknown still, though the view reads a servers file as TOML now where a card's shape
+        // says so (`customize::servers_of`): a cell that reads is tied to the card's `mcp_config_rel` (`customize_tests.rs`), and giving the card a file changes what the Tools page says of it (`mcp_setup::apart`).
         servers: Cell::Unknown,
         // `12-project-rules.md`: each `*.md` directly in `rules/` of `$GROK_HOME` (`~/.grok/rules/`) and in `.grok/rules/` of every folder from the repository root to the working folder (a subfolder is
         // not scanned), and the instruction files `CLAUDE.md` ... of each folder, of which the shared rules file of a project is the one that no agent owns.
@@ -167,10 +167,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     logo: "cursio/logo-grok.svg",
     // The MCP group stays empty, and the reasons are code, not a doubt about the file. SEEN (`grok mcp add|disable|remove|list`, a private home, 2026-11-21): MCP is TOML, `~/.grok/config.toml` (`-s user`)
     // or `./.grok/config.toml` (`-s project`): `[mcp_servers.NAME]` with `command`, `args = [...]` and `enabled = true`, a `[mcp_servers.NAME.env]` table for `-e K=v`, and for a URL `url = "..."` (`-t sse`
-    // for SSE) with a `[mcp_servers.NAME.headers]` table for `-H`; `disable` writes `enabled = false` AND a top-level `disabled_mcp_servers = ["NAME"]`; `remove` leaves the file as it was. Filling the group
-    // needs two things outside this card: (1) `customize::servers_of` reads the servers of a card with no settings sheet as JSON only, so Grok's `config.toml` would be drawn as a file that is not JSON,
-    // for every person who has one; (2) the Library writes by `mcp_shape` (`library_mcp.rs`, `library_import.rs`, gated by `mcp_config_rel`), and `CodexToml` writes the headers of a remote server under
-    // Codex's `http_headers` (`library_mcp.rs:87`) where Grok's table is `headers`. `mcp_remote_url_key` and `mcp_entry_has_type` below are the facts that were SEEN and are all that is written.
+    // for SSE) with a `[mcp_servers.NAME.headers]` table for `-H`; `disable` writes `enabled = false` AND a top-level `disabled_mcp_servers = ["NAME"]`; `remove` leaves the file as it was. The two things outside
+    // this card that stood in the way of filling the group are mended: `customize::servers_of` reads a servers file as TOML where the card's shape says so, and `VendorSpec::mcp_headers_key` gives the headers
+    // of a remote server as `headers` for this card, where Codex's TOML says `http_headers`. What is left is a choice and no longer a fault of code: a card that names its file is no longer told apart on the
+    // Tools page by the sentence for a card with no place (`mcp_setup::apart`), and the Library, which gives servers to the agents of its own list (`library::Agent`), does not list Grok. `mcp_remote_url_key`
+    // and `mcp_entry_has_type` below are the facts that were SEEN and are all that is written.
     mcp_config_rel: None,
     mcp_config_alt_rels: &[],
     mcp_config_in_home_root: false,

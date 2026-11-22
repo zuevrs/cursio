@@ -30,7 +30,7 @@ use serde_json::Value;
 use crate::agent_sheet::{Facts, Places};
 use crate::library::{Agent, Folders, Library, State};
 use crate::vendors::customize::{self as cards, Base, HookShape, Kind, Shape, Spot};
-use crate::vendors::{VendorId, VendorSpec};
+use crate::vendors::{McpConfigShape, VendorId, VendorSpec};
 
 /// The most bytes of a file that are read: what its head says is a name and a line.
 pub const MOST_HEAD: usize = 4 * 1024;
@@ -606,6 +606,20 @@ fn read_json(path: &Path) -> Result<Option<Value>, String> {
     serde_json::from_str(&text).map(Some).map_err(|_| "is not valid JSON".to_string())
 }
 
+/// The servers that a TOML file lists under the card's key (`[mcp_servers.NAME]`), each with its table as JSON: none when the file is not there or lists none, or why it cannot be had.
+/// As with JSON, nothing of what the file holds is said when it is not valid: the parser's own words may carry a piece of a value, and a header may be a token.
+fn read_toml_servers(card: &VendorSpec, path: &Path) -> Result<Vec<(String, Value)>, String> {
+    let Some(text) = read_small_text(path)? else { return Ok(Vec::new()) };
+    let table: toml::Table = toml::from_str(&text).map_err(|_| "is not valid TOML".to_string())?;
+    match table.get(card.mcp_top_key()) {
+        None => Ok(Vec::new()),
+        Some(toml::Value::Table(servers)) => {
+            Ok(servers.iter().map(|(name, entry)| (name.clone(), serde_json::to_value(entry).unwrap_or(Value::Null))).collect())
+        }
+        Some(_) => Err(format!("has a `{}` that is not a table", card.mcp_top_key())),
+    }
+}
+
 /// The file's JSON, or a note that says why it is not read.
 fn json_or_note(world: &World, card: &VendorSpec, kind: Kind, file: &Path, notes: &mut Vec<Note>) -> Option<Value> {
     match read_json(file) {
@@ -689,13 +703,25 @@ fn servers_of(world: &World, card: &VendorSpec, here: &[VendorId], out: &mut Vec
         }
         return;
     }
-    // An agent with no settings sheet (omp): each file it reads as JSON, names and starts only.
+    // An agent with no settings sheet (omp): each file it reads as JSON, or as TOML where its card says that the agent keeps its servers so, names and starts only.
     let mut listed = 0;
     for (file, scope) in server_files(world, card) {
-        let Some(root) = json_or_note(world, card, Kind::Servers, &file, notes) else { continue };
-        let Some(servers) = root.get(card.mcp_top_key()).and_then(Value::as_object) else { continue };
-        for (name, entry) in servers.iter().take(MOST_PER_AGENT - listed) {
-            out.push(server_entry(here, card, name.clone(), how_it_runs(entry, card.mcp_remote_url_key), scope, false, Some(file.clone())));
+        let room = MOST_PER_AGENT - listed;
+        let found: Vec<(String, Value)> = if card.mcp_shape == Some(McpConfigShape::CodexToml) {
+            match read_toml_servers(card, &file) {
+                Ok(found) => found.into_iter().take(room).collect(),
+                Err(why) => {
+                    notes.push(Note { agent: Some(card.id), kind: Kind::Servers, text: format!("{} {why}", world.tilde(&file)) });
+                    continue;
+                }
+            }
+        } else {
+            let Some(root) = json_or_note(world, card, Kind::Servers, &file, notes) else { continue };
+            let Some(servers) = root.get(card.mcp_top_key()).and_then(Value::as_object) else { continue };
+            servers.iter().take(room).map(|(name, entry)| (name.clone(), entry.clone())).collect()
+        };
+        for (name, entry) in found {
+            out.push(server_entry(here, card, name, how_it_runs(&entry, card.mcp_remote_url_key), scope, false, Some(file.clone())));
             listed += 1;
         }
     }
@@ -1095,3 +1121,5 @@ mod read_json_tests;
 mod library_link_tests;
 #[cfg(all(test, windows))]
 mod locked_file_tests;
+#[cfg(test)]
+mod toml_servers_tests;

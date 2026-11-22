@@ -1683,6 +1683,15 @@ impl VendorSpec {
         }
     }
 
+    /// The key under which this agent's file lists the headers of a remote server: Codex's TOML calls them `http_headers`, every other list `headers`, and so does the TOML table of an
+    /// agent that is not Codex (Grok's `[mcp_servers.NAME.headers]`). It is a fact of the agent and not of the file's shape, and a method and not a field so that no other card is touched.
+    pub const fn mcp_headers_key(&self) -> &'static str {
+        match self.id {
+            VendorId::Codex => "http_headers",
+            _ => "headers",
+        }
+    }
+
     /// How a Stop is typed into this agent's own screen. An agent that ends its turn on one Escape has `TerminalStop::ONE`; one that needs
     /// more says so in its own file (`opencode::TERMINAL_STOP`) and has its line here. It is a method and not a field of the card so that
     /// no other agent's card is touched by it.
