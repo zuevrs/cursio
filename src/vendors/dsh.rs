@@ -129,8 +129,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     // which `update_version::is_newer` tells apart (`0.1.5-rc.2` is older than `0.2.2-rc.5`, which is not older than itself).
     update_feed: super::update_feed::Feed::Npm("@deepseek-ai/dsh"),
     // None: its own `--help` (read 2026-10-28) names no command that updates it, only `web` and `plugin`, so no line is the agent's own word (a card's line runs the agent's own program:
-    // `update_feed_tests`). A newer one is told and has no button, as Gemini CLI's is. Owed: whether its install line, `npm install -g @deepseek-ai/dsh`, which fetches the newest as well, may
-    // stand as the button.
+    // `update_feed_tests`). A newer one is told and has no button, as Gemini CLI's is. Owed: whether its install line (the card's `install` below: `npm install -g @deepseek-ai/dsh`, which fetches
+    // the newest as well) may stand as the button too.
     update_line: None,
     // Its mode `plan`: "Read-only planning mode" (its power is still `unknown`: only its mode is named here).
     side: Some(super::side::plan(
@@ -147,8 +147,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     // dsh's ACP profile has no tool that asks the person: a call of `ask_user_question` ended in an empty answer and then `unknown tool` (the
     // same picture). So Cursio gives it its own.
     lacks_question_tool: true,
-    // No way is known to be right for dsh either: the first screen never showed one.
-    install: &[],
+    // The line of an npm package, SEEN 2026-11-21 in the registry: `@deepseek-ai/dsh` (MIT) gives the program `dsh`, so `npm install -g @deepseek-ai/dsh` is how it is put on a computer that has
+    // npm. Shown, copied or typed into a tab, never run by Cursio. NEVER a `brew` line: `brew info dsh` is another program (Dancer's shell), not this one.
+    install: &[super::first_hour::InstallWay { label: "npm", line: "npm install -g @deepseek-ai/dsh" }],
     sign_in: "dsh",
     known_bad: &[],
     first_screen: super::first_hour::FirstScreen {
@@ -185,7 +186,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Its own `--help` names no flag for the model or how much it thinks (its screen is a profile): nothing is put on its line.
     terminal_picks: super::terminal_picks::TerminalPicks::NONE,
     forced_effort: None,
-    // The plan's table (section 4) did not check dsh on Windows: nothing is written.
+    // The plan's table (section 4) did not check dsh on Windows: nothing is written. Its npm line is shown there as it stands, as Grok's and pi's are (the card says nothing of Windows, and a PowerShell,
+    // a `cmd` and a Git Bash all run `npm`).
     windows: super::windows::OnWindows::UNKNOWN,
     // Its screen cannot be started in the Thread's model or level (no flag), and has no mode over ACP. What a request that the screen made ran with is in the session's log
     // (`session_picks_dsh`).

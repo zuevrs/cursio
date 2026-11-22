@@ -59,15 +59,19 @@ fn the_palette_lists_its_screen_and_its_thread_as_one_entry_after_grok() {
     assert_eq!(crate::agents::chat_command_of("Hermes Agent"), Some("hermes acp"));
 }
 
+// Mended to the new fact (the real look of 2026-11-21): the row has the line of its installer (the test was `the_catalogue_has_its_homepage_and_no_line_to_install_it`: its own page gave no line, and a third
+// party's `curl | bash` was not written for it). On Windows the line is not shown, for that script refuses Windows, and the note of the row starts with the words that say where the other installer is.
 #[test]
-fn the_catalogue_has_its_homepage_and_no_line_to_install_it() {
+fn the_catalogue_has_its_homepage_and_the_line_of_its_installer() {
     let entries = crate::catalogue::builtin();
     let entry = entries.iter().find(|entry| entry.name == "Hermes Agent").unwrap_or_else(|| panic!("no entry of Hermes Agent in {:?}", entries.iter().map(|e| &e.name).collect::<Vec<_>>()));
     assert_eq!(entry.homepage, "https://hermes-agent.nousresearch.com/docs/", "where a person is sent to look");
     assert_eq!(entry.kind, crate::catalogue::Kind::Acp);
     assert_eq!(entry.command, ["hermes", "acp"]);
     assert_eq!(entry.needs, "hermes");
-    assert!(entry.how_to_install.is_empty(), "its own page gives no line, and a third party's `curl | bash` is not written for it: {:?}", entry.how_to_install);
+    let shown: Vec<(&str, &str)> = entry.how_to_install.iter().map(|hint| (hint.label.as_str(), hint.command.as_str())).collect();
+    let line = ("curl", "curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash");
+    assert_eq!(shown, if cfg!(windows) { Vec::new() } else { vec![line] }, "the line of its installer, and none on a PC: {shown:?}");
     assert_eq!(entry.id, "hermes-agent");
 }
 

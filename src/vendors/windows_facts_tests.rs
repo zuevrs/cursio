@@ -35,7 +35,8 @@ const PAGES: [Page; 13] = [
     (VendorId::Grok, Way::Unknown, &[], &[], None),
     (VendorId::Dsh, Way::Unknown, &[], &[], None),
     (VendorId::Droid, Way::Unknown, &[], &[], None),
-    // Mended to the new fact: Hermes Agent is the eleventh card, and no saved page of it says anything of Windows, so its row says nothing either.
+    // Mended to the new fact: Hermes Agent is the eleventh card, and no saved page of it says anything of Windows, so its row says nothing either. Mended again (the real look of 2026-11-21): the one
+    // thing that was read is where its installer for Windows is (a script, in the words of its card), which no cell of this row holds.
     (VendorId::Hermes, Way::Unknown, &[], &[], None),
     (VendorId::Antigravity, Way::Native, &[], &[], None),
     (VendorId::Devin, Way::Native, &[], &[], None),
@@ -170,10 +171,11 @@ fn no_row_of_the_agents_page_says_it_needs_wsl_and_a_card_that_has_no_native_way
         // Droid, which says where to look on Windows since its own pack but was left out of this line, for a Mac never reads it): Droid is the third.
         // Mended to the new fact (the card of Devin CLI): its two lines are for a Unix shell too (`curl ... | bash`, `brew`), and no page that was read says how it is put on a PC, so its card says
         // where to look as Cursor Agent's does.
+        // Mended to the new fact (the real look of 2026-11-21): Hermes Agent's card says where its installer for Windows is, in the place of its line (`curl ... | bash` refuses Windows), so it is the fifth.
         assert_eq!(
             wanted.is_some(),
-            (id == VendorId::Cursor || id == VendorId::Droid || id == VendorId::Antigravity || id == VendorId::Devin) && cfg!(windows),
-            "{}: only Cursor Agent, Droid, Antigravity and Devin say where to look",
+            (id == VendorId::Cursor || id == VendorId::Droid || id == VendorId::Hermes || id == VendorId::Antigravity || id == VendorId::Devin) && cfg!(windows),
+            "{}: only Cursor Agent, Droid, Hermes Agent, Antigravity and Devin say where to look",
             spec.display_name
         );
         if let Some(words) = wanted {

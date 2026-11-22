@@ -12,12 +12,13 @@ fn part<'a>(text: &'a str, heading: &str, next: &str) -> &'a str {
     rest.split(next).next().unwrap_or(rest)
 }
 
-/// The agents whose card offers a way for Windows: those that show their `npm` line there, and those that say where to look in the place of a line. What a PC is shown is `windows::install_for`:
-/// the one line that a card names for Windows, and every line of a card that says nothing of Windows (Grok's and pi's only line is `npm`, and it is shown there as it is).
-fn cards_named_for_windows() -> (BTreeSet<&'static str>, Vec<&'static str>) {
+/// The agents whose card offers a way for Windows: those that show their `npm` line there, and those that say where to look in the place of a line (with the words they say, for the sentence that the
+/// page has for each is told by them). What a PC is shown is `windows::install_for`: the one line that a card names for Windows, and every line of a card that says nothing of Windows (Grok's, pi's and dsh's only
+/// line is `npm`, and it is shown there as it is).
+fn cards_named_for_windows() -> (BTreeSet<&'static str>, Vec<(&'static str, &'static str)>) {
     let cards = VendorId::ALL.iter().map(|id| id.spec());
     let npm = cards.clone().filter(|spec| crate::vendors::windows::install_for(spec, true).iter().any(|way| way.label == "npm")).map(|spec| spec.display_name).collect();
-    let look = cards.filter(|spec| spec.windows.install_words.is_some()).map(|spec| spec.display_name).collect();
+    let look = cards.filter_map(|spec| spec.windows.install_words.map(|words| (spec.display_name, words))).collect();
     (npm, look)
 }
 
@@ -36,7 +37,7 @@ fn the_first_pages_say_that_windows_runs_it_which_cards_offer_what_and_that_open
     let line = gaps.lines().find(|line| line.contains("Reveal, Open and Open in Editor")).expect("a line of the list says what Reveal, Open and Open in Editor do on Windows");
     assert!(line.contains("written for Windows") && line.contains("not seen on a PC") && line.contains("Explorer") && line.contains("Notepad"), "{line}");
 
-    // What the cards offer a PC is what the page says they offer: the cards that show their `npm` line there, and the one that names its page and no line. Mended to the new fact (b2827): the
+    // What the cards offer a PC is what the page says they offer: the cards that show their `npm` line there, the one that names its page and no line, and the ones that name their installer and no line. Mended to the new fact (b2827): the
     // set is what a PC is shown (`install_for`) and no longer the cards that name `npm` for Windows, which left out the two that say nothing of Windows and have `npm` for their only line
     // (Grok and pi), and the sentence of the page left them out too.
     let (npm, look) = cards_named_for_windows();
@@ -45,8 +46,11 @@ fn the_first_pages_say_that_windows_runs_it_which_cards_offer_what_and_that_open
     let named: BTreeSet<&str> = clause.split(", ").flat_map(|names| names.split(" and ")).collect();
     assert_eq!(named, npm, "the cards that the page says offer their npm line are the cards that show it on Windows");
     assert!(!look.is_empty(), "a card says where to look for Windows");
-    for name in look {
-        assert!(sentence.contains(&format!("{name}'s card names its page and no line")), "{name}: the README says what its card offers on Windows");
+    // Mended to the new fact (the real look of 2026-11-21): the words of four cards say where the agent's installer for Windows is (Droid's quote Factory's own line), and not where its page is, so the page
+    // says "names its installer" for them and keeps "names its page" for the card whose words still do (Cursor Agent's).
+    for (name, words) in look {
+        let said = if words.starts_with("Its installer for Windows") { "names its installer and no line" } else { "names its page and no line" };
+        assert!(sentence.contains(&format!("{name}'s card {said}")), "{name}: the README says what its card offers on Windows ({said})");
     }
 
     // The files that tell the state of pi and OpenCode have a way for Windows, and the README names them and says what it is only while they do (`plugins.rs` pins the same in

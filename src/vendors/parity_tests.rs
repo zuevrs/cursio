@@ -168,8 +168,6 @@ const OWED: &[(VendorId, &str, Kind, &str)] = &[
     (VendorId::Codex, "question_tool", Kind::ByDesign, "it has `request_user_input` in its Plan mode only, so Cursio gives it its own `ask_user_question` for every other mode"),
     (VendorId::Cursor, "question_tool", Kind::ByDesign, "its own `AskQuestion` is not in its ACP toolset (a real turn of 2026-11-20 said so in both modes), so Cursio gives it its own `ask_user_question` at the address of `--tools all`"),
     (VendorId::Dsh, "question_tool", Kind::ByDesign, "its ACP profile has no tool that asks the person: a call of `ask_user_question` ended in `unknown tool`, so Cursio gives it its own"),
-    (VendorId::Hermes, "install", Kind::Owed, "its own page gives no line, and the one a third party gives is a `curl | bash` that Windows would refuse"),
-    (VendorId::Dsh, "install", Kind::Owed, "no way is known to be right for dsh: the first screen never showed one"),
 ];
 
 /// How many cells are owed (`Kind::Owed`) at the time of this sweep. It only goes DOWN: a line that is mended takes this number down with it, and a line that is added is a card that was
@@ -178,8 +176,8 @@ const OWED: &[(VendorId, &str, Kind, &str)] = &[
 // of Devin's card: its hooks are set up now, six events of a run were seen): the `hooks` lines of Droid, Antigravity and Devin are all out of `OWED`, so eighteen cells are owed and not twenty-one; and the door of Hermes Agent
 // (its sessions are asked of it) takes its `sessions` line out too: seventeen; and the table of power that the card of Grok Build carries takes its `power` line out: sixteen; and the feeds that were read on 2026-11-21
 // (Hermes Agent's repository, dsh's npm package and Droid's page) take their three `update_feed` lines out: thirteen; and the two manifests of the same day (Devin's file and Antigravity's file for each kind
-// of computer) take the last two out: eleven.
-  const MOST_OWED: usize = 11;
+// of computer) take the last two out: eleven; and the installers that the same look read (the npm package of dsh, the script at Hermes Agent's own address) take the two `install` lines out: nine.
+  const MOST_OWED: usize = 9;
 
 /// What the card says in one cell, and, where it says nothing, why.
 struct Cell {

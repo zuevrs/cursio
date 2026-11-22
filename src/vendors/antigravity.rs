@@ -603,7 +603,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     tools_door: super::ToolsDoor::Stdio,
     lacks_question_tool: false,
     // The installer that the real program was put on a Mac with, into `~/.local/bin` (no other way is on a page that was read): shown, copied or typed, never run by
-    // Cursio. It is a line for a Unix shell, so a PC is sent to the homepage in its place (`windows` below).
+    // Cursio. It is a line for a Unix shell, so a PC is told where its installer is in its place (`windows` below).
     install: &[super::first_hour::InstallWay { label: "curl", line: "curl -fsSL https://antigravity.google/cli/install.sh | bash" }],
     // Its first screen asks for the account when nobody is signed in ("Authenticate once with an interactive `agy` session first").
     sign_in: "agy",
@@ -667,10 +667,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     forced_effort: None,
     // A program of its own on Windows: the registry of agents (read on 2026-11-18) lists a build of its server for `windows-x86_64` and `windows-aarch64`
     // (`agy_acp_server.exe`), so it needs no WSL. No page that was read says how it is put on a PC, where its program goes or whether its folder sits at the
-    // same place under the profile, so no folder is written and no need is named, and the card names its homepage in the place of a line (its line above is for
-    // a Unix shell). `--mode auto` needs v1.4.4 there against v1.3.5 elsewhere (`POWER` says it).
+    // same place under the profile, so no folder is written and no need is named, and the card says where its installer is in the place of a line (its line above is for
+    // a Unix shell). SEEN 2026-11-21: that installer is the file at `https://antigravity.google/cli/install.ps1`; the form that runs it is on no page that was read, so none is written.
+    // `--mode auto` needs v1.4.4 there against v1.3.5 elsewhere (`POWER` says it).
     windows: super::windows::OnWindows {
-        install_words: Some("Look at https://antigravity.google for how to install it on Windows."),
+        install_words: Some("Its installer for Windows is the script at https://antigravity.google/cli/install.ps1."),
         ..super::windows::OnWindows::NATIVE
     },
     session_picks: super::session_picks::NO_PICKS,

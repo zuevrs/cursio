@@ -29,14 +29,16 @@ fn the_line_that_installs_it_is_its_installers_own_and_the_first_screen_and_the_
     }
 }
 
+// Mended to the new fact (the real look of 2026-11-21: its installer for Windows is the file at `https://antigravity.google/cli/install.ps1`): the words said "Look at https://antigravity.google for
+// how to install it on Windows." and named the homepage, for no page that was read gave the installer's address. They name that address now, which is under the homepage that the Agents page links.
 #[test]
-fn a_pc_is_sent_to_its_homepage_in_the_place_of_the_line_because_the_line_is_for_a_unix_shell() {
+fn a_pc_is_told_where_its_installer_is_in_the_place_of_the_line_because_the_line_is_for_a_unix_shell() {
     let card = card();
-    let words = card.windows.install_words.expect("the card says where to look on a PC, for no page that was read has a line for one");
+    let words = card.windows.install_words.expect("the card says where its installer is on a PC, for no page that was read has a line for one");
     let page = crate::catalogue::builtin();
     let entry = page.iter().find(|entry| entry.name == card.display_name).expect("it is on the Agents page");
-    assert!(!entry.homepage.is_empty() && words.contains(entry.homepage.as_str()), "the words name the page that the Agents page links: {words}");
-    assert_eq!(words, "Look at https://antigravity.google for how to install it on Windows.");
+    assert!(!entry.homepage.is_empty() && words.contains(entry.homepage.as_str()), "the address of the installer is under the page that the Agents page links: {words}");
+    assert_eq!(words, "Its installer for Windows is the script at https://antigravity.google/cli/install.ps1.");
     assert!(super::windows::install_for(card, true).is_empty(), "on Windows the line of a Unix shell is not shown, and none is made up");
     assert_eq!(super::windows::install_for(card, false).len(), card.install.len(), "every other system has the card's lines");
     assert_eq!(card.windows.words(), Some(words), "the words are the ones that stand in the place of the line");

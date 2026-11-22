@@ -522,9 +522,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     terminal_picks: super::terminal_picks::TerminalPicks { model: true, effort: None },
     forced_effort: None,
     // The list of Agent Client Protocol programs gives it a zip for each processor of Windows, with the program at `bin\devin.exe` and the word `acp` after it (read 2026-11-18); that
-    // is all it says, so no folder, no place and no need is written. Both of its lines are for a Unix shell, so a PC is told where its page is and shown no line.
+    // is all it says, so no folder, no place and no need is written. Both of its lines are for a Unix shell, so a PC is told where its installer is and shown no line. SEEN 2026-11-21: that
+    // installer is the text at `https://cli.devin.ai/install.ps1`; the form that runs it (`irm URL | iex` is the usual one) is on no page that was read, so none is written.
     windows: super::windows::OnWindows {
-        install_words: Some("Look at https://docs.devin.ai/cli for how to install it on Windows."),
+        install_words: Some("Its installer for Windows is the script at https://cli.devin.ai/install.ps1."),
         ..super::windows::OnWindows::NATIVE
     },
     session_picks: super::session_picks::NO_PICKS,

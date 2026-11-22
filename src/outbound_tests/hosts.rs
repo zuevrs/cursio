@@ -146,9 +146,9 @@ const HOSTS: &[(&str, &str)] = &[
         never requested by Cursio, which asks `cursor.com` and nothing at this host"),
     ("opencode.ai", "an install line (as above) and a homepage of the catalogue"),
     // Mended to the new fact: the card of Hermes Agent names the page of its documentation as its homepage.
-    ("hermes-agent.nousresearch.com", "a homepage of the catalogue (`catalogue.rs`): shown, opened by a click, never fetched"),
-    ("cli.devin.ai", "the install line of Devin CLI that the first run and the Agents page SHOW, copy or type into a terminal for the person to run (`vendors/devin.rs`; never run by Cursio)"),
-    ("docs.devin.ai", "a homepage of the catalogue (`catalogue.rs`) and, on Windows, the address of Devin's page in the words that say where to look in the place of a line (`vendors/devin.rs`): shown, opened by a click, never fetched"),
+    ("hermes-agent.nousresearch.com", "a homepage of the catalogue (`catalogue.rs`), the install line of Hermes Agent that the first run and the Agents page SHOW, copy or type into a terminal for the person to run, and, on Windows, the address of its installer in the words that say where it is in the place of that line (`vendors/hermes.rs`; never run by Cursio): shown, opened by a click, never fetched"),
+    ("cli.devin.ai", "the install line of Devin CLI that the first run and the Agents page SHOW, copy or type into a terminal for the person to run and, on Windows, the address of its installer in the words that say where it is in the place of a line (`vendors/devin.rs`; never run by Cursio)"),
+    ("docs.devin.ai", "a homepage of the catalogue (`catalogue.rs`): shown, opened by a click, never fetched"),
     ("aider.chat", "a homepage of the catalogue of agents (`catalogue.rs`): shown, opened by a click"),
     // Mended to a deliberate change (2026-11-19): Grok's row of the catalogue sends a person to the documentation of Grok Build.
     ("docs.x.ai", "a homepage of the catalogue (`catalogue.rs`, Grok's row): the documentation of Grok Build, shown, opened by a click, never fetched"),
@@ -160,7 +160,7 @@ const HOSTS: &[(&str, &str)] = &[
     ("windsurf.com", "the download page of Windsurf (`editor/table.rs`; as `code.visualstudio.com`)"),
     ("zed.dev", "the download pages of Zed and of Zed Preview (`editor/table.rs`; as `code.visualstudio.com`)"),
     ("kiro.dev", "the download page of Kiro (`editor/table.rs`; as `code.visualstudio.com`)"),
-    ("antigravity.google", "the download page of the Antigravity editor (`editor/table.rs`; as `code.visualstudio.com`) and, for its coding agent `agy`, the line of its installer that the first run and the Agents page SHOW, copy or type into a terminal for the person to run (`vendors/antigravity.rs`; never run by Cursio), the page that the words name on Windows in the place of that line, and a homepage of the catalogue (`catalogue.rs`): shown or opened by a click, never fetched"),
+    ("antigravity.google", "the download page of the Antigravity editor (`editor/table.rs`; as `code.visualstudio.com`) and, for its coding agent `agy`, the line of its installer that the first run and the Agents page SHOW, copy or type into a terminal for the person to run (`vendors/antigravity.rs`; never run by Cursio), the address of its installer for Windows that the words name in the place of that line, and a homepage of the catalogue (`catalogue.rs`): shown or opened by a click, never fetched"),
     ("www.sublimetext.com", "the download page of Sublime Text (`editor/table.rs`; as `code.visualstudio.com`)"),
     ("www.jetbrains.com", "the download pages of the JetBrains editors: IntelliJ IDEA, WebStorm, PyCharm, GoLand, RustRover and CLion (`editor/table.rs`; as `code.visualstudio.com`)"),
     ("developer.android.com", "the download page of Android Studio (`editor/table.rs`; as `code.visualstudio.com`)"),
@@ -169,7 +169,7 @@ const HOSTS: &[(&str, &str)] = &[
     // Windows (build264, item 2): where Node.js is got, for the Thread of Claude Code, Codex and pi. Shown like the page of Git, and nothing is sent to it.
     ("nodejs.org", "the page of Node.js (`welcome/plan.rs`): its address is SHOWN in the words that say Node.js was not found, never fetched or opened by Cursio"),
     ("ampcode.com", "a homepage of the catalogue"),
-    ("app.factory.ai", "an install line of the catalogue (shown, copied or typed, never run)"),
+    ("app.factory.ai", "an install line of the catalogue (shown, copied or typed, never run) and, on Windows, Factory's own line for PowerShell that the words of Droid's card quote (`vendors/droid.rs`; shown, never typed)"),
     ("block.github.io", "a homepage of the catalogue"),
     ("cline.bot", "a homepage of the catalogue"),
     ("factory.ai", "a homepage of the catalogue"),
