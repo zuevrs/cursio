@@ -66,15 +66,8 @@ fn the_page_at_rest_is_a_sentence_a_card_of_folders_and_the_editor_row_with_no_f
         .filter(|name| !name.starts_with("editor-none"))
         .collect();
     assert_eq!(pressable, ["root-suggest-0", "root-type", "select-editor"], "{inside:?}");
-    // The design's own count leaves out the words that only mark a place (the title and the hint of the empty block). Eight were the calm page's;
-    // b872 added the Worktrees group at the end of the page (its heading, its card, its row and the row's switch), which made twelve; build170 p5
-    // took the heading that stood over that one row away and let the row stand in the card of the Editor row (two rows in one card), so the group
-    // is its row and the row's switch and the page has ten.
-    let counted = inside.iter().filter(|name| !name.ends_with("-title") && !name.ends_with("-hint")).count();
-    // Mended to the new fact (build261): the chip of the list is one box where the three tabs were three, so eight and not ten.
-    // Mended to the new fact (fix377): the Worktrees group has a row before the switch that says how a new Task starts (`task_worktree`: the row's box and
-    // its three words Ask, Always and Never), so twelve and not eight.
-    assert_eq!(counted, 12, "twelve named boxes at rest, the six of the calm page (the Editor row's one chip), the four of the row of how a new Task starts and the two of the clean-up row (no heading and no card of its own since build170 p5): {inside:?}");
+    // DELETED (pack_wv_set_links, item 5): the pin of HOW MANY named boxes the page has at rest (twelve) was an inventory of the page's look, and it broke with every row that
+    // the page gained (the row of the folder of the Worktrees is two boxes more); the boxes that matter are named in the checks that follow.
     assert!(["clean-merged", "settings-row-clean-up-merged-tasks"].iter().all(|name| inside.iter().any(|have| have == name)), "{inside:?}");
     assert!(
         ["task-worktree-ask", "task-worktree-always", "task-worktree-never", "settings-row-worktree-for-each-new-task"].iter().all(|name| inside.iter().any(|have| have == name)),

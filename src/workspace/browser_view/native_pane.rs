@@ -40,6 +40,10 @@ mod suggest_tests;
 mod pick_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod suggest_hangs_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod zoom_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod search_tests;
 
 /// Whose pages the pane shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -504,6 +508,8 @@ impl Workspace {
     /// A new tab of the person's pages, in front, at `url` or blank.
     fn native_open_tab(&mut self, url: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         self.native_show(Source::Person, cx);
+        // A page opens as far zoomed as the file says (`browser_zoom`). At 100 it is the page as it is, and the web view is told nothing, as it never was.
+        let zoom = model::opening_zoom(self.config.browser_zoom);
         let Some(native) = self.browser.native.as_mut() else { return };
         let id = native.next;
         let target = url.unwrap_or_default();
@@ -514,7 +520,12 @@ impl Workspace {
         }
         native.next += 1;
         native.host.select(id);
-        native.tabs.push(NativeTab { id, page: PageState { url: target.clone(), loading: !target.is_empty(), ..PageState::default() } });
+        let mut page = PageState { url: target.clone(), loading: !target.is_empty(), ..PageState::default() };
+        if (zoom - page.zoom).abs() > 0.001 {
+            native.host.zoom(id, zoom);
+            page.zoom = zoom;
+        }
+        native.tabs.push(NativeTab { id, page });
         native.current = id;
         native.sheet = None;
         self.native_in_front_changed(window, cx);
@@ -851,12 +862,13 @@ impl Workspace {
         true
     }
 
-    /// The page is made larger (`by` above 0), smaller (below 0), or its own size (0).
+    /// The page is made larger (`by` above 0), smaller (below 0), or what a page opens at (0: `Actual size`, which is the page as it is until `browser_zoom` says another).
     fn native_zoom(&mut self, by: i32, cx: &mut Context<Self>) {
+        let opening = model::opening_zoom(self.config.browser_zoom);
         let Some(native) = self.browser.native.as_mut() else { return };
         let current = native.current;
         let Some(tab) = native.tabs.iter_mut().find(|tab| tab.id == current) else { return };
-        let zoom = model::step_zoom(tab.page.zoom, by);
+        let zoom = if by == 0 { opening } else { model::step_zoom(tab.page.zoom, by) };
         tab.page.zoom = zoom;
         native.host.zoom(current, zoom);
         self.native_say(model::zoom_words(zoom), true, cx);
@@ -957,6 +969,7 @@ impl Workspace {
             ]];
         }
         let zoom = self.native_tab().map_or(1.0, |tab| tab.page.zoom);
+        let opening = model::opening_zoom(self.config.browser_zoom);
         let page = self.native_page_ready();
         vec![
             vec![
@@ -964,7 +977,7 @@ impl Workspace {
                 line(PageDo::ZoomReset, "page-zoom-head", &self.native_zoom_head(), false, None),
                 line(PageDo::ZoomIn, "page-zoom-in", tr!("Zoom in"), page, crate::keymap::live::keys_or("bigger-text", "⌘+")),
                 line(PageDo::ZoomOut, "page-zoom-out", tr!("Zoom out"), page, crate::keymap::live::keys_or("smaller-text", "⌘−")),
-                line(PageDo::ZoomReset, "page-zoom-reset", tr!("Actual size"), page && (zoom - 1.0).abs() > 0.001, crate::keymap::live::keys_or("actual-text-size", "⌘0")),
+                line(PageDo::ZoomReset, "page-zoom-reset", tr!("Actual size"), page && (zoom - opening).abs() > 0.001, crate::keymap::live::keys_or("actual-text-size", "⌘0")),
             ],
             vec![
                 self.annotate_menu_line(),

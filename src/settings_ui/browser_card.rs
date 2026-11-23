@@ -476,6 +476,10 @@ impl SettingsView {
                 "browser panel auto manual open show agent page web chromium",
                 panel,
             ),
+            // What the address field searches with, when what is typed is no address (`browser_search_row.rs`).
+            self.browser_search_row(cx),
+            // How far a page is zoomed when it opens (`browser_zoom_row.rs`).
+            self.browser_zoom_row(cx),
         ];
         if !chips.is_empty() {
             items.push(self.row_told(

@@ -647,6 +647,20 @@ pub enum Pick {
     /// Which language the window's words are in (`language`): all three words are written, `auto` too, so that a press and the file say the same thing. It is read once, when
     /// Cursio starts (`i18n.rs`), so the window that is open keeps the words it has.
     Language(config::Language),
+    /// The folder that holds the Worktrees of every project's Tasks (`worktree_dir`): a whole path, written as it is given, trimmed. Empty, or only spaces,
+    /// takes the key out, so that a Task goes next to its project again (`<project>-worktrees/<task>`).
+    WorktreeDir(String),
+    /// What the branch of a new Task begins with (`worktree_branch_prefix`): `Some` is written as it is given, trimmed, and an empty one stays as `""`, which is the choice of no
+    /// prefix (taking the key out would bring `cursio/` back); `None` takes the key out, so that it is `cursio/` again.
+    WorktreeBranchPrefix(Option<String>),
+    /// Which engine the address field of the Browser searches with (`browser_search`): the word is written, `duckduckgo` too, so that a press and the file say the same thing.
+    BrowserSearch(config::SearchEngine),
+    /// How far a page of the Browser is zoomed when it opens, in percent (`browser_zoom`): a whole number, written as it is (the reader keeps it between 50 and 300).
+    BrowserZoom(u32),
+    /// Whether the Files panel lists what git leaves out (`show_ignored_files`).
+    ShowIgnoredFiles(bool),
+    /// Whether a merge leaves the lines that name an agent as a co-author out of the message of its commit (`merge_drop_agent_line`).
+    MergeDropAgentLine(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -1105,6 +1119,14 @@ impl Pick {
             Pick::WindowFollowsList(on) => one("", "window_follows_list", Setting::Bool(*on)),
             Pick::ComputersOnlyOnline(on) => one("", "computers_only_online", Setting::Bool(*on)),
             Pick::Language(language) => one("", "language", Setting::Text(language.word().to_string())),
+            Pick::WorktreeDir(text) if text.trim().is_empty() => vec![Change::Unset { table: "", key: "worktree_dir" }],
+            Pick::WorktreeDir(text) => one("", "worktree_dir", Setting::Text(text.trim().to_string())),
+            Pick::WorktreeBranchPrefix(None) => vec![Change::Unset { table: "", key: "worktree_branch_prefix" }],
+            Pick::WorktreeBranchPrefix(Some(text)) => one("", "worktree_branch_prefix", Setting::Text(text.trim().to_string())),
+            Pick::BrowserSearch(engine) => one("", "browser_search", Setting::Text(engine.word().to_string())),
+            Pick::BrowserZoom(percent) => one("", "browser_zoom", Setting::Int(i64::from(*percent))),
+            Pick::ShowIgnoredFiles(on) => one("", "show_ignored_files", Setting::Bool(*on)),
+            Pick::MergeDropAgentLine(on) => one("", "merge_drop_agent_line", Setting::Bool(*on)),
         }
     }
 

@@ -22,6 +22,7 @@ use crate::os_socket::Stream as UnixStream;
 
 use super::Cmd;
 use super::annotate;
+use crate::config::SearchEngine;
 
 /// The largest picture that is taken in: what is bigger is junk, and ends the stream.
 pub const MAX_FRAME: usize = 8 << 20;
@@ -605,23 +606,25 @@ pub fn typing(strike: &Strike) -> Typing {
 
 // ---- the address field -------------------------------------------------------------------
 
-/// Where the address field searches for what is typed there and is no address. ONE constant and no setting, because the choice of an engine
-/// was not asked for (his form of 2026-10-27, `browser_search`: DuckDuckGo). The words are all it is given: it is `https`, and no account, no
-/// cookie and no page of this computer goes with them. They follow `q=` as `search_address` writes them.
-const SEARCH_ADDRESS: &str = "https://duckduckgo.com/?q=";
-
 /// The most letters that the field searches for. What is longer is a paste of a page and not a question, and is told so instead of being put
 /// into a line of that size on the wire to the viewer.
 const SEARCH_LETTERS: usize = 500;
 
+/// What the address field comes to when Enter is pressed, with the engine that is the default (DuckDuckGo): the answer is a page, a search or a
+/// reason, and which of the three does not depend on the engine (`typed_address_with` says it all).
+pub fn typed_address(typed: &str) -> Result<String, String> {
+    typed_address_with(typed, SearchEngine::default())
+}
+
 /// What the address field comes to when Enter is pressed: a page, a search, or a reason that it is neither. What a person types as an address
 /// is the page that `super::address` says (a scheme, a host with a dot, `localhost`, an address of the computer's own network, a host with a
 /// port or with a path): that function is what `cursio browser open` and the agent's tool use alone, and they never search. Everything else
-/// is searched for (`SEARCH_ADDRESS`): a phrase, and the one word that is no host (`rust`, which `address` would take for the host of that
-/// name). A scheme that is no page (`mailto:`, `chrome:`) is refused as the command refuses it. Pages of the computer's own files are not
+/// is searched for on `engine` (the key `browser_search`, `config::SearchEngine::address`: `https`, the words as the one query, and no account,
+/// no cookie and no page of this computer with them): a phrase, and the one word that is no host (`rust`, which `address` would take for the host
+/// of that name). A scheme that is no page (`mailto:`, `chrome:`) is refused as the command refuses it. Pages of the computer's own files are not
 /// opened from here (the page would be given them), nor are those made of script (`refuse_other_pages`): such a line is refused whatever else
 /// is typed with it, and is never put to the engine.
-pub fn typed_address(typed: &str) -> Result<String, String> {
+pub fn typed_address_with(typed: &str, engine: SearchEngine) -> Result<String, String> {
     let typed = typed.trim();
     if typed.is_empty() {
         return Err("Type an address.".to_string());
@@ -629,12 +632,12 @@ pub fn typed_address(typed: &str) -> Result<String, String> {
     refuse_other_pages(typed)?;
     // A phrase, or a paste with a control character in it: words to look for, never a page.
     if typed.chars().any(|ch| ch.is_whitespace() || ch.is_control()) {
-        return search_address(typed);
+        return search_address(typed, engine);
     }
     match super::address(typed) {
         Ok(page) if names_a_host(typed) => Ok(page),
         // `address` took it for the host of that name, and a person who typed one word that is no host asked a question.
-        Ok(_) => search_address(typed),
+        Ok(_) => search_address(typed, engine),
         Err(why) => Err(why),
     }
 }
@@ -700,7 +703,7 @@ fn names_a_host(typed: &str) -> bool {
 /// not a fragment (`#`), not a second query (`?`). Every byte that is not a letter, a digit or one of `-._~` is sent as `%` and its two digits
 /// in capitals (a letter of another script is the bytes of its UTF-8), and a space is `+`. A search that is longer than `SEARCH_LETTERS` is
 /// refused, and one that has no word in it is no search.
-fn search_address(words: &str) -> Result<String, String> {
+fn search_address(words: &str, engine: SearchEngine) -> Result<String, String> {
     let tidy = words.split(|ch: char| ch.is_whitespace() || ch.is_control()).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ");
     if tidy.is_empty() {
         return Err("Type an address.".to_string());
@@ -708,7 +711,7 @@ fn search_address(words: &str) -> Result<String, String> {
     if tidy.chars().take(SEARCH_LETTERS + 1).count() > SEARCH_LETTERS {
         return Err(format!("That is too long to search for: {SEARCH_LETTERS} letters at most."));
     }
-    let mut url = String::from(SEARCH_ADDRESS);
+    let mut url = String::from(engine.address());
     for byte in tidy.bytes() {
         match byte {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => url.push(char::from(byte)),
@@ -1186,3 +1189,5 @@ mod field_search_tests;
 mod wire_doors_tests;
 #[cfg(test)]
 mod annotate_wire_tests;
+#[cfg(test)]
+mod engine_tests;

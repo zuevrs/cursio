@@ -6,6 +6,9 @@
 use super::*;
 use crate::browser::address;
 
+/// The address of the engine that a file which names none gives the field: DuckDuckGo, as it always was (`SearchEngine::default`; the test below holds them together).
+const SEARCH_ADDRESS: &str = "https://duckduckgo.com/?q=";
+
 /// What the field comes to for a search: the engine's address and the query.
 fn search(query: &str) -> String {
     format!("{SEARCH_ADDRESS}{query}")
@@ -115,8 +118,8 @@ fn what_is_no_address_is_searched_for_with_every_byte_that_is_not_plain_escaped(
 }
 
 #[test]
-fn the_engine_is_one_constant_and_the_words_are_the_only_thing_that_is_sent_to_it() {
-    assert_eq!(SEARCH_ADDRESS, "https://duckduckgo.com/?q=");
+fn the_engine_that_nothing_names_is_duckduckgo_and_the_words_are_the_only_thing_that_is_sent_to_it() {
+    assert_eq!(SEARCH_ADDRESS, SearchEngine::default().address());
     for &(typed, _) in SEARCHES {
         let url = typed_address(typed).expect("a search");
         let query = url.strip_prefix(SEARCH_ADDRESS).unwrap_or_else(|| panic!("{typed:?}: {url}"));

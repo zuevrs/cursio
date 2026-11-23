@@ -395,6 +395,10 @@ impl Workspace {
             // The icons of the Files tree and the rows of the Changes list are drawn from this key as the frame is made (`file_icon_colour`).
             cx.notify();
         }
+        if new.show_ignored_files != old.show_ignored_files {
+            // The Files panel lists what git leaves out, or stops: its open folders are read again with the choice (`show_ignored_changed`).
+            self.show_ignored_changed(cx);
+        }
         if (new.font.size - old.font.size).abs() > f32::EPSILON {
             self.default_font_size = new.font.size.clamp(FONT_MIN, FONT_MAX);
             self.set_font_size(self.default_font_size, cx);

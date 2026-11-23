@@ -552,7 +552,8 @@ impl Workspace {
         match self.files.tree.as_mut() {
             Some(tree) if tree.root() == root => tree.reveal(&shown_cwd),
             _ => {
-                let mut tree = files::Tree::new(root);
+                // What git leaves out is listed or not as the key `show_ignored_files` says (`show_ignored_changed` tells a tree that is already made).
+                let mut tree = files::Tree::new_with(root, self.config.show_ignored_files);
                 tree.reveal(&shown_cwd);
                 self.files.tree = Some(tree);
                 // The root row that was folded was another folder's: the tree of this one is open.
@@ -616,12 +617,12 @@ impl Workspace {
 
     /// Lists one newly opened local folder on the background executor and fills it into the tree when ready.
     pub(super) fn list_dir_in_background(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
-        let Some(root) = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf()) else {
+        let Some((root, show_ignored)) = self.files.tree.as_ref().map(|tree| (tree.root().to_path_buf(), tree.show_ignored())) else {
             return;
         };
         self.files.listing_tasks.push(cx.spawn(async move |this, cx| {
             let dir_to_list = dir.clone();
-            let listing = cx.background_executor().spawn(async move { crate::disk::list(&dir_to_list) }).await;
+            let listing = cx.background_executor().spawn(async move { crate::disk::list_with(&dir_to_list, show_ignored) }).await;
             let _ = this.update(cx, |this, cx| {
                 let Some(tree) = this.files.tree.as_mut() else { return };
                 if tree.root() != root {
@@ -645,6 +646,7 @@ impl Workspace {
         };
         let root = tree.root().to_path_buf();
         let dirs = tree.wanted();
+        let show_ignored = tree.show_ignored();
         self.files.refreshing_local = Some(cx.spawn(async move |this, cx| {
             let root_for_work = root.clone();
             let (branch, listed, removed) = cx
@@ -655,7 +657,7 @@ impl Workspace {
                     let mut removed = Vec::new();
                     for dir in dirs {
                         if dir.is_dir() {
-                            let listing = crate::disk::list(&dir);
+                            let listing = crate::disk::list_with(&dir, show_ignored);
                             listed.push((dir, listing));
                         } else {
                             removed.push(dir);
@@ -681,6 +683,22 @@ impl Workspace {
                 }
             });
         }));
+    }
+
+    /// The key `show_ignored_files` was changed while the window is open: the tree of the Files panel lists what git leaves out, or stops, and the
+    /// folders that are open are read again now with the choice. A reading that was under way had the old choice, and is let go.
+    pub(super) fn show_ignored_changed(&mut self, cx: &mut Context<Self>) {
+        let show = self.config.show_ignored_files;
+        let Some(tree) = self.files.tree.as_mut() else {
+            return;
+        };
+        if !tree.set_show_ignored(show) {
+            return;
+        }
+        self.files.refreshing_local = None;
+        self.files.listing_tasks.clear();
+        self.refresh_local_in_background(cx);
+        cx.notify();
     }
 
     /// Has the tree of the library show the rows of the files as they are now, when they are not as they were:
@@ -1728,4 +1746,9 @@ mod tests {
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "files_perf_tests.rs"]
 mod files_perf_tests;
+
+// The tree of a window lists what git leaves out as `show_ignored_files` says, and follows the key while the panel is open (pack_wv_set_links item 8).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "files_ignored_tests.rs"]
+mod files_ignored_tests;
 

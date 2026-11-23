@@ -708,11 +708,13 @@ impl Workspace {
         let asked = root.to_path_buf();
         // The commit whose checks the loop read: a push that came after it is not merged under them (`pr_merge` refuses it, and the next look decides).
         let seen = Some(head.to_string()).filter(|sha| !sha.is_empty());
+        // As for the sheet of a Task: the lines that name an agent are left out of the message only when the key says so.
+        let how = gitops::MergeAs { drop_agent_line: self.config.merge_drop_agent_line };
         let Some(looking) = self.loop_mut(root) else { return };
         looking.step = Some(Step::Merge);
         looking.busy = Some(cx.spawn(async move |this, cx| {
             let at = asked.clone();
-            let result = cx.background_executor().spawn(async move { gitops::pr_merge(&at, number, seen.as_deref()) }).await;
+            let result = cx.background_executor().spawn(async move { gitops::pr_merge_with(&at, number, seen.as_deref(), how) }).await;
             let _ = this.update(cx, |this, cx| this.loop_merged(&asked, result, cx));
         }));
         cx.notify();

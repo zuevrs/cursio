@@ -39,8 +39,14 @@ const TRY_WORDS: &str = "point screen frame picture region screenshot show agent
 /// Code's own file and not in the config, so the page says what it read). The rest of what is inside says nothing that could be on or off:
 /// the pointer row is a way to the Shortcuts page, `Try it now` is a button, the browsers found are a list and the profile's reset is a
 /// press. The three levels, `Also the screen` among them, are in the card over the fold, which is always drawn.
+/// The address field's engine counts as set when it is not the first (`browser_search`).
+/// The zoom that a page opens at counts as set when it is not 100 (`browser_zoom`).
 pub(super) fn more_is_set(config: &Config, limits_on: bool) -> bool {
-    config.browser_panel != config::BrowserPanel::default() || config.browser_path.is_some() || limits_on
+    config.browser_panel != config::BrowserPanel::default()
+        || config.browser_path.is_some()
+        || config.browser_search != config::SearchEngine::default()
+        || config.browser_zoom != config::BROWSER_ZOOM_DEFAULT
+        || limits_on
 }
 
 /// Whether Claude Code's status line is Cursio's, as the page asks it when it opens. A test says its own (`set_test_limits`): the answer
@@ -452,6 +458,8 @@ impl SettingsView {
             "browser panel auto manual open show agent page web chromium",
             inside,
         ));
+        rows.push(self.browser_search_searchable(inside));
+        rows.push(self.browser_zoom_searchable(inside));
         if !self.browser_chips().is_empty() {
             rows.push((
                 "Browsers found",

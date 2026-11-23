@@ -418,7 +418,7 @@ fn a_cell_of_the_table_of_shortcuts_that_says_words_names_no_key() {
 /// that are written and never fetched). The README says that section 6 of `docs/INSTALL.md` lists everything that leaves the Mac, so a
 /// host of this kind that is added to the code is added there too, and this list says so.
 const HOSTS_ASKED_BY_CURSIO: &[&str] =
-    &["github.com", "registry.npmjs.org", "downloads.claude.ai", "downloads.factory.ai", "static.devin.ai", "antigravity-cli-auto-updater-974169037036.us-central1.run.app", "cursor.com", "duckduckgo.com", "raw.githubusercontent.com"];
+    &["github.com", "registry.npmjs.org", "downloads.claude.ai", "downloads.factory.ai", "static.devin.ai", "antigravity-cli-auto-updater-974169037036.us-central1.run.app", "cursor.com", "duckduckgo.com", "www.google.com", "www.bing.com", "search.brave.com", "raw.githubusercontent.com"];
 
 #[test]
 fn what_leaves_your_mac_names_the_hosts_that_the_code_asks_by_itself() {

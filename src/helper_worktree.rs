@@ -385,7 +385,8 @@ pub fn make(project: &Project, ready: &Ready, folder: &Path, called: &Called, co
     let home = crate::procinfo::home();
     let dir = config.worktree_dir.as_deref().map(|setting| worktree::resolve_dir(setting, home.as_deref())).transpose()?;
     let cow = if config.worktree_cow { project.cow.or(Some(true)) } else { Some(false) };
-    let options = worktree::Options { branch: None, dir: dir.clone(), cow };
+    // A helper's branch is `cursio/NAME` whatever prefix the person chose for the branches of Tasks (`is_taken` looks for that one).
+    let options = worktree::Options { branch: None, dir: dir.clone(), cow, prefix: None };
     let mut why = String::from("no name was free");
     for round in 0..TRIES {
         let name = name_in(project, dir.as_deref(), called);

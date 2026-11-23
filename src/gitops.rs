@@ -113,6 +113,9 @@ pub use probe::{Probe, probe};
 #[cfg(feature = "gui")]
 pub use cli::answer;
 pub use gh::{Check, CheckState, Checks, ItemKind, Mergeable, Pr, PrState, Review, Summary, checks, issue_view, named, pr_create, pr_for_branch, pr_merge, pull_view};
+/// A merge that leaves the agent's line out of its message (the key `merge_drop_agent_line`): what the merges of a window ask for. `cursio git pr merge` has no config to read the key from, and keeps the message as it is.
+#[cfg(feature = "gui")]
+pub use gh::{MergeAs, pr_merge_with};
 /// The GitHub repositories that the remotes of a folder are: what the window reads to tell which links of a Thread are of its own project (the
 /// chips of `chat_ui::issue_chip`). The headless server has no Thread to look at.
 #[cfg(feature = "gui")]

@@ -199,6 +199,8 @@ impl Workspace {
     /// anything holds the pull request back, or while GitHub is being waited for; and the pull request that is merged is the one the sheet
     /// showed, by its number, which `gitops::pr_merge` finds to be the branch's own before it calls `gh`.
     pub(in crate::workspace::tasks) fn merge_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Whether the lines of the commits that name an agent are left out of the message of the merge (the key `merge_drop_agent_line`, off until it is turned on).
+        let drop_agent_line = self.config.merge_drop_agent_line;
         let Some(Dialog::Merge(ask)) = &mut self.task else { return };
         if ask.working || !merge_view_ready(ask) {
             return;
@@ -217,7 +219,7 @@ impl Workspace {
             let done = cx
                 .background_executor()
                 .spawn(async move {
-                    gitops::pr_merge(&from, number, seen.as_deref())?;
+                    gitops::pr_merge_with(&from, number, seen.as_deref(), gitops::MergeAs { drop_agent_line })?;
                     // The card follows what GitHub says now, and not a timer or a guess: it is asked again once the merge is made.
                     Ok::<_, gitops::Error>(gitops::pr_for_branch(&from).ok().flatten())
                 })

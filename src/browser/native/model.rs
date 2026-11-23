@@ -186,6 +186,12 @@ pub fn percent(zoom: f64) -> u32 {
     (zoom * 100.0).round().clamp(0.0, 1000.0) as u32
 }
 
+/// How far a page is zoomed when it opens, from the key `browser_zoom` (in percent): `100` is the page as it is. A number past the ends of the steps is held to them, as the file's
+/// own is when it is read (`Config::settled`), so that a page is never given a zoom that its own keys cannot reach.
+pub fn opening_zoom(percent: u32) -> f64 {
+    f64::from(percent.clamp(crate::config::BROWSER_ZOOM_LEAST, crate::config::BROWSER_ZOOM_MOST)) / 100.0
+}
+
 /// A zoom as the first line of the `...` menu and the line in the foot say it: `Zoom 110%`.
 pub fn zoom_words(zoom: f64) -> String {
     tr_f!("Zoom {percent}%", percent = percent(zoom))

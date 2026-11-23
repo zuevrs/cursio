@@ -28,7 +28,10 @@ fn one_line_row() -> f32 {
 /// Mended to the NEW fact (b2703): the page `Places` is a nineteenth chip in the strip over the page, and at 640 the strip takes FOUR lines where it took three, 28 points more, so the body of
 /// 640 x 900 holds 356 points where it held 384: Computers goes down by 46.5 and Dictation by 45, and Projects, which fitted, goes down by 22. The numbers are what the run of this tree
 /// measured (the Computers page is 402.5 points long with no names, and 402.5 - 356 is its 46.5); Schedules and Plugins still fit.
-const GOES_DOWN_AT_640: &[(Page, f32)] = &[(Page::Computers, 46.5), (Page::Dictation, 45.0), (Page::Projects, 22.0)];
+///
+/// DELETED (pack_wv_set_links, item 4): the line of Projects, which went down by 22. The page has the rows of the pack on it now and is longer than the window at every width, so it is no page
+/// that fits and no page that goes down by a little; `a_page_that_is_longer_than_the_window_still_scrolls_by_what_does_not_fit` measures it with the pages that are.
+const GOES_DOWN_AT_640: &[(Page, f32)] = &[(Page::Computers, 46.5), (Page::Dictation, 45.0)];
 
 /// The points a page may go down at a window `width` wide: none, but for the pages of `GOES_DOWN_AT_640` at the narrowest.
 fn may_go_down(page: Page, width: f32) -> f32 {
@@ -49,7 +52,9 @@ fn a_page_whose_rows_all_fit_has_nothing_to_scroll_at_640_900_and_1000_points(cx
     // such rows do to the page.)
     // Every page at every width is measured before the test fails, so that one run says all that has moved when the strip over the page grows by a line.
     let mut faults = Vec::new();
-    for page in [Page::Computers, Page::Schedules, Page::Dictation, Page::Projects, Page::Plugins] {
+    // Projects is not in this list since the pack of Settings rows (pack_wv_set_links, items 4, 5, 8 and 9) put the block of the branch prefix, the folder of Worktrees and two switches on
+    // its page: it is longer than the window now, and is measured in the last test of this file, with the pages that are.
+    for page in [Page::Computers, Page::Schedules, Page::Dictation, Page::Plugins] {
         for width in [640.0, 900.0, 1000.0] {
             let (_guard, handle, view) = settings_window(cx, page, &Config::default());
             let boxes = narrow(cx, handle, width, 900.0);
@@ -207,7 +212,9 @@ fn the_notifications_page_goes_down_by_its_grid_and_the_one_row_of_the_counts_an
 #[gpui_kit::test]
 fn a_page_that_is_longer_than_the_window_still_scrolls_by_what_does_not_fit(cx: &mut TestAppContext) {
     // The measure is not blind: where the rows are more than the room, the page goes down by them, in a short window and in a tall one.
-    for (page, width, height) in [(Page::Appearance, 900.0, 600.0), (Page::Terminal, 900.0, 600.0), (Page::Shortcuts, 640.0, 600.0), (Page::Rail, 640.0, 900.0)] {
+    for (page, width, height) in
+        [(Page::Appearance, 900.0, 600.0), (Page::Terminal, 900.0, 600.0), (Page::Shortcuts, 640.0, 600.0), (Page::Rail, 640.0, 900.0), (Page::Projects, 900.0, 600.0)]
+    {
         let (_guard, handle, view) = settings_window(cx, page, &Config::default());
         let boxes = narrow(cx, handle, width, height);
         let body = boxes.at("settings-body");
