@@ -2618,6 +2618,32 @@ impl EyeGroup {
     }
 }
 
+/// How the tabs of the list at the side are put in order, as `list_sort` says it: `tabs` is the list as it always was, the tabs in the order a person put them in; `updated` puts the tab that
+/// something happened in last first, `created` the tab that was opened last first, and `title` goes by the names, A to Z. A project's heading keeps its place under each of them and its
+/// tabs are put in order under it, the pinned tabs stay the first group, and what is in no project the last. It changes the list at the side only: the strip along the top is not touched,
+/// and the list of what goes on in the order of `eye_group = "needs_you"` has its own order.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ListSort {
+    #[default]
+    Tabs,
+    Updated,
+    Created,
+    Title,
+}
+
+impl ListSort {
+    /// The word the file has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            ListSort::Tabs => "tabs",
+            ListSort::Updated => "updated",
+            ListSort::Created => "created",
+            ListSort::Title => "title",
+        }
+    }
+}
+
 /// What a row of a Thread says in the list of the vertical tabs and in the Sessions panel, as `list_rows` says it (build138, t3): `title` is the name
 /// alone, the one calm line of 32 points that `build130_tab_list_one_list` drew, and `with_model` adds ONE more quiet line under the name, the agent's
 /// word and the model it runs on (`Claude Code, Sonnet 5.5`), which makes the row as tall as the eye's row. The default is `title`, so a file that does
@@ -4179,6 +4205,10 @@ pub struct Config {
     /// saved open: `thread` (a new tab is the page of tiles that makes it a Thread of the agent chosen on it, or a Terminal; a split of a Thread opens the page too) or `terminal`
     /// (a new tab is a plain shell and there is no page). The other kind has its own key either way. Not said, `thread` (and `terminal` in a window that a script drives). Read it through `new_tab`.
     pub new_tab: Option<NewTabOpens>,
+    /// Whether a Thread started where no project is (the home folder, or no folder) works in a folder of its own, made for it under the `scratch` folder of the data folder
+    /// (`thread_scratch.rs`): the line `Turn into project` in the tab's menu makes it a project, and a Thread that is closed having said nothing takes its empty folder with it. Not said,
+    /// on in a person's own window and off in a window that a script drives and in a unit test. Read it through `scratch_threads`.
+    pub scratch_threads: Option<bool>,
     /// Whether the files of a project are kept as a checkpoint at the start and at the end of every turn of an agent in a pane
     /// (`cursio checkpoint`), so that what a turn did can be seen apart from what the person did, and taken back. Not said, a chat
     /// keeps them (within the limits below) and the hooks of an agent in a terminal do not: a hook reads the whole project while the agent
@@ -4606,6 +4636,9 @@ pub struct Config {
     /// `session` or `needs_you`: how the list of what goes on (the funnel at the foot of the vertical tabs) is put in order (`workspace/sidebar.rs`,
     /// `sidebar::by_need`). `session` until the file says otherwise; the list with the funnel not lit is not changed by it.
     pub eye_group: EyeGroup,
+    /// `tabs`, `updated`, `created` or `title`: how the tabs of the list at the side are put in order (`workspace/sidebar.rs`, `sidebar::sorted`). `tabs` until the file says otherwise:
+    /// the tabs in the order they were put in. The strip along the top is not changed by it.
+    pub list_sort: ListSort,
     /// `title` or `with_model`: whether a row of a Thread in the list of the vertical tabs and in the Sessions panel has ONE more quiet line under its
     /// name, the agent and its model (`workspace/sidebar.rs`, `workspace/card/session_rows.rs`, the words in `model_line.rs`). `title` until the file says
     /// otherwise; the rows of a Terminal, the eye's rows and the rows that already have a second line are not given the line.
@@ -4745,6 +4778,7 @@ impl Default for Config {
             client_prompt: ClientPrompt::default(),
             draw_visuals: false,
             new_tab: None,
+            scratch_threads: None,
             checkpoints: None,
             checkpoints_max_files: None,
             checkpoints_max_mib: None,
@@ -4872,6 +4906,7 @@ impl Default for Config {
             tabs_side: TabsSide::Left,
             strip_at: StripAt::Top,
             eye_group: EyeGroup::Session,
+            list_sort: ListSort::Tabs,
             list_rows: ListRows::Title,
             bar_buttons_hidden: None,
             pane_buttons_hidden: None,
@@ -4906,6 +4941,12 @@ impl Config {
     /// open a tab keep a shell. This is the one place that decides it.
     pub fn new_tab(&self) -> NewTabOpens {
         self.new_tab.unwrap_or_else(|| NewTabOpens::unsaid(cfg!(test) || std::env::var_os("CURSIO_SCRIPT").is_some()))
+    }
+
+    /// Whether a Thread started where no project is gets a folder of its own (`scratch_threads`): what the file says, else on in a person's own window and off where a script drives
+    /// the window and in a unit test, so that no old script, picture or pin has a folder made for it.
+    pub fn scratch_threads(&self) -> bool {
+        self.scratch_threads.unwrap_or_else(persons_own_window)
     }
 
     /// The buttons of the bar over the panes that are hidden: what the file says, else the calm set (nothing hidden in a window that a
@@ -5643,6 +5684,17 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # asks, then what failed, then what finished and was not looked at, then what works; tabs in one state stay in the order of the
 # tabs. A right press on the funnel opens its menu, Group by, which writes this. With the funnel not lit every tab is listed as it was.
 # eye_group = "session"
+
+# "tabs", "updated", "created" or "title": how the tabs of the list at the side are put in order. "tabs" is the list as it always was: the tabs in the order you put
+# them in. "updated" puts the tab that something happened in last first, "created" the tab that was opened last first, and "title" goes by the names, A to Z. The
+# projects keep their headings and the tabs are put in order under each; the pinned tabs stay the first group. A right press on the funnel opens its menu, Sort by,
+# which writes this. The strip along the top is not changed.
+# list_sort = "tabs"
+
+# Whether a Thread that you start where no project is (the home folder, or no folder) works in a folder of its own, made for it under the scratch folder of Cursio's
+# data folder, so that nothing it writes lands in your home folder. true (the default in a window of your own) or false. The line "Turn into project" in the menu of
+# the tab makes that folder a project; a Thread that you close having said nothing takes its empty folder with it. A window that a script drives has it off.
+# scratch_threads = true
 
 # "title" or "with_model": what a row of a Thread says in the list of the vertical tabs and in the Sessions panel. "title" is its name alone, one
 # calm line. "with_model" adds one quiet line under the name: the agent and the model it runs on, as in "Claude Code, Sonnet 5.5". The rows of a
@@ -7266,6 +7318,18 @@ pub struct SideCardState {
     pub height: Option<f32>,
 }
 
+/// What the list of tabs at the side remembers of one tab for its sorts and its sections: the numbers of its panes, which is how a layout names a tab (as `muted` does), the section of the
+/// person's own that the tab is in, and when the tab was first seen.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ListTab {
+    pub panes: Vec<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub section: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opened: Option<u64>,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct State {
@@ -7420,6 +7484,14 @@ pub struct State {
     /// before the mute has none, and a number that no tab has any more mutes nothing.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub muted: Vec<u32>,
+    /// What the list at the side keeps of each tab for its sorts and its sections (`workspace/list_sort.rs`): the section the tab is in and when it was first seen, by the numbers of its panes as
+    /// `muted` is. It is of the same run of the server as `tabs`, so it stands or falls with it (`LAYOUT_KEYS`). A layout from before has none, and a number that no tab has any more names nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub list_tabs: Vec<ListTab>,
+    /// The sections of the list at the side that the person made (`workspace/list_sections.rs`), by their names in the order the person gave them. It is the person's memory and not a layout, so it
+    /// is none of `LAYOUT_KEYS`: a save keeps the file's list unless this process changed it. A layout from before has none, and none writes no key.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub list_sections: Vec<String>,
     /// The panes that are the Browser (`workspace/browser_view/pane.rs`: a tab of the Browser kind), as their numbers: a pane is a plain shell to the server, and what makes it the
     /// Browser is the window's, so the layout says which they are. The number is what a layout names a tab by, as `muted` does, and it is of the same run of the server as `tabs`
     /// is, so it stands or falls with it (`LAYOUT_KEYS`). A layout from before has none, and a number that no pane has any more makes nothing the Browser.
@@ -7565,7 +7637,7 @@ const SAVES_WAITED_FOR: std::time::Duration = std::time::Duration::from_secs(10)
 
 /// The keys of a layout that stand or fall together: the numbers of the panes are of one run of the session server, `active` is a place in
 /// `tabs`, and what is parked, closed, muted or the parent of a pane is in the same numbers. A save that changed one of them writes all of them.
-const LAYOUT_KEYS: &[&str] = &["server_id", "active", "tabs", "machines", "machine", "parents", "parked", "closed_tabs", "muted", "browsers"];
+const LAYOUT_KEYS: &[&str] = &["server_id", "active", "tabs", "machines", "machine", "parents", "parked", "closed_tabs", "muted", "list_tabs", "browsers"];
 
 /// What a save puts in the layout file: each key, as a unit, from `ours` where this process changed it since it last knew the file
 /// (`known`), else as the `file` has it now. The marks of a restore, the version and the wake map are not the memory's to say: they are
@@ -8133,6 +8205,8 @@ fn read_what_can_be_read(text: &str) -> Option<State> {
     keep_the_entries_that_read::<ClosedTab>(object, "closed_tabs");
     keep_the_entries_that_read::<LimitWait>(object, "limit_waits");
     keep_the_entries_that_read::<u32>(object, "muted");
+    keep_the_entries_that_read::<ListTab>(object, "list_tabs");
+    keep_the_entries_that_read::<String>(object, "list_sections");
     let keys: Vec<String> = object.keys().cloned().collect();
     for key in keys {
         let alone = Value::Object(std::iter::once((key.clone(), object[&key].clone())).collect());
@@ -9388,6 +9462,8 @@ mod tests {
             limit_waits: vec![LimitWait { thread: "5f2c".into(), name: "build".into(), resets_at: 1_790_000_000, row: None }],
             project_colours: [("/Users/me/code/app".to_string(), "teal".to_string())].into(),
             muted: vec![1, 3],
+            list_tabs: vec![ListTab { panes: vec![1, 2], section: Some("Review".into()), opened: Some(1_700_000_000) }],
+            list_sections: vec!["Review".into(), "Later".into()],
             browsers: vec![2],
             key_runs_allowed: vec!["~/bin/thing".into()],
             trusted_link_schemes: vec!["vscode".into(), "slack".into()],
@@ -9406,6 +9482,14 @@ mod tests {
         assert!(text.contains(r#""muted":[1,3]"#), "{text}");
         assert!(!serde_json::to_string(&State { muted: Vec::new(), ..state.clone() }).unwrap().contains("muted"));
         assert!(serde_json::from_str::<State>(r#"{"server_id":7,"active":0,"tabs":[]}"#).unwrap().muted.is_empty());
+        // The marks that the list at the side keeps of its tabs are written by the numbers of the panes of each tab, and a layout with none writes no key (`workspace/list_sort.rs`).
+        assert!(text.contains(r#""list_tabs":[{"panes":[1,2],"section":"Review","opened":1700000000}]"#), "{text}");
+        assert!(!serde_json::to_string(&State { list_tabs: Vec::new(), ..state.clone() }).unwrap().contains("list_tabs"));
+        assert!(serde_json::from_str::<State>(r#"{"server_id":7,"active":0,"tabs":[]}"#).unwrap().list_tabs.is_empty());
+        // The sections that the person made are written by their names in their order, and a layout with none writes no key (`workspace/list_sections.rs`).
+        assert!(text.contains(r#""list_sections":["Review","Later"]"#), "{text}");
+        assert!(!serde_json::to_string(&State { list_sections: Vec::new(), ..state.clone() }).unwrap().contains("list_sections"));
+        assert!(serde_json::from_str::<State>(r#"{"server_id":7,"active":0,"tabs":[]}"#).unwrap().list_sections.is_empty());
         // The panes that are the Browser are written as their numbers, and a layout with none writes no key (`workspace/browser_view/pane.rs`).
         assert!(text.contains(r#""browsers":[2]"#), "{text}");
         assert!(!serde_json::to_string(&State { browsers: Vec::new(), ..state.clone() }).unwrap().contains("browsers"));
@@ -10441,3 +10525,14 @@ mod tone_picks_tests;
 // `chain_hints` (b3178): the card that lists what the next key does, on unless the file says `false`; the key, what Settings writes, the template and the reference.
 #[cfg(test)]
 mod chain_hints_tests;
+// `scratch_threads`: a Thread that is started where no project is works in a folder of its own, the one word that the file has for it and the one line of the template and the reference.
+#[cfg(test)]
+mod scratch_threads_tests;
+
+// `list_sort`: how the tabs of the list at the side are put in order, the one word that the file has for it, its line in the template and the reference.
+#[cfg(test)]
+mod list_sort_tests;
+
+// `list_sections`: the sections of the list at the side as the layout keeps them, and how a layout written by hand is read.
+#[cfg(test)]
+mod list_sections_tests;

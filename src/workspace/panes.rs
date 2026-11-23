@@ -252,6 +252,7 @@ impl Workspace {
             secure_on: false,
             limit_waits: limit_resume::Waits::load(&state.limit_waits, crate::limits::now()),
             muted: Default::default(),
+            list: Default::default(),
             idle: asleep_watch::Idle::default(),
             calm_helpers: Default::default(),
             warm: warm_watch::Warm::default(),
@@ -297,6 +298,10 @@ impl Workspace {
             .collect();
         let same_server = self.persist && state.server_id == self.session.server_id();
         let mut shown: HashSet<u32> = HashSet::new();
+        // The sections of the list at the side come back by their names, before the tabs that were in them (`list_sections.rs`).
+        if self.persist {
+            self.list.restore_names(&state.list_sections);
+        }
 
         // The saved tabs, then the saved cards of the pile, which are made as tabs and then put away. Each is put right first (`config::mend`, b490): a
         // leaf or a float that names a pane the server does not have, or one that an earlier place has, is left out, so that no pane is drawn twice and
@@ -524,6 +529,7 @@ impl Workspace {
             if !parked {
                 let was: Vec<u32> = mapped.iter().map(|(old, _)| *old).collect();
                 self.mute_restored(id, &was, &state.muted);
+                self.list_restored(id, &was, &state.list_tabs);
                 // The panes that were the Browser are the Browser again (`browser_view::pane`).
                 self.browsers_restored(&mapped, &state.browsers, window, cx);
             }
@@ -1011,6 +1017,8 @@ impl Workspace {
         self.agent_update_pane_gone(id);
         // What the Thread said of its tool servers is kept to put its next words with: a pane that is closed says no more, and its notice stays in the list.
         self.notices_list.told.remove(&id);
+        // The folder made for a Thread that said nothing (`scratch_threads`) is asked before its pane goes, and taken away after.
+        let scratch = self.scratch_of_silent_pane(id, cx);
         if let Some(pane) = self.panes.remove(&id) {
             if let Some(chat) = &pane.chat {
                 chat.read(cx).draft_save_now(cx);
@@ -1018,6 +1026,9 @@ impl Workspace {
                 chat.read(cx).draft_forget_pane_number(cx);
             }
             pane.terminal.read(cx).close();
+        }
+        if let Some(folder) = scratch {
+            self.tidy_scratch(&folder, cx);
         }
     }
 

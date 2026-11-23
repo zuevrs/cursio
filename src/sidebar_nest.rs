@@ -52,9 +52,17 @@ pub fn nest_of(group: &Group, place: usize) -> &Nest {
     group.nest.get(place).unwrap_or(&ALONE)
 }
 
-/// What the group of rows is, as the rows of its families see it: which computer, whether it is the pinned one, and which project.
+/// What the group of rows is, as the rows of its families see it: which computer, whether it is the pinned one, and which project, or which section of the person's own (the tabs of one
+/// section are one group, of whatever projects; a tab in a section and one that is not are two).
 fn same_group(a: &Row, b: &Row) -> bool {
-    a.machine == b.machine && a.pinned == b.pinned && (a.pinned || a.project == b.project)
+    a.machine == b.machine
+        && a.pinned == b.pinned
+        && (a.pinned
+            || match (&a.kept.section, &b.kept.section) {
+                (None, None) => a.project == b.project,
+                (Some(a), Some(b)) => a == b,
+                _ => false,
+            })
 }
 
 /// The sections with each Manager's helpers brought under its row. `opened` is what the person chose for the fold of a line of helpers (open: true, folded: false;

@@ -158,6 +158,8 @@ pub(super) enum TabDo {
     MoveBack,
     /// The same the other way: right along the strip, down in the list.
     MoveForward,
+    /// Make the folder that was made for the tab's Thread a project (`scratch_threads`): a line only a tab with such a folder has.
+    TurnIntoProject,
 }
 
 /// What the window keeps of the sidebar.
@@ -376,7 +378,7 @@ fn tab_menu_icon(what: TabDo) -> &'static str {
         TabDo::Rename => assets::PENCIL,
         TabDo::Mark => assets::BOT,
         TabDo::Pin | TabDo::Unpin => assets::PIN,
-        TabDo::LetGo | TabDo::Fold => assets::FOLDER,
+        TabDo::LetGo | TabDo::Fold | TabDo::TurnIntoProject => assets::FOLDER,
         TabDo::Close | TabDo::CloseOthers | TabDo::CloseAfter => assets::CLOSE,
         TabDo::Hook => assets::CROWN,
         TabDo::Mute | TabDo::Unmute => assets::BELL_OFF,
@@ -494,6 +496,15 @@ pub(super) fn with_hook_line(mut items: Vec<(&'static str, &'static str, TabDo)>
     items
 }
 
+/// The line of the menu of a tab whose Thread works in a folder that was made for it (`scratch_threads`; `can`): it makes that folder a project. It stands before the line that pins the
+/// tab, after the lines about its agent.
+pub(super) fn with_scratch_line(mut items: Vec<(&'static str, &'static str, TabDo)>, can: bool) -> Vec<(&'static str, &'static str, TabDo)> {
+    if can && let Some(at) = items.iter().position(|(_, _, what)| matches!(what, TabDo::Pin | TabDo::Unpin)) {
+        items.insert(at, (tr!("Turn into project"), "turn-into-project", TabDo::TurnIntoProject));
+    }
+    items
+}
+
 /// The line of the menu of a tab that mutes it, or lets it speak again (`muted` is how it stands now): after the line that pins it, with the lines
 /// that say how the tab is kept (`tab_mute.rs`).
 pub(super) fn with_mute_line(mut items: Vec<(&'static str, &'static str, TabDo)>, muted: bool) -> Vec<(&'static str, &'static str, TabDo)> {
@@ -545,6 +556,26 @@ pub(super) fn eye_menu_lines(now: crate::config::EyeGroup) -> [EyeLine; 2] {
     [
         EyeLine { key: "eye-menu-session", label: "Session", group: EyeGroup::Session, ticked: now == EyeGroup::Session },
         EyeLine { key: "eye-menu-needs-you", label: "Needs you first", group: EyeGroup::NeedsYou, ticked: now == EyeGroup::NeedsYou },
+    ]
+}
+
+/// One line of `Sort by` in the menu of the eye: the name scripts know it by, its words, the sort it picks, and whether it is the one in force.
+#[derive(Clone, Copy)]
+pub(super) struct SortLine {
+    pub(super) key: &'static str,
+    pub(super) label: &'static str,
+    pub(super) sort: crate::config::ListSort,
+    pub(super) ticked: bool,
+}
+
+/// The four lines under `Sort by` in the menu of the eye (`list_sort`), in the order they stand, the one in force ticked: the order the tabs were put in, then the three sorts.
+pub(super) fn sort_menu_lines(now: crate::config::ListSort) -> [SortLine; 4] {
+    use crate::config::ListSort;
+    [
+        SortLine { key: "eye-menu-sort-tabs", label: tr!("Manual"), sort: ListSort::Tabs, ticked: now == ListSort::Tabs },
+        SortLine { key: "eye-menu-sort-updated", label: tr!("Updated"), sort: ListSort::Updated, ticked: now == ListSort::Updated },
+        SortLine { key: "eye-menu-sort-created", label: tr!("Created"), sort: ListSort::Created, ticked: now == ListSort::Created },
+        SortLine { key: "eye-menu-sort-title", label: tr!("Title"), sort: ListSort::Title, ticked: now == ListSort::Title },
     ]
 }
 
@@ -801,13 +832,21 @@ impl Workspace {
     pub(super) fn sidebar_sections_counted(&self, rows: &[Row], narrowed: bool, cx: &gpui_kit::App) -> (Vec<model::Section>, usize) {
         // With the strip's scope on, the list that has its chip shows the tabs of that project only (`model::sections_in`): `narrowed` says this list has it.
         let sections = model::sections_in(self.strip_scope.as_deref().filter(|_| narrowed), rows, self.sidebar.activity, &[]);
-        let sections = if self.sidebar.activity && self.config.eye_group == crate::config::EyeGroup::NeedsYou {
+        let sort = self.list_sort_now();
+        let sections = if sort != crate::config::ListSort::Tabs {
+            // The places are what the rows had when the pointer came onto the list while it is on it (`hold_still`), and what they have now otherwise.
+            let places = model::places_by(rows, sort);
+            let front = self.machines.read(cx).active;
+            model::sorted(sections, sort, |at| u32::from(self.sidebar.hold.rank(&(front, rows[at].tab), model::place_rank(places[at]))))
+        } else if self.sidebar.activity && self.config.eye_group == crate::config::EyeGroup::NeedsYou {
             // The ranks are what the rows said when the pointer came onto the list while it is on it (`hold_still`), and what they say now otherwise.
             let front = self.machines.read(cx).active;
             model::by_need_ranked(rows, sections, |row| self.sidebar.hold.rank(&(front, row.tab), model::urgency(row)))
         } else {
             sections
         };
+        // The sections of the person stand after the pinned group in the order that they gave; the list of what goes on has only the ones that have a tab in it (`list_sections.rs`).
+        let sections = model::in_section_order(sections, self.list.names(), !self.sidebar.activity);
         // A project whose heading was pressed (`Workspace.folded`, the strip's own memory of it) keeps in the list only the tab in front and what waits.
         let sections = if self.folded.is_empty() { sections } else { model::folded(rows, sections, |root| self.folded.contains(root)) };
         // The heading of this computer, pressed: what is quiet goes from under it too, the project headings with it.
@@ -1034,6 +1073,7 @@ impl Workspace {
                     Some(percent) => format!("{percent}% \u{b7} {second}"),
                     None => second,
                 };
+                let held = agent.map(|agent| agent.for_secs).or(idle_held);
                 Row {
                     tab: tab.id,
                     place: ix,
@@ -1044,7 +1084,7 @@ impl Workspace {
                     look,
                     limit,
                     agents: agent_count,
-                    held: agent.map(|agent| agent.for_secs).or(idle_held),
+                    held,
                     unread: leaves.iter().any(wants),
                     machine: self.machine.clone(),
                     project: self.tab_group(tab).map(Path::to_path_buf),
@@ -1060,6 +1100,7 @@ impl Workspace {
                     colour: self.tab_in_colour(ix, front.is_none_or(|badge| badge.pane == tab.focused)),
                     // Told only for the rows of another window's list (`far_tabs`): this window's own are asked at the draw (`side_model_line`).
                     model: None,
+                    kept: self.row_kept(tab.id, &leaves, look == rail::Look::Working, held, cx),
                     title,
                 }
             })
@@ -1539,6 +1580,10 @@ impl Workspace {
     /// right click on the name of a project opens its menu, the one row that locks or unlocks its tabs; the heading of the pinned tabs, and of
     /// the tabs that are in no project, has none.
     fn side_heading(&self, group: &model::Group, at: usize, machine: &Option<String>, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        // A section of the person's own is not a project: its heading has its own name, menu and drops (`list_sections.rs`).
+        if group.section.is_some() {
+            return self.section_heading(group, at, cx);
+        }
         let theme = self.theme;
         let root = group.project.clone();
         // A project's heading folds on a press; the pinned tabs and the tabs of no project have no folder to fold by. The chevron that says so is drawn
@@ -1828,7 +1873,14 @@ impl Workspace {
             // the computer in front and of every other one under its heading, each by its computer's place and its tab.
             self.sidebar.hold.follow(|| {
                 let machines = self.machines.read(cx);
-                let mut ranks: Vec<((usize, u64), u8)> = rows.iter().map(|row| ((machines.active, row.tab), model::urgency(row))).collect();
+                // A list that is put in order by a sort holds the places that the sort gives (`list_sort`); the list of what goes on holds what each row asks.
+                let sort = self.list_sort_now();
+                let places = model::places_by(&rows, sort);
+                let mut ranks: Vec<((usize, u64), u8)> = rows
+                    .iter()
+                    .enumerate()
+                    .map(|(at, row)| ((machines.active, row.tab), if sort == crate::config::ListSort::Tabs { model::urgency(row) } else { model::place_rank(places[at]) }))
+                    .collect();
                 for (ix, chip) in machines.chips.iter().enumerate().filter(|(ix, _)| *ix != machines.active) {
                     ranks.extend(machines.tabs_of(chip.name.as_ref()).iter().map(|row| ((ix, row.tab), model::urgency(row))));
                 }
@@ -1903,7 +1955,7 @@ impl Workspace {
                         if group.headed {
                             want += HEADING;
                         }
-                        let here = (group.pinned, group.project.clone());
+                        let here = group.key();
                         let narrowing = |above: Option<u64>| -> f32 {
                             let here = &here;
                             self.leaving
@@ -2042,7 +2094,7 @@ impl Workspace {
                             y += h;
                         }
                         // A picture of a tab that was just closed stands where its row was: under the row that was above it.
-                        let here = (group.pinned, group.project.clone());
+                        let here = group.key();
                         let ghosts = |above: Option<u64>| {
                             let here = &here;
                             self.leaving.iter().filter(move |ghost| ghost.group == *here && ghost.above == above)
@@ -2441,9 +2493,12 @@ impl Workspace {
         };
         let tab_now = &self.tabs[ix];
         let items = with_mute_line(
-            with_hook_line(
-                tab_menu_items(tab_now.pinned, tab_now.kept_with.is_some(), self.tab_group(tab_now).is_some(), self.vertical()),
-                self.hook_line_ok(tab_now.focused, cx),
+            with_scratch_line(
+                with_hook_line(
+                    tab_menu_items(tab_now.pinned, tab_now.kept_with.is_some(), self.tab_group(tab_now).is_some(), self.vertical()),
+                    self.hook_line_ok(tab_now.focused, cx),
+                ),
+                self.scratch_folder_of_tab(tab_now, cx).is_some(),
             ),
             self.muted.is(tab),
         );
@@ -2456,6 +2511,11 @@ impl Workspace {
         let colour_after = if items.iter().any(|(_, _, what, _)| *what == TabDo::Hook) { TabDo::Hook } else { TabDo::Mark };
         // The tab of a helper has the line that brings the helper beside its Manager, first of all: it is what the helper's tab is for (`bring_beside`).
         let beside = self.beside_line(tab, cx);
+        // The sections of the list that the person made, for the tabs that the list shows and that are not pinned (a pinned tab stays in the pinned group): a line for each, with the one the tab is in ticked.
+        let sections: Option<Vec<(String, bool)>> = (by_list && !tab_now.pinned).then(|| {
+            let kept = self.list.section_of(tab);
+            self.list.names().iter().map(|name| (name.clone(), kept == Some(name.as_str()))).collect()
+        });
         let (theme, this) = (self.theme, cx.entity().downgrade());
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(236.0));
@@ -2494,6 +2554,9 @@ impl Workspace {
                     let this = this.clone();
                     menu = menu.item(PopupMenuItem::element(move |_, _| tab_color_row(tint, tab, this.clone(), theme)).disabled(true));
                 }
+            }
+            if let Some(sections) = &sections {
+                menu = super::list_sections::section_lines(menu, sections, tab, this.clone(), theme);
             }
             menu
         });
@@ -2620,6 +2683,7 @@ impl Workspace {
     pub(super) fn open_eye_menu(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let (theme, this, now) = (self.theme, cx.entity().downgrade(), self.config.eye_group);
         let (idle, each) = (self.config.activity_idle, self.config.activity_each_process);
+        let sort_now = self.config.list_sort;
         let board_keys = crate::keymap::live::hint("show-all-tabs");
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(200.0));
@@ -2666,6 +2730,22 @@ impl Workspace {
                     }),
                 );
             }
+            menu = menu.separator();
+            menu = menu.item(
+                PopupMenuItem::element(move |_, _| probe::named(super::popover_kit::caption(tr!("Sort by"), theme), || "eye-menu-sort-heading".to_string())).disabled(true),
+            );
+            for line in sort_menu_lines(sort_now) {
+                let this = this.clone();
+                menu = menu.item(
+                    PopupMenuItem::element(move |_, _| {
+                        let look = controls::MenuLook { icon: Some(if line.ticked { assets::CHECK } else { assets::BLANK }), ..Default::default() };
+                        probe::named(controls::menu_line(line.label, look, true, theme), move || line.key.to_string())
+                    })
+                    .on_click(move |_, window, cx| {
+                        this.update(cx, |this, cx| this.eye_menu_sort(line.sort, window, cx)).ok();
+                    }),
+                );
+            }
             menu
         });
         self.show_tab_menu("eye-menu", None, at, popup, window, cx);
@@ -2697,6 +2777,18 @@ impl Workspace {
         self.focus_current(window, cx);
         if group != self.config.eye_group {
             cx.emit(WorkspaceEvent::Setting(Pick::EyeGroup(group)));
+        }
+        cx.notify();
+    }
+
+    /// A line of `Sort by` in the menu of the eye was picked: the menu goes, and the key is written unless the line is the one in force already. The order that a held list kept is let go,
+    /// so that the list is in the new order as soon as the key is read (`hold_still`).
+    fn eye_menu_sort(&mut self, sort: crate::config::ListSort, window: &mut Window, cx: &mut Context<Self>) {
+        self.sidebar.menu = None;
+        self.focus_current(window, cx);
+        if sort != self.config.list_sort {
+            self.sidebar.hold.away();
+            cx.emit(WorkspaceEvent::Setting(Pick::ListSort(sort)));
         }
         cx.notify();
     }
@@ -2836,6 +2928,7 @@ impl Workspace {
             }
             TabDo::MoveBack => self.move_tab_by(ix, -1, window, cx),
             TabDo::MoveForward => self.move_tab_by(ix, 1, window, cx),
+            TabDo::TurnIntoProject => self.turn_into_project(tab, cx),
         }
         cx.notify();
     }
@@ -2843,7 +2936,10 @@ impl Workspace {
     /// Whether the tab at `ix` has a place to go back (left, or up) and forward (right, or down): inside its group of the list when the tabs are in the list (`by_list`), where the row beside
     /// it is the one it changes places with, and along the strip otherwise, where a pinned tab stays among the pinned and one that is not among the rest.
     pub(super) fn tab_can_move(&self, ix: usize, by_list: bool, cx: &gpui_kit::App) -> (bool, bool) {
-        if by_list {
+        if by_list && self.list_sort_now() != crate::config::ListSort::Tabs {
+            // A list that a sort puts in order has no place of a tab to move to: the sort is where each stands.
+            (false, false)
+        } else if by_list {
             (self.row_beside(ix, -1, cx).is_some(), self.row_beside(ix, 1, cx).is_some())
         } else {
             let pinned: Vec<bool> = self.tabs.iter().map(|tab| tab.pinned).collect();
@@ -2915,6 +3011,10 @@ impl Workspace {
             if self.sidebar.activity { ", activity" } else { "" },
             model::unread(&rows)
         );
+        // A list that a sort puts in order says which, for a script that reads the order (`list_sort`); the list in the order of the tabs says nothing.
+        if self.list_sort_now() != crate::config::ListSort::Tabs {
+            out.push_str(&format!("  sort: {}\n", self.list_sort_now().word()));
+        }
         // A list that hides itself, or that a hand put away, says whether its drawer is up and what brought it, for a script that waits for it (`sidebar_hide.rs`).
         if self.drawer_on() {
             out.push_str(&format!("  {}\n", self.describe_hiding()));
@@ -2967,7 +3067,9 @@ impl Workspace {
                             (true, 0) => " [folded]".to_string(),
                             (true, away) => format!(" [folded, {away} away]"),
                         };
-                        out.push_str(&format!("    heading {}{}{}\n", group.name, if locked { " [locked]" } else { "" }, folded));
+                        // A section of the person's own says so with its first word, where a project says `heading`.
+                        let word = if group.section.is_some() { "section" } else { "heading" };
+                        out.push_str(&format!("    {word} {}{}{}\n", group.name, if locked { " [locked]" } else { "" }, folded));
                     }
                     for (n, at) in group.rows.iter().enumerate() {
                         let row = &rows[*at];

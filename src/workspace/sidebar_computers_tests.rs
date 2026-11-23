@@ -53,6 +53,7 @@ pub(in crate::workspace) fn told(machine: &str, tab: u64, title: &str, look: Loo
         each: Vec::new(),
         colour: true,
         model: None,
+        kept: Default::default(),
     })
 }
 

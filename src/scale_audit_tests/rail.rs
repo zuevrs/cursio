@@ -36,6 +36,7 @@ fn tabs(count: usize) -> Vec<Row> {
             each: Vec::new(),
             colour: true,
             model: None,
+            kept: Default::default(),
         })
         .collect()
 }

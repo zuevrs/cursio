@@ -565,6 +565,9 @@ impl Workspace {
             let facts = self.hook_facts(carried.id, ix, cx)?;
             Some(hook_of(&facts, over.rel, over.armed_at(widgets::now())))
         });
+        // A tab that lands among the rows of a section is in that section from then on, and one that lands among the others is in none (`list_sections.rs`); a drop that does nothing changes nothing.
+        let lands = !matches!(hook, Some(Hook::Idle | Hook::Refuses(_)));
+        let row = self.tabs.get(ix).map(|tab| tab.id);
         match hook {
             None => self.drop_tab_on(carried.id, ix, cx),
             Some(Hook::Idle) => {}
@@ -576,6 +579,9 @@ impl Workspace {
             Some(Hook::Takes(manager, _)) => self.hook_adopt(carried.id, manager, false, cx),
             Some(Hook::Makes(plain, _)) => self.hook_make(carried.id, plain, cx),
             Some(Hook::Refuses(why)) => self.say_here(why.note(), true, cx),
+        }
+        if lands && let Some(row) = row {
+            self.follow_section_of(carried.id, row, cx);
         }
     }
 

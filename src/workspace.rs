@@ -1113,6 +1113,18 @@ mod key_commands_tests;
 mod list_limits;
 #[cfg(all(test, feature = "offscreen"))]
 mod list_limits_window_tests;
+// A Thread with no project works in a folder made for it, and a line of its tab's menu turns that folder into a project (`scratch_threads`).
+mod thread_scratch;
+#[cfg(all(test, feature = "offscreen"))]
+mod thread_scratch_tests;
+// The list of tabs at the side put in order by the person's choice (`list_sort`): what each tab is read by, what the layout keeps, and the line of the funnel's menu that picks it.
+mod list_sort;
+#[cfg(all(test, feature = "offscreen"))]
+mod list_sort_tests;
+// The sections of the list at the side that the person makes (`list_sections`): the heading, its menu, the lines of a tab's menu and what a drop does.
+mod list_sections;
+#[cfg(all(test, feature = "offscreen"))]
+mod list_sections_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1527,9 +1539,11 @@ struct Tab {
     zoomed: Option<PaneId>,
 }
 
-/// A tab's name being typed, in the place of the name.
+/// A tab's name being typed, in the place of the name; or, with `section`, the name of a section of the list at the side (`list_sections.rs`), in the place of its heading: it names no tab.
 struct Renaming {
     tab: u64,
+    /// The name that the section has now, when what is being typed is a section's.
+    section: Option<String>,
     field: Entity<Field>,
 }
 
@@ -2254,6 +2268,8 @@ pub struct Workspace {
     limit_waits: limit_resume::Waits,
     /// The tabs that are muted (`tab_mute.rs`); kept in the layout file as the numbers of their panes.
     muted: tab_mute::Muted,
+    /// What the list at the side remembers of each tab for its sorts (`list_sort.rs`); kept in the layout file as the numbers of the panes of the tabs.
+    list: crate::list_memory::ListMemory,
     /// How long each Thread has been quiet, for the one that may let its agent go (`asleep_watch.rs`).
     idle: asleep_watch::Idle,
     /// Since when each helper's tab has stood calm, for the one that is closed after a time (`helper_close.rs`).
@@ -2581,7 +2597,7 @@ impl Render for Workspace {
         if self
             .renaming
             .as_ref()
-            .is_some_and(|renaming| !self.tabs.iter().any(|tab| tab.id == renaming.tab))
+            .is_some_and(|renaming| renaming.section.is_none() && !self.tabs.iter().any(|tab| tab.id == renaming.tab))
         {
             self.renaming = None;
         }

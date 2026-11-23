@@ -494,6 +494,10 @@ impl Workspace {
     /// no Thread).
     fn first_new_thread(&self, at: Duration, cx: &gpui_kit::App) -> Option<(First, String)> {
         let folder = self.current_directory(cx)?;
+        // A New Thread there starts in a folder of its own (`scratch_threads`), which is made when it starts: no adapter can be held in it before.
+        if self.scratch_wanted_for(Some(&folder)) {
+            return None;
+        }
         let entry = self.agent_for_a_new_thread_in(Some(&folder), cx)?;
         let line = entry.start_line();
         let tools = self.tools_for_line(Some(&folder), &line);
@@ -510,6 +514,8 @@ impl Workspace {
             return;
         }
         let Some(line) = thread_line(input, tools) else { return };
+        // The folder made for a Thread with no project is its own and no other Thread starts in it: nothing is held for it (`scratch_threads`).
+        let cwd = cwd.filter(|dir| crate::thread_scratch::folder_of(&crate::thread_scratch::root(), dir).is_none());
         // The first Thread of the window is this one, or an earlier one: what is waited for from here on is the Thread after the Thread opened last.
         self.warm.opening = Opening::Opened;
         let product = crate::accounts::product_for_command(&agent_words(&line), "");
