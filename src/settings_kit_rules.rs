@@ -76,7 +76,8 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     // Mended to the new fact (the stacked batch of the wave, 2026-11-23, the tables of f516): the card `Window style` has ten rows at the default settings on a Mac: the seven that it has on main (Interface style, Buttons, the
     // scheme editor, Empty Thread background, Text contrast, Tint with theme and Text smoothing) and Glass amount, Reduce motion and Diff colours of the Settings look pack. It is the first card of the Appearance page that runs over
     // eight; it is to be cut into two cards when the page is looked at, and the exception says so until then.
-    ("Appearance", "Window style", 10, "ten rows of the look under one head: the Settings look pack added three to the seven; the page is to be cut into two cards"),
+    // The Panes pack (b3484) put `Pane head` after `Diff colours`, in the same card: eleven rows, 10 -> 11.
+    ("Appearance", "Window style", 11, "eleven rows of the look under one head: the Settings look pack added three to the seven and the Panes pack one; the page is to be cut into two cards"),
     // Mended to the new fact (b2336): the row `Stay quiet in a Focus` is the first of the rows under the grid (the tone is the grid's Sound column, which has no master of its own, so its Focus stands under the grid and
     // not with the switches of the banners and the badge), one more row of this card, 8 -> 9, and `Bell` is no longer its first.
     // Mended to the new fact (b2780): the row `Warn when a limit is near` (the earlier line of a limit in the Thread, key `limit_near`) is one more of the rows under the grid, 9 -> 10.
@@ -84,7 +85,8 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     // Mended to the new fact (b3178): the row `Key sequence hints` stands under the prefix key, and the filter over both, so the card under `In the window` has three rows and is a card that is right: its line is out.
     ("Shortcuts", "Tabs", 23, KEYS_TO_SCAN),
     // Mended to the new fact (the keys of the two references): `Split pane best fit` (`keymap/table.rs`, `Group::Panes`, Command-Return in a terminal pane) is one more row of this list, 23 -> 24.
-    ("Shortcuts", "Panes", 24, KEYS_TO_SCAN),
+    // Mended to the new fact (b3541, b3542): `Split pane left` (Command-Shift-Left) and `Split pane up` (no key until a person gives it one) are two more rows of this list, 24 -> 26.
+    ("Shortcuts", "Panes", 26, KEYS_TO_SCAN),
     ("Shortcuts", "Terminal", 10, KEYS_TO_SCAN),
     // Mended in fix265 to the new fact: build186 (l2) put the command `Insert recent path` (`keymap/table.rs`, no key by default, a person gives it one) into this group, so the list of its keys has one row more: 19 -> 20.
     // Mended to the new fact (r242, build234): the two keys between a person's messages in a Thread (`thread-prev-prompt` and `thread-next-prompt`, `keymap/table.rs`, `Group::GoTo`) are two more rows in this list.

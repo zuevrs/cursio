@@ -12,7 +12,7 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::time::Duration;
 
-type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
+pub(super) type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
 /// The words the palette shows for the command, in the case the palette's search ignores.
 const WORDS: &str = "split pane best fit";
@@ -23,7 +23,7 @@ fn the_command() -> Command {
 }
 
 /// A window `width` by `height` points with the one tab of `panes` panes side by side, the tabs along the top, with the app's own keys and menus.
-fn open(cx: &mut TestAppContext, width: f32, height: f32, panes: &[PaneId]) -> Scene {
+pub(super) fn open(cx: &mut TestAppContext, width: f32, height: f32, panes: &[PaneId]) -> Scene {
     let panes = panes.to_vec();
     let guard = crate::probe::lock_window();
     let options = gpui_kit::WindowOptions {
@@ -53,7 +53,7 @@ fn open(cx: &mut TestAppContext, width: f32, height: f32, panes: &[PaneId]) -> S
 }
 
 /// Time passes for what eases in, and what was asked away from the window comes back.
-fn settle(cx: &mut TestAppContext) {
+pub(super) fn settle(cx: &mut TestAppContext) {
     let time = Duration::from_millis(600);
     cx.executor().advance_clock(time);
     crate::widgets::advance_clock(time);
@@ -71,7 +71,7 @@ fn resize_to(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32, heigh
 }
 
 /// What the panes of the tab in front are, as a shape: `|` for a split into columns, `-` for rows, a number for a pane.
-fn shape(node: &Node) -> String {
+pub(super) fn shape(node: &Node) -> String {
     match node {
         Node::Leaf(id) => id.to_string(),
         Node::Split { axis: Axis::Columns, first, second, .. } => format!("({}|{})", shape(first), shape(second)),
@@ -80,7 +80,7 @@ fn shape(node: &Node) -> String {
 }
 
 /// The shape of the tab in front, and the pane that has the keyboard.
-fn tab_now(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> (String, PaneId) {
+pub(super) fn tab_now(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> (String, PaneId) {
     cx.update(|cx| {
         let tab = &workspace.read(cx).tabs[0];
         (shape(&tab.root), tab.focused)
@@ -88,7 +88,7 @@ fn tab_now(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> (String, P
 }
 
 /// The pane's rectangle as the window draws it now (the one the window's layout gives the pane that a split would divide).
-fn pane_rect(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, id: PaneId) -> Rect {
+pub(super) fn pane_rect(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, id: PaneId) -> Rect {
     cx.update_window(handle, |_, window, cx| {
         let ws = workspace.read(cx);
         let tab = &ws.tabs[0];
@@ -98,7 +98,7 @@ fn pane_rect(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entit
 }
 
 /// The panes that a split made are of a server that does not exist: the window is told so, as the other tests of the tabs tell it.
-fn after_a_split(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) {
+pub(super) fn after_a_split(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) {
     cx.update(|cx| {
         workspace.update(cx, |ws, _| {
             for id in ws.tabs.iter().flat_map(|tab| tab.root.leaves()) {
@@ -111,7 +111,7 @@ fn after_a_split(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &E
 }
 
 /// The keyboard is in the pane `id` as it is in use, so that the command goes by the pane's path to the window's actions.
-fn give_the_keyboard(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, id: PaneId) {
+pub(super) fn give_the_keyboard(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, id: PaneId) {
     cx.update_window(handle, |_, window, cx| {
         let focus = workspace.read(cx).panes[&id].view.read(cx).focus.clone();
         window.focus(&focus, cx);
@@ -129,7 +129,7 @@ fn run_from_the_palette(cx: &mut TestAppContext, handle: AnyWindowHandle, worksp
 }
 
 /// The action that an item of the app's menu carries, as the menu bar would send it.
-fn menu_action(cx: &mut TestAppContext, menu_name: &str, item_name: &str) -> Box<dyn gpui_kit::Action> {
+pub(super) fn menu_action(cx: &mut TestAppContext, menu_name: &str, item_name: &str) -> Box<dyn gpui_kit::Action> {
     let menus = cx.read(|cx| cx.get_menus()).expect("menus installed");
     let menu = menus.iter().find(|menu| menu.name.as_ref() == menu_name).unwrap_or_else(|| panic!("missing menu {menu_name}"));
     menu.items

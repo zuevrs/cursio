@@ -42,11 +42,13 @@ fn the_row_stands_right_after_density_and_a_press_picks_that_style_and_nothing_e
     // after every row that a script clicks without scrolling and before the import, for the same reason as the rows before them, and the import is still the last row of the page.
     // Since b2899 a Mac's page has the row `Text smoothing` (how pale text is drawn on a dark look) after `Text contrast`, in the same card and before the switch of b3480, for the same reason; another
     // system has no such setting and no row, so the tail is the one the system has.
+    // Since b3484 the row `Pane head` (Always, On hover or Hidden: when the head of a pane is drawn) stands after `Diff colours`, in the same card and before the import, for the same reason as the rows before it:
+    // nothing that a script clicks without scrolling moved, and the import is still the last row of the page.
     let mut tail = vec!["Interface style", "Glass amount", "Buttons", "Scheme editor", "Empty Thread background", "Text contrast"];
     if cfg!(target_os = "macos") {
         tail.push("Text smoothing");
     }
-    tail.extend(["Tint with theme", "Reduce motion", "Diff colours", "Import from another terminal"]);
+    tail.extend(["Tint with theme", "Reduce motion", "Diff colours", "Pane head", "Import from another terminal"]);
     assert_eq!(rows[rows.len() - tail.len()..], tail[..], "{rows:?}");
     let (picked, _listening) = listen(cx, &view);
     touch(cx, handle, &view, "pane-style-compact");

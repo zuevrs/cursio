@@ -8,9 +8,10 @@ use crate::config::KeysConfig;
 use gpui_kit::KeyBinding;
 use std::collections::HashSet;
 
-/// The rows that are a place for a key and have none until a person gives one. There is none now: `Insert recent path...`, which was the one (`build186`, l2), has Control-Command-I.
+/// The rows that are a place for a key and have none until a person gives one. `Split pane up` is the one: Rex's chord for it, Command-Shift-Up, is the Terminal's `Select the output of
+/// the last command` here, and two places that can both be pressed may not share a chord. (`Insert recent path...`, which was the one before it (`build186`, l2), has Control-Command-I.)
 /// Every row has a chord in each of its contexts; a row is added here with the reason, never to excuse one that lost its chord by a slip.
-const WITHOUT_A_KEY: &[&str] = &[];
+const WITHOUT_A_KEY: &[&str] = &["split-up"];
 
 /// The bindings as `chord TAB action TAB context` lines.
 fn lines(all: &[KeyBinding]) -> Vec<String> {

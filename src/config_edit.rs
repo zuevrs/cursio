@@ -468,6 +468,8 @@ pub enum Pick {
     TerminalCommand(String),
     /// How tall the head of a pane is and how much room it keeps (`pane_style`).
     PaneStyle(config::PaneStyle),
+    /// When the head of a pane is drawn (`pane_head`).
+    PaneHead(config::PaneHeadShows),
     /// What stands behind the room of an empty Thread (`thread_background`): one of the five (the field of glyphs, the plain ground, Aurora, the dot grid, Dusk) or the key of a plugin's scene.
     ThreadBackground(config::ThreadBackground),
     /// Which buttons of the bar over the panes are hidden (`bar_buttons_hidden`): the ids as `chrome_buttons::Hidden::written` says them; `None`
@@ -1058,6 +1060,7 @@ impl Pick {
             Pick::TerminalCommand(text) if text.trim().is_empty() => vec![Change::Unset { table: "", key: "terminal_command" }],
             Pick::TerminalCommand(text) => one("", "terminal_command", Setting::Text(text.trim().to_string())),
             Pick::PaneStyle(style) => one("", "pane_style", Setting::Text(style.word().to_string())),
+            Pick::PaneHead(mode) => one("", "pane_head", Setting::Text(mode.word().to_string())),
             Pick::ThreadBackground(setting) => one("", "thread_background", Setting::Text(setting.word().to_string())),
             Pick::BarButtons(Some(ids)) => one("", "bar_buttons_hidden", Setting::List(ids.clone())),
             Pick::BarButtons(None) => vec![Change::Unset { table: "", key: "bar_buttons_hidden" }],

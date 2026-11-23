@@ -344,6 +344,10 @@ pub(super) const PANE_STYLE_WORDS: &str = "pane style compact comfortable head h
 pub(super) fn text_contrast_about() -> &'static str {
     tr!("Higher makes the window\u{2019}s words stand out")
 }
+/// What the row `Pane head` says under its title (`pane_head`), and what the search matches it against: the page's row and the search's table share them. The line says what the
+/// one choice that is not plain does (Hidden still draws the head of a pane that needs the person), in the page's one sentence: no full stop, no more than 72 letters.
+pub(super) const PANE_HEAD_ABOUT: &str = tr_const!("Hidden: only a pane that needs you keeps its head");
+pub(super) const PANE_HEAD_WORDS: &str = "pane head header title bar strip tile name buttons show hide hidden hover always reveal draw bring back visibility";
 pub(super) const TEXT_CONTRAST_WORDS: &str = "text contrast higher normal words ink brighter darker legible readable faint dim grey gray washed out low vision accessibility";
 /// What the row `Tint with theme` says under its title (`tint_with_theme`, b3480), one sentence with no full stop as the rows beside it have, and what the search matches it against: the
 /// page's row and the search's table share them. What it says is what OFF does, since on is how the window always was.
@@ -492,6 +496,14 @@ impl SettingsView {
             config.glass_amount.shown(),
             (config.glass_amount.0 > config::GlassAmount::LEAST).then(|| Pick::GlassAmount(config.glass_amount.stepped(false).0)),
             (config.glass_amount.0 < config::GlassAmount::MOST).then(|| Pick::GlassAmount(config.glass_amount.stepped(true).0)),
+            cx,
+        );
+        // When the head of a pane is drawn (`pane_head`): always, with the pointer as it always was, or not at all while its pane asks nothing.
+        let pane_head = self.segments(
+            "pane-head",
+            &[(tr!("Always"), config::PaneHeadShows::Always), (tr!("On hover"), config::PaneHeadShows::Hover), (tr!("Hidden"), config::PaneHeadShows::Hidden)],
+            config.pane_head,
+            Pick::PaneHead,
             cx,
         );
         let ui_scale = self.stepper(
@@ -679,6 +691,8 @@ impl SettingsView {
             self.row(tr!("Reduce motion"), reduce_motion_about(), REDUCE_MOTION_WORDS, reduce_motion),
             // What a line that was added and a line that was taken away are drawn in (`diff_colours`): beside the other rows for a person who has trouble with the window's colours, after the rows that a script clicks.
             self.row(tr!("Diff colours"), diff_colours_about(), DIFF_COLOURS_WORDS, diff_colours),
+            // When the head of a pane is drawn (`pane_head`): after the rows that a script clicks without scrolling and before the import, as `Text contrast` stands.
+            self.row(tr!("Pane head"), tr!(PANE_HEAD_ABOUT), PANE_HEAD_WORDS, pane_head),
             // An action more than a setting: a group of its own, last.
             Item::Break,
             self.row(

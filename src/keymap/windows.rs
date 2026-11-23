@@ -110,6 +110,8 @@ pub static ENTRIES: &[Entry] = &[
     keys("split-right", &[at(WORKSPACE, &["ctrl-shift-d"])]),
     keys("split-down", &[at(WORKSPACE, &["alt-shift-d"])]),
     keys("split-best-fit", &[at(TERMINAL, &["alt-shift-enter"])]),
+    no_key("split-left", "its mac chord has command in it and a chord that cursio took by itself on windows could be one that a program in a pane wants"),
+    no_key("split-up", "it has no chord on a mac either and a person who wants one gives it on the keyboard page"),
     keys("next-tab", &[at(WORKSPACE, &["ctrl-tab", "ctrl-pagedown"])]),
     keys("previous-tab", &[at(WORKSPACE, &["ctrl-shift-tab", "ctrl-pageup"])]),
     keys("show-all-tabs", &[at(WORKSPACE, &["ctrl-shift-\\"])]),

@@ -600,3 +600,5 @@ mod list_buttons_row;
 mod ssh_agent;
 // What the open part of a computer lets a person choose: the picture (b3510), the field over the list (b3511), the switch for the list of the tabs (b3512).
 mod computer_looks;
+// The row `Pane head` at the end of the look's rows of Appearance: Always, On hover or Hidden; a press on each picks it, and the search finds the row.
+mod pane_head;

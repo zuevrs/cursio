@@ -161,6 +161,8 @@ const NEEDS_TWO_CUT: &str = "needs two Threads that a restart cut and that are o
 const ONLY_WHILE_HIDDEN: &str = "is offered only while `tabs_hide` is `hidden`, which the walk's window never has, and brings a drawer or a strip over the panes: that is no part of the model";
 const NEEDS_A_TURN: &str = "needs a Thread with a finished turn or a selection; a stand-in pane has neither, so the command only says so";
 const BY_THE_SHAPE: &str = "is Split Right or Split Down, as the drawn shape of the pane asks, and the walk's model has no sizes to ask it (the two it chooses between are drawn)";
+const TO_THE_OTHER_SIDE: &str = "is Split Right or Split Down with the new pane taken to the other side of the pane, which the walk's model has no sides for (the two it is made of are drawn)";
+const A_HEAD: &str = "draws the head of the pane that has the keyboard whole, or puts it back: the frame draws it and the walk's model of the arrangement has no part in it";
 const A_NEW_MANAGER: &str = "opens a Thread of an agent, marks it a Manager and puts the brief on its line: the agent is a real program, and what the walk counts of New Thread is already drawn";
 const NEEDS_FOUND_LINES: &str = "goes through the lines that a search of the files found and kept; the walk makes no search, so the command only says that there are none";
 const A_SHEET_OF_PICTURES: &str = "opens a sheet over the window that lists the pictures of the Thread in front: the sheet is no part of the model";
@@ -177,6 +179,8 @@ fn part_of(command: Command) -> Part {
         SplitRight => Part::In(44),
         SplitDown => Part::In(44),
         SplitBestFit => Part::Out(BY_THE_SHAPE),
+        SplitLeft | SplitUp => Part::Out(TO_THE_OTHER_SIDE),
+        RevealPaneHead => Part::Out(A_HEAD),
         ClosePane => Part::In(40),
         CloseTab => Part::In(22),
         CloseOtherTabs => Part::In(3),

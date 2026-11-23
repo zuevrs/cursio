@@ -2264,6 +2264,29 @@ impl PaneStyle {
     }
 }
 
+/// When the head of a pane is drawn, as `pane_head` says it (Rex Beta's `paneHeaderVisibility`): `hover` (the default, the head as it always was: clear until the pointer is on its pane,
+/// and drawn at rest where its pane asks the person for something), `always` (every head whole at all times) or `hidden` (a head is drawn only where its pane asks the person for
+/// something, or where `Reveal pane head` brought it). A head that is not drawn keeps its room (`workspace/pane_head_shows.rs`).
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum PaneHeadShows {
+    Always,
+    #[default]
+    Hover,
+    Hidden,
+}
+
+impl PaneHeadShows {
+    /// The word the file has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            PaneHeadShows::Always => "always",
+            PaneHeadShows::Hover => "hover",
+            PaneHeadShows::Hidden => "hidden",
+        }
+    }
+}
+
 /// How far the words of the window stand from what is behind them, as `text_contrast` says it (b2025; T3 Code mixes the text colour towards black or white): `normal` is every
 /// look as it is, with the floors that `Theme` holds its three steps of words to, and `higher` takes the main words further towards white on a dark look and towards black on a light
 /// one and the quiet and the faintest words up to a higher floor (`theme::text_contrast`). It is the words of the window: the text of a pane is the terminal's own
@@ -4694,6 +4717,8 @@ pub struct Config {
     /// The family that the words of the window are drawn in (the menus, the lists, the tabs and the settings): empty, which is what the window has always had, is the system's own. The text of a pane
     /// and the code of a Thread have their own (`font.family`, `font.code_family`). A family that this computer does not have is drawn in the text system's own (`theme::set_window_font`).
     pub ui_font: String,
+    /// `always`, `hover` or `hidden`: when the head of a pane is drawn (`workspace/pane_head_shows.rs`; Rex Beta's `paneHeaderVisibility`). `hover` is the head as it always was.
+    pub pane_head: PaneHeadShows,
     /// `normal` or `higher`: how far the words of the window stand from what is behind them (`theme::text_contrast`; the window's side is `workspace::look`).
     pub text_contrast: TextContrast,
     /// Whether the colours of the look the window wears are on the surfaces of the window itself (`tint_with_theme`, b3480; Rex Beta has a switch of the same name): on unless the file says off,
@@ -5049,6 +5074,7 @@ impl Default for Config {
             custom_instructions: String::new(),
             pane_style: PaneStyle::Comfortable,
             ui_font: String::new(),
+            pane_head: PaneHeadShows::Hover,
             text_contrast: TextContrast::Normal,
             tint_with_theme: true,
             font_smoothing: FontSmoothing::System,
@@ -5755,6 +5781,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # family, as it always was. The text of a pane and the code of a Thread keep their own, [font] family and code_family. A family that
 # this computer does not have is drawn in the system's own. Settings, Appearance, "Interface font" writes this.
 # ui_font = ""
+
+# "always", "hover" or "hidden": when the head of a pane is drawn. Hover is the head as it always was: clear until
+# the pointer is on its pane, and drawn at rest where the pane asks you for something. Always draws every head
+# whole at all times. Hidden draws a head only where its pane asks you for something, or where the command
+# "Reveal pane head" of the palette brought it, until the command is run again.
+# pane_head = "hover"
 
 # "normal" or "higher": how far the words of the window stand from what is behind them. Higher takes the main words
 # further towards white on a dark look and towards black on a light one, and the quiet and the faintest words to a
@@ -10526,6 +10558,8 @@ mod this_mac_name_tests;
 mod browser_path_tests;
 #[cfg(test)]
 mod pane_style_tests;
+#[cfg(test)]
+mod pane_head_tests;
 #[cfg(test)]
 mod rex_text_keys_tests;
 

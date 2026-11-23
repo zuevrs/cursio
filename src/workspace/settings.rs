@@ -372,6 +372,11 @@ impl Workspace {
             crate::design::set_pane_style(new.pane_style);
             cx.notify();
         }
+        if new.pane_head != old.pane_head {
+            // The heads are drawn as the setting says from the next frame (`pane_head_shows.rs`); what a hand brought back under the old word is put back.
+            self.head_revealed.clear();
+            cx.notify();
+        }
         if new.activity_idle != old.activity_idle {
             // The list of what goes on keeps the tabs of programs, or lets them go (`idle_tabs.rs`); what was seen is forgotten with it.
             if !new.activity_idle {

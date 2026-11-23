@@ -273,6 +273,7 @@ impl Workspace {
             start_kept: Default::default(),
             empty_page: None,
             pending_pages: HashSet::new(),
+            head_revealed: HashSet::new(),
             open_repo: Default::default(),
             auto_clean: Default::default(),
             key_run: key_run::Here::from_state(&state.key_runs_allowed),

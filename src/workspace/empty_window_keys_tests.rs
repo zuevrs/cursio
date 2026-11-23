@@ -230,6 +230,7 @@ const LEFT_OUT_KEYS: &[(&str, &str)] = &[
     ("PinTab", "cmd-alt-p"),
     ("SplitRight", "cmd-d"),
     ("SplitDown", "cmd-shift-d"),
+    ("SplitLeft", "cmd-shift-left"),
     ("NextTab", "cmd-shift-]"),
     ("PreviousTab", "cmd-shift-["),
     ("ShowAllTabs", "cmd-shift-\\"),

@@ -158,6 +158,10 @@ pub static ROWS: &[Row] = &[
     row("split-down", "Split down", Group::Panes, || Box::new(SplitDown), &[at(WORKSPACE, &["cmd-shift-d"])]),
     // Command-Return splits along the longer side of a terminal pane. It is bound for a terminal only: a Thread's field sends with it, and in the palette it splits the row that is lit.
     row("split-best-fit", tr_const!("Split pane best fit"), Group::Panes, || Box::new(SplitBestFit), &[at(TERMINAL, &["cmd-enter"])]),
+    // Rex's `pane.split.left` has Command-Shift-Left. Its pair, `pane.split.up`, has Command-Shift-Up, which a Terminal pane takes for `Select the output of the last command`: two places
+    // that can both be pressed may not share a chord (`edit::overlap`), so Split up is a place for a key and has none until a person gives it one.
+    row("split-left", tr_const!("Split pane left"), Group::Panes, || Box::new(SplitLeft), &[at(WORKSPACE, &["cmd-shift-left"])]),
+    row("split-up", tr_const!("Split pane up"), Group::Panes, || Box::new(SplitUp), &[at(WORKSPACE, &[])]),
     row("next-tab", "Next tab", Group::Tabs, || Box::new(NextTab), &[at(WORKSPACE, &["cmd-shift-]", "ctrl-tab"])]),
     row("previous-tab", "Previous tab", Group::Tabs, || Box::new(PreviousTab), &[at(WORKSPACE, &["cmd-shift-[", "ctrl-shift-tab"])]),
     // The Board, on the key that a browser has for all its tabs at once; the id is what a person's keymap names, so it stays.

@@ -16,7 +16,8 @@ use crate::palette::Command;
 /// from the day it was added (Shift-Command-comma): mended to the new fact in the same way, since the list of the commands with none must not name it.
 /// The last four, Search in files, the next and the previous line that it found, and the pictures of a Thread, are commands that came
 /// with their keys (the search of the text of the files and Shift-Command-apostrophe), put here for the same reason: they are no commands that had none.
-const OLD: [(Command, &str); 69] = [
+/// Split pane left (Command-Shift-Left) came with its key too (the pane that has the keyboard is split to the other side), and stands in this list for the same reason.
+const OLD: [(Command, &str); 70] = [
     (Command::NewTab, "⌘T"),
     (Command::SplitRight, "⌘D"),
     (Command::SplitDown, "⇧⌘D"),
@@ -86,6 +87,7 @@ const OLD: [(Command, &str); 69] = [
     (Command::NextSearchResult, "F4"),
     (Command::PreviousSearchResult, "⇧F4"),
     (Command::OpenGallery, "⇧⌘'"),
+    (Command::SplitLeft, "⇧⌘←"),
 ];
 
 #[test]

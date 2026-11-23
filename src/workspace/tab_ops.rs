@@ -288,6 +288,23 @@ impl Workspace {
         self.split(axis, window, cx);
     }
 
+    /// `Split pane left` (`axis` is columns) and `Split pane up` (rows), Rex's `pane.split.left` and `pane.split.up`: Split right or Split down, and the new pane is then taken to the
+    /// other side of the pane that was split, so that every rule of those two stays theirs (the folder of the new pane, the keyboard going to it, a zoomed tab showing all its
+    /// panes again, a float's split being the split of the pane it floats over, the page of a new Thread). The two trade places and no share moves: each half is what it was.
+    pub(super) fn split_before(&mut self, axis: Axis, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(self.active) else { return };
+        let (target, panes) = (self.float.lead(tab), tab.root.leaves().len());
+        self.split(axis, window, cx);
+        let Some(tab) = self.tabs.get_mut(self.active) else { return };
+        let new = tab.focused;
+        // A split that was refused leaves the tab as it was: only a pane that the split made is put on the other side.
+        if new != target && tab.root.leaves().len() == panes + 1 {
+            tab.root = tab.root.swapped(target, new);
+            self.touch(cx);
+            cx.notify();
+        }
+    }
+
     /// Splits the focused pane; the new shell is handed `input` as soon as
     /// it is up, as if it had been typed.
     pub(super) fn split_with(
