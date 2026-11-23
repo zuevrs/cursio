@@ -186,6 +186,9 @@ pub(super) enum HeaderMenuDo {
     Notices,
     /// Puts the Thread of the pane on the clipboard as a Markdown document (`workspace/thread_export.rs`): a line of the head menu of a Thread that has had something said in it.
     CopyThreadMarkdown,
+    /// Writes the Thread of the pane to a file in a place that the person chooses (`workspace/thread_export.rs`), which `Import Thread...` opens again: a line of the head menu of a Thread
+    /// that has had something said in it, after the one that copies it as markdown.
+    ExportThread,
 }
 
 /// The name of the head menu's line for an agent's settings: omp's keeps the name that its scripts click, and the pages that read the
@@ -1039,6 +1042,7 @@ impl Workspace {
         // The Thread as a document, beside the number of its session: only where the pane shows a Thread that has had something said in it.
         if self.has_thread_document(id, cx) {
             rows.push(("Copy Thread as markdown".to_string(), "copy-thread-markdown".to_string(), HeaderMenuDo::CopyThreadMarkdown, true));
+            rows.push((tr!("Export Thread\u{2026}").to_string(), "export-thread".to_string(), HeaderMenuDo::ExportThread, true));
         }
         // The pane's own number, which `cursio ps` prints and `cursio read` and `cursio send` take: every pane has one to copy.
         rows.push(("Copy pane number".to_string(), "copy-pane-number".to_string(), HeaderMenuDo::CopyPaneNumber, true));
@@ -1135,6 +1139,7 @@ impl Workspace {
             HeaderMenuDo::CopyPaneNumber => self.copy_pane_number(id, cx),
             HeaderMenuDo::Notices => self.toggle_notices(window, cx),
             HeaderMenuDo::CopyThreadMarkdown => self.copy_thread_markdown(id, cx),
+            HeaderMenuDo::ExportThread => self.export_thread(id, window, cx),
         }
         cx.notify();
     }

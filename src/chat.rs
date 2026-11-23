@@ -4104,6 +4104,14 @@ mod programs_tests;
 #[cfg(test)]
 mod work_wait_tests;
 
+/// A Thread as a file that a person keeps and opens again, for the lines `Import Thread` and `Export Thread` of the palette.
+#[cfg(feature = "gui")]
+pub mod thread_file;
+#[cfg(all(test, feature = "gui"))]
+mod thread_file_tests;
+#[cfg(all(test, feature = "gui"))]
+mod thread_file_export_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -150,6 +150,7 @@ const STARTS_AGENTS: &str = "starts the agents that the last session had, which 
 const A_WEB_VIEW: &str = "opens the browser, in its card or as a tab, whose page is a real web view with a process of its own";
 const ONLY_DRAWN: &str = "draws the sheet of the design's parts over the window: nothing of the model moves, and a frame of it costs more than a hundred steps";
 const A_DIALOG: &str = "asks the system for a folder with a dialog of its own (what is chosen is the OpenFolder event of the walk)";
+const A_FILE_DIALOG: &str = "asks the system for a file, or for a place to write one, with a dialog of its own, which the walk cannot answer: the file is one of the person's disk, and no file outside the test's home is read or written";
 const A_MENU: &str = "opens the menu of Customize View over the window, as the right press on the bar does: a menu is no part of the model";
 const A_LIST: &str = "opens the list of the notices over the window, as the update mark opens its list: a list is no part of the model";
 const THE_OVERVIEW: &str = "opens the Board: the steps of Show the Board open it already, and the Board needs the Managers' own state";
@@ -279,6 +280,7 @@ fn part_of(command: Command) -> Part {
         // The door to the archived sessions (`build201_tabs_calm` t4): left out so that the walk's draws, which are counted over the commands that are in, stay what they were.
         ArchivedSessions => Part::Out(THE_SAME_PANEL),
         OpenFolder => Part::Out(A_DIALOG),
+        ImportThread | ExportThread => Part::Out(A_FILE_DIALOG),
         NewManager => Part::Out(A_NEW_MANAGER),
         ContinueAllStopped => Part::Out(NEEDS_TWO_STOPPED),
         ContinueAllCut => Part::Out(NEEDS_TWO_CUT),

@@ -517,6 +517,16 @@ impl Workspace {
 
     /// A tab that is a Thread with no agent in it: its room says that none was found (`ChatLog::agentless`).
     fn open_agentless_thread(&mut self, cwd: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> PaneId {
+        let pane = self.open_agentless_tab(cwd, window, cx);
+        // The list of agents is open at once, on the lines that install them: the Thread has none, and that is what it is for.
+        let at = self.head_door_at(pane);
+        self.open_agents_door(pane, at, window, cx);
+        pane
+    }
+
+    /// The tab of `open_agentless_thread` with its list of agents still shut: a Thread with no agent in it, in `cwd`. What is put in it before an agent is chosen (the rows of a
+    /// Thread that was imported from a file) stays above whatever the agent that is chosen goes on with.
+    pub(super) fn open_agentless_tab(&mut self, cwd: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> PaneId {
         let folder = cwd.as_ref().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
         self.open_tab(cwd, None, window, cx);
         let pane = self.tabs.get(self.active).map(|tab| tab.focused).unwrap_or_default();
@@ -524,9 +534,6 @@ impl Workspace {
             terminal.update(cx, |terminal, cx| terminal.seed_agentless(folder, cx));
         }
         self.chat_changed(pane, window, cx);
-        // The list of agents is open at once, on the lines that install them: the Thread has none, and that is what it is for.
-        let at = self.head_door_at(pane);
-        self.open_agents_door(pane, at, window, cx);
         pane
     }
 
@@ -913,18 +920,24 @@ impl Workspace {
         if !self.folder_is_there(cwd.as_deref(), cx) {
             return;
         }
-        let Some((items, who, session, kept)) = self.panes.get(&pane).and_then(|held| {
+        let Some((items, who, session, kept, last_voice)) = self.panes.get(&pane).and_then(|held| {
             let log = held.terminal.read(cx).chat()?;
             // What stays above the note is each row with the agent that said it: a Thread that went on before has more than one voice.
-            Some((log.items.clone(), log.who.clone(), log.session.clone(), crate::chat_restart::seed_for_switch(&log.items).by_authors(log)))
+            let kept = crate::chat_restart::seed_for_switch(&log.items).by_authors(log);
+            Some((log.items.clone(), log.who.clone(), log.session.clone(), kept, log.voices.last().map(|(_, name)| name.clone())))
         }) else {
             return;
         };
+        // A Thread that has no agent of its own yet (one that was imported from a file) names the agent that said its rows last.
         let from_name = self
             .source_of_pane(pane, cx)
             .map(|source| source.product.name().to_string())
             .filter(|name| !name.is_empty())
-            .unwrap_or_else(|| if who.trim().is_empty() { tr!("This agent").to_string() } else { who.trim().to_string() });
+            .unwrap_or_else(|| match (who.trim(), last_voice) {
+                ("", Some(voice)) if !voice.trim().is_empty() => voice.trim().to_string(),
+                ("", _) => tr!("This agent").to_string(),
+                (who, _) => who.to_string(),
+            });
         let folder = cwd.as_ref().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
         let (mode, extras) = self.handoff_choice(pane, cx);
         let extras = handoff::Extras { reads_threads: self.thread_reads_threads(&line, cwd.as_deref()), ..extras };
