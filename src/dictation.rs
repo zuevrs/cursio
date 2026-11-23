@@ -8,6 +8,10 @@
 use crate::config::VoiceMode as Mode;
 use std::time::{Duration, Instant};
 
+// The words that send: a word said last that presses Return in place of being typed (`voice.send_words`, b3379).
+mod send_words;
+pub use send_words::{parse_words, typing, words_line, Typing};
+
 /// A key held for this long was held to talk; for less, it was tapped.
 pub const HOLD: Duration = Duration::from_millis(400);
 /// Without the key held, this long without a new word is the end of it.

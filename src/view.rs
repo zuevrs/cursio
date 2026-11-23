@@ -397,6 +397,9 @@ pub struct TerminalView {
     /// The room round the text of the pane at its sides, in points (`terminal.padding`): the pane's body is laid out with it, and a block's strip
     /// is drawn in what there is of it left of the text (`strip_room`).
     pub padding: f32,
+    /// The room under the last row of the pane's text, in points (`terminal.padding_y`): the body is laid out with it, and the band that
+    /// `padding_colour` paints under the cells is as deep.
+    pub padding_y: f32,
     /// Which of the lenses over a block's output have their doors shown (`terminal.lens_*`); see `lens_shown`.
     pub lenses: crate::config::LensDoors,
     /// When the bar over the history is drawn (`terminal.scrollbar`); see `scrollbar_layer`.
@@ -530,6 +533,7 @@ impl TerminalView {
             flash_copies: true,
             force_palette: false,
             padding: crate::config::PADDING_USUAL,
+            padding_y: crate::config::PADDING_Y_USUAL,
             lenses: crate::config::LensDoors::default(),
             scrollbar: crate::config::ScrollbarSetting::default(),
             ground: crate::ground::Ground::default(),
@@ -2096,6 +2100,15 @@ impl TerminalView {
     pub fn set_padding(&mut self, padding: f32, cx: &mut Context<Self>) {
         if (self.padding - padding).abs() > f32::EPSILON {
             self.padding = padding;
+            cx.notify();
+        }
+    }
+
+    /// The room under the last row of the text, in points, as the config says it (`config::padding_y_of` has held it to its range). Laid out by the
+    /// window as `set_padding` is: the grid is made again at the next frame.
+    pub fn set_padding_y(&mut self, padding_y: f32, cx: &mut Context<Self>) {
+        if (self.padding_y - padding_y).abs() > f32::EPSILON {
+            self.padding_y = padding_y;
             cx.notify();
         }
     }

@@ -2182,10 +2182,11 @@ impl Workspace {
             // The line that sweeps along the foot of the head while the pane's other form is on its way (`switch_wait`).
             .when_some(waiting.as_ref(), |head, wait| head.child(switch_wait::line(wait, &theme)));
         // What a program that paints the whole edge of its screen in one colour makes of the pane's card (`match_program_background`, `ground`):
-        // the padding and the head take that colour, unless the words of the head could not be read on it, and then the head keeps the
-        // pane's own (a white editor in a dark window has a dark head).
+        // the padding and the head take that colour, unless the words of the head could not be read on it, or the head's own switch is off
+        // (`match_program_head`), and then the head keeps the pane's own (a white editor in a dark window has a dark head).
         let ground = self.card_ground(id, cx);
-        let head_keeps_card = ground.is_some_and(|colour| !crate::ground::head_reads_on(&theme, colour));
+        let ground_keys = crate::ground::Keys::of(&self.config.terminal);
+        let head_keeps_card = ground.is_some_and(|colour| !crate::ground::head_wears(&ground_keys, &theme, colour));
         let head_focus = self.card_stop_handle(&format!("pane-head-{id}"), cx);
         let header = probe::named(
             controls::key_stop(
@@ -2285,13 +2286,8 @@ impl Workspace {
         // The body of a pane that is carried is half as clear (its head, which is what is held, is not), and one that is faded (`pane_fade`) is as clear as
         // what is left of it.
         let lifted = self.drop_look.body_of(id, widgets::now(), widgets::moves()) * (1.0 - self.fades.of(id, widgets::now()).content);
-        // The room round a terminal's text is `terminal.padding` (12 at the sides and 10 at the bottom as it always was); a Thread keeps those.
-        let (side, foot) = if shows_chat {
-            (12.0, 10.0)
-        } else {
-            let padding = crate::config::padding_of(self.config.terminal.padding);
-            (padding, crate::config::bottom_room(padding))
-        };
+        // The room round a terminal's text is `terminal.padding_x` at the sides and `padding_y` at the bottom (12 and 10 as it always was); a Thread keeps those.
+        let (side, foot) = if shows_chat { (12.0, 10.0) } else { (self.config.terminal.room_x(), self.config.terminal.room_y()) };
         let body = probe::named(div(), move || format!("pane-body-{id}"))
             .flex_1()
             .min_h_0()

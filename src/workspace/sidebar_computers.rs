@@ -11,6 +11,10 @@
 //! the last computer says how many are left out. Two kinds stay whatever their link says: the computer in front, and a computer whose window has rows in the list (a link that dropped
 //! keeps its rows, veiled, and a person must not lose sight of tabs that are open). What is left out is decided by `is_left_out`, one function of four facts, and nothing is closed or disconnected by it. A computer is also left out when the person chose to hide it (`computers_hidden`, his A1065, b3512: Settings, Computers,
 //! `Show in the tab list`), on the same two exceptions (`is_chosen_out`), and the quiet line counts it as well.
+//!
+//! The block `Computers` of the funnel's menu (`computers_shown`, the hosts of Rex's funnel) says which computers over ssh the list names: `All computers`, `Only online` (the same switch) and a line for
+//! each computer, ticked while the saved list names it. A computer that the list does not name is left out whatever its link says and whether or not it has tabs here (`is_unticked`), with the same
+//! quiet line; This Mac and the computer in front are always listed. What each line writes is `computer_picks`, and nothing is closed or disconnected by it either.
 
 use super::*;
 use crate::machines::Status;
@@ -47,6 +51,85 @@ pub(super) fn left_out_words(n: usize) -> String {
     tr_n!(n, "{n} computer hidden", "{n} computers hidden")
 }
 
+/// Whether the list the file keeps of the ticked computers (`computers_shown`) leaves out the computer called `name`: with nothing named every computer is listed, and with
+/// names the ones that are not among them are left out. The name is found as the config finds a computer (the blanks and the capitals round it do not tell two apart). It is asked
+/// of a computer over ssh only: This Mac has no line to untick and is always listed. A computer that is not ticked is left out whatever its link says and whether or not it has tabs
+/// in this window: whoever took it off the list meant that, and the quiet line at the foot says that some are left out.
+pub(super) fn is_unticked(shown: &[String], name: &str) -> bool {
+    !shown.is_empty() && crate::machine_order::place(shown, name).is_none()
+}
+
+/// What a line of the block `Computers` of the funnel's menu does when it is pressed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum ComputerPress {
+    /// Every computer: nothing is ticked and the switch `Only online` is off.
+    All,
+    /// The switch `Only online`, flipped (`computers_only_online`).
+    Online,
+    /// One computer, ticked, or taken off the ones that are ticked.
+    One(String),
+}
+
+/// One line of the block `Computers` of the funnel's menu: the name scripts know it by, its words, what it does, and whether it is in force.
+#[derive(Clone, Debug)]
+pub(super) struct ComputerLine {
+    pub(super) key: String,
+    pub(super) label: String,
+    pub(super) press: ComputerPress,
+    pub(super) ticked: bool,
+}
+
+/// The lines of the block `Computers` (the hosts of Rex's funnel: all of them, the ones that are online, the ones that are ticked) for the computers over ssh that are open, in the
+/// order the list has them. None while there is none: This Mac alone has nothing to filter. `All computers` is ticked while nothing is named and the switch is off, `Only online` while
+/// the switch is on, and a computer while the list names it; the two filters hold together, so both of the first two may be unticked while a computer is.
+pub(super) fn computer_lines(names: &[String], shown: &[String], only_online: bool) -> Vec<ComputerLine> {
+    if names.is_empty() {
+        return Vec::new();
+    }
+    let mut lines = vec![
+        ComputerLine { key: "eye-menu-computers-all".to_string(), label: tr!("All computers").to_string(), press: ComputerPress::All, ticked: shown.is_empty() && !only_online },
+        ComputerLine { key: "eye-menu-computers-online".to_string(), label: tr!("Only online").to_string(), press: ComputerPress::Online, ticked: only_online },
+    ];
+    lines.extend(names.iter().map(|name| ComputerLine {
+        key: format!("eye-menu-computer-{}", probe::slug(name, || "computer".to_string())),
+        label: name.clone(),
+        press: ComputerPress::One(name.clone()),
+        ticked: crate::machine_order::place(shown, name).is_some(),
+    }));
+    lines
+}
+
+/// What the shell is asked to write when a line of the block is pressed, in order: nothing when the line is the one in force already (`All computers` with nothing named and the
+/// switch off). A computer's line puts its name on the list or takes it off, and a list that names every computer that is open is no list: it is written empty, which is every
+/// computer, so that a computer that is opened later is listed as well.
+pub(super) fn computer_picks(press: &ComputerPress, names: &[String], shown: &[String], only_online: bool) -> Vec<Pick> {
+    match press {
+        ComputerPress::All => {
+            let mut picks = Vec::new();
+            if !shown.is_empty() {
+                picks.push(Pick::ComputersShown(Vec::new()));
+            }
+            if only_online {
+                picks.push(Pick::ComputersOnlyOnline(false));
+            }
+            picks
+        }
+        ComputerPress::Online => vec![Pick::ComputersOnlyOnline(!only_online)],
+        ComputerPress::One(name) => {
+            let mut now = shown.to_vec();
+            if crate::machine_order::place(&now, name).is_some() {
+                now.retain(|one| !one.trim().eq_ignore_ascii_case(name.trim()));
+            } else {
+                now.push(name.clone());
+            }
+            if names.iter().all(|each| crate::machine_order::place(&now, each).is_some()) {
+                now.clear();
+            }
+            vec![Pick::ComputersShown(now)]
+        }
+    }
+}
+
 /// What the list in front draws for one computer that is not in front: its rows as that computer's window last told them, in the order the list
 /// puts them, and how it stands.
 pub(super) struct Far {
@@ -60,7 +143,8 @@ pub(super) struct Far {
     veiled: bool,
     /// The window holds a session with it, so its tabs are known; one that is still being reached, or could not be, has none to list.
     reached: bool,
-    /// The switch `Only online`, or the person's own choice (`computers_hidden`), leaves it out of the list: it has no heading and no rows to draw (`is_left_out`; the keys have no place there either, because one with rows is never left out).
+    /// The list leaves it out: the switch `Only online` says so (`is_left_out`, which never leaves out one with rows), the person's own choice (`computers_hidden`, `is_chosen_out`, the same) or the list of the
+    /// ticked computers does not name it (`is_unticked`, which leaves out one with rows too). It has no heading and no rows to draw, and the keys of the list have no place there.
     left_out: bool,
     /// The eye is on in the window that draws the list: it is what the agents do, two lines each.
     activity: bool,
@@ -244,6 +328,11 @@ impl Workspace {
         crate::computer_looks::asset_for(crate::computer_looks::icon_of(&self.config.computer_icons, name), true)
     }
 
+    /// The computers over ssh that are open, in the order the list has them: the ones that the block `Computers` of the funnel's menu has a line for.
+    pub(super) fn remote_computer_names(&self, cx: &gpui_kit::App) -> Vec<String> {
+        self.machines.read(cx).chips.iter().filter(|chip| chip.is_remote()).map(|chip| chip.name.to_string()).collect()
+    }
+
     /// What the list draws for the computer at `ix`, which is not the one in front.
     pub(super) fn far_of(&self, ix: usize, cx: &gpui_kit::App) -> Far {
         let machines = self.machines.read(cx);
@@ -262,10 +351,12 @@ impl Workspace {
         };
         let (sections, away) = if folded { model::put_away(&rows, sections) } else { (sections, 0) };
         let with_model = self.config.list_rows.shows_model() && !activity;
-        // This is asked only for a computer that is not in front: the one in front has no entry and is never left out.
+        // This is asked only for a computer that is not in front: the one in front has no entry and is never left out. A computer over ssh that the file's list of the ticked computers does
+        // not name is left out as well, whatever its link says and whether or not it has tabs here (`is_unticked`).
         // This Mac is not one of the computers that a person leaves out: it is where the window is.
         let chosen = chip.is_remote() && crate::computer_looks::is_hidden(&self.config.computers_hidden, chip.name.as_ref());
-        let left_out = is_left_out(self.config.computers_only_online, chip.status, false, !rows.is_empty()) || is_chosen_out(chosen, false, !rows.is_empty());
+        let unticked = chip.is_remote() && is_unticked(&self.config.computers_shown, chip.name.as_ref());
+        let left_out = unticked || is_left_out(self.config.computers_only_online, chip.status, false, !rows.is_empty()) || is_chosen_out(chosen, false, !rows.is_empty());
         Far { afters: Self::sidebar_after_words(&rows), rows, sections, folded, away, veiled, reached, left_out, activity, with_model }
     }
 
@@ -495,3 +586,8 @@ mod computer_looks_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "ssh_config_command_tests.rs"]
 mod ssh_config_command_tests;
+
+// The block `Computers` of the funnel's menu: its lines, what each writes, and the list leaving out the computers that are not ticked.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "eye_computers_tests.rs"]
+mod eye_computers_tests;

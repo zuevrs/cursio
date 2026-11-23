@@ -931,12 +931,17 @@ impl Element for TerminalElement {
             }
         }
 
-        // What `padding_colour = "extend"` carries out of the edge cells into the band round them (`ground::carried`): read in the cells just read too,
-        // and only where the key is on. The pane's own colour stays where a cell at the edge has none.
-        let band = if self.view.read(cx).ground.keys.extend {
-            // The band is as wide as the room the pane has (`terminal.padding`, 12 and 10 as it always was), the room that `pane_view.rs` laid the body out with.
-            let side = crate::config::padding_of(self.view.read(cx).padding);
-            crate::ground::band(&crate::ground::carried(cols, rows, |row, col| builds[row].bg[col]), bounds, (cell_w, cell_h), (cols, rows), shift, (side, crate::config::bottom_room(side)))
+        // What `padding_colour = "extend"` or `"extend-always"` carries out of the edge cells into the band round them (`ground::carried`): read in the
+        // cells just read too, and only where the key is on. The pane's own colour stays where a cell at the edge has none; `extend` also leaves out
+        // what is only a mark (`ground::carried_checked`) and `extend-always` carries all of it.
+        let extend = self.view.read(cx).ground.keys.extend;
+        let band = if extend.is_on() {
+            // The band is as wide as the room the pane has (`terminal.padding_x` and `padding_y`, 12 and 10 as it always was), the room that `pane_view.rs` laid
+            // the body out with.
+            let (side, foot) = (crate::config::padding_of(self.view.read(cx).padding), crate::config::padding_y_of(self.view.read(cx).padding_y));
+            let cell_bg = |row: usize, col: usize| builds[row].bg[col];
+            let carried = if extend == crate::ground::Extend::Always { crate::ground::carried(cols, rows, cell_bg) } else { crate::ground::carried_checked(cols, rows, cell_bg) };
+            crate::ground::band(&carried, bounds, (cell_w, cell_h), (cols, rows), shift, (side, foot))
         } else {
             Vec::new()
         };

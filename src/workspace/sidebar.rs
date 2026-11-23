@@ -2698,6 +2698,8 @@ impl Workspace {
         let (idle, each) = (self.config.activity_idle, self.config.activity_each_process);
         let sort_now = self.config.list_sort;
         let board_keys = crate::keymap::live::hint("show-all-tabs");
+        // The block `Computers` is there once a computer over ssh is open: This Mac alone has nothing to filter.
+        let computers = computers::computer_lines(&self.remote_computer_names(cx), &self.config.computers_shown, self.config.computers_only_online);
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(200.0));
             // The Board first, with its picture and its keys: the funnel carries its count while something waits, and the way to it is a line here at all times.
@@ -2759,9 +2761,43 @@ impl Workspace {
                     }),
                 );
             }
+            // Which computers the list names (`computers_shown`, `computers_only_online`): all of them, the ones that are online, and the ones that are ticked.
+            if !computers.is_empty() {
+                menu = menu.separator();
+                menu = menu.item(
+                    PopupMenuItem::element(move |_, _| probe::named(super::popover_kit::caption(tr!("Computers"), theme), || "eye-menu-computers-heading".to_string())).disabled(true),
+                );
+                for line in computers.iter().cloned() {
+                    let this = this.clone();
+                    let (key, label, ticked, press) = (line.key, SharedString::from(line.label), line.ticked, line.press);
+                    menu = menu.item(
+                        PopupMenuItem::element(move |_, _| {
+                            let look = controls::MenuLook { icon: Some(if ticked { assets::CHECK } else { assets::BLANK }), ..Default::default() };
+                            let key = key.clone();
+                            probe::named(controls::menu_line(label.clone(), look, true, theme), move || key)
+                        })
+                        .on_click(move |_, window, cx| {
+                            let press = press.clone();
+                            this.update(cx, |this, cx| this.eye_menu_computer(press, window, cx)).ok();
+                        }),
+                    );
+                }
+            }
             menu
         });
         self.show_tab_menu("eye-menu", None, at, popup, window, cx);
+    }
+
+    /// A line of the block `Computers` of the menu of the eye was picked: the menu goes, and what the line writes is asked of the shell (`computers::computer_picks`): the list of
+    /// the ticked computers, the switch `Only online`, or both put back by `All computers`.
+    fn eye_menu_computer(&mut self, press: computers::ComputerPress, window: &mut Window, cx: &mut Context<Self>) {
+        self.sidebar.menu = None;
+        self.focus_current(window, cx);
+        let names = self.remote_computer_names(cx);
+        for pick in computers::computer_picks(&press, &names, &self.config.computers_shown, self.config.computers_only_online) {
+            cx.emit(WorkspaceEvent::Setting(pick));
+        }
+        cx.notify();
     }
 
     /// The Board's line of the funnel's menu was picked: the menu goes and the Board opens (or goes, when it was open: the same press as the bar's button and the key).

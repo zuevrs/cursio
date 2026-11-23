@@ -1096,6 +1096,36 @@ pub fn field_well(theme: &Theme, state: FieldState) -> Div {
     }
 }
 
+/// How long the red of a refusal takes to go (b3414). It is a flash that says that this was refused just now; what stays after it is the well's own red and the line that says why.
+pub const REFUSAL_FLASH: Duration = Duration::from_millis(900);
+
+/// How much of the red is left when `done` of the flash's time has gone by: all of it at the start and none at the end, going quickly at first, as a light that is put out.
+pub fn refusal_left(done: f32) -> f32 {
+    (1.0 - done.clamp(0.0, 1.0)).powi(2)
+}
+
+/// The flash that lies over the well of a field that is refused (b3414): a wash of the colour of danger with a one-point ring just inside the edge, both going to nothing in `REFUSAL_FLASH`. The caller
+/// makes it a child of the well (which is `relative`) for as long as the refusal stands, so it begins when the well turns red and not again until the well has been something else (`widgets::eased` keeps
+/// where it began by its `id`). It has a probe name, `ID-flash`. None where motion is not wanted: the red well and the words under it are what a person sees then.
+pub fn refusal_flash(id: &'static str, theme: &Theme) -> Option<AnyElement> {
+    refusal_flash_when(widgets::moves(), id, theme)
+}
+
+/// `refusal_flash` with the answer of `widgets::moves` given, so that a test can say both.
+pub fn refusal_flash_when(motion: bool, id: &'static str, theme: &Theme) -> Option<AnyElement> {
+    if !motion {
+        return None;
+    }
+    let theme = *theme;
+    let flash = div().absolute().top_0().left_0().right_0().bottom_0().rounded(px(RADIUS_CARD));
+    let flash = crate::probe::named(flash, move || format!("{id}-flash"));
+    let at = ElementId::NamedChild(Arc::new(ElementId::from(id)), "flash".into());
+    Some(widgets::eased(true, flash, at, REFUSAL_FLASH, move |flash: Div, done| {
+        let left = refusal_left(done);
+        flash.bg(design::refusal_wash(&theme, left)).shadow(design::refusal_ring(&theme, left))
+    }))
+}
+
 /// The well a shortcut is shown in, and recorded by: a field's own well (the ring while the keys that are pressed are for it, the
 /// red of a refusal when what it holds is not a shortcut), the key in it, and a step of tone under the pointer. What a click does
 /// is for the caller to add.
@@ -1541,6 +1571,20 @@ pub fn select_side(wanted: f32, least: f32, below: f32, above: f32) -> (bool, f3
     }
 }
 
+/// `select_side` for a list that is asked to stay in a page (`Select::within`): the page's room is used where either side of it holds the whole list;
+/// where neither does (a narrow window leaves a page a hand high, and a chip at its foot has two fingers of it under and over), the list goes by the
+/// room of the window, where it is drawn over what is round the page, as a menu is, and is whole there. It is cut only when the window cannot hold
+/// it either. Each room is `(below, above)` the chip. Where there is no page, the two rooms are one and this is `select_side`.
+pub fn select_place(wanted: f32, least: f32, page: (f32, f32), window: (f32, f32)) -> (bool, f32) {
+    if wanted <= page.0 {
+        (true, wanted)
+    } else if wanted <= page.1 {
+        (false, wanted)
+    } else {
+        select_side(wanted, least, window.0, window.1)
+    }
+}
+
 /// What a select keeps from one frame to the next.
 struct SelectState {
     /// Whether its list is open, and the row the keys are on (which is also the row that the pointer is on).
@@ -1667,8 +1711,10 @@ impl Select {
         self
     }
 
-    /// The room its list stays inside (in the settings, the page under its head): it opens over the chip where that has more room, and
-    /// is cut to the room it has. Where it is not said, or is not laid out yet, the window is the room.
+    /// The room its list stays inside (in the settings, the page under its head): it opens under the chip, or over it where that has more
+    /// room. Where neither side of the page holds the whole list (a chip at the foot of a page in a window that is not tall), the window's
+    /// room is used, so that the list is whole and not cut to two fingers of the page (`select_place`). Where it is not said, or is not
+    /// laid out yet, the window is the room.
     pub fn within(mut self, room: Bounds<Pixels>) -> Self {
         self.within = Some(room).filter(|room| room.size.width > px(0.0) && room.size.height > px(0.0));
         self
@@ -1818,14 +1864,14 @@ impl RenderOnce for Select {
         // Where the list goes: under the chip, its right edge on the chip's, or over it where there is not the room under it. The room and
         // the chip are in the window's points; the list's own sizes are in design points and are made so (`lens`) to be told against them.
         let viewport = window.viewport_size();
-        let room = within.unwrap_or_else(|| Bounds::new(point(gpui_kit::px(0.0), gpui_kit::px(0.0)), viewport));
         let shown = count.min(SELECT_ROWS);
         let (below, tall) = match chip_at {
             Some(chip) => {
                 let gap = crate::scale::lens(SELECT_GAP + SELECT_EDGE);
-                let under = f32::from(room.bottom() - chip.bottom()) - gap;
-                let over = f32::from(chip.top() - room.top()) - gap;
-                select_side(crate::scale::lens(select_height(shown)), crate::scale::lens(select_height(SELECT_LEAST_ROWS)), under, over)
+                let around = |room: Bounds<Pixels>| (f32::from(room.bottom() - chip.bottom()) - gap, f32::from(chip.top() - room.top()) - gap);
+                let of_window = around(Bounds::new(point(gpui_kit::px(0.0), gpui_kit::px(0.0)), viewport));
+                let of_page = within.map_or(of_window, around);
+                select_place(crate::scale::lens(select_height(shown)), crate::scale::lens(select_height(SELECT_LEAST_ROWS)), of_page, of_window)
             }
             None => (true, crate::scale::lens(select_height(shown))),
         };

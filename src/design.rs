@@ -531,6 +531,21 @@ pub fn focus_ring(theme: &Theme) -> Vec<BoxShadow> {
     }]
 }
 
+/// How much of the colour of danger the wash and the ring of a refusal's flash start from (b3414): the wash is the lighter, as the edge of a thing is firmer than the thing.
+pub const REFUSAL_FILL: f32 = 0.24;
+pub const REFUSAL_RING: f32 = 0.28;
+
+/// The wash that goes over the well of a field the moment it is refused: the colour of danger at `strength` (1 at the start of the flash, 0 at its end) of `REFUSAL_FILL`.
+pub fn refusal_wash(theme: &Theme, strength: f32) -> Hsla {
+    fade(theme.danger, REFUSAL_FILL * strength)
+}
+
+/// The ring of that flash: one point just inside the edge, as the keyboard's ring is (`focus_ring`), in the colour of danger at `strength` of `REFUSAL_RING`. It is drawn only for
+/// the time of the flash; what stays when it has gone is the well's own red (`refused`).
+pub fn refusal_ring(theme: &Theme, strength: f32) -> Vec<BoxShadow> {
+    vec![BoxShadow { color: fade(theme.danger, REFUSAL_RING * strength), offset: point(px(0.0), px(0.0)), blur_radius: px(0.0), spread_radius: px(1.0), inset: true }]
+}
+
 /// The colour of a divider on a tone: 6 per cent of the text's colour, the most a line may be, until the system asks for more contrast
 /// (`LINE_STEP_FIRM`, read once at the start: `access::increase_contrast`).
 pub fn line(theme: &Theme, on: Tone) -> Hsla {

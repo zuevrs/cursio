@@ -331,6 +331,16 @@ pub const SWITCHES: &[Switch] = &[
         hand: Hand::Made,
     },
     Switch {
+        id: "match-program-head",
+        page: Page::Terminal,
+        named: "matching of the program's background by the head",
+        words: "colour color editor vim neovim helix head header title band padding pane follow own keep",
+        on: |config| config.terminal.match_program_head,
+        pick: Pick::MatchProgramHead,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
         id: "extended-palette",
         page: Page::Terminal,
         named: "extended palette",
