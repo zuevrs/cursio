@@ -1,0 +1,73 @@
+//! Settings, Notifications: the row `Notice position` (`notifications.position`; b3506, Rex Beta has the same choice, where the notices of its window appear). ONE choice of six places, a
+//! list under a chip as every choice of more than three is (`controls::SELECT_FROM`); the chip says the place that stands now; a press on a place picks that place and writes nothing else; the
+//! line that a script reads says the place by the word of the file; and the search finds the row by the words a person has for it.
+
+use super::cursor_rows::into_view;
+use super::*;
+
+/// The six places by the word of the file and by the name of the box that the list draws for it.
+const PLACES: [(&str, &str); 6] = [
+    ("bottom_center", "bottom-center"),
+    ("bottom_left", "bottom-left"),
+    ("bottom_right", "bottom-right"),
+    ("top_left", "top-left"),
+    ("top_center", "top-center"),
+    ("top_right", "top-right"),
+];
+
+fn titles(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> Vec<&'static str> {
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.items(Page::Notifications, window, cx).iter().filter_map(|item| if let Item::Row(row) = item { Some(row.title) } else { None }).collect()
+        })
+    })
+    .expect("the window is open")
+}
+
+#[gpui_kit::test]
+fn the_page_has_one_row_for_the_place_of_the_notice_and_a_press_on_a_place_picks_that_place_and_nothing_else(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Notifications, &Config::default());
+    let rows = titles(cx, handle, &view);
+    assert_eq!(rows.iter().filter(|row| **row == "Notice position").count(), 1, "the page has the row once: {rows:?}");
+    let line = said(cx, &view);
+    assert!(line.contains("notice position: bottom_center\n"), "the foot of the middle is the place until the file says another: {line}");
+    let (picked, _listening) = listen(cx, &view);
+    into_view(cx, handle, &view, "select-notice-position");
+    click(cx, handle, "select-notice-position");
+    let open = drawn(cx, handle);
+    for (word, probe) in PLACES {
+        assert!(open.has(&format!("notice-position-{probe}")), "{word} is one of the six places; what is: {:?}", open.0.keys().filter(|name| name.contains("notice-position")).collect::<Vec<_>>());
+    }
+    click(cx, handle, "notice-position-top-right");
+    let picks = picked.borrow();
+    assert_eq!(picks.len(), 1, "a press on a place is one pick: {picks:?}");
+    assert!(format!("{:?}", picks[0]).contains("TopRight"), "and it is the place that was pressed: {picks:?}");
+}
+
+#[gpui_kit::test]
+fn the_line_for_a_script_says_the_place_that_the_file_says(cx: &mut TestAppContext) {
+    for (word, _) in PLACES {
+        let config = Config::parse(&format!("[notifications]\nposition = \"{word}\"\n")).expect("a config the test wrote");
+        let (_guard, _handle, view) = settings_window(cx, Page::Notifications, &config);
+        let line = said(cx, &view);
+        assert!(line.contains(&format!("notice position: {word}\n")), "{word}: {line}");
+    }
+}
+
+#[gpui_kit::test]
+fn the_search_finds_the_row_by_what_a_person_would_call_it(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
+    for query in ["notice position", "where notices appear", "toast", "corner", "banner position"] {
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |view, cx| {
+                // The field keeps what was typed before: each query is typed into an empty one.
+                view.search.update(cx, |field, cx| field.clear(window, cx));
+                view.type_search(query, window, cx);
+            })
+        })
+        .expect("the window is open");
+        drawn(cx, handle);
+        let found = cx.update(|cx| view.read(cx).results_shown.clone());
+        assert!(found.iter().any(|(page, title, ..)| *page == Page::Notifications && *title == "Notice position"), "{query:?}: {found:?}");
+    }
+}

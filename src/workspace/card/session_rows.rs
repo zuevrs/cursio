@@ -11,6 +11,8 @@ use super::session_groups::{Entry, GroupBy, HEAD_HEIGHT};
 use super::session_marks::{self, Archiving, Edit, GroupEdit, Marks, Standing};
 use super::session_note_rows;
 use super::session_prs::{self, DUMP_PR, Pick, pick_counts, pr_funnel};
+use super::session_select::ChosenRow;
+use super::session_stands::Posture;
 use crate::session_notes::Notes;
 use super::session_tail::{only_in_archived, tail_of, Tail};
 use super::*;
@@ -106,6 +108,8 @@ pub(super) struct Filter {
     pub text: String,
     /// The agents that are shown (`agent_key`): none is all of them.
     pub agents: BTreeSet<String>,
+    /// The ways an agent stands that are shown (`Posture`): none is all of them. A session that is over stands as the rest.
+    pub states: BTreeSet<Posture>,
     /// The sessions that were archived are listed too (the fold at the foot of the list is open).
     pub archived: bool,
     /// The sessions with no title are listed too, among the others by time (the fold `No title (N)` at the foot of the list is open).
@@ -117,7 +121,7 @@ pub(super) struct Filter {
 impl Filter {
     /// Whether it leaves some of the sessions out (the archived ones aside).
     pub(super) fn narrows(&self) -> bool {
-        !self.text.trim().is_empty() || !self.agents.is_empty() || !self.prs.is_empty()
+        !self.text.trim().is_empty() || !self.agents.is_empty() || !self.states.is_empty() || !self.prs.is_empty()
     }
 }
 
@@ -167,6 +171,10 @@ pub(super) fn arrange_noted(items: &[Item], marks: &Marks, notes: &Notes, machin
             continue;
         }
         if !filter.prs.is_empty() && !filter.prs.contains(&Pick::of(item.pr)) {
+            continue;
+        }
+        // A session that is over stands as the rest of the ways an agent can stand, and no other.
+        if !filter.states.is_empty() && !filter.states.contains(&Posture::Rest) {
             continue;
         }
         if !words.is_empty() {
@@ -367,6 +375,10 @@ pub(super) enum Funnel {
     Agents,
     /// "All", or an agent, as `shown_chips` has it.
     Agent(Chip),
+    /// The thin rule and the small word under it that tell the lines for how an agent stands from the agents' lines.
+    States,
+    /// A way an agent can stand (`Posture`), with how many agents stand so (the rest has the sessions that are over as well); `on` is whether the list is of it.
+    State { posture: Posture, count: usize, on: bool },
     /// The switch `Show archived` with how many there are, in the open group of the list of tabs only (`funnel_lines_in_list`): the panel has the fold `Archived (N)` at its
     /// foot, and the group, whose foot is the list's own, has this line in its funnel in place of that row. `on` is whether they are listed among the others.
     Archived { count: usize, on: bool },
@@ -910,7 +922,7 @@ impl Workspace {
     /// What the head of the list asks for: the words of its own field and the words typed in the foot of the tab list (`foot_narrow::joined`), both of which every session has to have.
     pub(super) fn session_filter(&self, cx: &gpui_kit::App) -> Filter {
         let card = &self.files.card;
-        Filter { text: self.with_foot_words(self.session_query(cx), cx), agents: card.chips.clone(), archived: card.show_archived, untitled: card.show_untitled, prs: card.pr_picks.clone() }
+        Filter { text: self.with_foot_words(self.session_query(cx), cx), agents: card.chips.clone(), states: card.states.clone(), archived: card.show_archived, untitled: card.show_untitled, prs: card.pr_picks.clone() }
     }
 
     /// The place the filter is typed in, made the first time the panel is drawn; and the keyboard is given back from a menu
@@ -1080,7 +1092,7 @@ impl Workspace {
             "sessions-filter",
             probe::named(
                 controls::icon_button("sessions-filter", assets::FILTER, theme)
-                    .selected(!card.chips.is_empty() || all || (archived.is_some() && card.show_archived) || card.groups.by != GroupBy::Off || !card.pr_picks.is_empty())
+                    .selected(!card.chips.is_empty() || !card.states.is_empty() || all || (archived.is_some() && card.show_archived) || card.groups.by != GroupBy::Off || !card.pr_picks.is_empty())
                     .opens_list(menu_open)
                     .when(!menu_open, |button| button.tooltip(widgets::tip_for_icon(tip, None, theme)))
                     .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.open_filter_menu(event.position(), window, cx))),
@@ -1258,12 +1270,19 @@ impl Workspace {
     fn open_filter_menu(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let (theme, this) = (self.theme, cx.entity().downgrade());
         let root = self.sessions_root();
-        let cached = root.and_then(|root| self.cached_sessions(&root, cx));
+        let cached = root.as_deref().and_then(|root| self.cached_sessions(root, cx));
         let choice = cached.as_ref().map_or_else(|| !self.files.card.chips.is_empty(), |cached| filter_visible(&cached.items, &self.files.card.chips));
         let archived = self.archived_for_funnel(cx);
         let (pr_counts, pr_known, pr_on) = (cached.as_ref().map_or([0; 5], |cached| pick_counts(&cached.items)), self.files.card.prs.known(), self.files.card.pr_picks.clone());
+        // How many agents stand each way, and how many sessions are over: what the lines for how an agent stands count.
+        let counts = root.as_deref().map(|root| self.posture_counts(root, cached.as_ref().map_or(0, |cached| cached.items.len()), cx)).unwrap_or_default();
         let chips = cached.map(|cached| cached.shown_chips).unwrap_or_else(|| shown_chips(&[], &self.files.card.chips));
-        let lines = funnel_lines_in_list(self.funnel_place(), chips, choice, archived, self.files.card.show_archived);
+        let mut lines = funnel_lines_in_list(self.funnel_place(), chips, choice, archived, self.files.card.show_archived);
+        // The lines for how an agent stands come after the agents' and before the switch that stands apart at the foot.
+        let chosen = &self.files.card.states;
+        let stands = std::iter::once(Funnel::States).chain(Posture::ALL.map(|posture| Funnel::State { posture, count: counts[posture as usize], on: chosen.contains(&posture) }));
+        let at_foot = lines.iter().position(|line| matches!(line, Funnel::Archived { .. })).unwrap_or(lines.len());
+        lines.splice(at_foot..at_foot, stands);
         // The two runs of the list: how many rows `Archive all` would put away and how many `Mark all as read` would take the mark from.
         let (archive_all, mark_read) = self.bulk_counts(cx);
         let had_lines = !lines.is_empty();
@@ -1312,6 +1331,26 @@ impl Workspace {
                                 })
                                 .ok();
                             }),
+                        );
+                    }
+                    Funnel::States => {
+                        menu = menu.separator();
+                        menu = menu.item(
+                            PopupMenuItem::element(move |_, _| probe::named(funnel_caption(tr!("State"), theme), || "sessions-funnel-states".to_string()))
+                                .disabled(true),
+                        );
+                    }
+                    Funnel::State { posture, count, on } => {
+                        menu = menu.item(
+                            PopupMenuItem::element(move |_, _| probe::named(filter_line(posture.words(), count, on, theme), move || format!("sessions-state-{}", posture.slug())))
+                                .on_click(move |_, window, cx| {
+                                    this.update(cx, |this, cx| {
+                                        this.files.card.menu = None;
+                                        this.focus_current(window, cx);
+                                        this.choose_session_posture(posture, cx);
+                                    })
+                                    .ok();
+                                }),
                         );
                     }
                     Funnel::Archived { count, on } => {
@@ -1495,15 +1534,19 @@ impl Workspace {
         };
         // The row that a key walked to is turned into view, by the least that shows it whole. The rows out of sight are a space and not rows, so the list cannot be asked
         // for the child as it is for a row at work (`card_sessions`): the place of the row is worked out here, from the heights that are laid out below, and the rows that are
-        // built are the ones of the place the list is turned to. The panel's own scroll area only: the list of tabs says its own (`Sight`).
+        // built are the ones of the place the list is turned to. The scroll area is the panel's own, or the list of tabs' (`Sight`) where the sessions are its open group.
         if let Some(pick) = card.bring_pick.take()
-            && sight.is_none()
             && let Some(row_ix) = pick.checked_sub(running_len).filter(|row_ix| *row_ix < row_total)
             && let Some(entry_ix) = layout.entry_of_row(row_ix)
             && let Some(above) = above
             && let Some(to) = scroll_to_show(scroll_top, viewport_h, above + room_of(0, entry_ix), room_of(entry_ix, entry_ix + 1))
         {
-            card.scroll_sessions.set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(-to * crate::scale::factor())));
+            let offset = gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(-to * crate::scale::factor()));
+            if sight.is_some() {
+                self.sidebar.scroll.set_offset(offset);
+            } else {
+                card.scroll_sessions.set_offset(offset);
+            }
             scroll_top = to;
         }
         // The list is ONE scroll area and the rows that are at work stand over this section in it, so the part that is seen is `above` less
@@ -1557,6 +1600,11 @@ impl Workspace {
         }
         if fold {
             list = list.child(self.archived_row(arranged.archived, filter.archived, ring_on(&Tail::Archived), cx));
+        }
+        // What the field, the chips and the funnel leave out is said under the rows, so that a list that looks short is not taken for all there is.
+        let hidden = self.sessions_hidden(root, &cached, cx);
+        if hidden > 0 {
+            list = list.child(self.hidden_row(hidden));
         }
         (list, cached.items)
     }
@@ -1686,6 +1734,9 @@ impl Workspace {
             None => widgets::Face::Initials(rail::monogram(name)),
         };
         let given = self.session_given(&item.key);
+        // A row that was chosen with others (`session_select`) wears the tone of the row in front, as a chosen tab does.
+        let chosen_row = ChosenRow::Session(item.key.clone());
+        let chosen = self.row_chosen(&chosen_row);
         let pinned = card.marks.pinned(&item.key);
         let standing = card.marks.standing(&item.key, item.at);
         let (archived, back) = (standing.in_the_fold(), standing == Standing::Back);
@@ -1869,6 +1920,7 @@ impl Workspace {
         let row = calm::list_row_with_cover(("session-earlier", ix), calm::session_row_height() + self.session_model_room(), theme)
             .group(group.clone())
             .on_hover(cx.listener(move |this, on: &bool, _, _| this.row_pointed(ix, *on)))
+            .when(chosen, |row| super::picked_row(row, theme))
             .when(row_focused, |row| ringed_stop(row, theme))
             .child(super::session_badge(crate::mark::auto_rgb(name), face, None, theme))
             .child(words)
@@ -1892,6 +1944,10 @@ impl Workspace {
                         }),
                     )
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                        // A click that holds the secondary key or Shift chooses the row with others and goes nowhere; one with no key lets a choice go.
+                        if this.click_chooses(chosen_row.clone(), event.modifiers(), cx) {
+                            return;
+                        }
                         // Two clicks name it; one goes back to it, when it is seen to be one.
                         if event.click_count() >= 2 {
                             this.files.card.pending = None;
@@ -1961,7 +2017,7 @@ impl Workspace {
     }
 
     /// The earlier session rows in the order the Sessions panel draws them (pinned first, then shown rest; in groups, group by group, and none of a group that is folded).
-    pub(super) fn shown_earlier_rows(&self, root: &Path, cx: &mut Context<Self>) -> Vec<(Item, Seen)> {
+    pub(super) fn shown_earlier_rows(&self, root: &Path, cx: &gpui_kit::App) -> Vec<(Item, Seen)> {
         let Some(cached) = self.cached_sessions(root, cx) else {
             return Vec::new();
         };
@@ -2009,15 +2065,14 @@ impl Workspace {
 
     /// The walk of the keys went to stop `next` (`sessions` is how many stops are sessions: the stops after them are the foot's). The first stop is the top of the list and a
     /// stop of the foot is its bottom, as far as the list goes; a session in between is brought into view by the frame that draws its row (`bring_pick`), because only that
-    /// frame knows where the row is. The list of tabs, where the sessions are its open group, has its own scroll area and its own keys.
+    /// frame knows where the row is. Where the sessions are the open group of the list of tabs the scroll area is the list's own (`Sight`), and the same frame turns that one.
     fn walked_to(&mut self, next: usize, sessions: usize) {
         self.files.card.session_pick = next;
         match (next >= sessions, self.files.card.in_list.get()) {
             (true, true) => self.sidebar.scroll.scroll_to_bottom(),
             (true, false) => self.files.card.scroll_sessions.scroll_to_bottom(),
-            (false, true) => {}
             (false, false) if next == 0 => self.files.card.scroll_sessions.set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0))),
-            (false, false) => self.files.card.bring_pick.set(Some(next)),
+            (false, _) => self.files.card.bring_pick.set(Some(next)),
         }
     }
 
@@ -2030,7 +2085,10 @@ impl Workspace {
         }
         if key == "escape" {
             cx.stop_propagation();
-            self.focus_current(window, cx);
+            // The first Escape lets the rows that were chosen go (`session_select`), and the next one gives the keyboard back to the pane.
+            if !self.rows_let_go(cx) {
+                self.focus_current(window, cx);
+            }
             return;
         }
         let Some(root) = self.sessions_root() else {
@@ -2327,6 +2385,10 @@ impl Workspace {
             if filter.agents.is_empty() { "all".to_string() } else { filter.agents.iter().cloned().collect::<Vec<_>>().join(",") },
             if filter.archived { "listed" } else { "not listed" },
         ));
+        // How the agents stand that the list is of, said only when some are asked for, so that every other report is what it was.
+        if !filter.states.is_empty() {
+            out.push_str(&format!("sessions states: {}\n", filter.states.iter().map(|posture| posture.slug()).collect::<Vec<_>>().join(",")));
+        }
         let Some(cached) = self.cached_sessions(&root, cx) else { return };
         let items = &cached.items;
         // Every chip there is, also those the head leaves out while their agent has no session (`shown_chips`): a star after the
@@ -2361,6 +2423,12 @@ impl Workspace {
         if arranged.untitled > 0 {
             out.push_str(&format!("sessions no title: {}\n", untitled_foot_words(arranged.untitled, filter.untitled)));
         }
+        // The word under the list, said only while some are left out.
+        let hidden = self.sessions_hidden(&root, &cached, cx);
+        if hidden > 0 {
+            out.push_str(&format!("sessions hidden: {hidden}\n"));
+        }
+        self.chosen_describe(&root, out, cx);
         // The groups, said only where the list is in groups, so that every other report is what it was. In groups the rows are told in the order they are drawn
         // (so that a number is the number of the row's probe), and the ones that are not drawn (a folded group, the rest behind `More sessions`) after them.
         let layout = self.earlier_layout(&cached);
@@ -2973,3 +3041,42 @@ mod session_mine_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_prs_tests.rs"]
 mod session_prs_tests;
+// The three dots at the end of a row at work that stands alone (b3706).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_dots_tests.rs"]
+mod session_dots_tests;
+
+// Mark as read and Mark as unread in the menu of a row at work (b3705).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_read_tests.rs"]
+mod session_read_tests;
+
+// The open group `Earlier` of the list of tabs follows the key ring (b3725).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_group_follow_tests.rs"]
+mod session_group_follow_tests;
+
+// The funnel's lines for how an agent stands (b3710).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_doing_tests.rs"]
+mod session_doing_tests;
+
+// The word under the list that says how many rows the filter leaves out (b3712).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_hidden_tests.rs"]
+mod session_hidden_tests;
+
+// The loading row of an agent whose list is still being read has a bar where its words stood (b3707).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "running_bar_tests.rs"]
+mod running_bar_tests;
+
+// Go to the next agent and the one before it, with a key (b3590).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "next_agent_tests.rs"]
+mod next_agent_tests;
+
+// Choosing several rows of the list with a click that holds the secondary key or Shift, and the bar that does one thing to all of them (b3713).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_chosen_tests.rs"]
+mod session_chosen_tests;

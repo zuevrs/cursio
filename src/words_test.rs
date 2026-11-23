@@ -1478,7 +1478,9 @@ mod translations {
         // when the table is run; the Quick Look row of the keys adds no bare text to this area).
         // Mended to the new fact (the stacked batch of the wave, 2026-11-23): the scanner of this file says 2115, 5 more than the sum above: the packs that met in the batch brought five bare texts of the area
         // (the line of a Task's setup that did not end well, `Worktree removed` and its variant with the words, `Into {base}` among them) that nobody asked for through `tr!`; the row is the true number, 2 under main's 2117.
-        ("Workspace", 2115),
+        // Lowered by 1 more where the row of an agent that has not answered yet lost its word (b3707: a grey bar stands where its words will, and the bare line is gone from the code): 2115 to 2114 (the
+        // scanner of this file says the true number when the table is run).
+        ("Workspace", 2114),
         // Lowered by 56 where the body of the sheet of an agent's settings and the open card of a row of the Agents page left (`agent_page_retire`): what they said in bare English is
         // gone, and what the page of an agent says in their place is asked for through `tr!`, `tr_f!` and `tr_n!`; the row is 1907 to 1851 (the scanner of this file said so).
         // Lowered by 276 where `settings_ui.rs` went behind the language layer (`i18n_settings_a`, group A of the slice: 265 texts by the codemod, 11 by hand): 1851 to 1575 (the scanner of this file said so).

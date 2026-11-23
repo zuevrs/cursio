@@ -43,6 +43,10 @@ pub(super) struct Line {
 enum FamilyDo {
     Open,
     OpenParent,
+    /// What the agent of the pane did is taken as looked at (`read_marks.rs`, b3705).
+    MarkRead,
+    /// The agent of the pane, looked at, is marked for a look again.
+    MarkUnread,
     End,
     /// When this helper wakes the pane that started it (`Session::set_wake_mode`).
     Wake(crate::wire::WakeMode),
@@ -395,8 +399,11 @@ impl Workspace {
     }
 
     /// Whether an agent at work is what the filter asks for, by what its row says: its title (the name of its tab or what it is doing),
-    /// the place it works in, and which agent it is.
+    /// the place it works in, and which agent it is, and by how it stands where the funnel asks for some ways (`session_stands`).
     fn running_hit(&self, agent: &rail::Agent, filter: &Filter) -> bool {
+        if !filter.states.is_empty() && !filter.states.contains(&self.posture_of(agent)) {
+            return false;
+        }
         let (_, title) = self.running_names(agent);
         running_passes(filter, &agent.name, &[title.as_str(), agent.place.as_deref().unwrap_or_default()])
     }
@@ -572,13 +579,15 @@ impl Workspace {
     }
 
     /// What a row of a family can be asked at its end, over its state, while it is pointed at: a pane that was begun by another opens
-    /// (a click on the row does so too), and the menu of the row is under the three dots. The head keeps its pencil, which names its tab.
+    /// (a click on the row does so too), and the menu of the row is under the three dots. The head keeps its pencil, which names its tab. A row that stands
+    /// alone has the dots too (b3706): they open the menu that the right button opens on it, the menu of its pane.
     pub(super) fn family_actions(&self, ix: usize, line: &Line, rename: Option<gpui_kit::AnyElement>, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let (theme, pane, asks) = (self.theme, line.agent.key.1, line.agent.look == rail::Look::Waiting);
+        let alone = matches!(line.role, Role::Alone);
         let menu_open = self.files.card.has_menu() || self.pane_menu.is_some();
         let mut actions: Vec<gpui_kit::AnyElement> = Vec::new();
         match &line.role {
-            Role::Alone => return rename.into_iter().collect(),
+            Role::Alone => actions.extend(rename),
             Role::Kid { .. } => actions.push(
                 probe::named(
                     controls::icon_button(("session-kid-open", ix), assets::OPEN, theme)
@@ -606,7 +615,11 @@ impl Workspace {
                     .when(!menu_open, |btn| btn.tooltip(widgets::tip_for_icon(tr!("More"), None, theme)))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         cx.stop_propagation();
-                        this.open_family_menu(pane, event.position(), window, cx);
+                        if alone {
+                            this.open_head_menu(pane, event.position(), window, cx);
+                        } else {
+                            this.open_family_menu(pane, event.position(), window, cx);
+                        }
                     })),
                 move || format!("session-family-menu-{ix}"),
             )
@@ -625,6 +638,12 @@ impl Workspace {
         let mut lines: Vec<(String, &'static str, FamilyDo)> = vec![(tr!("Open").to_string(), "open", FamilyDo::Open)];
         if begun_by.is_some() {
             lines.push((tr!("Open parent").to_string(), "parent", FamilyDo::OpenParent));
+        }
+        // Whether it was looked at: the same two lines as the menu of the row's pane (`read_marks.rs`).
+        match self.read_mark_of(pane, cx) {
+            Some(super::read_marks::Mark::Read) => lines.push((tr!("Mark as read").to_string(), "mark-read", FamilyDo::MarkRead)),
+            Some(super::read_marks::Mark::Unread) => lines.push((tr!("Mark as unread").to_string(), "mark-unread", FamilyDo::MarkUnread)),
+            None => {}
         }
         // How its Manager is told of it: only for a helper, and only where the server can keep the word.
         let wake_now = self.session.wake_mode_of(pane);
@@ -684,6 +703,8 @@ impl Workspace {
                     self.reveal(parent, window, cx);
                 }
             }
+            FamilyDo::MarkRead => self.mark_pane_read(pane, cx),
+            FamilyDo::MarkUnread => self.mark_pane_unread(pane, cx),
             FamilyDo::Wake(mode) => {
                 self.session.set_wake_mode(pane, mode);
             }

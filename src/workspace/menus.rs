@@ -125,6 +125,9 @@ pub(super) struct PaneFacts {
     /// "Restart shell": a Terminal's, in the lines of its screen; greyed with its reason where the pane is no shell, the server is older or the link
     /// is down (`Workspace::restart_not_now`).
     pub restart: Option<MenuLine>,
+    /// "Mark as read" for an agent that finished or failed while nobody looked, "Mark as unread" for one that was looked at (`Workspace::read_line`, b3705): the head's, first
+    /// in the lines that are of the session.
+    pub read: Option<MenuLine>,
 }
 
 /// The lines of the menu of a pane: groups, with a line drawn between one and the next.
@@ -227,11 +230,11 @@ fn scrollback_line(listed: bool) -> MenuLine {
 /// The lines of the menu `kind` of a pane, in the order of one list for both: the text (Copy and Ask agent while something is selected,
 /// Paste, Select all) | the pane (Split right, Split down, Picture in picture or Return to split, New floating pane, Zoom, Move to) | the screen of a
 /// Terminal (Find, Open scrollback in editor, Clear screen, Restart shell) | Close pane at the very end. The menu of the head has all of that, and
-/// between the screen's lines and Close what the head alone has: Break pane out, what its head had no room for, what carries its session
+/// between the screen's lines and Close what the head alone has: Break pane out, what its head had no room for, Mark as read or as unread (b3705), what carries its session
 /// on and what is said to managers. Nothing is only in the right button's menu, and a Thread keeps the lines that apply to it. None of the bar's lines is in it: where a
 /// head carries them (`Workspace::window_groups_of`), its `bar-more` opens them as a menu of their own.
 pub(super) fn pane_menu_lines(kind: PaneMenuKind, facts: PaneFacts) -> PaneMenuLines {
-    let PaneFacts { shows_chat, selected, taker, zoom, float, new_float, tabs, break_out, head, carry, managers, scrollback, close, restart } = facts;
+    let PaneFacts { shows_chat, selected, taker, zoom, float, new_float, tabs, break_out, head, carry, managers, scrollback, close, restart, read } = facts;
     let move_to = || (!tabs.is_empty()).then(|| MenuLine::new("Move to\u{2026}", "move", "", LineDo::Tabs).with_icon(assets::SWAP));
     let mut groups = screen_groups(shows_chat, selected, taker);
     groups.push(split_lines().into_iter().chain(float).chain(new_float).chain(zoom).chain(move_to()).collect());
@@ -241,7 +244,7 @@ pub(super) fn pane_menu_lines(kind: PaneMenuKind, facts: PaneFacts) -> PaneMenuL
     if kind == PaneMenuKind::Head {
         let shown: Vec<String> = groups.iter().flatten().map(|line| line.key.clone()).collect();
         let mut pane_group: Vec<MenuLine> = break_out.into_iter().collect();
-        let mut session_group: Vec<MenuLine> = Vec::new();
+        let mut session_group: Vec<MenuLine> = read.into_iter().collect();
         for line in head.into_iter().filter(|line| !shown.contains(&line.key)).map(pictured) {
             if matches!(line.what, LineDo::Head(HeaderMenuDo::CopySessionId(_) | HeaderMenuDo::CopyThreadMarkdown | HeaderMenuDo::ExportThread | HeaderMenuDo::ExportThreadMarkdown | HeaderMenuDo::OmpSettings)) {
                 session_group.push(line);
@@ -418,6 +421,7 @@ impl Workspace {
             scrollback: drawn(scrollback),
             close: Some(close),
             restart: drawn(restart),
+            read: if kind == PaneMenuKind::Head { self.read_line(id, cx) } else { None },
         }
     }
 
@@ -709,6 +713,9 @@ impl Workspace {
             PaneDo::NewFloat => {
                 self.new_floating_pane_over(pane, window, cx);
             }
+            // What the person says of the agent of a pane that they are not in: the keyboard stays where it is.
+            PaneDo::MarkRead => self.mark_pane_read(pane, cx),
+            PaneDo::MarkUnread => self.mark_pane_unread(pane, cx),
         }
         cx.notify();
     }
@@ -1212,6 +1219,7 @@ mod tests {
             scrollback: Some(super::scrollback_line(true)),
             close: Some(super::close_line(false)),
             restart: Some(super::restart_line(None)),
+            read: None,
         }
     }
 
@@ -1236,6 +1244,7 @@ mod tests {
             scrollback: None,
             close: Some(super::close_line(false)),
             restart: None,
+            read: None,
         }
     }
 

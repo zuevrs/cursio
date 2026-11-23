@@ -130,8 +130,10 @@ fn the_old_list_is_the_one_the_task_dumped() {
     // Mended again to the new fact in b3536: one line more, `ctrl-cmd-w` for Close window in no context (the window's own key, as Minimize's is), put beside Control-Command-F's where the table binds it: 283 + 1 = 284, and the last line is still the one that it always was, one place later.
     // Mended again in b3556: two lines more, `cmd-shift-m` for Fill the window with the files panel in Workspace and its quiet line in the Palette, put beside Show or hide files' where the table binds them: 284 + 2 = 286, the last line two places later.
     // Mended again in b3588: `cmd-shift-c` for Copy link to this Thread, in Chat, after Add to prompt's: 286 + 1 = 287, the last line one place later again.
+    // Mended again to the new fact in the walk between the agents (b3590): four lines more, `alt-down` for Next agent and `alt-up` for Previous agent in the Workspace and the quiet line
+    // of each in the Palette, put beside Next tab's and Previous tab's where the table binds them: 287 + 4 = 291, and the last line is still the one that it always was, four places later.
     let lines: Vec<&str> = OLD_KEYS.lines().collect();
-    assert_eq!(lines.len(), 287);
+    assert_eq!(lines.len(), 291);
     assert_eq!(lines[0], "cmd-q\tcursio::Quit\t");
-    assert_eq!(lines[279], "escape\tcursio::OfferClose\tOffering > Input");
+    assert_eq!(lines[283], "escape\tcursio::OfferClose\tOffering > Input");
 }

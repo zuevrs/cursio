@@ -288,8 +288,10 @@ impl Workspace {
             self.earlier_section(rows, &root, rect, 0, Some(above), ringed, Some(sight), window, cx)
         };
         let head = self.sessions_head(&items, window, cx);
+        // While rows are chosen the bar that does one thing to all of them stands between the head and the rows.
+        let bar = self.sessions_chosen_bar(&root, cx);
         probe::named(
-            div().key_context("SessionsBody").w_full().flex_none().flex().flex_col().child(head).child(probe::named(rows, || "card-sessions-list".to_string())),
+            div().key_context("SessionsBody").w_full().flex_none().flex().flex_col().child(head).children(bar).child(probe::named(rows, || "card-sessions-list".to_string())),
             || "side-earlier-body".to_string(),
         )
         .into_any_element()

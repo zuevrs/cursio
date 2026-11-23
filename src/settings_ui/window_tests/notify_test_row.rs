@@ -1,4 +1,4 @@
-//! Settings, Notifications: the row `Test notification`, the last row of the first card, under the volume that it tries: one button that asks the window for a notification of its own and
+//! Settings, Notifications: the row `Test notification`, right under the volume that it tries: one button that asks the window for a notification of its own and
 //! writes nothing. It stands whether the banners are on or not (the tone plays with them off), the line under its title says what the press will do, and the search finds it by what a
 //! person would call it. What the window does with the ask is read in `shell/test_notification_tests.rs`.
 

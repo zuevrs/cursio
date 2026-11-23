@@ -157,11 +157,14 @@ impl Workspace {
         }
     }
 
-    /// Escape lets the chosen tabs go. It only looks at the key: the key goes on to whoever it is for.
+    /// Escape lets the chosen tabs go, and the chosen rows of the Sessions list (`session_select`). It only looks at the key: the key goes on to whoever it is for.
     pub(super) fn chosen_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
-        if event.keystroke.key == "escape" && !self.chosen.is_empty() {
-            self.chosen.clear();
-            cx.notify();
+        if event.keystroke.key == "escape" {
+            if !self.chosen.is_empty() {
+                self.chosen.clear();
+                cx.notify();
+            }
+            self.rows_let_go(cx);
         }
     }
 

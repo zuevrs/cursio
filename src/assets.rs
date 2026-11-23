@@ -190,6 +190,8 @@ pub const BELL_OFF: &str = "cursio/bell-off.svg";
 pub const ARROW_DOWN: &str = "cursio/arrow-down.svg";
 /// A bell: the rail's button for what has been said to the person (`rail_ui.rs`).
 pub const BELL: &str = "cursio/bell.svg";
+/// A bell with a dot at its shoulder: the line that marks an agent that was looked at as one that was not (`workspace/card/read_marks.rs`).
+pub const BELL_DOT: &str = "cursio/bell-dot.svg";
 /// Three lines, each with a slider on it: the General page in the list of the settings (`settings_ui::Page::icon`). The bar's gear (`SETTINGS`)
 /// is the door into the settings, so the page of what belongs to no one thing does not take it.
 pub const SLIDERS_HORIZONTAL: &str = "cursio/sliders-horizontal.svg";
@@ -299,6 +301,7 @@ const ICONS: &[(&str, &str)] = &[
     icon_file!("bell-off"),
     icon_file!("arrow-down"),
     icon_file!("bell"),
+    icon_file!("bell-dot"),
     icon_file!("sliders-horizontal"),
     icon_file!("palette"),
     icon_file!("keyboard"),

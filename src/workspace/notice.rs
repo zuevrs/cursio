@@ -2,7 +2,8 @@
 //! removed", and whatever else the window is told to say (`WorkspaceEvent::Tell`). A banner of the system says the same, but it is easy
 //! to miss, it can be switched off, and it is gone a moment later; this is the answer that is in the window. It is one line over the
 //! panes' edge at the foot (clear of the composer, which stands above it), in the colours of the theme, and one at a time: a new line
-//! takes the place of the one that was up.
+//! takes the place of the one that was up. The foot of the middle is where it stands until the file says another of six places
+//! (`notifications.position`, `config::NoticePosition`; Settings, Notifications has the row), always over the panes.
 //!
 //! A line goes by itself after `SETTLED`, or after `TROUBLED` when it says that something went wrong. A line with a button waits instead:
 //! the person answers it with the button, puts it away with Esc or by clicking it, or has it replaced by what the next thing says.
@@ -23,6 +24,8 @@ use crate::design::{self, Surface as _, Tone};
 /// of the panes, below the row under a composer.
 const HEIGHT: f32 = 28.0;
 const FOOT: f32 = 2.0;
+/// How far under the top of the panes the line stands where the person has put it at the top (`notifications.position`): clear of the pane's own edge.
+const TOP: f32 = design::MD;
 /// The most the line is wide: longer words are cut, with a mark where.
 const WIDTH_MOST: f32 = 640.0;
 
@@ -529,10 +532,10 @@ impl Workspace {
         // by the 4 points they no longer leave of the rim of 12.
         // The strip of the tabs at the window's foot (`strip_at = "bottom"`) is a row under the panes: the line stands over it, over the foot of the panes, not over the strip.
         let rise = INSET - self.surface.get().margins.bottom + self.strip_foot();
+        // Where in the panes it stands is the person's (`notifications.position`, b3506): the foot of the middle until the file says another place.
         Some(line(
             notice,
-            area,
-            rise,
+            Stand { area, rise, place: self.config.notifications.position },
             self.theme,
             cx.listener(|this, _: &ClickEvent, _, cx| this.notice_press(cx)),
             cx.listener(|this, _: &ClickEvent, _, cx| this.notice_away(cx)),
@@ -586,21 +589,29 @@ fn ebb_line(notice: &Notice, theme: &Theme) -> Option<gpui_kit::AnyElement> {
     Some(div().absolute().left(px(design::MD)).right(px(design::MD)).bottom(px(1.0)).h(px(1.0)).child(bar).into_any_element())
 }
 
-/// The line as it is drawn: a floating banner of 28 points (a control's corner, 10) with the words, and the button when there is one, at the foot of the middle of
-/// `area`, `rise` points higher than the foot of the window's own `FOOT`. It takes the pointer where it is (what is under it is not clicked through it) and no keyboard:
-/// nothing in it can be focused.
+/// Where the line stands: the panes it is over, how much higher than its own `FOOT` it is raised at the foot, and the place in the panes that the person asked for.
+#[derive(Clone, Copy)]
+struct Stand {
+    area: Rect,
+    rise: f32,
+    place: crate::config::NoticePosition,
+}
+
+/// The line as it is drawn: a floating banner of 28 points (a control's corner, 10) with the words, and the button when there is one, at the place of the panes that `stand` says:
+/// at the foot, its `rise` points higher than the foot of the window's own `FOOT`, or at the top, `TOP` under the top of its `area`; in the middle, or `design::MD` from the left
+/// or the right edge of `area`. It takes the pointer where it is (what is under it is not clicked through it) and no keyboard: nothing in it can be focused.
 /// The words are not selectable. It comes in over `widgets::FADE`, and a line that goes by itself fades out over `Motion::SLOW` before it
 /// does, where motion is wanted; where it is not, the line is there and then it is not. A line that has a button and goes by itself is told
 /// when the pointer is on it (`pointed`) and is drawn as it is for as long as it is kept: clear, and not fading under the hand.
 fn line(
     notice: &Notice,
-    area: Rect,
-    rise: f32,
+    stand: Stand,
     theme: Theme,
     press: impl Fn(&ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
     away: impl Fn(&ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
     pointed: impl Fn(&bool, &mut Window, &mut gpui_kit::App) + 'static,
 ) -> gpui_kit::AnyElement {
+    let Stand { area, rise, place } = stand;
     let words = SharedString::from(notice.text.clone());
     // A click on the button is not also a click on the words, which put the line away. The button stands in a well of its own, so that it
     // is not read as the last words of the sentence.
@@ -641,7 +652,15 @@ fn line(
         _ => widgets::eased(widgets::moves(), body, ("window-notice-in", id), widgets::FADE, |body, done| body.opacity(widgets::settle(done)))
             .into_any_element(),
     };
-    div().absolute().left(px(area.x)).w(px(area.w)).bottom(px(FOOT + rise)).flex().justify_center().child(body).into_any_element()
+    let holder = div().absolute().left(px(area.x)).w(px(area.w)).flex();
+    let holder = if place.at_top() { holder.top(px(area.y + TOP)) } else { holder.bottom(px(FOOT + rise)) };
+    // The edge that the line leans on is kept clear by `design::MD`, which is also what the line's width leaves free (`WIDTH_MOST.min(area.w - 2 * MD)`).
+    let holder = match (place.at_left(), place.at_right()) {
+        (true, _) => holder.justify_start().pl(px(design::MD)),
+        (_, true) => holder.justify_end().pr(px(design::MD)),
+        _ => holder.justify_center(),
+    };
+    holder.child(body).into_any_element()
 }
 
 #[cfg(test)]
@@ -1073,8 +1092,7 @@ mod window_tests {
                     let id = notice.id;
                     line(
                         notice,
-                        self.area,
-                        0.0,
+                        Stand { area: self.area, rise: 0.0, place: crate::config::NoticePosition::default() },
                         kit::theme(),
                         move |_, _, _| pressed.set(pressed.get() + 1),
                         move |_, _, _| away.set(away.get() + 1),

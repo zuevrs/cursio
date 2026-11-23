@@ -1795,6 +1795,9 @@ pub struct NotificationConfig {
     pub needs_tone: SoundTone,
     pub error_tone: SoundTone,
     pub done_tone: SoundTone,
+    /// Where the line that says what the window just did stands over the panes: `bottom_center` (the foot of the middle, where it always stood) or another of the six places
+    /// (`NoticePosition`). Not a key that a project may say: one place for the window.
+    pub position: NoticePosition,
 }
 
 impl Default for NotificationConfig {
@@ -1830,7 +1833,52 @@ impl Default for NotificationConfig {
             needs_tone: SoundTone::default_of(State::Needs),
             error_tone: SoundTone::default_of(State::Error),
             done_tone: SoundTone::default_of(State::Done),
+            position: NoticePosition::BottomCenter,
         }
+    }
+}
+
+/// Where the line that says what the window just did stands, as `notifications.position` says it (b3506; Rex Beta lets a person choose where the notices of its window appear):
+/// one of the six places of the panes' edge, top or bottom and left, middle or right. The line is always over the panes, clear of the tab list and of the strip, and the foot of
+/// the middle is the place it had before there was a choice.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum NoticePosition {
+    TopLeft,
+    TopCenter,
+    TopRight,
+    BottomLeft,
+    #[default]
+    BottomCenter,
+    BottomRight,
+}
+
+impl NoticePosition {
+    /// The word the file has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            NoticePosition::TopLeft => "top_left",
+            NoticePosition::TopCenter => "top_center",
+            NoticePosition::TopRight => "top_right",
+            NoticePosition::BottomLeft => "bottom_left",
+            NoticePosition::BottomCenter => "bottom_center",
+            NoticePosition::BottomRight => "bottom_right",
+        }
+    }
+
+    /// Whether the line stands at the top of the panes; it stands at the foot where it does not.
+    pub fn at_top(self) -> bool {
+        matches!(self, NoticePosition::TopLeft | NoticePosition::TopCenter | NoticePosition::TopRight)
+    }
+
+    /// Whether the line stands at the left edge of the panes.
+    pub fn at_left(self) -> bool {
+        matches!(self, NoticePosition::TopLeft | NoticePosition::BottomLeft)
+    }
+
+    /// Whether the line stands at the right edge of the panes; it is in the middle where it is neither this nor `at_left`.
+    pub fn at_right(self) -> bool {
+        matches!(self, NoticePosition::TopRight | NoticePosition::BottomRight)
     }
 }
 
@@ -6481,6 +6529,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # needs_tone = "rise"
 # error_tone = "fall"
 # done_tone = "bell"
+# Where the line that says what the window just did stands over the panes: "bottom_center" (the foot of the middle),
+# "bottom_left", "bottom_right", "top_left", "top_center" or "top_right".
+# position = "bottom_center"
 
 # Dictation. Hold the key, say what you want, let go: the words are typed
 # into the pane you were in, from any app, even with the window hidden. They

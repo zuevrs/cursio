@@ -48,6 +48,9 @@ actions!(
         ResetUiScale,
         TogglePalette,
         NextAttention,
+        // The agents of the window one by one in the order of the tabs (b3590).
+        NextAgent,
+        PreviousAgent,
         NextMachine,
         PreviousMachine,
         OpenSettings,

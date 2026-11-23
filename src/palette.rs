@@ -112,6 +112,10 @@ pub enum Command {
     NextPane,
     PreviousPane,
     NextAttention,
+    /// The next agent of the window in the order of the tabs, and past the last the first (b3590). Its key is Option-Down, as Cursor has it, and not where the keyboard types.
+    NextAgent,
+    /// The agent before this one in the order of the tabs, and before the first the last.
+    PreviousAgent,
     /// The card of the agent that wants the user most, from the rail.
     AnswerAgents,
     /// A frame drawn round something on the screen, and its picture put in
@@ -662,6 +666,8 @@ impl Command {
         Command::NextPane,
         Command::PreviousPane,
         Command::NextAttention,
+        Command::NextAgent,
+        Command::PreviousAgent,
         Command::AnswerAgents,
         Command::QuickEntry,
         Command::PointAtScreen,
@@ -894,6 +900,8 @@ impl Command {
             Command::NextPane => tr_const!("Next pane"),
             Command::PreviousPane => tr_const!("Previous pane"),
             Command::NextAttention => tr_const!("Next pane that needs you"),
+            Command::NextAgent => tr_const!("Next agent"),
+            Command::PreviousAgent => tr_const!("Previous agent"),
             Command::AnswerAgents => tr_const!("Answer agents"),
             Command::PointAtScreen => tr_const!("Point at the screen"),
             Command::EqualizePanes => tr_const!("Equalize panes"),
@@ -1190,6 +1198,8 @@ impl Command {
             Command::NextPane => "next-pane",
             Command::PreviousPane => "previous-pane",
             Command::NextAttention => "next-attention",
+            Command::NextAgent => "next-agent",
+            Command::PreviousAgent => "previous-agent",
             Command::EqualizePanes => "equalize-panes",
             Command::ToggleAppearance => "toggle-appearance",
             Command::Bigger => "bigger-text",
@@ -1499,6 +1509,8 @@ impl Command {
             Command::NextPane => tr_const!("focus switch forward"),
             Command::PreviousPane => tr_const!("focus switch back"),
             Command::NextAttention => tr_const!("jump agent waiting asking done failed attention inbox needs"),
+            Command::NextAgent => tr_const!("forward switch walk next session thread chat"),
+            Command::PreviousAgent => tr_const!("back switch walk before session thread chat"),
             Command::AnswerAgents => tr_const!("inbox rail card agents permission question reply waiting needs answer keys"),
             Command::PointAtScreen => tr_const!("screenshot picture image region frame area show agent look this capture select draw point"),
             Command::EqualizePanes => tr_const!("balance resize same size layout"),

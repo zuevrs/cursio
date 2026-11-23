@@ -171,6 +171,7 @@ const A_NEW_MANAGER: &str = "opens a Thread of an agent, marks it a Manager and 
 const NEEDS_FOUND_LINES: &str = "goes through the lines that a search of the files found and kept; the walk makes no search, so the command only says that there are none";
 const A_SHEET_OF_PICTURES: &str = "opens a sheet over the window that lists the pictures of the Thread in front: the sheet is no part of the model";
 const THE_SAME_PANEL: &str = "opens the Sessions panel that the walk's `Sessions` opens, with the fold of its archived sessions open: the fold is the panel's own memory and its list reads the person's disk, no part of the model";
+const NEEDS_TWO_AGENTS: &str = "needs two tabs that have an agent in them; the panes of the walk are stand-ins that run none, so the command would only do nothing";
 
 /// Every command, and whether the walk draws it. No `_` arm: a new `Command` is placed here before it compiles.
 fn part_of(command: Command) -> Part {
@@ -212,6 +213,7 @@ fn part_of(command: Command) -> Part {
         NextPane => Part::In(18),
         PreviousPane => Part::In(18),
         NextAttention => Part::In(3),
+        NextAgent | PreviousAgent => Part::Out(NEEDS_TWO_AGENTS),
         EqualizePanes => Part::In(6),
         ZoomPane => Part::In(14),
         UnzoomPane => Part::In(8),

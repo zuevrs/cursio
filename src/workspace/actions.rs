@@ -88,6 +88,8 @@ impl Workspace {
                 }
             }
             Command::NextAttention => self.next_attention(window, cx),
+            Command::NextAgent => self.step_agent(1, window, cx),
+            Command::PreviousAgent => self.step_agent(-1, window, cx),
             Command::AnswerAgents => cx.emit(WorkspaceEvent::Inbox),
             Command::PointAtScreen => cx.emit(WorkspaceEvent::PointAtScreen),
             Command::QuickEntry => cx.emit(WorkspaceEvent::QuickEntry),
