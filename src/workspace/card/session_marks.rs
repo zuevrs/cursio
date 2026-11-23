@@ -311,6 +311,12 @@ fn save(path: &Path, marks: &Marks) -> std::io::Result<()> {
 /// copied first (see `keep_before_writing`); when it cannot be kept, nothing is written and `None` is returned so the caller keeps
 /// the marks it already has in memory.
 pub(super) fn edit(path: &Path, key: &str, edit: &Edit, now: u64) -> (Option<Marks>, std::io::Result<()>) {
+    edit_many(path, &[(key.to_string(), edit.clone())], now)
+}
+
+/// Makes several changes, to one session or to many, to what the file says now, and writes the file ONCE: a press that puts a run of the list away is one write of the marks, whole or
+/// not at all, and not one for each session. What `edit` says of one change goes for them all.
+pub(super) fn edit_many(path: &Path, edits: &[(String, Edit)], now: u64) -> (Option<Marks>, std::io::Result<()>) {
     // Each window reads the file whole and writes it whole: the turn is taken for the length of that, so that the one that writes
     // second does not write over what the first changed (`install::hold`).
     let _held = crate::install::hold(path);
@@ -321,7 +327,9 @@ pub(super) fn edit(path: &Path, key: &str, edit: &Edit, now: u64) -> (Option<Mar
     let mut marks = found.marks();
     // What an older build left with no archived time is given one with this write: the file is not left to be stamped again.
     marks.stamp_unstamped(now);
-    marks.apply(key, edit, now);
+    for (key, edit) in edits {
+        marks.apply(key, edit, now);
+    }
     let saved = save(path, &marks);
     (Some(marks), saved)
 }

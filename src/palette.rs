@@ -602,6 +602,9 @@ pub enum Command {
     /// or block, search, find a letter and copy, as Vim's do (`copy_mode`, `view/copy_mode_pane.rs`). Its key is Command-Shift-E (Alt-Shift-E on Windows). A Thread has no
     /// screen of a shell to go over, so the window says so there.
     CopyMode,
+    /// Writes the Thread in front, where it has had something said in it, as the Markdown document that `Copy Thread as markdown` makes, to a file whose place the dialog of the system asks
+    /// for, as the line `Export Thread as markdown...` of the pane's head menu does for its own pane. It has no key of its own.
+    ExportThreadMarkdown,
 }
 
 impl Command {
@@ -824,6 +827,7 @@ impl Command {
         Command::RevealPaneHead,
         Command::ZenMode,
         Command::CopyMode,
+        Command::ExportThreadMarkdown,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1050,6 +1054,7 @@ impl Command {
             Command::RevealPaneHead => tr_const!("Reveal pane head"),
             Command::ZenMode => tr_const!("Enter Zen mode"),
             Command::CopyMode => tr_const!("Copy mode"),
+            Command::ExportThreadMarkdown => tr_const!("Export Thread as markdown..."),
         }
     }
 
@@ -1323,6 +1328,7 @@ impl Command {
             | Command::ImportThread
             | Command::ExportThread
             | Command::RevealPaneHead
+            | Command::ExportThreadMarkdown
             | Command::RestartShell => return None,
             Command::ToggleFullScreen => "toggle-full-screen",
             Command::ZenMode => "zen-mode",
@@ -1653,6 +1659,7 @@ impl Command {
             Command::RevealPaneHead => tr_const!("pane head header title bar strip tile name buttons show hide hidden hover always bring back reveal draw"),
             Command::ZenMode => tr_const!("zen mode focus distraction free hide chrome sidebar list panels bar one view only pane whole window calm quiet clean minimal exit leave"),
             Command::CopyMode => tr_const!("copy mode vim vi keyboard select selection visual yank mark cursor search find scrollback history tmux wezterm"),
+            Command::ExportThreadMarkdown => tr_const!("export save keep write download markdown md document transcript file chat conversation session thread to disk share send"),
         }
     }
 }

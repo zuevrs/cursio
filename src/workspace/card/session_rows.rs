@@ -542,6 +542,10 @@ pub(super) enum SessionDo {
     Note,
     /// Take its note away.
     RemoveNote,
+    /// Put every session under this one in the list away, with one Undo for them all (`session_bulk`).
+    ArchiveOlder,
+    /// Put what the session said on the clipboard as a Markdown document, read from the file of its agent (`session_markdown`).
+    CopyMarkdown,
 }
 
 /// The lines of the menu of a session, in order. What a session cannot do is not offered: a chat only where the agent can be
@@ -678,15 +682,22 @@ impl Workspace {
 
     /// Changes one mark of one session, on what the file says now (see `session_marks::edit`).
     pub(super) fn mark_session(&mut self, key: &str, edit: Edit, cx: &mut Context<Self>) {
-        let (marks, saved) = session_marks::edit(&session_marks::path(), key, &edit, session_marks::now_ms());
+        self.mark_sessions(vec![(key.to_string(), edit)], cx);
+    }
+
+    /// Changes marks of several sessions in ONE write of the file (see `session_marks::edit_many`): what a press that takes a run of the list does.
+    pub(super) fn mark_sessions(&mut self, edits: Vec<(String, Edit)>, cx: &mut Context<Self>) {
+        let (marks, saved) = session_marks::edit_many(&session_marks::path(), &edits, session_marks::now_ms());
         let card = &mut self.files.card;
         if let Some(marks) = marks {
             card.marks = marks;
             card.marks_at = Some(Instant::now());
             card.marks_version = card.marks_version.wrapping_add(1);
             // A name an older layout kept is not the name any more, whatever the file says.
-            if matches!(edit, Edit::Name(_)) {
-                card.names.remove(key);
+            for (key, edit) in &edits {
+                if matches!(edit, Edit::Name(_)) {
+                    card.names.remove(key);
+                }
             }
         }
         if let Err(why) = saved {
@@ -730,19 +741,26 @@ impl Workspace {
         self.mark_session(key, Edit::Archiving(before), cx);
     }
 
-    /// Command-Z within seven seconds of a press of Archive (b3724): the newest archive that is still in the fold is taken back as the Undo of its
-    /// line takes it back, and the seven seconds begin again for the ones before it. Whether it did anything is told, so that a key that has no
-    /// archive to take back goes on to whatever would have had it (a pane, the field of a Thread). A session that was taken out of the fold by
-    /// hand since is passed over: the key is not spent on a row that is in the list already.
+    /// Command-Z within seven seconds of a press of Archive (b3724): the newest press that put something in the fold is taken back as the Undo of its
+    /// line takes it back (a press of `Archive all` or `Archive older sessions` is ONE press: every session of it, in one write), and the seven seconds
+    /// begin again for the ones before it. Whether it did anything is told, so that a key that has no archive to take back goes on to whatever would
+    /// have had it (a pane, the field of a Thread). A session that was taken out of the fold by hand since is passed over, and a press whose sessions
+    /// all were is passed over whole: the key is not spent on a row that is in the list already.
     pub(in crate::workspace) fn undo_last_archive(&mut self, cx: &mut Context<Self>) -> bool {
         let now = widgets::now();
-        while let Some((key, before)) = self.files.card.archived_lately.take_back(now) {
-            if !self.files.card.marks.archived(&key) {
+        while let Some(group) = self.files.card.archived_lately.take_back(now) {
+            let still: Vec<(String, Archiving)> = group.iter().filter(|(key, _)| self.files.card.marks.archived(key)).cloned().collect();
+            if still.is_empty() {
                 continue;
             }
-            self.mark_session(&key, Edit::Archiving(before), cx);
+            self.mark_sessions(still.into_iter().map(|(key, before)| (key, Edit::Archiving(before))).collect(), cx);
             // The line of that press is for the press that is gone: it goes with it, as it does when its own button is pressed.
-            self.notices.withdraw(&notice::Action::UndoArchive { key, before });
+            let line = if group.len() == 1 {
+                notice::Action::UndoArchive { key: group[0].0.clone(), before: group[0].1 }
+            } else {
+                notice::Action::UndoArchiveMany { entries: group }
+            };
+            self.notices.withdraw(&line);
             return true;
         }
         false
@@ -1189,6 +1207,9 @@ impl Workspace {
         let archived = self.archived_for_funnel(cx);
         let chips = cached.map(|cached| cached.shown_chips).unwrap_or_else(|| shown_chips(&[], &self.files.card.chips));
         let lines = funnel_lines_in_list(self.funnel_place(), chips, choice, archived, self.files.card.show_archived);
+        // The two runs of the list: how many rows `Archive all` would put away and how many `Mark all as read` would take the mark from.
+        let (archive_all, mark_read) = self.bulk_counts(cx);
+        let had_lines = !lines.is_empty();
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(176.0));
             for (n, line) in lines.into_iter().enumerate() {
@@ -1253,6 +1274,32 @@ impl Workspace {
                         );
                     }
                 }
+            }
+            // The two runs of the list, apart under the rest: the rows that are not pinned put away, and the mark `Active again` taken from the rows that came back. A line is there only
+            // where it has something to do.
+            let mut apart = !had_lines;
+            for (name, word, count) in [("session-archive-all", tr!("Archive all"), archive_all), ("session-mark-all-read", tr!("Mark all as read"), mark_read)] {
+                if count == 0 {
+                    continue;
+                }
+                if !std::mem::replace(&mut apart, true) {
+                    menu = menu.separator();
+                }
+                let this = this.clone();
+                menu = menu.item(
+                    PopupMenuItem::element(move |_, _| probe::named(filter_line(word, count, false, theme), move || name.to_string())).on_click(move |_, window, cx| {
+                        this.update(cx, |this, cx| {
+                            this.files.card.menu = None;
+                            this.focus_current(window, cx);
+                            if name == "session-archive-all" {
+                                this.archive_all_listed(cx);
+                            } else {
+                                this.mark_all_read(cx);
+                            }
+                        })
+                        .ok();
+                    }),
+                );
             }
             menu
         });
@@ -2055,6 +2102,16 @@ impl Workspace {
         let after_rename = lines.iter().position(|line| line.1 == "rename").map_or(lines.len(), |at| at + 1);
         let note_lines = session_note_rows::note_lines(self.session_note(&item.key).is_some());
         lines.splice(after_rename..after_rename, note_lines.into_iter().map(|(label, key, what)| (label.to_string(), key.to_string(), what)));
+        // What puts the rows under this one away stands with the line that puts this one away, and only where there is a row under it to put away.
+        if self.older_count(&item.key, cx) > 0 {
+            let after_archive = lines.iter().position(|line| line.1 == "hide").map_or(lines.len(), |at| at + 1);
+            lines.insert(after_archive, (tr!("Archive older sessions").to_string(), "archive-older".to_string(), SessionDo::ArchiveOlder));
+        }
+        // The words of the session as a document stand with the lines that copy: only for a session whose file is on this computer and of an agent whose files are read.
+        if session_markdown::offered(&seen, local) {
+            let after_copy = lines.iter().position(|line| line.1 == "copy-command").or_else(|| lines.iter().position(|line| line.1 == "copy-id")).map_or(lines.len(), |at| at + 1);
+            lines.insert(after_copy, (tr!("Copy session as markdown").to_string(), "copy-markdown".to_string(), SessionDo::CopyMarkdown));
+        }
         // What carries the session on (a fork, a hand-off to another agent) comes after the rest, apart.
         let first_carry = lines.len();
         if let Some(product) = product {
@@ -2141,6 +2198,7 @@ impl Workspace {
             SessionDo::RemoveNote => self.write_session_note(&item.key, None, cx),
             SessionDo::Pin => self.toggle_session_pin(&item.key, cx),
             SessionDo::Archive => self.toggle_session_archive(item, cx),
+            SessionDo::ArchiveOlder => self.archive_older_than(&item.key, cx),
             SessionDo::CopyId => {
                 cx.write_to_clipboard(ClipboardItem::new_string(id));
                 cx.emit(WorkspaceEvent::Tell("Copied the session id".to_string()));
@@ -2169,6 +2227,7 @@ impl Workspace {
                     files::open(file, files::Open::Show);
                 }
             }
+            SessionDo::CopyMarkdown => self.copy_session_markdown(seen, cx),
         }
         cx.notify();
     }
@@ -2787,3 +2846,18 @@ mod session_undo_keys_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_card_tests.rs"]
 mod session_card_tests;
+
+// `Archive older sessions` in the menu of an earlier row (b3704): every row under it goes away in one press, with one line and one Undo.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_older_tests.rs"]
+mod session_older_tests;
+
+// `Archive all` and `Mark all as read` in the funnel's menu (b3703).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_bulk_tests.rs"]
+mod session_bulk_tests;
+
+// `Copy session as markdown` in the menu of an earlier row (b3702).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_markdown_tests.rs"]
+mod session_markdown_tests;

@@ -214,3 +214,18 @@ fn the_name_offered_for_a_file_is_one_name_whatever_the_title_is() {
     }
     assert_eq!(file_name("name\u{202e}gnp.json"), "thread-name-gnp-json.json", "what could hide the ending is a hyphen like any other");
 }
+
+#[test]
+fn the_markdown_file_is_named_as_the_json_one_is_and_with_its_own_ending() {
+    use super::thread_file::markdown_name;
+    assert_eq!(markdown_name("Fix the login bug"), "thread-fix-the-login-bug.md");
+    assert_eq!(markdown_name("  Fix -- the login   bug!! "), "thread-fix-the-login-bug.md", "a run of what is not a letter is one hyphen, and none at the ends");
+    assert_eq!(markdown_name("!!!"), "thread.md", "a title with no letter or digit in it has the plain name");
+    assert_eq!(markdown_name("name\u{202e}gnp.json"), "thread-name-gnp-json.md", "what could hide the ending is a hyphen like any other");
+    let long = "long ".repeat(80);
+    for title in ["Fix the login bug", "Починить сборку", "", "..", "a/b\\c", long.as_str()] {
+        let (markdown, json) = (markdown_name(title), file_name(title));
+        assert_eq!(markdown.strip_suffix(".md"), json.strip_suffix(".json"), "the two files of one Thread differ in their ending only: {title:?}");
+        assert!(!markdown.contains('/') && !markdown.contains('\\') && !markdown.starts_with('.'), "{markdown:?}");
+    }
+}

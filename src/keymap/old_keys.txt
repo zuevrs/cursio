@@ -43,8 +43,8 @@ cmd-shift-left	cursio::SplitLeft	Workspace
 cmd-shift-]	cursio::NextTab	Workspace
 cmd-shift-[	cursio::PreviousTab	Workspace
 cmd-shift-\	cursio::ShowAllTabs	Workspace
-ctrl-tab	cursio::NextTab	Workspace
-ctrl-shift-tab	cursio::PreviousTab	Workspace
+ctrl-tab	cursio::OpenRecentAgents	Workspace
+ctrl-shift-tab	cursio::OpenLeastRecentAgents	Workspace
 cmd-]	cursio::FocusNextPane	Workspace
 cmd-[	cursio::FocusPreviousPane	Workspace
 alt-cmd-left	cursio::FocusPaneLeft	Workspace

@@ -42,11 +42,11 @@ fn at(legend: &str) -> usize {
 #[test]
 fn a_command_has_the_keys_of_the_table_until_the_file_names_it() {
     let next = row_of("next-tab").unwrap();
-    assert_eq!(words(&edit::tokens_of(next, &KeysConfig::default())), ["cmd-shift-]", "ctrl-tab"]);
+    assert_eq!(words(&edit::tokens_of(next, &KeysConfig::default())), ["cmd-shift-]"]);
     // The file's list replaces the table's whole; the other commands are as they were.
     let given = keys(&[("next-tab", &["cmd-shift-x"])]);
     assert_eq!(words(&edit::tokens_of(next, &given)), ["cmd-shift-x"]);
-    assert_eq!(words(&edit::tokens_of(row_of("previous-tab").unwrap(), &given)), ["cmd-shift-[", "ctrl-shift-tab"]);
+    assert_eq!(words(&edit::tokens_of(row_of("previous-tab").unwrap(), &given)), ["cmd-shift-["]);
     // An empty list is a command with no key.
     assert!(edit::tokens_of(next, &keys(&[("next-tab", &[])])).is_empty());
 }
@@ -70,10 +70,12 @@ fn a_key_that_the_system_owns_is_shown_and_never_changed() {
 #[test]
 fn a_file_that_spells_the_tables_keys_another_way_has_changed_nothing_and_stores_nothing() {
     let next = row_of("next-tab").unwrap();
-    let same = keys(&[("next-tab", &["ctrl-tab", "cmd-shift-]"])]);
-    assert!(edit::is_changed(next, &same), "the order is the table's too: a list in another order is a change");
-    let spelled = keys(&[("next-tab", &["shift-cmd-]", "control-tab"])]);
+    // New Thread has two keys; Next tab had two, Control-Tab being its second, until the list of recent agents took that one.
+    let same = keys(&[("new-thread", &["cmd-n", "alt-cmd-n"])]);
+    assert!(edit::is_changed(row_of("new-thread").unwrap(), &same), "the order is the table's too: a list in another order is a change");
+    let spelled = keys(&[("next-tab", &["shift-cmd-]"]), ("recent-agents", &["control-tab"])]);
     assert!(!edit::is_changed(next, &spelled), "the same keys said with other words are not a change");
+    assert!(!edit::is_changed(row_of("recent-agents").unwrap(), &spelled), "the same keys said with other words are not a change");
     let table = KeysConfig::default();
     let defaults = edit::default_tokens(next, &table);
     assert_eq!(edit::stored(next, &table, &defaults), None, "the table's own keys leave no line in the file");

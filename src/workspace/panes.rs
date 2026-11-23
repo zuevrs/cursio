@@ -193,6 +193,8 @@ impl Workspace {
             menu_return_focus: None,
             pick: None,
             pick_focus: cx.focus_handle(),
+            recent: None,
+            recent_focus: cx.focus_handle(),
             adopting: None,
             ask_hints: 0,
             peek_focus: cx.focus_handle(),

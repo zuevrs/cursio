@@ -120,6 +120,8 @@ fn the_old_list_is_the_one_the_task_dumped() {
     // beside the quiet lines of the other keys of the Workspace: 246 + 2 = 248 on its own, 279 + 2 = 281 on the stack, and the last line is still the one that it always was, two places later.
     // Mended again to the new fact in b3462: one line more, `cmd-shift-e` for Copy mode (the keyboard cursor of a terminal pane) in the context of the Terminal, put beside
     // the Terminal's lines for the blocks of output where the table binds it: 246 + 1 = 247 on its own, 281 + 1 = 282 on the stack, and the last line is still the one that it always was, one place later.
+    // Mended again to the new fact in the list of recent agents (b3699): `ctrl-tab` and `ctrl-shift-tab` are the keys of Recent agents now, and no longer second keys of Next and Previous
+    // tab, so two lines of the list name another action (and their quiet lines in the Palette go with the chords): 246 lines, as before, the first and the last the same.
     let lines: Vec<&str> = OLD_KEYS.lines().collect();
     assert_eq!(lines.len(), 282);
     assert_eq!(lines[0], "cmd-q\tcursio::Quit\t");

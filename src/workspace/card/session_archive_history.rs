@@ -3,7 +3,10 @@
 //! put three sessions away in a row takes them back one after the other. Past that the key is the panes' again: a Command-Z that no archive is
 //! waiting for is let go on to whatever would have had it, and nothing here is kept longer than the seven seconds.
 //!
-//! The history is a plain list of the presses (the session and how it stood before the press) with the moment the key stops; it knows no window, so
+//! A press that put several sessions away at once (`Archive all`, `Archive older sessions`: b3703, b3704) is ONE entry, a group: one Command-Z takes the whole group back, as one
+//! Undo of its line does.
+//!
+//! The history is a plain list of the presses (the sessions and how each stood before the press) with the moment the key stops; it knows no window, so
 //! that the rule is read and tried without one.
 
 use super::Archiving;
@@ -19,10 +22,17 @@ pub(in crate::workspace) struct Pressed<'a> {
     pub(in crate::workspace) before: Archiving,
 }
 
+/// What one press put away: the sessions, each with how it stood before. One session for a press of the button of a row.
+pub(in crate::workspace) type Group = Vec<(String, Archiving)>;
+
+fn group_of(presses: &[Pressed<'_>]) -> Group {
+    presses.iter().map(|press| (press.key.to_string(), press.before)).collect()
+}
+
 /// The presses of Archive that the key can still take back, the newest last.
 #[derive(Debug, Default)]
 pub(in crate::workspace) struct History {
-    presses: Vec<(String, Archiving)>,
+    presses: Vec<Group>,
     /// When the key stops taking them back: seven seconds after the last press of Archive or the last Command-Z that took one back.
     until: Option<Instant>,
 }
@@ -30,14 +40,22 @@ pub(in crate::workspace) struct History {
 impl History {
     /// A press of Archive at `now`. The seven seconds begin again, for this press and for the ones before it.
     pub(in crate::workspace) fn pressed(&mut self, press: Pressed<'_>, now: Instant) {
+        self.pressed_together(&[press], now);
+    }
+
+    /// One press that put these sessions away together, at `now`: a single entry that the key takes back whole. None is no press.
+    pub(in crate::workspace) fn pressed_together(&mut self, presses: &[Pressed<'_>], now: Instant) {
         self.forget_if_over(now);
-        self.presses.push((press.key.to_string(), press.before));
+        if presses.is_empty() {
+            return;
+        }
+        self.presses.push(group_of(presses));
         self.until = Some(now + KEYS_FOR);
     }
 
-    /// The press of Archive that a Command-Z at `now` takes back: the newest, with the session's key and how it stood before. None when the seven
+    /// The press of Archive that a Command-Z at `now` takes back: the newest, with the sessions it put away and how each stood before. None when the seven
     /// seconds are over or no press is left, which is a Command-Z for someone else. Taking one back begins the seven seconds again for the rest.
-    pub(in crate::workspace) fn take_back(&mut self, now: Instant) -> Option<(String, Archiving)> {
+    pub(in crate::workspace) fn take_back(&mut self, now: Instant) -> Option<Group> {
         self.forget_if_over(now);
         let press = self.presses.pop()?;
         self.until = Some(now + KEYS_FOR);
@@ -47,7 +65,13 @@ impl History {
     /// The Undo of a line took back the press of this session that stood as `before`: the key has nothing to take back for it, or it would put the
     /// session where the button had put it already and a Command-Z would be spent on that.
     pub(in crate::workspace) fn taken_by_the_button(&mut self, press: Pressed<'_>) {
-        if let Some(at) = self.presses.iter().rposition(|(key, before)| key == press.key && *before == press.before) {
+        self.taken_together_by_the_button(&[press]);
+    }
+
+    /// The Undo of the line of a press that put several sessions away took the whole press back: the same, for the group.
+    pub(in crate::workspace) fn taken_together_by_the_button(&mut self, presses: &[Pressed<'_>]) {
+        let group = group_of(presses);
+        if let Some(at) = self.presses.iter().rposition(|kept| *kept == group) {
             self.presses.remove(at);
         }
     }
@@ -78,6 +102,11 @@ mod tests {
         before
     }
 
+    /// The keys of the sessions of a group taken back, in the order the group holds them.
+    fn keys_of(group: Option<Group>) -> Vec<String> {
+        group.map(|group| group.into_iter().map(|(key, _)| key).collect()).unwrap_or_default()
+    }
+
     #[test]
     fn the_key_takes_back_an_archive_for_seven_seconds_and_not_a_moment_longer() {
         let start = Instant::now();
@@ -94,7 +123,8 @@ mod tests {
 
         let mut history = History::default();
         history.pressed(Pressed { key: "claude:a", before }, start);
-        assert_eq!(history.take_back(start + Duration::from_millis(6_999)), Some(("claude:a".to_string(), before)), "inside the seven seconds it is taken back");
+        // b3703: a press is a group now, and a press of the button of a row is a group of one.
+        assert_eq!(history.take_back(start + Duration::from_millis(6_999)), Some(vec![("claude:a".to_string(), before)]), "inside the seven seconds it is taken back");
         assert_eq!(history.take_back(start + Duration::from_millis(7_000)), None, "once, and not again");
     }
 
@@ -109,13 +139,13 @@ mod tests {
         }
         // The last press was at 2 s, so the key stands until 9 s. The first Command-Z, at 8.5 s, takes back the newest and the seven seconds begin again
         // from it: the others are there until 15.5 s although the first press is 15 s old by then.
-        let first = history.take_back(start + Duration::from_millis(8_500)).expect("the newest");
-        assert_eq!(first.0, "claude:c", "the newest first");
-        let second = history.take_back(start + Duration::from_millis(15_000)).expect("six and a half seconds after the one before it");
-        assert_eq!(second.0, "claude:b");
+        let first = history.take_back(start + Duration::from_millis(8_500));
+        assert_eq!(keys_of(first), ["claude:c"], "the newest first");
+        let second = history.take_back(start + Duration::from_millis(15_000));
+        assert_eq!(keys_of(second), ["claude:b"], "six and a half seconds after the one before it");
         assert!(history.waits(start + Duration::from_millis(21_000)));
         assert!(!history.waits(start + Duration::from_millis(22_000)), "seven seconds after the second Command-Z the first press is let go of");
-        assert_eq!(history.take_back(start + Duration::from_millis(21_500)).map(|press| press.0), Some("claude:a".to_string()));
+        assert_eq!(keys_of(history.take_back(start + Duration::from_millis(21_500))), ["claude:a"]);
         assert_eq!(history.take_back(start + Duration::from_millis(21_500)), None, "all three are back");
     }
 
@@ -130,7 +160,7 @@ mod tests {
         history.pressed(Pressed { key: "claude:b", before: b }, start + Duration::from_secs(1));
 
         history.taken_by_the_button(Pressed { key: "claude:b", before: b });
-        assert_eq!(history.take_back(start + Duration::from_secs(2)).map(|press| press.0), Some("claude:a".to_string()), "the key goes on to the press before it");
+        assert_eq!(keys_of(history.take_back(start + Duration::from_secs(2))), ["claude:a"], "the key goes on to the press before it");
         // A button that is pressed for a session that was never kept changes nothing.
         history.taken_by_the_button(Pressed { key: "claude:zzz", before: Archiving::default() });
         assert!(!history.waits(start + Duration::from_secs(3)), "nothing is left");
@@ -145,7 +175,32 @@ mod tests {
         history.pressed(Pressed { key: "claude:a", before: a }, start);
         let b = marks_after(&mut marks, "claude:b");
         history.pressed(Pressed { key: "claude:b", before: b }, start + Duration::from_secs(30));
-        assert_eq!(history.take_back(start + Duration::from_secs(31)).map(|press| press.0), Some("claude:b".to_string()));
+        assert_eq!(keys_of(history.take_back(start + Duration::from_secs(31))), ["claude:b"]);
         assert_eq!(history.take_back(start + Duration::from_secs(32)), None, "the press of half a minute ago is not kept");
+    }
+
+    #[test]
+    fn a_press_that_put_several_away_is_one_entry_that_the_key_and_the_button_take_back_whole() {
+        let start = Instant::now();
+        let mut marks = Marks::default();
+        let mut history = History::default();
+        let single = marks_after(&mut marks, "claude:solo");
+        history.pressed(Pressed { key: "claude:solo", before: single }, start);
+        let run: Vec<(&str, Archiving)> = ["claude:a", "claude:b", "claude:c"].into_iter().map(|key| (key, marks_after(&mut marks, key))).collect();
+        let pressed: Vec<Pressed<'_>> = run.iter().map(|(key, before)| Pressed { key, before: *before }).collect();
+        history.pressed_together(&pressed, start + Duration::from_secs(1));
+        history.pressed_together(&[], start + Duration::from_secs(2));
+
+        // A run of none is no press, and the run is the newest entry: one Command-Z gives all three, in the order the run was put away in.
+        assert_eq!(keys_of(history.take_back(start + Duration::from_secs(3))), ["claude:a", "claude:b", "claude:c"]);
+        assert_eq!(keys_of(history.take_back(start + Duration::from_secs(4))), ["claude:solo"], "and the next is the press before it");
+
+        // The Undo of the line of a run takes the whole entry out, so the key has nothing to take back for it.
+        let mut history = History::default();
+        history.pressed(Pressed { key: "claude:solo", before: single }, start);
+        history.pressed_together(&pressed, start + Duration::from_secs(1));
+        history.taken_together_by_the_button(&pressed);
+        assert_eq!(keys_of(history.take_back(start + Duration::from_secs(2))), ["claude:solo"]);
+        assert!(!history.waits(start + Duration::from_secs(3)));
     }
 }

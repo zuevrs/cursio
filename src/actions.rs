@@ -17,6 +17,9 @@ actions!(
         SplitDown,
         NextTab,
         PreviousTab,
+        // The agents used last, as a list that Control-Tab opens (`workspace/recent_agents`): forward from the one used before this one, and back from the one used longest ago.
+        OpenRecentAgents,
+        OpenLeastRecentAgents,
         // Every tab at once, as pictures.
         ShowAllTabs,
         FocusNextPane,

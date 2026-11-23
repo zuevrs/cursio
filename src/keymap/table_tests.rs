@@ -87,8 +87,10 @@ fn every_heading_of_the_page_has_commands_and_no_command_is_without_one() {
 #[gpui_kit::test]
 fn a_command_that_the_file_names_has_the_chords_of_the_file_in_each_of_its_contexts_and_no_other(cx: &mut gpui_kit::TestAppContext) {
     let own = made(cx, &given(&[("close-pane", &["cmd-shift-x"]), ("next-tab", &["alt-cmd-y"])]));
-    let ctrl_tab = own.iter().filter(|line| line.starts_with("ctrl-tab\t")).collect::<Vec<_>>();
-    assert!(ctrl_tab.is_empty(), "ctrl-tab is no longer the next tab, and no longer quiet: {ctrl_tab:?}");
+    // Control-Tab is the key of the list of recent agents (a row that the file did not name), and was a second key of Next tab before: it is no longer the next tab's, whatever the file says.
+    let ctrl_tab = own.iter().filter(|line| line.starts_with("ctrl-tab\t") && line.contains("NextTab")).collect::<Vec<_>>();
+    assert!(ctrl_tab.is_empty(), "ctrl-tab is no longer the next tab: {ctrl_tab:?}");
+    assert!(own.contains(&"ctrl-tab\tcursio::OpenRecentAgents\tWorkspace".to_string()), "it stays the key of the recent agents");
     assert!(!own.iter().any(|line| line.starts_with("cmd-shift-]\tcursio::NextTab")));
     assert!(own.contains(&"alt-cmd-y\tcursio::NextTab\tWorkspace".to_string()));
     // The chord that the file gave works wherever the old one did: the five places that Close pane has.

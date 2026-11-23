@@ -378,6 +378,15 @@ fn entry_of(item: &Item, by: &str) -> Option<Entry> {
 /// most `MOST_SLUG` graphemes of it, then `.json`. A title with no letter or digit in it gives `thread.json`. Nothing but letters, digits and hyphens comes from the title, so no title
 /// can name a folder, begin with a dot, hide its ending or take a name that the system keeps for itself.
 pub fn file_name(title: &str) -> String {
+    named(title, "json")
+}
+
+/// The name that the dialog of `Export Thread as markdown...` offers: made as `file_name` makes its own and ending in `.md`, so that the two files of one Thread stand side by side.
+pub fn markdown_name(title: &str) -> String {
+    named(title, "md")
+}
+
+fn named(title: &str, ending: &str) -> String {
     let mut slug = String::new();
     for ch in title.chars() {
         if ch.is_alphanumeric() {
@@ -387,5 +396,5 @@ pub fn file_name(title: &str) -> String {
         }
     }
     let slug = graphemes::head(slug.trim_end_matches('-'), MOST_SLUG).trim_end_matches('-').to_string();
-    if slug.is_empty() { "thread.json".to_string() } else { format!("thread-{slug}.json") }
+    if slug.is_empty() { format!("thread.{ending}") } else { format!("thread-{slug}.{ending}") }
 }

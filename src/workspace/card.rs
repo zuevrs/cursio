@@ -29,6 +29,10 @@ mod session_note_rows;
 /// How a session was archived before a press of Archive: what the line at the foot keeps, to put it back (`notice::Action::UndoArchive`).
 pub(in crate::workspace) use session_marks::Archiving;
 mod session_rows;
+// A run of the Sessions list put away, or marked read, with one press: `Archive older sessions`, `Archive all` and `Mark all as read` (b3703, b3704).
+mod session_bulk;
+// `Copy session as markdown`: what an earlier session said, read from the file of its agent, put on the clipboard as the document of a Thread (b3702).
+mod session_markdown;
 mod session_tail;
 mod list_earlier;
 // A row of an earlier session carried onto a pane: the session goes back there (b1662).

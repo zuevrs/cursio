@@ -50,6 +50,9 @@ pub(super) enum Action {
     /// Stops the clone that `Open repository...` is making (`open_repo.rs`): the switch is the one that clone looks at. The line that has it is that
     /// clone's, and says how far it has got (`Notices::refresh`).
     CancelClone(crate::gitops::clone::Cancel),
+    /// Puts the sessions that ONE press put away (`Archive older sessions`, `Archive all`) back as each stood before it (`Workspace::undo_sessions_archive`): the same button as
+    /// `UndoArchive`, for a run. One session is `UndoArchive`.
+    UndoArchiveMany { entries: Vec<(String, card::Archiving)> },
 }
 
 impl Action {
@@ -57,7 +60,7 @@ impl Action {
     pub fn label(&self) -> &'static str {
         match self {
             Action::RemoveWorktree(_) => "Remove worktree",
-            Action::UndoArchive { .. } | Action::UndoBranches { .. } => "Undo",
+            Action::UndoArchive { .. } | Action::UndoArchiveMany { .. } | Action::UndoBranches { .. } => "Undo",
             Action::CancelClone(_) => "Stop",
         }
     }
@@ -66,7 +69,7 @@ impl Action {
     pub fn probe(&self) -> &'static str {
         match self {
             Action::RemoveWorktree(_) => "window-notice-action",
-            Action::UndoArchive { .. } => "session-archive-undo",
+            Action::UndoArchive { .. } | Action::UndoArchiveMany { .. } => "session-archive-undo",
             Action::UndoBranches { .. } => "branch-cleanup-undo",
             Action::CancelClone(_) => "open-repository-stop",
         }
@@ -483,6 +486,7 @@ impl Workspace {
         match self.notices.press() {
             Some(Action::RemoveWorktree(path)) => self.remove_kept_worktree(path, cx),
             Some(Action::UndoArchive { key, before }) => self.undo_session_archive(&key, before, cx),
+            Some(Action::UndoArchiveMany { entries }) => self.undo_sessions_archive(entries, cx),
             Some(Action::UndoBranches { machine, root, batch }) => self.undo_branch_cleanup(machine, root, batch, cx),
             // The clone ends by itself in a moment and its words come then (`open_repo.rs`).
             Some(Action::CancelClone(cancel)) => cancel.stop(),

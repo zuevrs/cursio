@@ -233,6 +233,8 @@ const LEFT_OUT_KEYS: &[(&str, &str)] = &[
     ("SplitLeft", "cmd-shift-left"),
     ("NextTab", "cmd-shift-]"),
     ("PreviousTab", "cmd-shift-["),
+    ("OpenRecentAgents", "ctrl-tab"),
+    ("OpenLeastRecentAgents", "ctrl-shift-tab"),
     ("ShowAllTabs", "cmd-shift-\\"),
     ("FocusNextPane", "cmd-]"),
     ("FocusPreviousPane", "cmd-["),

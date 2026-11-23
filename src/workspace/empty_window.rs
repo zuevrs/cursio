@@ -70,6 +70,8 @@ pub(super) const NOT_HEARD: &[(&str, &str)] = &[
     ("SplitUp", "there is no pane to split"),
     ("NextTab", "there is no tab to go to"),
     ("PreviousTab", "there is no tab to go to"),
+    ("OpenRecentAgents", "there is no agent to go to"),
+    ("OpenLeastRecentAgents", "there is no agent to go to"),
     ("SelectTab", "there is no tab to go to"),
     ("ShowAllTabs", "there is no tab to put on the Board"),
     ("MoveTabLeft", "there is no tab to move"),

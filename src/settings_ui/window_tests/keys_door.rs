@@ -26,15 +26,16 @@ fn door(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Settings
 #[gpui_kit::test]
 fn the_door_opens_the_page_with_the_commands_row_recording_over_its_first_key_and_the_next_press_is_the_new_key(cx: &mut TestAppContext) {
     let (_guard, handle, view, picked, _listening) = from_another_page(cx, &Config::default());
-    door(cx, handle, &view, "next-tab");
+    // New Thread has two keys (Next tab had two, until Control-Tab became the key of the list of recent agents), so that it says which one is replaced.
+    door(cx, handle, &view, "new-thread");
     assert_eq!(cx.update(|cx| view.read(cx).page), Page::Shortcuts, "the Keyboard page is open");
-    assert!(said(cx, &view).contains("keys: recording next-tab (replacing 0)"), "{}", said(cx, &view));
-    assert!(drawn(cx, handle).has("key-recording-next-tab"), "the row has its box that waits for the keys");
+    assert!(said(cx, &view).contains("keys: recording new-thread (replacing 0)"), "{}", said(cx, &view));
+    assert!(drawn(cx, handle).has("key-recording-new-thread"), "the row has its box that waits for the keys");
     hit(cx, handle, "cmd-shift-x");
     assert!(!said(cx, &view).contains("recording"), "the press ends the recording: {}", said(cx, &view));
     assert_eq!(
         *picked.borrow(),
-        [Pick::Keys(vec![("next-tab", Some(words(&["cmd-shift-x", "ctrl-tab"])))])],
+        [Pick::Keys(vec![("new-thread", Some(words(&["cmd-shift-x", "cmd-n"])))])],
         "the first key of the command is the one that is replaced, the second stays"
     );
 }
