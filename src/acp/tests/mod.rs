@@ -1031,3 +1031,5 @@ mod wakeups;
 mod mcp_title_names;
 // The recorded wire of a Gemini CLI session told again with a command that was stopped in it: three typed messages come back as three, and the placeholder of the command's answer is no message (b3468).
 mod gemini_replay_wire;
+// omp's protocol 2 (a frame over 1 MiB comes as pieces that the bridge puts together) and the history of a long session in pages: a session that protocol 1 could not replay is replayed (b1524).
+mod omp_protocol_two;

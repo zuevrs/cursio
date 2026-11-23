@@ -15,8 +15,8 @@ use std::collections::BTreeSet;
 /// The verdict of a command that the bridge speaks (`RpcCommand`) or of a method that it names. The two other verdicts begin the reason of a row of `NOT_SPOKEN`.
 pub(super) const HANDLED: &str = "HANDLED";
 
-/// The `type` of the commands that `RpcCommand` speaks (`kind_name`), 53 of omp 19.1.0's 77, each HANDLED. A command is added here with the variant.
-pub(super) const SPOKEN: [&str; 53] = [
+/// The `type` of the commands that `RpcCommand` speaks (`kind_name`), 55 of omp 19.1.0's 77, each HANDLED. A command is added here with the variant.
+pub(super) const SPOKEN: [&str; 55] = [
     "prompt", "steer", "follow_up", "abort", "abort_and_prompt", "get_state", "set_model", "cycle_model", "get_available_models", "get_available_thinking_levels",
     "set_thinking_level", "cycle_thinking_level", "set_steering_mode", "set_follow_up_mode", "compact", "set_auto_compaction", "set_auto_retry", "abort_retry",
     "bash", "abort_bash", "get_session_stats", "fork", "branch", "get_branch_messages", "get_tree", "switch_session", "set_session_name", "new_session",
@@ -25,17 +25,18 @@ pub(super) const SPOKEN: [&str; 53] = [
     "set_fast_mode", "set_slow_mode", "abort_and_restore_queue", "get_session_lease", "get_subagent_messages", "set_event_filter",
     "get_login_providers", "login",
     "navigate_tree",
+    // b1524: protocol 2 (a frame over 1 MiB comes in pieces that the bridge puts together) and the messages of a session by pages (where the whole is still too long to be sent).
+    "negotiate_protocol", "get_messages_page",
 ];
 
 /// The commands of omp 19.1.0 that the bridge does not speak, each with its verdict and why (the `Need` column of `omp_rpc_parity.md`). A reason begins with the verdict:
 /// `NOT NEEDED` is a thing that the window does another way or has no place for; `IGNORED ON PURPOSE` is a thing that omp offers and the window could use, and leaves: a reason
 /// that says `later` is a thing that a person would see or a large step, and `nobody asked` is a thing that no window has a place for.
-pub(super) const NOT_SPOKEN: [(&str, &str); 24] = [
+pub(super) const NOT_SPOKEN: [(&str, &str); 22] = [
     ("open_session", "NOT NEEDED: switch_session, which the bridge sends, calls the same resolver of omp's source"),
     ("abort_branch_summary", "NOT NEEDED: stops the summary that navigate_tree may make; the window asks for no summary, so there is none to stop"),
     ("set_label", "IGNORED ON PURPOSE: names an entry of the tree; later (the Tree window has no field to name a point in, and what a real omp tells of a name is not seen)"),
     ("get_entries", "NOT NEEDED: entries since a cursor; the window reads the session files"),
-    ("get_messages_page", "IGNORED ON PURPOSE: messages by cursor and limit, the paged cure for a replay over 1 MiB; later (a failed replay says why since A1)"),
     ("get_last_assistant_text", "NOT NEEDED: the last answer's text; the Thread has it"),
     ("set_interrupt_mode", "IGNORED ON PURPOSE: a setting that nobody asked for"),
     ("set_cache_warming", "IGNORED ON PURPOSE: a setting that nobody asked for"),
@@ -43,7 +44,6 @@ pub(super) const NOT_SPOKEN: [(&str, &str); 24] = [
     ("set_host_uri_schemes", "NOT NEEDED: which URI schemes the host opens; no window says"),
     ("export_html", "IGNORED ON PURPOSE: writes the session as an HTML file; nobody asked"),
     ("handoff", "IGNORED ON PURPOSE: hands the conversation to a new session with a summary; nobody asked"),
-    ("negotiate_protocol", "IGNORED ON PURPOSE: protocol 2, frames over 1 MiB cut into chunks; later, and only if a real session meets the limit"),
     ("predict_word", "NOT NEEDED: Tern's ghost text in the composer; not Cursio's"),
     ("predict_word_feedback", "NOT NEEDED: the same"),
     ("dictation_start", "NOT NEEDED: voice; Cursio has a dictation of its own"),

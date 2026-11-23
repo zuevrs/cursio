@@ -43,8 +43,9 @@ mod unix {
     const FIRST_SECOND: Duration = Duration::from_secs(1);
     /// How long the holder waits for what the adapter said last, after its end, to be passed on.
     const LAST_WORDS: Duration = Duration::from_millis(500);
-    /// How long an adapter is given to end by itself when the Thread that took it is gone, before its group is ended.
-    const LET_GO_FOR: Duration = Duration::from_secs(2);
+    /// How long an adapter is given to end by itself when the Thread that took it is gone, before its group is ended; the holder asks it to end, and gives it as long
+    /// again before it kills what is left (`end_adapter`). The tests that judge how long a group of an adapter may stand after its program is gone read it from here.
+    pub(crate) const LET_GO_FOR: Duration = Duration::from_secs(2);
     /// What is kept of what the adapter prints before anybody takes it: the first of it is the one that says why a start failed.
     const KEEP_BEFORE_TAKE: usize = 64 << 10;
     /// The most that the holder keeps of what the adapter says BEFORE it answers `initialize`, to give it to the Thread that takes it: an adapter that says a
