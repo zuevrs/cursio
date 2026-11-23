@@ -50,6 +50,7 @@ mod ship;
 mod sidebar;
 // `pub(crate)`: the page of Settings that holds the row `Sidebar swipe` reads what the last gesture came to (`sidebar_swipe::last_heard`).
 pub(crate) mod sidebar_swipe;
+mod pinch_zoom;
 // The window's width follows the tab list's while the switch `window_follows_list` is on (his A1046a).
 mod sidebar_width;
 // The word `hidden` of `tabs_hide`: the tabs that no pointer brings (his A1046b).
@@ -225,6 +226,9 @@ mod close_leaks_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[cfg(all(test, feature = "offscreen"))]
 mod sidebar_swipe_tests;
+// The pinch that zooms a pane (b3489).
+#[cfg(all(test, feature = "offscreen"))]
+mod pinch_zoom_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod sidebar_width_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -3187,6 +3191,8 @@ impl Render for Workspace {
             })
             // The ear of the swipe that puts the list of the tabs away (`sidebar_swipe.rs`): a layer that paints nothing, and none while the gesture is off.
             .children(self.swipe_ears(cx))
+            // The ear of the pinch that zooms a pane (`pinch_zoom.rs`): a layer that paints nothing, and none while the gestures are off.
+            .children(self.pinch_ears(cx))
             // The ear of the drawer (`sidebar_hide.rs`): the pointer at the list's edge, a press, the pointer leaving; none while the list does not hide.
             .children(self.hide_ears(cx))
             // The ear of the strip that hides (`strip_hide.rs`): the pointer at its edge, a press, the pointer leaving; none while the strip does not hide.

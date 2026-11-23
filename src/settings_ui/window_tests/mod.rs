@@ -620,3 +620,24 @@ mod setting_doors;
 mod install_updates_row;
 // The row `Notice position` of the Notifications page (b3506): where the line that says what the window did stands, one of six places, in a list under a chip.
 mod notice_position_row;
+
+// The small Reset beside a row whose value is not the default (b3476): a number or a choice that was moved has it, a switch never, and a press takes that row's keys out of the file.
+mod reset_rows;
+
+// A link to one setting from the menu of a found row (b3477): the right button offers it, a press copies it.
+mod row_link;
+
+// The row `Use trackpad gestures`: one switch over the pinch of a pane and the swipe of the tab list (b3489).
+mod trackpad_gestures_row;
+
+// The row `Show window on launch`: whether the window opens when Cursio starts, a Mac's (b3493).
+mod show_window_row;
+
+// The way to the docs at the foot of the list of pages (b3523).
+mod docs_link;
+
+// The number on a page of the list that has something to look at (b3524).
+mod page_badges;
+
+// The rows `Log level` and `Window log` of the Diagnostics page (b3638).
+mod log_level_row;

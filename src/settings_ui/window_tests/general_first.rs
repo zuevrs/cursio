@@ -10,8 +10,19 @@ use super::*;
 /// The four rows, in the order General draws them.
 const THE_FOUR: [&str; 4] = ["New tab opens", "Show app icon", "Open Cursio at login", "Keep the Mac awake"];
 
-/// The rows that General draws now: the four, and after them the row `Display language` (his A1062f, `language_row.rs`) and the switch `Hide emails and custom model names` (`hide_private`), the two rows that are no part of the move from Appearance.
-const GENERAL: [&str; 6] = ["New tab opens", "Show app icon", "Open Cursio at login", "Keep the Mac awake", "Display language", "Hide emails and custom model names"];
+/// The rows that General draws now: the four, with `Show window on launch` after the login item (b3493) and `Use trackpad gestures` after the sleep of the Mac (b3489), and after them the row
+/// `Display language` (his A1062f, `language_row.rs`) and the switch `Hide emails and custom model names` (`hide_private`), the two rows that are no part of the move from Appearance.
+// Mended to the NEW fact (b3489, b3493): the page has two rows more, so the list of what it draws has them in the places that the two items gave them.
+const GENERAL: [&str; 8] = [
+    "New tab opens",
+    "Show app icon",
+    "Open Cursio at login",
+    "Show window on launch",
+    "Keep the Mac awake",
+    "Use trackpad gestures",
+    "Display language",
+    "Hide emails and custom model names",
+];
 
 /// What a script presses for each of them, and none is a name that Appearance still draws.
 const THEIR_CONTROLS: [&str; 4] = ["settings-new-tab", "app-icon-dock-and-menu-bar", "login-item", "keep-awake-off"];

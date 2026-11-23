@@ -35,7 +35,11 @@ impl Workspace {
     /// The mode the swipe is read in, and the ONE place that says it (the ear and the reader of a gesture ask this and never the key): a list that is hidden at the edge (`tabs_hide = "auto"`, the choice `Hidden at the
     /// edge` of the row `Tab list`, his A980b) is brought out and put away by two fingers whatever `sidebar_swipe` says, so that the choice has no second setting to find; while the list is always shown the key is what the
     /// file says (off unless it says a word), as it has always been. The key stays in the file and is not shown on the page.
-    fn swipe_mode(&self) -> SidebarSwipe {
+    pub(super) fn swipe_mode(&self) -> SidebarSwipe {
+        // The one switch over every gesture of the trackpad (`trackpad_gestures`, b3489): off, the swipe is not heard, whatever the rest say.
+        if !self.config.trackpad_gestures {
+            return SidebarSwipe::Off;
+        }
         match self.config.tabs_hide {
             // A list that is hidden (`on hover` or `hidden`) is brought by two fingers: with `hidden` it is one of the three hands that bring it, the pointer is none.
             crate::config::TabsHide::Auto | crate::config::TabsHide::Hidden => SidebarSwipe::Always,
@@ -136,7 +140,7 @@ impl Workspace {
 
     /// Whether something stands over the window that has the keyboard or the pointer for itself: the palette, the overview and the gallery, a
     /// sheet of the shell, the picture viewer, a card that asks something, a menu. No swipe begins under one of them.
-    fn something_is_over(&self) -> bool {
+    pub(super) fn something_is_over(&self) -> bool {
         // What covers the whole window is also what the drawer of a hidden list gives way to (`covers_the_window`); the two menus are the list's.
         self.covers_the_window() || self.mark_menu.is_some() || self.sidebar.menu.is_some()
     }
@@ -190,6 +194,13 @@ impl Workspace {
         if now == SidebarSwipe::Off {
             self.bring_back_the_list(cx);
         }
+    }
+
+    /// The one switch over every gesture of the trackpad was turned over (`trackpad_gestures`): a gesture under way is let go, and with the switch off a list that a swipe put away comes back, as it does
+    /// when the swipe itself is turned off.
+    pub(super) fn trackpad_gestures_changed(&mut self, cx: &mut Context<Self>) {
+        let mode = self.swipe_mode();
+        self.sidebar_swipe_changed(mode, cx);
     }
 }
 

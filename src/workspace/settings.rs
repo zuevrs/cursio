@@ -319,6 +319,10 @@ impl Workspace {
             // A gesture under way is let go, and a list that was put away comes back when the gesture is turned off.
             self.sidebar_swipe_changed(new.sidebar_swipe, cx);
         }
+        if new.trackpad_gestures != old.trackpad_gestures {
+            // The gestures are heard, or are not: a gesture under way is let go, and a list that a swipe put away comes back when they are turned off.
+            self.trackpad_gestures_changed(cx);
+        }
         if new.tabs_hide != old.tabs_hide {
             // The list leaves the layout, or comes back to it: what the old way had (a list put away by a swipe, a drawer, a menu) is let go.
             self.tabs_hide_changed(new.tabs_hide, cx);

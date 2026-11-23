@@ -1656,8 +1656,8 @@ pub struct MenubarConfig {
     /// An icon in the menu bar, with a menu. While it is there, closing the
     /// window only hides it.
     pub icon: bool,
-    /// The icon in the Dock. Off, Cursio is an app of the menu bar alone: no Dock icon and no place in the app switcher. The icon in the menu bar is then
-    /// there whatever `icon` says, because it is all that is left of the app to find.
+    /// The icon in the Dock. Off, Cursio is an app of the menu bar alone: no Dock icon and no place in the app switcher, while the window is away; a window that is shown has the
+    /// Dock icon, because an app without one has no menu bar of its own. The icon in the menu bar is there whatever `icon` says, because it is all that is left of the app to find.
     pub dock: bool,
 }
 
@@ -2330,6 +2330,30 @@ impl Density {
         match self {
             Density::Comfortable => "comfortable",
             Density::Compact => "compact",
+        }
+    }
+}
+
+/// What the libraries under the window say that the window's log keeps (`log_level`, b3638): none of it (`off`, the default) or what is said at that level and at the more serious ones. The levels below `info` are not
+/// offered: a library says them many times a second, and the log is a file of 256 KB.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum LogLevel {
+    #[default]
+    Off,
+    Error,
+    Warn,
+    Info,
+}
+
+impl LogLevel {
+    /// The word the file has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            LogLevel::Off => "off",
+            LogLevel::Error => "error",
+            LogLevel::Warn => "warn",
+            LogLevel::Info => "info",
         }
     }
 }
@@ -4875,6 +4899,17 @@ pub struct Config {
     /// (`workspace/sidebar_swipe.rs`). Off until the file says otherwise. Settings has no row for it since his A980b: while `tabs_hide` is `auto` the swipe is on
     /// whatever this says (`Workspace::swipe_mode`), and with `never` the file's word is read as it always was.
     pub sidebar_swipe: SidebarSwipe,
+    /// Whether the window listens to the gestures of a trackpad at all (b3489, after Rex Beta's `Use trackpad gestures`; the row `Use trackpad gestures` of Settings, General): the pinch of two
+    /// fingers that zooms the pane in front (`workspace/pinch_zoom.rs`) and the swipe that puts the list of the tabs away (`workspace/sidebar_swipe.rs`). On unless the file says off; off, neither is
+    /// heard, whatever `sidebar_swipe` and `tabs_hide` say, and no layer is drawn to hear them. With it on, the swipe is as `sidebar_swipe` and `tabs_hide` say.
+    pub trackpad_gestures: bool,
+    /// Whether the window is put on the screen when Cursio starts (b3493, after Rex Beta's `Show window on launch`; the row `Show window on launch` of Settings, General). On unless the file says
+    /// off; off, Cursio starts in the background with the icons that `Show app icon` names, and the window comes with a click on one, the shortcut, or a folder or a link that is opened with
+    /// it. A Mac's key: a PC always opens the window, and so does the first start, which has the welcome to show (`shell/launch.rs`).
+    pub show_window_on_launch: bool,
+    /// What the libraries under the window say that the window's own log keeps (b3638, after Rex Beta's `Set Log Level`; the row `Log level` of Settings, Diagnostics): `off` (the default) keeps none of it, and `error`, `warn` and
+    /// `info` keep what is said at that level and at the more serious ones, in `window.log` (`logging.rs`). The words are made safe first, as the words of a panic are, and the file stays within its bound.
+    pub log_level: LogLevel,
     /// Whether the list of what goes on (the funnel at the foot of the vertical tabs) also keeps a tab where a program that is no agent has the front of
     /// the shell, while it runs, and one whose program ended until the person has seen the tab (`build117`, t1; `workspace/idle_tabs.rs`).
     /// Off unless the file says on: the list is then agents and what rang, as it always was. What was seen is this window's own and is not
@@ -5216,6 +5251,9 @@ impl Default for Config {
             focus_border_animation: FocusBorderAnimation::None,
             focus_follows_mouse: false,
             sidebar_swipe: SidebarSwipe::Off,
+            trackpad_gestures: true,
+            show_window_on_launch: true,
+            log_level: LogLevel::Off,
             activity_idle: false,
             activity_each_process: false,
             tab_icon_colour: TabIconColour::default(),
@@ -5949,6 +5987,21 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # top. It does not change `tabs`: the list that was put away is back when Cursio opens again. Settings has no row for
 # this key: while `tabs_hide` is "auto" the swipe is on whatever this says, and with "never" it is what it has always been.
 # sidebar_swipe = "off"
+
+# Whether Cursio listens to the gestures of a trackpad at all: the pinch of two fingers that zooms the pane in front (fingers that spread zoom it, fingers
+# that close put it back) and the swipe that puts the list of the vertical tabs away (see `sidebar_swipe`). Off turns both off, whatever `sidebar_swipe` says.
+# The row `Use trackpad gestures` of Settings, General, is this key. A wheel with notches is no gesture.
+# trackpad_gestures = true
+
+# Whether the window is put on the screen when Cursio starts. false starts Cursio in the background, with no window: its icon (see `menubar`) is there, and the window comes
+# with a click on the icon, with the shortcut, or with a folder or a link that is opened with Cursio. The first start opens the window whatever this says, to show the welcome.
+# A Mac's key: a PC always opens the window. The row `Show window on launch` of Settings, General, is this key.
+# show_window_on_launch = true
+
+# What the libraries under the window say that the window's own log (window.log, in the folder of the logs) keeps: "off" keeps none of it, and "error", "warn" and "info" keep what is said
+# at that level and at the more serious ones. What a library says is made safe first (a quotation, a path, an address and a long token are left out), and the file stays within 256 KB.
+# The row `Log level` of Settings, Diagnostics, is this key.
+# log_level = "off"
 
 # Whether the list of what goes on (the funnel at the foot of the vertical tabs) also keeps a tab where a program that is no
 # agent has the front of the shell, while it runs, and a tab whose program ended until you have seen it: it was in front
@@ -11069,3 +11122,12 @@ mod palette_keeps_text_tests;
 // `install_updates` (b3517): the update that goes by itself, off unless the file says `true`; the key, what Settings writes, the template and the reference.
 #[cfg(test)]
 mod install_updates_tests;
+// `trackpad_gestures`: one switch over the pinch of a pane and the swipe of the tab list (b3489).
+#[cfg(test)]
+mod trackpad_gestures_tests;
+// `show_window_on_launch`: whether the window is put on the screen when Cursio starts (b3493).
+#[cfg(test)]
+mod show_window_on_launch_tests;
+// `log_level`: what the libraries under the window say, kept in the window's log from a level on (b3638).
+#[cfg(test)]
+mod log_level_tests;

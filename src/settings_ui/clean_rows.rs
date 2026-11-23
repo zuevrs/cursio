@@ -81,7 +81,7 @@ impl SettingsView {
         ];
         if days > 0 {
             let (down, up) = neighbours(days);
-            let stepper = self.stepper("clean-days", days.to_string(), down.map(Pick::CleanMergedAfter), up.map(Pick::CleanMergedAfter), cx);
+            let stepper = self.stepper("clean-days", days.to_string(), Some(Pick::CleanMergedAfter(days)), down.map(Pick::CleanMergedAfter), up.map(Pick::CleanMergedAfter), cx);
             items.push(self.row(DAYS_TITLE, DAYS_ABOUT, DAYS_WORDS, stepper));
         }
         // What a merge leaves in its message: after the clean-up of what was merged, the other thing that happens after a merge.

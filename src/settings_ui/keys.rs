@@ -170,17 +170,50 @@ impl SettingsView {
     }
 
     /// The way to the config file, the same wherever it stands: a file and its name, quiet until it is pointed at or has the
-    /// keyboard. `on` is the tone of what it stands on, `id` what a script calls it.
-    pub(super) fn config_link(&self, id: &'static str, on: Tone, cx: &mut Context<Self>) -> AnyElement {
+    /// keyboard. `on` is the tone of what it stands on, `id` what a script calls it. `shared` is for the row of the wide list,
+    /// where the way to the docs stands beside it: the same words with less room round them.
+    pub(super) fn config_link(&self, id: &'static str, on: Tone, shared: bool, cx: &mut Context<Self>) -> AnyElement {
+        let link = FootLink { id, on, picture: assets::FILE_CONFIG, name: FILE_LINK, hint: None, word: true, leaves: false, shared };
+        self.foot_link(link, |cx| cx.emit(SettingsEvent::OpenFile), cx)
+    }
+
+    /// The way to the docs (b3523, after Rex Beta's `Docs` at the foot of its list): a book, the word and the small arrow that
+    /// says that the press leaves the window, because the guide opens where the links of the app open (`guide::open`). In the
+    /// row of the wide list (`shared`) it stands beside the way to the file, and the biggest card has no room for a row of its
+    /// own, so it is the book with its arrow and the word is on its tooltip; a narrow window has the word.
+    pub(super) fn docs_link(&self, id: &'static str, on: Tone, shared: bool, cx: &mut Context<Self>) -> AnyElement {
+        let hint = Some(tr!("Opens the guide outside the window"));
+        let link = FootLink { id, on, picture: assets::BOOK, name: tr!("Docs"), hint, word: !shared, leaves: true, shared };
+        self.foot_link(link, |cx| crate::guide::open(cx), cx)
+    }
+
+    /// A link of the foot of the list: a picture, its name and, when the press leaves the window, the arrow that says so. It is
+    /// a stop of the Tab key with the one ring, and Enter and Space press it as a click does.
+    fn foot_link(&self, link: FootLink, press: fn(&mut Context<Self>), cx: &mut Context<Self>) -> AnyElement {
+        let FootLink { id, on, picture, name, hint, word, leaves, shared } = link;
         let theme = self.theme;
         let stop = self.stop(id, cx);
         let ring = self.ringed(&stop);
+        // A link with no word is the picture alone, in a square the height of a control, with its arrow at the corner of the picture and its name on the tooltip.
+        let mark = if word {
+            glyph(picture, controls::ICON, theme.text_dim).into_any_element()
+        } else {
+            div()
+                .relative()
+                .size(px(controls::ICON))
+                .child(glyph(picture, controls::ICON, theme.text_dim))
+                .when(leaves, |mark| {
+                    mark.child(div().absolute().top(px(-4.0)).right(px(-5.0)).child(glyph(assets::OPEN, controls::ICON_SMALL, theme.text_faint)))
+                })
+                .into_any_element()
+        };
         named(
             div()
                 .id(id)
                 .h(px(controls::CONTROL))
                 .flex_none()
-                .px(px(controls::MD))
+                .when(word, |link| link.px(px(if shared { controls::SM } else { controls::MD })))
+                .when(!word, |link| link.w(px(controls::CONTROL)).justify_center())
                 .flex()
                 .items_center()
                 .gap(px(controls::SM))
@@ -193,19 +226,38 @@ impl SettingsView {
                 .hover(move |link| link.text_color(theme.text))
                 .track_focus(&stop.tab_stop(true))
                 .when(ring, move |link| link.shadow(controls::focus_ring(&theme)))
-                .on_key_down(cx.listener(|_, event: &KeyDownEvent, _, cx| {
+                .when(!word, |link| link.tooltip(widgets::tip(name, hint, None, theme)))
+                .on_key_down(cx.listener(move |_, event: &KeyDownEvent, _, cx| {
                     if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                        cx.emit(SettingsEvent::OpenFile);
+                        press(cx);
                         cx.stop_propagation();
                     }
                 }))
-                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::OpenFile)))
-                .child(glyph(assets::FILE_CONFIG, controls::ICON, theme.text_dim))
-                .child(FILE_LINK),
+                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| press(cx)))
+                .child(mark)
+                .when(word, |link| link.child(name))
+                .when(leaves && word, |link| link.child(glyph(assets::OPEN, controls::ICON_SMALL, theme.text_faint))),
             move || id.to_string(),
         )
         .into_any_element()
     }
+}
+
+/// What a link of the foot of the list is made of (`foot_link`).
+struct FootLink {
+    id: &'static str,
+    on: Tone,
+    picture: &'static str,
+    /// What it is called.
+    name: &'static str,
+    /// What the tooltip says under the name, for a link whose name is not written.
+    hint: Option<&'static str>,
+    /// Whether the name is written beside the picture; if not, the picture stands for it and the tooltip says it.
+    word: bool,
+    /// Whether the press leaves the window, which the small arrow says.
+    leaves: bool,
+    /// Whether the row of the link is shared with another link (the wide list): less room round the words.
+    shared: bool,
 }
 
 #[cfg(test)]

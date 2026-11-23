@@ -36,7 +36,8 @@ fn the_general_page_has_one_row_after_the_login_item_with_the_one_line_that_says
             let titles: Vec<&str> = rows.iter().map(|row| row.title).collect();
             let at: Vec<usize> = titles.iter().enumerate().filter(|(_, title)| **title == "Keep the Mac awake").map(|(at, _)| at).collect();
             assert_eq!(at.len(), 1, "one row, titled as the owner asked: {titles:?}");
-            assert_eq!(titles[at[0] - 1], "Open Cursio at login", "it comes right after the row of the login item, the other thing that Cursio asks of the Mac: {titles:?}");
+            // Mended to the NEW fact (b3493): the row `Show window on launch` stands between the login item and this row, the two things that Cursio asks of the Mac when it starts.
+            assert_eq!(titles[at[0] - 2..at[0]], ["Open Cursio at login", "Show window on launch"], "it comes after the rows of the login item and of the window at launch: {titles:?}");
             let hint = rows[at[0]].detail.as_ref().map(|(words, colour)| (words.to_string(), *colour));
             assert_eq!(
                 hint.as_ref().map(|(words, _)| words.as_str()),

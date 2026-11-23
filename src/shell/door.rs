@@ -35,7 +35,7 @@ impl Shell {
     }
 
     /// A `cursio://` link that the system handed over (`deeplink`), read already. The window comes to the front, as it does for a folder, and the link is done in this Mac's window: a
-    /// server fills the form that adds one in Customize, which the person reads and presses; any other link opens a Thread of its own with the words on its line
+    /// server fills the form that adds one in Customize, which the person reads and presses; a link to a setting opens the settings at its row (`open_settings_link`, b3477), any other link opens a Thread of its own with the words on its line
     /// (`Workspace::open_link`), a link of a Thread goes back to it, and a link that was refused is said there in a sentence. Nothing is sent, run or saved by the link itself.
     pub fn link_handed_over(&mut self, handed: crate::deeplink::Handed, window: &mut Window, cx: &mut Context<Self>) {
         self.show_this_mac(window, cx);
@@ -47,7 +47,30 @@ impl Shell {
                     settings.update(cx, |settings, cx| settings.fill_server_form(&name, &first, &second, window, cx));
                 }
             }
+            Ok(crate::deeplink::Link::Settings(link)) => self.open_settings_link(&link, window, cx),
             handed => self.local().update(cx, |workspace, cx| workspace.open_link(handed, window, cx)),
+        }
+    }
+
+    /// A link to a setting (`cursio://settings/terminal/line-height`, pressed in another program and handed over, `deeplink`): the window comes to the user with the settings open at the page and
+    /// the row that the link names. What is not a link of the settings is let be.
+    pub fn open_settings_link(&mut self, link: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if !SettingsView::is_link(link) {
+            return;
+        }
+        self.show_this_mac(window, cx);
+        // The sheet of Customize stands where the settings do: it is put away for them, never both.
+        if self.settings.as_ref().is_some_and(|settings| settings.read(cx).is_sheet()) {
+            self.close_settings(window, cx);
+        }
+        if self.settings.is_none() {
+            self.open_the_settings(None, window, cx);
+        }
+        if let Some(settings) = &self.settings {
+            settings.update(cx, |settings, cx| {
+                settings.show_link(link, window, cx);
+                settings.take_keyboard(window, cx);
+            });
         }
     }
 

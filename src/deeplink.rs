@@ -1,16 +1,17 @@
 //! The `cursio://` links (`b3637`): an address that a page, a message or a README holds, handed to the app by the system (`open_paths`) and read here into
-//! what the window may do for it. Four acts are known. `cursio://prompt?text=WORDS` puts words on the line of a new Thread, `cursio://review?url=ADDRESS`
+//! what the window may do for it. Five acts are known. `cursio://prompt?text=WORDS` puts words on the line of a new Thread, `cursio://review?url=ADDRESS`
 //! puts there the words that ask for the review of a pull request on GitHub (the address is the page of the pull request), and
 //! `cursio://mcp?name=NAME&command=PROGRAM+WORDS` (or `url=ADDRESS` for a server that is reached) fills the form that adds an MCP server to the library of Customize.
 //! `cursio://thread?agent=KEY&session=ID` (b3588, with `&message=N` for the N-th message of the person, b3634) goes back to a Thread that the person already has: it is the link
-//! that `Copy link to this Thread` makes, and it sends nothing.
+//! that `Copy link to this Thread` makes, and it sends nothing. `cursio://settings/PAGE/ROW` (b3477) opens the settings at a row: it is the link that `Copy link` on a
+//! found row of the settings makes, and it shows a row and changes nothing.
 //!
 //! A link is written by a stranger and pressed by a person who may not have read it, so a link never does what the person has not seen: nothing is sent to an
 //! agent, nothing is run and nothing is saved. The words land on the line of a Thread that the link opens, and a server lands in the form that adds it, to be read,
 //! changed and sent or added (or not) by the person.
 //! What is read is strict for the same reason: the whole address is bounded; a field that is given twice is refused (the first and the last would be two
 //! readings of one link); words that hide something (a control character, the marks that turn a line round, the invisible letters that spell a second message
-//! that only an agent reads) are refused; and a link that asks for anything but the four acts is refused with a sentence, never guessed at.
+//! that only an agent reads) are refused; and a link that asks for anything but the five acts is refused with a sentence, never guessed at.
 
 use crate::chat_ui::issue_chip::ref_of_url;
 use crate::sessions::{Product, valid_session_id};
@@ -41,6 +42,9 @@ pub enum Link {
     /// A Thread that the person has already, told by its agent (the key of one that keeps sessions) and its session, and the N-th message of the person in it (from 1) where the link names one.
     /// The session is gone back to as a row of the sessions is; nothing is sent.
     Thread { agent: String, session: String, message: Option<usize> },
+    /// A setting of Cursio's own (`cursio://settings/terminal/line-height`, b3477): the whole address, which the settings read as a page and a row (`SettingsView::show_link`). The window
+    /// opens the settings there; nothing is changed, sent or run.
+    Settings(String),
 }
 
 /// Why a link of ours was not taken. The window says it in a sentence (`Workspace::open_link`); none of them says what the stranger wrote.
@@ -87,7 +91,7 @@ impl Link {
             Link::Review { owner, repo, number } => {
                 Some(format!("Review pull request {owner}/{repo}#{number}: https://github.com/{owner}/{repo}/pull/{number}\n"))
             }
-            Link::Server { .. } | Link::Thread { .. } => None,
+            Link::Server { .. } | Link::Thread { .. } | Link::Settings(_) => None,
         }
     }
 }
@@ -102,13 +106,28 @@ fn read(rest: &str) -> Handed {
     let rest = rest.split('#').next().unwrap_or_default();
     let (act, query) = rest.split_once('?').unwrap_or((rest, ""));
     let fields = fields(query)?;
-    match act.trim_end_matches('/').to_ascii_lowercase().as_str() {
+    let act = act.trim_end_matches('/');
+    match act.to_ascii_lowercase().as_str() {
         "prompt" => prompt(&fields),
         "review" => review(&fields),
         "mcp" => server(&fields),
         "thread" => thread(&fields),
+        lower if lower == "settings" || lower.starts_with("settings/") => settings(act),
         _ => Err(Refusal::Unknown),
     }
+}
+
+/// `cursio://settings/PAGE/ROW` (b3477): kept whole, as the settings read it (`row_link::parse`: the page that scripts know by its name, the row by its English title in lower case with dashes),
+/// so that what is not a page or a row of theirs opens nothing there. All that is asked here is that the address is short and hides nothing.
+fn settings(act: &str) -> Handed {
+    if act.len() > MOST_LINE {
+        return Err(Refusal::TooLong);
+    }
+    if act.chars().any(hides) {
+        return Err(Refusal::Hidden);
+    }
+    // The word that names the act is written in lower case, as the settings read it; the page and the row after it are theirs to read.
+    Ok(Link::Settings(format!("{SCHEME}://settings{}", &act["settings".len()..])))
 }
 
 /// `cursio://prompt?text=WORDS`.

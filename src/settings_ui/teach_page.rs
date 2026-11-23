@@ -316,6 +316,7 @@ impl SettingsView {
         let levels_stepper = self.stepper(
             "agent-levels",
             levels.to_string(),
+            Some(Pick::AgentLevels(levels)),
             (levels > LEVELS.0).then(|| Pick::AgentLevels(levels - 1)),
             (levels < LEVELS.1).then(|| Pick::AgentLevels(levels + 1)),
             cx,
@@ -323,6 +324,7 @@ impl SettingsView {
         let each_stepper = self.stepper(
             "agent-each",
             each.to_string(),
+            Some(Pick::AgentsEach(each)),
             (each > EACH.0).then(|| Pick::AgentsEach(each - 1)),
             (each < EACH.1).then(|| Pick::AgentsEach(each + 1)),
             cx,
@@ -333,6 +335,7 @@ impl SettingsView {
         let working_stepper = self.stepper(
             "work-limit",
             work_limit_shown(working),
+            Some(Pick::MostWorking(working)),
             working.map(|most| Pick::MostWorking((most > WORKING.0).then(|| most - 1))),
             working.map_or(Some(WORKING.0), |most| (most < WORKING.1).then(|| most + 1)).map(|most| Pick::MostWorking(Some(most))),
             cx,

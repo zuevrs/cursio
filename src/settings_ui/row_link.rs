@@ -1,0 +1,131 @@
+//! A link to ONE setting (b3477, after Rex Beta: the menu of a search result has `Copy link`, and what a link points at is the id of the setting). The link is `cursio://settings/PAGE/ROW`: PAGE
+//! is the name that scripts know a page by (`Page::name`, the same in every language) and ROW is the English title of the row, its letters and digits in lower case with one dash between the
+//! words, so a link that was made in one language opens in another. What it opens is the page with the row lit as a found row is; a row that is no longer called that (a link of another
+//! Cursio) opens the page alone. The system hands such a link to the app when it is pressed in another program (`CFBundleURLTypes` of the bundle, `open_paths::hand_over_urls`).
+
+use super::*;
+
+/// What every link of the settings begins with.
+pub(super) const SCHEME: &str = "cursio://settings/";
+
+/// The name of a row in a link: the letters and digits of its English title, one dash for each run of the rest.
+pub(super) fn anchor(title: &str) -> String {
+    let words = crate::probe::slug(crate::i18n::source(title), String::new);
+    words.split('-').filter(|word| !word.is_empty()).collect::<Vec<_>>().join("-")
+}
+
+/// The link to the row that is called `title` on `page`.
+pub(super) fn link_of(page: Page, title: &str) -> String {
+    format!("{SCHEME}{}/{}", page.name(), anchor(title))
+}
+
+/// What a link points at: a page, and a row of it when the link names one.
+#[derive(Debug, PartialEq)]
+pub(super) struct Link {
+    pub(super) page: Page,
+    pub(super) row: Option<String>,
+}
+
+/// The link that `text` is, if it is one of the settings'; anything else, or a page that is not one, is none.
+pub(super) fn parse(text: &str) -> Option<Link> {
+    let rest = text.trim().strip_prefix(SCHEME)?;
+    let mut parts = rest.trim_end_matches('/').split('/');
+    let name = parts.next()?;
+    let page = Page::ALL.into_iter().find(|page| page.name() == name)?;
+    let row = parts.next().filter(|row| !row.is_empty()).map(str::to_string);
+    parts.next().is_none().then_some(Link { page, row })
+}
+
+impl SettingsView {
+    /// Whether `text` is a link to the settings (the shell asks it before it opens them for one).
+    pub fn is_link(text: &str) -> bool {
+        parse(text).is_some()
+    }
+
+    /// Goes where a link points: the page opens, and the row it names is lit for a moment where it stands, as a row that a search found is. The group of advanced settings that holds the row is
+    /// open. Whether `text` was a link.
+    pub fn show_link(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(link) = parse(text) else { return false };
+        self.go(link.page, window, cx);
+        let row = link.row.and_then(|row| self.searchable_of(link.page).into_iter().find(|(title, ..)| anchor(title) == row));
+        if let Some((title, _, _, group)) = row {
+            self.expanded_advanced.extend(group);
+            self.light_row(link.page, title, window, cx);
+        }
+        cx.notify();
+        true
+    }
+
+    /// The offer of the link of the found row `n`: one line, `Copy link`, in a card where the right button was pressed. A press on the line copies the link and puts the card away; a press
+    /// anywhere else on the row, a second press of the right button and the Escape key put it away too.
+    pub(super) fn result_menu_layer(&self, n: usize, at: gpui_kit::Point<gpui_kit::Pixels>, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let Some(&(page, title, _)) = self.results_shown.get(n) else { return div().into_any_element() };
+        let link = link_of(page, title);
+        let item = named(
+            div()
+                .id(("settings-result-copy-link", n))
+                .w_full()
+                .h(px(controls::MENU_ROW))
+                .px(px(controls::SM))
+                .flex()
+                .items_center()
+                .gap(px(controls::SM))
+                .rounded(px(design::R_SMALL))
+                .text_size(px(12.5))
+                .text_color(theme.text)
+                .cursor_pointer()
+                .hover_tone(&theme, Tone::Floating)
+                .pressed_tone(&theme, Tone::Floating)
+                .child(glyph(assets::LINK, controls::ICON, theme.text_dim))
+                .child(tr!("Copy link"))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(link.clone()));
+                    this.result_menu = None;
+                    cx.stop_propagation();
+                    cx.notify();
+                })),
+            || "settings-result-copy-link".to_string(),
+        );
+        let card = widgets::card_of(theme, design::POP)
+            .w(px(168.0))
+            .p(px(design::HALF))
+            .flex()
+            .flex_col()
+            .occlude()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+            .child(item);
+        gpui_kit::deferred(
+            div()
+                .id(("settings-result-menu-scrim", n))
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .occlude()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                        this.result_menu = None;
+                        cx.notify();
+                    }),
+                )
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                        this.result_menu = None;
+                        cx.notify();
+                    }),
+                )
+                .child(
+                    gpui_kit::anchored()
+                        .position(gpui_kit::point(at.x, at.y + px(6.0)))
+                        .snap_to_window_with_margin(px(controls::SM))
+                        .child(controls::mount(named(card, || "settings-result-menu".to_string()), "settings-result-menu")),
+                ),
+        )
+        .with_priority(2)
+        .into_any_element()
+    }
+}

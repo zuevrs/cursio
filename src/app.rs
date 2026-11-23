@@ -61,6 +61,8 @@ pub fn run() {
         eprintln!("cursio: a look in the folder of looks: {problem}");
     }
     let config = reloaded_config();
+    // What the libraries say is kept in the window's log from the level that the file names (`log_level`), and again whenever the file changes (`Shell::apply_config`).
+    crate::logging::keep(config.log_level);
 
     // A scripted run is a test: it must not touch the user's sessions, take
     // the keyboard, or leave anything behind.
@@ -248,6 +250,9 @@ pub fn run() {
                 .unwrap_or_else(|| Bounds::centered(None, size(px(window_size.0), px(window_size.1)), cx)),
         };
         let maximized = saved.as_ref().is_some_and(|place| place.maximized);
+        // Off (`show_window_on_launch`), Cursio starts in the background: the window is made, but neither put on the screen nor given the keyboard, and the app does not come to the front
+        // (`shell/launch.rs`). The shell is told the same, so that a click on the icon or the shortcut brings the window as it brings one that was sent away.
+        let opens = crate::shell::launch::opens_the_window(&config, scripted, scripted || crate::welcome::seen());
         let options = WindowOptions {
             // A window that was maximized opens so, over the place it goes back to when it is made normal (`WindowBounds::Maximized` is that place).
             window_bounds: Some(if maximized { WindowBounds::Maximized(bounds) } else { WindowBounds::Windowed(bounds) }),
@@ -265,8 +270,8 @@ pub fn run() {
                     point(px(left), px(top))
                 }),
             }),
-            focus: !scripted,
-            show: true,
+            focus: !scripted && opens,
+            show: opens,
             kind: WindowKind::Normal,
             window_background: if glass && theme::glass_blurs() {
                 WindowBackgroundAppearance::Blurred
@@ -310,7 +315,9 @@ pub fn run() {
             }
         };
         if !scripted {
-            cx.activate(true);
+            if opens {
+                cx.activate(true);
+            }
             // A window that is shown and draws nothing (b945): after a wake, a display change and a change to visible it is looked at, told in the
             // window's log and nudged. A scripted run has no display link of a screen to be left stopped.
             crate::frame_watch::install(window, cx);

@@ -201,6 +201,8 @@ pub const PALETTE: &str = "cursio/palette.svg";
 pub const KEYBOARD: &str = "cursio/keyboard.svg";
 /// A circle with an i in it: the About page in the list of the settings.
 pub const INFORMATION_CIRCLE: &str = "cursio/information-circle.svg";
+/// A closed book with its spine and two lines of text on its cover: the way to the docs at the foot of the settings' list (`settings_ui/keys.rs`, `docs_link`).
+pub const BOOK: &str = "cursio/book.svg";
 /// The bar over the selected words of the field (`chat_ui/format_bar.rs`): a bold B, a slanted I, a U on its line, a struck S, two angle brackets, a chain link, a numbered
 /// list, a pair of quotation marks and brackets in a box. Its bulleted list is `LIST`.
 pub const BOLD: &str = "cursio/bold.svg";
@@ -306,6 +308,7 @@ const ICONS: &[(&str, &str)] = &[
     icon_file!("palette"),
     icon_file!("keyboard"),
     icon_file!("information-circle"),
+    icon_file!("book"),
     icon_file!("lock-open"),
     // The pictures a mark can have (`mark::GLYPHS`).
     icon_file!("mark-bot"),

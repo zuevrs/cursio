@@ -18,6 +18,7 @@ leave key secure_input_indication
 leave key swap_ctrl_cmd
 leave key font_smoothing
 leave key menubar_click
+leave key show_window_on_launch
 leave key next_waiting
 leave key rail_everywhere
 leave key rail.key
