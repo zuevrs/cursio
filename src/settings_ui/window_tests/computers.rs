@@ -85,7 +85,8 @@ fn set_theme_updates_fallback_font_and_computer_fields(cx: &mut TestAppContext) 
         .expect("the window is open");
     cx.run_until_parked();
     drop(subs);
-    assert_eq!(*updates.borrow(), 6, "fallback font + 5 computer fields should all be notified on set_theme");
+    // MENDED: the box that a computer is renamed in is a sixth field of the computers (`Rename`, `computer_rename.rs`), and it is dressed again with the others.
+    assert_eq!(*updates.borrow(), 7, "fallback font + 6 computer fields should all be notified on set_theme");
 }
 
 #[gpui_kit::test]

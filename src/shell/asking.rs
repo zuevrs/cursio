@@ -14,6 +14,15 @@ impl Shell {
         self.notifier.tone(state, note)
     }
 
+    /// `Send a test` of the Notifications page: one notification of Cursio's own, told now as the switches and the volume stand (`Notifier::test`): a banner where banners
+    /// are on, and the tone of Done whatever the grid says of Done, with the person's switch for a Focus of the Mac as it is now. It is told whatever the window is doing:
+    /// the person is looking at it, and wants to see and hear what an agent's ending would be.
+    pub(super) fn test_notification(&mut self, cx: &mut Context<Self>) {
+        self.notifier.set_focus_mute(self.config.notifications.focus_mute);
+        self.notifier.set_volume(self.config.notifications.sound_volume);
+        self.notifier.test(self.config.notifications.enabled, cx);
+    }
+
     /// What every agent that waits says it waits for, on every computer: the panes' (what the chat asks, what omp's dialog asks, what the
     /// agent said of itself) and what a computer that is watched and not open says.
     fn waiting_items(&self, cx: &App) -> Vec<waiting::Item> {

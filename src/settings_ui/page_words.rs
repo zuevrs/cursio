@@ -51,7 +51,7 @@ pub(super) const COMPUTERS_FOOTER: &str =
 
 /// The words that find the page of the computers (its list and the form that adds one): its own, and what is behind a row.
 pub(super) const COMPUTERS_WORDS: &str =
-    concat!("computers machines ssh remote server host install connect add mac mini cpu memory disk load meters ", behind_a_computer_row!());
+    concat!("computers machines ssh remote server host install connect add mac mini cpu memory disk load meters rename ", behind_a_computer_row!());
 
 /// The row of Notifications that gives a banner its buttons (`notifications.banner_buttons`): what the buttons are, and the words that find it.
 pub(super) const BANNER_BUTTONS_ABOUT: &str = "Open, and Allow or Deny for a short permission";

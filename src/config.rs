@@ -206,6 +206,18 @@ pub fn state_path_for(machine: Option<&str>) -> PathBuf {
     }
 }
 
+/// A computer is called by another name (Settings, Computers, Rename): the layout it kept is the file that is named after it (`state_path_for`), so it is moved to the file the new name
+/// has, and the window that opens the computer again finds its tabs as they were. True when there was a layout to move; a layout that the new name already had (of a computer that was
+/// called that once) is the one that is written over, as the computer that is renamed is the one the person means. An error is the system's, in its words.
+pub fn rename_state_file(from: &str, to: &str) -> std::io::Result<bool> {
+    let (old, new) = (state_path_for(Some(from)), state_path_for(Some(to)));
+    if old == new || !old.exists() {
+        return Ok(false);
+    }
+    crate::os_fs::rename_over(&old, &new)?;
+    Ok(true)
+}
+
 /// Where the logs and the crash files are: `logs` in the data folder on Windows (`%LOCALAPPDATA%\cursio\logs`, so that a person who is asked for
 /// a log opens one folder), and the data folder itself where they have always been (a Mac keeps `window.log` and `server.log` beside
 /// `state.json`).
@@ -1773,7 +1785,8 @@ pub struct VoiceConfig {
     /// Modifiers and a key, joined by dashes, as for the window.
     pub key: String,
     pub mode: VoiceMode,
-    /// A language such as `en-US` or `ru-RU`. Left out, it is the system's.
+    /// A language such as `en-US` or `ru-RU`. Left out, it is the system's. `auto` goes by the keyboard in use (`voice::language_for`): Cyrillic letters are heard as Russian, any other
+    /// keyboard leaves it to the system's.
     pub language: String,
     /// Press Return after the words, which sends them.
     pub send: bool,
@@ -1781,6 +1794,11 @@ pub struct VoiceConfig {
     /// not through Apple's servers.
     pub on_device: bool,
 }
+
+/// The code of Russian, which `language = "auto"` hears a keyboard of Cyrillic letters in (`Layout::typing_language`): the code that the row `Language` of Dictation writes for its word `Russian`.
+/// It stands here and not in the keyboard's file because that is a file of the window, whose English the tests count.
+#[cfg(any(target_os = "macos", test))]
+pub const VOICE_RUSSIAN: &str = "ru-RU";
 
 impl Default for VoiceConfig {
     fn default() -> Self {
@@ -4290,6 +4308,15 @@ pub struct Config {
     /// the whole conversation again: one card over the field with `Resume` and `Not now`, asked once for a Thread (b2780; the row `Ask before an old Thread` of Settings, Agents, under More).
     /// On unless the file says off.
     pub ask_before_cold_resume: bool,
+    /// Whether closing a tab or a pane asks first where a program runs in front of its shell (a build, a server, an editor; a shell at its prompt, a Thread and a pane whose program ended
+    /// are not one), as it always asked for an agent that works and for a pinned tab: the same press again, once the question could be read, closes it (the row `Ask before closing a
+    /// running terminal` of Settings, General). Off unless the file says on: closing a program was never asked about.
+    pub ask_before_close_running: bool,
+    /// Whether taking the pin off a tab asks first, the same press again being the answer (the row `Ask before unpinning a tab` of Settings, General). Off unless the file says on.
+    pub ask_before_unpin: bool,
+    /// Whether Archive on a row of the Sessions panel asks first, the same press again putting the session away (the row `Ask before archiving a session` of Settings, General). Off
+    /// unless the file says on: archiving says so afterwards, with an Undo.
+    pub ask_before_archive: bool,
     /// Limits on subagent orchestration (`[orchestration]`).
     pub orchestration: OrchestrationConfig,
     /// What a plain click on the icon in the menu bar opens: `bar` (the default: the quick-entry bar, and the menu on the right
@@ -4693,6 +4720,9 @@ impl Default for Config {
             limits_left: false,
             limit_near: true,
             ask_before_cold_resume: true,
+            ask_before_close_running: false,
+            ask_before_unpin: false,
+            ask_before_archive: false,
             orchestration: OrchestrationConfig::default(),
             menubar_click: MenubarClick::default(),
             quick_entry: QuickEntryConfig::default(),
@@ -5583,6 +5613,18 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Off: it resumes without asking (Settings, Agents, More, "Ask before an old Thread").
 # ask_before_cold_resume = true
 
+# Whether closing a tab or a pane asks first where a program runs in front of its shell (a build, a server, an editor): the same
+# press again, once the question could be read, closes it. A shell at its prompt, a Thread and a pane whose program ended close at once.
+# An agent that works or waits, and a pinned tab, are asked about whatever this says (Settings, General, "Ask before closing a running terminal").
+# ask_before_close_running = false
+
+# Whether taking the pin off a tab asks first: the same press again unpins it (Settings, General, "Ask before unpinning a tab").
+# ask_before_unpin = false
+
+# Whether Archive on a row of the Sessions panel asks first: the same press again puts the session away. Off: it is put away at once,
+# and a line says so, with an Undo (Settings, General, "Ask before archiving a session").
+# ask_before_archive = false
+
 # The profile that New Thread starts (Settings, Agents, Profiles, "New Thread starts with"): the name of a [[profile]] below, and
 # with it that profile's agent, model, effort and mode. Left out, or a name that no profile has, a new Thread is the agent that was
 # used last.
@@ -5924,7 +5966,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # are not run: that takes Return, which the send setting presses for you. A
 # short tap listens on until you pause, or press the key again; in the mode
 # "toggle" the key starts and stops. The language is a code such as "en-US" or
-# "ru-RU" (left out, the system's). With on_device the words are recognized
+# "ru-RU" (left out, the system's), or "auto", which goes by the keyboard in
+# use: Cyrillic letters are heard as Russian, any other keyboard leaves it to
+# the system's. With on_device the words are recognized
 # on this Mac when the language is installed for it (System Settings,
 # Keyboard, Dictation) and not sent to Apple. The first use asks the system
 # for the microphone and for speech recognition, which it will only give to
@@ -10277,3 +10321,6 @@ mod show_ignored_tests;
 // `merge_drop_agent_line`: whether a merge leaves the lines that name an agent as a co-author out of its message.
 #[cfg(test)]
 mod merge_line_tests;
+// A computer that is called by another name keeps the layout it had: the file that is named after it moves with the name.
+#[cfg(test)]
+mod rename_state_tests;

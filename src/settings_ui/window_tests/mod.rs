@@ -552,3 +552,17 @@ mod browser_search_row;
 mod browser_zoom_row;
 // The switch `Remove agent Co-Authored-By line` of the Projects page: whether a merge leaves the agent's line out of its message (`merge_drop_agent_line`).
 mod merge_line_row;
+// The card `Help and feedback` of About: the guide, the list of settings, the way to tell what is wrong and the licenses, one button each.
+mod about_doors;
+// The row `Test notification` of Notifications: one button that asks the window for a banner and a tone of its own.
+mod notify_test_row;
+// The row `Filter` of Keyboard: a box that narrows the commands under it to those that have the words typed in it.
+mod keys_filter_rows;
+// The card `Ask first` of General: three switches that make a press that takes something away ask first.
+mod ask_first_rows;
+// `Rename` under the line of a computer of the list: the box, the pick that names both names, and the name that another computer has.
+mod renaming_rows;
+// The word `Automatic` of the row `Language` of Dictation: it goes by the keyboard that is in use, and a press on it writes `auto`.
+mod dictation_language_rows;
+// The row `Input device` of Dictation: the door to the Mac's Sound settings, where the microphone is chosen.
+mod dictation_input_row;

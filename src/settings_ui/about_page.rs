@@ -403,6 +403,8 @@ impl SettingsView {
             || "about-copy-settings-path".to_string(),
         );
         items.push(self.row("Settings file", SETTINGS_FILE_DETAIL, SETTINGS_FILE_WORDS, copy));
+        // The card of the guide, the list of the settings, the way to tell what is wrong and the licenses (`about_links.rs`).
+        items.extend(self.about_links_items(cx));
         items
     }
 
@@ -583,6 +585,7 @@ impl SettingsView {
         entries.push(("Update channel", CHANNEL_DETAIL.to_string(), CHANNEL_WORDS, None));
         entries.push((AGENT_RETURN_TITLE, AGENT_RETURN_DETAIL.to_string(), AGENT_RETURN_WORDS, None));
         entries.push(("Settings file", SETTINGS_FILE_DETAIL.to_string(), SETTINGS_FILE_WORDS, None));
+        entries.extend(SettingsView::about_links_searchable());
         entries
     }
 }

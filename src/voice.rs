@@ -212,7 +212,7 @@ impl Voice {
                 Effect::Listen => {
                     let settings = Settings {
                         #[cfg(target_os = "macos")]
-                        language: self.config.language.clone(),
+                        language: language_for(&self.config.language, crate::keymap::live::layout().and_then(|layout| layout.typing_language())),
                         #[cfg(target_os = "macos")]
                         on_device: self.config.on_device,
                     };
@@ -279,6 +279,23 @@ impl Voice {
         let _ = level;
     }
 }
+
+/// The word of `[voice] language` that goes by the keyboard in use (the row `Language` of Dictation, `Automatic`).
+pub const AUTO: &str = "auto";
+
+/// The language that the recognizer is asked to listen in for a setting of `[voice] language` and the language of the keyboard that is in use (`Layout::typing_language`): the setting as it
+/// is, except `auto`, which is the keyboard's. A keyboard that says nothing of its language gives the empty one, which is the system's (the recognizer has no way to tell a language from
+/// the voice, so `auto` is as near to it as a person's own keyboard gets). Only a Mac has a recognizer to ask.
+#[cfg(any(target_os = "macos", test))]
+pub fn language_for(setting: &str, keyboard: Option<&str>) -> String {
+    if setting.trim().eq_ignore_ascii_case(AUTO) {
+        return keyboard.unwrap_or_default().to_string();
+    }
+    setting.to_string()
+}
+
+#[cfg(test)]
+mod language_tests;
 
 /// What is left of a list of tasks when those that have ended are let go, in the order they had. The window starts a task each time dictation begins, to
 /// tell it the time for as long as it goes on, and that task ends when dictation does; its handle stayed in the window's list for good, one for every press of the

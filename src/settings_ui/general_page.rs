@@ -44,14 +44,17 @@ impl SettingsView {
             &[(2, tr!(page_words::LANGUAGE_AUTO_TIP))],
             cx,
         );
-        vec![
+        let mut items = vec![
             Item::Heading("Startup"),
             self.new_tab_item(cx),
             self.app_icon_item(cx),
             self.login_item_item(cx),
             self.row(page_words::keep_awake(), page_words::keep_awake_about(), page_words::KEEP_AWAKE_WORDS, keep_awake),
             self.row(tr!(page_words::LANGUAGE), tr!(page_words::LANGUAGE_ABOUT), page_words::LANGUAGE_WORDS, language),
-        ]
+        ];
+        // The card after the four: what takes something away asks first, where the person wants it to (`ask_first.rs`).
+        items.extend(self.ask_first_items(cx));
+        items
     }
 
     /// Where Cursio's icon is. On a Mac a choice of three words, the Dock and the menu bar, the Dock alone, or the menu bar alone (b3176, his A1065a): the third takes the Dock icon away

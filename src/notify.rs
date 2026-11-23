@@ -817,12 +817,18 @@ impl Notifier {
             return false;
         }
         self.recent.insert(tag, now);
+        self.play_tone(state, note, now);
+        true
+    }
+
+    /// Begins the tone of `state` for `note` at `now`: the gaps that `tone` keeps are read from it, the record has it, and the player (the seam) is asked. Whether a tone is asked for is
+    /// decided before this (`tone` by the gaps and a Focus, `test` by a Focus alone).
+    fn play_tone(&mut self, state: crate::config::grid::State, note: &Note, now: Instant) {
         self.last_tone = Some(now);
         self.record_as(&format!("tone-{}", state.word()), note);
         (self.tone_seam)(state, self.volume);
         self.tones += 1;
         self.last_tone_state = Some(state);
-        true
     }
 
     /// How many tones were played, and which was the last.
@@ -906,6 +912,30 @@ impl Notifier {
             },
             cx,
         )
+    }
+
+    /// What `Send a test` of the Notifications page does: one notification of Cursio's own, told now whatever the window is doing and whatever the gaps say (a second
+    /// press is a second one), as a banner where `banner` says banners are on, and the tone of Done at the volume that was told (`set_volume`), whether the grid has a
+    /// sound for Done or not (the volume is what the row above the button is for). A Focus of the Mac keeps the tone quiet when the person said it should, as it keeps any
+    /// tone. Whether anything was told or played.
+    pub fn test(&mut self, banner: bool, cx: &mut dyn Poster) -> bool {
+        let note = Note {
+            machine: None,
+            pane: 0,
+            kind: Kind::Told,
+            title: tr!("This is a test").to_string(),
+            body: tr!("A real one looks and sounds like this").to_string(),
+        };
+        let told = banner && self.deliver(note.clone(), cx);
+        // The tone asks nothing of the gaps, but a Focus keeps it quiet where the person said so, and what a Focus kept quiet is counted as that and not as played.
+        let played = if self.focus_mute && (self.focus_seam)() {
+            self.muted += 1;
+            false
+        } else {
+            self.play_tone(crate::config::grid::State::Done, &note, Instant::now());
+            true
+        };
+        told || played
     }
 
     /// The user is back: what was said while they were away is out of date.
@@ -1443,3 +1473,6 @@ mod grid_tests;
 // The tone that a Focus of the Mac keeps quiet (`notifications.focus_mute`, b2336).
 #[cfg(test)]
 mod focus_mute_tests;
+// `Send a test` of the Notifications page: a banner and a tone that no gap holds back.
+#[cfg(test)]
+mod test_notification_tests;

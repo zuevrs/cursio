@@ -1360,6 +1360,8 @@ pub const MICROPHONE_PANE: &str = "x-apple.systempreferences:com.apple.preferenc
 pub const SPEECH_PANE: &str = "x-apple.systempreferences:com.apple.preference.security?Privacy_SpeechRecognition";
 /// The pane of the notifications of every app.
 pub const NOTIFICATIONS_PANE: &str = "x-apple.systempreferences:com.apple.Notifications-Settings.extension";
+/// The pane of the Sound settings, where the Mac chooses the input that Dictation listens to (the row `Input device` of Dictation opens it).
+pub const SOUND_PANE: &str = "x-apple.systempreferences:com.apple.Sound-Settings.extension";
 
 impl Access {
     /// Nothing is missing.

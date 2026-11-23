@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 /// The repository the guide's page is in when the build does not name another one (`update_check::release_repo`): the one repository of
 /// Cursio, `zuevrs/cursio`.
-const REPO: &str = "zuevrs/cursio";
+pub(crate) const REPO: &str = "zuevrs/cursio";
 
 /// Where the guide is in the repository and in the docs that the app carries, and the branch its page is read at.
 const FILE: &str = "docs/GUIDE.md";
@@ -21,31 +21,43 @@ pub enum Target {
     Page(String),
 }
 
-/// The page of the guide in the repository `repo` (`OWNER/NAME`).
-pub fn page(repo: &str) -> String {
-    format!("https://github.com/{repo}/blob/{BRANCH}/{FILE}")
+/// The page of a file of the repository `repo` (`OWNER/NAME`), on the main branch: the guide (`docs/GUIDE.md`), the list of the settings
+/// (`docs/REFERENCE.md`), the notices (`NOTICES.md`).
+pub fn page_of(repo: &str, file: &str) -> String {
+    format!("https://github.com/{repo}/blob/{BRANCH}/{file}")
 }
 
-/// The file that the app has, looked for where a bundle keeps its resources and beside the program, and nowhere else: a folder of docs that
-/// happens to be higher up in the tree is not the app's.
-pub fn file_of(program: &Path) -> Option<PathBuf> {
+/// The file that the app has, as a path from the folder it is carried in (`docs/GUIDE.md`, `THIRD-PARTY-LICENSES.txt`): looked for where a
+/// bundle keeps its resources and beside the program, and nowhere else: a folder of docs that happens to be higher up in the tree is not the app's.
+pub fn file_in(program: &Path, file: &str) -> Option<PathBuf> {
     let beside = program.parent().filter(|folder| !folder.as_os_str().is_empty())?;
-    [beside.join("..").join("Resources").join(FILE), beside.join(FILE)].into_iter().find(|path| path.is_file())
+    [beside.join("..").join("Resources").join(file), beside.join(file)].into_iter().find(|path| path.is_file())
 }
 
-/// What to open: the app's own file, else the page of the repository that the build names, else of the one repository there is.
-pub fn target(program: Option<&Path>, repo: Option<&str>) -> Target {
-    match program.and_then(file_of) {
-        Some(file) => Target::File(file),
-        None => Target::Page(page(repo.unwrap_or(REPO))),
+/// What to open for a file of the docs: the app's own file, else the page of the repository that the build names, else of the one repository
+/// there is.
+pub fn target_of(program: Option<&Path>, repo: Option<&str>, file: &str) -> Target {
+    match program.and_then(|program| file_in(program, file)) {
+        Some(found) => Target::File(found),
+        None => Target::Page(page_of(repo.unwrap_or(REPO), file)),
     }
 }
 
 /// Opens the guide. A scripted run opens nothing and writes the address where `CURSIO_OPENED` says, as a link of a Thread does (a file
 /// as the `file:` address it stands for).
 pub fn open(cx: &gpui_kit::App) {
+    open_doc(FILE, cx);
+}
+
+/// Opens a file of the docs (`docs/REFERENCE.md`) as the guide is opened.
+pub fn open_doc(file: &str, cx: &gpui_kit::App) {
     let program = std::env::current_exe().ok();
-    match target(program.as_deref(), crate::update_check::release_repo().as_deref()) {
+    open_target(target_of(program.as_deref(), crate::update_check::release_repo().as_deref(), file), cx);
+}
+
+/// Opens what `target` names: the page in the system's browser, the file with the program that the system keeps for it (in a scripted run, as a link).
+pub fn open_target(target: Target, cx: &gpui_kit::App) {
+    match target {
         Target::Page(url) => crate::links::open(&url, cx),
         Target::File(file) if std::env::var_os("CURSIO_SCRIPT").is_some() => crate::links::open(&crate::acp::file_uri(&file), cx),
         Target::File(file) => cx.open_with_system(&file),
@@ -55,6 +67,19 @@ pub fn open(cx: &gpui_kit::App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The guide, which is what these tests were written about: the one file of the docs that the palette opens.
+    fn page(repo: &str) -> String {
+        page_of(repo, FILE)
+    }
+
+    fn file_of(program: &Path) -> Option<PathBuf> {
+        file_in(program, FILE)
+    }
+
+    fn target(program: Option<&Path>, repo: Option<&str>) -> Target {
+        target_of(program, repo, FILE)
+    }
 
     fn touch(path: &Path) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
