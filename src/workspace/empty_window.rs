@@ -90,6 +90,8 @@ pub(super) const NOT_HEARD: &[(&str, &str)] = &[
     ("ZoomPane", "there is no pane to fill the tab"),
     ("ZenMode", "there is no pane to keep a view of"),
     ("NextAttention", "there is no pane here that asks for anything"),
+    ("NextAgent", "there is no agent to go to: no tab is open (b3590)"),
+    ("PreviousAgent", "there is no agent to go to: no tab is open (b3590)"),
     ("IncreaseFontSize", "the text of the terminals: there is no terminal to show it"),
     ("DecreaseFontSize", "the text of the terminals: there is no terminal to show it"),
     ("ResetFontSize", "the text of the terminals: there is no terminal to show it"),

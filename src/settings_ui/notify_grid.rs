@@ -48,6 +48,12 @@ impl SettingsView {
     }
 }
 
+/// What the row `Notice position` says under its title (`notifications.position`, b3506), and the words that find it: the page's row and the search's table share them.
+pub(super) fn notice_position_about() -> &'static str {
+    tr!("Where the line that says what the window did stands over the panes")
+}
+pub(super) const NOTICE_POSITION_WORDS: &str = "notice position where notices appear toast toasts corner banner position top bottom left right middle center centre line message notifications";
+
 /// The two segments of the row `Dock badge counts`.
 pub(super) const DOCK_WAITING: &str = "Waiting";
 pub(super) const DOCK_WAITING_AND_DONE: &str = "Waiting and done";

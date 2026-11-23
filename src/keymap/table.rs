@@ -165,6 +165,10 @@ pub static ROWS: &[Row] = &[
     // that can both be pressed may not share a chord (`edit::overlap`), so Split up is a place for a key and has none until a person gives it one.
     row("split-left", tr_const!("Split pane left"), Group::Panes, || Box::new(SplitLeft), &[at(WORKSPACE, &["cmd-shift-left"])]),
     row("split-up", tr_const!("Split pane up"), Group::Panes, || Box::new(SplitUp), &[at(WORKSPACE, &[])]),
+    // The agents of the window by the keys of Cursor's: Option-Down and Option-Up walk them one by one in the order of the tabs. Where the keyboard types the arrow is the field's, and
+    // the key goes on to it (`workspace/agent_walk.rs`).
+    row("next-agent", tr_const!("Next agent"), Group::GoTo, || Box::new(NextAgent), &[at(WORKSPACE, &["alt-down"])]),
+    row("previous-agent", tr_const!("Previous agent"), Group::GoTo, || Box::new(PreviousAgent), &[at(WORKSPACE, &["alt-up"])]),
     row("next-tab", "Next tab", Group::Tabs, || Box::new(NextTab), &[at(WORKSPACE, &["cmd-shift-]"])]),
     row("previous-tab", "Previous tab", Group::Tabs, || Box::new(PreviousTab), &[at(WORKSPACE, &["cmd-shift-["])]),
     // The agents used last, as a list that Control-Tab opens and goes along while Control is held and that takes the agent it is on when Control is let go of. Control-Tab was a second key of

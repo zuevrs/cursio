@@ -75,6 +75,7 @@ fn the_menu_of_a_thread_has_no_select_all() {
             scrollback: Some(line("open-scrollback")),
             close: Some(line("close")),
             restart: (!shows_chat).then(|| line("restart")),
+            read: None,
         };
         let menu = pane_menu_lines(kind, facts);
         assert_eq!(menu.keys(), expected, "shows_chat={shows_chat} selected={selected} kind={kind:?}");
@@ -120,17 +121,17 @@ fn the_head_menu_of_a_thread_and_a_terminal_has_menu_pitch_within_each_group_and
     let at = gpui_kit::point(gpui_kit::px(300.0), gpui_kit::px(200.0));
     let near = |a: f32, b: f32| (a - b).abs() <= 0.5;
 
-    // 1. Thread pane (82): head menu has Paste | Split, Picture in picture, Zoom, Move to | Break out | Copy session ID, Fork, Make Manager | Close.
+    // 1. Thread pane (82): head menu has Mark as read or unread, Paste | Split, Picture in picture, Zoom, Move to | Break out | Copy session ID, Fork, Make Manager | Close.
+    // The lines are asked for once the menu is open: opening it looks at the pane, and the mark line says what the pane is after the look.
     let thread_groups = cx
         .update_window(handle, |_, window, cx| {
             workspace.update(cx, |ws, cx| {
-                let groups = pane_menu_lines(PaneMenuKind::Head, ws.pane_facts(82, PaneMenuKind::Head, cx))
+                ws.open_head_menu(82, at, window, cx);
+                pane_menu_lines(PaneMenuKind::Head, ws.pane_facts(82, PaneMenuKind::Head, cx))
                     .groups
                     .into_iter()
                     .map(|g| g.into_iter().map(|l| format!("pane-menu-{}", l.key)).collect::<Vec<_>>())
-                    .collect::<Vec<_>>();
-                ws.open_head_menu(82, at, window, cx);
-                groups
+                    .collect::<Vec<_>>()
             })
         })
         .unwrap();
@@ -171,13 +172,12 @@ fn the_head_menu_of_a_thread_and_a_terminal_has_menu_pitch_within_each_group_and
         .update_window(handle, |_, window, cx| {
             workspace.update(cx, |ws, cx| {
                 ws.close_pane_menu(window, cx);
-                let groups = pane_menu_lines(PaneMenuKind::Head, ws.pane_facts(81, PaneMenuKind::Head, cx))
+                ws.open_head_menu(81, at, window, cx);
+                pane_menu_lines(PaneMenuKind::Head, ws.pane_facts(81, PaneMenuKind::Head, cx))
                     .groups
                     .into_iter()
                     .map(|g| g.into_iter().map(|l| format!("pane-menu-{}", l.key)).collect::<Vec<_>>())
-                    .collect::<Vec<_>>();
-                ws.open_head_menu(81, at, window, cx);
-                groups
+                    .collect::<Vec<_>>()
             })
         })
         .unwrap();

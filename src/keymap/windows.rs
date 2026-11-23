@@ -14,8 +14,9 @@
 //!    move the pane. An arrow is no character, so a keyboard with an AltGr key cannot type one of these by mistake.
 //! 4. Control and Alt together with a letter or a digit is never used: on a keyboard with an AltGr key it is the same press, and it types a character.
 //! 5. A tab: `ctrl-pagedown` and `ctrl-pageup` as a browser has them (`ctrl-tab` and `ctrl-shift-tab` are the list of recent agents), and `ctrl-1` to `ctrl-9`, which no
-//!    program in a pane can be sent. The size of the text is Windows Terminal's too: `ctrl-=`, `ctrl--`, `ctrl-0`; the interface's are the same with Alt
-//!    and Shift in place of Control.
+//!    program in a pane can be sent. The agents one by one are `alt-pagedown` and `alt-pageup`: the Mac has Option with the arrows, which rule 3 keeps for
+//!    the panes. The size of the text is Windows Terminal's too: `ctrl-=`, `ctrl--`, `ctrl-0`; the interface's are the same with Alt and Shift in place of
+//!    Control.
 //! 6. A key that has no Command in it (`shift-f10`, `f6`) is the same on both.
 //!
 //! A command that has no sane key here says so, with the reason, and the audit (`windows_audit.txt`, read by `windows_tests`) lists every command of the
@@ -114,6 +115,9 @@ pub static ENTRIES: &[Entry] = &[
     keys("split-best-fit", &[at(TERMINAL, &["alt-shift-enter"])]),
     no_key("split-left", "its mac chord has command in it and a chord that cursio took by itself on windows could be one that a program in a pane wants"),
     no_key("split-up", "it has no chord on a mac either and a person who wants one gives it on the keyboard page"),
+    // Alt with an arrow is the pane on that side here (rule 3), so the two walks of the agents take Alt with Page Down and Page Up, which no program in a pane reads as a character.
+    keys("next-agent", &[at(WORKSPACE, &["alt-pagedown"])]),
+    keys("previous-agent", &[at(WORKSPACE, &["alt-pageup"])]),
     keys("next-tab", &[at(WORKSPACE, &["ctrl-pagedown"])]),
     keys("previous-tab", &[at(WORKSPACE, &["ctrl-pageup"])]),
     keys("recent-agents", &[at(WORKSPACE, &["ctrl-tab"])]),

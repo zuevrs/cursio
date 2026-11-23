@@ -3,6 +3,8 @@
 
 mod actions;
 mod agent_switch;
+// The keys that go from agent to agent: the next one and the one before (b3590).
+mod agent_walk;
 // The new tab's page, the window's side: the tab that shows it, what a tile does and the page of the window with no tab (`design32_new_tab_start_page`).
 mod start_tab;
 // The lists under the two chips of a new tab (the folder, and where it runs): recent folders, This Mac and the Computers (`build321_new_tab_pickers_work`).
@@ -1270,6 +1272,9 @@ mod foot_narrow_tests;
 // The list narrowing in a window as words are typed (`b3343`).
 #[cfg(all(test, feature = "offscreen"))]
 mod foot_narrow_window_tests;
+// Where the line that says what the window did stands (`notifications.position`, b3506): the foot of the middle of the panes, or one of five other places.
+#[cfg(all(test, feature = "offscreen"))]
+mod notice_position_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -2088,6 +2093,10 @@ enum PaneDo {
     ShowAll,
     /// A new shell starts in the folder of the pane and floats over it in the next free corner (`float/fresh.rs`, b2273): a line of the menu of a pane.
     NewFloat,
+    /// What the agent of the pane did is taken as looked at: the window does not ring for it any more (`card/read_marks.rs`, b3705).
+    MarkRead,
+    /// The agent of the pane, looked at, is marked for a look again: the window rings for it as it does for one that finished while nobody was there.
+    MarkUnread,
 }
 
 /// An agent that something can be put on the line of: where it is, and how it looks.
@@ -3043,6 +3052,8 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_split_left))
             .on_action(cx.listener(Self::on_split_up))
             .on_action(cx.listener(Self::on_next_attention))
+            .on_action(cx.listener(Self::on_next_agent))
+            .on_action(cx.listener(Self::on_previous_agent))
             .on_action(cx.listener(Self::on_next_tab))
             .on_action(cx.listener(Self::on_previous_tab))
             .on_action(cx.listener(Self::on_open_recent_agents))

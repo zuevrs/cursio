@@ -18,6 +18,7 @@ use std::time::SystemTime;
 pub(super) mod calm;
 mod family_rows;
 mod feed_rows;
+mod read_marks;
 mod preview;
 mod session_buttons;
 // The archives of the last seconds, for the key that takes one back (b3724).
@@ -28,6 +29,9 @@ mod session_marks;
 mod session_note_rows;
 /// How a session was archived before a press of Archive: what the line at the foot keeps, to put it back (`notice::Action::UndoArchive`).
 pub(in crate::workspace) use session_marks::Archiving;
+mod session_hidden;
+// Several rows of the list chosen at once, and the bar that does one thing to all of them (b3713).
+mod session_select;
 mod session_rows;
 // The list in groups (`Group by` in its funnel): what a group is made of and in which order they stand (`session_groups`), and how the window draws, folds and keeps them (`session_group_rows`).
 mod session_group_rows;
@@ -38,6 +42,7 @@ mod session_prs;
 mod session_bulk;
 // `Copy session as markdown`: what an earlier session said, read from the file of its agent, put on the clipboard as the document of a Thread (b3702).
 mod session_markdown;
+mod session_stands;
 mod session_tail;
 mod list_earlier;
 // A row of an earlier session carried onto a pane: the session goes back there (b1662).
@@ -205,6 +210,8 @@ pub(super) struct Card {
     filter: Option<Entity<Field>>,
     /// The agents the list is of (by `session_rows::agent_key`): none is all of them. Kept with the layout.
     chips: std::collections::BTreeSet<String>,
+    /// The ways an agent stands that the list is of (`session_stands::Posture`): none is all of them. Not kept: a window starts with every agent in it.
+    states: std::collections::BTreeSet<session_stands::Posture>,
     /// The list is of all folders and not of the project that is shown. Kept with the layout.
     all_folders: bool,
     /// How the list is put in groups: the way, the order of the groups and which are folded to their head (`session_groups`). Kept with the layout.
@@ -293,6 +300,8 @@ pub(super) struct Card {
     arrived: std::cell::Cell<Option<(usize, Instant)>>,
     /// The row that has the keyboard in the Sessions panel (running rows first, then earlier rows).
     pub(super) session_pick: usize,
+    /// The rows of the list that were chosen with a click that held the secondary key or Shift (`session_select`): of the window, not saved.
+    chosen_rows: session_select::ChosenRows,
     /// The place in the walk that a key moved the ring to and that no frame has brought into view yet: the frame that draws that row turns the list to it
     /// (`walked_to`, `card_sessions`, `earlier_section`) and clears it.
     bring_pick: std::cell::Cell<Option<usize>>,
@@ -2160,7 +2169,9 @@ impl Workspace {
         // The way to a new session is the plus in the head of the panel (`render_sessions`): the list has nothing under it.
         let head = self.sessions_head(&items, window, cx);
         let list = probe::named(widgets::scrolling(list, &self.files.card.scroll_sessions), || "card-sessions-list".to_string());
-        div().flex_1().min_h_0().flex().flex_col().child(head).child(list).into_any_element()
+        // While rows are chosen the bar that does one thing to all of them stands between the head and the list.
+        let bar = self.sessions_chosen_bar(&root, cx);
+        div().flex_1().min_h_0().flex().flex_col().child(head).children(bar).child(list).into_any_element()
     }
 
     /// What an agent at work is called in the list: the name of its tab or the one it was started with (a pane that stands beside its
@@ -2180,6 +2191,9 @@ impl Workspace {
         let theme = self.theme;
         let agent = &line.agent;
         let pane = agent.key.1;
+        // A row that was chosen with others (`session_select`) wears the tone of the row in front, as a chosen tab does.
+        let chosen_row = session_select::ChosenRow::Agent(agent.key.clone());
+        let chosen = self.row_chosen(&chosen_row);
         // The agent whose tab is in front has the tone that the list of tabs gives its tab: among rows that are all at work it is the one on the screen.
         let front = agent.key.0 == self.machine && self.tabs.get(self.active).is_some_and(|tab| tab.focused == pane);
         let ring = match agent.look {
@@ -2264,7 +2278,7 @@ impl Workspace {
         let slot = calm::slot(meta, actions, group.clone());
         let row = calm::list_row(("session-running", ix), calm::session_row_height() + taller, theme)
             .group(group)
-            .when(front, |row| picked_row(row, theme))
+            .when(front || chosen, |row| picked_row(row, theme))
             .when(row_focused, |row| session_rows::ringed_stop(row, theme))
             // A pane that another one began stands in a step from the edge, and nothing comes before its mark.
             .when(kid, |row| row.pl(px(crate::design::SM + family_rows::INDENT)))
@@ -2290,7 +2304,11 @@ impl Workspace {
                 )
             })
             .when(!naming, |this| {
-                this.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                this.on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                    // A click that holds the secondary key or Shift chooses the row with others and goes nowhere; one with no key lets a choice go and goes to the agent.
+                    if this.click_chooses(chosen_row.clone(), event.modifiers(), cx) {
+                        return;
+                    }
                     this.reveal(pane, window, cx);
                 }))
             }),

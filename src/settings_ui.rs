@@ -2036,6 +2036,7 @@ impl SettingsView {
         out.push_str(&format!("  sound volume: {}\n", self.config.notifications.sound_volume.word()));
         let tones = crate::config::grid::STATES.map(|state| format!("{} {}", state.word(), self.config.notifications.tone_of(state).word()));
         out.push_str(&format!("  sound tones: {}\n", tones.join(", ")));
+        out.push_str(&format!("  notice position: {}\n", self.config.notifications.position.word()));
         // The word that the file has, and where it is a scene's key that the list holds no entry for (its plugin is off) that the Thread draws the first entry instead.
         let setting = &self.config.thread_background;
         // Both are lines of a dump for the scripts (they end with a newline), so the words table does not take either for a text of the window.
@@ -4265,6 +4266,23 @@ impl SettingsView {
             Pick::SoundVolume,
             cx,
         );
+        // Where the line that says what the window just did stands over the panes (`notifications.position`, b3506): six places, so a list under a chip (`controls::SELECT_FROM`), in
+        // the order a person reads them. One place for the window and not a key that a project may say, so no `differing`; it stands under the volume, with the other two
+        // choices of how the window tells.
+        let notice_position = self.segments(
+            "notice-position",
+            &[
+                (tr!("Top left"), config::NoticePosition::TopLeft),
+                (tr!("Top center"), config::NoticePosition::TopCenter),
+                (tr!("Top right"), config::NoticePosition::TopRight),
+                (tr!("Bottom left"), config::NoticePosition::BottomLeft),
+                (tr!("Bottom center"), config::NoticePosition::BottomCenter),
+                (tr!("Bottom right"), config::NoticePosition::BottomRight),
+            ],
+            self.config.notifications.position,
+            Pick::NoticePosition,
+            cx,
+        );
         let mut items = vec![
             Item::Heading(notify_grid::FIRST_CARD),
             self.differing(
@@ -4298,8 +4316,9 @@ impl SettingsView {
                 ),
             ),
             self.row(tr!("Sound volume"), notify_grid::sound_volume_about(), notify_grid::SOUND_VOLUME_WORDS, sound_volume),
-            // The button that tries the banner and the tone as they are set stands under the volume it tries: the last row of the card.
+            // The button that tries the banner and the tone as they are set stands under the volume it tries; the place of the notice follows it as the last row of the card.
             self.test_notification_row(cx),
+            self.row(tr!("Notice position"), notify_grid::notice_position_about(), notify_grid::NOTICE_POSITION_WORDS, notice_position),
         ];
         // The grid of states and ways stands under the two switches that are the masters of its banner and badge columns.
         items.extend(self.notify_grid_items(told, cx));
@@ -4540,6 +4559,7 @@ impl SettingsView {
                         notify_grid::TEST_NOTIFICATION_WORDS,
                         None,
                     ),
+                    (tr!("Notice position"), notify_grid::notice_position_about().to_string(), notify_grid::NOTICE_POSITION_WORDS, None),
                     notify_grid::searchable(),
                     (tr!("Stay quiet in a Focus"), tr!(page_words::FOCUS_MUTE_ABOUT).to_string(), page_words::FOCUS_MUTE_WORDS, None),
                 ];

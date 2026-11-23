@@ -632,6 +632,9 @@ pub enum Pick {
     NeedsTone(config::SoundTone),
     ErrorTone(config::SoundTone),
     DoneTone(config::SoundTone),
+    /// Where the line that says what the window did stands over the panes (`notifications.position`, b3506): the word of the place is written, `bottom_center` too, so
+    /// that a press that goes back and forth changes one key in place.
+    NoticePosition(config::NoticePosition),
     /// How far the words of the window stand from what is behind them (`text_contrast`, b2025): both words are written, `normal` too, for the same reason.
     TextContrast(config::TextContrast),
     /// Whether the colours of the look are on the surfaces of the window itself (`tint_with_theme`, b3480): written both ways, as the other switches are.
@@ -1162,6 +1165,7 @@ impl Pick {
             Pick::NeedsTone(tone) => one("notifications", config::grid::tone_key(config::grid::State::Needs), Setting::Text(tone.word().to_string())),
             Pick::ErrorTone(tone) => one("notifications", config::grid::tone_key(config::grid::State::Error), Setting::Text(tone.word().to_string())),
             Pick::DoneTone(tone) => one("notifications", config::grid::tone_key(config::grid::State::Done), Setting::Text(tone.word().to_string())),
+            Pick::NoticePosition(place) => one("notifications", "position", Setting::Text(place.word().to_string())),
             Pick::TextContrast(contrast) => one("", "text_contrast", Setting::Text(contrast.word().to_string())),
             Pick::TintWithTheme(on) => one("", "tint_with_theme", Setting::Bool(*on)),
             Pick::FontSmoothing(how) => one("", "font_smoothing", Setting::Text(how.word().to_string())),

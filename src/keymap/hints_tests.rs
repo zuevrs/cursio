@@ -22,7 +22,8 @@ use crate::palette::Command;
 /// Archive session (b3700) came with its key, `⇧⌘E`, in the Workspace (Copy mode has the same key in the Terminal group only), and stands in this list for the same reason.
 /// Close window (b3536) had no key either, and has Control-Command-W now; Fill the window with the files panel (b3556) has Shift-Command-M and Copy link to this Thread (b3588) Shift-Command-C: the three are the
 /// last lines here, mended to the new fact in the same way.
-const OLD: [(Command, &str); 76] = [
+/// Next agent and Previous agent (b3590) are new with their keys, Option-Down and Option-Up, and stand last here for the same reason.
+const OLD: [(Command, &str); 78] = [
     (Command::NewTab, "⌘T"),
     (Command::SplitRight, "⌘D"),
     (Command::SplitDown, "⇧⌘D"),
@@ -99,6 +100,8 @@ const OLD: [(Command, &str); 76] = [
     (Command::CloseWindow, "⌃⌘W"),
     (Command::FilesFill, "⇧⌘M"),
     (Command::CopyThreadLink, "⇧⌘C"),
+    (Command::NextAgent, "⌥↓"),
+    (Command::PreviousAgent, "⌥↑"),
 ];
 
 #[test]

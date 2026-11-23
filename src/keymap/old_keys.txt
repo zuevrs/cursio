@@ -45,6 +45,8 @@ cmd-shift-[	cursio::PreviousTab	Workspace
 cmd-shift-\	cursio::ShowAllTabs	Workspace
 ctrl-tab	cursio::OpenRecentAgents	Workspace
 ctrl-shift-tab	cursio::OpenLeastRecentAgents	Workspace
+alt-down	cursio::NextAgent	Workspace
+alt-up	cursio::PreviousAgent	Workspace
 cmd-]	cursio::FocusNextPane	Workspace
 cmd-[	cursio::FocusPreviousPane	Workspace
 alt-cmd-left	cursio::FocusPaneLeft	Workspace
@@ -159,6 +161,8 @@ cmd-shift-]	zed::NoAction	Palette
 cmd-shift-[	zed::NoAction	Palette
 ctrl-tab	zed::NoAction	Palette
 ctrl-shift-tab	zed::NoAction	Palette
+alt-down	zed::NoAction	Palette
+alt-up	zed::NoAction	Palette
 cmd-]	zed::NoAction	Palette
 cmd-[	zed::NoAction	Palette
 alt-cmd-left	zed::NoAction	Palette

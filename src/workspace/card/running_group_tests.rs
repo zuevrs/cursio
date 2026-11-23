@@ -693,16 +693,16 @@ fn case_slow_a_reader_that_takes_long_says_reading_until_it_answers_and_is_never
         let _readers = stand::install(vec![(Product::Claude, sessions::Way::Files, claude), (Product::Cursor, sessions::Way::Command, cursor.clone())]);
         let (_guard, handle, view) = panel(cx, width, Vec::new());
         // The frames put the questions and do not wait for any: the quick reader's row is drawn, the slow one's question is out, and while it has been out
-        // for less than `SLOW` it has no word and no row.
+        // for less than `SLOW` it has no row.
         heard(cx, handle);
         assert!(reading(cx, &view).0, "the slow reader's question is out at {width}");
         assert_eq!(drawn(cx, handle, "sessions-running-row-"), ["sessions-running-row-0"], "the quick reader's row is drawn without waiting for the slow one");
         assert!(drawn(cx, handle, "sessions-running-reading-").is_empty(), "less than {SLOW:?} is no wait");
-        // After `SLOW` the slow reader's own row says `Reading…`.
+        // After `SLOW` the slow reader has a row of its own that waits (`running_bar_tests` has the bar in it).
         cx.executor().advance_clock(SLOW + Duration::from_millis(10));
         cx.run_until_parked();
         settle(cx, handle);
-        assert_eq!(drawn(cx, handle, "sessions-running-reading-"), ["sessions-running-reading-0"], "its row says `Reading…` at {width}");
+        assert_eq!(drawn(cx, handle, "sessions-running-reading-"), ["sessions-running-reading-0"], "it has a row that waits at {width}");
         assert!(says(cx, &view).contains("sessions running reading: Cursor Agent\n"), "{}", says(cx, &view));
         let held = spots(cx, handle, "sessions-running-");
         let (reading_row, first) = (held["sessions-running-reading-0"], held["sessions-running-row-0"]);
@@ -710,14 +710,14 @@ fn case_slow_a_reader_that_takes_long_says_reading_until_it_answers_and_is_never
         // Frames and the panel's own asking do not put a second question while the first is out.
         follow(cx, &view);
         follow(cx, &view);
-        // It answers: the row of the session takes the place of the word, and the question was put once.
+        // It answers: the row of the session takes the place of the row that waited, and the question was put once.
         cx.executor().advance_clock(Duration::from_secs(4));
         cx.run_until_parked();
         settle(cx, handle);
-        assert!(drawn(cx, handle, "sessions-running-reading-").is_empty(), "no `Reading…` when it has answered");
+        assert!(drawn(cx, handle, "sessions-running-reading-").is_empty(), "no row that waits when it has answered");
         assert_eq!(drawn(cx, handle, "sessions-running-row-").len(), 2, "its session is a row now at {width}");
         assert_eq!(cursor.questions(), 1, "one question, however many frames were drawn while it was out");
-        // Asked again (a minute later), it is read again with the list it gave kept in its place: no `Reading…` over rows that are there.
+        // Asked again (a minute later), it is read again with the list it gave kept in its place: no row that waits over rows that are there.
         cx.update(|cx| {
             view.update(cx, |ws, _| {
                 let listed = ws.files.card.running.lists.by.get_mut(&Product::Cursor).expect("it was asked");

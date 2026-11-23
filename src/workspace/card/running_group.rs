@@ -5,8 +5,8 @@
 //! of the panel (`calm`): the row of an earlier session with what the agent says it does (or the folder) as a chip where the title keeps its room, `since 12m` at
 //! its end, and the dot at the tile's corner that the agents of this window have for a session that works or asks for you.
 //!
-//! A reader is never asked on the thread of the window, and never twice at once. One that has not answered in `SLOW` has its row say `Reading…` until it
-//! does (only while it has said nothing yet: a list that is being read again stays as it was); one that could not be read says so in ONE quiet line under
+//! A reader is never asked on the thread of the window, and never twice at once. One that has not answered in `SLOW` has a row that waits, with a grey bar
+//! where its words will stand, until it does (only while it has said nothing yet: a list that is being read again stays as it was); one that could not be read says so in ONE quiet line under
 //! the rows, whatever the number of agents; one whose agent or program is not on this computer says nothing and is not drawn at all.
 //!
 //! Nothing here stops, attaches to or asks an agent. A press does what a press on an earlier row does (`session_default_go`): the agent's own screen
@@ -27,7 +27,7 @@ pub(super) const RUNNING_FOR: Duration = Duration::from_secs(5);
 /// How long a program that only lists is left alone after it answered: every question starts a program, and a person looks at this panel for a minute
 /// at a time.
 pub(super) const COMMAND_EVERY: Duration = Duration::from_secs(60);
-/// How long a reader may take before its row says `Reading…`.
+/// How long a reader may take before it has a row that waits (`running_reading_row`).
 pub(super) const SLOW: Duration = Duration::from_millis(300);
 /// How long what was read from files is believed when the group is DRAWN: three readings. A Mac that slept, or a reading that failed, leaves what is older
 /// than this unsaid: a session is never said to run on what was true half a minute ago.
@@ -38,8 +38,9 @@ const COMMAND_BELIEVED: Duration = Duration::from_secs(130);
 pub(super) const RUNNING_PROJECTS: usize = 12;
 /// The word over the group.
 const RUNNING_WORD: &str = "Running";
-/// The word of a row whose agent has not answered yet.
-const READING_WORD: &str = "Reading\u{2026}";
+/// The bar of a row whose agent has not answered yet, where its words will stand: how wide (at most the room of the row) and how high; a bar under 8 points is round at both ends.
+const WAIT_BAR_WIDTH: f32 = 72.0;
+const WAIT_BAR_HEIGHT: f32 = 6.0;
 /// The word over the rows that stand under it, drawn only while the group is: a list with no running session is one run of rows with no
 /// word over any part of it, as it was (`empty_sessions_tests`).
 const EARLIER_WORD: &str = "Earlier";
@@ -337,7 +338,7 @@ impl Workspace {
     }
 
     /// Asks one reader, out of the way of the window: its work is done on the background executor, and when it takes longer than `SLOW` the window is
-    /// told so, so that the row of the agent says `Reading…` until the answer comes.
+    /// told so, so that the agent has a row that waits (a grey bar where its words will stand) until the answer comes.
     fn ask_reader(&mut self, source: Source, look: Arc<sessions::Look>, scope: (PathBuf, bool), cx: &mut Context<Self>) {
         let Source { product, way, ask } = source;
         let work = reading_work(ask, look.clone(), cx.background_executor());
@@ -357,7 +358,7 @@ impl Workspace {
         self.files.card.running.lists.by.entry(product).or_default().asking = Some((Instant::now(), task));
     }
 
-    /// A question has been out for longer than `SLOW`: the agent's row says `Reading…` (if there is nothing from before to show in its place).
+    /// A question has been out for longer than `SLOW`: the agent has a row that waits (if there is nothing from before to show in its place).
     fn running_slow(&mut self, product: Product, scope: &(PathBuf, bool), cx: &mut Context<Self>) {
         let lists = &mut self.files.card.running.lists;
         if lists.scope.as_ref() != Some(scope) {
@@ -396,7 +397,7 @@ impl Workspace {
         group.memory.settle(&mut list, now);
         let words: Vec<String> = list.iter().map(|one| since_words(now, one.since)).collect();
         // What is on the screen was true when it was drawn: a frame is asked for when the rows or what they say changed, when what was on the screen was
-        // too old to be believed (`running_now` left it out), when a row that said `Reading…` is no more, and when a line of the group came or went.
+        // too old to be believed (`running_now` left it out), when a row that waited is no more, and when a line of the group came or went.
         let same = group.found.as_ref().is_some_and(|known| {
             known.root == root && known.all == all && known.list == list && known.words == words && known.at.elapsed() < RUNNING_BELIEVED
         });
@@ -451,7 +452,7 @@ impl Workspace {
         sessions::merge(found.list.clone(), &held, sessions::Scope::Everywhere)
     }
 
-    /// The agents that have not answered yet (`Reading…`) and those whose list could not be read, with why, for the project and scope that are open.
+    /// The agents that have not answered yet (their rows wait) and those whose list could not be read, with why, for the project and scope that are open.
     /// Nothing of either on another computer or in a panel that is shut.
     pub(super) fn running_states(&self, root: &Path) -> (Vec<Product>, Vec<(Product, String)>) {
         if self.machine.is_some() || !self.files.sessions.open || self.files.card.in_list.get() {
@@ -470,7 +471,7 @@ impl Workspace {
         self.running_now(root, cx).into_iter().map(|running| running.id).collect()
     }
 
-    /// The group, to stand over the earlier sessions: its words, with how many there are, a row for each, a row that says `Reading…` for each agent that
+    /// The group, to stand over the earlier sessions: its words, with how many there are, a row for each, a row that waits for each agent that
     /// has not answered, and the one line of the lists that could not be read. None when there is none of them (no group and no `0`).
     pub(super) fn running_group(&self, root: &Path, rect: Rect, window: &Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         let list = self.running_now(root, cx);
@@ -502,7 +503,7 @@ impl Workspace {
         probe::named(heading(EARLIER_WORD, self.theme), || "sessions-earlier-head".to_string()).into_any_element()
     }
 
-    /// The head of the group: `Running`, how many rows there are (none where only a line or a `Reading…` stands), and the chevron that says which way a
+    /// The head of the group: `Running`, how many rows there are (none where only a line or a row that waits stands), and the chevron that says which way a
     /// press goes. A press puts the rows away and brings them back, and is remembered by the window only.
     fn running_head(&self, count: usize, folded: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
@@ -521,7 +522,8 @@ impl Workspace {
         probe::named(head, || "sessions-running-head".to_string()).into_any_element()
     }
 
-    /// The row of an agent that has not answered: its tile and `Reading…`, quiet and not pressed (there is nothing to go back to yet).
+    /// The row of an agent that has not answered: its tile and a grey bar where the words of its rows will stand (a loading row), quiet and not pressed
+    /// (there is nothing to go back to yet).
     fn running_reading_row(&self, ix: usize, product: Product) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let name = product.name();
@@ -534,7 +536,10 @@ impl Workspace {
             .items_center()
             .gap(px(design::SM))
             .child(super::session_badge(crate::mark::auto_rgb(name), agent_face(name), None, theme))
-            .child(div().flex_1().min_w_0().truncate().text_size(px(13.0)).text_color(theme.text_faint).child(READING_WORD));
+            .child(div().flex_1().min_w_0().flex().items_center().child(probe::named(
+                div().w(px(WAIT_BAR_WIDTH)).max_w_full().h(px(WAIT_BAR_HEIGHT)).rounded_full().bg(design::quiet(&theme).hover),
+                move || format!("sessions-running-bar-{ix}"),
+            )));
         probe::named(row, move || format!("sessions-running-reading-{ix}")).into_any_element()
     }
 

@@ -248,6 +248,8 @@ const LEFT_OUT_KEYS: &[(&str, &str)] = &[
     ("ZoomPane", "cmd-shift-enter"),
     ("ZenMode", "ctrl-cmd-z"),
     ("NextAttention", "cmd-j"),
+    ("NextAgent", "alt-down"),
+    ("PreviousAgent", "alt-up"),
     ("IncreaseFontSize", "cmd-="),
     ("DecreaseFontSize", "cmd--"),
     ("ResetFontSize", "cmd-0"),
