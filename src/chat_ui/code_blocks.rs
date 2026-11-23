@@ -62,12 +62,20 @@ pub(super) fn legible(ink: gpui_kit::Hsla, theme: Theme) -> gpui_kit::Hsla {
     if contrast(ink, pane(theme)) >= READABLE { ink } else { theme.text }
 }
 
-/// How far of the way from the pane's colour to the text's the quiet words of a Thread stand at the least: three quarters (0.74). It is Cursor's second ink, which is 183 to 186 of 255 over its dark pane, where the small words of
+/// How much of the main words' grey number the quiet words of a Thread keep at the least: three quarters (0.74). It is Cursor's second ink, which is 183 to 186 of 255 over its dark pane, where the small words of
 /// our cards (`Worked for 1s`, the head of a card, `Review`) stood at 166 to 170 (b2307, measured in the Glass of the owner's settings: the quiet words of a Thread were 0.68 to 0.70 of the main words' number).
 pub(super) const QUIET_AT_LEAST: f32 = 0.74;
 
+/// Where `ink` stands on the scale of its look, as a person sees it laid over `ground`: sRGB's own number of its grey (0 to 255), counted from black in a dark look and from white in a light one, so that a bigger
+/// number is always a louder ink. It is the measure that the ladder of the greys is counted by (`theme::ink_ladder_tests`), here for the choice of the quiet words.
+fn level(ink: gpui_kit::Hsla, ground: gpui_kit::Hsla, dark: bool) -> f32 {
+    let rgb = crate::theme::over(ink, ground).to_rgb();
+    let luma = 255.0 * (0.2126 * rgb.r + 0.7152 * rgb.g + 0.0722 * rgb.b);
+    if dark { luma } else { 255.0 - luma }
+}
+
 /// The colour of the quiet words (what is said under and beside the rows): the dim text of the theme where it can be read, and its
-/// plain text where it cannot, and never further from the text than `QUIET_AT_LEAST` of the way from the pane to it. The faint text of the theme is for marks and rules, never for words.
+/// plain text where it cannot, and never under `QUIET_AT_LEAST` of the main words' grey number over the pane as the screen has it. The faint text of the theme is for marks and rules, never for words.
 pub(super) fn dim(theme: Theme) -> gpui_kit::Hsla {
     // They are also set on the chips, pills and user cards (the pane with a little of the text over it), which is the harder ground in some schemes
     // (Solarized Dark reads 4.2 to 1 there): the dim text moves towards the plain text by as little as makes it readable on all of them.
@@ -77,10 +85,13 @@ pub(super) fn dim(theme: Theme) -> gpui_kit::Hsla {
     let reads = |ink: gpui_kit::Hsla| {
         [pane, chip, pill, card, well].into_iter().all(|ground| contrast(ink, ground) >= READABLE)
     };
-    // The step of the quiet words that Cursor's second ink is: a word on the pane that is as far from it as that of the way to the text (the same measure on a dark look and on a light one, which the ratio of the grey numbers
-    // is when the words are grey).
-    let aimed = contrast(mix(pane, theme.text, QUIET_AT_LEAST), pane);
-    (0..=10).map(|step| mix(theme.text_dim, theme.text, step as f32 / 10.0)).find(|ink| reads(*ink) && contrast(*ink, pane) >= aimed).unwrap_or(theme.text)
+    // The second grey of the ladder, which is Cursor's second ink: the quiet words stand at `QUIET_AT_LEAST` of the main words' number over the pane as the screen has it (over a typical desktop where the look is the Glass, the
+    // way `theme::ink_ladder_tests` counts it), the same measure on a dark look and on a light one. The steps are a twentieth of the way from the dim text to the text, so that the first one that stands there does not
+    // overshoot the aim of the ladder (`DIM_AIM`, 0.64 to 0.76) by more than a step.
+    let dark = theme.appearance == crate::theme::Appearance::Dark;
+    let screen = if theme.glass { theme.pane_over(theme.held_desktop(crate::theme::typical_desktop())) } else { pane };
+    let wanted = QUIET_AT_LEAST * level(theme.text, screen, dark);
+    (0..=20).map(|step| mix(theme.text_dim, theme.text, step as f32 / 20.0)).find(|ink| reads(*ink) && level(*ink, screen, dark) >= wanted).unwrap_or(theme.text)
 }
 
 /// What a fill that lets some of the ground through comes to over `ground`: the card that is tinted by `tone.opacity(0.07)` is
