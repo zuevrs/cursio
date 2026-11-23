@@ -12,6 +12,7 @@
 # release had a file to fetch; the zip of a Windows release is fetched too now, `workspace::update_download::MAY_DOWNLOAD`, so the key stays in the file.)
 leave key glass
 leave key interface_style
+leave key pane_glass
 leave key secure_keyboard_entry
 leave key auto_secure_input
 leave key secure_input_indication

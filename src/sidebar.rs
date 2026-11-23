@@ -728,6 +728,8 @@ pub mod wheel;
 pub mod hide;
 // The window's top buttons that show only under the pointer while the list is away: the pill's one rule and its glide (`chrome_when_list_away`, design40).
 pub mod reveal;
+// One key shows what hides at the top for a few seconds: the clock of the span, and what the two rules above are asked.
+pub mod glance;
 #[cfg(test)]
 mod reveal_tests;
 // The numbers of Rex's window for the list's zone: one curve and time for the list, the swipe, the top buttons' glide (his A1044a-b, rule 18).
@@ -784,6 +786,9 @@ mod sort_tests;
 mod section_tests;
 #[cfg(test)]
 mod wheel_tests;
+// The clock of a glance, and what the drawer and the pill do with one.
+#[cfg(test)]
+mod glance_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

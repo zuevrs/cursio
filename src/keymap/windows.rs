@@ -148,6 +148,8 @@ pub static ENTRIES: &[Entry] = &[
     keys("move-pane-up", &[at(WORKSPACE, &["ctrl-alt-shift-up"])]),
     keys("move-pane-down", &[at(WORKSPACE, &["ctrl-alt-shift-down"])]),
     keys("zoom-pane", &[at(WORKSPACE, &["ctrl-shift-enter"])]),
+    // The reasons of the two glances are in lower case and have no stop, as the one of `toggle-full-screen` is, so that they are not counted among the window's English (`words_test`).
+    no_key("glance-at-heads", "its mac chord has command in it and a chord that cursio took by itself on windows could be one that a program in a pane wants so the palette row is the way in"),
     keys("next-attention", &[at(WORKSPACE, &["ctrl-shift-j"])]),
     keys("next-computer", &[at(WORKSPACE, &["alt-shift-]"])]),
     keys("previous-computer", &[at(WORKSPACE, &["alt-shift-["])]),
@@ -165,6 +167,7 @@ pub static ENTRIES: &[Entry] = &[
     no_key("toggle-full-screen", "f11 is a key that a program in a pane is given and alt-enter is windows terminal's own so the palette row is the way in"),
     // Alt and F4 is the system's own key for the window and the window's own closing runs for it, as for the red button: no chord of ours is needed, and none that a program in a pane could want is taken.
     no_key("close-window", "alt-f4 is the key that windows gives every window and it closes this one the way the red button does so the palette row is the other way in"),
+    no_key("glance-at-bar", "its mac chord has command in it and alt-shift-b is the key of find-file and a chord that cursio took by itself on windows could be one that a program in a pane wants so the palette row is the way in"),
     // The Mac's second key for the palette, Command-P, would be Control-P here, which a shell uses to go back in its history: it is left out.
     keys("command-palette", &[at(WORKSPACE, &["ctrl-shift-p"]), at("Chat", &["ctrl-shift-k"]), at("Palette", &["ctrl-shift-k"])]),
     keys("quote-selection", &[at(crate::chat_ui::BAR_CONTEXT, &["ctrl-shift-l"])]),

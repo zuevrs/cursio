@@ -23,7 +23,9 @@ use crate::palette::Command;
 /// Close window (b3536) had no key either, and has Control-Command-W now; Fill the window with the files panel (b3556) has Shift-Command-M and Copy link to this Thread (b3588) Shift-Command-C: the three are the
 /// last lines here, mended to the new fact in the same way.
 /// Next agent and Previous agent (b3590) are new with their keys, Option-Down and Option-Up, and stand last here for the same reason.
-const OLD: [(Command, &str); 78] = [
+/// The two keys that show for a few seconds what the window keeps away at rest (b3546 the top bar's, Option-Command-B, and b3547 the pane heads', Option-Command-Shift-T) came with their keys too
+/// and stand last here for the same reason: 78 + 2 = 80.
+const OLD: [(Command, &str); 80] = [
     (Command::NewTab, "⌘T"),
     (Command::SplitRight, "⌘D"),
     (Command::SplitDown, "⇧⌘D"),
@@ -102,6 +104,8 @@ const OLD: [(Command, &str); 78] = [
     (Command::CopyThreadLink, "⇧⌘C"),
     (Command::NextAgent, "⌥↓"),
     (Command::PreviousAgent, "⌥↑"),
+    (Command::GlanceAtBar, "⌥⌘B"),
+    (Command::GlanceAtHeads, "⌥⇧⌘T"),
 ];
 
 #[test]

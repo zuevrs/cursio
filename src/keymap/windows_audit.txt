@@ -62,6 +62,7 @@ move-pane-right | Workspace: alt-cmd-shift-right | Workspace: ctrl-alt-shift-rig
 move-pane-up | Workspace: alt-cmd-shift-up | Workspace: ctrl-alt-shift-up
 move-pane-down | Workspace: alt-cmd-shift-down | Workspace: ctrl-alt-shift-down
 zoom-pane | Workspace: cmd-shift-enter | Workspace: ctrl-shift-enter
+glance-at-heads | Workspace: alt-cmd-shift-t | no key: its mac chord has command in it and a chord that cursio took by itself on windows could be one that a program in a pane wants so the palette row is the way in
 next-attention | Workspace: cmd-j | Workspace: ctrl-shift-j
 next-computer | Workspace: ctrl-cmd-] | Workspace: alt-shift-]
 previous-computer | Workspace: ctrl-cmd-[ | Workspace: alt-shift-[
@@ -76,6 +77,7 @@ zen-mode | Workspace: ctrl-cmd-z | Workspace: alt-shift-z
 minimize | any: cmd-m | any: ctrl-shift-m
 toggle-full-screen | any: ctrl-cmd-f | no key: f11 is a key that a program in a pane is given and alt-enter is windows terminal's own so the palette row is the way in
 close-window | any: ctrl-cmd-w | no key: alt-f4 is the key that windows gives every window and it closes this one the way the red button does so the palette row is the other way in
+glance-at-bar | Workspace: alt-cmd-b | no key: its mac chord has command in it and alt-shift-b is the key of find-file and a chord that cursio took by itself on windows could be one that a program in a pane wants so the palette row is the way in
 command-palette | Workspace: cmd-shift-p cmd-p; Chat: cmd-k; Palette: cmd-k | Workspace: ctrl-shift-p; Chat: ctrl-shift-k; Palette: ctrl-shift-k
 quote-selection | SelectionBar: cmd-l | SelectionBar: ctrl-shift-l
 add-to-prompt | Peek: cmd-l | Peek: ctrl-shift-l

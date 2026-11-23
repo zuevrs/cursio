@@ -132,8 +132,12 @@ fn the_old_list_is_the_one_the_task_dumped() {
     // Mended again in b3588: `cmd-shift-c` for Copy link to this Thread, in Chat, after Add to prompt's: 286 + 1 = 287, the last line one place later again.
     // Mended again to the new fact in the walk between the agents (b3590): four lines more, `alt-down` for Next agent and `alt-up` for Previous agent in the Workspace and the quiet line
     // of each in the Palette, put beside Next tab's and Previous tab's where the table binds them: 287 + 4 = 291, and the last line is still the one that it always was, four places later.
+    // Mended again to the new fact in the key that shows what hides at the top for a few seconds (b3546): two lines more, `alt-cmd-b` for it in the Workspace and its quiet line in the
+    // Palette, each put beside Focus Sessions' where the table binds it: 246 + 2 = 248 on its own, 291 + 2 = 293 on the stack.
+    // Mended again to the new fact in the key that draws the heads of the panes for a few seconds (b3547): two lines more, `alt-cmd-shift-t` for it in the Workspace and its quiet line in the Palette,
+    // each put beside Zoom pane's where the table binds it: 248 + 2 = 250 on its own, 293 + 2 = 295 on the stack, and the last line is still the one that it always was, four places later (line 288 of the file).
     let lines: Vec<&str> = OLD_KEYS.lines().collect();
-    assert_eq!(lines.len(), 291);
+    assert_eq!(lines.len(), 295);
     assert_eq!(lines[0], "cmd-q\tcursio::Quit\t");
-    assert_eq!(lines[283], "escape\tcursio::OfferClose\tOffering > Input");
+    assert_eq!(lines[287], "escape\tcursio::OfferClose\tOffering > Input");
 }

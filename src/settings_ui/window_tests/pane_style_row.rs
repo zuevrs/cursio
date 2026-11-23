@@ -44,7 +44,9 @@ fn the_row_stands_right_after_density_and_a_press_picks_that_style_and_nothing_e
     // system has no such setting and no row, so the tail is the one the system has.
     // Since b3484 the row `Pane head` (Always, On hover or Hidden: when the head of a pane is drawn) stands after `Diff colours`, in the same card and before the import, for the same reason as the rows before it:
     // nothing that a script clicks without scrolling moved, and the import is still the last row of the page.
-    let mut tail = vec!["Interface style", "Glass amount", "Buttons", "Scheme editor", "Empty Thread background", "Text contrast"];
+    // Since the switch `Pane glass` (b3305: whether each pane stands on a layer of glass of its own) the row stands after `Empty Thread background`, in the same card and before `Text contrast`, for the
+    // same reason: the pin is mended to that one new fact, and the import is still the last row of the page.
+    let mut tail = vec!["Interface style", "Glass amount", "Buttons", "Scheme editor", "Empty Thread background", "Pane glass", "Text contrast"];
     if cfg!(target_os = "macos") {
         tail.push("Text smoothing");
     }

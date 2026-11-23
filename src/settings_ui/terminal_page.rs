@@ -253,6 +253,16 @@ pub(super) fn tabs_wheel_about() -> &'static str {
 }
 pub(super) const TABS_WHEEL_WORDS: &str =
     "switch tabs with the wheel scroll mouse trackpad notch walk next previous tab list sidebar side column up down turn change";
+/// What the row `Pane glass` says under its title (`pane_glass`), and what the search matches it against: the page's row and the search's table share them. The line says what the switch does
+/// in the page's one sentence: no full stop, no more than 72 letters; where this computer cannot draw the layer it says why instead (the row stays, so that a person who looks for it finds the reason).
+pub(super) fn pane_glass_about() -> &'static str {
+    if crate::workspace::pane_glass::supported() {
+        tr!("Each pane stands on a layer of glass of its own, in the Glass look")
+    } else {
+        tr!("Needs macOS 26: this computer has no liquid glass")
+    }
+}
+pub(super) const PANE_GLASS_WORDS: &str = "pane glass layer each pane card own surface tinted blur liquid glass translucent desktop see through panes cards macos 26 interface style glass look";
 /// A size in points as a stepper says it (`12 pt`): the number is made first and whole, since a hole of the table cannot carry a format spec, and the unit stands in the one
 /// sentence that the table holds.
 pub(super) fn points_shown(points: f32) -> String {
@@ -512,6 +522,8 @@ impl SettingsView {
         // is off is not in the list, and the chip shows what the Thread draws instead, while the file keeps the key it has (`backdrops::shown`).
         // Where a plugin gives a scene each name of the list has a preview before it (`scene_rows.rs`).
         let thread_background = self.thread_background_control(cx);
+        // Whether each pane's card stands on a layer of glass of its own (`pane_glass`): a switch, off until the file says on.
+        let pane_glass = self.switch("pane-glass", config.pane_glass, Pick::PaneGlass, cx);
         // How far the words of the window stand from what is behind them (`text_contrast`, b2025): every look as it is, or its three steps of words taken further towards white (a dark look) or black.
         let text_contrast = self.segments(
             "text-contrast",
@@ -770,6 +782,8 @@ impl SettingsView {
             // What an empty Thread has behind its room (`design30_thread_glyph_field`): after every row that a script clicks without scrolling, as the
             // rows of this group are.
             self.row(tr!("Empty Thread background"), tr!(THREAD_BACKGROUND_ABOUT), THREAD_BACKGROUND_WORDS, thread_background),
+            // Whether each pane has a layer of glass of its own under its card (`pane_glass`): with the rows of this group that a script does not click without scrolling, before the last row of the look's own.
+            self.row(tr!("Pane glass"), pane_glass_about(), PANE_GLASS_WORDS, pane_glass),
             // How far the words of the window stand from what is behind them (b2025): the last row of the look's own, after every row that a script clicks without scrolling (a row
             // above `Light` or `Interface style` would push them down) and before the import.
             self.row(tr!("Text contrast"), text_contrast_about(), TEXT_CONTRAST_WORDS, text_contrast),

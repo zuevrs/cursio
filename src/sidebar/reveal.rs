@@ -173,6 +173,11 @@ impl Pill {
         self.up
     }
 
+    /// A key asked for a glance at the pill (`glance.rs`): it is up now, and the rule takes it away as it takes the pointer's, once nothing holds it and the pointer is not in its reach.
+    pub fn glance(&mut self) {
+        self.up = true;
+    }
+
     /// A button went down where the pointer is: a press anywhere but in the band puts the pill away at once, unless something of the pill's is open (a menu to be dismissed is not the
     /// pane's press). A press in the band stays: it is on a button, or on the head under the pill's gap, and the pill is what the pointer is over. A press in the margin under the band is
     /// on a pane, where the person is working.

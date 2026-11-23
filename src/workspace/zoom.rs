@@ -242,6 +242,9 @@ impl Workspace {
         // A split or a close moves the panes that take part in it in boxes too (`split_motion`); one that the zoom is moving is left to it.
         let mut sliding = self.split_slides(panes, window, cx);
         sliding.retain(|slide| moving.iter().all(|(zoomed, ..)| *zoomed != slide.pane));
+        // The system's glass under each pane's card (`pane_glass`): a pane that a zoom or a split carries in a box has none while it is carried.
+        let carried: Vec<PaneId> = moving.iter().map(|(id, ..)| *id).chain(sliding.iter().map(|slide| slide.pane)).collect();
+        self.place_pane_glass(panes, &carried, window);
         let theme = self.theme;
         let mut layer = Vec::with_capacity(panes.len());
         for (id, rect) in panes {

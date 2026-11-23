@@ -217,6 +217,8 @@ pub static ROWS: &[Row] = &[
     row("move-pane-down", "Move the pane down", Group::Panes, || Box::new(MovePaneDown), &[at(WORKSPACE, &["alt-cmd-shift-down"])]),
     // GPUI names the Return key "enter"; the task's "cmd-shift-return" is this one.
     row("zoom-pane", "Zoom pane", Group::Panes, || Box::new(ZoomPane), &[at(WORKSPACE, &["cmd-shift-enter"])]),
+    // Option-Command-Shift-T draws the head of every pane whole for a few seconds (`workspace/glance.rs`): the same chord as Option-Command-B (the top bar's) with Shift.
+    row("glance-at-heads", tr_const!("Show the pane heads for a few seconds"), Group::Panes, || Box::new(GlanceAtHeads), &[at(WORKSPACE, &["alt-cmd-shift-t"])]),
     Row { quiet: false, ..row("next-attention", "Next pane that needs you", Group::GoTo, || Box::new(NextAttention), &[at(WORKSPACE, &["cmd-j"])]) },
     row("next-computer", "Next computer", Group::GoTo, || Box::new(NextMachine), &[at(WORKSPACE, &["ctrl-cmd-]"])]),
     row("previous-computer", "Previous computer", Group::GoTo, || Box::new(PreviousMachine), &[at(WORKSPACE, &["ctrl-cmd-["])]),
@@ -236,6 +238,9 @@ pub static ROWS: &[Row] = &[
     row("toggle-full-screen", tr_const!("Enter full screen"), Group::App, || Box::new(ToggleFullScreen), &[at(ANY, &["ctrl-cmd-f"])]),
     // Close window (b3536): Rex Beta's `cmd+shift+w` is `client.window.close`, and here Shift-Command-W is Close tab, so the window's key is Control-Command-W, in no context as Minimize's is.
     row("close-window", tr_const!("Close window"), Group::App, || Box::new(CloseWindow), &[at(ANY, &["ctrl-cmd-w"])]),
+    // Option-Command-B shows what the window hides at the top (the list's drawer, the strip of tabs, the top buttons) for a few seconds (`workspace/glance.rs`). Option-Command-T, the
+    // first thought, is New Terminal.
+    row("glance-at-bar", tr_const!("Show the bar for a few seconds"), Group::Look, || Box::new(GlanceAtBar), &[at(WORKSPACE, &["alt-cmd-b"])]),
     Row {
         quiet: false,
         ..row(

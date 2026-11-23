@@ -136,6 +136,8 @@ pub(super) const NOT_HEARD: &[(&str, &str)] = &[
     ("NextSearchResult", "it goes through the lines that a search of a pane's folder found: there is no pane, and nothing was searched"),
     ("PreviousSearchResult", "it goes through the lines that a search of a pane's folder found: there is no pane, and nothing was searched"),
     ("OpenGallery", "it lists the pictures of the Thread in front: there is no pane, and so no Thread"),
+    ("GlanceAtBar", "no list of tabs, strip of tabs or top buttons that hide is drawn in this window, so there is nothing to bring"),
+    ("GlanceAtHeads", "there is no pane in this window, so there is no head to draw whole"),
 ];
 
 impl Workspace {

@@ -129,6 +129,10 @@ impl Workspace {
             // The session of the pane that has the keyboard, into the fold of the Sessions list and out of it (`card/session_rows.rs`, b3700).
             Command::ArchiveSession => self.archive_open_session(true, cx),
             Command::UnarchiveSession => self.archive_open_session(false, cx),
+            // What the window hides at the top comes for a few seconds (`glance.rs`).
+            Command::GlanceAtBar => self.glance_at_the_bar(cx),
+            // The heads of the panes come for a few seconds (`glance.rs`).
+            Command::GlanceAtHeads => self.glance_at_the_heads(cx),
             Command::ToggleActivity => self.toggle_activity(cx),
             Command::ChangeInterfaceStyle => self.open_styles(window, cx),
             Command::Bigger => self.apply_font_size(self.font_size + FONT_STEP, cx),

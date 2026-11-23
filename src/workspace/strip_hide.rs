@@ -122,9 +122,10 @@ impl Workspace {
     }
 
     /// Whether something that belongs to the strip is open, so that it stays: the menu of a tab, the menu of its mark, a rename, a tab or a pane that is carried, the card of a tab, a menu that hangs
-    /// from the strip's own doors (`sidebar.menu`: the chip of the project, the plus).
+    /// from the strip's own doors (`sidebar.menu`: the chip of the project, the plus), a glance that a key asked for (`glance.rs`).
     fn strip_is_held(&self, cx: &gpui_kit::App) -> bool {
         self.sidebar.menu.is_some()
+            || self.bar_glance_holds()
             || self.mark_menu.is_some()
             || self.renaming.is_some()
             || self.sidebar.carry.is_some()
@@ -225,6 +226,8 @@ impl Workspace {
         if !self.strip_hides() {
             return;
         }
+        // A press ends a glance at the bar, so that what it brought goes as a strip goes that the pointer brought (`glance.rs`).
+        self.end_the_bar_glance();
         let place = self.strip_place(at, view);
         let hiding = &mut self.sidebar.hiding.strip;
         hiding.view = view;
@@ -281,6 +284,7 @@ impl Workspace {
         }
         let moment = self.strip_moment(cx);
         self.sidebar.hiding.strip.drawer.put_away(&moment);
+        self.end_the_bar_glance();
         cx.stop_propagation();
         cx.notify();
     }

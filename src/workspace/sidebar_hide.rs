@@ -250,10 +250,11 @@ impl Workspace {
     }
 
     /// Whether something that belongs to the drawer is open, so that it stays: the menu of a tab, the menu of its mark, a rename, a tab or
-    /// a pane that is carried, the drawer's own edge or divider being dragged, the card of a tab. The menus that hang from the drawer's own doors are `sidebar.menu` as the tab's is:
+    /// a pane that is carried, the drawer's own edge or divider being dragged, the card of a tab, a glance that a key asked for (`glance.rs`). The menus that hang from the drawer's own doors are `sidebar.menu` as the tab's is:
     /// the chip's menu of the projects (`strip_scope`), the `...` menu of the foot (`bar_menu`) and the funnel's and the plus's.
     fn drawer_is_held(&self, cx: &gpui_kit::App) -> bool {
         self.sidebar.menu.is_some()
+            || self.bar_glance_holds()
             || self.mark_menu.is_some()
             || self.renaming.is_some()
             || self.sidebar.carry.is_some()
@@ -355,6 +356,8 @@ impl Workspace {
         if !self.drawer_on() {
             return;
         }
+        // A press ends a glance at the bar, so that what it brought goes as a drawer goes that the pointer brought (`glance.rs`).
+        self.end_the_bar_glance();
         let side = self.tabs_side();
         let hiding = &mut self.sidebar.hiding;
         hiding.view = view;
@@ -414,6 +417,7 @@ impl Workspace {
         }
         let moment = self.hide_moment(cx);
         self.sidebar.hiding.drawer.put_away(&moment);
+        self.end_the_bar_glance();
         if self.rail_has_keys(window, cx) {
             self.focus_current(window, cx);
         }

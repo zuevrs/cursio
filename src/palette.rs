@@ -635,6 +635,13 @@ pub enum Command {
     ChangeLightTheme,
     /// The same for the side that is worn while the system is dark (`theme_dark`).
     ChangeDarkTheme,
+    /// What the window hides at the top comes for a few seconds, without the pointer going to find it: the list's drawer or the strip of the tabs that hide (`tabs_hide`) and the top
+    /// buttons that come under the pointer (`chrome_when_list_away`); each goes the way the pointer's goes when the time is over, and a press in a pane ends it at once
+    /// (`workspace/glance.rs`). Listed while the window hides something that is not on show. Its key is Option-Command-B on a Mac and it has none on Windows.
+    GlanceAtBar,
+    /// The head of every pane of the tab in front is drawn whole for a few seconds, as it is while a menu of the pane hangs from it, and each is as it was at rest when the time is over
+    /// (`workspace/glance.rs`). Its key is Option-Command-Shift-T on a Mac and it has none on Windows.
+    GlanceAtHeads,
 }
 
 impl Command {
@@ -869,6 +876,8 @@ impl Command {
         Command::GoToDirectory,
         Command::FilesFill,
         Command::CopyThreadLink,
+        Command::GlanceAtBar,
+        Command::GlanceAtHeads,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1107,6 +1116,8 @@ impl Command {
             Command::GoToDirectory => tr_const!("Go to folder..."),
             Command::FilesFill => tr_const!("Fill the window with the files panel"),
             Command::CopyThreadLink => tr_const!("Copy link to this Thread"),
+            Command::GlanceAtBar => tr_const!("Show the bar for a few seconds"),
+            Command::GlanceAtHeads => tr_const!("Show the pane heads for a few seconds"),
         }
     }
 
@@ -1405,6 +1416,8 @@ impl Command {
             Command::CloseWindow => "close-window",
             Command::FilesFill => "toggle-files-fill",
             Command::CopyThreadLink => "copy-thread-link",
+            Command::GlanceAtBar => "glance-at-bar",
+            Command::GlanceAtHeads => "glance-at-heads",
             Command::ZoomPane | Command::UnzoomPane => "zoom-pane",
             Command::PopOutPane | Command::ReturnPaneToSplit => "pop-out-pane",
             Command::Quit => "quit",
@@ -1747,6 +1760,8 @@ impl Command {
             Command::GoToDirectory => tr_const!("go to folder directory cd change dir chdir shell recent project path navigate"),
             Command::FilesFill => tr_const!("fill window whole screen expand maximize maximise full width wide panel files tree diff review zoom right enter exit leave restore"),
             Command::CopyThreadLink => tr_const!("copy link thread deeplink deep url address share agent session clipboard cursio open conversation chat"),
+            Command::GlanceAtBar => tr_const!("bar top buttons tabs tab list strip toolbar chrome peek glance show reveal hidden away hide moment few seconds"),
+            Command::GlanceAtHeads => tr_const!("pane heads header headers title bar buttons peek glance show reveal hidden away hide moment few seconds"),
         }
     }
 }

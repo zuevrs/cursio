@@ -172,6 +172,7 @@ const NEEDS_FOUND_LINES: &str = "goes through the lines that a search of the fil
 const A_SHEET_OF_PICTURES: &str = "opens a sheet over the window that lists the pictures of the Thread in front: the sheet is no part of the model";
 const THE_SAME_PANEL: &str = "opens the Sessions panel that the walk's `Sessions` opens, with the fold of its archived sessions open: the fold is the panel's own memory and its list reads the person's disk, no part of the model";
 const NEEDS_TWO_AGENTS: &str = "needs two tabs that have an agent in them; the panes of the walk are stand-ins that run none, so the command would only do nothing";
+const A_GLANCE: &str = "shows what the window keeps away at rest for a few seconds, and a clock and a timer of the window's own end it: the walk's window hides nothing at the top, and a drawing that comes and goes is no part of the model";
 
 /// Every command, and whether the walk draws it. No `_` arm: a new `Command` is placed here before it compiles.
 fn part_of(command: Command) -> Part {
@@ -303,6 +304,8 @@ fn part_of(command: Command) -> Part {
         CopyMode => Part::Out(A_PANE_MODE),
         // The tabs that the setting `hidden` takes out of every layout (his A1046b): the walk's window never has that setting, and what the command brings is a drawer over the panes, no part of the model.
         RevealTabs => Part::Out(ONLY_WHILE_HIDDEN),
+        // The two keys that show for a few seconds what the window keeps away at rest (`glance.rs`): the top bar's, and the heads of the panes.
+        GlanceAtBar | GlanceAtHeads => Part::Out(A_GLANCE),
         // The door to the archived sessions (`build201_tabs_calm` t4): left out so that the walk's draws, which are counted over the commands that are in, stay what they were.
         ArchivedSessions => Part::Out(THE_SAME_PANEL),
         // The key and the two lines of the palette that put the session of the pane in front into that fold and out of it (b3700).
