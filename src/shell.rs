@@ -1108,6 +1108,14 @@ impl Shell {
                     settings.update(cx, |settings, cx| settings.show_cursor_style(window, cx));
                 }
             }
+            // A line of the palette that is a row of the settings: the row's page, taken to the row, with its group of advanced settings open.
+            WorkspaceEvent::SettingRow { page, title, group } => {
+                self.open_settings(window, cx);
+                if let Some(settings) = &self.settings {
+                    let (page, title, group) = (*page, *title, *group);
+                    settings.update(cx, |settings, cx| settings.show_setting_row(page, title, group, window, cx));
+                }
+            }
             WorkspaceEvent::ChatAgents => {
                 self.open_settings(window, cx);
                 if let Some(settings) = &self.settings {

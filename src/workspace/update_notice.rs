@@ -381,6 +381,10 @@ pub(super) struct Notice {
     pub(super) install: Option<crate::win_install::Install>,
     /// The update from the window that a press of `Update` began, and how far it has got (`update_window.rs`).
     pub(super) inside: Option<super::update_window::Inside>,
+    /// Whether the window can be seen, as the window last said it (`update_window.rs`): true until it says that it cannot, which the update that goes by itself (`install_updates`) waits for.
+    pub(super) in_sight: bool,
+    /// The look at the window's visibility that keeps `in_sight` true to the facts: made with the first frame, and let go of with the window.
+    pub(super) sight: Option<gpui_kit::Subscription>,
 }
 
 impl Default for Notice {
@@ -409,6 +413,8 @@ impl Default for Notice {
             dirs: Vec::new(),
             install: None,
             inside: None,
+            in_sight: true,
+            sight: None,
         }
     }
 }

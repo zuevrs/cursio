@@ -1484,7 +1484,9 @@ mod translations {
         // Lowered by 392 more where the Computers, Customize and Terminal pages (`settings_ui/computers.rs`, `customize.rs`, `terminal_page.rs`, group B of the slice: 326 texts by the codemod, 66 by hand) went behind it: 1575 to 1183 (the scanner of this file said so); and by 1 more where the six slices met main (2026-11-22, `orb_i18n_batch`: the scanner said 1182): the row is 1182. Lowered by 1 more where the line under the levels of the Tools page (`Cursio adds N tools, about X tokens`, a `format!` that was bare English) went through `tr_f!` with the words that say what the count is of (A1061b item 4): 1181.
         // Raised by 3 to the new fact (the stacked batch of the wave, 2026-11-23, tables of f511): the Browser and Computers pack brought three bare texts into the files of this row, among them the refusals of the
         // rename of a computer (`config_edit/rename.rs`: they name the file's own `[[machine]]` entry and a person reads them under the rename box); the row is the true number (the scanner of this file said so).
-        ("Settings", 1184),
+        // Raised by 3 with the doors of the palette to the rows of Settings (b3180): the three titles of `settings_ui/rows.rs` (`HAS_ITS_OWN`: `Shape`, `Blink interval`, `Option as Meta`) are the names of
+        // the rows that a command of the palette is the door to already, matched against the table `rows.tsv` and never said to a person, so no `tr!` can hold them: 1181 to 1184 on its own, 1184 to 1187 on the stack (the scanner of this file said so).
+        ("Settings", 1187),
         // Lowered by 1 where the Q8 batch met main (the scanner of this file said so): 1293 to 1292; and by 5 more with the heads of the menu (b2593): 1287; by 1 more where the cards met the batches: 1280; and by 3 more with the tip of the send button (b2783): 1277.
         // Lowered by 44 where the body of the sheet of an agent's settings (`chat_ui/agent_sheet.rs`, which drew it in a window over the Thread) left (`agent_page_retire`): what it said in bare
         // English is gone, and what the page of an agent says in its place is asked for through `tr!`; the row is 1277 to 1233 (the scanner of this file said so).
@@ -1533,7 +1535,8 @@ mod translations {
         // Raised by 2 with the pictures of a Thread (the key table and the key contexts): the chord `cmd-shift-'` of Show the pictures of this Thread (the scanner reads an apostrophe as a sign of prose, not of the
         // name of a key) and the key context `PictureGallery` stand bare, as the chords with a sign and the other key contexts of those files do, and they are no text of the window: 762 to 764 on its own, 775 to 777 on the stack. The two reasons
         // that the Windows table gives for a command with no key there are written in lower case with no sign but the apostrophe, as the older ones of its rows are, and so they add nothing.
-        ("Other window files", 777),
+        // Raised by 1 with Archive session (b3700): the title of its row of the key table (`keymap/table.rs`, bare as the rows beside it are): 767 to 768 on its own, 777 to 778 on the stack (the scanner of this file said so).
+        ("Other window files", 778),
         ("Palette", 24),
         // MENDED to the new fact (design58_rail_modern_look over b1663): the card's old caption (`hint_of`), the line of facts and the glyph buttons' tips went out with the new head, chips and foot; the eight texts of the old caption that b1663 had moved to the table of keys leave only once, so the row is the pick's own count, 360 to 356, which is 4 above the 352 that stood before it.
         // Lowered by 7 with the one folded row over what stands under an agent (his A991g, 2026-11-18): the block `Agents`, its rows and the line of the subagents that a turn started went out of the card, and what the

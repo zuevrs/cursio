@@ -27,7 +27,14 @@ impl Workspace {
             self.close_palette(window, cx);
             return;
         }
-        self.open_one("", window, cx);
+        // With `palette_keeps_text` it opens with the words of the last time in it, selected so that the first letter typed takes their place (b3632).
+        let kept = if self.config.palette_keeps_text { self.goto.typed.clone() } else { String::new() };
+        self.open_one(&kept, window, cx);
+        if !kept.is_empty()
+            && let Some(palette) = self.palette.clone()
+        {
+            palette.update(cx, |palette, cx| palette.select_typed(window, cx));
+        }
     }
 
     /// Opens the one search (tabs, sessions, files, commands, history and what the palette always had), with `query` typed in it.
@@ -245,6 +252,13 @@ impl Workspace {
     }
 
     pub(super) fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // What was typed in the one search is kept for the next time, when the file asks for it (`palette_keeps_text`); in the window's memory only.
+        if self.config.palette_keeps_text
+            && let Some(palette) = &self.palette
+            && palette.read(cx).is_one()
+        {
+            self.goto.typed = palette.read(cx).typed(cx);
+        }
         // A scheme the picker was only trying on goes back to the one in use.
         self.end_preview(window, cx);
         self.palette = None;
@@ -635,6 +649,9 @@ impl Workspace {
                     Command::NextSearchResult | Command::PreviousSearchResult => self.goto.text_hits.is_some(),
                     // The gallery lists the pictures of a Thread: the pane in front has to be one.
                     Command::OpenGallery => front.is_some_and(|tab| self.panes.get(&tab.focused).is_some_and(Pane::shows_chat)),
+                    // The fold of the Sessions list takes the session of the pane in front and gives it back (b3700): one line for each end, by where the session stands now.
+                    Command::ArchiveSession => self.focused_session_archived(cx) == Some(false),
+                    Command::UnarchiveSession => self.focused_session_archived(cx) == Some(true),
                     // More lines are opened in a change that is open over the panes and has some to open.
                     Command::ShowMoreLines => self.peek_can_show_more(),
                     // The file that is open in the viewer, on this Mac, is the one that is shown at a revision.
@@ -750,6 +767,8 @@ impl Workspace {
         entries.extend(self.key_mode_rows());
         // The switches of the Terminal and Notifications pages: `set bell`.
         entries.extend(self.setting_rows());
+        // The rows of every page of the settings that no switch is the door to, each by its name: nothing typed lists one (`settings_ui::rows`).
+        entries.extend(self.setting_doors());
         let machines = self.machines.read(cx);
         let this_mac = self.this_mac_label();
         // This Mac, when it is not the one in front, comes first; the other computers, the ones that are open and the ones that are not, stand in the order
@@ -895,6 +914,8 @@ impl Workspace {
             Choice::More { .. } | Choice::Prefix(_) => {}
             // A switch of the Terminal or Notifications page, set to what the row said.
             Choice::Setting { id, to } => self.run_setting(&id, to, cx),
+            // A row of a page of the settings: Settings open at it (`setting_commands.rs`).
+            Choice::SettingRow { page, title, group } => self.run_setting_row(page, title, group, cx),
             Choice::Prompt(name) => self.use_prompt(&name, window, cx),
             Choice::RecentPath(path) => self.insert_recent_path(&path, window, cx),
             // The agent's own screen joined to a session that runs, or one line of why not (`card/join.rs`): its door is asked again now.

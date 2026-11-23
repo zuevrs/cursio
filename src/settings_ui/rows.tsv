@@ -1,0 +1,248 @@
+# The rows of the settings pages that the palette opens Settings at, by their names (`settings_ui/rows.rs`). Made from the rows that the pages list by the test
+# `window_tests/setting_doors.rs`; when a page gains or loses a row, `CURSIO_BLESS=1 cargo test --locked --release --features offscreen setting_doors` makes it again.
+# One line for a row: the page, the group of advanced settings that it sits behind (a dash for none) and its title, with a tab between them.
+general	-	New tab opens
+general	-	Show app icon
+general	-	Open Cursio at login
+general	-	Keep the Mac awake
+general	-	Display language
+general	-	Ask before archiving a session
+general	-	Ask before closing a running terminal
+general	-	Ask before unpinning a tab
+general	-	Hide emails and custom model names
+appearance	-	Theme
+appearance	-	Color scheme
+appearance	-	Tabs
+appearance	-	Interface size
+appearance	-	Density
+appearance	-	Pane style
+appearance	-	Light
+appearance	-	Dark
+appearance	-	Agent icons
+appearance	-	Tab icon colour
+appearance	-	Shell icons
+appearance	-	File icons
+appearance	-	Tab details
+appearance	-	Tab position
+appearance	-	Tab list
+appearance	-	Resize the window with the tab list
+appearance	-	Bar when the list is away
+appearance	-	Model under Threads
+appearance	-	Interface style
+appearance	-	Buttons
+appearance	-	Scheme editor
+appearance	-	Empty Thread background
+appearance	-	Text contrast
+appearance	-	Import from another terminal
+appearance	-	Button order
+appearance	-	Diff colours
+appearance	-	Glass amount
+appearance	-	Interface font
+appearance	-	Pane head
+appearance	-	Reduce motion
+appearance	-	Text smoothing
+appearance	-	Tint with theme
+notifications	-	Banners
+notifications	-	Dock badge
+notifications	-	Dock badge counts
+notifications	-	Sound volume
+notifications	-	How each state is told
+notifications	-	Stay quiet in a Focus
+notifications	-	Bell
+notifications	-	Messages from programs
+notifications	-	When a command ends
+notifications	-	Say how it ended
+notifications	-	An agent that goes quiet
+notifications	-	Buttons on banners
+notifications	-	Tell me when a limit resets
+notifications	-	Go on when a limit resets
+notifications	-	Warn when a limit is near
+notifications	-	Sound on an error
+notifications	-	Sound when done
+notifications	-	Sound when it needs you
+notifications	-	Sound when working
+notifications	-	Test notification
+shortcuts	-	Show Cursio
+shortcuts	-	Quick Entry
+shortcuts	-	Click on the menu bar icon
+shortcuts	-	Answer agents
+shortcuts	-	Point at the screen
+shortcuts	-	Talk after the picture
+shortcuts	-	Next agent that waits
+shortcuts	-	Preset
+shortcuts	-	Prefix
+shortcuts	-	Key sequence hints
+shortcuts	-	Keep the last text in the palette
+shortcuts	-	Restore all defaults
+shortcuts	-	Filter
+dictation	-	Dictation
+dictation	-	Dictation key
+dictation	-	The key works as
+dictation	-	Press Return after the words
+dictation	-	Recognize on this Mac
+dictation	-	Language
+dictation	-	Input device
+dictation	-	Words that send
+projects	-	Project folders
+projects	-	Editor
+projects	-	Worktree for each new Task
+projects	-	Clean up merged Tasks
+projects	-	Branch prefix
+projects	-	Commands of a Worktree
+projects	-	Remove agent Co-Authored-By line
+projects	-	Show ignored files
+projects	-	Worktree folder
+terminal	-	Copy on select
+terminal	-	Flash copied text
+terminal	-	Ask before pasting several lines
+terminal	-	Let programs copy to the clipboard
+terminal	-	Open web links in
+terminal	-	Links that open apps
+terminal	-	Trusted links
+terminal	-	Option as Meta
+terminal	-	Secure Keyboard Entry
+terminal	-	Protect password prompts
+terminal	-	Prefer generated titles
+terminal	-	Make hard-to-read colours readable
+terminal	-	Force theme palette for text
+terminal	-	Visual bell
+terminal	-	Horizontal padding
+terminal	-	Vertical padding
+terminal	-	Smooth scrolling
+terminal	-	Overscroll
+terminal	-	Scroll speed
+terminal	-	Scrollbar
+terminal	-	Scrollback lines
+terminal	-	Command line
+terminal	-	Show the rest of a command
+terminal	-	Tab menu
+terminal	-	Save each command at once
+terminal	-	Let shells say where commands are
+terminal	-	Mark each command
+terminal	-	Fold old prompts
+terminal	-	Echo at once on remote panes
+terminal	-	Format JSON
+terminal	-	Fold stack frames
+terminal	-	Fold long output
+terminal	terminal	History file
+terminal	-	Family
+terminal	-	Size
+terminal	-	Line height
+terminal	-	Ligatures
+terminal	-	Weight
+terminal	-	Cell width
+terminal	-	Thicker text
+terminal	-	Fallback fonts
+terminal	-	Font preview
+terminal	-	Shape
+terminal	-	Blink
+terminal	-	Blink speed
+terminal	-	Blink interval
+terminal	-	Fade
+terminal	-	Cursor trail
+terminal	-	Cursor glow
+terminal	-	Match the program's background
+terminal	-	Padding colour
+terminal	-	Extended palette
+terminal	-	Round selection corners
+terminal	-	Selection colours
+terminal	-	Keep panes even
+terminal	-	Fade panes that are not in front
+terminal	-	Amount of the fade
+terminal	-	Fade panes when the window is in the back
+terminal	-	Line round the pane in front
+terminal	-	Palette colour for the line
+terminal	-	Strength of the line
+terminal	-	Movement of the line
+terminal	-	Focus follows mouse
+terminal	-	Keep each pane’s history on disk
+terminal	-	Terminal command
+terminal	-	Code font
+terminal	-	Code size
+terminal	-	Match the head
+terminal	-	Thinner text
+agents	-	Agents on this computer
+agents	-	How it starts
+agents	-	Cursio in the agent
+agents	-	What it has
+agents	-	Sessions
+agents	-	Homepage and command
+agents	-	Profiles
+agents	-	Find an agent
+agents	agents	Let agents control Cursio
+agents	agents	Note at the start of a session
+agents	agents	Tell it where it is
+agents	agents	Tell it how to act
+agents	agents	Tell it about plugins
+agents	agents	Tell it about pictures
+agents	agents	Tell it who is writing
+agents	agents	Agents name their tabs
+agents	agents	Agents may start agents
+agents	agents	Levels down
+agents	agents	Agents each
+agents	agents	Threads working at once
+agents	agents	Helpers open
+agents	agents	Close finished helpers
+agents	agents	Let agents bring a tab to the front
+agents	agents	Custom instructions
+agents	agents	Keep a checkpoint at each turn
+agents	agents	Checkpoint limits
+agents	agents	Search the words of Threads
+agents	agents	Show thinking
+agents	agents	Calls in a Thread
+agents	agents	Hide calls
+agents	agents	New message at the top
+agents	agents	Retry when the server fails
+agents	agents	Let idle Threads sleep
+agents	agents	When I switch agent, carry
+agents	agents	Send a message with
+agents	agents	While the agent works
+agents	agents	Thread width
+agents	agents	Wrap long lines
+agents	agents	Carry on agents after a restart
+agents	agents	Ask before an old Thread
+agents	agents	Draw visuals in replies
+agents	agents	Add a Thread agent
+agents	agents	Programs to follow
+agents	agents	Agents in the palette
+agents	agents	Offer to compact a quiet Thread
+rail	-	Show
+rail	-	Side
+rail	-	Position
+rail	-	Take an answer back for
+rail	-	Show agents started outside Cursio
+rail	-	Keys for the tiles
+rail	-	Taps for the pull
+rail	-	Peeks
+rail	-	Idle processes in activity
+rail	-	Each process in a tab
+rail	-	Fill the strip
+rail	-	Tab numbers
+rail	-	Tab icon bounce
+tools	-	What agents may do
+tools	-	Threads in Cursio and each agent
+tools	tools	Try it now
+tools	tools	Browser
+tools	tools	Open browser panel
+tools	tools	Browsers found
+tools	tools	Browser profile
+tools	tools	Show Claude Code's limits
+tools	tools	Tell the agent where it runs
+tools	tools	Default zoom
+tools	tools	Search engine
+computers	-	Your computers
+computers	-	Add a computer
+computers	-	Name this Mac
+computers	-	Only online
+computers	-	SSH agent
+about	-	Version
+about	-	Server
+about	-	Look for updates
+about	-	Download updates
+about	-	Update channel
+about	-	Press Return for me when I update an agent
+about	-	Settings file
+about	-	Guide
+about	-	List of settings
+about	-	Open source licenses
+about	-	Send feedback

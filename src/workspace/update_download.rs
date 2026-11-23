@@ -85,6 +85,8 @@ impl Workspace {
     /// Starts the download that is wanted, when one is, and none is under way: the one place that asks `download::due`.
     pub(super) fn update_download_start(&mut self, cx: &mut Context<Self>) {
         self.update_download_begin(false, cx);
+        // A file that is whole already (an earlier look fetched it) is where the update that goes by itself begins (`install_updates`, `update_window.rs`).
+        self.update_auto(cx);
     }
 
     /// `update_download_start`, or (`asked`) the download that a press of `Update` asks for on Windows (`update_window.rs`): the person has said they want the file now, so it is
@@ -184,6 +186,7 @@ impl Workspace {
         self.update.see_download();
         self.update_changed(cx);
         self.update_inside_file(cx);
+        self.update_auto(cx);
         cx.notify();
     }
 

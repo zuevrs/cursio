@@ -718,19 +718,48 @@ impl Workspace {
     /// press: how the session stood before it is kept in the button (`Edit::Archiving`), so that the next press has a line of its own.
     pub(super) fn toggle_session_archive(&mut self, item: &Item, cx: &mut Context<Self>) {
         let archive = !self.files.card.marks.standing(&item.key, item.at).in_the_fold();
-        // Putting a session away asks first where the person turned that on; taking it out of the fold never does.
-        if archive && !self.archive_goes(&item.key, cx) {
+        self.set_session_archived(&item.key, archive, cx);
+    }
+
+    /// Puts the session `key` in the fold, with the line that says so and its Undo, or takes it out of it: what a press of Archive on a row does (`toggle_session_archive`), and what the key and the
+    /// palette's lines do for the session of the pane that has the keyboard (`archive_open_session`).
+    fn set_session_archived(&mut self, key: &str, archive: bool, cx: &mut Context<Self>) {
+        // Putting a session away asks first where the person turned that on, by whichever way it is put away; taking it out of the fold never does.
+        if archive && !self.archive_goes(key, cx) {
             return;
         }
-        let before = self.files.card.marks.archiving(&item.key);
-        self.mark_session(&item.key, Edit::Archive(archive), cx);
+        let before = self.files.card.marks.archiving(key);
+        self.mark_session(key, Edit::Archive(archive), cx);
         if archive {
             let said = tr!(if self.files.card.in_list.get() { ARCHIVED_IN_THE_LIST } else { ARCHIVED });
-            self.notice_offering(said, notice::Action::UndoArchive { key: item.key.clone(), before }, cx);
+            self.notice_offering(said, notice::Action::UndoArchive { key: key.to_string(), before }, cx);
             // The key that takes it back (Command-Z, `undo_last_archive`) has it for seven seconds, two more than the line.
-            self.files.card.archived_lately.pressed(session_archive_history::Pressed { key: &item.key, before }, widgets::now());
+            self.files.card.archived_lately.pressed(session_archive_history::Pressed { key, before }, widgets::now());
             cx.emit(WorkspaceEvent::Tell(said.to_string()));
         }
+    }
+
+    /// The key `Archive session` and the palette's lines ask the same thing (`Command::ArchiveSession`, `Command::UnarchiveSession`).
+    pub(in crate::workspace) fn on_archive_session(&mut self, _: &ArchiveSession, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(crate::palette::Command::ArchiveSession, window, cx);
+    }
+
+    /// The session of the pane that has the keyboard is put in the fold (`archive`) or taken out of it, as a press on its row does (b3700; Cursor's `archiveActiveAgent` and `unarchiveActiveAgent`). The pane
+    /// is not closed, and the Worktree is not touched: `Archive task` is another command. A pane whose agent has not said its session yet has none to put away, and the window says so.
+    pub(in crate::workspace) fn archive_open_session(&mut self, archive: bool, cx: &mut Context<Self>) {
+        match self.focused_session_key(cx) {
+            Some(key) => self.set_session_archived(&key, archive, cx),
+            None => {
+                let words = if archive { tr!("This pane has no session yet to put away") } else { tr!("This pane has no session yet to take out of the fold") };
+                cx.emit(WorkspaceEvent::Tell(words.to_string()));
+            }
+        }
+    }
+
+    /// Whether the session of the pane that has the keyboard is archived, or none while the pane has no session: what the palette offers `Archive session` and `Unarchive session` by.
+    pub(in crate::workspace) fn focused_session_archived(&self, cx: &gpui_kit::App) -> Option<bool> {
+        let key = self.focused_session_key(cx)?;
+        Some(self.files.card.marks.archived(&key))
     }
 
     /// The Undo of the line that follows a press of Archive: the session stands as it did before that press, its row in the place that
@@ -2749,6 +2778,10 @@ mod session_archive_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "ask_archive_tests.rs"]
 mod ask_archive_tests;
+// The session of the pane that has the keyboard, put in the fold and taken out by the key and the palette's two lines (b3700).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "archive_open_session_tests.rs"]
+mod archive_open_session_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "escape_layers_tests.rs"]

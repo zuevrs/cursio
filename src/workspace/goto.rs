@@ -62,6 +62,8 @@ pub(super) struct Goto {
     waiting_hits: Vec<(PaneId, session_index::Words, usize)>,
     /// The lines of the files that the search listed when one of them was picked, and which of them that was (`text_hits.rs`).
     pub(super) text_hits: Option<super::text_hits::TextHits>,
+    /// What was typed in the one search when it was put away last, for the palette that opens with it (`palette_keeps_text`, b3632). Only in the window's memory: nothing of it is written.
+    pub(super) typed: String,
 }
 
 #[cfg(test)]
@@ -90,6 +92,7 @@ impl Goto {
             reading_words: None,
             waiting_hits: Vec::new(),
             text_hits: None,
+            typed: String::new(),
         }
     }
 

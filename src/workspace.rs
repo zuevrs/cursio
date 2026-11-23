@@ -244,6 +244,9 @@ mod update_card_tests;
 // The card of the update from the window in its three states, at 520 and 720 points (build238, item 6).
 #[cfg(all(test, feature = "offscreen"))]
 mod update_window_tests;
+// The update that goes by itself (`install_updates`, b3517): what it begins, what it waits for and what it leaves alone.
+#[cfg(all(test, feature = "offscreen"))]
+mod update_auto_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod update_agents_tests;
 // A newer Droid, Devin CLI, Hermes Agent and dsh get their row, one test for each kind of feed (`Text`, `Manifest`, `GithubTag`, `Npm`).
@@ -680,6 +683,9 @@ mod setting_commands;
 // What those commands do through the real keys of the palette, and with two windows (`build106`, t3).
 #[cfg(all(test, feature = "offscreen"))]
 mod setting_commands_tests;
+// The doors of the palette to the rows of the settings pages, through its real keys (b3180).
+#[cfg(all(test, feature = "offscreen"))]
+mod setting_door_tests;
 // The two interface styles in the window: the page of two names, the pick, `Toggle Glass` (`build119` t1).
 #[cfg(all(test, feature = "offscreen"))]
 mod interface_style_tests;
@@ -1105,6 +1111,12 @@ mod model_hidden;
 // Quick Look of the links on the screen, in a window (b3544).
 #[cfg(all(test, feature = "offscreen"))]
 mod quick_look_window_tests;
+// The next filter of the palette through the real keys (b3577).
+#[cfg(all(test, feature = "offscreen"))]
+mod palette_filter_tests;
+// The palette that opens with the words of the last time (b3632), through the real keys.
+#[cfg(all(test, feature = "offscreen"))]
+mod palette_keeps_text_window_tests;
 // The View menu's submenus of choices in a window: the ticks follow the file, a line asks the door that Customize View asks (b3181).
 #[cfg(all(test, feature = "offscreen"))]
 mod view_menu_tests;
@@ -1790,6 +1802,8 @@ pub enum WorkspaceEvent {
     OpenDiagnostics,
     /// The dialog that brings another terminal's settings and colours along is to be opened (the palette's `Import theme file...`).
     ImportThemeFile,
+    /// The settings are to be opened at a row of a page, which is lit, with the group of advanced settings that holds it open (the palette's line for each row, `settings_ui::rows`, b3180).
+    SettingRow { page: crate::settings_ui::Page, title: &'static str, group: Option<&'static str> },
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}
@@ -2820,6 +2834,8 @@ impl Render for Workspace {
         self.follow_projects(cx);
         // What GitHub and git say of the branch of each folder that a Thread is shown in (the chip over the field).
         self.branch_follow(window, cx);
+        // Whether the window can be seen, for the update that goes by itself (`install_updates`).
+        self.update_sight(window, cx);
         self.sync_window_title(window, cx);
         // The sidebar, when the tabs are in it, takes the left or the right of the window from top to bottom (`tabs_side`): `edges` says how much at each,
         // and everything beside it is laid out from them (`tabs_side::room`). `left` is what is taken at the left, which is the whole list at the left.
@@ -3004,6 +3020,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_zoom))
             .on_action(cx.listener(Self::on_toggle_full_screen))
             .on_action(cx.listener(Self::on_quick_look))
+            .on_action(cx.listener(Self::on_archive_session))
             .on_action(cx.listener(Self::on_place_tabs))
             .on_action(cx.listener(Self::on_pick_scheme))
             .on_action(cx.listener(Self::on_style_panes))

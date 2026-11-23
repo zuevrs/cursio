@@ -135,6 +135,7 @@ shift-f6	cursio::FocusPreviousArea	Workspace
 alt-f6	cursio::FocusNextArea	Terminal
 alt-shift-f6	cursio::FocusPreviousArea	Terminal
 cmd-y	cursio::QuickLook	Workspace
+cmd-shift-e	cursio::ArchiveSession	Chat
 cmd-1	cursio::SelectTab(0)	Workspace
 cmd-2	cursio::SelectTab(1)	Workspace
 cmd-3	cursio::SelectTab(2)	Workspace

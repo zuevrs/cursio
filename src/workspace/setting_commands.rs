@@ -8,7 +8,7 @@
 
 use super::*;
 use crate::palette::Entry;
-use crate::settings_ui::switches;
+use crate::settings_ui::{Page, rows, switches};
 
 impl Workspace {
     /// A row for each switch, by the state it is in. A switch that hangs under another that is off says so under its title.
@@ -17,6 +17,17 @@ impl Workspace {
             .iter()
             .map(|fact| Entry::setting(&fact.id, &fact.title, fact.to, &fact.words, fact.page, fact.blocked))
             .collect()
+    }
+
+    /// A line for each row of the settings pages that no switch and no command of its own is the door to (`settings_ui::rows`, b3180): found by the name of the row, never listed at rest, and a pick
+    /// takes Settings to the row. The pages are in the order of the table, which `set ` keeps.
+    pub(super) fn setting_doors(&self) -> Vec<Entry> {
+        rows::listed().into_iter().map(|door| Entry::setting_row(door.page, door.page_title(), door.title, door.group)).collect()
+    }
+
+    /// What a door does: Settings open at the page of the row, the row lit, and the group of advanced settings that holds it open (`Shell`, `SettingsView::show_setting_row`).
+    pub(super) fn run_setting_row(&mut self, page: Page, title: &'static str, group: Option<&'static str>, cx: &mut Context<Self>) {
+        cx.emit(WorkspaceEvent::SettingRow { page, title, group });
     }
 
     /// What a row of a switch does: it sets the switch to the state the row said. Where the switch hangs under another that is off, nothing

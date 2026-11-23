@@ -601,6 +601,10 @@ impl Workspace {
             // On: what is wanted starts now. Off: a download that waits is let go of, one that is under way ends.
             self.update_download_switched(new.downloads(), cx);
         }
+        if new.install_updates && !old.install_updates {
+            // On: an update that is whole, or ready, goes on at once where the window cannot be seen (`update_window.rs`).
+            self.update_auto(cx);
+        }
         if new.search_threads_mb() != old.search_threads_mb() {
             // Off: nothing of what was said in the Threads is kept, here or on the disk. On, or another size: the next search reads again.
             if new.search_threads() {

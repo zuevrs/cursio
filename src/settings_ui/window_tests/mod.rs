@@ -612,3 +612,9 @@ mod diagnostics_storage;
 
 // Settings, Dictation: the block `Words that send` (b3379).
 mod send_words_row;
+// The switch `Keep the last text in the palette` of the Keyboard page (b3632): off until the file says `palette_keeps_text = true`, and a press picks the other end.
+mod palette_keeps_text_row;
+// The table of the doors of the palette is what the pages list, and a door takes its page to its row and lights it (b3180).
+mod setting_doors;
+// The switch `Install updates automatically` of the About page (b3517): a PC's alone, off until the file says `install_updates = true`, and a press picks the other end.
+mod install_updates_row;
