@@ -21,6 +21,8 @@ pub(super) struct FormatBar {
     pressing: bool,
     /// The buttons of the bar as the last frame drew them, which is what the arrows walk along; none where it was not drawn.
     drawn: Vec<Action>,
+    /// What the last frame that wanted the bar measured: a number for the words of the field, the selection, and where the field said that those words stand.
+    measured: std::cell::RefCell<Option<(u64, Range<usize>, Option<Bounds<Pixels>>)>>,
 }
 
 impl ChatView {
@@ -44,8 +46,6 @@ impl ChatView {
             field.replace(edit.insert.clone(), window, cx);
             field.set_selected_range(edit.select.clone(), cx);
         });
-        // The field draws its new words in the frame that follows, and the bar stands by them: it is drawn again once they are there.
-        cx.on_next_frame(window, |_, _, cx| cx.notify());
         true
     }
 
@@ -178,7 +178,15 @@ impl ChatView {
         if !prompt_marks::allows(&text, selection.clone()) {
             return None;
         }
-        let bounds = field.range_to_bounds(&selection)?;
+        // The field says where words stand by the layout of the frame before: in the frame after its words changed (a command, an undo) or it moved them, the place is the
+        // old one. One more frame follows while what this frame measured is not what the one before measured, and none once it is, as the bar of the field does (`slots/row.rs`).
+        let bounds = field.range_to_bounds(&selection);
+        let now = (fingerprint(&text), selection.clone(), bounds);
+        let before = self.format.measured.replace(Some(now.clone()));
+        if before.is_some_and(|(words, was, place)| words != now.0 || (was == selection && place != bounds)) {
+            window.request_animation_frame();
+        }
+        let bounds = bounds?;
         let (x, y) = (f32::from(bounds.origin.x), f32::from(bounds.origin.y));
         let (wide, high) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
         let (left, right) = (x.min(x + wide), x.max(x + wide));
@@ -261,4 +269,12 @@ impl ChatView {
             .into_any_element(),
         )
     }
+}
+
+/// A number that tells whether the words of the field are the same words as the last time (not a secret, and not stored: it is never read back from anywhere).
+fn fingerprint(text: &str) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    text.hash(&mut hasher);
+    hasher.finish()
 }
