@@ -6153,7 +6153,7 @@ mod shape_choices_tests;
 #[cfg(test)]
 mod ssh_config_row_tests;
 // `⌘↵` on the row of a command whose key can be changed asks for the recorder of that key, and the foot says so (Rex Beta's `⌘↵ Change Keybinding`).
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 mod rebind_foot_tests;
 // `Change cursor style`, the neighbour of `Change cursor blink interval`: its title, the words that find it, and that it has no key and opens no list.
 #[cfg(test)]

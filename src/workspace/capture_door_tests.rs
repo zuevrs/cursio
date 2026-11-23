@@ -50,7 +50,9 @@ fn a_capture_is_a_card_in_the_draft_of_the_thread_and_nothing_is_said_to_the_age
         let attached = chat.attached();
         assert_eq!(attached.len(), 2, "the capture is a card of the message that is being written, and the window is the chip beside it: {attached:?}");
         assert_eq!(attached[0], shot.path.to_string_lossy());
-        assert!(attached[1].starts_with(&*crate::chat::context_dir().to_string_lossy()) && attached[1].contains("/window-"), "the chip is a file of the folder of the chips: {attached:?}");
+        // The name of the file is read from the path as a path (`file_name`) and not looked for in its text after a `/`: a path on Windows has `\` there.
+        let name = std::path::Path::new(&attached[1]).file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        assert!(attached[1].starts_with(&*crate::chat::context_dir().to_string_lossy()) && name.starts_with("window-"), "the chip is a file of the folder of the chips: {attached:?}");
         assert_eq!(chat.chips(), ["window: Notes \u{b7} Shopping list"], "called by the app and the title of the window that the key took");
         // The words of the window were asked for, and they are in the file under the chip, which is what the agent reads of it.
         let under = std::fs::read_to_string(&attached[1]).expect("the file under the chip");

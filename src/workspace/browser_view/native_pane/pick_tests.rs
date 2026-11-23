@@ -3,15 +3,24 @@
 //! view (that is a script on a real one, `browser_native_gui.sh`); this is what the window does around it: the picker is over when the page has answered, the page's container stays where
 //! the page's card put it, and a control outside the page still takes its press. The card of rows under the address field is put away by Escape and by a press elsewhere (his A1062e); where
 //! it hangs is read from the real view by `browser_native_gui.sh`.
-use super::scene_tests::{SEEN, Scene, press, rows_now, the_field_has_the_keyboard, type_in_the_field, with_pages_seen};
+use super::scene_tests::{SEEN, press, rows_now, type_in_the_field, with_pages_seen};
 use super::*;
-use crate::browser::native::model::TabId;
-use crate::browser::native::pick as picker;
-use crate::workspace::float_window_tests::settle;
 use crate::workspace::popover_kit as kit;
-use gpui_kit::{AnyWindowHandle, TestAppContext};
+use gpui_kit::TestAppContext;
+// What only the tests of a Mac use (they are `cfg(target_os = "macos")`) stands under the same cfg: nothing is left unused where they are not built.
+#[cfg(target_os = "macos")]
+use super::scene_tests::{Scene, the_field_has_the_keyboard};
+#[cfg(target_os = "macos")]
+use crate::browser::native::model::TabId;
+#[cfg(target_os = "macos")]
+use crate::browser::native::pick as picker;
+#[cfg(target_os = "macos")]
+use crate::workspace::float_window_tests::settle;
+#[cfg(target_os = "macos")]
+use gpui_kit::AnyWindowHandle;
 
 /// A window with a Browser tab in front, a page open in it and the keyboard with the page: what a person has when they begin to pick.
+#[cfg(target_os = "macos")]
 fn with_the_page_in_front(cx: &mut TestAppContext) -> Scene {
     let scene = with_pages_seen(cx, &[]);
     // The scene opens the address field; Escape with no words typed gives the keyboard to the page, as it does for a person.
@@ -20,6 +29,7 @@ fn with_the_page_in_front(cx: &mut TestAppContext) -> Scene {
     scene
 }
 
+#[cfg(target_os = "macos")]
 fn tab_and_nonce(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> (TabId, String) {
     cx.update(|cx| {
         let native = ws.read(cx).browser.native.as_ref().expect("the pages are native");
@@ -28,6 +38,7 @@ fn tab_and_nonce(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> (TabId, Str
 }
 
 /// What the script of the pick says when an element was clicked in the page (`browser::native::pick::decode`).
+#[cfg(target_os = "macos")]
 fn the_page_says_an_element_was_picked(nonce: &str, shift: bool) -> String {
     serde_json::json!({
         "k": "pick", "nonce": nonce, "x": 40, "y": 60, "shift": shift, "vw": 900, "vh": 600,
@@ -45,10 +56,12 @@ fn the_page_speaks(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity
     settle(cx, handle);
 }
 
+#[cfg(target_os = "macos")]
 fn picker_is_on(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> bool {
     cx.update(|cx| ws.read(cx).browser.annotate.is_on())
 }
 
+#[cfg(target_os = "macos")]
 fn foot_now(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> Option<String> {
     cx.update(|cx| ws.read(cx).browser.said.as_ref().map(|(said, _)| said.clone()))
 }

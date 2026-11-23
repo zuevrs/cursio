@@ -2,7 +2,7 @@
 //! and no other. The window that draws it is `window_tests/page_picture.rs`.
 
 use super::*;
-use crate::chat_ui::page_picture::{names_a_page_picture, of_turn};
+use crate::chat_ui::page_picture::{names_a_page_picture, of_turn, of_turn_now};
 
 const SHOT: &str = "mcp__cursio__browser_screenshot";
 
@@ -101,6 +101,18 @@ fn a_row_that_is_in_sight_at_rest_is_not_shown_again() {
 }
 
 #[test]
+fn a_line_of_work_that_was_opened_shows_the_row_of_the_call_and_the_end_of_the_turn_does_not_show_its_picture_again() {
+    // The work is the items 1 to 3, one line that is shut at rest. `open` is what the view says of a run (`ChatView::run_open`): the item that it begins at, and whether it is shut at rest.
+    let items = vec![user(), opened("a"), shot("b", "page.png"), opened("c"), said(), footer()];
+    let slots = slots_of(&items);
+    assert!(slots[1].shut && matches!(slots[1].shown, Shown::Run(_)), "the work is one shut line: {:?}", slots[1]);
+    assert_eq!(of_turn(&items, &slots, 5), Some("file:///kept/page.png"), "at rest the line is shut");
+    assert_eq!(of_turn_now(&items, &slots, 5, |_, _| false), Some("file:///kept/page.png"), "the line is shut");
+    assert_eq!(of_turn_now(&items, &slots, 5, |first, _| first == 1), None, "the line was opened: the row of the call has the picture");
+    assert_eq!(of_turn_now(&items, &slots, 5, |first, _| first == 7), Some("file:///kept/page.png"), "a line that begins at another item is open and this one is not");
+}
+
+#[test]
 fn what_is_no_picture_of_a_page_or_did_not_go_well_is_not_the_end_of_the_turn() {
     let turn = |taken: Item| vec![user(), opened("a"), taken, said(), footer()];
     assert_eq!(page(&turn(call("b", "mcp__cursio__screen_screenshot", Some("screen.png")))), None, "a picture of the screen");
@@ -136,4 +148,49 @@ fn the_name_of_a_call_says_a_picture_of_a_page_as_each_agent_words_it() {
     for title in ["mcp__cursio__screen_screenshot", "mcp__cursio__browser_snapshot", "mcp__cursio__browser_open", "Read screenshot.png", "Bash"] {
         assert!(!names_a_page_picture(title), "{title}");
     }
+}
+
+#[test]
+fn the_tool_of_a_browser_server_that_is_called_take_screenshot_says_a_picture_of_a_page_as_each_agent_words_it() {
+    // The server of Chrome's DevTools has the tool `take_screenshot` and no word `browser` in the name of it: the server that it is of says what it takes a picture of.
+    let missed: Vec<&str> = [
+        "mcp__chrome-devtools__take_screenshot",
+        "mcp__plugin_chrome-devtools-mcp_chrome-devtools__take_screenshot",
+        "chrome-devtools: take_screenshot",
+        "Tool: chrome-devtools/take_screenshot",
+        "chrome-devtools_take_screenshot",
+    ]
+    .into_iter()
+    .filter(|title| !names_a_page_picture(title))
+    .collect();
+    assert!(missed.is_empty(), "these names of a call say a picture of a page and were not taken for it: {missed:?}");
+}
+
+#[test]
+fn a_take_screenshot_of_no_browser_and_what_stands_beside_one_of_a_browser_are_no_picture_of_a_page() {
+    let taken: Vec<&str> = [
+        // A tool of that name with no server, and the servers that take a picture of the screen.
+        "take_screenshot",
+        "mcp__screenshot__take_screenshot",
+        "mcp__computer-use__take_screenshot",
+        "computer-use: take_screenshot",
+        // The words of a page, a call that takes no picture, and a read of a picture that is in a file of that name.
+        "mcp__chrome-devtools__take_snapshot",
+        "mcp__chrome-devtools__navigate_page",
+        "chrome-devtools: take_memory_snapshot",
+        "Read chrome-devtools/take_screenshot.png",
+    ]
+    .into_iter()
+    .filter(|title| names_a_page_picture(title))
+    .collect();
+    assert!(taken.is_empty(), "these names of a call are no picture of a page and were taken for one: {taken:?}");
+}
+
+#[test]
+fn the_picture_that_a_call_of_the_chrome_devtools_server_gave_ends_the_turn_as_the_one_of_the_tools_of_cursio_does() {
+    let items = vec![user(), opened("a"), call("b", "mcp__chrome-devtools__take_screenshot", Some("devtools.png")), opened("c"), said(), footer()];
+    assert_eq!(page(&items).as_deref(), Some("file:///kept/devtools.png"));
+    // And the call of a server that takes a picture of the screen, with the same words for its tool, ends nothing.
+    let screen = vec![user(), opened("a"), call("b", "mcp__screenshot__take_screenshot", Some("screen.png")), opened("c"), said(), footer()];
+    assert_eq!(page(&screen), None);
 }

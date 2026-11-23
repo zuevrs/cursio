@@ -629,7 +629,7 @@ mod goto_asked_tests;
 mod goto_words_tests;
 
 // `Go to recent tab`: the tab that was in front before, and again back (Rex Beta's `Go to Recent Tab`).
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 #[path = "goto_recent_tab_tests.rs"]
 mod goto_recent_tab_tests;
 #[cfg(all(test, feature = "offscreen"))]

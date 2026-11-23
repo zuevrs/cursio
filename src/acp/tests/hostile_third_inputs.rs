@@ -104,6 +104,7 @@ fn an_agents_own_log_that_is_huge_or_is_not_a_file_or_is_a_wall_of_one_line_is_r
     // setup, and where a scanner looks at every file that is made it costs the thread several times what it costs a quiet machine, which is no cost of the reader.
     matrix.cell_counted("a folder of 6,000 files named like logs", 6_000 * 100, 3, || {
         let folder = scratch("many");
+        let began = std::time::SystemTime::now();
         for n in 0..6_000 {
             std::fs::write(folder.join(format!("opencode-{n}.log")), "x\n").unwrap();
         }
@@ -112,13 +113,22 @@ fn an_agents_own_log_that_is_huge_or_is_not_a_file_or_is_a_wall_of_one_line_is_r
         });
         eprintln!("MEASURE own log | a folder of 6,000 files | {} ms of CPU", took.as_millis());
         need(took < slack_for(Duration::from_secs(2)), || format!("the listing of 6,000 files took {took:?} of CPU"))?;
-        // The names that a folder lists last are not looked at (`MOST_LISTED`), whatever they hold. NTFS lists by name, so the failure in the name that sorts after the 6,000 is the
-        // first to be left out; a Unix lists in the order that it likes, and no test can say which names are last there.
-        if cfg!(windows) {
-            write(&folder, "opencode-z.log", &format!("{}\n", failure_line()));
-            let left_out = failure_since(facts(), std::slice::from_ref(&folder), "s1", since);
-            need(left_out.is_none(), || format!("the failure in the name that sorts after 6,000 others was read: {left_out:?}"))?;
-        }
+        // The files that are kept are the NEWEST `MOST_LISTED` by the time they were written, in whatever order a folder lists its names (b3026: NTFS lists them by name, a Unix as it likes), so the
+        // failure in the file written last is read wherever its name sorts, here after the 6,000...
+        let last = write(&folder, "opencode-z.log", &format!("{}\n", failure_line()));
+        let read = failure_since(facts(), std::slice::from_ref(&folder), "s1", since);
+        need(read.as_deref() == Some(WORDS), || format!("the failure in the file that was written last of 6,000 was not read: {read:?}"))?;
+        // ...and what is left out is what is older than every one that is kept: the same file, made older than the 6,000 by its time, is not looked at, whatever it holds.
+        let long_ago = began - Duration::from_secs(2);
+        std::fs::File::options().write(true).open(&last).unwrap().set_modified(long_ago).unwrap();
+        let left_out = failure_since(facts(), std::slice::from_ref(&folder), "s1", since);
+        need(left_out.is_none(), || format!("the failure in a file older than the 6,000 others was read: {left_out:?}"))?;
+        // Alone in its folder that file of that age is read: it was left out for the files that are newer than it, and not for its age.
+        let alone = scratch("many-old");
+        let old = write(&alone, "opencode-z.log", &format!("{}\n", failure_line()));
+        std::fs::File::options().write(true).open(&old).unwrap().set_modified(long_ago).unwrap();
+        let found = failure_since(facts(), std::slice::from_ref(&alone), "s1", since);
+        need(found.as_deref() == Some(WORDS), || format!("the failure in a file of that age, with no other, was not read: {found:?}"))?;
         Ok(())
     });
     // A line of a quarter of a megabyte that is made of what the reader parses: the cost is of the line's size and not of its shape.

@@ -101,3 +101,42 @@ fn a_picture_of_the_screen_or_words_of_a_page_are_not_a_picture_of_a_page_at_the
     })
     .unwrap();
 }
+
+/// The window after the clock of the motion has gone on, so that a line that was pressed has opened or shut all the way.
+fn after_the_press(window: &mut Window, cx: &mut App) -> super::edit_and_revert::Boxes {
+    crate::widgets::advance_clock(std::time::Duration::from_millis(500));
+    drawn_at(window, cx, 900.0)
+}
+
+#[gpui_kit::test]
+fn the_picture_of_a_page_is_in_one_place_while_the_line_of_the_work_is_shut_and_after_a_press_opens_it_and_shuts_it_again(cx: &mut TestAppContext) {
+    let shot = picture_file("page-pressed.png", 720, 450);
+    // The work is the items 1 to 3 and one line over them, the answer is 4 and the end of the turn 5; the call that took the picture is 2.
+    let said = turn(vec![
+        call("call-1", "browser_open", vec![Detail::Output("opened".into())]),
+        call("call-2", "browser_screenshot", vec![line_of(&shot)]),
+        call("call-3", "browser_click", vec![Detail::Output("clicked".into())]),
+    ]);
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        // Shut at rest: the row of the call is out of sight, and the picture is under the answer.
+        let shut = drawn_at(window, cx, 900.0);
+        assert!(shut.contains_key("chat-fold-1") && !shut.contains_key("chat-tool-2"), "the work is one shut line: {:?}", names_with(&shut, "chat-"));
+        assert_eq!(names_with(&shut, "chat-toolpic-"), ["chat-toolpic-5-0"], "shut, the picture is under the answer and nowhere else: {:?}", names_with(&shut, "chat-"));
+
+        // A press on the line opens the work: the row of the call is in sight with its picture, and the picture is not under the answer as well.
+        super::edit_and_revert::click_named(window, cx, "chat-fold-1");
+        let open = after_the_press(window, cx);
+        assert!(open.contains_key("chat-tool-2"), "the press opened the line, and the row of the call is in sight: {:?}", names_with(&open, "chat-"));
+        assert!(open.contains_key("chat-toolpic-2-0"), "the row of the call that took the picture has it: {:?}", names_with(&open, "chat-toolpic-"));
+        assert_eq!(names_with(&open, "chat-toolpic-"), ["chat-toolpic-2-0"], "open, the picture is in the row of its call and not under the answer as well: {:?}", names_with(&open, "chat-"));
+        assert!(names_with(&open, "chat-page-picture-").is_empty(), "the end of the turn does not repeat what the row shows: {:?}", names_with(&open, "chat-"));
+
+        // Pressed again, the line shuts and the picture is under the answer, once.
+        super::edit_and_revert::click_named(window, cx, "chat-fold-1");
+        let again = after_the_press(window, cx);
+        assert!(!again.contains_key("chat-tool-2"), "the line is shut again: {:?}", names_with(&again, "chat-"));
+        assert_eq!(names_with(&again, "chat-toolpic-"), ["chat-toolpic-5-0"], "shut again, the picture is under the answer and nowhere else: {:?}", names_with(&again, "chat-"));
+    })
+    .unwrap();
+}

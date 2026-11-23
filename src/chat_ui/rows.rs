@@ -891,9 +891,12 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
     // What the turn changed is a card above the line, when it changed files; and what its background tasks came to is a line of words.
     let card = (!edits.is_empty()).then(|| edits_card(ix, &edits, theme, mono, view, cx));
     let tasks = cursor::finished_words(finished).map(|words| cursor::finished_line(ix, words, theme));
-    // The last picture that the turn took of a page stands first, under the answer, where the row of its call is behind a shut line (`page_picture`).
+    // The last picture that the turn took of a page stands first, under the answer, where the row of its call is behind a shut line (`page_picture`); a line that the person opened shows the
+    // row of the call with its picture, and the end of the turn does not show it again.
     let page = view
-        .read_with(cx, |this, cx| this.terminal.read(cx).chat().and_then(|log| super::page_picture::of_turn(&log.items, &this.slots, ix).map(str::to_string)))
+        .read_with(cx, |this, cx| {
+            this.terminal.read(cx).chat().and_then(|log| super::page_picture::of_turn_now(&log.items, &this.slots, ix, |first, shut| this.run_open(first, shut)).map(str::to_string))
+        })
         .ok()
         .flatten()
         .map(|address| super::page_picture::row(ix, &address, theme, view));

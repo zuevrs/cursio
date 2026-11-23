@@ -2607,8 +2607,8 @@ mod tests {
         assert_eq!(room_of(600.0, stacked), 350.0);
         // A window shorter than that gives the card what the pane leaves it with the field under it (the least window of the app, 360 high,
         // leaves 168: the 240 that stood here for it pushed the field out of the window, `fix23_ask_card_short`), and no less than its
-        // words and its buttons need, which only a window under 329 points is given: the 240 that stood here for 300 and for 0 is what the
-        // field could not afford, and 137 is what `window_tests/ask_card_keeps.rs` measured of the card's own parts. A tall window stops at a
+        // words and its buttons need (`pictures::CARD_KEEPS`, which `window_tests/ask_card_keeps.rs` measures of the card's own parts), which only a window shorter than
+        // `OVER + UNDER + below + CARD_KEEPS` is given: the 240 that stood here for 300 and for 0 is what the field could not afford. A tall window stops at a
         // screen of rows. (Mended to the field's line of 24, `build15_thread_type_b`: the field is 80 high and not 78, so 160 and 337 are 162
         // and 335 less and plus two points; they are read from the field and the card, not pasted. The same was done for the line of 22 in
         // `build14_thread_type`. Mended again to the new fact, the stacked field of 72 (the controls' 24 and 8 over the first line, where they were 28 and 12): the field and its two gaps are
@@ -2638,6 +2638,8 @@ mod tests {
         assert_eq!(cap_of(700.0, stacked), 508.0);
         // Never less than the words and the buttons of a card need, however short the window.
         assert_eq!(cap_of(0.0, stacked), pictures::CARD_KEEPS);
+        // `least` is the window that gives a card exactly what it keeps, so it is read from its parts: the sum moves with `pictures::CARD_KEEPS`, which `window_tests/ask_card_keeps.rs` measures of
+        // the card's own parts, and the literal that stood here for it did not move with it (a point more when the small print went to 13).
         let least = OVER + UNDER + below + pictures::CARD_KEEPS;
         assert_eq!(cap_of(least, stacked), pictures::CARD_KEEPS);
         assert_eq!(cap_of(least + 1.0, stacked), pictures::CARD_KEEPS + 1.0);
