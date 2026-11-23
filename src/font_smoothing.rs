@@ -13,7 +13,7 @@ use crate::config::FontSmoothing;
 
 /// What is done to the app's preferences at start: put the 0 in, take out what was put in, or leave things as they are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg(any(target_os = "macos", test))]
 pub(crate) enum Step {
     Put,
     Take,
@@ -21,7 +21,7 @@ pub(crate) enum Step {
 }
 
 /// The step for the setting, whether the mark of an earlier `Put` is there, and whether smoothing is off for the app already (a number 0 that a person wrote, or one that an earlier `Put` did).
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg(any(target_os = "macos", test))]
 pub(crate) fn step(how: FontSmoothing, marked: bool, already_off: bool) -> Step {
     match (how, marked, already_off) {
         (FontSmoothing::Antialiased, _, true) => Step::Leave,
@@ -50,6 +50,7 @@ mod mac {
 
     #[link(name = "CoreFoundation", kind = "framework")]
     unsafe extern "C" {
+        #[allow(non_upper_case_globals)]
         static kCFPreferencesCurrentApplication: CFStringRef;
         fn CFPreferencesCopyAppValue(key: CFStringRef, application: CFStringRef) -> CFTypeRef;
         fn CFPreferencesSetAppValue(key: CFStringRef, value: CFTypeRef, application: CFStringRef);
