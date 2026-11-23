@@ -58,9 +58,10 @@ const UNNAMED: [(&str, &str, How, &str); 9] = [
     ("notification", "extension_error", How::Left,
      "an extension of omp failed in one of its handlers (`extensionPath`, `event`, `error`); omp says it in its own words and the Thread says nothing"),
     ("notification", "rpc_frame_error", How::Left,
-     "omp dropped an event that was over its frame limit of 1 MiB and wrote this in its place (`originalType`, `error`; its own doc: an event could not fit \
-      within the transport limits and was dropped); the Thread loses that part of the turn without a word, and the way round is `negotiate_protocol` \
-      (protocol 2, frames cut into chunks), which `omp_surface.rs` lists as not spoken"),
+     "omp dropped an event that was over its frame limit and wrote this in its place (`originalType`, `error`; its own doc: an event could not fit \
+      within the transport limits and was dropped); the Thread loses that part of the turn without a word. The way round is protocol 2, which the bridge asks for \
+      (`negotiate_protocol`, spoken since b1524): a frame over 1 MiB then comes in pieces (`rpc_chunk`) that the bridge puts together, so this one is left only for a frame \
+      over 64 MiB"),
     ("notification", "live_phase", How::Left,
      "a live (voice) session of omp, which only `live_start` begins; the bridge never sends it (`omp_surface.rs`: voice and live sessions, not built)"),
     ("notification", "live_levels", How::Left, "the same: the levels of the microphone and the speaker of a live session"),
@@ -71,8 +72,9 @@ const UNNAMED: [(&str, &str, How, &str); 9] = [
 ];
 
 /// Frames that the decoder names and the published list (18.6.1) does not have: the two of a side question that omp 18.13.0 added (the header of
-/// `omp_rpc.rs`), the two of a manual compaction, and the bare `subagent` that `parse_stdout_frame` also takes for a helper's frame.
-const NEWER: [&str; 5] = ["btw_delta", "btw_record", "manual_compaction_start", "manual_compaction_end", "subagent"];
+/// `omp_rpc.rs`), the two of a manual compaction, the bare `subagent` that `parse_stdout_frame` also takes for a helper's frame, and the `rpc_chunk` that protocol 2 cuts a
+/// frame over 1 MiB into (a line of the transport and no frame of its own: the bridge puts the pieces together and reads the frame that they make).
+const NEWER: [&str; 6] = ["btw_delta", "btw_record", "manual_compaction_start", "manual_compaction_end", "subagent", "rpc_chunk"];
 
 /// The frames of a list, as `(group, name)`.
 fn frames(list: &str) -> Vec<(&str, &str)> {
@@ -99,7 +101,7 @@ fn bridge() -> &'static str {
 }
 
 /// The `type` of every frame that the decoder names: the rename of each variant of `RpcEvent` (at the variant's own indentation, a field's is deeper)
-/// and each name that an arm of `parse_stdout_frame` sends somewhere of its own.
+/// and each name that an arm of `parse_stdout_frame_within` (what `parse_stdout_frame` is, for a line) sends somewhere of its own.
 fn read_by_the_decoder() -> BTreeSet<String> {
     let source = bridge();
     let start = source.find("pub enum RpcEvent {").expect("RpcEvent is in omp_rpc.rs");
@@ -111,7 +113,7 @@ fn read_by_the_decoder() -> BTreeSet<String> {
         .filter_map(|rest| rest.split_once('"'))
         .map(|(name, _)| name.to_string())
         .collect();
-    let start = source.find("pub fn parse_stdout_frame").expect("parse_stdout_frame is in omp_rpc.rs");
+    let start = source.find("fn parse_stdout_frame_within(").expect("parse_stdout_frame_within is in omp_rpc.rs");
     let parse = &source[start..];
     let parse = &parse[..parse.find("\n}\n").expect("the function ends")];
     for line in parse.lines().filter(|line| line.contains("=>")) {
@@ -161,8 +163,9 @@ fn the_list_holds_the_frames_the_audit_counts() {
     let spoken = commands.iter().filter(|name| SPOKEN.contains(name)).count();
     let not_spoken = commands.iter().filter(|name| NOT_SPOKEN.iter().any(|(command, _)| command == *name)).count();
     // MENDED to the new fact: `get_subagent_messages` (a helper's Transcript chip reads its file), `set_event_filter` (the bridge asks for the
-    // increment of an update at ready), and `login` and `get_login_providers` (the window of `/login`) are all spoken now, so 44 and 16 were 40 and 20.
-    assert_eq!((spoken, not_spoken), (44, 16), "the 60 commands of the list are 44 that the bridge speaks and 16 that it does not (`omp_surface.rs`)");
+    // increment of an update at ready), and `login` and `get_login_providers` (the window of `/login`) are all spoken now, so 44 and 16 were 40 and 20. b1524 made `negotiate_protocol`
+    // and `get_messages_page` spoken: 46 and 14.
+    assert_eq!((spoken, not_spoken), (46, 14), "the 60 commands of the list are 46 that the bridge speaks and 14 that it does not (`omp_surface.rs`)");
 }
 
 #[test]
@@ -213,7 +216,7 @@ fn the_cards_list_of_events_with_no_words_is_the_rows_that_say_so() {
 fn the_header_of_the_bridge_says_the_numbers_of_this_audit() {
     let source = include_str!("../omp_rpc.rs");
     let header: String = source.lines().take_while(|line| line.starts_with("//!")).collect::<Vec<_>>().join("\n");
-    for part in ["117 frame types", "25 of them", "src/acp/tests/omp_frames.rs"] {
+    for part in ["117 frame types", "23 of them", "src/acp/tests/omp_frames.rs"] {
         assert!(header.contains(part), "the header of omp_rpc.rs says `{part}`");
     }
 }

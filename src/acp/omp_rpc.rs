@@ -16,7 +16,7 @@
 //! side question and the picker of the accounts of `/logout` are screens, which are asked for before they are made.
 //!
 //! Audit of omp 19.1.0 (b3295; build153 and A5 made it for 18.16.0): the RPC mode of its program has 77 commands and 13 host UI methods (read from its types,
-//! `rpc-types.ts`, nothing run). The bridge speaks 53 of the commands (`RpcCommand::kind_name`) and does not speak the other 24, each of which has its verdict (NOT NEEDED or
+//! `rpc-types.ts`, nothing run). The bridge speaks 55 of the commands (`RpcCommand::kind_name`) and does not speak the other 22, each of which has its verdict (NOT NEEDED or
 //! IGNORED ON PURPOSE) and its reason in `src/acp/tests/omp_surface.rs`; it names all 13 methods (`ExtensionUiRequest`). 19.1.0 added three commands (`abort_and_deliver_queue`,
 //! `resume`, `get_model_picker`: remote session model controls) and the method `form`, which is how the `ask` tool is asked since then: `omp_form` reads its page of HTML,
 //! asks it as one card and answers it with `data`. That file holds this header and the code to its table: a command that omp adds, or that the bridge learns, is red there until
@@ -24,13 +24,19 @@
 //!
 //! The other frames, which omp writes besides its answers and which a host writes back, are audited the same way against the list that omp itself
 //! publishes (18.6.1, the only one that has been kept: `src/vendors/fixtures/omp_wire_frames.txt`), in `src/acp/tests/omp_frames.rs`: it lists 117 frame types
-//! and the bridge does not name 25 of them (the 16 commands that are not spoken above, and 9 other frames, each with what becomes of a line of it).
+//! and the bridge does not name 23 of them (the 14 commands that are not spoken above, and 9 other frames, each with what becomes of a line of it).
 //!
 //! `get_login_providers` and `login` are spoken since the window of `/login` (`chat_ui::omp_sheets::login`), and `navigate_tree` since the Tree window goes to
 //! another branch of the session (`chat_ui::omp_sheets::tree`): the tables of the audit were mended to those facts (53 spoken and 21 not at 18.16.0, 24 not at 19.1.0; 44 and 16 of the published
 //! list, counted with `get_subagent_messages` and `set_event_filter`, which are spoken too; the list has no `navigate_tree`: it came after 18.6.1), and never loosened.
 //! The shape of the parameters and of the answer of `navigate_tree` is read from omp's own source of the TUI's move (`navigateTree`), not from a frame of a real omp,
 //! and a real one is owed.
+//!
+//! `negotiate_protocol` and `get_messages_page` are spoken since b1524 (55 spoken and 22 not at 19.1.0; 46 and 14 of the published list). In protocol 1 omp sends no frame over
+//! 1 MiB, and the messages of a long session come back as a failure; the bridge asks for protocol 2 where omp's `ready` offers it, and a frame over 1 MiB then comes in pieces
+//! (`rpc_chunk`, up to 64 MiB) that the bridge puts together (`Pieces`), and reads as the frame it is. The messages of a session whose replay is still too long are read by pages
+//! (`get_messages_page`), and the open waits for them. The shapes are read from omp's own source (`rpc-frame.ts`, `rpc-messages.ts` of 18.18.6) and from the `ready` frame of a
+//! recorded wire, not from a long session of a real omp, which is owed (`src/acp/tests/omp_protocol_two.rs`).
 
 use super::*;
 use serde::{Deserialize, Serialize};
@@ -446,6 +452,20 @@ pub enum RpcCommand {
         /// Whether omp is to write a summary of the branch that is left, which is a call of a model: its own rewind in place says `false`, and so does the window.
         summarize: bool,
     },
+    /// `negotiate_protocol`: the bridge asks for protocol 2 where omp's `ready` offers it (`offers_pieces`). From omp's answer on, a frame that is over 1 MiB comes in pieces
+    /// (`rpc_chunk`, up to 64 MiB put together by `Pieces`) and not as a failure (`success: false`) or with its longest texts cut short.
+    NegotiateProtocol {
+        #[serde(rename = "protocolVersion")]
+        protocol_version: u64,
+    },
+    /// `get_messages_page`: the messages of the session from a place (`cursor`, which the page before gave as `nextCursor`; none for the first) and at most `limit` of them
+    /// (256 at the most; a page is some 768 KiB at the most, and a message that is longer is a page of its own). A replay that omp could not send whole is read by these.
+    GetMessagesPage {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cursor: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limit: Option<u64>,
+    },
 }
 
 impl RpcCommand {
@@ -505,6 +525,8 @@ impl RpcCommand {
             RpcCommand::GetLoginProviders => "get_login_providers",
             RpcCommand::Login { .. } => "login",
             RpcCommand::NavigateTree { .. } => "navigate_tree",
+            RpcCommand::NegotiateProtocol { .. } => "negotiate_protocol",
+            RpcCommand::GetMessagesPage { .. } => "get_messages_page",
         }
     }
 
@@ -894,6 +916,13 @@ pub enum RpcEvent {
     Ready {
         #[serde(rename = "protocolVersion", default)]
         protocol_version: Option<u64>,
+        /// What omp says it can speak and take of a frame, as it wrote it: the bridge asks for protocol 2 only where all three are what it reads (`offers_pieces`).
+        #[serde(rename = "supportedProtocolVersions", default, skip_serializing_if = "Value::is_null")]
+        supported_protocol_versions: Value,
+        #[serde(rename = "maxFrameBytes", default, skip_serializing_if = "Value::is_null")]
+        max_frame_bytes: Value,
+        #[serde(rename = "maxReassembledFrameBytes", default, skip_serializing_if = "Value::is_null")]
+        max_reassembled_frame_bytes: Value,
     },
     #[serde(rename = "available_commands_update")]
     AvailableCommandsUpdate {
@@ -1231,6 +1260,155 @@ pub enum RpcStdoutFrame {
     Response(RpcResponseFrame),
     Event(RpcEvent),
     Subagent(Value),
+    /// A piece of a frame that omp cut in protocol 2 (`rpc_chunk`): the bridge puts the pieces together (`Pieces`) and reads the frame that they make.
+    Chunk(RpcChunkFrame),
+}
+
+/// One piece of a frame that omp cut in protocol 2 (`RpcChunkFrame` of `rpc-types.ts`): the bytes of the frame's JSON from `index` times 256 KiB on, as base64.
+/// Every piece of a frame has the same `chunkId`, `count` and `byteLength` (the length of the whole frame in bytes).
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct RpcChunkFrame {
+    #[serde(rename = "chunkId")]
+    pub chunk_id: String,
+    pub index: u64,
+    pub count: u64,
+    #[serde(rename = "byteLength")]
+    pub byte_length: u64,
+    pub data: String,
+}
+
+/// The least that a frame is when omp cuts it in pieces: a frame under 1 MiB is written whole (`MAX_RPC_FRAME_BYTES` of omp's `rpc-frame.ts`).
+const RPC_FRAME_BYTES: u64 = 1 << 20;
+/// The most that the pieces of one frame make together (`MAX_RPC_REASSEMBLED_BYTES`): a frame that is longer is not cut, and omp writes a failure in its place.
+const RPC_WHOLE_BYTES: u64 = 64 << 20;
+/// The most bytes of the frame that one piece holds (`RPC_CHUNK_PAYLOAD_BYTES`), before they are written as base64.
+const RPC_PIECE_BYTES: usize = 256 << 10;
+/// The most pieces that a frame is cut in, which is what 64 MiB comes to in pieces of 256 KiB.
+const RPC_PIECES_MOST: u64 = RPC_WHOLE_BYTES.div_ceil(RPC_PIECE_BYTES as u64);
+/// The longest name that a frame in pieces has (`chunkId`), in characters.
+const RPC_CHUNK_ID_CHARS: usize = 128;
+
+/// Whether omp's `ready` offers what the bridge reads of protocol 2: 2 among the protocols that it speaks, and the frame that is cut and the frame that the pieces make
+/// as `RPC_FRAME_BYTES` and `RPC_WHOLE_BYTES` say (omp's own client asks for protocol 2 on the same three facts). An omp that says anything else is left in protocol 1.
+fn offers_pieces(supported: &Value, max_frame: &Value, max_whole: &Value) -> bool {
+    supported.as_array().is_some_and(|versions| versions.iter().any(|version| version.as_u64() == Some(2)))
+        && max_frame.as_u64() == Some(RPC_FRAME_BYTES)
+        && max_whole.as_u64() == Some(RPC_WHOLE_BYTES)
+}
+
+/// The bytes that `text` is as base64 of the standard alphabet, with its padding and no other character, and with the bits that the padding leaves unused all zero: the one
+/// way that each string of bytes is written, and what `Buffer.from(text, "base64")` of omp's own decoder takes. None for any other text, and for none.
+fn base64_canonical(text: &str) -> Option<Vec<u8>> {
+    let bytes = text.as_bytes();
+    if bytes.is_empty() || !bytes.len().is_multiple_of(4) {
+        return None;
+    }
+    let padding = bytes.iter().rev().take_while(|byte| **byte == b'=').count();
+    if padding > 2 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
+    let (mut held, mut bits) = (0u32, 0u32);
+    for &byte in &bytes[..bytes.len() - padding] {
+        let value = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        };
+        held = (held << 6) | u32::from(value);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((held >> bits) as u8);
+            held &= (1 << bits) - 1;
+        }
+    }
+    (held == 0).then_some(out)
+}
+
+/// What one piece of a frame comes to (`Pieces::put`).
+enum Put {
+    /// It is held with the pieces before it, for the ones that follow.
+    Held,
+    /// It was the last: the frame that the pieces make, as the line of text that omp wrote.
+    Whole(String),
+    /// It is not what omp writes, or does not fit the pieces that were held: those are let go of, and so is this one.
+    Wrong,
+}
+
+/// The frame that omp is cutting (protocol 2), as far as its pieces have come. omp writes the pieces of a frame one after another with no other frame between them, and its
+/// own decoder (`RpcFrameDecoder` of `rpc-frame.ts`) takes exactly these; the bridge makes the same checks, so that no piece that omp's own client would refuse is believed.
+#[derive(Default)]
+struct Pieces {
+    held: Option<HeldPieces>,
+}
+
+struct HeldPieces {
+    chunk_id: String,
+    count: u64,
+    length: u64,
+    next: u64,
+    bytes: Vec<u8>,
+}
+
+impl std::fmt::Debug for Pieces {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.debug_struct("Pieces").field("held", &self.held.as_ref().map(|held| (held.next, held.count))).finish()
+    }
+}
+
+impl Pieces {
+    /// Puts a piece with the ones before it. A piece that is wrong ends the frame that was held: nothing of it is told.
+    fn put(&mut self, piece: &RpcChunkFrame) -> Put {
+        let held = self.held.take();
+        let fits = !piece.chunk_id.is_empty()
+            && piece.chunk_id.chars().count() <= RPC_CHUNK_ID_CHARS
+            && (2..=RPC_PIECES_MOST).contains(&piece.count)
+            && piece.index < piece.count
+            && (RPC_FRAME_BYTES..=RPC_WHOLE_BYTES).contains(&piece.byte_length);
+        // A piece holds 256 KiB at the most, and base64 of that is 4/3 as long: a longer text is not decoded.
+        if !fits || piece.data.len() > RPC_PIECE_BYTES.div_ceil(3) * 4 {
+            return Put::Wrong;
+        }
+        let Some(bytes) = base64_canonical(&piece.data).filter(|bytes| bytes.len() <= RPC_PIECE_BYTES) else {
+            return Put::Wrong;
+        };
+        let mut held = match held {
+            Some(held) => held,
+            None if piece.index == 0 => {
+                let mut room = Vec::new();
+                if room.try_reserve_exact(piece.byte_length as usize).is_err() {
+                    return Put::Wrong;
+                }
+                HeldPieces { chunk_id: piece.chunk_id.clone(), count: piece.count, length: piece.byte_length, next: 0, bytes: room }
+            }
+            None => return Put::Wrong,
+        };
+        if held.chunk_id != piece.chunk_id || held.count != piece.count || held.length != piece.byte_length || held.next != piece.index {
+            return Put::Wrong;
+        }
+        held.bytes.extend_from_slice(&bytes);
+        held.next += 1;
+        if held.bytes.len() as u64 > held.length {
+            return Put::Wrong;
+        }
+        if held.next < held.count {
+            self.held = Some(held);
+            return Put::Held;
+        }
+        if held.bytes.len() as u64 != held.length {
+            return Put::Wrong;
+        }
+        String::from_utf8(held.bytes).map_or(Put::Wrong, Put::Whole)
+    }
+
+    /// A frame that is no piece came while a frame was being put together: that frame will not be finished, and is let go of. True when there was one.
+    fn cut_off(&mut self) -> bool {
+        self.held.take().is_some()
+    }
 }
 
 /// Maximum byte length of a single JSON line accepted by `parse_command` or `parse_stdout_frame` (2 MiB).
@@ -1265,19 +1443,19 @@ pub(super) fn irc_words(message: &Value) -> Option<String> {
     crate::wire::tidy(&note, IRC_NOTE_MOST)
 }
 
-/// The words that omp's `success: false` carries when a frame would be over the 1 MiB of protocol 1.
+/// The words that omp's `success: false` carries when a frame would be over what it sends in one answer: 1 MiB in protocol 1, and 64 MiB in protocol 2.
 const TRANSPORT_LIMIT: &str = "exceeded the transport limit";
 
 /// What a card says when omp would not send the file of a helper (a failed `get_subagent_messages`): that it could not be read here, why, and the way on.
-/// The file of a long helper is over the 1 MiB that omp sends in one answer, which is the failure that comes in practice, so it is said in plain words,
-/// and a second press would only meet it again: the way on is to ask the agent, which was told what the helper found. Another failure says omp's own
+/// The file of a long helper is over what omp sends in one answer (`limit`: 1 MiB, or 64 MiB once protocol 2 is agreed), which is the failure that comes in practice, so it is said
+/// in plain words, and a second press would only meet it again: the way on is to ask the agent, which was told what the helper found. Another failure says omp's own
 /// words (the agent's text: one line, cut, and without the characters that turn a line round) and the way on is the chip, which stays.
-pub(super) fn helper_read_failed_words(error: Option<&str>) -> String {
+pub(super) fn helper_read_failed_words(error: Option<&str>, limit: &str) -> String {
     let head = "Could not read this helper here";
     let again = "Press Transcript to try again";
     match error.map(str::trim).filter(|error| !error.is_empty()) {
         Some(error) if error.contains(TRANSPORT_LIMIT) => {
-            crate::io_words::with_next(&format!("{head}: it is over the 1 MiB that omp sends in one answer"), "Ask the agent what the helper found")
+            crate::io_words::with_next(&format!("{head}: it is over the {limit} that omp sends in one answer"), "Ask the agent what the helper found")
         }
         Some(error) => {
             let said = crate::wire::tidy(error, 200).map_or_else(|| head.to_string(), |why| format!("{head}: {why}"));
@@ -1364,9 +1542,14 @@ pub(super) fn message_updates(inner: &Value) -> Vec<Value> {
 /// `TRANSPORT_LIMIT` holds; the messages of a long session are over it, and that is the failure that comes in practice, so it is said in plain words
 /// and with the reason. Another failure says omp's own words (the agent's text: cut, and without the characters that turn a line round).
 pub fn replay_failed_words(error: Option<&str>) -> String {
+    replay_words_for_limit(error, "1 MiB")
+}
+
+/// The words of `replay_failed_words` for the limit that is in force: 1 MiB in protocol 1, and 64 MiB once protocol 2 is agreed (`OmpRpcBridge::limit_words`).
+fn replay_words_for_limit(error: Option<&str>, limit: &str) -> String {
     let head = "omp could not send the earlier messages of this session";
     match error.map(str::trim).filter(|error| !error.is_empty()) {
-        Some(error) if error.contains(TRANSPORT_LIMIT) => format!("{head}: they are over the 1 MiB that omp sends in one answer. omp remembers them, and this Thread goes on from them"),
+        Some(error) if error.contains(TRANSPORT_LIMIT) => format!("{head}: they are over the {limit} that omp sends in one answer. omp remembers them, and this Thread goes on from them"),
         Some(error) => format!("{head}: {}", crate::wire::without_turning(crate::graphemes::head(error, 200))),
         None => head.to_string(),
     }
@@ -1446,12 +1629,19 @@ pub fn parse_command(line: &str) -> Option<RpcCommandFrame> {
 
 /// Parses a JSON line emitted by `omp --mode rpc` on stdout.
 pub fn parse_stdout_frame(line: &str) -> Option<RpcStdoutFrame> {
-    if line.len() > MAX_RPC_LINE_BYTES {
+    parse_stdout_frame_within(line, MAX_RPC_LINE_BYTES)
+}
+
+/// Parses a frame of at most `most` bytes: a line is read to `MAX_RPC_LINE_BYTES`, and a frame that omp cut in pieces and the bridge put together to what pieces make
+/// (`RPC_WHOLE_BYTES`).
+fn parse_stdout_frame_within(line: &str, most: usize) -> Option<RpcStdoutFrame> {
+    if line.len() > most {
         return None;
     }
     let value: Value = serde_json::from_str(line.trim()).ok()?;
     match value.get("type").and_then(Value::as_str)? {
         "response" => serde_json::from_value(value).ok().map(RpcStdoutFrame::Response),
+        "rpc_chunk" => serde_json::from_value(value).ok().map(RpcStdoutFrame::Chunk),
         "subagent" | "subagent_lifecycle" | "subagent_progress" | "subagent_event" => Some(RpcStdoutFrame::Subagent(value)),
         _ => serde_json::from_value(value).ok().map(RpcStdoutFrame::Event),
     }
@@ -3877,6 +4067,24 @@ struct ForkByCopy {
 }
 
 /// Stateful bridge between Cursio's `Engine` (which speaks ACP JSON-RPC 2.0 `Message`) and an `omp --mode rpc` child process.
+/// How many messages a page of a replay asks for: the most that omp gives (256).
+const REPLAY_PAGE: u64 = 256;
+/// The most pages that one replay is read in: a session of this many pages is more than a Thread can show, and an omp that never says which page is the last is not waited for for ever.
+const REPLAY_PAGES_MOST: usize = 4096;
+
+/// A replay that is read by pages (`get_messages_page`) because omp could not send the messages whole: which page is waited for, and what omp said of the whole.
+#[derive(Debug)]
+struct Paging {
+    /// The id of the question of the page that is waited for.
+    waiting: String,
+    /// The cursor that page was asked with (none for the first): a page that names it again as the next is a loop.
+    asked_with: Option<String>,
+    /// How many pages were asked for.
+    pages: usize,
+    /// What omp said when it could not send the whole: the reason that is told where no page can be read either.
+    because: String,
+}
+
 #[derive(Debug)]
 pub struct OmpRpcBridge {
     pub session_id: String,
@@ -3898,6 +4106,16 @@ pub struct OmpRpcBridge {
     switching_from: Option<String>,
     /// A switch was refused: the `get_messages` that was asked for along with it is of the session that stays, and is not told as the other's.
     drop_replay: bool,
+    /// Whether omp agreed to protocol 2 (`negotiate_protocol`): what it cannot send whole is then over 64 MiB and no longer over 1 MiB, which the words of a replay that failed say.
+    protocol_two: bool,
+    /// The frame that omp is cutting in pieces, as far as its pieces have come (protocol 2).
+    pieces: Pieces,
+    /// Whether the Thread was told of a frame whose pieces did not fit: once is enough, for it is the program that is wrong.
+    pieces_told: bool,
+    /// The replay that is read by pages, because omp could not send the messages whole.
+    paging: Option<Paging>,
+    /// The `get_state` that came while pages of the replay were still to come: the open that it ends waits for the rows, and ends when they are told (`end_paging`).
+    state_held: Option<RpcResponseFrame>,
     pending_prompt_acp_id: Option<Value>,
     pending_bash_call: Option<(Value, String, String)>,
     pending_compact_acp_id: Option<Value>,
@@ -4028,6 +4246,34 @@ impl OmpRpcBridge {
         self.send_cmd(RpcCommand::GetState, to_rpc);
     }
 
+    /// What omp cannot send in one answer, in the words of a person: 1 MiB until protocol 2 is agreed, and 64 MiB after.
+    fn limit_words(&self) -> &'static str {
+        if self.protocol_two { "64 MiB" } else { "1 MiB" }
+    }
+
+    /// The note that says that the messages of the session could not be read (`omp_replay_failed`): omp's own words, or the plain ones where it was the limit, which is
+    /// 1 MiB (`replay_failed_words`) until protocol 2 is agreed and 64 MiB after.
+    fn replay_failed_note(&self, error: Option<&str>) -> Message {
+        let why = if self.protocol_two { replay_words_for_limit(error, self.limit_words()) } else { replay_failed_words(error) };
+        session_update_notice(&self.session_id, json!({"sessionUpdate": "omp_replay_failed", "why": why}))
+    }
+
+    /// The replay that was read by pages is over, whole or as far as it went: the state of the open that was held for it is read now, so that the open is answered after the rows.
+    fn end_paging(&mut self, to_rpc: &mut Vec<String>, to_engine: &mut Vec<Message>) {
+        self.paging = None;
+        if let Some(state) = self.state_held.take() {
+            self.handle_rpc_response(state, to_rpc, to_engine);
+        }
+    }
+
+    /// A frame that omp cut in pieces could not be put together (a piece is missing, or comes out of order, or is not what omp writes): the frame is left out, and the Thread is told
+    /// once, for it is the program that is wrong and not a thing that a person can mend.
+    fn tell_pieces_left_out(&mut self, to_engine: &mut Vec<Message>) {
+        if !std::mem::replace(&mut self.pieces_told, true) {
+            to_engine.push(note_update(&self.session_id, "warning", tr!("A long message from omp came in pieces that did not fit together, so it was left out.")));
+        }
+    }
+
     /// omp answered who holds the session that a switch waits for. A session that is held is not gone to: it is answered in the words that make the engine wait and
     /// ask again (`SESSION_HELD`). An answer that says no (omp before 18.14.1 has no such command), one that does not name the session, and one that comes to a
     /// question that is no longer waited for change nothing: the switch is made as it was made before the question.
@@ -4066,6 +4312,11 @@ impl OmpRpcBridge {
             models_answered: false,
             switching_from: None,
             drop_replay: false,
+            protocol_two: false,
+            pieces: Pieces::default(),
+            pieces_told: false,
+            paging: None,
+            state_held: None,
             pending_prompt_acp_id: None,
             pending_bash_call: None,
             pending_compact_acp_id: None,
@@ -4793,6 +5044,12 @@ impl OmpRpcBridge {
     /// Processes a JSON line emitted by `omp --mode rpc` on stdout, returning any registered `host_tool_call`
     /// as a [`PendingHostToolCall`] so the caller can execute it outside the bridge mutex.
     pub fn from_rpc_defer_host_tool(&mut self, line: &str) -> (Vec<String>, Vec<Message>, Option<PendingHostToolCall>) {
+        self.read_frame(line, false)
+    }
+
+    /// Reads one frame of omp: a line as omp wrote it, or (`whole`) the frame that the pieces of a long one made when the last had come, which may be as long as the pieces
+    /// make (`RPC_WHOLE_BYTES`) and not as long as a line may be.
+    fn read_frame(&mut self, line: &str, whole: bool) -> (Vec<String>, Vec<Message>, Option<PendingHostToolCall>) {
         let mut to_rpc = Vec::new();
         let mut to_engine = Vec::new();
         // The tree is nested deeper than the parser takes (a session of a hundred turns is some five hundred levels): it is read by the scanner of
@@ -4810,14 +5067,38 @@ impl OmpRpcBridge {
             to_engine.push(self.tree_update(turns, true, error));
             return (to_rpc, to_engine, None);
         }
-        let Some(frame) = parse_stdout_frame(line) else {
+        let parsed = if whole { parse_stdout_frame_within(line, RPC_WHOLE_BYTES as usize) } else { parse_stdout_frame(line) };
+        let Some(frame) = parsed else {
             return (to_rpc, to_engine, None);
         };
+        // A frame that is no piece, between the pieces of another, ends that frame: omp writes none there, and the pieces that are left would not make it.
+        if !matches!(frame, RpcStdoutFrame::Chunk(_)) && self.pieces.cut_off() {
+            self.tell_pieces_left_out(&mut to_engine);
+        }
         match frame {
+            RpcStdoutFrame::Chunk(piece) => {
+                if whole {
+                    // The frame that pieces made is no piece of another frame: omp's own decoder does not take pieces of pieces.
+                    self.tell_pieces_left_out(&mut to_engine);
+                } else {
+                    match self.pieces.put(&piece) {
+                        Put::Held => {}
+                        Put::Whole(text) => return self.read_frame(&text, true),
+                        Put::Wrong => self.tell_pieces_left_out(&mut to_engine),
+                    }
+                }
+            }
             RpcStdoutFrame::Response(resp) => self.handle_rpc_response(resp, &mut to_rpc, &mut to_engine),
             RpcStdoutFrame::Event(event) => {
                 match &event {
-                    RpcEvent::Ready { .. } => {
+                    RpcEvent::Ready { supported_protocol_versions, max_frame_bytes, max_reassembled_frame_bytes, .. } => {
+                        // A program that has just begun: what was agreed with the one before it, and the frame that it was cutting, are not this one's.
+                        self.protocol_two = false;
+                        self.pieces = Pieces::default();
+                        // Protocol 2 first, where omp offers what the bridge reads of it: whatever else is asked for, a frame that omp then writes over 1 MiB is not lost.
+                        if offers_pieces(supported_protocol_versions, max_frame_bytes, max_reassembled_frame_bytes) {
+                            self.send_cmd(RpcCommand::NegotiateProtocol { protocol_version: 2 }, &mut to_rpc);
+                        }
                         self.send_cmd(RpcCommand::SetAskDialog { enabled: true }, &mut to_rpc);
                         // Every event, each update as its increment only (`MessageUpdates`): a long answer is not written again whole with each word.
                         self.send_cmd(RpcCommand::SetEventFilter { events: None, message_updates: Some(MessageUpdates::Delta) }, &mut to_rpc);
@@ -5354,15 +5635,23 @@ impl OmpRpcBridge {
                     let _ = std::fs::remove_file(file);
                 }
             }
+            // omp's answer to the question of protocol 2: from it on a frame over 1 MiB comes in pieces (`Pieces`), up to 64 MiB, and the words of a limit say so.
+            "negotiate_protocol" => {
+                self.protocol_two = resp.success && resp.data.as_ref().and_then(|data| data.get("protocolVersion")).and_then(Value::as_u64) == Some(2);
+            }
             "get_messages" => {
                 let stale = std::mem::take(&mut self.drop_replay);
                 // The answer that omp could not give is told to the engine, and was dropped without a word before (A1): a session whose messages are
-                // over 1 MiB comes back as nothing, and the Thread above it was empty and said nothing of why.
+                // over what omp sends in one answer comes back as nothing, and the Thread above it was empty and said nothing of why. Where an open waits for the
+                // messages and the cause is that limit, they are asked for by pages (`get_messages_page`) first, and the open waits for them (`state_held`).
                 if !resp.success && !stale {
-                    to_engine.push(session_update_notice(
-                        &self.session_id,
-                        json!({"sessionUpdate": "omp_replay_failed", "why": replay_failed_words(resp.error.as_deref())}),
-                    ));
+                    let over_the_limit = resp.error.as_deref().is_some_and(|error| error.contains(TRANSPORT_LIMIT));
+                    if over_the_limit && self.pending_session_open.is_some() {
+                        let waiting = self.send_cmd(RpcCommand::GetMessagesPage { cursor: None, limit: Some(REPLAY_PAGE) }, to_rpc);
+                        self.paging = Some(Paging { waiting, asked_with: None, pages: 1, because: resp.error.clone().unwrap_or_default() });
+                    } else {
+                        to_engine.push(self.replay_failed_note(resp.error.as_deref()));
+                    }
                 }
                 if resp.success
                     && !stale
@@ -5375,6 +5664,42 @@ impl OmpRpcBridge {
                         }
                     }
                 }
+            }
+            // A page of the replay that omp could not send whole (`paging`): its messages are told as the session's own, the next page is asked for until omp says that there is none,
+            // and then the open that waited for them is answered. A page that omp will not send, or that is no page, ends the replay with the words of why (`end_paging`).
+            "get_messages_page" => {
+                let Some(mut paging) = self.paging.take_if(|paging| resp.id.as_deref() == Some(paging.waiting.as_str())) else {
+                    return;
+                };
+                let page = resp.data.as_ref().filter(|_| resp.success);
+                let Some(messages) = page.and_then(|data| data.get("messages")).and_then(Value::as_array) else {
+                    // omp's own reason where it names one of its own (the session was busy, or changed under the cursor); any other failure, and an omp that has no such command, says
+                    // no more than the reason that the whole could not be sent.
+                    let own = if matches!(resp.code.as_deref(), Some("session_busy" | "stale_cursor")) { resp.error.as_deref() } else { None };
+                    to_engine.push(self.replay_failed_note(own.or(Some(paging.because.as_str()))));
+                    self.end_paging(to_rpc, to_engine);
+                    return;
+                };
+                for msg in messages {
+                    let inner = msg.get("message").unwrap_or(msg);
+                    for update in message_updates(inner) {
+                        to_engine.push(session_update_notice(&self.session_id, update));
+                    }
+                }
+                let next = page.and_then(|data| data.get("nextCursor")).and_then(Value::as_str).filter(|cursor| !cursor.is_empty());
+                match next {
+                    None => {}
+                    Some(cursor) if paging.pages < REPLAY_PAGES_MOST && paging.asked_with.as_deref() != Some(cursor) => {
+                        paging.waiting = self.send_cmd(RpcCommand::GetMessagesPage { cursor: Some(cursor.to_string()), limit: Some(REPLAY_PAGE) }, to_rpc);
+                        paging.asked_with = Some(cursor.to_string());
+                        paging.pages += 1;
+                        self.paging = Some(paging);
+                        return;
+                    }
+                    // The same cursor again, or more pages than a Thread can show: the rows that were read stand, and the Thread says that it is not all.
+                    Some(_) => to_engine.push(self.replay_failed_note(Some(paging.because.as_str()))),
+                }
+                self.end_paging(to_rpc, to_engine);
             }
             "get_subagent_messages" => {
                 // The file of a helper, asked for by the chip of its card: its words and calls stand in the card, or the row that was reading says why not.
@@ -5391,10 +5716,11 @@ impl OmpRpcBridge {
                         },
                         None => Vec::new(),
                     };
+                    let limit = self.limit_words();
                     let updates = if data.is_some() {
                         self.helper_words.read(&reading, &entries)
                     } else {
-                        self.helper_words.read_failed(&reading, &helper_read_failed_words(resp.error.as_deref()))
+                        self.helper_words.read_failed(&reading, &helper_read_failed_words(resp.error.as_deref(), limit))
                     };
                     for update in updates {
                         to_engine.push(session_update_notice(&self.session_id, update));
@@ -5413,6 +5739,12 @@ impl OmpRpcBridge {
                             self.tell_options(to_engine);
                         }
                     }
+                    return;
+                }
+                // The open that this state ends waits for the rows of the replay, which come by pages (`paging`): the state is kept, and read when the last page is told (`end_paging`),
+                // or the Thread would be told that the session is open while its messages were still to come.
+                if self.paging.is_some() && self.pending_session_open.is_some() && self.pending_fork_copy.is_none() {
+                    self.state_held = Some(resp);
                     return;
                 }
                 if let Some(fork) = self.pending_fork_copy.take() {

@@ -191,6 +191,15 @@ fn gone_after(group: Pid, began: Instant, within: Duration) -> Option<Duration> 
     }
 }
 
+/// How long this test lets the group of a stubborn adapter stand after its program was hung up (b3083): what the longest way of the design that ends it needs, and not what the
+/// quiet way takes. The program is given `PROGRAMS_END_WITHIN` to end by itself (its handler ends the group about a second after the hang-up, 1.3 s on a quiet machine) and is
+/// killed when that is over; a group that is left to the holder of a warm adapter is ended after two waits of `LET_GO_FOR` (`warm.rs`: the adapter is given that long to end by
+/// itself, is asked, and is given it again before it is killed). A margin of 2 s is the machine's own time to start and to schedule, and the sum is stretched by the slack of the
+/// machine, as every bound of a time is. A bound of 3 s from the hang-up is what the quiet way needs and a loaded machine does not keep to.
+fn the_designs_time() -> Duration {
+    crate::testkit::slack_for(crate::server::PROGRAMS_END_WITHIN + 2 * crate::acp::warm::LET_GO_FOR + Duration::from_secs(2))
+}
+
 /// The program that is killed. Run as a test of its own it does nothing; the tests below start this binary again for it, with `KILLED` set. It holds what
 /// `STATE` says, and says the number of the group of its agent (and, for `terminal`, of the command's) in files, `group` last, and then waits for as long as
 /// the test that started it takes to kill it. What it holds is kept to the end of the function, so that nothing is let go of before it is killed.
@@ -291,9 +300,14 @@ fn nothing_of_a_stubborn_adapter_is_left_when_the_program_that_was_hung_up_is_gi
     // What is still there is killed outright, which nothing of it answers.
     let _ = victim.program.kill();
     let _ = victim.program.wait();
-    let took = gone_after(adapter, began, crate::testkit::slack_for(Duration::from_secs(3)));
+    let took = gone_after(adapter, began, the_designs_time());
     eprintln!("b2547: the adapter's group was gone {took:?} after the hang-up, the program was given {:?}", crate::server::PROGRAMS_END_WITHIN);
-    assert!(took.is_some(), "the adapter's group was still running 3 s after its program was hung up and given {:?}", crate::server::PROGRAMS_END_WITHIN);
+    assert!(
+        took.is_some(),
+        "the adapter's group was still running {:?} after its program was hung up and given {:?}: that is more than the design needs",
+        the_designs_time(),
+        crate::server::PROGRAMS_END_WITHIN
+    );
     victim.groups.clear();
 }
 
