@@ -1693,6 +1693,9 @@ pub fn card_painted(place: Place, tint: Tint, face: &Face, colour: bool, theme: 
     let ink = crate::mark::ink_of(face, tint);
     let paint = if tint.chosen {
         painted_chosen(ink, theme, colour)
+    } else if matches!(face, Face::Glyph(path) if crate::mark::is_program_picture(path)) && crate::mark::shell_icons() == crate::config::ShellIcons::Themed {
+        // `shell_icons = themed` (b3173): the program's picture of a pane that has no agent is drawn in the accent of the look, where `drawn` has the grey of nobody's colour.
+        themed_shell(theme, colour)
     } else if is_shell && look == AgentIcons::Colour {
         // The prompt of a shell is nobody's colour, however the grey it is handed is told.
         Painted::muted(theme)
@@ -1700,6 +1703,16 @@ pub fn card_painted(place: Place, tint: Tint, face: &Face, colour: bool, theme: 
         painted_in(look, ink, theme, colour)
     };
     if place.in_stack { stack_card::flat_card(paint, place.depth, theme) } else { paint }
+}
+
+/// What a pane with no agent in it is where `shell_icons` says `themed` (b3173; Rex's `Use theme accent`): the quiet tile of the look with the picture in the look's own accent, moved towards the text only as far as it takes to be
+/// seen on the tile (`read_on`, as every colour of a mark is). Where the rule of `tab_icon_colour` takes the colour away (`colour` is false) it is the quiet tile with the muted ink, as every other colour is.
+fn themed_shell(theme: Theme, colour: bool) -> Painted {
+    if !colour {
+        return Painted::muted(theme);
+    }
+    let plate = quiet_tile(theme);
+    Painted { plate, shaded: false, on: read_on(theme.accent, plate, theme), bands: None, card: None }
 }
 
 /// A tile that is drawn in the paint it is given, and not in the one its look would make (`brand_tile` is this with the paint of

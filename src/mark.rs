@@ -463,8 +463,7 @@ impl Glyph {
         }
     }
 
-    /// Every glyph there is, for the tests that look at each.
-    #[cfg(test)]
+    /// Every glyph there is, for the tests that look at each and for `is_program_picture`.
     pub const ALL: [Glyph; 16] = [
         Glyph::Prompt,
         Glyph::Node,
@@ -533,7 +532,17 @@ pub fn shell_icons() -> crate::config::ShellIcons {
     let raw = SHELL_ICONS.load(std::sync::atomic::Ordering::Relaxed);
     #[cfg(test)]
     let raw = SHELL_ICONS.with(std::cell::Cell::get);
-    if raw == crate::config::ShellIcons::Plain as u8 { crate::config::ShellIcons::Plain } else { crate::config::ShellIcons::Drawn }
+    match raw {
+        raw if raw == crate::config::ShellIcons::Plain as u8 => crate::config::ShellIcons::Plain,
+        raw if raw == crate::config::ShellIcons::Themed as u8 => crate::config::ShellIcons::Themed,
+        _ => crate::config::ShellIcons::Drawn,
+    }
+}
+
+/// Whether `path` is the picture of one of the programs a pane with no agent in it is drawn as (`Glyph::path` of any of them, the prompt too): the faces that `shell_icons` is about. A picture that a person chose for a pane is
+/// one of these as well, and the tint of such a pane says it was chosen (`widgets::Tint::chosen`), which is how the two are told apart.
+pub fn is_program_picture(path: &str) -> bool {
+    Glyph::ALL.iter().any(|glyph| glyph.path() == path)
 }
 
 /// The picture of the pane that has no agent in it: the program in front of it (`program_glyph`), or the shell's own prompt for all of

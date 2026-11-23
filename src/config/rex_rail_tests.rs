@@ -224,16 +224,16 @@ fn the_reference_tells_tabs_fill() {
 // ---- t5: shell_icons --------------------------------------------------------------------------------------------------------------------------
 
 #[test]
-fn shell_icons_are_drawn_until_the_person_says_plain_and_the_two_words_are_read() {
+fn shell_icons_are_drawn_until_the_person_says_plain_or_themed_and_the_three_words_are_read() {
     use ShellIcons::*;
     assert_eq!(Config::default().shell_icons, Drawn);
     assert_eq!(Config::parse("").unwrap().shell_icons, Drawn, "an empty file draws the programs as it always did");
-    for (word, want) in [("drawn", Drawn), ("plain", Plain)] {
+    for (word, want) in [("drawn", Drawn), ("plain", Plain), ("themed", Themed)] {
         assert_eq!(Config::parse(&format!("shell_icons = \"{word}\"")).unwrap().shell_icons, want, "{word}");
         assert_eq!(want.word(), word, "the word that is written is the word that is read");
     }
-    assert!(Config::parse("shell_icons = \"quiet\"").is_err(), "a word that is neither is refused by the strict reader");
-    assert!(Config::parse("shell_icons = true").is_err(), "a switch is not one of the two");
+    assert!(Config::parse("shell_icons = \"quiet\"").is_err(), "a word that is none of them is refused by the strict reader");
+    assert!(Config::parse("shell_icons = true").is_err(), "a switch is not one of the three");
     assert_eq!(Config::parse(&template_line("shell_icons")).unwrap().shell_icons, Drawn, "the template's line is the default");
     before_the_first_table("shell_icons");
 }
@@ -250,7 +250,7 @@ fn a_wrong_word_for_shell_icons_costs_that_key_and_not_the_file() {
 #[test]
 fn the_pick_of_shell_icons_writes_one_key_at_the_top_whatever_the_file_has() {
     let own_agents = "[font]\nsize = 14\n\n[[agents]]\nname = \"mine\"\ncommand = \"mine --go\"\n";
-    for icons in [ShellIcons::Drawn, ShellIcons::Plain] {
+    for icons in [ShellIcons::Drawn, ShellIcons::Plain, ShellIcons::Themed] {
         let pick = Pick::ShellIcons(icons);
         assert_eq!(pick.changes(), [Change::Set { table: "", key: "shell_icons", value: Setting::Text(icons.word().to_string()) }]);
         for start in [TEMPLATE, own_agents, ""] {
@@ -268,7 +268,7 @@ fn the_pick_of_shell_icons_writes_one_key_at_the_top_whatever_the_file_has() {
 #[test]
 fn the_reference_tells_shell_icons() {
     let row = reference_row("shell_icons");
-    for word in ["`\"drawn\"`", "`plain`", "no agent", "the strip", "the head of the pane", "cargo, node, git", "one quiet prompt", "left as they are", "Settings, Appearance"] {
+    for word in ["`\"drawn\"`", "`plain`", "`themed`", "no agent", "the strip", "the head of the pane", "cargo, node, git", "one quiet prompt", "left as they are", "Settings, Appearance"] {
         assert!(row.contains(word), "the row of shell_icons does not say {word}: {row}");
     }
 }
