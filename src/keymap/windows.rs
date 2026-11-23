@@ -159,10 +159,14 @@ pub static ENTRIES: &[Entry] = &[
     keys("minimize", &[at(ANY, &["ctrl-shift-m"])]),
     // The reason is in lower case and has no stop, so that it is not counted among the window's English (`words_test`): only the audit file and a failed test show it.
     no_key("toggle-full-screen", "f11 is a key that a program in a pane is given and alt-enter is windows terminal's own so the palette row is the way in"),
+    // Alt and F4 is the system's own key for the window and the window's own closing runs for it, as for the red button: no chord of ours is needed, and none that a program in a pane could want is taken.
+    no_key("close-window", "alt-f4 is the key that windows gives every window and it closes this one the way the red button does so the palette row is the other way in"),
     // The Mac's second key for the palette, Command-P, would be Control-P here, which a shell uses to go back in its history: it is left out.
     keys("command-palette", &[at(WORKSPACE, &["ctrl-shift-p"]), at("Chat", &["ctrl-shift-k"]), at("Palette", &["ctrl-shift-k"])]),
     keys("quote-selection", &[at(crate::chat_ui::BAR_CONTEXT, &["ctrl-shift-l"])]),
     keys("add-to-prompt", &[at(PEEK_CONTEXT, &["ctrl-shift-l"])]),
+    // Control with Shift and C is the copy of Windows Terminal, which the Terminal's own row has: a Thread's key is left to it, and the palette's row is the way in.
+    no_key("copy-thread-link", "ctrl-shift-c is the copy that windows terminal has and a person's hand expects it to copy so the palette row is the way in"),
     keys("open-settings", &[at(WORKSPACE, &["ctrl-,"]), at("Settings", &["ctrl-,"])]),
     // The Mac's second command on the comma takes Alt with Shift (rule 2): Control with Shift on the comma is Move tab left's.
     keys("open-diagnostics", &[at(WORKSPACE, &["alt-shift-,"]), at("Settings", &["alt-shift-,"])]),
@@ -175,6 +179,8 @@ pub static ENTRIES: &[Entry] = &[
     // `Plan::Keys` is a list of chords that are there.
     no_key("insert-recent-path", "its Mac chord has Command in it, and a chord that Cursio took by itself on Windows could be one that a program in a pane wants"),
     keys("toggle-files", &[at(WORKSPACE, &["ctrl-shift-b"])]),
+    // Control with Shift and M is Minimize's here: the second command on the letter takes Alt with Shift (rule 2).
+    keys("toggle-files-fill", &[at(WORKSPACE, &["alt-shift-m"])]),
     keys("find-file", &[at(WORKSPACE, &["alt-shift-b"])]),
     // The letter F has both of the chords that the rules above would give this command (Control and Shift is Find's, Alt and Shift is the Files panel's), so the row is a place for a key
     // and no key: the palette's row and the prefix of the one search are the way in, and a person may give it a chord in the file.

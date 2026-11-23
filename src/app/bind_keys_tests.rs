@@ -127,8 +127,11 @@ fn the_old_list_is_the_one_the_task_dumped() {
     // Mended again to the new fact of the stack, where b3700 and b3462 met: Archive session has the same chord as Copy mode, so its key is bound in the context of the Thread, where the
     // Terminal's cannot meet it (`edit::clashes` says two keys that can both be in front clash, and the Keyboard page would tell it to everyone), and a key of the Thread has no quiet line
     // in the Palette: the line of b3700 above is one line, not two: 282 + 1 = 283 on the stack, and the last line is still the one that it always was, one place later.
+    // Mended again to the new fact in b3536: one line more, `ctrl-cmd-w` for Close window in no context (the window's own key, as Minimize's is), put beside Control-Command-F's where the table binds it: 283 + 1 = 284, and the last line is still the one that it always was, one place later.
+    // Mended again in b3556: two lines more, `cmd-shift-m` for Fill the window with the files panel in Workspace and its quiet line in the Palette, put beside Show or hide files' where the table binds them: 284 + 2 = 286, the last line two places later.
+    // Mended again in b3588: `cmd-shift-c` for Copy link to this Thread, in Chat, after Add to prompt's: 286 + 1 = 287, the last line one place later again.
     let lines: Vec<&str> = OLD_KEYS.lines().collect();
-    assert_eq!(lines.len(), 283);
+    assert_eq!(lines.len(), 287);
     assert_eq!(lines[0], "cmd-q\tcursio::Quit\t");
-    assert_eq!(lines[275], "escape\tcursio::OfferClose\tOffering > Input");
+    assert_eq!(lines[279], "escape\tcursio::OfferClose\tOffering > Input");
 }

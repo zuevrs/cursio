@@ -279,6 +279,12 @@ impl Workspace {
             {
                 chat.update(cx, |chat, cx| chat.show_hit(words, nth, cx));
             }
+            // A Thread that a link opened at a message of the person (`open_thread_link`) is told which, and shows it when it has them all.
+            if let Some(number) = self.goto.take_message(id)
+                && let Some(chat) = self.panes.get(&id).and_then(|pane| pane.chat.clone())
+            {
+                chat.update(cx, |chat, cx| chat.show_message(number, cx));
+            }
             // The keyboard goes where it will be wanted: to say something to the agent.
             if here {
                 self.close_peek(window, cx);

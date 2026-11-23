@@ -92,3 +92,6 @@ mod reserved_tests;
 // The second chords of five commands of the table (b3527 to b3531).
 #[cfg(test)]
 mod second_chords_tests;
+// The key of Close window (b3536): Control-Command-W, in no context.
+#[cfg(test)]
+mod close_window_key_tests;

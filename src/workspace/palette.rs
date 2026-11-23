@@ -231,7 +231,7 @@ impl Workspace {
 
     /// Puts a command that was run before on the command line of the pane in
     /// front, in place of what was typed there, and runs it only if asked.
-    fn put_on_line(&mut self, command: &str, run: bool, cx: &mut Context<Self>) {
+    pub(super) fn put_on_line(&mut self, command: &str, run: bool, cx: &mut Context<Self>) {
         let Some(pane) = self.focused_pane() else {
             return;
         };
@@ -436,6 +436,8 @@ impl Workspace {
             // The title says where a press goes: out of full screen while the window fills the screen, into it otherwise. The last frame noted which.
             Command::ToggleFullScreen if self.full_screen.get() => while_on(command, entry),
             Command::ZenMode if self.zen_on() => while_on(command, entry),
+            // The title says where a press goes: back beside the panes while the panel fills the window, over it otherwise.
+            Command::FilesFill if self.files.fills => while_on(command, entry),
             // The same for the choice of two ways to show the top buttons while the list is away: the title says the way a press goes to.
             Command::ChromeOnHover if self.config.chrome_when_list_away() == crate::config::ChromeWhenListAway::Hover => while_on(command, entry),
             // Opening the pull request is updating it once the branch has one, and the row says which.
@@ -607,6 +609,8 @@ impl Workspace {
                     // The paths are this Mac's, and the one that is picked is typed into the pane that has the keyboard: a window of another computer lists
                     // none, and a window with no tab has no pane to type into.
                     Command::InsertRecentPath => self.machine.is_none() && front.is_some(),
+                    // A `cd` is typed on the line of a shell that stands at its prompt, in this Mac's window: a Thread, a program in the pane, a page and a window of another computer have none to give it to.
+                    Command::GoToDirectory => self.machine.is_none() && front.is_some_and(|tab| self.at_a_shell_prompt(tab.focused, cx)),
                     // The sessions are this computer's: what runs on another one is for the Cursio that runs there to join, and a window of it lists none.
                     Command::JoinSession => self.machine.is_none(),
                     // The dialog is this Mac's, and so is the agent that goes on with the Thread that it opens: a window of another computer lists none.
@@ -712,6 +716,9 @@ impl Workspace {
                     Command::CopySessionId => front
                         .and_then(|tab| self.panes.get(&tab.focused))
                         .is_some_and(|pane| super::pane_view::pane_session_id(pane.shows_chat(), pane.terminal.read(cx)).is_some()),
+                    // The link is of a Thread and the session it has said: a plain shell, or an agent that has not said which, has none to copy. Shift-Command-C is the Terminal's own (the last output) in an agent's
+                    // own screen, so the row stands over a Thread only, as the two prompt keys' rows do, and the key that it shows is the one that does it.
+                    Command::CopyThreadLink => front.is_some_and(|tab| self.panes.get(&tab.focused).is_some_and(|pane| pane.shows_chat()) && self.thread_link_of(tab.focused, cx).is_some()),
                     // Any pane has a number: the one `cursio ps` prints for it. A window with no tab has no pane.
                     Command::CopyPaneNumber => front.is_some_and(|tab| self.panes.contains_key(&tab.focused)),
                     // The list is drawn over the panes of a window that has a tab: the window with none draws no overlay (`empty_window::NOT_HEARD`).
@@ -918,6 +925,7 @@ impl Workspace {
             Choice::SettingRow { page, title, group } => self.run_setting_row(page, title, group, cx),
             Choice::Prompt(name) => self.use_prompt(&name, window, cx),
             Choice::RecentPath(path) => self.insert_recent_path(&path, window, cx),
+            Choice::GoToFolder(path) => self.go_to_folder(&path, window, cx),
             // The agent's own screen joined to a session that runs, or one line of why not (`card/join.rs`): its door is asked again now.
             Choice::Join(running) => self.join_picked(*running, window, cx),
             Choice::Rebind(command) => self.rebind_picked(command, cx),

@@ -1130,7 +1130,9 @@ impl Workspace {
         // The keyboard is never in a pane that is not drawn: a float that was put away and is asked for as it is (the rail, a bell, a card of
         // the Board name a pane by its number) comes back first (`float/minimize.rs`).
         self.show_the_focused_float();
-        if let Some(pane) = self.focused_pane() {
+        if self.keep_the_keyboard_in_the_fill(window, cx) {
+            // The panes are under the panel that fills the window (`files_fill.rs`), where nobody would see the keyboard: it stays with the panel.
+        } else if let Some(pane) = self.focused_pane() {
             let focus = pane.focus_handle(cx);
             window.focus(&focus, cx);
         } else if self.is_empty_window() {

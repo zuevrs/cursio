@@ -1,16 +1,19 @@
 //! The `cursio://` links (`b3637`): an address that a page, a message or a README holds, handed to the app by the system (`open_paths`) and read here into
-//! what the window may do for it. Three acts are known. `cursio://prompt?text=WORDS` puts words on the line of a new Thread, `cursio://review?url=ADDRESS`
+//! what the window may do for it. Four acts are known. `cursio://prompt?text=WORDS` puts words on the line of a new Thread, `cursio://review?url=ADDRESS`
 //! puts there the words that ask for the review of a pull request on GitHub (the address is the page of the pull request), and
 //! `cursio://mcp?name=NAME&command=PROGRAM+WORDS` (or `url=ADDRESS` for a server that is reached) fills the form that adds an MCP server to the library of Customize.
+//! `cursio://thread?agent=KEY&session=ID` (b3588, with `&message=N` for the N-th message of the person, b3634) goes back to a Thread that the person already has: it is the link
+//! that `Copy link to this Thread` makes, and it sends nothing.
 //!
 //! A link is written by a stranger and pressed by a person who may not have read it, so a link never does what the person has not seen: nothing is sent to an
 //! agent, nothing is run and nothing is saved. The words land on the line of a Thread that the link opens, and a server lands in the form that adds it, to be read,
 //! changed and sent or added (or not) by the person.
 //! What is read is strict for the same reason: the whole address is bounded; a field that is given twice is refused (the first and the last would be two
 //! readings of one link); words that hide something (a control character, the marks that turn a line round, the invisible letters that spell a second message
-//! that only an agent reads) are refused; and a link that asks for anything but the three acts is refused with a sentence, never guessed at.
+//! that only an agent reads) are refused; and a link that asks for anything but the four acts is refused with a sentence, never guessed at.
 
 use crate::chat_ui::issue_chip::ref_of_url;
+use crate::sessions::{Product, valid_session_id};
 
 /// The scheme of the addresses (`cursio://...`), as the app tells the system it takes.
 pub const SCHEME: &str = "cursio";
@@ -35,6 +38,9 @@ pub enum Link {
     /// An MCP server for the library of Customize: the three lines of the form that adds one (its name; the program and its words, or the address; the environment or
     /// the headers). Nothing is added or started: the form is filled, and the person adds it.
     Server { name: String, first: String, second: String },
+    /// A Thread that the person has already, told by its agent (the key of one that keeps sessions) and its session, and the N-th message of the person in it (from 1) where the link names one.
+    /// The session is gone back to as a row of the sessions is; nothing is sent.
+    Thread { agent: String, session: String, message: Option<usize> },
 }
 
 /// Why a link of ours was not taken. The window says it in a sentence (`Workspace::open_link`); none of them says what the stranger wrote.
@@ -58,6 +64,8 @@ pub enum Refusal {
     NoServer,
     /// A server with no name, or one that the library cannot keep things under (`library::check_name`).
     BadName,
+    /// A Thread that is not told by an agent that keeps sessions and a session that a command line may take, or a message that is not a whole number from one.
+    NotAThread,
 }
 
 /// What the system's hand-over leaves for the window: a link that can be done, or the reason that it cannot.
@@ -79,7 +87,7 @@ impl Link {
             Link::Review { owner, repo, number } => {
                 Some(format!("Review pull request {owner}/{repo}#{number}: https://github.com/{owner}/{repo}/pull/{number}\n"))
             }
-            Link::Server { .. } => None,
+            Link::Server { .. } | Link::Thread { .. } => None,
         }
     }
 }
@@ -98,6 +106,7 @@ fn read(rest: &str) -> Handed {
         "prompt" => prompt(&fields),
         "review" => review(&fields),
         "mcp" => server(&fields),
+        "thread" => thread(&fields),
         _ => Err(Refusal::Unknown),
     }
 }
@@ -159,6 +168,36 @@ fn server(fields: &[(String, String)]) -> Handed {
         }
     }
     Ok(Link::Server { name: name.to_string(), first: first.to_string(), second: second.to_string() })
+}
+
+/// The most bytes that a session's number holds: the longest that the agents write is a few dozen.
+const MOST_ID: usize = 128;
+
+/// `cursio://thread?agent=KEY&session=ID` and `&message=N` (b3588, b3634): the agent is the key of one that keeps sessions (`claude`, `codex` ... as `Product::key` writes it), the session is a
+/// plain identifier that a command line may take (`valid_session_id`: letters, digits, `-` and `_`; no path, no flag, no blank), and the message is the N-th of the person's in it, a whole
+/// number from one. What is read goes back to a Thread that the person has; it carries no words.
+fn thread(fields: &[(String, String)]) -> Handed {
+    let agent = field(fields, "agent").unwrap_or_default().trim();
+    let session = field(fields, "session").unwrap_or_default().trim();
+    let product = Product::all().iter().copied().find(|product| product.key().eq_ignore_ascii_case(agent)).ok_or(Refusal::NotAThread)?;
+    if session.len() > MOST_ID || !valid_session_id(session) {
+        return Err(Refusal::NotAThread);
+    }
+    let message = match field(fields, "message").map(str::trim) {
+        None => None,
+        Some(number) if !number.is_empty() && number.chars().all(|digit| digit.is_ascii_digit()) => {
+            Some(number.parse::<usize>().ok().filter(|number| *number >= 1).ok_or(Refusal::NotAThread)?)
+        }
+        Some(_) => return Err(Refusal::NotAThread),
+    };
+    Ok(Link::Thread { agent: product.key().to_string(), session: session.to_string(), message })
+}
+
+/// The link that goes back to a Thread: `cursio://thread?agent=KEY&session=ID` (b3588), what `Copy link to this Thread` puts on the clipboard. None where the agent keeps no sessions or the session is
+/// not a plain identifier, for such a link would not be read back (`thread`). What is let through has nothing in it that an address escapes, so both are written as they are.
+pub fn thread_link(agent: &str, session: &str) -> Option<String> {
+    let product = Product::all().iter().copied().find(|product| product.key() == agent)?;
+    (session.len() <= MOST_ID && valid_session_id(session)).then(|| format!("{SCHEME}://thread?agent={}&session={session}", product.key()))
 }
 
 /// The fields of a query, each decoded, with the names in lower case. A name that comes twice makes the link unreadable (`Refusal::Malformed`).

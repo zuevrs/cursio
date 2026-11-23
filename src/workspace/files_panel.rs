@@ -312,7 +312,9 @@ impl Workspace {
         let sessions = if self.files.sessions.open && self.files.card.in_list.get() { "in the list".to_string() } else { say(self.files.sessions.open, sessions) };
         // With the list at the right the files and the changes stand at the LEFT of the panes (`tabs_side::FilesAt`): the line says so after the width, so that a script reads the edge from it.
         let at = if files > 0.0 && self.files.at.get().left() { " at the left" } else { "" };
-        format!("panels: sessions {sessions} | files {}{at}\n{}", say(self.files.open, files), self.describe_place())
+        // The panel that fills the window says so after its width (`files_fill.rs`), so that a script reads it.
+        let filling = if self.files.open && files > 0.0 && self.files.fills { " filling" } else { "" };
+        format!("panels: sessions {sessions} | files {}{at}{filling}\n{}", say(self.files.open, files), self.describe_place())
     }
 
     /// Looked at in each frame, with where the panel of files and changes stands (its left side and the edge of the panes, none where it is not drawn): when it has crossed to the other

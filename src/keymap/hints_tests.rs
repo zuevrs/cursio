@@ -20,7 +20,9 @@ use crate::palette::Command;
 /// Zen mode, the very last of the stack, is new with its key Control-Command-Z (b3644) and is here for the same reason.
 /// Copy mode (b3462) came with its key, `⇧⌘E`, and stands with the other keys of the Terminal group.
 /// Archive session (b3700) came with its key, `⇧⌘E`, in the Workspace (Copy mode has the same key in the Terminal group only), and stands in this list for the same reason.
-const OLD: [(Command, &str); 73] = [
+/// Close window (b3536) had no key either, and has Control-Command-W now; Fill the window with the files panel (b3556) has Shift-Command-M and Copy link to this Thread (b3588) Shift-Command-C: the three are the
+/// last lines here, mended to the new fact in the same way.
+const OLD: [(Command, &str); 76] = [
     (Command::NewTab, "⌘T"),
     (Command::SplitRight, "⌘D"),
     (Command::SplitDown, "⇧⌘D"),
@@ -94,6 +96,9 @@ const OLD: [(Command, &str); 73] = [
     (Command::SplitLeft, "⇧⌘←"),
     (Command::ZenMode, "⌃⌘Z"),
     (Command::ArchiveSession, "⇧⌘E"),
+    (Command::CloseWindow, "⌃⌘W"),
+    (Command::FilesFill, "⇧⌘M"),
+    (Command::CopyThreadLink, "⇧⌘C"),
 ];
 
 #[test]

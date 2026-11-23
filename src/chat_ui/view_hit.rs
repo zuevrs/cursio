@@ -1,4 +1,5 @@
-//! A Thread opened at a message that the one search found by the words said in it (find anything). The window opens the Thread as it opens
+//! A Thread opened at a message that the one search found by the words said in it (find anything), or at the N-th message of the person that a link names
+//! (`cursio://thread?...&message=N`, b3634: `show_message`, the same wait and the same light). The window opens the Thread as it opens
 //! any session and tells it what was looked for (`show_hit`); the Thread waits until its messages are all there (the list is not drawn
 //! while a session is asked for: `hides_the_list`, and the room shows `Loading`; the rows of a preview are only the last of them, so it
 //! waits for the replay to take their place too), finds the message that the search meant, takes the list
@@ -16,6 +17,8 @@ pub(super) struct Seek {
     /// The words, and how many of the messages that say them come before the one that was meant (the oldest first): waiting for the Thread
     /// to have all its messages.
     wanted: Option<(Words, usize)>,
+    /// The person's N-th message (from 1) that a link named, waiting in the same way for the Thread to have all its messages (`show_message`).
+    message: Option<usize>,
     /// The item that is lit, and the first word that was looked for (the part of a long answer that holds it is the part that is lit).
     lit: Option<usize>,
     word: String,
@@ -44,11 +47,28 @@ pub(super) fn item_of_hit(items: &[Item], words: &Words, nth: usize) -> Option<u
     Some(last)
 }
 
+/// The item that the person's `number`-th message is (from 1, the oldest first), as the keys that walk between the messages count them (`PromptIndex`). None where the Thread has fewer: a link to
+/// a message that is not there leaves the Thread where it is, and does not take the person to another.
+pub(super) fn item_of_message(prompts: &prompt_index::PromptIndex, number: usize) -> Option<usize> {
+    prompts.all().get(number.checked_sub(1)?).map(|prompt| prompt.item)
+}
+
 impl ChatView {
     /// Shows the message that the one search meant, as soon as the Thread has its messages (at once when it has them).
     pub(crate) fn show_hit(&mut self, words: Words, nth: usize, cx: &mut Context<Self>) {
         self.seek.word = words.list().first().map(|word| word.to_string()).unwrap_or_default();
         self.seek.wanted = Some((words, nth));
+        self.seek.message = None;
+        self.seek.lit = None;
+        self.seek.hold = None;
+        self.hit_seek(cx);
+    }
+
+    /// Shows the person's `number`-th message (from 1) that a link named, as soon as the Thread has its messages (at once when it has them): the list goes to it and it is lit, as a hit is.
+    pub(crate) fn show_message(&mut self, number: usize, cx: &mut Context<Self>) {
+        self.seek.word.clear();
+        self.seek.wanted = None;
+        self.seek.message = Some(number);
         self.seek.lit = None;
         self.seek.hold = None;
         self.hit_seek(cx);
@@ -57,7 +77,7 @@ impl ChatView {
     /// What the Thread does for a hit that it waits to show: nothing while the session is asked for or could not be had, and when its
     /// messages are there the list goes to the message and the message is lit.
     pub(super) fn hit_seek(&mut self, cx: &mut Context<Self>) {
-        if self.seek.wanted.is_none() || self.states.read(cx).hides_the_list(cx) {
+        if (self.seek.wanted.is_none() && self.seek.message.is_none()) || self.states.read(cx).hides_the_list(cx) {
             return;
         }
         // The rows of a preview (`ChatLog::preview`) are the last of the conversation, not all of it, and the count of the messages that come
@@ -65,9 +85,13 @@ impl ChatView {
         if self.terminal.read(cx).chat().is_some_and(|log| log.previewing()) {
             return;
         }
-        let Some((words, nth)) = self.seek.wanted.take() else { return };
-        let Some(log) = self.terminal.read(cx).chat() else { return };
-        let Some(ix) = item_of_hit(&log.items, &words, nth) else { return };
+        let ix = if let Some((words, nth)) = self.seek.wanted.take() {
+            let Some(log) = self.terminal.read(cx).chat() else { return };
+            item_of_hit(&log.items, &words, nth)
+        } else {
+            self.seek.message.take().and_then(|number| item_of_message(&self.prompts(cx), number))
+        };
+        let Some(ix) = ix else { return };
         self.seek.lit = Some(ix);
         self.reveal(ix, cx);
         // An answer that is cut into rows is shown at the row that holds the word, and not at the top of a long answer.
@@ -124,6 +148,17 @@ mod tests {
 
     fn words(query: &str) -> Words {
         Words::parse(query).unwrap()
+    }
+
+    #[test]
+    fn the_message_that_a_link_names_is_the_nth_of_the_person_from_one_and_none_where_there_are_fewer() {
+        let items = vec![user("first"), Item::Said("an answer".to_string()), user("second"), Item::Thought("a thought".to_string()), user("third")];
+        let index = prompt_index::PromptIndex::made_of(&items, &[0, 2, 4], |_| None);
+        assert_eq!(item_of_message(&index, 1), Some(0));
+        assert_eq!(item_of_message(&index, 2), Some(2), "the answer between them is no message of the person");
+        assert_eq!(item_of_message(&index, 3), Some(4));
+        assert_eq!(item_of_message(&index, 4), None, "a Thread with fewer is left where it is");
+        assert_eq!(item_of_message(&index, 0), None, "the first message is the number one");
     }
 
     #[test]

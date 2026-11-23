@@ -291,6 +291,9 @@ impl Workspace {
             Command::FetchFile => self.computer_do(crate::settings_ui::Computing::Fetch, cx),
             Command::InsertPrompt => self.open_prompts(window, cx),
             Command::InsertRecentPath => self.open_recent_paths(window, cx),
+            Command::GoToDirectory => self.open_folders_to_go_to(window, cx),
+            Command::FilesFill => self.toggle_files_fill(window, cx),
+            Command::CopyThreadLink => self.copy_thread_link(cx),
             Command::SaveSelectionAsPrompt => self.save_selection_as_prompt(window, cx),
             Command::RunSchedule => self.open_schedules(window, cx),
             Command::JoinSession => self.open_join(window, cx),
@@ -433,6 +436,8 @@ impl Workspace {
             }
             Command::ToggleFullScreen => window.toggle_fullscreen(),
             Command::ZenMode => self.toggle_zen(window, cx),
+            // The shell closes the window, as it does for the key and the Shell menu's line (`Shell::close_window`).
+            Command::CloseWindow => window.dispatch_action(Box::new(CloseWindow), cx),
         }
     }
 
@@ -636,6 +641,12 @@ impl Workspace {
     }
 
     pub(super) fn on_find_previous(&mut self, _: &FindPrevious, window: &mut Window, cx: &mut Context<Self>) {
+        // With no find open Shift-Command-G lists the folders to go to, where a shell stands at its prompt (b3545, Rex Beta's `pane.go_to_directory`): a find that is open is stepped as it was,
+        // and the palette's own `Find previous` row is a find's still.
+        if self.folders_in_place_of_find(cx) {
+            self.open_folders_to_go_to(window, cx);
+            return;
+        }
         self.run_command(Command::FindPrevious, window, cx);
     }
 
@@ -661,6 +672,14 @@ impl Workspace {
 
     pub(super) fn on_toggle_files(&mut self, _: &ToggleFiles, window: &mut Window, cx: &mut Context<Self>) {
         self.run_command(Command::Files, window, cx);
+    }
+
+    pub(super) fn on_toggle_files_fill(&mut self, _: &ToggleFilesFill, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::FilesFill, window, cx);
+    }
+
+    pub(super) fn on_copy_thread_link(&mut self, _: &CopyThreadLink, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::CopyThreadLink, window, cx);
     }
 
     pub(super) fn on_focus_sessions(&mut self, _: &FocusSessions, window: &mut Window, cx: &mut Context<Self>) {
