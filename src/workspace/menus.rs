@@ -768,6 +768,8 @@ impl Workspace {
                 items.insert(at, (title, "edit-named".to_string(), FilesDo::PreviewEdit));
             }
         }
+        // Copy, Paste and Move to Trash (`files_ops`) come after the lines that copy its path.
+        items.extend(self.files_more_items(dir, far));
         // What running plugins offer to open the file with: a line each, `Open with NAME`, before the ones that copy its path.
         let openers = if dir { Vec::new() } else { plugins::openers_for(&self.plugins, &path.to_string_lossy()) };
         let popup = PopupMenu::build(window, cx, {
@@ -924,6 +926,12 @@ impl Workspace {
             }
             // The settings are where the computers are, and the sheet that sends and fetches files is theirs.
             FilesDo::Download => self.computer_do(crate::settings_ui::Computing::Download(path.to_string_lossy().into_owned()), cx),
+            // Copy keeps the name for Paste; Move to Trash hands it to the system's Trash. Nothing in this menu removes a file for good.
+            FilesDo::CopyFile => self.files_copy(path, cx),
+            FilesDo::PasteFile => self.files_paste(path, cx),
+            FilesDo::CopyRemoteUrl => self.files_remote_url(path, cx),
+            #[cfg(target_os = "macos")]
+            FilesDo::Trash => self.files_trash(path, window, cx),
         }
         cx.notify();
     }

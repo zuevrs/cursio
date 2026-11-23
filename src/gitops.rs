@@ -188,6 +188,13 @@ mod ready_tests;
 /// The files of a branch read against a branch that a person picked in place of the usual base (`branch_changes_against`, `cursio git branch-status --against`).
 #[cfg(test)]
 mod against_tests;
+/// The address of a file on the site of its project's remote (`Copy remote URL` in the menu of a file): GitHub, GitLab and Bitbucket, built from what git keeps and no more.
+#[cfg(feature = "gui")]
+mod remote_url;
+#[cfg(all(test, feature = "gui"))]
+mod remote_url_tests;
+#[cfg(feature = "gui")]
+pub use remote_url::{NoUrl, remote_url_of};
 
 /// A commit's name: its hash, in full.
 pub type Oid = String;
