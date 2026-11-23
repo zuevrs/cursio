@@ -360,6 +360,15 @@ const ROWS: &[Row] = &[
         rate: Rate::Once,
         reason: "one callback for each cause that may have left the link stopped, a few times a day at the most; it asks nothing while the window draws or stands still, there is no loop, and a scripted run has no watch",
     },
+    // b3659: the commands of a key that runs several go out two frames apart (`keymap::run_commands::send`).
+    Row {
+        file: "src/keymap/run_commands.rs",
+        calls: 2,
+        what: "a key that runs several commands: before each command but the first, one frame to draw what the command before it changed (a tab put in front, a pane just split off) and one more to find it drawn",
+        when: When::Change,
+        rate: Rate::Once,
+        reason: "the two calls, one inside the other, make the two frames, and only while a command of the entry is still to go: the last command asks for nothing, an entry of one command and a press that runs nothing ask nothing, and there is no loop",
+    },
     Row {
         file: "src/quick_entry_ui.rs",
         calls: 1,

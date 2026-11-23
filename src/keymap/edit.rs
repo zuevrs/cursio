@@ -731,6 +731,7 @@ pub fn problems(keys: &KeysConfig) -> Vec<String> {
     }
     out.extend(super::modes::problems(keys));
     out.extend(super::scripts::problems(keys));
+    out.extend(super::run_commands::problems(keys));
     let prefix = super::chains::prefix_of(keys);
     for row in ROWS.iter().filter(|row| row.rebindable) {
         if prefix.is_none() && keys.rows.contains_key(row.id) && tokens_of(row, keys).iter().any(Token::is_chain) {

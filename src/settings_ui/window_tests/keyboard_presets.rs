@@ -6,7 +6,7 @@ use super::keyboard_page::{given, open, touch};
 use super::welcome_settings::narrow;
 use super::*;
 use crate::config::KeysConfig;
-use crate::keymap::presets::{self, GHOSTTY, KITTY};
+use crate::keymap::presets::{self, KITTY};
 
 /// The text of a config file that has a preset applied to the table's own keys, the way the window writes it.
 fn applied(preset: &'static presets::Preset) -> String {
@@ -34,7 +34,7 @@ fn the_page_has_a_choice_of_presets_and_looking_at_one_writes_nothing(cx: &mut T
     assert!(picked.borrow().is_empty(), "a look is not a write");
     // Another choice looks at that one instead.
     touch(cx, handle, &view, "key-preset-ghostty");
-    assert!(said(cx, &view).contains("keys: looking at ghostty: 1 command changes"), "{}", said(cx, &view));
+    assert!(said(cx, &view).contains("keys: looking at ghostty: "), "{}", said(cx, &view));
     assert!(!said(cx, &view).contains("looking at kitty"), "one look at a time");
 }
 
@@ -55,7 +55,8 @@ fn apply_writes_the_keys_of_the_plan_as_one_pick_and_the_look_ends(cx: &mut Test
 fn cancel_writes_nothing_and_ends_the_look(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &Config::default());
     let (picked, _listening) = listen(cx, &view);
-    touch(cx, handle, &view, "key-preset-ghostty");
+    // Mended to the new fact (b3527): kitty, which has something to apply, in place of Ghostty, which has not.
+    touch(cx, handle, &view, "key-preset-kitty");
     touch(cx, handle, &view, "key-preset-cancel");
     assert!(picked.borrow().is_empty());
     assert!(!said(cx, &view).contains("looking at"), "{}", said(cx, &view));
@@ -75,8 +76,9 @@ fn back_to_cursio_takes_the_whole_table_out_in_one_pick(cx: &mut TestAppContext)
 
 #[gpui_kit::test]
 fn the_keys_that_already_are_a_preset_are_not_looked_at_again(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = open(cx, &given(&applied(&GHOSTTY)));
-    touch(cx, handle, &view, "key-preset-ghostty");
+    // Mended to the new fact (b3527): applying Ghostty writes nothing now, so the keys of kitty stand for the keys of a preset.
+    let (_guard, handle, view) = open(cx, &given(&applied(&KITTY)));
+    touch(cx, handle, &view, "key-preset-kitty");
     assert!(!said(cx, &view).contains("looking at"), "{}", said(cx, &view));
     assert!(!drawn(cx, handle).has("key-preset-apply"), "there is nothing to apply");
 }

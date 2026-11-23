@@ -56,6 +56,22 @@ fn the_keys_move_the_tab_in_front_one_place_and_it_stays_in_front(cx: &mut TestA
 }
 
 #[gpui_kit::test]
+fn page_up_moves_the_tab_in_front_one_place_left_as_the_comma_does(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = open(cx, &[1, 2, 3], 1);
+    cx.simulate_keystrokes(handle, "ctrl-shift-pageup");
+    settle(cx, handle);
+    assert_eq!(order(cx, &view), (vec![2, 1, 3], 0), "the second tab went one place left and is still the one in front");
+}
+
+#[gpui_kit::test]
+fn page_down_moves_the_tab_in_front_one_place_right_as_the_full_stop_does(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = open(cx, &[1, 2, 3], 1);
+    cx.simulate_keystrokes(handle, "ctrl-shift-pagedown");
+    settle(cx, handle);
+    assert_eq!(order(cx, &view), (vec![1, 3, 2], 2), "the second tab went one place right and is still the one in front");
+}
+
+#[gpui_kit::test]
 fn at_the_end_of_the_row_the_key_does_nothing(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &[1, 2, 3], 0);
     cx.simulate_keystrokes(handle, "ctrl-shift-,");

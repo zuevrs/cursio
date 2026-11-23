@@ -9,6 +9,7 @@ use super::chord::{Chord, Mods};
 use super::edit::Token;
 use super::layout::Layout;
 use super::modes::Modes;
+use super::run_commands::Entries;
 use super::scripts::Scripts;
 use super::table::{row_of, Row};
 use super::windows::windows_keys;
@@ -29,6 +30,8 @@ struct Live {
     modes: Rc<Modes>,
     /// The keys that run a program, as the window works with them (`scripts.rs`): none until the file has one.
     scripts: Rc<Scripts>,
+    /// The keys that run several commands, as the window works with them (`run_commands.rs`): none until the file has one.
+    commands: Rc<Entries>,
 }
 
 thread_local! {
@@ -43,12 +46,18 @@ pub fn remember(keys: &KeysConfig) {
         live.armed = Armed::of(keys);
         live.modes = Rc::new(Modes::of(keys));
         live.scripts = Rc::new(Scripts::of(keys));
+        live.commands = Rc::new(Entries::of(keys));
     });
 }
 
 /// The keys that run a program: the action of a key names one by its place in this list, so a file that no longer has it runs nothing.
 pub fn scripts() -> Rc<Scripts> {
     LIVE.with(|live| live.borrow().scripts.clone())
+}
+
+/// The keys that run several commands: the action of a key names one by its place in this list, so a file that no longer has it runs nothing.
+pub fn key_commands() -> Rc<Entries> {
+    LIVE.with(|live| live.borrow().commands.clone())
 }
 
 /// What the file says of the keys, as the window works with it now (a copy): a place that has to know the chords that are bound, and not only the ones that the table gives, asks this.

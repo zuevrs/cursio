@@ -166,5 +166,5 @@ fn close_tab_has_control_f4_on_windows_beside_its_first_chord_and_control_w_is_t
     use crate::keymap::windows::home_chords;
     assert_eq!(home_chords("close-tab"), ["alt-shift-w", "ctrl-f4"]);
     assert!(!home_chords("close-tab").contains(&"ctrl-w") && !home_chords("close-pane").contains(&"ctrl-w"), "Ctrl-W is the shell's");
-    assert_eq!(row_of("close-tab").expect("a row").default_chords(), ["cmd-shift-w"], "a Mac: as it was");
+    assert_eq!(row_of("close-tab").expect("a row").default_chords(), ["cmd-shift-w", "alt-cmd-w"], "a Mac: the first chord as it was, and Option-Command-W after it (b3527)");
 }

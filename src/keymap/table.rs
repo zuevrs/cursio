@@ -125,8 +125,10 @@ pub static ROWS: &[Row] = &[
     // the keyboard, and a key that the list cannot take (it is at that end, or all of the Thread is in view) goes on to whoever is next.
     row("thread-page-up", tr_const!("Scroll the Thread up a page"), Group::GoTo, || Box::new(ThreadPageUp), &[at(CHAT, &["pageup"])]),
     row("thread-page-down", tr_const!("Scroll the Thread down a page"), Group::GoTo, || Box::new(ThreadPageDown), &[at(CHAT, &["pagedown"])]),
-    row("thread-start", tr_const!("Go to the start of the Thread"), Group::GoTo, || Box::new(ThreadStart), &[at(CHAT, &["home"])]),
-    row("thread-end", tr_const!("Go to the end of the Thread"), Group::GoTo, || Box::new(ThreadEnd), &[at(CHAT, &["end"])]),
+    // Shift-Command-Up and Shift-Command-Down are the second chords of the start and the end of a Thread, as they are the keys of a pane's output (`select-last-output`): a pane
+    // shows a Thread or a Terminal, so the two contexts never hold the keyboard together.
+    row("thread-start", tr_const!("Go to the start of the Thread"), Group::GoTo, || Box::new(ThreadStart), &[at(CHAT, &["home", "cmd-shift-up"])]),
+    row("thread-end", tr_const!("Go to the end of the Thread"), Group::GoTo, || Box::new(ThreadEnd), &[at(CHAT, &["end", "cmd-shift-down"])]),
     row("select-last-output", "Select the output of the last command", Group::Terminal, || Box::new(SelectLastOutput), &[at(TERMINAL, &["cmd-shift-up"])]),
     row("copy-last-output", "Copy the output of the last command", Group::Terminal, || Box::new(CopyLastOutput), &[at(TERMINAL, &["cmd-shift-c"])]),
     row("select-block-output", "Select the output of the command under the pointer", Group::Terminal, || Box::new(SelectBlockOutput), &[at(TERMINAL, &["cmd-shift-down"])]),
@@ -148,7 +150,7 @@ pub static ROWS: &[Row] = &[
         || Box::new(ClosePane),
         &[at(WORKSPACE, &["cmd-w"]), at("Settings", &["cmd-w"]), at("Welcome", &["cmd-w"]), at("Import", &["cmd-w"]), at("QuickEntry", &["cmd-w"])],
     ),
-    row("close-tab", "Close tab", Group::Tabs, || Box::new(CloseTab), &[at(WORKSPACE, &["cmd-shift-w"])]),
+    row("close-tab", "Close tab", Group::Tabs, || Box::new(CloseTab), &[at(WORKSPACE, &["cmd-shift-w", "alt-cmd-w"])]),
     // What a browser has: the tab that was closed last comes back; and a tab is pinned to the start of the row.
     row("reopen-closed-tab", "Reopen closed tab", Group::Tabs, || Box::new(ReopenClosedTab), &[at(WORKSPACE, &["cmd-shift-t"])]),
     row("pin-tab", "Pin tab", Group::Tabs, || Box::new(PinTab), &[at(WORKSPACE, &["alt-cmd-p"])]),
@@ -173,8 +175,8 @@ pub static ROWS: &[Row] = &[
     row("park-pane", "Park pane", Group::Panes, || Box::new(ParkPane), &[at(WORKSPACE, &["ctrl-shift-down"])]),
     row("parked-panes", "Parked panes", Group::Panes, || Box::new(ParkedPanes), &[at(WORKSPACE, &["ctrl-shift-up"])]),
     // Tern's keys for moving a tab: the same two, which are free here.
-    row("move-tab-left", "Move tab left", Group::Tabs, || Box::new(MoveTabLeft), &[at(WORKSPACE, &["ctrl-shift-,"])]),
-    row("move-tab-right", "Move tab right", Group::Tabs, || Box::new(MoveTabRight), &[at(WORKSPACE, &["ctrl-shift-."])]),
+    row("move-tab-left", "Move tab left", Group::Tabs, || Box::new(MoveTabLeft), &[at(WORKSPACE, &["ctrl-shift-,", "ctrl-shift-pageup"])]),
+    row("move-tab-right", "Move tab right", Group::Tabs, || Box::new(MoveTabRight), &[at(WORKSPACE, &["ctrl-shift-.", "ctrl-shift-pagedown"])]),
     // The same two moves along the list at the side, where a tab has a row above and under it (along the top they are left and right).
     row("move-tab-up", "Move tab up", Group::Tabs, || Box::new(MoveTabUp), &[at(WORKSPACE, &["ctrl-alt-up"])]),
     row("move-tab-down", "Move tab down", Group::Tabs, || Box::new(MoveTabDown), &[at(WORKSPACE, &["ctrl-alt-down"])]),

@@ -899,6 +899,9 @@ mod field_ctrl_pn_tests;
 // The View menu's submenus of choices and the ticks that follow the window (b3181).
 #[cfg(all(test, feature = "offscreen"))]
 mod view_choices_tests;
+// The second chords of five commands (b3527 to b3531) in the keymap itself.
+#[cfg(all(test, feature = "offscreen"))]
+mod second_chords_keys_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod tests {

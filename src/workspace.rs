@@ -89,6 +89,7 @@ mod pill;
 mod chain_hint;
 mod key_mode_chip;
 mod key_run;
+mod key_commands;
 mod notice;
 /// The list of the notices that the pane head's `...`, the palette and the View menu open (build240, item 4).
 mod notices_list;
@@ -1105,6 +1106,9 @@ mod quick_look_window_tests;
 // The View menu's submenus of choices in a window: the ticks follow the file, a line asks the door that Customize View asks (b3181).
 #[cfg(all(test, feature = "offscreen"))]
 mod view_menu_tests;
+// A key that runs several commands one after another: the window's answer to its action, in the order of the file (b3659).
+#[cfg(all(test, feature = "offscreen"))]
+mod key_commands_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -2798,6 +2802,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_new_tab))
             .on_action(cx.listener(Self::on_new_terminal))
             .on_action(cx.listener(|this, action: &RunKeyScript, window, cx| this.run_key_script(action.0, window, cx)))
+            .on_action(cx.listener(|this, action: &RunKeyCommands, window, cx| this.run_key_commands(action.0, window, cx)))
             .on_action(cx.listener(Self::on_close_tab))
             .on_action(cx.listener(Self::on_rename_tab))
             .on_action(cx.listener(Self::on_close_pane))

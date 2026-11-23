@@ -570,3 +570,7 @@ mod dictation_input_row;
 mod sound_tone_rows;
 // The switch `Key sequence hints` of the Keyboard page (b3178): on until the file says `chain_hints = false`, and a press picks the other end.
 mod chain_hints_row;
+// What the Keyboard page says of a key that the system keeps: told once under the row, with who has it, and still given (b3550).
+mod keyboard_reserved;
+// What the Keyboard page says of the keys that run several commands: a card for them, a search that finds it, none of it for a file that has none (b3659).
+mod keyboard_commands;

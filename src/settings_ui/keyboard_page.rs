@@ -689,9 +689,9 @@ impl SettingsView {
         self.keys_warn(row.id, &token);
     }
 
-    /// Says once that programs in a pane use this key too.
+    /// Says once what a key costs: that the system keeps it, so that the window may never be given it, or that programs in a pane use it too.
     fn keys_warn(&mut self, id: &'static str, token: &Token) {
-        if let Some(words) = edit::care(token)
+        if let Some(words) = crate::keymap::reserved::care(token).or_else(|| edit::care(token))
             && self.keys_page.warned.insert(token.unparse())
         {
             self.keys_page.notes.insert(id, words);
@@ -1012,6 +1012,9 @@ const KEY_MODES_ABOUT: &str = tr_const!("Sets of keys that are on for a while. T
 const KEY_RUNS_TITLE: &str = tr_const!("Keys that run a program");
 const KEY_RUNS_WORDS: &str = "keyboard key run script program command shell background folder";
 const KEY_RUNS_ABOUT: &str = tr_const!("Programs of your own that a key runs. They are written in the config file as [[key_run]], and the first run of each asks once");
+const KEY_COMMANDS_TITLE: &str = tr_const!("Keys that run several commands");
+const KEY_COMMANDS_WORDS: &str = "keyboard key commands several chain macro one after another sequence run";
+const KEY_COMMANDS_ABOUT: &str = tr_const!("Commands that one key runs one after another, in the order they are listed. They are written in the config file as [[key_commands]]");
 
 /// What a search is given of the two lists, for the ones the file has.
 pub(super) fn extra_entries(keys: &crate::config::KeysConfig) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
@@ -1021,6 +1024,9 @@ pub(super) fn extra_entries(keys: &crate::config::KeysConfig) -> Vec<(&'static s
     }
     if !crate::keymap::scripts::Scripts::of(keys).is_empty() {
         all.push((tr!(KEY_RUNS_TITLE), String::new(), KEY_RUNS_WORDS, None));
+    }
+    if !crate::keymap::run_commands::Entries::of(keys).is_empty() {
+        all.push((tr!(KEY_COMMANDS_TITLE), String::new(), KEY_COMMANDS_WORDS, None));
     }
     all
 }
@@ -1059,6 +1065,12 @@ impl SettingsView {
             items.push(Item::About(tr!(KEY_RUNS_ABOUT)));
             items.push(Item::Block { label: tr!(KEY_RUNS_TITLE), words: KEY_RUNS_WORDS, body: self.key_runs_card(&scripts).into_any_element() });
         }
+        let commands = crate::keymap::run_commands::Entries::of(&self.config.keys);
+        if !commands.is_empty() {
+            items.push(Item::Heading(tr!(KEY_COMMANDS_TITLE)));
+            items.push(Item::About(tr!(KEY_COMMANDS_ABOUT)));
+            items.push(Item::Block { label: tr!(KEY_COMMANDS_TITLE), words: KEY_COMMANDS_WORDS, body: self.key_commands_card(&commands).into_any_element() });
+        }
         items
     }
 
@@ -1089,7 +1101,21 @@ impl SettingsView {
         named(self.list_card(rows), || "key-runs".to_string())
     }
 
-    /// A name over the words that say what it is, for a line of the two lists.
+    /// One line for each entry that runs several commands: its name over what it runs, and its keys at the right.
+    fn key_commands_card(&self, entries: &crate::keymap::run_commands::Entries) -> Div {
+        let theme = self.theme;
+        let rows: Vec<Div> = entries
+            .iter()
+            .enumerate()
+            .map(|(at, entry)| {
+                let caps = div().flex_none().flex().items_center().gap(px(controls::XS)).children(entry.keys.iter().map(|chord| card_keys(&chord.glyphs(), &theme)));
+                named(self.list_row().child(self.key_list_text(&entry.name, entry.says())).child(caps), move || format!("key-commands-row-{at}"))
+            })
+            .collect();
+        named(self.list_card(rows), || "key-commands".to_string())
+    }
+
+    /// A name over the words that say what it is, for a line of the lists.
     fn key_list_text(&self, name: &str, words: String) -> Div {
         let theme = self.theme;
         div()
