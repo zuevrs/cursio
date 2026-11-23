@@ -636,6 +636,8 @@ thread_local! {
     /// Whether the View menu's full screen line says `Exit Full Screen`: the window that changed it last fills the screen. The words of a menu are fixed when `set_menus`
     /// runs, so the menu is built again when this changes (`show_full_screen`).
     static FULL_SCREEN_MENU: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// What the View menu's submenus tick, as a window last said it (`show_view_ticks`): nothing until one has.
+    static VIEW_TICKS: std::cell::Cell<Option<ViewTicks>> = const { std::cell::Cell::new(None) };
 }
 
 /// The check of the Cursio menu's `Secure Keyboard Entry` follows the key: the menus are built again only when it is another than it was.
@@ -656,6 +658,47 @@ pub(crate) fn show_full_screen(on: bool, cx: &mut gpui_kit::App) {
     if FULL_SCREEN_MENU.replace(on) != on {
         set_menus(cx);
     }
+}
+
+/// What the View menu's submenus tick: where the tabs stand, the colour scheme that is kept, the style of the pane heads and the interface style. A menu's checks are fixed when
+/// `set_menus` runs, so the menus are built again when one of these changes (`Workspace::note_view_ticks` says it, from the frame, whatever door changed it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ViewTicks {
+    pub place: config::TabsPlace,
+    pub scheme: &'static str,
+    pub pane_style: config::PaneStyle,
+    pub interface_style: config::InterfaceStyle,
+}
+
+/// The ticks of the View menu's submenus follow the window: the menus are built again only when they are others than they were. With two windows in two states it shows the
+/// one that changed last, as the full screen line does.
+pub(crate) fn show_view_ticks(ticks: ViewTicks, cx: &mut gpui_kit::App) {
+    if VIEW_TICKS.replace(Some(ticks)) != Some(ticks) {
+        set_menus(cx);
+    }
+}
+
+/// The View menu's submenus, one for each choice that Customize View has (b3181): a line for each way, with a tick on the one in force as the window last said it
+/// (`show_view_ticks`; none is ticked until a window has). The places of the tabs are the four words of Settings, Appearance, `Tab position`; the schemes are the picker's.
+/// A pane's head has no row for when it shows (Always, On hover, Hidden) and the theme has none for tinting, so there is no submenu for either.
+fn view_choices() -> Vec<MenuItem> {
+    let ticks = VIEW_TICKS.get();
+    let tabs = [
+        (tr!("Top"), config::TabsPlace::Top),
+        (tr!("Bottom"), config::TabsPlace::Bottom),
+        (tr!("Left"), config::TabsPlace::Left),
+        (tr!("Right"), config::TabsPlace::Right),
+    ];
+    let panes = [(tr!("Comfortable"), config::PaneStyle::Comfortable), (tr!("Compact"), config::PaneStyle::Compact)];
+    let looks = [(tr!("Glass"), config::InterfaceStyle::Glass), (tr!("Classic"), config::InterfaceStyle::Classic)];
+    vec![
+        MenuItem::submenu(Menu::new(tr!("Color Scheme")).items(
+            theme::schemes::all().iter().map(|scheme| MenuItem::action(scheme.name, PickScheme(scheme.id.to_string())).checked(ticks.is_some_and(|ticks| ticks.scheme == scheme.id))),
+        )),
+        MenuItem::submenu(Menu::new(tr!("Tabs")).items(tabs.into_iter().map(|(name, place)| MenuItem::action(name, PlaceTabs(place)).checked(ticks.is_some_and(|ticks| ticks.place == place))))),
+        MenuItem::submenu(Menu::new(tr!("Pane Style")).items(panes.into_iter().map(|(name, style)| MenuItem::action(name, StylePanes(style)).checked(ticks.is_some_and(|ticks| ticks.pane_style == style))))),
+        MenuItem::submenu(Menu::new(tr!("Interface Style")).items(looks.into_iter().map(|(name, style)| MenuItem::action(name, StyleInterface(style)).checked(ticks.is_some_and(|ticks| ticks.interface_style == style))))),
+    ]
 }
 
 pub(crate) fn set_menus(cx: &mut gpui_kit::App) {
@@ -716,32 +759,40 @@ pub(crate) fn set_menus(cx: &mut gpui_kit::App) {
             MenuItem::action(tr!("Command History…"), OpenHistory),
             MenuItem::action(tr!("Clear Screen"), ClearScreen),
         ]),
-        Menu::new(tr!("View")).items([
-            MenuItem::action(tr!("Command Palette"), TogglePalette),
-            MenuItem::action(tr!("Show the Board"), ShowAllTabs),
-            MenuItem::action(tr!("Show or Hide Sessions"), ToggleSessions),
-            MenuItem::action(tr!("Show or Hide Files"), ToggleFiles),
-            MenuItem::action(tr!("Show or Hide Tab List"), ToggleTabList),
-            MenuItem::action(tr!("Vertical or Horizontal Tabs"), ToggleTabLayout),
-            MenuItem::action(tr!("Customize View…"), CustomizeView),
-            MenuItem::action(tr!("Find a File…"), FindFile),
-            MenuItem::action(tr!("Go to a Project…"), OpenProjects),
-            MenuItem::action(tr!("Go to a Tab…"), OpenTabs),
-            MenuItem::action(tr!("Go to a Session…"), OpenSessions),
-            MenuItem::action(tr!("Notices"), OpenNotices),
-            MenuItem::separator(),
-            MenuItem::action(tr!("Bigger"), IncreaseFontSize),
-            MenuItem::action(tr!("Smaller"), DecreaseFontSize),
-            MenuItem::action(tr!("Actual Size"), ResetFontSize),
-            MenuItem::action(tr!("Interface Bigger"), IncreaseUiScale),
-            MenuItem::action(tr!("Interface Smaller"), DecreaseUiScale),
-            MenuItem::action(tr!("Interface Actual Size"), ResetUiScale),
-            MenuItem::separator(),
-            MenuItem::action(tr!("Equalize Panes"), EqualizePanes),
-            MenuItem::action(tr!("Light or Dark"), ToggleAppearance),
-            MenuItem::separator(),
-            MenuItem::action(full_screen_words(FULL_SCREEN_MENU.get()), ToggleFullScreen),
-        ]),
+        Menu::new(tr!("View")).items(
+            [
+                MenuItem::action(tr!("Command Palette"), TogglePalette),
+                MenuItem::action(tr!("Show the Board"), ShowAllTabs),
+                MenuItem::action(tr!("Show or Hide Sessions"), ToggleSessions),
+                MenuItem::action(tr!("Show or Hide Files"), ToggleFiles),
+                MenuItem::action(tr!("Show or Hide Tab List"), ToggleTabList),
+                MenuItem::action(tr!("Vertical or Horizontal Tabs"), ToggleTabLayout),
+                MenuItem::action(tr!("Customize View…"), CustomizeView),
+                MenuItem::separator(),
+            ]
+            .into_iter()
+            .chain(view_choices())
+            .chain([
+                MenuItem::separator(),
+                MenuItem::action(tr!("Find a File…"), FindFile),
+                MenuItem::action(tr!("Go to a Project…"), OpenProjects),
+                MenuItem::action(tr!("Go to a Tab…"), OpenTabs),
+                MenuItem::action(tr!("Go to a Session…"), OpenSessions),
+                MenuItem::action(tr!("Notices"), OpenNotices),
+                MenuItem::separator(),
+                MenuItem::action(tr!("Bigger"), IncreaseFontSize),
+                MenuItem::action(tr!("Smaller"), DecreaseFontSize),
+                MenuItem::action(tr!("Actual Size"), ResetFontSize),
+                MenuItem::action(tr!("Interface Bigger"), IncreaseUiScale),
+                MenuItem::action(tr!("Interface Smaller"), DecreaseUiScale),
+                MenuItem::action(tr!("Interface Actual Size"), ResetUiScale),
+                MenuItem::separator(),
+                MenuItem::action(tr!("Equalize Panes"), EqualizePanes),
+                MenuItem::action(tr!("Light or Dark"), ToggleAppearance),
+                MenuItem::separator(),
+                MenuItem::action(full_screen_words(FULL_SCREEN_MENU.get()), ToggleFullScreen),
+            ]),
+        ),
         Menu::new(tr!("Window")).items([
             MenuItem::action(tr!("Minimize"), Minimize),
             MenuItem::action(tr!("Zoom"), Zoom),
@@ -844,6 +895,10 @@ mod no_server_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod field_ctrl_pn_tests;
+
+// The View menu's submenus of choices and the ticks that follow the window (b3181).
+#[cfg(all(test, feature = "offscreen"))]
+mod view_choices_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod tests {

@@ -129,6 +129,8 @@ mod cursor_bridge;
 mod omp_end_wait;
 mod quiet_switch;
 mod kept_rows;
+mod quick_look;
+mod view_menu;
 // The agents that `Review with…` lists for a Thread.
 mod reviewers;
 #[cfg(all(test, feature = "offscreen"))]
@@ -1097,6 +1099,12 @@ mod open_link_window_tests;
 mod agent_menu_tests;
 // The models that the person left out of an agent's list of models (`[model_hidden]`): the Threads that are open are told when the file changes.
 mod model_hidden;
+// Quick Look of the links on the screen, in a window (b3544).
+#[cfg(all(test, feature = "offscreen"))]
+mod quick_look_window_tests;
+// The View menu's submenus of choices in a window: the ticks follow the file, a line asks the door that Customize View asks (b3181).
+#[cfg(all(test, feature = "offscreen"))]
+mod view_menu_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -2097,6 +2105,8 @@ pub struct Workspace {
     /// Whether the window filled the screen when the last frame was drawn: the palette's row for it says `Exit full screen` then, and `Enter full screen` otherwise
     /// (the rows are made where there is no window to ask), and the View menu's line follows (`note_full_screen`).
     full_screen: Cell<bool>,
+    /// The choices that the View menu's submenus ticked when the last frame was drawn (`view_menu.rs`): the menu is built again when a frame finds others.
+    view_ticked: Cell<Option<crate::app::ViewTicks>>,
     /// The buttons of the bar that the last frame did not draw, whether a person hid them or the room took them (`bar::bar_draws`): the
     /// bar's one menu has a line for each, and is built from here when it opens.
     bar_away: std::cell::RefCell<Vec<&'static str>>,
@@ -2507,6 +2517,7 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::frame_log::count("workspace");
         self.note_full_screen(window, cx);
+        self.note_view_ticks(cx);
         // The last tab closed leaves the window as it is, with nothing to start from but one button (`empty_window.rs`).
         if self.is_empty_window() {
             // It has no panes to make a row of: the window's buttons go back to the middle of its bar (`one_row.rs`).
@@ -2844,6 +2855,11 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_minimize))
             .on_action(cx.listener(Self::on_zoom))
             .on_action(cx.listener(Self::on_toggle_full_screen))
+            .on_action(cx.listener(Self::on_quick_look))
+            .on_action(cx.listener(Self::on_place_tabs))
+            .on_action(cx.listener(Self::on_pick_scheme))
+            .on_action(cx.listener(Self::on_style_panes))
+            .on_action(cx.listener(Self::on_style_interface))
             .on_action(cx.listener(Self::on_toggle_palette))
             .on_action(cx.listener(Self::on_open_settings))
             .on_action(cx.listener(Self::on_open_welcome))

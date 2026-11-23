@@ -32,7 +32,7 @@ const FILTER_NONE: &str = tr_const!("No command has these words");
 const FILTER_BOX: f32 = 220.0;
 
 /// The commands that the filter keeps when `typed` is in it: none of them narrowed (`None`) while nothing is typed, else the ids of those that have every word that was
-/// typed in their name, the name of their group, their id (`new-tab` is `new tab`) or the keys they have now, as the page says them; the prefix is one of them (`PREFIX_ID`).
+/// typed in their name, the name of their group, their id (`new-tab` is `new tab`) or the keys they have now, as the page says them; the prefix and the switch of its hints are two of them (`PREFIX_ID`, `HINTS_ID`).
 /// The words are matched as the search of the settings matches them (`settings_search::rank`), so that a filter and a search that are given the same words keep the same
 /// commands.
 pub(super) fn narrowed(typed: &str, keys: &crate::config::KeysConfig) -> Option<std::collections::HashSet<&'static str>> {
@@ -47,8 +47,9 @@ pub(super) fn narrowed(typed: &str, keys: &crate::config::KeysConfig) -> Option<
         .map(|(at, row)| settings_search::Entry { page: row.group.words(), label: row.title(), detail: &said[at], keywords: &ids[at] })
         .collect();
     entries.push(settings_search::Entry { page: "", label: tr!(PREFIX_TITLE), detail: "", keywords: PREFIX_WORDS });
+    entries.push(settings_search::Entry { page: "", label: tr!(HINTS_TITLE), detail: "", keywords: HINTS_WORDS });
     let hits = settings_search::rank(typed, &entries);
-    Some(hits.iter().map(|hit| ROWS.get(hit.index).map_or(PREFIX_ID, |row| row.id)).collect())
+    Some(hits.iter().map(|hit| ROWS.get(hit.index).map_or(if hit.index == ROWS.len() { PREFIX_ID } else { HINTS_ID }, |row| row.id)).collect())
 }
 
 /// Key caps for a row that stands on a card of the page. The shared `controls::keys` fills a cap one step over what FLOATS (a tooltip, the footer of the
@@ -67,9 +68,10 @@ pub(super) fn entries() -> Vec<(&'static str, String, &'static str, Option<&'sta
         .map(|row| (row.title(), if row.rebindable { String::new() } else { tr!(FIXED).to_string() }, KEY_WORDS, None))
         .collect();
     all.insert(0, (tr!(PRESET_TITLE), String::new(), PRESET_WORDS, None));
-    // The filter stands first under `In the window`, over the prefix and the commands it narrows.
+    // The filter stands first under `In the window`, over the prefix, its hints and the commands it narrows.
     all.insert(1, (tr!(FILTER_TITLE), tr!(FILTER_ABOUT).to_string(), FILTER_WORDS, None));
     all.insert(2, (tr!(PREFIX_TITLE), tr!(PREFIX_OFF).to_string(), PREFIX_WORDS, None));
+    all.insert(3, (tr!(HINTS_TITLE), tr!(HINTS_ABOUT).to_string(), HINTS_WORDS, None));
     all.push((tr!(RESTORE_TITLE), tr!("Every command has the keys Cursio gives it").to_string(), "keyboard shortcuts reset defaults restore undo all keys", None));
     all
 }
@@ -78,8 +80,15 @@ pub(super) fn entries() -> Vec<(&'static str, String, &'static str, Option<&'sta
 /// is called, so that its probe names are the ones of a command's (`key-record-prefix`).
 const PREFIX_TITLE: &str = tr_const!("Prefix");
 const PREFIX_ID: &str = "prefix";
+const HINTS_ID: &str = "hints";
 const PREFIX_WORDS: &str = "keyboard shortcuts prefix tmux chain chains leader second key two keys";
 const PREFIX_OFF: &str = tr_const!("Off. Press a prefix and then a second key within a second and a half to run a command, as tmux does");
+
+/// The row of the key sequence hints, right under the prefix: one switch for the card at the foot of the panes that lists what the next key does while a
+/// prefix or the first key of a sequence is waited for (`chain_hints`). It says what off is, as the other switches of Settings do.
+const HINTS_TITLE: &str = tr_const!("Key sequence hints");
+const HINTS_ABOUT: &str = tr_const!("A card at the foot of the panes lists what the next key does while a prefix or the first key of a sequence is waited for. Off: no card, and the keys still run their commands");
+const HINTS_WORDS: &str = "keyboard shortcuts key sequence hints chain chains prefix card chip leader second key two keys which-key";
 
 /// What a recording says under the row: the keys, or a modifier tapped twice, and with `over` that Backspace takes the key away. A modifier is named as the keys of the system say it
 /// (`Tap::glyph`: a Mac's four glyphs, and on a PC the words on its caps), and on a PC the Windows key is not among them: the system keeps it and a tap of it never reaches the page.
@@ -379,6 +388,10 @@ impl SettingsView {
         let mut listed = 0;
         if stays(PREFIX_ID) {
             items.push(self.key_prefix_row(cx));
+            listed += 1;
+        }
+        if stays(HINTS_ID) {
+            items.push(self.key_hints_row(cx));
             listed += 1;
         }
         for group in Group::ALL {
@@ -922,6 +935,12 @@ impl SettingsView {
         let detail = Some(self.key_prefix_detail());
         let item = self.row_told(tr!(PREFIX_TITLE), detail, PREFIX_WORDS, self.key_prefix_control(cx));
         self.key_pointed(PREFIX_ID, item, cx)
+    }
+
+    /// The row `Key sequence hints`: the switch of the card that lists what the next key does (`chain_hints`, on unless the file says `false`).
+    fn key_hints_row(&self, cx: &mut Context<Self>) -> Item {
+        let switch = self.switch("settings-chain-hints", self.config.chain_hints, Pick::ChainHints, cx);
+        self.row(tr!(HINTS_TITLE), tr!(HINTS_ABOUT), HINTS_WORDS, switch)
     }
 
     /// What is said under the row: how to record it, why a press was refused, or while a prefix is set what it takes from the program in a pane.

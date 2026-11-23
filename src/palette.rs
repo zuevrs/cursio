@@ -560,6 +560,9 @@ pub enum Command {
     /// The settings, at the row of what the cursor looks like (`terminal.cursor_shape`: Auto, Block, Rounded, Bar or Underline), the page taken to the row and the row lit, as
     /// `ChangeCursorBlinkInterval` does for the time between the blinks.
     ChangeCursorStyle,
+    /// The files that the screen of the pane in front names, shown in the system's Quick Look panel (`quicklook.rs`, b3544; Command-Y): a Mac's own, so a Windows palette does not list it.
+    /// A second press puts the panel away. Web addresses are only counted and said, never fetched.
+    QuickLook,
 }
 
 impl Command {
@@ -767,6 +770,7 @@ impl Command {
         Command::RevealTabs,
         Command::ToggleOnlyOnline,
         Command::ChangeCursorStyle,
+        Command::QuickLook,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -956,6 +960,7 @@ impl Command {
             Command::ShowTabList => tr_const!("Show the tab list"),
             Command::RevealTabs => tr_const!("Reveal the tabs"),
             Command::ToggleOnlyOnline => tr_const!("Show only online computers"),
+            Command::QuickLook => tr_const!("Quick Look the links on the screen"),
             Command::SplitBestFit => tr_const!("Split pane best fit"),
             Command::CopySettingsPath => tr_const!("Copy settings path"),
             Command::CheckForUpdates => tr_const!("Check for updates"),
@@ -1255,6 +1260,7 @@ impl Command {
             Command::InsertRecentPath => "insert-recent-path",
             Command::ThreadPreviousPrompt => "thread-prev-prompt",
             Command::ThreadNextPrompt => "thread-next-prompt",
+            Command::QuickLook => "quick-look",
             Command::ToggleDensity => return None,
         })
     }
@@ -1269,14 +1275,14 @@ impl Command {
     }
 
     /// Whether what the command does is only a Mac's: the quick-entry bar that opens over every app, the frame that is drawn round the screen (the
-    /// picture is taken by the Mac's own tool), the rail over full-screen apps (it takes away the Dock icon), and the lock that the Mac's keyboard layer
-    /// keeps. On Windows each would do nothing, so the palette does not list it there (`listed_when`). It is the one flag of the table for this: the rows of
+    /// picture is taken by the Mac's own tool), the rail over full-screen apps (it takes away the Dock icon), the lock that the Mac's keyboard layer
+    /// keeps, and the Quick Look panel (the system's own, `quicklook.rs`). On Windows each would do nothing, so the palette does not list it there (`listed_when`). It is the one flag of the table for this: the rows of
     /// Settings that only a Mac has are held to it (`settings_ui::mac_only`, `build208_win_words_and_dead_rows`, w3). The two rows of the glass were of
     /// it until Windows could wear the glass too (`build213`); they have a flag of their own (`needs_the_glass`).
     pub fn only_on_a_mac(self) -> bool {
         matches!(
             self,
-            Command::QuickEntry | Command::PointAtScreen | Command::RailOverFullScreen | Command::ToggleSecureKeyboardEntry
+            Command::QuickEntry | Command::PointAtScreen | Command::RailOverFullScreen | Command::ToggleSecureKeyboardEntry | Command::QuickLook
         )
     }
 
@@ -1528,6 +1534,7 @@ impl Command {
             Command::ShowTabList => tr_const!("show tab tabs list sidebar side column vertical away bring back open expand reveal button panel left whole"),
             Command::RevealTabs => tr_const!("reveal tabs tab list strip sidebar side column vertical horizontal hidden hide bring back show drawer edge toolbar bar open"),
             Command::ToggleOnlyOnline => tr_const!("show only online computers computer machines machine hosts host ssh connected connection offline reachable list tabs hide leave out every all"),
+            Command::QuickLook => tr_const!("quick look preview peek file files image picture pdf link links path paths screen output finder space"),
             Command::SplitBestFit => tr_const!("split pane divide shape wide tall fit best auto automatic right down"),
             Command::CopySettingsPath => tr_const!("copy settings path config file toml where is the config folder location clipboard paste edit open find cursio"),
             Command::CheckForUpdates => tr_const!("check for updates update updates newer new version look now latest release github download available upgrade cursio"),

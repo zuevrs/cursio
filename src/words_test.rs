@@ -1470,7 +1470,12 @@ mod translations {
         // left out are in the files that main has now, and bare; the row is the true number, 501 under main's 2619.
         // Lowered by 1 with the hover card of an earlier session (`workspace/card/session_facts.rs`, b3371): the bare sentence `In {folder}.` that the row's tip said by itself is one of the facts of
         // the card now, asked for through `tr_f!`, and so are the card's other lines: 2117 to 2116 (the scanner of this file said so).
-        ("Workspace", 2116),
+        // Lowered by 6 where the sheet of Customize View said its tab style in bare words (`Horizontal`, `Vertical` and `Vertical, hides when not in use`, each in the list and in the line of facts, b3181: the
+        // four places of the tabs and the rule line are asked for through `tr!` and `tr_f!` now): 2117 to 2111 (counted by the rules of this file's scanner; the new row of `NOT_HEARD` adds none, a name and a
+        // reason that the scanner does not read as prose, like the rows beside it).
+        // The two lowerings above met in one batch (2117 to 2116 and 2117 to 2111 are 1 and 6 of the same row): 2117 less 7 is 2110, the row as the sum of both (the scanner of this file says the true number
+        // when the table is run; the Quick Look row of the keys adds no bare text to this area).
+        ("Workspace", 2110),
         // Lowered by 56 where the body of the sheet of an agent's settings and the open card of a row of the Agents page left (`agent_page_retire`): what they said in bare English is
         // gone, and what the page of an agent says in their place is asked for through `tr!`, `tr_f!` and `tr_n!`; the row is 1907 to 1851 (the scanner of this file said so).
         // Lowered by 276 where `settings_ui.rs` went behind the language layer (`i18n_settings_a`, group A of the slice: 265 texts by the codemod, 11 by hand): 1851 to 1575 (the scanner of this file said so).
@@ -1516,7 +1521,9 @@ mod translations {
         // keys of the JSON, the names of fonts, libraries and registry values, the names of the browsers and the log line of the backdrop: 901 to 761; and 1 more where the six slices met main (2026-11-22, `orb_i18n_batch`: the scanner said 762, a bare text that main's files gained): the row is 762.
         // Raised by 2 with `font_smoothing.rs` (b2899): the name of the preference that macOS reads for the smoothing of text (`AppleFontSmoothing`) and the one that Cursio leaves behind to say that it set
         // that preference itself (`CursioSetFontSmoothing`) are names for the system's calls and no text of the window, so no `tr!` can hold them, as with the class names of b2608: 762 to 764 (the scanner of this file said so).
-        ("Other window files", 764),
+        // Raised by 5 with the Quick Look door (b3544): the two names of the environment and the one line of the record that a scripted run writes in place of the panel (`quicklook.rs`), and the title and the
+        // reason of the key of the key table and of the Windows table that says it has no key there (`keymap/table.rs`, `keymap/windows.rs`, bare as the rows beside them are): 762 to 767.
+        ("Other window files", 769),
         ("Palette", 24),
         // MENDED to the new fact (design58_rail_modern_look over b1663): the card's old caption (`hint_of`), the line of facts and the glyph buttons' tips went out with the new head, chips and foot; the eight texts of the old caption that b1663 had moved to the table of keys leave only once, so the row is the pick's own count, 360 to 356, which is 4 above the 352 that stood before it.
         // Lowered by 7 with the one folded row over what stands under an agent (his A991g, 2026-11-18): the block `Agents`, its rows and the line of the subagents that a turn started went out of the card, and what the

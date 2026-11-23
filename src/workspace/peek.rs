@@ -10,6 +10,7 @@ use super::*;
 use crate::{diff, gitops};
 use gpui_kit::Focusable as _;
 
+mod find;
 mod kit;
 mod more;
 use more::More;
@@ -264,6 +265,8 @@ pub(super) struct Peek {
     pub(super) print: Option<super::card::viewed::Print>,
     /// The unchanged lines that were opened around the pieces (`Show 20 more lines`), and the file they are drawn from (see `more`).
     more: More,
+    /// The find in this change (`find`, b3573): its words, its matches and the one that is current. A change that is opened afresh has none.
+    find: find::Find,
 }
 
 impl Peek {
@@ -276,6 +279,13 @@ impl Peek {
     fn see(&mut self, looked: Looked) {
         self.print = looked.print();
         self.state = looked;
+        // The matches of the words in the bar are looked for again in what is shown now, and stay at the place they were (`find::Find::refresh`).
+        self.find.refresh(&self.state);
+    }
+
+    /// The field of the find's bar, once the bar has been opened: a window that changes its scheme tells it (`look::fields_dress`).
+    pub(super) fn find_field(&self) -> Option<&gpui_kit::Entity<crate::field::Field>> {
+        self.find.field()
     }
 }
 
@@ -602,6 +612,7 @@ impl Workspace {
             commit: None,
             print: None,
             more: More::default(),
+            find: find::Find::default(),
         });
         self.files_menu = None;
         self.kit_open(cx);
@@ -689,6 +700,7 @@ impl Workspace {
             commit: Some(oid.to_string()),
             print: None,
             more: More::default(),
+            find: find::Find::default(),
         });
         self.files_menu = None;
         window.focus(&self.peek_focus, cx);
@@ -1049,6 +1061,10 @@ impl Workspace {
         if modifiers.platform || modifiers.control || modifiers.alt {
             return;
         }
+        // The bar of the find has the keyboard (b3573): what is typed in its field is not a key of the change (`j` is a letter there), and Enter and Escape are the bar's own.
+        if self.peek_find_has_keyboard(window, cx) {
+            return;
+        }
         // A comment is being typed: Enter puts it down and Esc lets it go. The rest is for the field.
         if peek.writing.is_some() {
             match event.keystroke.key.as_str() {
@@ -1062,6 +1078,7 @@ impl Workspace {
         }
         let scroll = peek.scroll.clone();
         let kit = peek.kit.is_some();
+        let find_open = peek.find.is_open();
         let (path, scope, mark) = (peek.path.clone(), peek.scope, peek.mark);
         let page = (f32::from(scroll.bounds().size.height) - 60.0).max(120.0);
         let line = 3.0 * LINE;
@@ -1072,6 +1089,8 @@ impl Workspace {
         };
         let at = f32::from(scroll.offset().y).abs();
         match event.keystroke.key.as_str() {
+            // With the bar of the find open Escape puts the bar away first, and the change at the next press.
+            "escape" if find_open => self.peek_find_close(window, cx),
             "escape" => self.close_peek(window, cx),
             // The kit's viewer scrolls by these keys itself.
             "down" | "j" if !kit => go(at + line),
@@ -1152,6 +1171,8 @@ impl Workspace {
             _ => None,
         };
         let header = self.peek_head(peek, (area.w, counts, parts), &mono, window, cx);
+        // The find's bar, when it is open (b3573): a row of its own under the head, over the review's.
+        let find_bar = self.peek_find_bar(peek, area.w, cx);
         let bar = (review_tally.total > 0).then(|| self.review_bar(review_tally, target, &words, cx));
         let picked = if kit.is_some() { self.kit_selection() } else { Vec::new() };
         let picking = (!picked.is_empty()).then(|| self.selection_bar(picked.len(), target, &words, cx));
@@ -1270,6 +1291,7 @@ impl Workspace {
                 widgets::card_of(theme, crate::design::CARD)
                     .size_full()
                     .child(header)
+                    .children(find_bar)
                     .children(bar)
                     .children(picking)
                     .child(if kit.is_some() {
@@ -1664,16 +1686,19 @@ impl Workspace {
                         .child(num.map(|n| n.to_string()).unwrap_or_default()),
                 )
                 .child(div().w(px(14.0)).flex_none().text_color(tint.unwrap_or(theme.text_faint)).child(sign))
-                .child(
+                .child(find::in_cell(
                     div()
                         .flex_1()
                         .min_w_0()
                         .overflow_hidden()
                         .whitespace_nowrap()
                         .pr(px(8.0))
-                        .text_color(if tint.is_some() { theme.text } else { theme.text_dim })
-                        .child(SharedString::from(line.text.replace('\t', "    "))),
-                );
+                        .text_color(if tint.is_some() { theme.text } else { theme.text_dim }),
+                    &line.text,
+                    // The words of the find that stand in this line (b3573); a line that was opened around the pieces is no line of the change and has none.
+                    (!opened).then(|| ((hunk_ix, line_ix), self.peek_find_row((hunk_ix, line_ix), &line.text))),
+                    theme,
+                ));
             if !is_right || left_side.is_none() {
                 probe::named(half, move || if opened { format!("peek-context-{line_ix}") } else { format!("peek-line-{hunk_ix}-{line_ix}") })
                     .into_any_element()
@@ -1757,16 +1782,19 @@ impl Workspace {
             .child(number(line.old))
             .child(number(line.new))
             .child(div().w(px(16.0)).flex_none().text_color(tint.unwrap_or(theme.text_faint)).child(sign))
-            .child(
+            .child(find::in_cell(
                 div()
                     .flex_1()
                     .min_w_0()
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .pr(px(12.0))
-                    .text_color(if tint.is_some() { theme.text } else { theme.text_dim })
-                    .child(SharedString::from(line.text.replace('\t', "    "))),
-            )
+                    .text_color(if tint.is_some() { theme.text } else { theme.text_dim }),
+                &line.text,
+                // The words of the find that stand in this line (b3573); a line that was opened around the pieces has no place in a piece and none.
+                click.map(|at| (at, self.peek_find_row(at, &line.text))),
+                theme,
+            ))
     }
 
     /// The place for a comment, under the line it is about.
@@ -2196,6 +2224,10 @@ mod hop_tests;
 mod head_menu_tests;
 #[cfg(test)]
 mod head_tip_tests;
+#[cfg(test)]
+mod find_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod find_window_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

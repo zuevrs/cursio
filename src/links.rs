@@ -37,6 +37,8 @@ pub mod paths;
 mod paths_tests;
 #[cfg(test)]
 mod quoted_tests;
+#[cfg(test)]
+mod all_written_tests;
 
 /// A link under the pointer: where it goes and the cells it covers.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -330,6 +330,8 @@ mod lines;
 mod logging;
 #[cfg(feature = "gui")]
 mod links;
+#[cfg(feature = "gui")]
+mod quicklook;
 mod machine_order;
 #[cfg(feature = "gui")]
 mod machines;

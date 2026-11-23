@@ -164,6 +164,8 @@ actions!(
         // Command-Z within seven seconds of a press of Archive in the Sessions list: the newest archive that is still in the fold is taken back (`workspace/card/session_archive_history.rs`, b3724).
         // Where no archive waits for it the key goes on to the pane or the field that has the keyboard.
         UndoArchive,
+        // The files that the screen of the pane that has the keyboard names, in the system's Quick Look panel; a second press puts the panel away (`quicklook.rs`, b3544).
+        QuickLook,
     ]
 );
 
@@ -189,3 +191,23 @@ pub struct EnterKeyMode(pub String);
 #[derive(Clone, PartialEq, Action)]
 #[action(namespace = cursio, no_json)]
 pub struct RunKeyScript(pub usize);
+
+/// A line of the View menu's submenu `Tabs`: where the tabs stand (`config::TabsPlace`, the choice that Settings, Appearance has as `Tab position`).
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = cursio, no_json)]
+pub struct PlaceTabs(pub crate::config::TabsPlace);
+
+/// A line of the View menu's submenu `Pane Style`: how roomy the head of a pane is (`config::PaneStyle`).
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = cursio, no_json)]
+pub struct StylePanes(pub crate::config::PaneStyle);
+
+/// A line of the View menu's submenu `Interface Style`: Glass or Classic (`config::InterfaceStyle`).
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = cursio, no_json)]
+pub struct StyleInterface(pub crate::config::InterfaceStyle);
+
+/// A line of the View menu's submenu `Color Scheme`: the id of a scheme of the picker (`theme::schemes`).
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = cursio, no_json)]
+pub struct PickScheme(pub String);

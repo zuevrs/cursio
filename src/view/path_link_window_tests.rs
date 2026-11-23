@@ -16,15 +16,15 @@ use std::path::Path;
 use std::rc::Rc;
 
 /// A window of one pane, the view being all of it, and what the view said to the window.
-struct Pane {
-    handle: AnyWindowHandle,
-    terminal: Entity<Terminal>,
-    view: Entity<TerminalView>,
+pub(super) struct Pane {
+    pub(super) handle: AnyWindowHandle,
+    pub(super) terminal: Entity<Terminal>,
+    pub(super) view: Entity<TerminalView>,
     seen: Rc<RefCell<Vec<String>>>,
 }
 
 impl Pane {
-    fn open(cx: &mut TestAppContext, id: u32) -> Pane {
+    pub(super) fn open(cx: &mut TestAppContext, id: u32) -> Pane {
         let session = Session::connect(false).expect("a server inside the test");
         session.close();
         let theme = Theme::new(Appearance::Dark);
@@ -57,7 +57,7 @@ impl Pane {
     }
 
     /// The pane's program is in this folder, and is the program with this name.
-    fn runs(&self, cx: &mut TestAppContext, folder: &Path, program: Option<&str>) {
+    pub(super) fn runs(&self, cx: &mut TestAppContext, folder: &Path, program: Option<&str>) {
         cx.update(|cx| {
             self.terminal.update(cx, |terminal, _| {
                 terminal.cwd = Some(folder.to_path_buf());
@@ -67,20 +67,20 @@ impl Pane {
     }
 
     /// What a program prints, as the screen takes it, on a screen that was cleared first.
-    fn show(&self, cx: &mut TestAppContext, text: &str) {
+    pub(super) fn show(&self, cx: &mut TestAppContext, text: &str) {
         self.feed(cx, b"\x1b[2J\x1b[H");
         self.feed(cx, text.as_bytes());
         self.draw(cx);
     }
 
-    fn feed(&self, cx: &mut TestAppContext, bytes: &[u8]) {
+    pub(super) fn feed(&self, cx: &mut TestAppContext, bytes: &[u8]) {
         cx.update(|cx| {
             self.terminal.update(cx, |terminal, _| Processor::<StdSyncHandler>::new().advance(&mut *terminal.term.lock(), bytes));
         });
     }
 
     /// Two frames are drawn, so that what the first one laid out is where the second finds it.
-    fn draw(&self, cx: &mut TestAppContext) {
+    pub(super) fn draw(&self, cx: &mut TestAppContext) {
         cx.update_window(self.handle, |_, window, cx| {
             window.render_frame(cx);
             window.render_frame(cx);

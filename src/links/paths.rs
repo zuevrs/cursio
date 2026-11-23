@@ -100,6 +100,38 @@ pub fn written_in_quotes(text: &[char], at: usize) -> Option<Written> {
         .min_by_key(|written| written.range.len())
 }
 
+/// Every path that a line of text writes, in the order it stands: each run of path characters that looks like a path (`written_around`) and each pair of quotes that holds one with
+/// spaces in it (`written_in_quotes`), each once. It is what a whole screen is asked for at once (Quick Look of the links on the screen), where `written_around` is asked about the
+/// one cell under the pointer. A run longer than `LONGEST` has no path, as there.
+pub fn all_written(text: &[char]) -> Vec<Written> {
+    let mut found: Vec<Written> = Vec::new();
+    let mut at = 0;
+    while at < text.len() {
+        if in_path(text[at]) {
+            let start = at;
+            while at < text.len() && in_path(text[at]) {
+                at += 1;
+            }
+            // A colon that begins the run (`::name`) is not the path's, and `written_around` asks for a character that is.
+            if let Some(first) = (start..at).find(|&place| text[place] != ':')
+                && let Some(written) = written_around(text, first)
+            {
+                found.push(written);
+            }
+        } else {
+            if QUOTES.contains(&text[at])
+                && let Some(written) = written_in_quotes(text, at + 1)
+            {
+                found.push(written);
+            }
+            at += 1;
+        }
+    }
+    found.sort_by_key(|written| written.range.start);
+    found.dedup_by(|later, earlier| later.range == earlier.range);
+    found
+}
+
 /// The path that is all of `run`, which stands between two quotes: it has a space in it, none at either end, and it looks like a path.
 fn written_between(text: &[char], run: Range<usize>) -> Option<Written> {
     let words = &text[run.clone()];

@@ -13,7 +13,7 @@
 
 use super::*;
 use crate::chrome_buttons::{self, Hidden, Place};
-use crate::config::{InterfaceStyle, PaneStyle, TabsHide, TabsLayout, ThemeChoice};
+use crate::config::{InterfaceStyle, PaneStyle, TabsHide, TabsLayout, TabsPlace, ThemeChoice};
 use crate::config_edit::Pick;
 use gpui_kit::WeakEntity;
 
@@ -73,7 +73,12 @@ pub(super) enum Do {
     /// Goes back to the first list.
     Back,
     Scheme(&'static str),
-    TabStyle(TabsLayout, TabsHide),
+    /// Opens the picker of schemes, as the palette's `Change theme...` does.
+    ChangeTheme,
+    /// Where the tabs stand, as the View menu's `Tabs` and the row `Tab position` of Settings say it.
+    TabsPlace(TabsPlace),
+    /// Whether the list of the tabs hides when it is not in use.
+    TabsHide(TabsHide),
     PaneStyle(PaneStyle),
     /// System, Light or Dark.
     Appearance(ThemeChoice),
@@ -135,6 +140,8 @@ pub(super) struct Facts {
     pub scheme: &'static str,
     pub schemes: Vec<(&'static str, &'static str)>,
     pub tabs: TabsLayout,
+    /// Where the tabs stand: the layout above, and the edge that the layout has.
+    pub place: TabsPlace,
     pub tabs_hide: TabsHide,
     pub pane_style: PaneStyle,
     pub theme: ThemeChoice,
@@ -146,14 +153,19 @@ pub(super) struct Facts {
     pub plugins: Vec<(String, String)>,
 }
 
-/// What the tabs are as a line of the tab style says it.
-fn tab_style_words(layout: TabsLayout, hide: TabsHide) -> &'static str {
-    match (layout, hide) {
-        (TabsLayout::Horizontal, _) => "Horizontal",
-        (TabsLayout::Vertical, TabsHide::Never) => "Vertical",
-        // `Hidden` is a way of hiding too (his A1046b): the line says it with the words it has, so no new text is added to the window's English.
-        (TabsLayout::Vertical, TabsHide::Auto | TabsHide::Hidden) => "Vertical, hides when not in use",
+/// The word of a place of the tabs: the one that Settings and the View menu say.
+fn place_words(place: TabsPlace) -> &'static str {
+    match place {
+        TabsPlace::Top => tr!("Top"),
+        TabsPlace::Bottom => tr!("Bottom"),
+        TabsPlace::Left => tr!("Left"),
+        TabsPlace::Right => tr!("Right"),
     }
+}
+
+/// What the tabs are as the line of the tab style says it: where they stand, and that the list hides when it is not in use. `Hidden` is a way of hiding too (his A1046b).
+fn tab_style_words(place: TabsPlace, hide: TabsHide) -> String {
+    if hide.hides() { tr_f!("{place}, hides when not in use", place = place_words(place)) } else { place_words(place).to_string() }
 }
 
 fn pane_style_words(style: PaneStyle) -> &'static str {
@@ -193,8 +205,9 @@ pub(super) fn lines(level: Level, facts: &Facts) -> Vec<Line> {
             };
             vec![
                 Line::said("customize-title", "Customize view"),
+                Line::new("customize-change-theme", tr!("Change Theme…"), Do::ChangeTheme),
                 opens(Level::ColorScheme, Some(scheme_name.to_string())),
-                opens(Level::TabStyle, Some(tab_style_words(facts.tabs, facts.tabs_hide).to_string())),
+                opens(Level::TabStyle, Some(tab_style_words(facts.place, facts.tabs_hide))),
                 opens(Level::PaneStyle, Some(pane_style_words(facts.pane_style).to_string())),
                 opens(Level::InterfaceStyle, Some(style_words(facts.style).to_string())),
                 Line { rule: true, ..opens(Level::TabButtons, hidden_count(Place::Bar, &facts.bar)) },
@@ -209,17 +222,15 @@ pub(super) fn lines(level: Level, facts: &Facts) -> Vec<Line> {
             lines
         }
         Level::TabStyle => {
-            let (horizontal, vertical, hides) = (TabsLayout::Horizontal, TabsLayout::Vertical, TabsHide::Auto);
-            vec![
-                back(),
-                Line::said("customize-title", Level::TabStyle.words()),
-                Line::new("customize-tabs-horizontal", "Horizontal", Do::TabStyle(horizontal, facts.tabs_hide)).ticked(facts.tabs == horizontal),
-                Line::new("customize-tabs-vertical", "Vertical", Do::TabStyle(vertical, TabsHide::Never))
-                    .ticked(facts.tabs == vertical && facts.tabs_hide == TabsHide::Never),
-                Line::new("customize-tabs-vertical-hides", "Vertical, hides when not in use", Do::TabStyle(vertical, hides))
-                    // `Hidden` is one of the ways the list hides (his A1046b), so this line stays ticked for it; a press on it says `On hover`.
-                    .ticked(facts.tabs == vertical && facts.tabs_hide.hides()),
-            ]
+            let mut lines = vec![back(), Line::said("customize-title", Level::TabStyle.words())];
+            let places = [("top", TabsPlace::Top), ("bottom", TabsPlace::Bottom), ("left", TabsPlace::Left), ("right", TabsPlace::Right)];
+            lines.extend(places.into_iter().map(|(word, place)| Line::new(format!("customize-tabs-{word}"), place_words(place), Do::TabsPlace(place)).ticked(facts.place == place)));
+            // Whether the list hides is its own choice, at any place: `Hidden` is one of the ways it hides (his A1046b), so the line stays ticked for it, and a press on it
+            // says `On hover` when it is not ticked and `Always shown` when it is.
+            let hides = facts.tabs_hide.hides();
+            let then = if hides { TabsHide::Never } else { TabsHide::Auto };
+            lines.push(Line { rule: true, ..Line::new("customize-tabs-hides", tr!("Hides when not in use"), Do::TabsHide(then)).ticked(hides) });
+            lines
         }
         Level::PaneStyle => vec![
             back(),
@@ -302,6 +313,7 @@ impl Workspace {
             scheme: self.kept_scheme(),
             schemes: crate::theme::schemes::all().iter().map(|scheme| (scheme.id, scheme.name)).collect(),
             tabs: self.config.tabs,
+            place: TabsPlace::of(&self.config),
             tabs_hide: self.config.tabs_hide,
             pane_style: self.config.pane_style,
             theme: self.config.theme,
@@ -460,13 +472,15 @@ impl Workspace {
         self.focus_current(window, cx);
         match what {
             Do::Scheme(id) => self.keep_scheme(id, window, cx),
-            Do::TabStyle(layout, hide) => {
-                if hide != self.config.tabs_hide {
-                    cx.emit(WorkspaceEvent::Setting(Pick::TabsHide(hide)));
+            Do::ChangeTheme => self.open_themes(window, cx),
+            Do::TabsPlace(place) => {
+                // The place is written as Settings writes it; a list that a swipe put away comes back with it, as it does for the palette's two layouts.
+                cx.emit(WorkspaceEvent::Setting(Pick::TabsPlace(place)));
+                if place.layout() == TabsLayout::Vertical {
+                    self.bring_back_the_list(cx);
                 }
-                // The same two doors as the palette's: a list that a swipe put away is brought back, and the file says the rest.
-                self.run_command(if layout == TabsLayout::Vertical { Command::VerticalTabs } else { Command::HorizontalTabs }, window, cx);
             }
+            Do::TabsHide(hide) => cx.emit(WorkspaceEvent::Setting(Pick::TabsHide(hide))),
             Do::PaneStyle(style) => cx.emit(WorkspaceEvent::Setting(Pick::PaneStyle(style))),
             Do::Appearance(choice) => cx.emit(WorkspaceEvent::Setting(Pick::Theme(choice))),
             Do::Glass(style) => self.keep_style(style, window, cx),
@@ -520,6 +534,7 @@ mod tests {
             scheme: "dark",
             schemes: vec![("dark", "Cursio Dark"), ("light", "Cursio Light"), ("dracula", "Dracula")],
             tabs: TabsLayout::Horizontal,
+            place: TabsPlace::Top,
             tabs_hide: TabsHide::Never,
             pane_style: PaneStyle::Comfortable,
             theme: ThemeChoice::Auto,
@@ -536,7 +551,12 @@ mod tests {
 
     /// The facts of a window whose tabs are in the list.
     fn vertical() -> Facts {
-        Facts { tabs: TabsLayout::Vertical, ..facts() }
+        Facts { tabs: TabsLayout::Vertical, place: TabsPlace::Left, ..facts() }
+    }
+
+    /// What a line of the first list says beside its words, found by the name of the line: the lists of buttons count what is hidden there.
+    fn note_of(list: &[Line], key: &str) -> Option<String> {
+        list.iter().find(|line| line.key == key).unwrap_or_else(|| panic!("{key} is not a line of the list")).note.clone()
     }
 
     fn ticked(lines: &[Line]) -> Vec<&str> {
@@ -550,6 +570,7 @@ mod tests {
             keys(&top),
             [
                 "customize-title",
+                "customize-change-theme",
                 "customize-color-scheme",
                 "customize-tab-style",
                 "customize-pane-style",
@@ -558,14 +579,17 @@ mod tests {
                 "customize-pane-buttons"
             ]
         );
-        let words: Vec<&str> = top.iter().map(|line| line.label.as_str()).collect();
-        assert_eq!(words, ["Customize view", "Color scheme", "Tab style", "Pane style", "Interface style", "Tab buttons", "Pane buttons"]);
-        let notes: Vec<Option<&str>> = top.iter().map(|line| line.note.as_deref()).collect();
-        // The head's calm set hides five since `build133` t5 (zoom, the two splits, picture in picture and the switch), and the bar's three since design36 (his A735: the new
-        // task, the Board and the tab layout button of the list's head; the eye of the list is a funnel that is drawn whenever the list is, `build149` had hid it too): mended
-        // to the new fact (rule 8). Mended again by fix417 (his A852): a new task and the layout button are no buttons, so the calm bar hides the board alone.
-        assert_eq!(notes, [None, Some("Cursio Dark"), Some("Horizontal"), Some("Comfortable"), Some("Classic"), Some("1 hidden"), Some("5 hidden")]);
-        assert!(top.iter().skip(1).all(|line| line.opens && matches!(line.what, Do::Open(_))));
+        // b3181 (rule 8): `Change Theme…` stands first, as it does in Rex's Customize View; the old pins of the words of the lines and of how each list stands
+        // (`Horizontal`, `Comfortable`, `Classic`) were look pins that the new line and the place words broke, and are deleted: the scheme in use and the counts of what is
+        // hidden are logic and are kept. The head's calm set hides five since `build133` t5 (zoom, the two splits, picture in picture and the switch), and the bar's three
+        // since design36 (his A735: the new task, the Board and the tab layout button of the list's head; the eye of the list is a funnel that is drawn whenever the list is,
+        // `build149` had hid it too): mended to the new fact (rule 8). Mended again by fix417 (his A852): a new task and the layout button are no buttons, so the calm bar
+        // hides the board alone.
+        assert_eq!(note_of(&top, "customize-color-scheme").as_deref(), Some("Cursio Dark"), "the scheme in use");
+        assert_eq!((note_of(&top, "customize-tab-buttons").as_deref(), note_of(&top, "customize-pane-buttons").as_deref()), (Some("1 hidden"), Some("5 hidden")));
+        assert_eq!(top[1].what, Do::ChangeTheme, "the line that opens the picker of schemes");
+        assert!(!top[1].opens && top[1].enabled, "it is a line that does something and not a list");
+        assert!(top.iter().skip(2).all(|line| line.opens && matches!(line.what, Do::Open(_))));
         assert_eq!(top.iter().filter(|line| line.rule).map(|line| line.key.as_str()).collect::<Vec<_>>(), ["customize-tab-buttons"], "a line sets the two lists of buttons apart");
         assert!(!top[0].enabled, "the caption is words, not a row");
     }
@@ -574,7 +598,7 @@ mod tests {
     fn nothing_hidden_says_nothing_hidden() {
         let all = Facts { bar: Hidden::default(), pane: Hidden::default(), ..facts() };
         let top = lines(Level::Top, &all);
-        assert_eq!((top[5].note.as_deref(), top[6].note.as_deref()), (None, None));
+        assert_eq!((note_of(&top, "customize-tab-buttons"), note_of(&top, "customize-pane-buttons")), (None, None));
     }
 
     #[test]
@@ -596,20 +620,31 @@ mod tests {
         assert_eq!(list[3].what, Do::Scheme("light"));
     }
 
+    /// b3181 (rule 8): the list has the four places of Settings and the View menu in place of `Horizontal`, `Vertical` and `Vertical, hides when not in use`, and whether the list hides
+    /// is a line of its own that is ticked at any place. The old test pinned the three words of the old lines (look pins, deleted with them) and which of the three was ticked
+    /// for a layout and a hide (logic, kept here for the four places).
     #[test]
-    fn the_tab_style_has_three_ways_and_one_tick() {
-        let at = |layout, hide| {
-            let list = lines(Level::TabStyle, &Facts { tabs: layout, tabs_hide: hide, ..facts() });
+    fn the_tab_style_has_the_four_places_with_one_tick_and_a_line_for_hiding() {
+        let at = |place, hide| {
+            let list = lines(Level::TabStyle, &Facts { place, tabs_hide: hide, ..facts() });
             ticked(&list).into_iter().map(str::to_string).collect::<Vec<_>>()
         };
-        assert_eq!(at(TabsLayout::Horizontal, TabsHide::Never), ["customize-tabs-horizontal"]);
-        assert_eq!(at(TabsLayout::Horizontal, TabsHide::Auto), ["customize-tabs-horizontal"], "a list that hides itself means nothing along the top");
-        assert_eq!(at(TabsLayout::Vertical, TabsHide::Never), ["customize-tabs-vertical"]);
-        assert_eq!(at(TabsLayout::Vertical, TabsHide::Auto), ["customize-tabs-vertical-hides"]);
+        assert_eq!(at(TabsPlace::Top, TabsHide::Never), ["customize-tabs-top"]);
+        assert_eq!(at(TabsPlace::Bottom, TabsHide::Never), ["customize-tabs-bottom"]);
+        assert_eq!(at(TabsPlace::Left, TabsHide::Never), ["customize-tabs-left"]);
+        assert_eq!(at(TabsPlace::Right, TabsHide::Never), ["customize-tabs-right"]);
+        assert_eq!(at(TabsPlace::Top, TabsHide::Auto), ["customize-tabs-top", "customize-tabs-hides"], "the strip hides as the list does (his A1039f)");
+        assert_eq!(at(TabsPlace::Left, TabsHide::Hidden), ["customize-tabs-left", "customize-tabs-hides"], "`Hidden` is a way of hiding too");
         let list = lines(Level::TabStyle, &facts());
-        assert_eq!(list[2].what, Do::TabStyle(TabsLayout::Horizontal, TabsHide::Never), "along the top keeps what the list does when it comes back");
-        assert_eq!(list[4].what, Do::TabStyle(TabsLayout::Vertical, TabsHide::Auto));
-        assert_eq!(list[4].label, "Vertical, hides when not in use");
+        let whats: Vec<&Do> = list[2..].iter().map(|line| &line.what).collect();
+        assert_eq!(
+            whats,
+            [&Do::TabsPlace(TabsPlace::Top), &Do::TabsPlace(TabsPlace::Bottom), &Do::TabsPlace(TabsPlace::Left), &Do::TabsPlace(TabsPlace::Right), &Do::TabsHide(TabsHide::Auto)],
+            "a press on a place picks it; the line for hiding picks the other end of what it is"
+        );
+        let hiding = lines(Level::TabStyle, &Facts { tabs_hide: TabsHide::Hidden, ..facts() });
+        assert_eq!(hiding.last().map(|line| &line.what), Some(&Do::TabsHide(TabsHide::Never)), "ticked, a press lets the list stay");
+        assert!(list.last().is_some_and(|line| line.rule), "a hairline sets the line for hiding apart from the places");
     }
 
     #[test]
@@ -807,11 +842,11 @@ mod tests {
     #[test]
     fn the_first_list_counts_only_the_buttons_that_its_list_offers() {
         let saved = Hidden::saved(&["sessions".to_string(), "projects-chip".to_string(), "bar-board".to_string()]);
-        let note = |layout| lines(Level::Top, &Facts { tabs: layout, bar: saved.clone(), ..facts() })[5].note.clone();
+        let note = |layout| note_of(&lines(Level::Top, &Facts { tabs: layout, bar: saved.clone(), ..facts() }), "customize-tab-buttons");
         assert_eq!(note(TabsLayout::Horizontal).as_deref(), Some("2 hidden"), "the clock and the Board have a row to turn them back on along the top, the old chip has none");
         assert_eq!(note(TabsLayout::Vertical).as_deref(), Some("1 hidden"), "only the Board has a row to turn it back on");
         let moved = Hidden::saved(&["sessions".to_string(), "projects-chip".to_string()]);
-        assert_eq!(lines(Level::Top, &Facts { tabs: TabsLayout::Vertical, bar: moved.clone(), ..facts() })[5].note, None, "nothing that is offered is hidden");
+        assert_eq!(note_of(&lines(Level::Top, &Facts { tabs: TabsLayout::Vertical, bar: moved.clone(), ..facts() }), "customize-tab-buttons"), None, "nothing that is offered is hidden");
     }
 
     /// A vertical window whose file hides only what moved is `Everything shown` for the list it has, and a person who goes back to the strip finds the clock unticked there
