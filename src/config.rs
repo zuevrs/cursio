@@ -5667,9 +5667,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # over_fullscreen = false
 
 # An icon in the menu bar. While it is there, closing the window only hides
-# it: what runs in it keeps running, and Cursio stays at hand. With
-# dock = false Cursio has no icon in the Dock either (Settings, General,
-# Show app icon: Menu bar only); the icon in the menu bar is then on whatever
+# it: what runs in it keeps running, and Cursio stays at hand. Set dock to
+# false and Cursio has no icon in the Dock either (Settings, General, Show
+# app icon: Menu bar only); the icon in the menu bar is then there whatever
 # icon says, because it is all that is left of the app to find.
 # [menubar]
 # icon = true
