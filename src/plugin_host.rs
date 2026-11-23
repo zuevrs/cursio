@@ -196,7 +196,7 @@
 //! - Line length: 256 KiB (`max_line_bytes`).
 //! - Memory RSS: 64 MiB (`max_rss_bytes`), sampled every 5 s (`memory_poll`).
 //! - Event rate: 20 events/s per plugin, with 250 ms coalescing window for `agent_state` per pane.
-//! - Circuit breaker: 1st failure restarts after 1 s, 2nd after 2 s, 3rd failure within 60 s marks the
+//! - Circuit breaker (`breaker::strike`, the one count that a plugin of Luau code is held to as well): 1st failure restarts after 1 s, 2nd after 2 s, 3rd failure within 60 s marks the
 //!   plugin `PluginStatus::Failed(reason)`, kills its process group (`SIGTERM`, then `SIGKILL` after 200 ms),
 //!   and does not restart until `reload` or a new `enable`.
 //! - A plugin never keeps the session server alive when all windows and panes are gone (a plugin that must
@@ -216,6 +216,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::tsp;
 
+pub(crate) mod breaker;
 mod run_files;
 pub(crate) mod run_names;
 pub mod backgrounds;
@@ -2528,24 +2529,11 @@ impl Engine {
         let Some(slot) = self.slots.get_mut(id) else {
             return effects;
         };
-        let window = self.budgets.failure_window;
-        slot.failure_times
-            .retain(|t| now.saturating_duration_since(*t) <= window);
-        slot.failure_times.push(now);
-
-        let count = slot.failure_times.len() as u32;
-        if permanent || count >= self.budgets.max_failures {
-            slot.status = PluginStatus::Failed(reason);
-            slot.restart_at = None;
-        } else {
-            let delay = if count == 1 {
-                self.budgets.backoff_first
-            } else {
-                self.budgets.backoff_second
-            };
-            slot.restart_at = Some(now + delay);
-            slot.status = PluginStatus::Failed(reason);
-        }
+        slot.restart_at = match breaker::strike(&mut slot.failure_times, &self.budgets, now, permanent) {
+            breaker::Verdict::Restart(delay) => Some(now + delay),
+            breaker::Verdict::Trip => None,
+        };
+        slot.status = PluginStatus::Failed(reason);
         effects.push(EngineEffect::BroadcastPlugins);
         effects
     }

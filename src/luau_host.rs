@@ -17,6 +17,9 @@
 //!   nothing else (`modules`). Nothing in the VM opens a file, a connection or a program, and the window has no HTTP client to lend it: the only way out of the VM
 //!   is the table `cursio`, whose functions the program puts there (`Spec::natives`) and which a plugin cannot change.
 //! - What crosses: values go in and out as JSON, up to a depth, a count of values and a count of bytes (`convert`).
+//! - What it can call and make: `cursio.place` and `cursio.panel` are the calls that a plugin that is a program makes (`ui.place.set`, `ui.panel.set`), read as a program's are and
+//!   answered at one door (`api`); `ui.col`, `ui.text` and the rest are builders of the nodes of a document, which is finished and held to a panel's budget at the call
+//!   (`ui`, `document`). A plugin that fails is held to the circuit breaker that a program is (`runner`, `plugin_host::breaker`), and told in the same words (`told`).
 //!
 //! A VM takes one call at a time: `Vm::submit` answers `Failure::Busy` while another is running, and the caller keeps what it wants to say until the answer is
 //! in, as the window does with a plugin that is another program.
@@ -32,9 +35,14 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value as Json;
 
+pub mod api;
 mod convert;
+pub mod document;
 mod modules;
+pub mod runner;
 mod sandbox;
+pub mod told;
+mod ui;
 mod vm_thread;
 
 pub use convert::DataCaps;
@@ -375,3 +383,13 @@ mod natives_tests;
 mod reach_tests;
 #[cfg(test)]
 mod sandbox_tests;
+#[cfg(test)]
+mod rig;
+#[cfg(test)]
+mod ui_tests;
+#[cfg(test)]
+mod document_tests;
+#[cfg(test)]
+mod api_tests;
+#[cfg(test)]
+mod runner_tests;

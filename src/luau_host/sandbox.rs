@@ -15,7 +15,7 @@ use mlua::{Error, Function, Lua, LuaOptions, StdLib, Value, Variadic, VmState};
 use super::convert::{self, DataCaps};
 use super::modules::{self, Folder};
 use super::vm_thread::failure;
-use super::{Failure, Limits, Native, Shared, Spec, locked};
+use super::{Failure, Limits, Native, Shared, Spec, locked, ui};
 
 /// The libraries a plugin is given. Luau has no `io` and no `package`; `debug` (which could read the host's functions), `buffer` and `vector` are left out. The base
 /// library is always there and is cut down by `GLOBALS` below.
@@ -27,7 +27,7 @@ fn plugin_libs() -> StdLib {
 /// and the base library has `newproxy` and `gcinfo`), so a new function in a new version of the engine is not in a plugin's reach until it is written here.
 const GLOBALS: &[&str] = &[
     "_G", "_VERSION", "assert", "bit32", "coroutine", "cursio", "error", "getmetatable", "ipairs", "math", "next", "os", "pairs", "pcall", "print", "rawequal", "rawget",
-    "rawlen", "rawset", "require", "select", "setmetatable", "string", "table", "tonumber", "tostring", "type", "typeof", "unpack", "utf8", "xpcall",
+    "rawlen", "rawset", "require", "select", "setmetatable", "string", "table", "tonumber", "tostring", "type", "typeof", "ui", "unpack", "utf8", "xpcall",
 ];
 
 /// How often the interrupt reads the clock: once in this many safepoints. A safepoint is a few nanoseconds apart, a clock read is not.
@@ -68,7 +68,7 @@ pub(super) struct Opened {
     pub(super) require: Function,
 }
 
-/// Makes the VM of a plugin: libraries, limits, `require`, `print`, the natives, the cut-down globals and the sandbox.
+/// Makes the VM of a plugin: libraries, limits, `require`, `print`, the natives, the node builders (`ui`), the cut-down globals and the sandbox.
 pub(super) fn open(spec: &Spec, shared: &Arc<Shared>, clock: &Rc<Clock>) -> Result<Opened, Failure> {
     let folder = Folder::open(&spec.folder, spec.limits.source_bytes).map_err(Failure::Files)?;
     folder.find(&spec.entry).map_err(Failure::Files)?;
@@ -78,6 +78,7 @@ pub(super) fn open(spec: &Spec, shared: &Arc<Shared>, clock: &Rc<Clock>) -> Resu
     let require = modules::install(&lua, folder, shared.clone()).map_err(|error| failure(&error))?;
     install_print(&lua, shared.clone(), &spec.limits).map_err(|error| failure(&error))?;
     install_natives(&lua, &spec.natives, &spec.limits.data).map_err(|error| failure(&error))?;
+    ui::install(&lua).map_err(|error| failure(&error))?;
     prune_globals(&lua).map_err(|error| failure(&error))?;
     lua.sandbox(true).map_err(|error| failure(&error))?;
     Ok(Opened { lua, require })
