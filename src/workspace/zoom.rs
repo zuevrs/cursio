@@ -9,6 +9,7 @@
 //! begin from where the first move was meant to end. Without motion the pane is as large as the tab on the frame after the key.
 
 use super::*;
+use crate::design::skin::Skin;
 use crate::design::springs::{self, Glide};
 
 /// How long a split, a close and the snap of a float take, on the curve of `eased_rect`: a quarter of a second, and a pane on
@@ -274,8 +275,8 @@ impl Workspace {
                     .h(px(from.h))
                     .overflow_hidden()
                     .rounded(px(CARD_RADIUS))
-                    // The colour of a card on the window's ground, as the card is at rest (`card_on_ground`).
-                    .bg(theme.card_on_ground())
+                    // The colour of a card on the window's ground, as the card is at rest (`card_on_ground`), in the corner that the card has (`design::skin`).
+                    .child(Skin::new(px(CARD_RADIUS)).fill(theme.card_on_ground()).element())
                     .child(card)
                     .with_animation(("pane-zooms", (run << 16) | u64::from(id)), Animation::new(time), move |boxed, done| {
                         let at = rect_of(glide.after(time.mul_f32(done.clamp(0.0, 1.0))));
