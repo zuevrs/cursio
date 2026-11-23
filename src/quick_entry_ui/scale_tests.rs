@@ -61,10 +61,9 @@ fn the_bar_is_whole_in_the_window_that_the_shell_makes_for_it_at_every_scale_of_
         })
         .expect("the window is open");
         let part = |name: &str| crate::probe::visible_part(name).unwrap_or([0.0; 4]);
-        let (card, send, list) = (part("quick-entry-card"), part("quick-entry-send"), part("quick-entry-list"));
+        let (card, send) = (part("quick-entry-card"), part("quick-entry-send"));
         let at = format!("at {percent} per cent, in a window of {:.0} x {:.0} points", frame.w, frame.h);
         assert!(card[2] >= real(quick_entry::WIDTH) - 0.5, "{at}, {:.1} of the {:.1} points of the width of the card are in sight", card[2], real(quick_entry::WIDTH));
         assert!(send[2] >= real(f64::from(SEND)) - 1.0 && send[3] >= real(f64::from(SEND)) - 1.0, "{at}, {:.0} x {:.0} points of the Send button are in sight", send[2].max(0.0), send[3].max(0.0));
-        assert!(list[3] >= real(quick_entry::LIST_MOST) - 1.0, "{at}, {:.1} of the {:.1} points of the height of the list are in sight", list[3], real(quick_entry::LIST_MOST));
     }
 }

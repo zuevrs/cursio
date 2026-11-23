@@ -338,7 +338,8 @@ impl Row {
                 .flex()
                 .items_center()
                 .gap(px(CLOSE))
-                .opacity(0.0)
+                // The ways show under the pointer, with the keyboard among them, and on a row that is lit (the keyboard walks the lines of the queue).
+                .opacity(if lit { 1.0 } else { 0.0 })
                 .group_hover(group.clone(), |style| style.opacity(1.0))
                 .in_focus(|style| style.opacity(1.0))
                 .children(ways)

@@ -118,7 +118,7 @@ pub use self::transcript::{Detail, Step, StepStatus};
 #[cfg(feature = "gui")]
 pub use self::write::{ModelUsed, write_within_as};
 #[cfg(feature = "gui")]
-pub use self::models_read::read_models_within;
+pub use self::models_read::{read_models_from_initialize_within, read_models_within};
 pub(crate) use self::tools::scope_reads_threads;
 
 use self::ask::*;

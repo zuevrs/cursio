@@ -1532,6 +1532,11 @@ pub struct ChatView {
     strip_hover: Option<usize>,
     /// The bar over the selected words of the field, and what it follows from one frame to the next (`view_format.rs`).
     format: view_format::FormatBar,
+    /// The handle that the card of the queue holds the keyboard with while a person walks the lines that wait with the arrows (`view_strips::queue_walk`). It is no tab stop: the keyboard comes to
+    /// it by Up in the field and leaves by Down past the last line or by Escape, and nothing else gives it focus.
+    queue_focus: FocusHandle,
+    /// The line of the queue that the keyboard is on, by its words and its row, while it walks them; none while it is anywhere else (`view_strips::queue_walk`).
+    queue_walk: Option<view_strips::queue_walk::On>,
 }
 
 /// Cached conversation-wide summaries keyed by `ChatLog::told` so per-frame `render` does not scan all items.
@@ -2133,6 +2138,8 @@ impl ChatView {
             list_fade: Default::default(),
             strip_hover: None,
             format: Default::default(),
+            queue_focus: cx.focus_handle(),
+            queue_walk: None,
         };
         view.folder_forms_sync(cx);
         if let Some(log) = view.terminal.read(cx).chat() {

@@ -320,8 +320,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     #[cfg(feature = "gui")]
     join: super::join::Door::Nothing { why: "a session that runs can only be opened again by starting another Grok CLI on it" },
     air: &[],
+    // Grok's answer to `initialize` lists the models itself (`_meta.modelState`, SEEN with 1.0.89 and typed in `acp/tests/grok_real_wire.rs`: the same eight that its `session/new` gave), so they are read
+    // from that answer and no session is made. Its `grok models` is not used: nothing that it printed was recorded.
     #[cfg(feature = "gui")]
-    model_list: super::model_list::ModelList::None { why: "its help names `grok models` (List available models and exit, SEEN in the help of 1.0.89) but nothing that it printed was recorded, so no reader of its lines is written, and no recorded session of it shows a one-shot that leaves nothing behind" },
+    model_list: super::model_list::ModelList::Initialize,
     screen_only: &[],
     // The page that Grok opens in the browser ends in a code to paste (the owner's words, 2026-11-21: «если бы я через туи был - норм. но в треде то где я вставлю»), and a Thread has no
     // place for it: `Sign in` with `grok.com` runs `grok login` at the terminal of the pane, where the code goes in. Its other way, `xai.api_key`, is a key of the person's own (`XAI_API_KEY`

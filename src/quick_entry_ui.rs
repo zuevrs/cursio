@@ -778,6 +778,7 @@ impl QuickEntryView {
         let list = div()
             .id("quick-entry-list")
             .w_full()
+            .min_h_0()
             .max_h(px(quick_entry::LIST_MOST as f32))
             .overflow_y_scroll()
             .track_scroll(&self.list_scroll)
@@ -853,6 +854,7 @@ impl Render for QuickEntryView {
             .w_full()
             .flex()
             .flex_col()
+            .flex_none()
             .overflow_hidden()
             .elevated(&theme, design::CARD)
             .p_0()
@@ -884,10 +886,14 @@ impl Render for QuickEntryView {
                     ),
             );
         let card = probe::named(card, || "quick-entry-card".to_string());
+        // The column is no taller than the window less its margins: where the window is shorter than the card and the list at its longest (a short screen at a large scale), the list gives way and scrolls
+        // (`list_view`) and the card keeps its height.
+        let room = window.viewport_size().height - px(2.0 * quick_entry::MARGIN as f32);
         let column = div()
             .absolute()
             .left(px(quick_entry::MARGIN as f32))
             .top(px(quick_entry::MARGIN as f32))
+            .when(room > px(0.0), |this| this.max_h(room))
             .w(px(quick_entry::WIDTH as f32))
             .flex()
             .flex_col()
@@ -955,3 +961,6 @@ mod long_name_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod scale_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+mod short_screen_tests;

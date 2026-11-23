@@ -685,8 +685,10 @@ pub fn window_height() -> f64 {
 }
 
 /// The window on this screen (the whole frame of the one the pointer is on, in the system's coordinates): as wide as the card and its
-/// room, the card centred and its top `DOWN` of the way down, and moved up where the window would end below the screen.
+/// room, the card centred and its top `DOWN` of the way down, moved up where the window would end below the screen, and no taller than the screen: where the bar at
+/// its scale is taller than that (a laptop of 768 points from 125 per cent up), the list gives up what the window has not got and scrolls inside it (`quick_entry_ui`).
 pub fn bar_frame(screen: Frame, height: f64) -> Frame {
+    let height = if screen.h > 0.0 { height.min(screen.h) } else { height };
     let w = real(WIDTH) + 2.0 * real(MARGIN);
     let card_top = screen.y + screen.h * (1.0 - DOWN);
     let y = (card_top + real(MARGIN) - height).max(screen.y);
@@ -1224,8 +1226,33 @@ mod tests {
         let window = bar_frame(screen, 500.0);
         assert_eq!(window.y, 0.0, "the bottom of the window is the bottom of the screen");
         assert_eq!(window.h, 500.0);
-        // A window taller than the screen has its top at the top of it: the part that cannot be seen is the bottom.
+        // Mended to the new fact (the window is held to the screen): a window taller than the screen is as tall as the screen and stands on it, so nothing of it is out of sight; what gives way is
+        // the list inside it, which scrolls.
         let tall = bar_frame(screen, 700.0);
-        assert_eq!(tall.y + tall.h, 600.0);
+        assert_eq!((tall.y, tall.h), (0.0, 600.0));
+    }
+
+    /// The scale of this test's thread goes back to a hundred whatever happens in the test.
+    struct Whole;
+
+    impl Drop for Whole {
+        fn drop(&mut self) {
+            crate::scale::set(crate::config::UiScale(crate::config::UiScale::WHOLE), crate::config::Density::Comfortable);
+        }
+    }
+
+    /// A laptop screen of 768 points at the larger scales of the interface (845 points of window at 125 per cent, 946 at the most that the setting allows, 140), and a screen of 768 pixels that the system
+    /// shows at 125 and at 150 per cent (614 and 512 points, with a window of 676 at a hundred): the bar's window is taller than the screen, and the foot of what stood in it was under the screen's edge. The
+    /// window that the shell makes stands inside the screen.
+    #[test]
+    fn a_window_taller_than_a_short_screen_is_held_to_it_at_every_scale_and_screen() {
+        let _whole = Whole;
+        for (percent, tall) in [(125, 768.0), (crate::config::UiScale::MOST, 768.0), (crate::config::UiScale::WHOLE, 614.0), (crate::config::UiScale::WHOLE, 512.0)] {
+            crate::scale::set(crate::config::UiScale(percent), crate::config::Density::Comfortable);
+            let screen = Frame { x: 0.0, y: 0.0, w: 1366.0, h: tall };
+            let window = bar_frame(screen, window_height());
+            assert!(window.h <= screen.h, "at {percent} per cent the window is {} points tall on a screen of {}", window.h, screen.h);
+            assert!(window.y >= screen.y && window.y + window.h <= screen.y + screen.h, "at {percent} per cent the window stands from {} to {} on a screen of {}", window.y, window.y + window.h, screen.h);
+        }
     }
 }

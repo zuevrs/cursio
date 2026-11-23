@@ -700,7 +700,7 @@ pub struct VendorSpec {
     /// was before, with no `jetbrains` word in it. A new fact about which extension a bridge takes goes here, in the card of that agent.
     pub air: &'static [&'static str],
     /// How the agent's models are read with no Thread of it (`model_list`, build322): a command of its own program that prints them, a one-shot connection that makes a session
-    /// and lets go of it, or none, with the reason. The first menu's tab of this agent lists them when a Thread of it never did (`models_probe`); a way that would leave a
+    /// and lets go of it, one that goes no further than the answer to `initialize` where that lists the models (no session at all), or none, with the reason. The first menu's tab of this agent lists them when a Thread of it never did (`models_probe`); a way that would leave a
     /// session in a person's list is never put here.
     #[cfg(feature = "gui")]
     pub model_list: model_list::ModelList,

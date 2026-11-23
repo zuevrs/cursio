@@ -12,6 +12,9 @@
 //! only where no list is known at all (never to refresh one: a Thread of the agent keeps the list fresh), and a note beside the lists (`small_jobs::probe_noted`) says that it was made, so that
 //! a later run does not make a second session where the first gave no list. A read that ended before the agent had answered `session/new` made no session and does not use the ask up.
 //!
+//! An agent that lists its models in its answer to `initialize` (Grok CLI, `ModelList::Initialize`) is read over the same kind of connection, which goes no further than that answer: no session is made, so
+//! nothing is left in the agent's history and no note is kept, and a list that is old is asked again behind itself as for the others.
+//!
 //! The window is what asks, so the whole module is of the window's build (the session server of a computer far away never reads a list).
 #![cfg(feature = "gui")]
 
@@ -50,15 +53,18 @@ pub(crate) enum Plan {
     OneShotOnce { command: Vec<String>, within: Duration },
     /// No way is known that leaves nothing behind: the card says why.
     Nothing { why: &'static str },
+    /// The agent is started as a Thread starts it and asked `initialize` and nothing more: its models are in that answer, so no session is made and nothing is left behind.
+    Initialize { command: Vec<String>, within: Duration },
 }
 
 /// What the card of an agent says about how its models are read, with the line that starts it (empty for an agent that cannot start: it has no row in the tabs either).
 pub(crate) fn plan(card: &VendorSpec, start: &[String]) -> Plan {
     match card.model_list {
         ModelList::Command { argv, parse } => Plan::Command { program: card.tui_binary, argv, parse, within: COMMAND_WITHIN },
-        ModelList::OneShot | ModelList::OneShotOnce { .. } if start.is_empty() => Plan::Nothing { why: "no line is known that starts the agent" },
+        ModelList::OneShot | ModelList::OneShotOnce { .. } | ModelList::Initialize if start.is_empty() => Plan::Nothing { why: "no line is known that starts the agent" },
         ModelList::OneShot => Plan::OneShot { command: start.to_vec(), within: ONE_SHOT_WITHIN },
         ModelList::OneShotOnce { .. } => Plan::OneShotOnce { command: start.to_vec(), within: ONE_SHOT_WITHIN },
+        ModelList::Initialize => Plan::Initialize { command: start.to_vec(), within: ONE_SHOT_WITHIN },
         ModelList::None { why } => Plan::Nothing { why },
     }
 }
@@ -376,7 +382,7 @@ pub(crate) fn read_in(plan: &Plan, who: &str, dirs: &[PathBuf], shell: Option<&P
             let said = run_command(&path, &words, &folder.0, *within)?;
             parse(*kind, &said)
         }
-        Plan::OneShot { command, within } | Plan::OneShotOnce { command, within } => {
+        Plan::OneShot { command, within } | Plan::OneShotOnce { command, within } | Plan::Initialize { command, within } => {
             // An adapter that is not on this computer yet is fetched by `npx` at its first start: that is a download, and a list of models is no reason for one. Its first Thread puts it
             // there, and the tab keeps its one row until then.
             if crate::adapters::adapter_for(command).is_some() && !matches!(crate::adapters::start_of(command), crate::adapters::Start::Direct { .. }) {
@@ -387,7 +393,12 @@ pub(crate) fn read_in(plan: &Plan, who: &str, dirs: &[PathBuf], shell: Option<&P
                 Some((program, args)) => std::iter::once(program.to_string_lossy().into_owned()).chain(args).collect(),
                 None => command.clone(),
             };
-            crate::acp::read_models_within(&command, &folder.0, who, *within)?
+            // An agent that lists its models in `initialize` is read as far as that answer and no further: no session is made.
+            if matches!(plan, Plan::Initialize { .. }) {
+                crate::acp::read_models_from_initialize_within(&command, &folder.0, who, *within)?
+            } else {
+                crate::acp::read_models_within(&command, &folder.0, who, *within)?
+            }
         }
     };
     if rows.is_empty() { Err("it listed no model that could be read".to_string()) } else { Ok(rows) }
@@ -574,5 +585,7 @@ mod tests;
 mod text_folding_tests;
 #[cfg(test)]
 mod once_tests;
+#[cfg(test)]
+mod initialize_tests;
 #[cfg(all(test, windows))]
 mod windows_tests;

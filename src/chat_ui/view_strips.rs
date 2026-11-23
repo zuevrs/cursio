@@ -2,6 +2,8 @@ use super::*;
 
 /// The lines that wait, taken by hand (b2065): the grip, the blue line of the landing, the move.
 pub(in crate::chat_ui) mod queue_drag;
+/// The keyboard among the lines that wait: Up from the field, the arrows, and the keys that act on the line that is lit.
+pub(in crate::chat_ui) mod queue_walk;
 
 impl ChatView {
     // ---- the line under the messages
@@ -295,6 +297,8 @@ impl ChatView {
         let theme = self.theme;
         let view = cx.entity().downgrade();
         let (rows, first_held) = self.queued_lines(cx);
+        // The line that the keyboard is on, where it walks them (`queue_walk`).
+        let lit = self.queue_lit(&rows);
         let summaries: Vec<String> = rows.iter().map(|(_, text, files)| queued_summary(text, files.len())).collect();
         let mut gone = self.queue_moves.borrow_mut().look(&summaries, widgets::now(), widgets::moves()).to_vec();
         if rows.is_empty() && gone.is_empty() {
@@ -339,6 +343,8 @@ impl ChatView {
                 .flatten()
                 .collect();
                 let row = Row::new(("queued-row", n)).sign(queue_drag::sign(n, theme)).quiet().name(summary).mark(format!("chat-queued-row-{n}"));
+                // It is lit as a line under the pointer is, with its menu and its cross showing.
+                let row = if lit == Some(n) { row.lit(true).mark("chat-queue-lit") } else { row };
                 // What it carries besides its words, where it carries something: the files, in the figures' place at the right.
                 let row = match carried {
                     Some(words) => row.figures(div().flex_none().text_size(px(thread_card::FIGURE)).text_color(dim(theme)).child(SharedString::from(words))),
@@ -370,9 +376,11 @@ impl ChatView {
         });
         let card = ThreadCard::new(Seat::Field, theme).named("chat-queued-strip").head(head).parts(note).parts(room).parts(entries).frame();
         // When the last line has left there is nothing for the card to hold: it clears with it.
-        Some(widgets::eased(all_gone, card, "chat-queued-strip-gone", widgets::Tempo::LEAVE.time, |card, done| {
+        let card = widgets::eased(all_gone, card, "chat-queued-strip-gone", widgets::Tempo::LEAVE.time, |card, done| {
             card.opacity(1.0 - widgets::Tempo::LEAVE.curve.at(done))
-        }))
+        });
+        // The keys of the lines are the card's, through the handle that the keyboard is held with while they are walked (`queue_walk`).
+        Some(self.queue_keyed(card.into_any_element(), cx))
     }
 
     /// The way out of the newest turn that failed, as a card over the field (his A942, as Cursor and T3 Code have it), the Thread's one card (`thread_card`) on the

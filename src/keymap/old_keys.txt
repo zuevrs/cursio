@@ -266,3 +266,10 @@ ctrl-n	cursio::OfferDown	Offering > Input
 enter	cursio::OfferAccept	Offering > Input
 tab	cursio::OfferAccept	Offering > Input
 escape	cursio::OfferClose	Offering > Input
+up	cursio::QueueRowUp	QueueRows
+down	cursio::QueueRowDown	QueueRows
+escape	cursio::QueueRowExit	QueueRows
+right	cursio::QueueRowEdit	QueueRows
+cmd-backspace	cursio::QueueRowRemove	QueueRows
+enter	cursio::QueueRowSend	QueueRows
+space	cursio::QueueRowSend	QueueRows

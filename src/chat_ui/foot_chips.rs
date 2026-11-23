@@ -297,6 +297,14 @@ impl ChatView {
             self.pills.foot.hold.close();
         }
         let open = self.pills.foot.hold.open();
+        // The keyboard is among the lines of the queue only while their card is up with lines in it and the lines' handle has the keyboard: when any of it is gone (the card was shut, the lines were taken up,
+        // the keyboard went elsewhere) the walk is over, and a keyboard that the card's handle still has goes back to the field.
+        if self.queue_walk.is_some() && (open != Some(Slot::Chip(Kind::Queue)) || queued == 0 || !self.queue_focus.is_focused(window)) {
+            self.queue_walk = None;
+            if self.queue_focus.is_focused(window) {
+                self.focus.focus(window, cx);
+            }
+        }
         // What is not drawn is not named: a script's `ctl` must not find a control where it was.
         if open != Some(Slot::Chip(Kind::Agents)) {
             forget_named("chat-subagents-");

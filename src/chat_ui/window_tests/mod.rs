@@ -728,3 +728,5 @@ mod diff_gutter;
 mod user_open_box;
 // The offer to compact a quiet Thread that holds a lot (b2837): one card over the field, `Compact` says `/compact` once, `Not now` says nothing, and either answers that quiet only.
 mod compact_offer;
+// The keyboard among the lines that wait: Up from the field, the arrows, Escape, Right, Command-Backspace and Enter, through the window's own keymap.
+mod queue_walk_keys;
