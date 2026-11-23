@@ -314,6 +314,12 @@ const HELD: usize = 2 * WORDS;
 const SCAN: usize = 1 << 20;
 const NAME: usize = 4096;
 const SCAN_WORDS: usize = 2 * KEPT;
+/// The ways a line hides its start that a shell of Windows has (`Names`, `decoded_script`, `spread`) are bounded as the rest are: a text puts at most `NAMES` names in variables and a name is at most
+/// `NAME_LONGEST` bytes (a name that is put when that is spent is a bound that hid it, `Budget::cut`), and the scan follows a script that is given as base64 inside another at most `SCAN_DEPTH` deep (a
+/// script that is deeper is read as if it named an agent; every level is a third of the size of the one above it, so no line goes so deep).
+const NAMES: usize = 64;
+const NAME_LONGEST: usize = 64;
+const SCAN_DEPTH: usize = 32;
 
 /// What is left of what one reading may spend (`TEXT`, `COMMANDS`, `KEPT`), and whether a bound has left anything of the line unread.
 struct Budget {
@@ -606,11 +612,277 @@ fn is_script_flag(word: &str) -> bool {
     word.len() > 1 && word.starts_with('-') && !word.starts_with("--") && word[1..].chars().all(|ch| ch.is_ascii_alphabetic()) && word.contains('c')
 }
 
+// ---- the names and the scripts that a line hides in the ways of Windows (b2682) --------------------------------------------------------------
+
+/// The names that the commands of one text put in variables, by the name in lower case, with what each holds: `c=claude`, `export c=claude`, `set c=claude` (cmd), `$c = 'claude'`, `$c='claude'` and
+/// `$env:c = 'claude'` (PowerShell). A use of a name after that (`$c`, `${c}`, `%c%`, `$env:c`) is read as what the name holds, so that `$c='claude'; & $c --flag` is a start of `claude --flag`, as it is when
+/// it runs. A name that is used before it is put is not read as if it were put, a name that is put to what no reading can know (`$c = (Get-Date)`) holds nothing, and what a program makes of a name when it runs
+/// (`'cla' + 'ude'`, a script of Python) is not read at all. A Unix shell tells `$C` from `$c` and PowerShell and cmd do not: the reading is the wider of the two. At most `NAMES` are held, and another
+/// that is put is a bound that left part of the line unread (`Budget::cut`).
+#[derive(Default)]
+struct Names {
+    held: Vec<(String, String)>,
+}
+
+impl Names {
+    /// What `name` holds, in any case.
+    fn get(&self, name: &str) -> Option<&str> {
+        self.held.iter().find(|(held, _)| held.eq_ignore_ascii_case(name)).map(|(_, value)| value.as_str())
+    }
+
+    /// `name` holds `value` from here on, or nothing where the value is not read.
+    fn put(&mut self, name: &str, value: Option<String>, budget: &mut Budget) {
+        let at = self.held.iter().position(|(held, _)| held.eq_ignore_ascii_case(name));
+        match (at, value) {
+            (Some(at), Some(value)) => self.held[at].1 = value,
+            (Some(at), None) => drop(self.held.remove(at)),
+            (None, Some(value)) if self.held.len() < NAMES && name.len() <= NAME_LONGEST => self.held.push((name.to_ascii_lowercase(), value)),
+            (None, Some(_)) => budget.cut = true,
+            (None, None) => {}
+        }
+    }
+
+    /// `value` with the names that it uses read as what they hold: the value of a name that is put from another (`b=$a`).
+    fn filled(&self, value: &str, budget: &mut Budget) -> String {
+        self.expand(value, budget).unwrap_or_else(|| value.to_string())
+    }
+
+    /// What the command puts in variables. It is read before the words of the command are filled in, so that the name that a command puts is not replaced by what it held; the answer is how many words at the
+    /// head of the command are that putting and no use of a name (`export`, `set`, each `name=value`, the `$c` of PowerShell's `$c = ...`).
+    fn learn(&mut self, words: &[String], budget: &mut Budget) -> usize {
+        // A Unix shell and cmd: the words `name=value`, which `export`, `declare` and the `set` of cmd may stand before.
+        let mut at = 0;
+        if words.first().is_some_and(|word| is_declaring(word)) {
+            at = 1;
+            while words.get(at).is_some_and(|word| word.starts_with('-')) {
+                at += 1;
+            }
+        }
+        while let Some((name, value)) = words.get(at).filter(|word| is_assignment(word)).and_then(|word| word.split_once('=')) {
+            let value = self.filled(value, budget);
+            self.put(name, Some(value), budget);
+            at += 1;
+        }
+        if at > 0 {
+            return at;
+        }
+        // PowerShell: `$c = 'claude'`, `$c='claude'`, `$env:c = 'claude'`, `${c} = 'claude'`.
+        let Some(first) = words.first().filter(|word| word.starts_with('$')) else {
+            return 0;
+        };
+        let (target, value) = match first.split_once('=') {
+            Some((target, value)) => (target, Some(value)),
+            None if words.get(1).is_some_and(|sign| sign == "=") => (first.as_str(), words.get(2).map(String::as_str)),
+            None => return 0,
+        };
+        let Some((name, _)) = reference_in(target).filter(|(_, taken)| *taken == target.len()) else {
+            return 0;
+        };
+        let value = value.filter(|value| !value.is_empty()).map(|value| self.filled(value, budget));
+        self.put(name, value, budget);
+        1
+    }
+
+    /// The words of a command, from the word at `from`, with each use of a name that is held replaced by what the name holds; what that makes is charged to `budget` as the text of a script is. The answer is
+    /// the places of the words that were replaced and now hold a blank (a name that holds several words, `c='claude --flag'`), which `spread` reads as the words that they are.
+    fn fill(&self, words: &mut [String], from: usize, budget: &mut Budget) -> Vec<usize> {
+        let mut spaced = Vec::new();
+        if self.held.is_empty() {
+            return spaced;
+        }
+        for (at, word) in words.iter_mut().enumerate().skip(from) {
+            if let Some(filled) = self.expand(word, budget) {
+                if filled.contains(char::is_whitespace) {
+                    spaced.push(at);
+                }
+                *word = filled;
+            }
+        }
+        spaced
+    }
+
+    /// `word` with each use of a name that is held replaced by what the name holds; none where there is none. What a use makes (at least one letter, so that a word of nothing but uses of a name that holds
+    /// nothing is bounded too) is charged to the text that `budget` has left, and a use that comes when none is left stays as it is, which is a cut.
+    fn expand(&self, word: &str, budget: &mut Budget) -> Option<String> {
+        if self.held.is_empty() || !word.contains(['$', '%']) {
+            return None;
+        }
+        let mut made: Option<String> = None;
+        let (mut copied, mut at) = (0, 0);
+        while at < word.len() {
+            let Some((name, taken)) = (if matches!(word.as_bytes()[at], b'$' | b'%') { reference_in(&word[at..]) } else { None }) else {
+                at += 1;
+                continue;
+            };
+            if let Some(value) = self.get(name) {
+                let cost = value.len().max(1);
+                if budget.text < cost {
+                    budget.cut = true;
+                    break;
+                }
+                budget.text -= cost;
+                let out = made.get_or_insert_with(String::new);
+                out.push_str(&word[copied..at]);
+                out.push_str(value);
+                copied = at + taken;
+            }
+            at += taken;
+        }
+        made.map(|mut out| {
+            out.push_str(&word[copied..]);
+            out
+        })
+    }
+}
+
+/// Whether a word is what takes the words `name=value` after it and puts them in variables: `export`, `declare`, `local`, `readonly` and `typeset` of a Unix shell and the `set` of cmd, in any case.
+fn is_declaring(word: &str) -> bool {
+    ["export", "declare", "local", "readonly", "typeset", "set"].iter().any(|name| word.eq_ignore_ascii_case(name))
+}
+
+/// Whether `name` is the name of a variable that a use can say: letters, digits and the underscore, at most `NAME_LONGEST` of them.
+fn is_variable(name: &str) -> bool {
+    !name.is_empty() && name.len() <= NAME_LONGEST && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
+/// `name` without the `env:` that stands before the name of a variable of the environment in PowerShell (`$env:c`).
+fn without_env(name: &str) -> &str {
+    match name.get(..4) {
+        Some(head) if head.eq_ignore_ascii_case("env:") => &name[4..],
+        _ => name,
+    }
+}
+
+/// The name that the use of a variable at the start of `word` says, and how many bytes the use takes: `$c`, `${c}`, `$env:c`, `${env:c}` and `%c%`. None where the word does not start with one. A name is looked
+/// for in at most `NAME_LONGEST` bytes, so that a word of nothing but openings costs no more than its length.
+fn reference_in(word: &str) -> Option<(&str, usize)> {
+    if let Some(rest) = word.strip_prefix("${") {
+        let end = rest.bytes().take(NAME_LONGEST + 5).position(|byte| byte == b'}')?;
+        let name = without_env(&rest[..end]);
+        return is_variable(name).then_some((name, end + 3));
+    }
+    if let Some(rest) = word.strip_prefix('$') {
+        let plain = without_env(rest);
+        let end = plain.bytes().position(|byte| !(byte.is_ascii_alphanumeric() || byte == b'_')).unwrap_or(plain.len());
+        let start = rest.len() - plain.len();
+        return (end > 0 && end <= NAME_LONGEST).then_some((&plain[..end], 1 + start + end));
+    }
+    if let Some(rest) = word.strip_prefix('%') {
+        let end = rest.bytes().take(NAME_LONGEST + 1).position(|byte| byte == b'%')?;
+        return is_variable(&rest[..end]).then_some((&rest[..end], end + 2));
+    }
+    None
+}
+
+/// Whether a word is the option of PowerShell that is given a script as base64: `-EncodedCommand`, and the first letters of it that no other option has (`-e`, `-ec`, `-enc`), in any case.
+fn is_encoded_flag(word: &str) -> bool {
+    const FULL: &[u8] = b"encodedcommand";
+    let Some(name) = word.strip_prefix(['-', '/']) else {
+        return false;
+    };
+    !name.is_empty() && ((name.len() <= FULL.len() && FULL[..name.len()].eq_ignore_ascii_case(name.as_bytes())) || name.eq_ignore_ascii_case("ec"))
+}
+
+/// The script that PowerShell reads in the word that its option `-EncodedCommand` is given: standard base64 of the letters of the script as UTF-16, the low byte first, the `=` that fill it up at the end left
+/// out or whole. None for a word that is not that, which is no script. One pass over the word, and what it makes is a third of its size.
+fn decoded_script(blob: &str) -> Option<String> {
+    let digits = blob.trim_end_matches('=');
+    let padding = blob.len() - digits.len();
+    if padding > 2 || digits.len() % 4 == 1 || (padding > 0 && !blob.len().is_multiple_of(4)) {
+        return None;
+    }
+    let mut units: Vec<u16> = Vec::with_capacity(digits.len() * 3 / 8 + 1);
+    let (mut held, mut bits, mut low) = (0u32, 0u32, None::<u8>);
+    for digit in digits.bytes() {
+        let value = match digit {
+            b'A'..=b'Z' => digit - b'A',
+            b'a'..=b'z' => digit - b'a' + 26,
+            b'0'..=b'9' => digit - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        };
+        held = (held << 6) | u32::from(value);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            let byte = (held >> bits) as u8;
+            held &= (1 << bits) - 1;
+            match low.take() {
+                Some(first) => units.push(u16::from_le_bytes([first, byte])),
+                None => low = Some(byte),
+            }
+        }
+    }
+    if low.is_some() || units.is_empty() {
+        return None;
+    }
+    String::from_utf16(&units).ok()
+}
+
+/// Whether a word is the cmdlet of PowerShell that runs the text it is given as a script: `Invoke-Expression` and its alias `iex`, in any case.
+fn is_invoke_expression(program: &str) -> bool {
+    program.eq_ignore_ascii_case("iex") || program.eq_ignore_ascii_case("invoke-expression")
+}
+
+/// Whether a word is the option of `Start-Process` that is given the arguments of the program: `-ArgumentList`, its alias `-Args`, and the first letters of the name that no other option has (`-a`, `-arg`).
+fn is_arguments_flag(word: &str) -> bool {
+    const FULL: &[u8] = b"argumentlist";
+    let Some(name) = word.strip_prefix('-') else {
+        return false;
+    };
+    !name.is_empty() && ((name.len() <= FULL.len() && FULL[..name.len()].eq_ignore_ascii_case(name.as_bytes())) || name.eq_ignore_ascii_case("args"))
+}
+
+/// Where the arguments of a `Start-Process` (or its alias `saps`) stand: the word after its `-ArgumentList`. PowerShell takes it as the list of them, which is written `'--model','y'` or as one string, `"--model y"`.
+fn arguments_of(words: &[String]) -> Option<usize> {
+    if !words.iter().take(WORDS).any(|word| word.eq_ignore_ascii_case("start-process") || word.eq_ignore_ascii_case("saps")) {
+        return None;
+    }
+    let at = words.iter().take(WORDS).position(|word| is_arguments_flag(word))? + 1;
+    (at < words.len()).then_some(at)
+}
+
+/// The words of a command as `spell` is to read them where they are not the words as they stand: a use of a name that held several words is those words (`c='claude --flag'; $c`, which a shell cuts at the
+/// blanks), and the arguments that `Start-Process` is given as one word are the words of the program that it starts (`-ArgumentList "--model y --flag"`, or the list `'--model','y'`). The words that are not those
+/// stay as they were, so that a quoted prompt is still one word. None where there is nothing to spread. At most `HELD` words, and no more than `budget` has left to keep: the rest is a cut.
+fn spread(words: &[String], spaced: &[usize], budget: &mut Budget) -> Option<Vec<String>> {
+    let arguments = arguments_of(words).filter(|&at| words[at].contains(|ch: char| ch.is_whitespace() || ch == ','));
+    if spaced.is_empty() && arguments.is_none() {
+        return None;
+    }
+    let mut spaced = spaced.iter().copied().peekable();
+    let mut spread: Vec<String> = Vec::with_capacity(words.len());
+    for (at, word) in words.iter().enumerate() {
+        let list = arguments == Some(at);
+        if spaced.next_if_eq(&at).is_some() || list {
+            spread.extend(word.split(|ch: char| ch.is_whitespace() || (list && ch == ',')).filter(|part| !part.is_empty()).map(str::to_string));
+        } else {
+            spread.push(word.clone());
+        }
+    }
+    if spread.len() > HELD {
+        spread.truncate(HELD);
+        budget.cut = true;
+    }
+    let extra = spread.len().saturating_sub(words.len());
+    if extra > budget.words {
+        spread.truncate(words.len() + budget.words);
+        budget.words = 0;
+        budget.cut = true;
+    } else {
+        budget.words -= extra;
+    }
+    Some(spread)
+}
+
 /// The scripts that a command hands on as lines of their own, at most `most` of them (`PROGRAMS`, and none at the last level of `DEPTH`): the word after each option that makes a shell run it
 /// (`-c`, `/c`, `-Command`), where a shell is named before the option, and the words after each `eval`, put together. Each word is looked at once, so that a command that names its shell a
 /// thousand times costs no more than one that names it once, and the text of each script is charged to `budget`, which stops the making of scripts when it is spent. A script that is found
-/// and is not made, for there are `most` of them already or the text is spent, is a script that is not read: `budget.cut` says so, and nothing more is looked for.
-fn scripts_in(words: &[String], budget: &mut Budget, most: usize) -> Vec<String> {
+/// and is not made, for there are `most` of them already or the text is spent, is a script that is not read: `budget.cut` says so, and nothing more is looked for. The script that PowerShell is given as
+/// base64 (`-EncodedCommand`) and the text that its `iex` and `Invoke-Expression` are given (`before` is the command in front of this one, which a pipe gives to an `iex` that has no text of its own) are
+/// scripts too (b2682).
+fn scripts_in(words: &[String], budget: &mut Budget, most: usize, before: Option<&[String]>) -> Vec<String> {
     let mut scripts: Vec<String> = Vec::new();
     let mut shell = false;
     for (at, word) in words.iter().enumerate().take(WORDS) {
@@ -625,13 +897,32 @@ fn scripts_in(words: &[String], budget: &mut Budget, most: usize) -> Vec<String>
             budget.text = budget.text.saturating_sub(script.len());
             scripts.push(script.clone());
         }
-        shell |= crate::procinfo::is_shell(super::without_program_extension(program));
-        if program == "eval" && at + 1 < words.len() {
+        // The script that `-EncodedCommand` is given is base64 of its letters as UTF-16 (PowerShell): what it holds is a line of its own, read besides the word as it stands (`-ec` is also an option that a Unix
+        // shell has with `-c` in it, which takes the next word for a script as it is).
+        if shell && is_encoded_flag(word) && let Some(script) = words.get(at + 1).and_then(|blob| decoded_script(blob)) {
             if scripts.len() >= most || budget.text == 0 {
                 budget.cut = true;
                 break;
             }
-            let script = words[at + 1..].iter().take(WORDS).map(String::as_str).collect::<Vec<_>>().join(" ");
+            budget.text = budget.text.saturating_sub(script.len());
+            scripts.push(script);
+        }
+        shell |= crate::procinfo::is_shell(super::without_program_extension(program));
+        // The words after an `eval` are put together and are a line of its own, and so are the text that PowerShell's `iex` and `Invoke-Expression` are given and the text that is piped into one (the words of
+        // the command before it: `'claude --flag' | iex`).
+        let given = if program == "eval" {
+            words.get(at + 1..).filter(|rest| !rest.is_empty())
+        } else if is_invoke_expression(program) {
+            words.get(at + 1..).filter(|rest| !rest.is_empty()).or(before)
+        } else {
+            None
+        };
+        if let Some(given) = given {
+            if scripts.len() >= most || budget.text == 0 {
+                budget.cut = true;
+                break;
+            }
+            let script = given.iter().take(WORDS).map(String::as_str).collect::<Vec<_>>().join(" ");
             budget.text = budget.text.saturating_sub(script.len());
             scripts.push(script);
         }
@@ -642,7 +933,8 @@ fn scripts_in(words: &[String], budget: &mut Budget, most: usize) -> Vec<String>
 /// Every command a line holds, also the ones inside `sh -c '...'` and `eval '...'`, which are lines of their own, added to `into`. The line is read breadth first: its own commands, then the
 /// scripts that they hand on, then theirs, so that what is written at the top is read before anything below it can spend what the reading has (`Budget`). It says whether a bound left
 /// anything unread: a line that was cut (`Budget::cut`), a command of more than `WORDS` words (the agent is looked for among the first, and its options among the next), and what is left
-/// when the budget is spent, which is nothing where it is no more than blanks.
+/// when the budget is spent, which is nothing where it is no more than blanks. A command is read with each name that the text put in a variable before it replaced by what the name holds (`Names`), and its
+/// words are spread where one of them holds several or `Start-Process` is given its arguments as one (`spread`); what these cost is charged to the budget as the text of a script is (b2682).
 fn commands_of(line: &str, into: &mut Vec<Vec<String>>) -> bool {
     let mut budget = Budget::new(into.len());
     let mut texts: Vec<std::borrow::Cow<str>> = vec![line.into()];
@@ -652,6 +944,9 @@ fn commands_of(line: &str, into: &mut Vec<Vec<String>>) -> bool {
             if budget.spent() {
                 return budget.cut || texts[at..].iter().chain(&next).any(|left| !left.trim().is_empty());
             }
+            // What this text puts in variables, and where the command before the one that is read stands (the text that a pipe gives to an `iex`).
+            let mut names = Names::default();
+            let mut before: Option<usize> = None;
             for mut words in split_line(text, &mut budget) {
                 if budget.words == 0 || budget.commands == 0 {
                     return true;
@@ -660,10 +955,15 @@ fn commands_of(line: &str, into: &mut Vec<Vec<String>>) -> bool {
                 words.truncate(budget.words);
                 budget.words -= words.len();
                 budget.commands -= 1;
+                // A name that the command puts is learned before its words are read, and each use of a name that was put before is read as what the name holds (b2682).
+                let own = names.learn(&words, &mut budget);
+                let spaced = names.fill(&mut words, own, &mut budget);
                 // The scripts of the last level are handed on to no one: it is a cut where there is one.
                 let most = if depth < DEPTH { PROGRAMS } else { 0 };
-                next.extend(scripts_in(&words, &mut budget, most).into_iter().map(std::borrow::Cow::from));
-                into.push(words);
+                let behind = before.map(|ix| &into[ix][..]);
+                next.extend(scripts_in(&words, &mut budget, most, behind).into_iter().map(std::borrow::Cow::from));
+                into.push(spread(&words, &spaced, &mut budget).unwrap_or(words));
+                before = Some(into.len() - 1);
             }
         }
         if next.is_empty() {
@@ -714,21 +1014,48 @@ pub fn names_an_agent(line: &str) -> bool {
         return true;
     }
     let mut left = SCAN_WORDS;
-    scan_words(line, &mut left)
-        || [&JOINS_OF_UNIX[..], &JOINS_OF_WINDOWS[..]].into_iter().any(|marks| continued(line, marks).is_some_and(|joined| scan_words(&joined, &mut left)))
+    scan_words(line, &mut left, 0)
+        || [&JOINS_OF_UNIX[..], &JOINS_OF_WINDOWS[..]].into_iter().any(|marks| continued(line, marks).is_some_and(|joined| scan_words(&joined, &mut left, 0)))
 }
 
 /// The scan of `names_an_agent` over one text: its words, each asked of the cards and counted off `left`, the words that the scans of the line may still look at; a word that comes when none is left is
-/// taken for the name of an agent.
-fn scan_words(text: &str, left: &mut usize) -> bool {
+/// taken for the name of an agent. What stands after the `=` of a word is asked as well (`c=claude`: the name that a use of the variable reads), and so is what a script that is given as base64 holds
+/// (`-EncodedCommand` of PowerShell, which the reader reads as a line of its own): scanned as the text that it is, `depth` levels down at most (a script that is deeper is taken for the name of an agent). The
+/// script is the word after the option, or after the sign of a variable that is put (`$s = '...'`) or the value of `name=value`, for a variable may hold it, and any word that comes after a variable has been
+/// put to the option itself (`f=-enc; pwsh $f ...`), for the use of it may be anywhere (b2682).
+fn scan_words(text: &str, left: &mut usize, depth: usize) -> bool {
     let ends = |ch: char| ch.is_whitespace() || matches!(ch, ';' | '&' | '|' | '(' | ')' | '<' | '>');
+    let (mut after_flag, mut after_sign, mut flag_held) = (false, false, false);
     text.split(ends).filter(|word| !word.is_empty()).any(|word| {
         if *left == 0 {
             return true;
         }
         *left -= 1;
-        names_a_program(word)
+        let follows_flag = std::mem::replace(&mut after_flag, is_encoded_flag(word));
+        let follows_sign = std::mem::replace(&mut after_sign, word == "=");
+        flag_held |= follows_sign && is_encoded_flag(unquoted(word));
+        if names_a_program(word) {
+            return true;
+        }
+        let value = word.split_once('=').map(|(_, value)| value).filter(|value| !value.is_empty());
+        if let Some(value) = value {
+            if *left == 0 {
+                return true;
+            }
+            *left -= 1;
+            if names_a_program(value) {
+                return true;
+            }
+            flag_held |= is_encoded_flag(unquoted(value));
+        }
+        let given = (follows_flag || follows_sign || flag_held).then_some(word);
+        [given, value].into_iter().flatten().any(|blob| decoded_script(unquoted(blob)).is_some_and(|script| depth >= SCAN_DEPTH || scan_words(&script, left, depth + 1)))
     })
+}
+
+/// `word` without the quotes round it.
+fn unquoted(word: &str) -> &str {
+    word.trim_matches(['\'', '"'])
 }
 
 /// What ends a line that a Unix shell goes on with on the next: the backslash.

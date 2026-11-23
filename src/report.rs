@@ -83,13 +83,18 @@ enum Name {
     Plain,
 }
 
-fn name_kind(name: &str) -> Name {
+/// What the name of a pair says of its value; `sign` is the mark that stands after the name (`=`, `:`, or a blank for a flag's value). `pass` is a word of paths and of English (`--pass 2`,
+/// `pass_count`, `pass: ok`) and a password only where a flag spells it (`--pass x`, `--db-pass x`) or a variable of the environment does (`PASS=x`, `DB_PASS=x`: capitals, and an `=`).
+fn name_kind(name: &str, sign: char) -> Name {
     let lower = name.to_ascii_lowercase().replace(['-', '.'], "_");
     let parts: Vec<&str> = lower.split('_').filter(|part| !part.is_empty()).collect();
-    const SECRET: [&str; 22] = [
+    // Whole parts of a name: the plural of one that is a word of a secret stands among them (`tokens`, `secrets`), as does each other word for a password (`passcode`, `sshpass`). The endings
+    // below are of the singular only: `maxTokens` is a count, and its last part is read as the word that it ends in.
+    const SECRET: &[&str] = &[
         "token", "secret", "password", "passwd", "pwd", "passphrase", "credential", "credentials", "apikey", "auth",
         "authorization", "bearer", "cookie", "cookies", "pat", "oauth", "jwt", "sessionkey", "authkey", "clientsecret",
-        "refreshtoken", "accesstoken",
+        "refreshtoken", "accesstoken", "tokens", "secrets", "passwords", "passwds", "pwds", "passphrases", "apikeys", "jwts",
+        "sessionkeys", "authkeys", "clientsecrets", "refreshtokens", "accesstokens", "passcode", "passcodes", "sshpass",
     ];
     // The key of a chat pane (see `chat::Token`) is a secret by the name that it has in a pane's environment, though "chat" is no
     // word of a secret: a line that shows the environment of a pane's program is not to show it.
@@ -110,6 +115,9 @@ fn name_kind(name: &str) -> Name {
     let last = parts.last().copied().unwrap_or("");
     let ends_in = |word: &str| last.ends_with(word);
     if ["token", "secret", "password", "passwd", "passphrase"].into_iter().any(ends_in) || KINDS_OF_KEY.iter().any(|kind| ends_in(&format!("{kind}key"))) {
+        return Name::Secret;
+    }
+    if last == "pass" && (name.starts_with("--") || (sign == '=' && !name.chars().any(|ch| ch.is_ascii_lowercase()))) {
         return Name::Secret;
     }
     match parts.as_slice() {
@@ -212,7 +220,7 @@ fn mask_pairs(text: &str) -> String {
         }
         // The end of an escape right before the name sticks to it (`\nAPI_KEY`): the name is read as it is, and without those letters.
         let skip = escape_prefix(start.checked_sub(1).map(|before| chars[before]), &name);
-        let kind = if skip == 0 { name_kind(&name) } else { stronger(name_kind(&name), name_kind(&name[skip..])) };
+        let kind = if skip == 0 { name_kind(&name, sign) } else { stronger(name_kind(&name, sign), name_kind(&name[skip..], sign)) };
         if kind == Name::Plain {
             continue;
         }
@@ -977,6 +985,8 @@ mod address_tests;
 mod camel_tests;
 #[cfg(test)]
 mod escape_tests;
+#[cfg(test)]
+mod plural_names_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

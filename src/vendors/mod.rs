@@ -336,6 +336,9 @@ mod yaml_mcp_tests;
 pub(crate) mod hermes_sessions;
 #[cfg(test)]
 mod hermes_sessions_tests;
+// What the power reader reads of a line that hides its start in the ways of a Windows shell: an encoded script, `iex`, a name in a variable, the one word of `Start-Process -ArgumentList` (b2682).
+#[cfg(test)]
+mod power_hidden_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};

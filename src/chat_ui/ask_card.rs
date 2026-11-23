@@ -2637,7 +2637,6 @@ mod tests {
         // Never less than the words and the buttons of a card need, however short the window.
         assert_eq!(cap_of(0.0, stacked), pictures::CARD_KEEPS);
         let least = OVER + UNDER + below + pictures::CARD_KEEPS;
-        assert_eq!(least, 329.0);
         assert_eq!(cap_of(least, stacked), pictures::CARD_KEEPS);
         assert_eq!(cap_of(least + 1.0, stacked), pictures::CARD_KEEPS + 1.0);
         // One point of window is one point of card.

@@ -705,3 +705,5 @@ mod format_bar_window;
 mod page_picture;
 // The models that the person left out of an agent's list of models (`[model_hidden]`): no row for a hidden model, and the model in use keeps its row.
 mod model_hidden;
+// The chip of a server that the Thread names is offered while something listens on its port, and a server that has stopped does not keep it (b2653).
+mod server_chip_listens;

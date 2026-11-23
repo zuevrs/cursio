@@ -190,6 +190,8 @@ pub(super) fn offer_and_attach(cx: &mut TestAppContext, view: &Entity<ChatView>,
 
 /// Draws the busiest foot of each kind at the three widths, and says how tall everything over the card is: `(state, width, height, most)`.
 fn measured(cx: &mut TestAppContext) -> Vec<(&'static str, f32, f32, f32)> {
+    // The words of the busiest foot name a server on port 3000 that nothing runs here: it stands for one that listens, so that its chip is in the foot that is measured (b2653).
+    let _pretending = crate::chat_ui::port_watch::pretend_listening(3000);
     let mut measured = Vec::new();
     for (state, events) in [("at work", busiest_at_work()), ("at rest", busiest_at_rest())] {
         let (_guard, handle, _terminal, view) = chat_window(cx, true, events);
@@ -349,6 +351,8 @@ fn told_for(state: &State) -> Vec<Event> {
 fn foot_height_never_exceeds_one_row(cx: &mut TestAppContext) {
     // The pieces of today that are now the bodies of a card: with no chip pressed none of them is drawn over the card.
     const BODIES: [&str; 6] = ["plan-strip", "chat-queued-strip", "chat-subagents-card", "chat-family-card", "chat-suggest-file-", "chat-suggest-error"];
+    // The server that the words of some states name stands for one that listens, so that its chip is among the pieces that are measured (b2653).
+    let _pretending = crate::chat_ui::port_watch::pretend_listening(3000);
     let mut too_tall = Vec::new();
     let mut strips = Vec::new();
     let mut rows = 0;

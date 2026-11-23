@@ -136,16 +136,30 @@ fn a_short_command_that_says_what_it_does_is_said_by_its_command_line_whatever_t
 }
 
 #[test]
-fn a_command_that_only_looks_keeps_the_words_of_a_look_and_the_pill_keeps_the_words_of_the_row() {
+fn a_command_that_only_looks_keeps_the_words_of_a_look() {
     let mut log = at_work();
     begins(&mut log, "b1", "ls -la src", "execute");
     log.apply(Event::Assigned { id: "b1".into(), text: "List the sources".into() });
     assert_eq!(says(&log).as_deref(), Some("Listing files in src"));
-    // The pill over the field and the rows are not the line: they say the command, as they did.
+}
+
+// Mended to the new fact (b3194): this was one test with the one above, which pinned that the pill over the field says the command line (`Running {LONG}`) where the row and the line
+// say the agent's words. The pill says what the line says.
+#[test]
+fn the_pill_over_the_field_says_the_agents_words_for_a_long_command_as_the_line_and_the_row_do() {
     let mut log = at_work();
     begins(&mut log, "b1", LONG, "execute");
+    assert_eq!(pill_words(&log).as_deref(), Some(&format!("Running {LONG}") as &str), "the agent said nothing of it: its command line");
     log.apply(Event::Assigned { id: "b1".into(), text: "Count the lines of the Rust files".into() });
-    assert_eq!(pill_words(&log).as_deref(), Some(&format!("Running {LONG}") as &str));
+    assert_eq!(pill_words(&log).as_deref(), Some("Running Count the lines of the Rust files"));
+    assert_eq!(pill_words(&log), says(&log), "the pill and the line are one set of words");
+    // A command that says what it does keeps its command line, and one that only looks keeps the words of a look, in the pill as in the line.
+    for (title, said) in [("cargo build --release", "Build the binary the e2e run needs"), ("ls -la src", "List the sources")] {
+        let mut log = at_work();
+        begins(&mut log, "b1", title, "execute");
+        log.apply(Event::Assigned { id: "b1".into(), text: said.into() });
+        assert_eq!(pill_words(&log), says(&log), "{title}");
+    }
 }
 
 #[test]
