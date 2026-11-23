@@ -333,6 +333,15 @@ const ROWS: &[Row] = &[
         rate: Rate::Once,
         reason: "`remember` is true once for a change of what is measured and false at the frame after, so a bar that stands asks nothing",
     },
+    // Added with the bar over the selected words of the field (b3278): one call, made by a command of the bar or a key of formatting that wrote new words in the field.
+    Row {
+        file: "src/chat_ui/view_format.rs",
+        calls: 1,
+        what: "the bar over the selected words of the field: one more frame after a command wrote its marks, because the field lays its new words out in the frame that follows and the bar stands by their place",
+        when: When::Change,
+        rate: Rate::Once,
+        reason: "asked once for each command that changed the words (`format_field`), and the frame after finds the words laid out and asks nothing; a field that stands, or a bar that is not there, asks nothing",
+    },
     Row {
         file: "src/frame_watch.rs",
         calls: 1,
