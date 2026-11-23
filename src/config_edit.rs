@@ -557,6 +557,8 @@ pub enum Pick {
     /// How the list of what goes on (the eye of the vertical tabs) is put in order (`eye_group`, build129 t4): by session, or what needs the
     /// person first.
     EyeGroup(config::EyeGroup),
+    /// How the tabs of the list at the side are put in order (`list_sort`): the order they were put in, the one that something happened in last, the one opened last, or by name.
+    ListSort(config::ListSort),
     /// Whether a row of a Thread in the list of the vertical tabs and in the Sessions panel says its agent and model in a line under the name
     /// (`list_rows`, build138 t3).
     ListRows(config::ListRows),
@@ -1075,6 +1077,7 @@ impl Pick {
             Pick::NotifyCell(state, way, on) => one("notifications", config::grid::key(*state, *way), Setting::Bool(*on)),
             Pick::TabsHide(mode) => one("", "tabs_hide", Setting::Text(mode.word().to_string())),
             Pick::EyeGroup(group) => one("", "eye_group", Setting::Text(group.word().to_string())),
+            Pick::ListSort(sort) => one("", "list_sort", Setting::Text(sort.word().to_string())),
             Pick::ListRows(rows) => one("", "list_rows", Setting::Text(rows.word().to_string())),
             Pick::ThisMacName(text) if text.trim().is_empty() => vec![Change::Unset { table: "", key: "this_mac_name" }],
             Pick::ThisMacName(text) => one("", "this_mac_name", Setting::Text(text.trim().to_string())),

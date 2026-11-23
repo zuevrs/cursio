@@ -9,6 +9,8 @@ impl Workspace {
         self.keep_panes_even();
         self.tell_floats();
         self.forget_gone_muted();
+        self.forget_gone_list();
+        self.stamp_tabs();
         if !self.persist || self.save_task.is_some() {
             return;
         }
@@ -97,6 +99,7 @@ impl Workspace {
             floats: self.float.of(tab.id).iter().map(|float| float::to_state(float, cwd_of(float.pane))).collect(),
             panel: self.panel_saved_for(tab.id),
         };
+        let (list_sections, list_tabs) = self.list_saved();
         State {
             version: 0,
             restoring: 0,
@@ -166,6 +169,8 @@ impl Workspace {
             limit_waits: self.limit_waits.saved(),
             project_colours: self.colours.saved(),
             muted: self.muted_saved(),
+            list_tabs,
+            list_sections,
             browsers: self.browsers_saved(),
             key_runs_allowed: self.key_run.saved(),
             // The kinds of link that are trusted are this Mac's: a Computer's layout file does not carry them.

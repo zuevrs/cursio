@@ -632,8 +632,12 @@ impl Workspace {
             self.browser_describe(&mut out);
         }
         if let Some(renaming) = &self.renaming {
-            let at = self.tabs.iter().position(|tab| tab.id == renaming.tab).unwrap_or(0);
-            out.push_str(&format!("naming: tab {at} \"{}\"\n", renaming.field.read(cx).text()));
+            if let Some(section) = &renaming.section {
+                out.push_str(&format!("naming: section \"{section}\" as \"{}\"\n", renaming.field.read(cx).text()));
+            } else {
+                let at = self.tabs.iter().position(|tab| tab.id == renaming.tab).unwrap_or(0);
+                out.push_str(&format!("naming: tab {at} \"{}\"\n", renaming.field.read(cx).text()));
+            }
         }
         if let Some(menu) = &self.mark_menu {
             out.push_str(&format!("mark menu: open (pane {})\n", menu.pane));

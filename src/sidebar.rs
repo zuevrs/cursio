@@ -1,7 +1,7 @@
 //! The sidebar of vertical tabs, with no window in it: what a row says, which rows are listed, and under which
 //! headings and in what order. The window draws it (`workspace/sidebar.rs`).
 
-use crate::config::TabsSide;
+use crate::config::{ListSort, TabsSide};
 use crate::rail::Look;
 use crate::widgets::Face;
 use std::path::PathBuf;
@@ -128,6 +128,19 @@ pub fn is_listed(row: &Row, activity: bool) -> bool {
     !activity || is_active(row)
 }
 
+/// What a row carries for the sorts of the list (`ListSort`) and for its sections besides its title: how long nothing happened in the tab, when the tab was first seen and the section of
+/// the person's own that it is in. The window fills it for its own rows; a row of another computer has none (`as_far`), and the list neither sorts nor sections those.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Kept {
+    /// For how long nothing happened in the tab, in seconds: 0 while an agent works in it, how long the look of its agent has held where it has one, else how long its panes have
+    /// printed nothing. None where the window cannot tell.
+    pub updated: Option<u64>,
+    /// When the tab was first seen, as Unix seconds. None for a tab that has not been noted yet.
+    pub opened: Option<u64>,
+    /// The section that the person put the tab in (`list_memory`), by its name; a pinned tab stays in the pinned group whatever it says.
+    pub section: Option<String>,
+}
+
 /// One tab, as a row of the sidebar. Rows are compared: a window that is not in front tells the list in front its rows only when they changed
 /// (`Machines::set_tabs`, `build131_tab_list_computers_and_eye`).
 #[derive(Clone, PartialEq)]
@@ -187,6 +200,8 @@ pub struct Row {
     /// choice is on, for the list in front cannot ask a Thread that is in another window; a window's own rows are asked at the draw (`side_model_line`)
     /// and carry none.
     pub model: Option<String>,
+    /// What the sorts of the list read of the tab (`Kept`).
+    pub kept: Kept,
 }
 
 /// The pane that began a pane of a tab, and the tab that holds it: what the list nests the tab's row by (`Row.parent`, `sidebar_nest`).
@@ -387,6 +402,16 @@ pub struct Group {
     pub hidden: usize,
     /// How each of `rows` stands in a family of Managers and their helpers, one for each (`sidebar_nest::nested`). Empty for a group that has no family: every row is alone.
     pub nest: Vec<crate::sidebar_nest::Nest>,
+    /// The name of the section of the person's own that this group is: its rows are the tabs that were put in it, of any projects. None for the pinned group, a project and the tabs of no project.
+    pub section: Option<String>,
+}
+
+impl Group {
+    /// What tells this group from the others of its computer: whether it is the pinned one, its project, and for a section a name that no folder has (a control letter before it), so that
+    /// the picture of a tab that was closed is never drawn among the tabs of no project when it was in a section. It is only ever compared, never opened as a path.
+    pub fn key(&self) -> (bool, Option<PathBuf>) {
+        (self.pinned, self.project.clone().or_else(|| self.section.as_ref().map(|name| PathBuf::from(format!("\u{1}{name}")))))
+    }
 }
 
 /// What one machine has: its tabs, by project.
@@ -442,21 +467,24 @@ pub fn sections_in(scope: Option<&std::path::Path>, rows: &[Row], activity: bool
         let mut groups: Vec<Group> = Vec::new();
         // Where each group is, by what puts a row in it (the pinned group is one for all projects), so that a row finds its group at once and a
         // list of hundreds of tabs in dozens of projects is not read through its groups once for every tab.
-        let mut places: std::collections::HashMap<(bool, Option<&std::path::Path>), usize> = std::collections::HashMap::new();
+        let mut places: std::collections::HashMap<(bool, Option<&std::path::Path>, Option<&str>), usize> = std::collections::HashMap::new();
         for (at, row) in rows.iter().enumerate() {
             if row.machine != machine || !is_listed(row, activity) || left_out(row) {
                 continue;
             }
-            let key = (row.pinned, if row.pinned { None } else { row.project.as_deref() });
+            // A tab that the person put in a section stands with the others of that section, of whatever project; a pinned tab stays pinned.
+            let section = row.kept.section.as_deref().filter(|_| !row.pinned);
+            let key = (row.pinned, if row.pinned || section.is_some() { None } else { row.project.as_deref() }, section);
             match places.get(&key) {
                 Some(&place) => groups[place].rows.push(at),
                 None => {
                     places.insert(key, groups.len());
                     groups.push(Group {
-                        project: if row.pinned { None } else { row.project.clone() },
-                        name: match (row.pinned, row.project.as_deref()) {
-                            (true, _) => tr!(PINNED).to_string(),
-                            (false, project) => project.map_or_else(|| tr!(OTHER).to_string(), crate::projects::name_of),
+                        project: if row.pinned || section.is_some() { None } else { row.project.clone() },
+                        name: match (row.pinned, section, row.project.as_deref()) {
+                            (true, _, _) => tr!(PINNED).to_string(),
+                            (false, Some(section), _) => section.to_string(),
+                            (false, None, project) => project.map_or_else(|| tr!(OTHER).to_string(), crate::projects::name_of),
                         },
                         rows: vec![at],
                         headed: true,
@@ -464,6 +492,7 @@ pub fn sections_in(scope: Option<&std::path::Path>, rows: &[Row], activity: bool
                         folded: false,
                         hidden: 0,
                         nest: Vec::new(),
+                        section: section.map(str::to_string),
                     });
                 }
             }
@@ -471,9 +500,10 @@ pub fn sections_in(scope: Option<&std::path::Path>, rows: &[Row], activity: bool
         if groups.is_empty() {
             continue;
         }
-        // The pinned tabs are the first of them; what is in no project is the last.
-        groups.sort_by_key(|group| (!group.pinned, group.project.is_none()));
-        if groups.len() == 1 && !groups[0].pinned {
+        // The pinned tabs are the first of them, then the sections of the person (in the order that `in_section_order` gives them), then the projects; what is in no project is the last.
+        groups.sort_by_key(|group| (!group.pinned, if group.section.is_some() { 0_u8 } else if group.project.is_some() { 1 } else { 2 }));
+        // One group needs no name, except a section's: that a tab is in a section is news.
+        if groups.len() == 1 && !groups[0].pinned && groups[0].section.is_none() {
             groups[0].headed = false;
         }
         sections.push(Section { name: machine_name(machine.as_deref()), machine, groups });
@@ -499,7 +529,56 @@ pub fn by_need_ranked(rows: &[Row], mut sections: Vec<Section>, rank: impl Fn(&R
         for group in &mut section.groups {
             group.rows.sort_by_key(|at| rank(&rows[*at]));
         }
-        section.groups.sort_by_key(|group| (!group.pinned, group.rows.first().map_or(u8::MAX, |at| rank(&rows[*at]))));
+        // The sections of the person stand after the pinned group in the order that they were put in, as they do in every order (`in_section_order`); the rest go by their most pressing row.
+        section.groups.sort_by_key(|group| (!group.pinned, group.section.is_none(), if group.section.is_some() { 0 } else { group.rows.first().map_or(u8::MAX, |at| rank(&rows[*at])) }));
+    }
+    sections
+}
+
+/// Where each row stands under the sort the person chose (`list_sort`), from 0: the places of all the rows in the order the sort puts them, where a row that the sort cannot tell from another
+/// keeps the place that the tabs give it. `updated` puts what changed last first, a minute being one step so that a row that nothing redraws is never out of its place; `created` puts the
+/// tab that was opened last first (a tab that was never noted comes after all that were); `title` goes by the names, A to Z whatever the case. With `tabs` the rows stand where the tabs do.
+/// What the sort has no word for (`updated` or `created` of a row that says none) comes last.
+pub fn places_by(rows: &[Row], sort: ListSort) -> Vec<u32> {
+    use std::cmp::Reverse;
+    let mut order: Vec<usize> = (0..rows.len()).collect();
+    match sort {
+        ListSort::Tabs => {}
+        ListSort::Updated => order.sort_by_key(|at| (rows[*at].kept.updated.map_or((1_u8, 0_u64), |seconds| (0, seconds / 60)), *at)),
+        ListSort::Created => order.sort_by_key(|at| (rows[*at].kept.opened.map_or((1_u8, Reverse(0_u64)), |when| (0, Reverse(when))), Reverse(rows[*at].tab))),
+        ListSort::Title => order.sort_by_cached_key(|at| (rows[*at].title.to_lowercase(), *at)),
+    }
+    let mut places = vec![0; rows.len()];
+    for (place, at) in order.into_iter().enumerate() {
+        places[at] = place as u32;
+    }
+    places
+}
+
+/// The place of a row as the rank that a held list keeps (`workspace::hold_still` holds a `u8`): a place past 255 is the last rank, and rows that share it keep the order of the tabs.
+pub fn place_rank(place: u32) -> u8 {
+    u8::try_from(place).unwrap_or(u8::MAX)
+}
+
+/// The list put in the order of the sort (`list_sort`): inside each group the rows by `rank` (a row's rank is its place from `places_by`, or the place that it had when the pointer came onto
+/// the list, `workspace::hold_still`), and the groups by the best of their rows, the pinned group first and what is in no project last, as they always are. With `title` the projects stand by
+/// their names. Only this computer's rows are put in order: the rows of another computer are told as they stand there, and `tabs` changes nothing.
+pub fn sorted(mut sections: Vec<Section>, sort: ListSort, rank: impl Fn(usize) -> u32) -> Vec<Section> {
+    if sort == ListSort::Tabs {
+        return sections;
+    }
+    for section in sections.iter_mut().filter(|section| section.machine.is_none()) {
+        for group in &mut section.groups {
+            // `sort_by_key` is stable: rows of one rank keep the order the tabs have.
+            group.rows.sort_by_key(|at| rank(*at));
+        }
+        // The pinned group is the first and the sections of the person come next in the order that they were put in (`in_section_order`); then the projects, and what is in no project is the last.
+        let kind = |group: &Group| if group.section.is_some() { 0_u8 } else if group.project.is_some() { 1 } else { 2 };
+        if sort == ListSort::Title {
+            section.groups.sort_by_cached_key(|group| (!group.pinned, kind(group), if group.section.is_some() { String::new() } else { group.name.to_lowercase() }));
+        } else {
+            section.groups.sort_by_key(|group| (!group.pinned, kind(group), if group.section.is_some() { 0 } else { group.rows.first().map_or(u32::MAX, |at| rank(*at)) }));
+        }
     }
     sections
 }
@@ -514,6 +593,53 @@ pub fn waits(row: &Row) -> bool {
 /// finish that nobody has looked at (`Idle::Ended`, the quiet dot that an agent's own end has too).
 fn stand(row: &Row) -> crate::activity::Stand {
     crate::activity::Stand::of(row.look.state(), row.look == Look::Done || matches!(row.idle, Idle::Ended(_)))
+}
+
+/// The groups of this computer put in the order of the sections of the person (`list_memory`): the pinned group first, then each section in the order of `names`, then the projects and the
+/// rest as `sections_in` made them. With `show_empty` a section that no tab is in has its group too, as a place to let a tab go on and a heading to rename or take away; the list of what goes on
+/// has none, as it lists what goes on. A list of several groups names each of them. Without names the sections are as they were made.
+pub fn in_section_order(mut sections: Vec<Section>, names: &[String], show_empty: bool) -> Vec<Section> {
+    if names.is_empty() {
+        return sections;
+    }
+    let Some(own) = sections.iter_mut().find(|section| section.machine.is_none()) else { return sections };
+    let (mut pinned, mut sectioned, mut rest) = (Vec::new(), Vec::new(), Vec::new());
+    for group in std::mem::take(&mut own.groups) {
+        if group.pinned {
+            pinned.push(group);
+        } else if group.section.is_some() {
+            sectioned.push(group);
+        } else {
+            rest.push(group);
+        }
+    }
+    let mut ordered = Vec::new();
+    for name in names {
+        match sectioned.iter().position(|group| group.section.as_deref() == Some(name.as_str())) {
+            Some(at) => ordered.push(sectioned.remove(at)),
+            None if show_empty => ordered.push(Group {
+                project: None,
+                name: name.clone(),
+                rows: Vec::new(),
+                headed: true,
+                pinned: false,
+                folded: false,
+                hidden: 0,
+                nest: Vec::new(),
+                section: Some(name.clone()),
+            }),
+            None => {}
+        }
+    }
+    // A mark of a name that is not listed (it was taken away a moment ago) stands after the sections that are.
+    ordered.extend(sectioned);
+    own.groups = pinned.into_iter().chain(ordered).chain(rest).collect();
+    if own.groups.len() > 1 {
+        for group in &mut own.groups {
+            group.headed = true;
+        }
+    }
+    sections
 }
 
 /// The sections with the projects that `is_folded` says are folded put away (`build130_tab_list_one_list`: a press on a project's heading): the tabs of
@@ -543,6 +669,7 @@ pub fn as_far(mut row: Row) -> Row {
     row.held = None;
     row.facts = Default::default();
     row.each = Vec::new();
+    row.kept = Kept::default();
     row
 }
 
@@ -588,7 +715,8 @@ pub fn anchor_of(rows: &[Row], sections: &[Section], at: usize) -> Option<(bool,
     sections.iter().flat_map(|section| &section.groups).find_map(|group| {
         let found = group.rows.iter().position(|row| rows[*row].place == at)?;
         let above = found.checked_sub(1).map(|above| rows[group.rows[above]].tab);
-        Some((group.pinned, group.project.clone(), above))
+        let (pinned, project) = group.key();
+        Some((pinned, project, above))
     })
 }
 
@@ -646,6 +774,12 @@ mod side_tests;
 mod scope_tests;
 #[cfg(test)]
 mod hold_tests;
+// The list put in the order of the person's choice (`list_sort`): what each sort reads and how the groups follow it.
+#[cfg(test)]
+mod sort_tests;
+// The sections of the person's own in the list (`list_memory`): which tabs a section holds and where its group stands.
+#[cfg(test)]
+mod section_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -682,6 +816,7 @@ mod tests {
             each: Vec::new(),
             colour: true,
             model: None,
+            kept: Default::default(),
         }
     }
 

@@ -1261,6 +1261,12 @@ mod deeplink;
 mod deeplink_tests;
 #[cfg(all(test, feature = "gui"))]
 mod open_paths_links_tests;
+// The folder that a Thread with no project works in (`scratch_threads`): where it is, how it is named, made and taken away.
+#[cfg(feature = "gui")]
+mod thread_scratch;
+// What the list of tabs at the side remembers of each tab for its sorts (`list_sort`).
+#[cfg(feature = "gui")]
+mod list_memory;
 
 #[cfg(test)]
 mod tests {

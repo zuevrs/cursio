@@ -611,7 +611,7 @@ impl Workspace {
         field.update(cx, |field, cx| field.select_all(window, cx));
         let focus = field.read(cx).focus.clone();
         window.focus(&focus, cx);
-        self.renaming = Some(Renaming { tab: id, field });
+        self.renaming = Some(Renaming { tab: id, section: None, field });
         self.scroll_to_tab(ix);
         cx.notify();
     }
@@ -625,10 +625,14 @@ impl Workspace {
         };
         if keep {
             let typed = renaming.field.read(cx).text().to_string();
-            if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == renaming.tab) {
-                tab.name = tabs::clean_name(&typed);
+            if let Some(old) = &renaming.section {
+                self.section_renamed(old, &typed, cx);
+            } else {
+                if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == renaming.tab) {
+                    tab.name = tabs::clean_name(&typed);
+                }
+                self.touch(cx);
             }
-            self.touch(cx);
         }
         if refocus {
             self.focus_current(window, cx);
@@ -1057,6 +1061,10 @@ impl Workspace {
         }
         let closed = self.closed.remove(at);
         let cwd = closed.cwd.as_ref().map(PathBuf::from);
+        // The folder that was made for a Thread that said nothing went with its tab (`scratch_threads`): it is made again, so that the tab comes back where it was.
+        if let Some(dir) = cwd.as_deref() {
+            self.remake_scratch(dir);
+        }
         // A folder that is gone (on this Mac; another computer is not looked at from here) is said, and the tab
         // is not made in a place that is not there.
         if self.machine.is_none()

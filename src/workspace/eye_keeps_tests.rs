@@ -77,8 +77,8 @@ fn the_file_after(picks: &[Pick]) -> crate::config::Config {
     crate::config::Config::parse(&text).expect("and the file reads")
 }
 
-// Mended to the new fact (his A858, R6, rule 8): the Board's line stands over the two blocks.
-const MENU: [&str; 8] = [
+// Mended to the new fact (his A858, R6, rule 8): the Board's line stands over the two blocks. Mended again to the new fact: `Sort by` is a third block under `Group by`, a caption and four lines.
+const MENU: [&str; 13] = [
     "eye-menu",
     "eye-menu-board",
     "eye-menu-each",
@@ -87,6 +87,11 @@ const MENU: [&str; 8] = [
     "eye-menu-keep-heading",
     "eye-menu-needs-you",
     "eye-menu-session",
+    "eye-menu-sort-created",
+    "eye-menu-sort-heading",
+    "eye-menu-sort-tabs",
+    "eye-menu-sort-title",
+    "eye-menu-sort-updated",
 ];
 
 #[gpui_kit::test]
@@ -94,7 +99,7 @@ fn the_menu_has_keep_in_the_list_over_its_two_lines_and_group_by_under_them_in_t
     let (_guard, handle, workspace) = open(cx, false, false, EyeGroup::Session);
     right_press(cx, handle, "side-eye");
     assert!(workspace.read_with(cx, |ws, _| ws.sidebar.menu.as_ref().is_some_and(|menu| menu.layer == "eye-menu")), "the right press opens the menu of the eye");
-    assert_eq!(drawn(cx, handle, "eye-menu"), MENU, "the menu, the Board's line, the two headings and the four lines");
+    assert_eq!(drawn(cx, handle, "eye-menu"), MENU, "the menu, the Board's line, the three headings and the eight lines");
     let order = ["eye-menu-board", "eye-menu-keep-heading", "eye-menu-idle", "eye-menu-each", "eye-menu-heading", "eye-menu-session", "eye-menu-needs-you"];
     for pair in order.windows(2) {
         assert!(top_of(pair[0]) < top_of(pair[1]), "{} stands over {}", pair[0], pair[1]);

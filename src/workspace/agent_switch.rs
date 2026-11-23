@@ -368,7 +368,13 @@ impl Workspace {
     /// from here) and for a Thread that has no folder.
     pub(super) fn memory_key_of(&self, dir: Option<&Path>) -> Option<PathBuf> {
         let dir = dir.filter(|dir| self.machine.is_none() && !dir.as_os_str().is_empty())?;
-        Some(self.find_project(dir, crate::procinfo::home().as_deref()).map_or_else(|| dir.to_path_buf(), |found| found.root))
+        let home = crate::procinfo::home();
+        match self.find_project(dir, home.as_deref()) {
+            Some(found) => Some(found.root),
+            // The folder made for a Thread that has no project (`scratch_threads`) is a new one each time: what is kept of the agent is kept for the home folder, where those Threads start.
+            None if home.is_some() && crate::thread_scratch::folder_of(&crate::thread_scratch::root(), dir).is_some() => home,
+            None => Some(dir.to_path_buf()),
+        }
     }
 
     /// The agents whose Thread in this window ended with the card that says they are not signed in (`waits_for_a_sign_in`), by the names their Threads tell. A new Thread
@@ -487,6 +493,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<PaneId> {
         let root = self.memory_key_of(cwd.as_deref());
+        // A Thread that starts where no project is gets a folder of its own (`scratch_threads`); the one that a split starts works where the pane it is split from does.
+        let cwd = if split.is_none() { self.thread_folder(cwd) } else { cwd };
         let folder = cwd.as_ref().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
         match split {
             None => self.open_tab(cwd, Some(format!("{line}\r")), window, cx),

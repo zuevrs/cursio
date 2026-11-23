@@ -390,7 +390,9 @@ impl Workspace {
             return None;
         }
         let home = crate::procinfo::home();
-        if home.is_none() || terminal.cwd.as_deref().is_some_and(|cwd| Some(cwd) != home.as_deref()) {
+        // The folder that a Thread with no project was given (`scratch_threads`) is where the first tab stands as well: it is the home folder's stand-in.
+        let scratch = |cwd: &Path| crate::thread_scratch::folder_of(&crate::thread_scratch::root(), cwd).is_some();
+        if home.is_none() || terminal.cwd.as_deref().is_some_and(|cwd| Some(cwd) != home.as_deref() && !scratch(cwd)) {
             return None;
         }
         if let Some(log) = terminal.chat() {

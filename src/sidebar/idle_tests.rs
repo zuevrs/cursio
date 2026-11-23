@@ -29,6 +29,7 @@ pub(super) fn row(tab: u64, machine: Option<&str>, idle: Idle) -> Row {
         each: Vec::new(),
         colour: true,
         model: None,
+        kept: Default::default(),
     }
 }
 
