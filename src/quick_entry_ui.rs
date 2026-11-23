@@ -977,4 +977,6 @@ mod scale_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod short_screen_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
 mod gone_pane_tests;
