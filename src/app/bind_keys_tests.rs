@@ -110,8 +110,10 @@ fn the_old_list_is_the_one_the_task_dumped() {
     // where the table binds them: 247 + 6 = 253, and the last line is still the one that it always was, six places later.
     // Mended again to the new fact in the gallery of the pictures of a Thread: two lines more, `cmd-shift-'` for Show the pictures of this Thread in the Workspace and its quiet line in the
     // Palette, put after the lines of the results of the search where the table binds them: 253 + 2 = 255, and the last line is still the one that it always was, two places later.
+    // Mended again to the new fact in the keys of the lines that wait for their turn (the context `QueueRows`, `app/queue_keys.rs`): seven lines more at the end of the list, `up`, `down`, `escape`, `right`, `cmd-backspace`, `enter` and `space`: 246 + 7 = 253 on its own, 268 + 7 = 275 on the stack, and the
+    // last line that was dumped before them is still the one that it always was, at the same place.
     let lines: Vec<&str> = OLD_KEYS.lines().collect();
-    assert_eq!(lines.len(), 268);
+    assert_eq!(lines.len(), 275);
     assert_eq!(lines[0], "cmd-q\tcursio::Quit\t");
     assert_eq!(lines[267], "escape\tcursio::OfferClose\tOffering > Input");
 }

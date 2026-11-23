@@ -630,6 +630,8 @@ fn field_keys_as(pc: bool) -> Vec<KeyBinding> {
         KeyBinding::new("tab", OfferAccept, OFFERING),
         KeyBinding::new("escape", OfferClose, OFFERING),
     ]);
+    // The lines that wait for their turn, with the keyboard among them: a context of their own, which no field has (`app/queue_keys.rs`).
+    all.extend(queue_keys::queue_keys_as(pc));
     all
 }
 
@@ -853,6 +855,8 @@ fn env_pair(name: &str) -> Option<(f32, f32)> {
 }
 
 mod layout_keys;
+
+mod queue_keys;
 
 #[cfg(test)]
 mod env_tests;

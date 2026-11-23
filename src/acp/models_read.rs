@@ -7,6 +7,9 @@
 //! reads them (`configOptions`, and the older `models` as the select it is), so a list that is read here and a list that a Thread says are the same list; then the
 //! session is let go of, `session/delete` where the agent says in `initialize` that it can delete one and `session/close` where it says it can close one, and the program
 //! and the processes of its group are ended. No prompt is sent, so no turn is made and no model is used.
+//!
+//! An agent whose answer to `initialize` lists its models (Grok CLI, `ModelList::Initialize`) is read by the same state machine told to stop at that answer (`Reader::from_initialize`): the models are taken
+//! from `_meta.modelState` and no session is made, so there is nothing to let go of.
 
 use super::cli::{Agent, Backlog, MOST_QUEUED, end_group, start_agent};
 use super::*;
@@ -45,6 +48,8 @@ pub(super) struct Reader {
     to_say: Vec<&'static str>,
     rows: Vec<(String, String)>,
     why: Option<String>,
+    /// The read stops at the answer to `initialize`, which lists the models: no session is made.
+    from_initialize: bool,
 }
 
 impl Reader {
@@ -61,7 +66,13 @@ impl Reader {
             to_say: Vec::new(),
             rows: Vec::new(),
             why: None,
+            from_initialize: false,
         }
+    }
+
+    /// A read that stops at the answer to `initialize`: the models are the ones that answer lists (`initialize_rows`), no `session/new` is sent, and nothing is made that would be let go of.
+    pub(super) fn from_initialize(cwd: &str, who: &str) -> Reader {
+        Reader { from_initialize: true, ..Reader::new(cwd, who) }
     }
 
     /// The first thing to say: `initialize`, which gives nothing that a person owns (no file system, no terminal) and asks for nothing.
@@ -119,6 +130,14 @@ impl Reader {
                 Some(other) => format!("the agent speaks version {other} of the Agent Client Protocol; Cursio speaks {PROTOCOL}"),
                 None => "the agent did not say which version of the Agent Client Protocol it speaks".to_string(),
             });
+        }
+        if self.from_initialize {
+            self.rows = initialize_rows(&self.who, &result);
+            if self.rows.is_empty() {
+                return self.stop("the agent's first answer lists no model".to_string());
+            }
+            self.step = Step::Over;
+            return Vec::new();
         }
         let sessions = result.get("agentCapabilities").and_then(|agent| agent.get("sessionCapabilities"));
         let says = |name: &str| sessions.and_then(|sessions| sessions.get(name)).is_some_and(|value| !value.is_null());
@@ -236,6 +255,15 @@ pub(super) fn model_rows(who: &str, made: &Value) -> Vec<(String, String)> {
     rows.into_iter().filter(|row| !row.value.is_empty() && seen.insert(row.value.clone())).take(MOST).map(|row| (row.value, row.title)).collect()
 }
 
+/// The models that an agent lists in its answer to `initialize`, as Grok CLI does under `_meta.modelState` (the shape of the `models` field of a `session/new` answer, and the rows are made of it the
+/// same way): none where the answer has no such list.
+fn initialize_rows(who: &str, result: &Value) -> Vec<(String, String)> {
+    match result.get("_meta").and_then(|meta| meta.get("modelState")) {
+        Some(state) => model_rows(who, &json!({"models": state})),
+        None => Vec::new(),
+    }
+}
+
 // ---- the world -------------------------------------------------------------------------------
 
 /// The models of the agent that `command` starts, read with no Thread: the program is started in `cwd` (a folder of Cursio's own that the caller takes away) and ended,
@@ -244,8 +272,19 @@ pub fn read_models_within(command: &[String], cwd: &Path, who: &str, within: Dur
     read_with(command, cwd, who, within, LETTING_GO_WAITS)
 }
 
+/// The models of an agent that lists them in its answer to `initialize`, read with no Thread and no session: the program is started in `cwd`, asked `initialize` and nothing else, and ended with the
+/// processes of its group, when its answer is in or `within` is up.
+pub fn read_models_from_initialize_within(command: &[String], cwd: &Path, who: &str, within: Duration) -> Result<Vec<(String, String)>, String> {
+    read_by(command, cwd, within, LETTING_GO_WAITS, Reader::from_initialize(&cwd.to_string_lossy(), who))
+}
+
 /// `read_models_within`, with the time that the answers of `session/delete` and `session/close` are waited for each (a test gives a short one).
 fn read_with(command: &[String], cwd: &Path, who: &str, within: Duration, waits: Duration) -> Result<Vec<(String, String)>, String> {
+    read_by(command, cwd, within, waits, Reader::new(&cwd.to_string_lossy(), who))
+}
+
+/// The program is started and `reader` talks to it until the read is over.
+fn read_by(command: &[String], cwd: &Path, within: Duration, waits: Duration, reader: Reader) -> Result<Vec<(String, String)>, String> {
     if command.is_empty() {
         return Err("missing agent command".to_string());
     }
@@ -272,7 +311,7 @@ fn read_with(command: &[String], cwd: &Path, who: &str, within: Duration, waits:
         }
     };
     let rest = deadline.saturating_duration_since(Instant::now());
-    gather(Reader::new(&cwd.to_string_lossy(), who), agent, &rx, &backlog, rest, waits)
+    gather(reader, agent, &rx, &backlog, rest, waits)
 }
 
 /// Talks to the agent that runs until the models are read and the session is let go of, it has ended, or `within` is over, and ends it (as `list` does: what is said to it
@@ -335,3 +374,5 @@ fn gather(mut reader: Reader, agent: Agent, rx: &mpsc::Receiver<Ev>, backlog: &B
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod initialize_tests;

@@ -851,7 +851,8 @@ impl ChatView {
             // The keys that bring back what was sent, and the paste of a picture, are asked before the
             // field is: it would move its caret, or take the paste for words, once they got to it.
             .capture_action(cx.listener(|this, _: &MoveUp, window, cx| {
-                if this.recall_step(true, window, cx) {
+                // The lines that wait come before the history of what was sent: Up goes into them where something waits and the key is not the editor's (`queue_walk`).
+                if this.queue_enter(window, cx) || this.recall_step(true, window, cx) {
                     cx.stop_propagation();
                 }
             }))

@@ -176,6 +176,14 @@ actions!(
         PreviousSearchResult,
         // The View menu's Show Thread Pictures: the pictures of the Thread in front, side by side in one sheet (`chat_ui/gallery.rs`). Its key is Shift-Command-'.
         OpenGallery,
+        // The keys of the lines that wait for their turn, with the keyboard among them (`chat_ui/view_strips/queue_walk.rs`, `app/queue_keys.rs`): the arrows between the lines and the keys that act on
+        // the one that is lit.
+        QueueRowUp,
+        QueueRowDown,
+        QueueRowExit,
+        QueueRowEdit,
+        QueueRowRemove,
+        QueueRowSend,
     ]
 );
 
