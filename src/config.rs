@@ -3219,13 +3219,17 @@ impl NewTabOpens {
 
 /// How the work of a turn is set in a Thread (`thread_calls`): `grouped`, where a run of two or more thoughts or calls with nothing said between
 /// them is ONE closed line while the agent works (a press opens its rows), or `every`, where each call is a row of its own, open while the turn goes on
-/// and folded into a line at its end, as a Thread was set before the choice.
+/// and folded into a line at its end, as a Thread was set before the choice. The two ways that Cursor has beside them (b3269): `diff-focus`, a row for each call as `every` has it, with an edit open to its
+/// diff, and `detailed`, the same with a command open to what it printed too; neither folds its rows into a line when the turn ends, since what they are for is to leave the diffs and the output in sight.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum ThreadCalls {
     #[default]
     Grouped,
     Every,
+    #[serde(rename = "diff-focus")]
+    DiffFocus,
+    Detailed,
 }
 
 impl ThreadCalls {
@@ -3241,7 +3245,24 @@ impl ThreadCalls {
         match self {
             ThreadCalls::Grouped => "grouped",
             ThreadCalls::Every => "every",
+            ThreadCalls::DiffFocus => "diff-focus",
+            ThreadCalls::Detailed => "detailed",
         }
+    }
+
+    /// Whether an edit is open to its diff at rest (`diff-focus` and `detailed`).
+    pub fn opens_diffs(self) -> bool {
+        matches!(self, ThreadCalls::DiffFocus | ThreadCalls::Detailed)
+    }
+
+    /// Whether a command is open to what it printed at rest (`detailed`).
+    pub fn opens_output(self) -> bool {
+        self == ThreadCalls::Detailed
+    }
+
+    /// Whether the rows of the work of a turn stay as they are when the turn ends, and are not folded into one line (`diff-focus` and `detailed`).
+    pub fn keeps_work_open(self) -> bool {
+        matches!(self, ThreadCalls::DiffFocus | ThreadCalls::Detailed)
     }
 }
 
@@ -4508,8 +4529,8 @@ pub struct Config {
     /// so that a default is not written out).
     pub thread_ci_lines: Option<bool>,
     /// How the work of a turn is set in a Thread: `grouped` (a run of two or more thoughts or calls is one closed line while the agent works) or
-    /// `every` (a row for each call, folded at the end of the turn). Not said, `grouped` (and `every` in a window that a script drives). Read it
-    /// through `thread_calls`.
+    /// `every` (a row for each call, folded at the end of the turn), `diff-focus` (as `every`, with an edit open to its diff and no fold) or `detailed` (as `diff-focus`, with a command open to what it
+    /// printed). Not said, `grouped` (and `every` in a window that a script drives). Read it through `thread_calls`.
     pub thread_calls: Option<ThreadCalls>,
     /// Which calls a Thread leaves out of its rows: `none` (every call has a row), `worked` (the calls that ended well have none), `all` (none has, but a
     /// call that failed or that asks) or `answers` (as `all`, and the thoughts have none either). Not said, `none`. Read it through `hide_calls`.
@@ -6625,8 +6646,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # thoughts or calls with nothing said between them is one closed line that counts them (`Explored 4
 # files, ran 1 command`), the count changes in place, a press opens the rows, and nothing folds when
 # the turn ends. "every": a row for each call, open while the turn goes on and folded into one line at
-# its end. What the agent says between two calls ends a run either way. (The settings, Agents, More,
-# choose it. A window that a script drives has "every" where this says nothing.)
+# its end. "diff-focus": as "every", with an edit open to its diff, and nothing folds when the turn
+# ends. "detailed": as "diff-focus", with a command open to what it printed. What the agent says
+# between two calls ends a run any way. (The settings, Agents, More, choose it. A window that a
+# script drives has "every" where this says nothing.)
 # thread_calls = "grouped"
 # Which calls a thread leaves out of its rows. "none": every call has a row. "worked": a call that
 # ended well has none (one that is at work, that was stopped or that failed keeps its row). "all":
@@ -10917,3 +10940,6 @@ mod ssh_agent_keys_tests;
 // `computer_icons` (his A1065, b3510): the picture of each computer.
 #[cfg(test)]
 mod computer_looks_keys_tests;
+// `thread_calls = "diff-focus"` and `"detailed"`, the two ways of setting the calls that Cursor has beside the two that were (b3269).
+#[cfg(test)]
+mod thread_density_tests;

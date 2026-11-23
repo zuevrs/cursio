@@ -1366,19 +1366,21 @@ pub(super) fn prose_view_moving(id: (&'static str, usize), words: SharedString, 
 
 fn prose_view_with(id: (&'static str, usize), words: SharedString, theme: Theme, ink: Option<gpui_kit::Hsla>, motion: Option<&TextViewMotion>, door: &WeakEntity<ChatView>, narrow: bool) -> AnyElement {
     let ix = id.1;
+    let in_the_sheet = id.0 == table_big::LAYER;
     let door = door.clone();
     let motion = motion.cloned();
     let build = move |view_id: gpui_kit::ElementId, words: SharedString| {
         let door = door.clone();
+        let tables = door.clone();
         let style = prose_style_for(theme, &words, narrow);
         let view = TextView::markdown(view_id, words)
             .style(style)
             .when_some(ink, |view, ink| view.text_color(ink))
-            // The pictures it draws itself, and the chips of the links that GitHub has answered for (`issue_chip`).
-            .markdown_extensions(math_draw::with_math(issue_chip::extensions(theme, &door)))
+            // The pictures it draws itself, the chips of the links that GitHub has answered for (`issue_chip`), and the chips of the files that the code names (`file_chip`).
+            .markdown_extensions(math_draw::with_math(file_chip::with_files(issue_chip::extensions(theme, &door), theme, &door)))
             // The right button on a link is the menu of the link (`link_menu`); every other press is what it was.
             .on_link_click(move |url, event, window, cx| {
-                if !link_menu::asked(&door, url, event, window, cx) { view_links::follow(&door, url, cx) }
+                if !link_menu::asked(&door, url, event, window, cx) { link_ask::press(&door, url, window, cx) }
             })
             .code_block_actions(move |block, _, _| {
                 let code = block.code();
@@ -1386,7 +1388,8 @@ fn prose_view_with(id: (&'static str, usize), words: SharedString, theme: Theme,
                 code.hash(&mut hasher);
                 Clipboard::new(SharedString::from(format!("copy-code-{ix}-{:x}", hasher.finish()))).value(code).tooltip(tr!("Copy the code"))
             })
-            // Two quiet items under each table: `Copy as cells`, and the sign that copies the table as Markdown, as the library reads it back, and not the words of its cells.
+            // Three quiet items under each table: `Expand`, which opens it large (the table that is open large has none), `Copy as cells`, and the sign that copies the table as Markdown, as the library
+            // reads it back, and not the words of its cells.
             .table_actions(move |table, window, cx| {
                 let at = table.span.as_ref().map_or(0, |span| span.start);
                 let sign = Clipboard::new(SharedString::from(format!("copy-table-{ix}-{at}")))
@@ -1397,7 +1400,8 @@ fn prose_view_with(id: (&'static str, usize), words: SharedString, theme: Theme,
                 // layout lint of the scripts lets a control of a row stand below the window.
                 let holder = named(div().flex_none().child(sign), move || format!("chat-copy-table-{ix}-{at}"));
                 let cells = copy_as_cells(ix, at, table_cells(table), theme, window, cx);
-                div().w_full().flex().items_center().justify_end().child(cells).child(holder)
+                let expand = (!in_the_sheet).then(|| table_big::expand_button(&tables, ix, at, SharedString::from(table.markdown.clone()), theme));
+                div().w_full().flex().items_center().justify_end().children(expand).child(cells).child(holder)
             });
         reveal::given_to(view, id, motion.as_ref())
     };

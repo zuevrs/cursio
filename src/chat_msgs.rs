@@ -95,6 +95,12 @@ pub fn in_flight(log: &ChatLog, at: usize) -> bool {
     log.working.is_some() && at >= log.turn_start()
 }
 
+/// Whether the item at `at` is the message that the turn which goes on answers (b3262): what the user said last that was not made to wait, while the agent is at work. The
+/// messages that were said after it and wait for their turn are not it, and no message of an earlier turn is.
+pub fn turn_runs(log: &ChatLog, at: usize) -> bool {
+    log.working.is_some() && at + 1 == log.turn_start() && matches!(log.items.get(at), Some(Item::User { queued: false, .. }))
+}
+
 /// What can be done with this item in this state, in the order of the buttons. A message that waits for its turn can be said now and copied,
 /// and has its own way to be taken back; a message that has no words (files alone) can only be taken back; what is no message
 /// (a tool, a plan, the end of a turn) has nothing. His message is never forked from: the session that is begun from a turn is the one that

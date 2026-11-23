@@ -24,11 +24,13 @@ fn every_view_of_markdown_is_told_what_a_click_on_its_links_does() {
         // Mended to the new fact (b2674): a link of the Thread asks the setting `Open web links in` before it is opened, and `view_links::follow` is the Thread's one door that does: it
         // hands what is not for Cursio's own Browser (a web address, and the setting says Cursio) to `links::clicked`. A handler that calls it is as shut as one that calls `clicked`
         // itself; the assertion after the loop reads that the door still ends in `clicked`.
+        // Mended to the new fact (b3266): a press on a link of the words of the Thread first asks `Open external link?` (`link_ask::press`) and the answer `Open Link` goes through the same door
+        // (`ChatView::open_link`), so a handler that calls `link_ask::press` is as shut as one that calls `view_links::follow`.
         let shut = handlers
             .iter()
             .filter(|at| {
                 let reach = lines[**at..(**at + REACH).min(lines.len())].join("\n");
-                reach.contains("links::clicked(") || reach.contains("view_links::follow(")
+                reach.contains("links::clicked(") || reach.contains("view_links::follow(") || reach.contains("link_ask::press(")
             })
             .count();
         if handlers.len() < drawn || shut < handlers.len() {

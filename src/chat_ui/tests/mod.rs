@@ -216,3 +216,5 @@ mod prompt_link_address;
 mod prompt_lists_continue;
 // What a chip inside the words of the field is, apart from the window: which offers are chips, the name and the words of each, the token that tells it again, its tip (b3282).
 mod prompt_chips_model;
+// The two ways of setting the calls that Cursor has beside `Grouped` and `Every call`, as data (b3269).
+mod calls_density;

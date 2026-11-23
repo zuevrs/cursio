@@ -548,6 +548,17 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
     frame_with(look, parts, body, all, false, cx)
 }
 
+/// Whether the way that the Thread sets its calls in opens this row at rest (`ThreadCalls::opens_diffs`, `opens_output`; b3269): an edit to its diff with `diff-focus` and `detailed`, and a command to what
+/// it printed with `detailed`. A row that has nothing to open to is none of this (`Parts::usual` is none for it).
+fn opens_by_the_way(look: &Look, cx: &App) -> bool {
+    let calls = look.view.read_with(cx, |this, _| this.calls).unwrap_or_default();
+    match look.tool.kind.as_str() {
+        "edit" | "write" | "delete" | "move" => calls.opens_diffs(),
+        "execute" => calls.opens_output(),
+        _ => false,
+    }
+}
+
 /// `frame`, where the way to all of the lines may be the quiet count of a well (`quiet`: `12 more lines`, `well::more_words`) and not the accent word that
 /// the other rows have.
 fn frame_with(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement>, all: Option<(bool, String, usize)>, quiet: bool, cx: &App) -> AnyElement {
@@ -564,7 +575,7 @@ fn frame_with(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyEl
     let key = format!("tool-{ix}");
     // A call that was allowed leaves no word on its row or in its card (Cursor's way): the answer to the question is the call itself.
     // A row whose card holds a picture is open at rest: what the agent saw is what the row is for, and the person may shut it.
-    let usual = parts.usual.map(|open| open || pictures::carries(&look.tool.details));
+    let usual = parts.usual.map(|open| open || pictures::carries(&look.tool.details) || opens_by_the_way(look, cx));
     let (open, moving) = match usual {
         Some(usual) => look.view.read_with(cx, |this, _| this.disclosure(&key, usual, widgets::Tempo::OPEN)).unwrap_or((usual, None)),
         None => (false, None),

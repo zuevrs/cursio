@@ -522,7 +522,8 @@ pub(super) fn slots_hiding(
                 }
             }
             if !one_call {
-                shut[first..end].fill(grouped || (over.is_over() && said));
+                // `diff-focus` and `detailed` keep the rows of the work as they are at the end of the turn, for they are the ways that leave the diffs and the output in sight.
+                shut[first..end].fill(grouped || (!calls.keeps_work_open() && over.is_over() && said));
                 worked[first] = over.secs().filter(|_| alone && !grouped);
             }
         }
@@ -651,7 +652,7 @@ pub(super) fn slots_hiding(
             }
         }
         if !one_call {
-            shut[first..end].fill(grouped || (over.is_over() && said));
+            shut[first..end].fill(grouped || (!calls.keeps_work_open() && over.is_over() && said));
             worked[first] = over.secs().filter(|_| alone && !grouped);
         }
     }

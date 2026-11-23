@@ -4,13 +4,15 @@
 use super::*;
 
 impl ChatView {
-    /// Tells the Thread how the work of a turn is set (`Config::thread_calls`): `grouped` is a run of two or more rows of work as one closed line, and
-    /// not grouped is a row for each call. Every row is set again from the first of the conversation, since the runs are not the same ones, and what the
-    /// reader opened was kept by the first row of a run, which is not the same row now.
-    pub fn set_calls_grouped(&mut self, grouped: bool, cx: &mut Context<Self>) {
-        let wanted = if grouped { Calls::Grouped } else { Calls::Every };
+    /// Tells the Thread which of the four ways the work of a turn is set in (`Config::thread_calls`; b3269 added `diff-focus` and `detailed`): `grouped` is a run of two or more rows of work as one closed
+    /// line, and the others are a row for each call. Every row is set again from the first of the conversation, since the runs are not the same ones, and what the reader opened was kept by the first row
+    /// of a run, which is not the same row now. What the reader opened or shut is not kept where the way changes what is open at rest (an edit's diff, a command's output): it was pressed against the other rows.
+    pub fn set_calls(&mut self, wanted: Calls, cx: &mut Context<Self>) {
         if wanted == self.calls {
             return;
+        }
+        if (wanted.opens_diffs(), wanted.opens_output()) != (self.calls.opens_diffs(), self.calls.opens_output()) {
+            self.flipped.retain(|key| !key.starts_with("tool-"));
         }
         self.calls = wanted;
         self.folds.clear();

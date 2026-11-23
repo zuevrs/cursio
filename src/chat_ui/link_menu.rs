@@ -1,4 +1,4 @@
-//! The menu of a link in a Thread (`chat-link-menu`): `Open link` and `Copy link`, where the right button is let go on a link of what an
+//! The menu of a link in a Thread (`chat-link-menu`): `Open link`, `Add to the Thread` and `Copy link`, where the right button is let go on a link of what an
 //! agent wrote (an answer, a thought or a note). A click keeps its meaning: the left and the middle button open the link through
 //! `links::clicked`, which opens only what it may. The menu is what the right button is given where the library says a link was
 //! let go on (its handler runs before the message's own, which opens its menu where the button is let go too, `said_row`): a word that
@@ -24,7 +24,25 @@ pub(super) fn asked(door: &Door, url: &SharedString, event: &ClickEvent, window:
     door.update(cx, |this, cx| this.open_link_menu(url, at, window, cx)).is_ok()
 }
 
-/// The lines of the menu of an address: `Open link` where a click on it would open it (and it goes where the setting `Open web links in` says, as a click does), and `Copy link` for every one.
+/// `Add to the Thread` for an address that can go along with the next message (b3267; Cursor's `Add to Chat`, in this window's words): the file that a `file:` link names, where it is there on this computer, goes along as a file of the
+/// field, as a file that is dropped on it does; a web page goes along as its words, which a program of the system reads away from the keys (a mention, `@url`, `ChatView::read_context`). Nothing for what has
+/// no words to give (a mail address, a place that is no file).
+fn add_line(url: &str, door: &Door) -> Option<Line> {
+    let (url, door) = (url.to_string(), door.clone());
+    if let Some(path) = crate::links::local_file(&url).filter(|path| path.is_file()) {
+        return Some(Line::new(tr!("Add to the Thread"), "add", move |_, cx| {
+            door.update(cx, |this, cx| this.attach(std::slice::from_ref(&path), cx)).ok();
+        }));
+    }
+    (crate::links::allowed(&url) && crate::links::apps::is_web(&url)).then(|| {
+        Line::new(tr!("Add to the Thread"), "add", move |_, cx| {
+            door.update(cx, |this, cx| this.read_context(context::Want::Url(url.clone()), cx)).ok();
+        })
+    })
+}
+
+/// The lines of the menu of an address: `Open link` where a click on it would open it (and it goes where the setting `Open web links in` says, as a click does), `Add to the Thread` where it can go along with
+/// the next message, and `Copy link` for every one.
 fn lines_of(url: &str, door: &Door) -> Vec<Line> {
     let mut lines = Vec::new();
     if url.trim().is_empty() {
@@ -34,6 +52,7 @@ fn lines_of(url: &str, door: &Door) -> Vec<Line> {
         let (url, door) = (url.to_string(), door.clone());
         lines.push(Line::new(tr!("Open link"), "open", move |_, cx| view_links::follow(&door, &url, cx)));
     }
+    lines.extend(add_line(url, door));
     let url = url.to_string();
     lines.push(Line::new(tr!("Copy link"), "copy", move |_, cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(url.clone()))));
     lines
@@ -54,7 +73,8 @@ mod tests {
     #[test]
     fn a_link_that_a_click_opens_has_both_lines_and_one_that_it_does_not_has_the_copy_only() {
         let names = |url: &str| lines_of(url, &Door::new_invalid()).iter().map(|line| line.name).collect::<Vec<_>>();
-        assert_eq!(names("https://example.com/a?b=c#d"), ["open", "copy"]);
+        // Mended to the new fact (b3267): a web page has `Add to the Thread` between the two (a mail address has not: it has no words to give).
+        assert_eq!(names("https://example.com/a?b=c#d"), ["open", "add", "copy"]);
         assert_eq!(names("mailto:a@b.c"), ["open", "copy"]);
         for refused in ["shortcuts://run-shortcut?name=x", "smb://host/share", "#a-heading", "docs/page.md", "javascript:alert(1)", "file:///no/such/file.command"] {
             assert_eq!(names(refused), ["copy"], "{refused:?} is copied and never offered to the system");

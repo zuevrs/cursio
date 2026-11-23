@@ -285,6 +285,8 @@ impl ChatView {
     /// drawn is a card with Reload, and the window goes on (`build156_when_things_go_away`, D4).
     pub(super) fn draw(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
+        // Where the files that the words of the Thread name are looked for, for the chips of them (`file_chip`): the folder of an agent that works on this computer.
+        file_chip::keep_root(cx.entity_id(), if self.local { self.agent_root(cx) } else { None });
         // This draw gives the platform the field's input handler, so a letter no longer has to be put in by hand (`letter_on_words`).
         self.letters_by_hand = false;
         // Controls that only some rows have are made again by the rows that are drawn now, and are not known where they were.
@@ -312,6 +314,9 @@ impl ChatView {
         forget_named("msg-");
         forget_named("user-file-");
         forget_named("chat-copy-");
+        forget_named("chat-table-");
+        forget_named("chat-link-ask");
+        forget_named("chat-file-");
         forget_named("chat-footer-");
         forget_named("chat-code-");
         forget_named("chat-block-lines-");
@@ -864,6 +869,11 @@ impl ChatView {
             .capture_action(cx.listener(|this, _: &Escape, window, cx| {
                 // When Escape was pressed before, if it did nothing: only two that did nothing, one soon after the other, are a double Escape.
                 let before = this.last_escape.take();
+                // A sheet is up over the Thread (a table opened large): Escape puts it away, and does not stop the agent.
+                if this.close_layer(window, cx) {
+                    cx.stop_propagation();
+                    return;
+                }
                 // The bar over a selection is up: Escape takes it away, and does not stop the agent.
                 if this.close_selection_bar(window, cx) {
                     cx.stop_propagation();
@@ -1323,6 +1333,11 @@ impl ChatView {
                         cx.stop_propagation();
                         return;
                     }
+                    // A sheet is up over the Thread: Escape puts it away wherever the keyboard is in the chat, and stops there.
+                    if keys.key == "escape" && plain && this.close_layer(window, cx) {
+                        cx.stop_propagation();
+                        return;
+                    }
                     // The bar over a selection is up: Escape takes it away wherever the keyboard is in the chat (a press that selected has put it in
                     // the words that were pressed), and stops there: it is not the stop of the agent.
                     if keys.key == "escape" && plain && this.close_selection_bar(window, cx) {
@@ -1451,7 +1466,9 @@ impl ChatView {
                 .children(self.small_menu_layer(cx))
                 .children(self.omp_sheet.as_ref().map(|open| open.sheet.clone()))
                 .children(self.picker_sheet.as_ref().map(|open| open.sheet.clone()))
-                .children(self.side_card()),
+                .children(self.side_card())
+                .children(self.table_layer(cx))
+                .children(self.link_ask_layer(cx)),
             || "chat".to_string(),
         )
     }

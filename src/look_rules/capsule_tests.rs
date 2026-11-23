@@ -36,7 +36,7 @@ const LATER_FILES: &[&str] = &[];
 /// Every file that draws a capsule: its path, how many of each kind ("dot 7, bar 4"), and why they stay round (or wait).
 const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/chat_states.rs", "bar 2", "the bars of the loading skeleton and the end of their shimmer ramp"),
-    ("src/chat_ui/cards.rs", "switch 1, icon 4", "a switch's track and round icon-only buttons; Send now is a rectangle of the ladder since build16_form_calm"),
+    ("src/chat_ui/cards.rs", "switch 1, icon 5", "a switch's track and round icon-only buttons (the Stop of a message's corner is the fifth); Send now is a rectangle of the ladder since build16_form_calm"),
     ("src/chat_ui/cursor.rs", "icon 1, bar 1, dot 4", "a round revert arrow, the usage bar and the dots of a to-do; the usage button, the pills over the field and the chips of the footer are rectangles of the ladder since build16_form_calm"),
     ("src/chat_ui/govern.rs", "state 1", "the footer chip that says what is allowed for this session"),
     ("src/chat_ui/history_rail.rs", "dot 1", "a tick of the rail, 2 points thick"),

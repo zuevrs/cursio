@@ -3,6 +3,7 @@
 //! words under the title that say what each does. That the search finds it is the lock-step test of `searchable_of`; what the choice does to a Thread
 //! is in `chat_ui/window_tests/calls_grouped.rs`. Nothing is started and nothing is written.
 
+use super::keyboard_page::touch;
 use super::*;
 use crate::config::ThreadCalls;
 
@@ -29,23 +30,24 @@ fn the_choice_is_a_row_of_more_that_stands_next_to_the_thoughts_and_says_what_ea
     .unwrap();
 }
 
+// Mended to the new fact (b3269): four ways are a select (`controls::SELECT_FROM`), as `Hide calls` is, so a word is taken from its list and no longer pressed on a track.
 #[gpui_kit::test]
-fn a_press_on_the_word_that_is_not_chosen_picks_it_and_the_file_decides_which_is_chosen(cx: &mut TestAppContext) {
+fn a_word_taken_from_the_list_of_the_four_ways_is_picked(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
     let (picked, _listening) = listen(cx, &view);
     super::agents_calm::open_more(cx, handle, &view);
-    let boxes = super::thinking_switch::page_down_to(cx, handle, &view, "settings-thread-calls-grouped");
+    let boxes = super::thinking_switch::page_down_to(cx, handle, &view, "select-settings-thread-calls");
     assert!(boxes.has("settings-row-calls-in-a-thread"), "the row's title is named for the scripts: {:?}", boxes.0.keys().collect::<Vec<_>>());
-    for word in ["settings-thread-calls-grouped", "settings-thread-calls-every-call"] {
-        assert!(boxes.has(word), "{word} is drawn: {:?}", boxes.0.keys().filter(|name| name.contains("calls")).collect::<Vec<_>>());
+    for (row, pick) in [
+        ("settings-thread-calls-grouped", ThreadCalls::Grouped),
+        ("settings-thread-calls-every-call", ThreadCalls::Every),
+        ("settings-thread-calls-diff-focus", ThreadCalls::DiffFocus),
+        ("settings-thread-calls-detailed", ThreadCalls::Detailed),
+    ] {
+        touch(cx, handle, &view, "select-settings-thread-calls");
+        assert!(drawn(cx, handle).has(row), "{row} is a row of the list that is open");
+        click(cx, handle, row);
+        assert_eq!(picked.borrow().last(), Some(&Pick::ThreadCalls(pick)), "{row}");
     }
-    // The file says nothing, which in a test is the rows of before: a press on Grouped picks it.
-    click(cx, handle, "settings-thread-calls-grouped");
-    assert_eq!(*picked.borrow(), [Pick::ThreadCalls(ThreadCalls::Grouped)]);
-    // The file says grouped: a press on Every call picks that.
-    let grouped = Config { thread_calls: Some(ThreadCalls::Grouped), ..Config::default() };
-    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.show(&grouped, ThemeChoice::Auto, cx))).unwrap();
-    super::thinking_switch::page_down_to(cx, handle, &view, "settings-thread-calls-every-call");
-    click(cx, handle, "settings-thread-calls-every-call");
-    assert_eq!(picked.borrow().last(), Some(&Pick::ThreadCalls(ThreadCalls::Every)));
+    assert_eq!(picked.borrow().len(), 4, "one pick for each word taken");
 }

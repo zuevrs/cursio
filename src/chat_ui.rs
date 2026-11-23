@@ -397,6 +397,14 @@ mod page_picture;
 // (`prompt_chips` is what a chip is, `view_chips` draws it, writes it and takes it out).
 mod prompt_chips;
 mod view_chips;
+// What the card of a sent message shows of the Thread around it: dimmed while another message is edited or going back is asked (b3261).
+mod user_state;
+// A table of an answer opened as large as the Thread lets it, in a sheet over the Thread (b3264).
+mod table_big;
+// A file that an answer names in code, as a chip with its name and its lines (b3265).
+mod file_chip;
+// The question that a press on a link of another computer asks first, `Open external link?` (b3266).
+mod link_ask;
 
 // Where a gap or an edge of the Thread may stand is written down once, with the reason of each number, in `tests/thread_set.rs`, and two lints read the drawing
 // of 24 states at 410, 700 and 1100 points against it (`window_tests/thread_gaps_lint.rs`, `thread_edges_lint.rs`): a number that moves in the table below or in
@@ -1548,6 +1556,10 @@ pub struct ChatView {
     queue_walk: Option<view_strips::queue_walk::On>,
     /// What the chips inside the words of the field keep from one frame to the next (`view_chips.rs`).
     field_chips: view_chips::FieldChips,
+    /// The table that is open in the sheet over the Thread, when one is (`table_big`, b3264).
+    table_big: Option<table_big::TableBig>,
+    /// The web address that a press on a link of the Thread asked about and that waits for its answer (`link_ask`, b3266).
+    link_ask: Option<link_ask::LinkAsk>,
 }
 
 /// Cached conversation-wide summaries keyed by `ChatLog::told` so per-frame `render` does not scan all items.
@@ -1779,7 +1791,7 @@ pub(crate) fn with_test_config<R>(config: crate::config::Config, f: impl FnOnce(
 }
 
 /// How the work of a turn is set in a Thread when it is made: what the file says (or what a window that a script drives has), and what the settings say
-/// after that (`set_calls_grouped`).
+/// after that (`set_calls`).
 fn calls_of_the_thread() -> Calls {
     #[cfg(test)]
     {
@@ -2155,6 +2167,8 @@ impl ChatView {
             queue_focus: cx.focus_handle(),
             queue_walk: None,
             field_chips: Default::default(),
+            table_big: None,
+            link_ask: None,
         };
         view.folder_forms_sync(cx);
         if let Some(log) = view.terminal.read(cx).chat() {

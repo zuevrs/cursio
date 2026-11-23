@@ -289,11 +289,11 @@ fn the_choice_is_taken_up_by_a_thread_that_is_open_and_the_list_stays_where_the_
     cx.update_window(handle, |_, window, cx| {
         let every = at_rest(window, cx);
         assert!(named(&every, "chat-tool-").len() >= 8);
-        view.update(cx, |view, cx| view.set_calls_grouped(true, cx));
+        view.update(cx, |view, cx| view.set_calls(crate::config::ThreadCalls::Grouped, cx));
         a_second(window, cx);
         let grouped = frames_of(window, cx);
         assert!(named(&grouped, "chat-tool-").is_empty() && height(&grouped, "chat-fold-1") == Some(rich::TOOL_BOX), "one line: {:?}", grouped.keys().collect::<Vec<_>>());
-        view.update(cx, |view, cx| view.set_calls_grouped(false, cx));
+        view.update(cx, |view, cx| view.set_calls(crate::config::ThreadCalls::Every, cx));
         a_second(window, cx);
         assert!(named(&frames_of(window, cx), "chat-tool-").len() >= 8, "and the rows come back as they were");
     })

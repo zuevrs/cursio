@@ -54,6 +54,8 @@ const MOVES: &[(&str, &str, &str, &str)] = &[
     ("src/chat_ui/sign_in_way.rs", "spinner 1", "-", "the arc of an agent that signs itself in over the pill, as the arc of one that starts: the person is at the agent's page in a browser, so no live line stands and no agent is at work in a Thread"),
     // His A1061a: a subagent that an agent runs by itself is a card with the dots of Cursor's own card; it is another agent's work and not the Thread's own, so it asks as the marks of other agents do.
     ("src/chat_ui/subagent_card.rs", "-", "elsewhere 1", "the mark of the card of a subagent at work turns its dots, as the marks of other agents do: it is the work of an agent that the live line does not tell"),
+    // The arc in the corner of his message while the turn that it starts runs (b3262, Cursor's own): there at rest, and Stop takes its place under the pointer. A second thing that moves in the Thread beside the live line, as the arc of a call that runs is.
+    ("src/chat_ui/user_state.rs", "spinner 1", "-", "inside the rows of a Thread: the arc in the corner of the message that the running turn answers, which gives way to Stop under the pointer, named for the next look"),
     ("src/chat_ui/view_strips.rs", "spinner 2, shimmer 2", "pill 2", "the pill asks the rule (still while the live line stands); the arcs are a computer that reconnects and an agent that starts, which have no live line"),
     ("src/controls.rs", "spinner 1", "-", "the waiting state of a block of settings that is not ready: not an agent's work"),
     ("src/design/gallery.rs", "spinner 1", "-", "the page of the design shows the loader beside the other marks of a state"),

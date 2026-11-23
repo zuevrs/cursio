@@ -37,6 +37,11 @@ fn a_link_in_the_answer_of_a_side_goes_where_the_setting_of_the_thread_beside_it
     let boxes = drawn(cx, handle, &view, 860.0, 700.0);
     let answer = boxes.get("chat-said-4").copied().unwrap_or_else(|| panic!("the side's second answer is drawn: {:?}", boxes.keys().filter(|name| name.starts_with("chat-said")).collect::<Vec<_>>()));
     super::super::small_hands::press(cx, handle, answer.0 + 40.0, answer.1 + 12.0, MouseButton::Left, 1);
+    // Mended to the new fact (b3266): the press asks first, in the Thread that the side is beside, and `Open Link` is what asks the window.
+    assert!(asked.borrow().is_empty(), "a press only asks");
+    let boxes = drawn(cx, handle, &view, 860.0, 700.0);
+    let go = boxes.get("chat-link-ask-open").copied().unwrap_or_else(|| panic!("the question is in the Thread: {:?}", boxes.keys().filter(|name| name.starts_with("chat-link")).collect::<Vec<_>>()));
+    super::super::small_hands::press(cx, handle, go.0 + go.2 / 2.0, go.1 + go.3 / 2.0, MouseButton::Left, 1);
     assert_eq!(*asked.borrow(), [DOCS], "the Thread beside the side was asked to open the address in Cursio's own Browser");
     assert_eq!(cx.opened_url(), None, "and the system was handed nothing");
 }
