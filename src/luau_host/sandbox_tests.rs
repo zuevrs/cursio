@@ -30,7 +30,7 @@ fn the_globals_are_exactly_these() {
         names_in(&vm, "_G"),
         [
             "_G", "_VERSION", "assert", "bit32", "coroutine", "cursio", "error", "getmetatable", "ipairs", "math", "next", "os", "pairs", "pcall", "print", "rawequal",
-            "rawget", "rawlen", "rawset", "require", "select", "setmetatable", "string", "table", "tonumber", "tostring", "type", "typeof", "unpack", "utf8", "xpcall"
+            "rawget", "rawlen", "rawset", "require", "select", "setmetatable", "string", "table", "tonumber", "tostring", "type", "typeof", "ui", "unpack", "utf8", "xpcall"
         ]
     );
 }

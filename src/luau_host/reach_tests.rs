@@ -3,12 +3,17 @@
 //! that it starts is listed in the tests of `outbound_tests`).
 
 /// The host's files that are not tests.
-const FILES: [(&str, &str); 5] = [
+const FILES: [(&str, &str); 10] = [
     ("luau_host.rs", include_str!("../luau_host.rs")),
     ("convert.rs", include_str!("convert.rs")),
     ("modules.rs", include_str!("modules.rs")),
     ("sandbox.rs", include_str!("sandbox.rs")),
     ("vm_thread.rs", include_str!("vm_thread.rs")),
+    ("api.rs", include_str!("api.rs")),
+    ("document.rs", include_str!("document.rs")),
+    ("runner.rs", include_str!("runner.rs")),
+    ("told.rs", include_str!("told.rs")),
+    ("ui.rs", include_str!("ui.rs")),
 ];
 
 /// The lines of `text` that are code, not comment, with their numbers.
