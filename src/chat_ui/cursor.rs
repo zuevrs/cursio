@@ -1759,6 +1759,12 @@ impl ChatView {
                 acts.changes = Some((tr!("Commit").to_string(), commit.into_any_element()));
             }
         }
+        // The chip is for a server that is there: one that the session started and that has stopped keeps no chip (b2653). The port is asked of a task (`port_watch`), so the frame is not held up, and
+        // until the answer comes the chip is not offered.
+        let localhost = localhost.filter(|(_, host_port)| self.server_listens(host_port, cx));
+        if localhost.is_none() {
+            forget_named("chat-above-localhost");
+        }
         if let Some((url, host_port)) = localhost {
             let open_browser = view.clone();
             let preview = named(

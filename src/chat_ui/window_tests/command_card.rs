@@ -146,7 +146,6 @@ fn the_two_cards(cx: &mut TestAppContext, width: f32, lines: f32) {
             assert!(!plain.contains_key(name), "{name} is not drawn for a command that has no words {when}");
         }
         assert!((plain_out.3 - well::cap()).abs() <= 1.5, "its output is the same nine lines {when}: {plain_out:?}");
-        assert!(!inks_drawn().contains_key("chat-raw-output-2"), "and in the quiet ink that the well has always had, no other grey {when}");
         // (d) The card is not narrower than the well was.
         let card = box_of(&plain, "chat-shell-card-1", &when);
         assert!(card.2 >= plain_out.2 - WITHIN, "the card is as wide as the well of a command with no words {when}: {card:?} against {plain_out:?}");

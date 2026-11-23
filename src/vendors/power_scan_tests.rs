@@ -99,11 +99,14 @@ fn what_stays_as_it_was_by_design_stays() {
     // The name of an agent anywhere in a command is read as a start of it, whatever the command does with the name (the over-refusal that a cap that cannot run the line has to have): an `echo` of
     // a name asks for what the name asks for.
     is_full(&format!("echo claude {FULL}"), "the name of an agent as the word of an echo");
-    // A name that the line makes at run time is not read, in a line that is read to its end and in one that is cut: no scan can find what a shell makes when it runs.
-    for line in [format!("prog=claude; $prog {FULL}"), format!("python3 -c 'import os; os.system(\"cla\" + \"ude {FULL}\")'")] {
-        is_unknown(&line, &format!("{line:?}, read to its end"));
-        is_unknown(&behind_decoys(&line), &format!("{line:?}, behind decoys"));
-    }
+    // Mended to the new fact (b2682): a name that the line puts in a variable itself and then uses (`prog=claude; $prog ...`) is read as the name that it holds, in a line that is read to its end and in
+    // one that is cut (`power_hidden_tests.rs`); it was pinned as read for nothing.
+    is_full(&format!("prog=claude; $prog {FULL}"), "a name that the line puts in a variable and uses");
+    is_full(&behind_decoys(&format!("prog=claude; $prog {FULL}")), "a name that the line puts in a variable and uses, behind decoys");
+    // A name that the line makes at run time is not read, in a line that is read to its end and in one that is cut: no scan can find what a program makes when it runs.
+    let line = format!("python3 -c 'import os; os.system(\"cla\" + \"ude {FULL}\")'");
+    is_unknown(&line, &format!("{line:?}, read to its end"));
+    is_unknown(&behind_decoys(&line), &format!("{line:?}, behind decoys"));
     // A line that is cut and names no agent anywhere asks for nothing that is known.
     is_unknown(&behind_decoys("echo hi"), "decoys that name no agent");
 }

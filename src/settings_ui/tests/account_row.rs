@@ -27,11 +27,15 @@ fn entry(name: &str) -> Entry {
 
 #[test]
 fn the_row_is_for_the_agents_whose_folder_a_variable_names_and_for_no_other() {
-    let shown: Vec<&str> = ["Claude Code", "Codex", "Cursor Agent", "OpenCode", "omp", "Pi", "Gemini CLI", "Aider"]
+    let shown: Vec<&str> = ["Claude Code", "Codex", "Cursor Agent", "OpenCode", "omp", "Pi", "Gemini CLI", "Aider", "Droid", "Devin", "Grok", "Antigravity"]
         .into_iter()
         .filter(|name| product_of(&entry(name)).is_some())
         .collect();
-    assert_eq!(shown, ["Claude Code", "Codex", "Cursor Agent", "OpenCode", "omp"], "Pi has no variable for its folder, and the store lists five agents, not Gemini CLI");
+    assert_eq!(
+        shown,
+        ["Claude Code", "Codex", "Cursor Agent", "OpenCode", "omp"],
+        "Pi has no variable for its folder, the store lists five agents, not Gemini CLI, and Droid, Devin, Grok and Antigravity have no accounts behind the chip (b2978)"
+    );
     for product in accounts::PRODUCTS {
         assert!(accounts::env_var(product).is_some(), "{product:?} is one of the five");
     }

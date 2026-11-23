@@ -136,6 +136,8 @@ mod paste_chip;
 // A picture that was copied as a file, or named by words, goes along with the message as a dropped one does, and is not pasted as its path (`fix205_thread_paste_picture`).
 mod paste_files;
 mod pictures;
+// Whether the server that the chip over the field names is still there: a connection to its port that a task makes (b2653).
+mod port_watch;
 mod rest;
 mod rich;
 // The record of a page that jumped (`scroll-jumps.jsonl` in the window's home): a line for each frame in which the rows in sight moved by more than the hand gave them.
@@ -1402,6 +1404,8 @@ pub struct ChatView {
     row: field_row::Kept,
     /// What the foot of the card remembers: the mode before the plan, and the branch of the Thread (`composer_row`).
     memory: composer_row::Memory,
+    /// What was last asked of the port of the server that the chip over the field names, and what the answer was (`port_watch`).
+    ports: port_watch::PortWatch,
     _subscriptions: Vec<Subscription>,
     /// Where the reader last watched the end of this conversation, or last spoke: news at or after this item gets the `"New"` line.
     read_mark: Option<usize>,
@@ -1934,8 +1938,9 @@ impl ChatView {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
                 second = second.wrapping_add(1);
                 let alive = this.update(cx, |this, cx| {
-                    // A Thread that is kept as a picture counts nothing (`still`).
-                    if !this.still && this.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || (tray::is_read_second(second) && !log.running.is_empty())) {
+                    // A Thread that is kept as a picture counts nothing (`still`). One that stands at rest is drawn again when what it knows of the server of its chip is old (`port_watch`).
+                    let counting = this.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || (tray::is_read_second(second) && !log.running.is_empty()));
+                    if !this.still && (counting || this.ports.wake(widgets::now())) {
                         cx.notify();
                     }
                 });
@@ -2064,6 +2069,7 @@ impl ChatView {
             behind: Default::default(),
             row: Default::default(),
             memory: Default::default(),
+            ports: Default::default(),
             _subscriptions: subscriptions,
             read_mark,
             plugin_actions: Vec::new(),

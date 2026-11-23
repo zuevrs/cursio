@@ -303,7 +303,7 @@ pub(super) fn doing_of(items: &[Item]) -> Option<String> {
 
 /// `doing_of`, and what only the log knows: what a command that goes on says it is for (`call_words_in`), and the call that updates the to-do list, which the log keeps out of
 /// the items (`ChatLog::hushes`): where no call of the items goes on, the line says Cursor's `Updating todos`, before the thought, the text and the wait between steps that
-/// come before that call in the items, for the agent has gone on from them to it. `facts` asks this one; the pill over the field asks `call_words`.
+/// come before that call in the items, for the agent has gone on from them to it. `facts` asks this one; the pill over the field asks `call_words_in` for the call's words, which are the same.
 pub(super) fn doing_in(items: &[Item], log: Option<&crate::chat::ChatLog>) -> Option<String> {
     call_words_in(items, log)
         .or_else(|| log.filter(|log| log.updating_todos()).map(|_| crate::chat_tools::updating_todos().to_string()))
@@ -367,14 +367,10 @@ fn engine_speaks(told: Option<&str>) -> bool {
 /// The call that goes on, in the words of its row (`Running python3 report.py`, `Reading src/main.rs`, and the agent's own verb where its title
 /// begins with one), or in the words of the cards of the tabs where several go on at once (`Reading 2 files`); none where no call is at work.
 /// The row of the Thread, the pill over the field and this line said one call three ways, and a script that began with an assignment was
-/// `Ran rounds='/Users/...'` in one and its raw title in another (b720): they now ask the row's own words.
-pub(super) fn call_words(items: &[Item]) -> Option<String> {
-    call_words_in(items, None)
-}
-
-/// `call_words`, and what the line adds for a command that goes on where it is given the log (the pill over the field is not): what the agent said it is for (`Tool::purpose`),
-/// which the line says in the place of a command line that says too little or too much (`chat_tools::described_words`, b2311). The row of the command says those words whenever
-/// it has them (`chat_tools::purposed`), and then the line is quiet while that row is in sight (`Facts::carried`); where the row is not in sight these are the words of the line.
+/// `Ran rounds='/Users/...'` in one and its raw title in another (b720): they now ask the row's own words. Where it is given the log it adds what the line says for a command that goes on: what the agent
+/// said it is for (`Tool::purpose`), which is said in the place of a command line that says too little or too much (`chat_tools::described_words`, b2311). The row of the command says those words whenever
+/// it has them (`chat_tools::purposed`), and the line and the pill over the field say them too (b3194; the pill was the one place that still said the command line): the line is quiet while that row
+/// is in sight (`Facts::carried`), and where the row is not in sight these are the words of the line. Without the log there is no purpose to say (`doing_of`, for the tests of the items).
 fn call_words_in(items: &[Item], log: Option<&crate::chat::ChatLog>) -> Option<String> {
     let doing = crate::activity::of_items(items, true);
     let Some(crate::activity::Now::At { same, .. }) = doing.now else { return None };
@@ -446,7 +442,7 @@ pub(super) fn pill_words(log: &crate::chat::ChatLog) -> Option<String> {
     if told.as_deref() == Some(crate::chat::CANCELLING) {
         return told;
     }
-    call_words(&log.items).or(told)
+    call_words_in(&log.items, Some(log)).or(told)
 }
 
 /// What a frame knows when the line may stand: what the agent does and for how long.

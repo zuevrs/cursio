@@ -677,7 +677,8 @@ fn lit(lines: &[Detail], most: usize, look: &Look, lang: Option<highlight::Lang>
 }
 
 /// `lit`, where the lines that the call printed in colour (`ink`: `ChatLog::inks` for the call) are drawn in them, and where `quiet` is the grey that what the well says quietly is
-/// drawn in when it is not the theme's dim text (the output under the command of `shell_card`, which is in the faint ink of the `$` above it).
+/// drawn in when it is not the theme's dim text (the output of a command, which is in the faint ink of the `$` above it where the card has the command, and in that same grey where it has
+/// not, so that the two commands of a Thread have one grey for what they printed, b3196).
 fn lit_ink(lines: &[Detail], most: usize, look: &Look, lang: Option<highlight::Lang>, ink: &[Inked], quiet: Option<gpui_kit::Hsla>) -> AnyElement {
     // A call of any card that printed bytes and no text is the one line that says so (`binary_el`), as the card of a command has it.
     if let Some(words) = tools::binary_words(lines) {
@@ -842,7 +843,7 @@ fn command(look: &Look, cx: &App) -> AnyElement {
             let ink = inks_of(look, cx);
             let well = || match &binary {
                 Some(words) => binary_el(words.clone(), look),
-                None => scrolled(lit_ink(source, if all_open { usize::MAX } else { MOST_DETAIL }, look, None, &ink, described.then(|| thing_ink(look.theme))), ix, rows, all_open, look.theme, look.view, cx),
+                None => scrolled(lit_ink(source, if all_open { usize::MAX } else { MOST_DETAIL }, look, None, &ink, Some(thing_ink(look.theme))), ix, rows, all_open, look.theme, look.view, cx),
             };
             Some(match &raw {
                 // The row says the agent's words, so the command is said here, whole, in one box with what it printed.
