@@ -4424,6 +4424,11 @@ pub fn instructions_of(text: &str) -> String {
     crate::graphemes::head(text.trim(), CUSTOM_INSTRUCTIONS_MOST).trim_end().to_string()
 }
 
+/// The least and the most that `sidebar_text_size` takes, in points: a row of the sidebar keeps its height, and 15 is what a title and the line under it still stand in the tallest row with
+/// (`sidebar_text.rs` sizes the rows, Settings steps between the two ends, and a file's number outside them is the nearest end).
+pub const SIDEBAR_TEXT_LEAST: u32 = 11;
+pub const SIDEBAR_TEXT_MOST: u32 = 15;
+
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Config {
@@ -4956,6 +4961,10 @@ pub struct Config {
     /// `left` or `right`: which side of the window the list of the vertical tabs stands on (`workspace/tabs_side.rs`, `sidebar::edges`). `left` until the
     /// file says otherwise; it is read with `tabs = "vertical"` and does nothing with the tabs along the top. Each side keeps the width it was given.
     pub tabs_side: TabsSide,
+    /// How big the text of the sidebar's rows is, in points, from 11 to 15 (`sidebar_text.rs`): the titles of the tabs of the list and of the sessions, and the line under a title two points
+    /// smaller. A number outside the range is taken to the nearest end of it. Without the key the size is the system's: a title of 12, 13 or 14 points for the small, medium or large sidebar
+    /// of System Settings, Appearance (13, what the list has always had, where there is no such setting).
+    pub sidebar_text_size: Option<u32>,
     /// `top` or `bottom`: which edge of the window the strip of the horizontal tabs stands at (`workspace/strip_bottom.rs`). `top` until the file says
     /// otherwise; it is read with `tabs = "horizontal"` and does nothing with the list of the vertical tabs.
     pub strip_at: StripAt,
@@ -5268,6 +5277,7 @@ impl Default for Config {
             glass_amount: GlassAmount::default(),
             tabs_hide: TabsHide::Never,
             tabs_side: TabsSide::Left,
+            sidebar_text_size: None,
             strip_at: StripAt::Top,
             eye_group: EyeGroup::Session,
             list_sort: ListSort::Tabs,
@@ -6082,6 +6092,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # (and its button in the bar with it), so that each edge has one sidebar. Each side keeps the width you gave it. It does nothing with the tabs along
 # the top. The palette's "Put the tab list on the right" and "Put the tab list on the left" and Settings, Appearance, "Tab position" write this.
 # tabs_side = "left"
+
+# How big the text of the sidebar's rows is, in points: 11 to 15. It sizes the titles of the tabs of the list and of the sessions; the line under a title is two
+# points smaller. Without this line the size is the system's: System Settings, Appearance, Sidebar icon size (small is 12, medium is 13, large is 14).
+# Settings, Appearance, "Sidebar text size" writes this, and stepping back onto the system's size takes the line out again.
+# sidebar_text_size = 13
 
 # "top" or "bottom": which edge of the window the strip of the horizontal tabs stands at. "top" is the strip in the bar's row, beside the traffic
 # lights. "bottom" makes the strip the last row of the window, under the panes: the bar stays at the top with the traffic lights, the project and
@@ -11131,3 +11146,7 @@ mod show_window_on_launch_tests;
 // `log_level`: what the libraries under the window say, kept in the window's log from a level on (b3638).
 #[cfg(test)]
 mod log_level_tests;
+
+// `sidebar_text_size` (his A1065, b3485): how big the text of the sidebar's rows is, the system's size until the file says a number.
+#[cfg(test)]
+mod sidebar_text_tests;

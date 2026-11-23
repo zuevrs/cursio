@@ -19,6 +19,7 @@ use super::session_rows::{Filter, Item, Sight, arrange_noted};
 use super::*;
 use crate::design;
 use crate::sidebar as model;
+use crate::workspace::sidebar::fade::Fade;
 use crate::workspace::sidebar::{HEADING, SIDE};
 use model::EarlierRow;
 
@@ -197,12 +198,14 @@ impl Workspace {
 
     /// The group in the column: the word, and under it, when it is open, the body of the Sessions panel. `width` is how wide the column is, `top` how far down the
     /// list's content the group begins and `view` how tall the list's window is (both in the sizes the sidebar is laid out in), which say which of the rows are seen.
-    pub(in crate::workspace) fn side_earlier(&self, list: &EarlierList, width: f32, top: f32, view: f32, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// `fade` is which edges of the list's window fade, for the word and the rows of the body to be as clear as the rows of the tabs over them (`sidebar_fade.rs`).
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::workspace) fn side_earlier(&self, list: &EarlierList, width: f32, top: f32, view: f32, fade: Fade, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let keyed = window.last_input_was_keyboard() && self.rail_has_keys(window, cx);
         let ringed = keyed && self.areas.earlier() == Some(0);
         // The word says how many sessions are behind it, shut or open (the task's `Earlier 37`); a project with none to list says the word alone.
-        let head = self.earlier_head(list.open, (list.total > 0).then_some(list.total), ringed, cx);
-        let body = list.open.then(|| self.earlier_body(width, top + list.section_top(), view, window, cx));
+        let head = fade.wrap(top, HEADING, self.earlier_head(list.open, (list.total > 0).then_some(list.total), ringed, cx));
+        let body = list.open.then(|| self.earlier_body(width, top + list.section_top(), view, fade, window, cx));
         probe::named(div().w_full().flex_none().flex().flex_col().child(head).children(body), || "side-earlier".to_string()).into_any_element()
     }
 
@@ -255,13 +258,13 @@ impl Workspace {
     /// of the panel are heard at. The rows are built for what the tab list's scroll area shows (`Sight`): `above` is how far down that area's content the first row of
     /// sessions begins at least, so a few too many rows are built and never too few. The head is a sibling of the list and not inside it, so that a space or an
     /// Enter typed in the filter is no press of the list's row.
-    fn earlier_body(&self, width: f32, above: f32, view: f32, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn earlier_body(&self, width: f32, above: f32, view: f32, fade: Fade, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let Some(root) = self.sessions_root() else {
             return div().mx(px(SIDE)).child(self.sessions_nofolder(cx)).into_any_element();
         };
         let scroll_top = crate::scale::design((-f32::from(self.sidebar.scroll.offset().y)).max(0.0));
-        let sight = Sight { scroll_top, viewport_h: view };
+        let sight = Sight { scroll_top, viewport_h: view, fade };
         // The rows tell the room they have from the width of the panel: the list's rows stand 8 points in from the column's edge, where the panel's stand 6 in, so
         // it is told 4 less. A tip that clears the panel at its right clears a list at the right edge at the left instead (`calm::beside` is told where the edge is).
         let rect = Rect::new(if self.list_at_right() { -width } else { 0.0 }, 0.0, width - 4.0, view);

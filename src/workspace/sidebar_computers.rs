@@ -505,8 +505,9 @@ impl Workspace {
         let chip = numbers.get(&model::Stop::Far { computer: ix, tab }).map(|number| {
             tab_numbers::chip_named(format!("tab-number-far-{ix}-{place}"), (1 << 62) | unique, *number, self.sidebar.numbers.press(), theme)
         });
+        let (title_size, line_size) = self.list_text();
         let title = name_and_rest::name_and_rest(
-            13.0,
+            title_size,
             controls::SM,
             (SharedString::from(row.title.clone()), title_ink(row, false, theme), gpui_kit::FontWeight::NORMAL),
             far.afters[at].clone().map(|place| (SharedString::from(place), theme.text_faint)),
@@ -532,7 +533,7 @@ impl Workspace {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text_size(px(STATE_SIZE))
+                            .text_size(px(line_size))
                             .line_height(px(15.0))
                             .text_color(tone)
                             .child(SharedString::from(row.second.clone())),
@@ -541,7 +542,7 @@ impl Workspace {
             })
             .when_some(model_line.clone(), |this, line| {
                 this.child(probe::named(
-                    div().min_w_0().truncate().text_size(px(STATE_SIZE)).line_height(px(15.0)).text_color(tone).child(SharedString::from(line)),
+                    div().min_w_0().truncate().text_size(px(line_size)).line_height(px(15.0)).text_color(tone).child(SharedString::from(line)),
                     move || format!("side-far-model-{ix}-{place}"),
                 ))
             });

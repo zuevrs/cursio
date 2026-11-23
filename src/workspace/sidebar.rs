@@ -666,7 +666,8 @@ pub(super) fn row_height(two: bool, with_facts: bool) -> f32 {
     })
 }
 
-/// The size of the state under a name in the eye's row: 11 points, two under the 13 of the name.
+/// The size of the quiet notes of the list that are no row (the line that says how many computers were left out, the line of a computer with nothing to list): 11 points. The state under
+/// the name of a row is two points under the name, whatever size that is (`list_text`).
 const STATE_SIZE: f32 = 11.0;
 
 /// The ink of the name of a row. The tab in front, and the ones chosen with it (`lit`), are read in `text`; of the others an agent's name is `text_dim` and
@@ -689,6 +690,12 @@ fn ghost_height(ghost: &tab_ops::Leaving) -> f32 {
 }
 
 impl Workspace {
+    /// How big the text of the rows is now: the title of a tab or of a session, and the line under it (`sidebar_text_size`, `crate::sidebar_text`). The rows keep their height whatever it is.
+    pub(super) fn list_text(&self) -> (f32, f32) {
+        let title = crate::sidebar_text::title(self.config.sidebar_text_size, crate::sidebar_text::system());
+        (title, crate::sidebar_text::line(title))
+    }
+
     /// How high the row of this tab is in the list now.
     pub(super) fn side_row_height(&self, row: &Row, cx: &gpui_kit::App) -> f32 {
         // A tab that lists its busy panes is its name on one line, and the lines are under it (`side_each_height`).
@@ -704,8 +711,9 @@ impl Workspace {
 
     /// The plate under the row in front (`model::plate`): the one flat step of the ground that the tab in front stands on, as a piece of its own that lies under the rows
     /// and glides to the row picked. It is the first of the list, so every row is drawn over it; it is as wide as a row (`SIDE` in from each edge of the list) and
-    /// `spot.top` points from the top of what the list holds, which a scroll carries as it carries the rows. It takes no press: the row over it does.
-    fn side_plate(&self, spot: Spot) -> gpui_kit::AnyElement {
+    /// `spot.top` points from the top of what the list holds, which a scroll carries as it carries the rows. It takes no press: the row over it does. It is as clear as
+    /// `clear` says, the share that the row over it keeps at an edge of the list (`sidebar_fade.rs`), so that a plate does not stand bright under a row that has faded.
+    fn side_plate(&self, spot: Spot, clear: f32) -> gpui_kit::AnyElement {
         let theme = self.theme;
         probe::named(
             div()
@@ -715,7 +723,8 @@ impl Workspace {
                 .right(px(SIDE))
                 .h(px(spot.height))
                 .rounded(px(design::R_CONTROL))
-                .bg(design::selected(&theme, Tone::Ground)),
+                .bg(design::selected(&theme, Tone::Ground))
+                .when(clear < 1.0, |plate| plate.opacity(clear)),
             || "side-plate".to_string(),
         )
         .into_any_element()
@@ -725,6 +734,7 @@ impl Workspace {
     /// come up as it goes. It takes no click.
     pub(super) fn side_leaving(&self, ghost: &tab_ops::Leaving) -> gpui_kit::AnyElement {
         let theme = self.theme;
+        let (title_size, line_size) = self.list_text();
         let (height, serial, row) = (ghost.height, ghost.serial, &ghost.row);
         // The row is its full height inside a box that shortens, so that the rows under it come up as it is cut away.
         let inside = div()
@@ -748,7 +758,7 @@ impl Workspace {
                     .child(
                         div()
                             .truncate()
-                            .text_size(px(13.0))
+                            .text_size(px(title_size))
                             .font_weight(if row.front { gpui_kit::FontWeight::MEDIUM } else { gpui_kit::FontWeight::NORMAL })
                             .text_color(title_ink(row, row.front, theme))
                             .child(SharedString::from(row.title.clone())),
@@ -757,7 +767,7 @@ impl Workspace {
                         this.child(
                             div()
                                 .truncate()
-                                .text_size(px(STATE_SIZE))
+                                .text_size(px(line_size))
                                 .line_height(px(15.0))
                                 .text_color(theme.text_dim)
                                 .child(SharedString::from(row.second.clone())),
@@ -1229,6 +1239,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
         let theme = self.theme;
+        let (title_size, line_size) = self.list_text();
         let (id, ix, picked) = (row.tab, row.place, row.front);
         // A helper that stands under its Manager's row (`sidebar_nest`) is 16 points in and has no branch sign: it hangs from its Manager.
         let nested = matches!(nest, crate::sidebar_nest::Nest::Kid { .. });
@@ -1284,7 +1295,7 @@ impl Workspace {
             // the place was 11.5 points beside a name of 13 and stood half a point off it. Not the name over again: a shell is named
             // after its folder, and the project of that folder is the same word.
             None => super::name_and_rest::name_and_rest(
-                13.0,
+                title_size,
                 controls::SM,
                 (
                     SharedString::from(row.title.clone()),
@@ -1363,14 +1374,14 @@ impl Workspace {
                                 .flex_1()
                                 .min_w_0()
                                 .truncate()
-                                .text_size(px(STATE_SIZE))
+                                .text_size(px(line_size))
                                 .line_height(px(15.0))
                                 .text_color(tone)
                                 .child(SharedString::from(row.second.clone())),
                         )
                         .children(age.map(|age| {
                             probe::named(
-                                div().flex_none().text_size(px(STATE_SIZE)).line_height(px(15.0)).text_color(theme.text_faint).child(SharedString::from(age)),
+                                div().flex_none().text_size(px(line_size)).line_height(px(15.0)).text_color(theme.text_faint).child(SharedString::from(age)),
                                 move || format!("side-age-{ix}"),
                             )
                         })),
@@ -1385,7 +1396,7 @@ impl Workspace {
             .when(!renaming, |this| {
                 this.when_some(model_line.clone(), |this, line| {
                     this.child(probe::named(
-                        div().min_w_0().truncate().text_size(px(STATE_SIZE)).line_height(px(15.0)).text_color(tone).child(SharedString::from(line)),
+                        div().min_w_0().truncate().text_size(px(line_size)).line_height(px(15.0)).text_color(tone).child(SharedString::from(line)),
                         move || format!("side-model-{ix}"),
                     ))
                 })
@@ -2082,6 +2093,9 @@ impl Workspace {
             self.reveal_earlier_body(earlier_body_at, view_height);
             let max_scroll = (want - view_height).max(0.0);
             let view_top = (-crate::scale::design(f32::from(self.sidebar.scroll.offset().y))).clamp(0.0, max_scroll);
+            // The rows near an edge that more rows continue past fade (`sidebar_fade.rs`). How far the list can be scrolled is what the last frame laid out, not `max_scroll`:
+            // the open group `Earlier` is counted along by its word only, and its rows are most of a long list.
+            let fade = fade::Fade::of_scroll(&self.sidebar.scroll, view_height);
 
             // The plate under the row in front (`model::plate`): where it is in this frame (it glides when another tab has come to the front, and goes with its row when only
             // the layout moved it), and a frame of its own for as long as it has some way to go. It lies inside what the rows fill, so that it never makes the list longer.
@@ -2094,7 +2108,7 @@ impl Workspace {
 
             let mut list: Vec<gpui_kit::AnyElement> = Vec::new();
             // The plate is the first of the list, so that every row is drawn over it.
-            list.extend(plate_at.map(|spot| self.side_plate(spot)));
+            list.extend(plate_at.map(|spot| self.side_plate(spot, fade.clearness(spot.top, spot.height))));
             let mut heading = 0;
             let mut y = 0.0_f32;
             let mut spacer = 0.0_f32;
@@ -2110,7 +2124,7 @@ impl Workspace {
                 if count > 1 && !computers::left_out(far) {
                     flush_spacer(&mut list, &mut spacer);
                     let away = if machine == front { front_away } else { far.as_ref().map_or(0, computers::Far::away) };
-                    list.push(self.side_machine(machine, machine == 0, away, window, cx));
+                    list.push(fade.wrap(y, MACHINE, self.side_machine(machine, machine == 0, away, window, cx)));
                     y += MACHINE + if machine == 0 { 2.0 } else { 14.0 };
                 }
                 if machine != front {
@@ -2119,7 +2133,7 @@ impl Workspace {
                             let h = far.height_of(&item);
                             if row_in_view(y, h, view_top, view_height) {
                                 flush_spacer(&mut list, &mut spacer);
-                                list.push(self.side_far_item(machine, far, &item, &numbers, window, cx));
+                                list.push(fade.wrap(y, h, self.side_far_item(machine, far, &item, &numbers, window, cx)));
                             } else {
                                 spacer += h;
                             }
@@ -2146,7 +2160,7 @@ impl Workspace {
                             let h = HEADING;
                             if row_in_view(y, h, view_top, view_height) {
                                 flush_spacer(&mut list, &mut spacer);
-                                list.push(self.side_heading(group, heading, &section.machine, window, cx));
+                                list.push(fade.wrap(y, h, self.side_heading(group, heading, &section.machine, window, cx)));
                             } else {
                                 spacer += h;
                             }
@@ -2163,7 +2177,7 @@ impl Workspace {
                             let h = ghost_height(ghost);
                             if row_in_view(y, h, view_top, view_height) {
                                 flush_spacer(&mut list, &mut spacer);
-                                list.push(self.side_leaving(ghost));
+                                list.push(fade.wrap(y, h, self.side_leaving(ghost)));
                             } else {
                                 spacer += h;
                             }
@@ -2192,7 +2206,9 @@ impl Workspace {
                                     let number = numbers.get(&model::Stop::Own(rows[*at].place)).copied();
                                     let row = self.side_row(&rows[*at], two, afters[*at].as_deref(), look, number, crate::sidebar_nest::nest_of(group, n), window, cx);
                                     let lines = (under > 0.0).then(|| self.side_each(&rows[*at], window, cx));
-                                    list.push(Self::side_folding(row, lines, whole, share));
+                                    // A row in motion fades at an edge as the rows at rest do, by the box that it has now.
+                                    let folding = Self::side_folding(row, lines, whole, share);
+                                    list.push(if renaming { folding } else { fade.wrap(top, shown, folding) });
                                 } else {
                                     spacer += shown;
                                 }
@@ -2204,7 +2220,9 @@ impl Workspace {
                                     // A tab that lists its busy panes has its name on one line: the second line is what the lines under it say.
                                     let two = activity && model::each_of(&rows[*at]).is_empty();
                                     let number = numbers.get(&model::Stop::Own(rows[*at].place)).copied();
-                                    list.push(self.side_row(&rows[*at], two, afters[*at].as_deref(), look, number, crate::sidebar_nest::nest_of(group, n), window, cx));
+                                    let row = self.side_row(&rows[*at], two, afters[*at].as_deref(), look, number, crate::sidebar_nest::nest_of(group, n), window, cx);
+                                    // The name that is being typed stays clear at an edge too: it is the one thing in the list that a person is reading.
+                                    list.push(if renaming { row } else { fade.wrap(top, height, row) });
                                 } else {
                                     spacer += height;
                                 }
@@ -2214,7 +2232,7 @@ impl Workspace {
                                 if under > 0.0 {
                                     if row_in_view(y, under, view_top, view_height) {
                                         flush_spacer(&mut list, &mut spacer);
-                                        list.push(self.side_each(&rows[*at], window, cx));
+                                        list.push(fade.wrap(y, under, self.side_each(&rows[*at], window, cx)));
                                     } else {
                                         spacer += under;
                                     }
@@ -2226,7 +2244,7 @@ impl Workspace {
                                 let h = ghost_height(ghost);
                                 if row_in_view(y, h, view_top, view_height) {
                                     flush_spacer(&mut list, &mut spacer);
-                                    list.push(self.side_leaving(ghost));
+                                    list.push(fade.wrap(y, h, self.side_leaving(ghost)));
                                 } else {
                                     spacer += h;
                                 }
@@ -2255,7 +2273,7 @@ impl Workspace {
             }
             flush_spacer(&mut list, &mut spacer);
             if let Some(earlier) = &earlier {
-                list.push(self.side_earlier(earlier, width, y, view_height, window, cx));
+                list.push(self.side_earlier(earlier, width, y, view_height, fade, window, cx));
             }
             list
         } else {
@@ -3154,6 +3172,10 @@ impl Workspace {
             0.0 - crate::scale::design(f32::from(self.sidebar.scroll.offset().y)),
             crate::scale::design(f32::from(self.sidebar.scroll.max_offset().y)),
         ));
+        // Which edges of the list fade (`sidebar_fade.rs`): nothing is said of a list that fades nowhere.
+        if let Some(edges) = self.describe_fade() {
+            out.push_str(&format!("  list fades: {edges}\n"));
+        }
         // The last group of the list: closed or open, how many rows it has, and which of them the keyboard has picked.
         out.push_str(&self.describe_earlier(cx));
         let afters = Self::sidebar_after_words(&rows);
@@ -3337,6 +3359,10 @@ mod tests {
 #[path = "sidebar_computers.rs"]
 mod computers;
 
+// The rows near an edge that more rows continue past fade out (b3349); `list_earlier.rs` and `session_rows.rs` read the same fade for the rows of the group `Earlier`.
+#[path = "sidebar_fade.rs"]
+pub(in crate::workspace) mod fade;
+
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "sidebar_computers_tests.rs"]
 pub(in crate::workspace) mod computers_tests;
@@ -3362,3 +3388,13 @@ mod empty_words_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "sidebar_plate_tests.rs"]
 mod plate_tests;
+
+// The fade at the edges of the list of tabs (b3349): which edges fade, how clear a row is, and what a window draws of it.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "sidebar_fade_tests.rs"]
+mod fade_tests;
+
+// What `sidebar_text_size` does to the rows (b3485): a title is as big as the file says, the system's where it says none, and a row keeps its height.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "sidebar_text_tests.rs"]
+mod text_tests;

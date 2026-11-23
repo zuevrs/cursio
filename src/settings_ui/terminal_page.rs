@@ -318,6 +318,11 @@ pub(super) const LIST_BUTTONS_WORDS: &str =
     "button order buttons list head foot sidebar tabs vertical turn round reverse reversed standard mirror swap flip search hide funnel plus new tab menu left right";
 /// What the row says under its title: what moves.
 pub(super) const LIST_BUTTONS_ABOUT: &str = tr_const!("Turns round the buttons at the head and foot of the list");
+/// What the search is matched against for the row `Sidebar text size` (`sidebar_text_size`), beside its title.
+pub(super) const SIDEBAR_TEXT_WORDS: &str =
+    "sidebar text size font size titles tab list sessions rows bigger smaller larger small large system default points pt scale zoom accessibility readable";
+/// What the row says under its title: what it sizes, and what its first stop follows.
+pub(super) const SIDEBAR_TEXT_ABOUT: &str = tr_const!("Tab and session titles; System follows the system\u{2019}s sidebar size");
 
 /// The line under `Menu bar icon`, in the words of the system (`os_words::system_words`): the Mac's Option-click on the icon, which shows or hides the window at once (`statusbar.rs`),
 /// and on a PC, where the icon stands in the tray (`tray.rs`, `build300_win_long_tail_window_place`), what the icon does there. The page and the index of its search both read this, so
@@ -526,6 +531,19 @@ impl SettingsView {
             (config.ui_scale.0 < config::UiScale::MOST).then(|| Pick::UiScale(config.ui_scale.stepped(true).0)),
             cx,
         );
+        // How big the text of the sidebar's rows is (`sidebar_text_size`): a step down and a step up. It begins at the system's size, which is followed until a step leaves it, and a step
+        // back onto it follows the system again (`sidebar_text::stepped`).
+        let system_size = crate::sidebar_text::system();
+        let sidebar_text = self.stepper(
+            "sidebar-text-size",
+            match config.sidebar_text_size {
+                None => tr!("System").to_string(),
+                Some(_) => points_shown(crate::sidebar_text::title(config.sidebar_text_size, system_size)),
+            },
+            crate::sidebar_text::stepped(config.sidebar_text_size, system_size, false).map(Pick::SidebarTextSize),
+            crate::sidebar_text::stepped(config.sidebar_text_size, system_size, true).map(Pick::SidebarTextSize),
+            cx,
+        );
         let density = self.segments(
             "density",
             &[(tr!("Comfortable"), config::Density::Comfortable), (tr!("Compact"), config::Density::Compact)],
@@ -680,8 +698,10 @@ impl SettingsView {
             self.row(tr!("Bar when the list is away"), chrome_away_words(config.tabs == config::TabsLayout::Vertical), CHROME_AWAY_WORDS, chrome_away),
             // The line under a Thread's name, in the tab list and in Sessions: after the rows about the list (`list_rows`).
             self.row(tr!("Model under Threads"), tr!(MODEL_ROWS_ABOUT), MODEL_ROWS_WORDS, model_rows),
-            // The order of the buttons at the head and at the foot of the list (`list_buttons`): the last row of the card, after the rows about what the list shows and where it stands.
+            // The order of the buttons at the head and at the foot of the list (`list_buttons`): after the rows about what the list shows and where it stands.
             self.row(tr!("Button order"), tr!(LIST_BUTTONS_ABOUT), LIST_BUTTONS_WORDS, list_buttons),
+            // How big the text of the rows is (`sidebar_text_size`): after the rows about what the list shows and where it stands, so no row that a script clicks without scrolling moves.
+            self.row(tr!("Sidebar text size"), tr!(SIDEBAR_TEXT_ABOUT), SIDEBAR_TEXT_WORDS, sidebar_text),
             // The two interface styles, a picture of each (build119): a tall row that stands AFTER every row that a script clicks without scrolling
             // in a window 700 high (`what_the_scripts_click_on_the_appearance_page_is_where_they_look_for_it`), as the row `Pane style` does.
             Item::Heading(tr!("Window style")),

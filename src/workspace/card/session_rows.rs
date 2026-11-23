@@ -227,6 +227,8 @@ pub(super) fn arrange(items: &[Item], marks: &Marks, filter: &Filter, home: Opti
 pub(super) struct Sight {
     pub scroll_top: f32,
     pub viewport_h: f32,
+    /// Which edges of the list's window fade: the rows of the group near such an edge are as clear as the rows of the tabs (`sidebar_fade.rs`).
+    pub fade: crate::workspace::sidebar::fade::Fade,
 }
 
 /// The part of the section of the earlier sessions that is seen, as the top and the bottom of it counted from the top of the section, in
@@ -1561,13 +1563,20 @@ impl Workspace {
         }
         let mut built_rows = 0usize;
         let mut row_ix = rows_before(entries, first);
-        for entry in &entries[first..last] {
+        for (local, entry) in entries[first..last].iter().enumerate() {
             match *entry {
                 Entry::Head(place) => list = list.child(self.group_head(place, &layout.sections[place], cx)),
                 Entry::Row(at) => {
                     built_rows += 1;
+                    let entry_ix = first + local;
                     let row_focused = ringed && card.session_pick == running_len + row_ix;
-                    list = list.child(self.session_row(row_ix, &items[at], &rows[at], now, rect, row_focused, window, cx));
+                    let row = self.session_row(row_ix, &items[at], &rows[at], now, rect, row_focused, window, cx);
+                    // The group of the list of tabs fades its rows at an edge of the list as the rows of the tabs do. `above` is where the section begins at least, and the place
+                    // and the height of a row are counted by the entries (`room_of`), so the head of a group and the line of a note are in the sum.
+                    list = list.child(match (sight, above) {
+                        (Some(sight), Some(above)) => sight.fade.wrap(above + room_of(0, entry_ix), room_of(entry_ix, entry_ix + 1), row),
+                        _ => row,
+                    });
                     row_ix += 1;
                 }
             }
@@ -1813,7 +1822,9 @@ impl Workspace {
         let buttons = session_buttons::row_buttons(rect.w, rest, lead);
         let slot_pointed = session_buttons::pointed_slot(rest, buttons.len());
         let room = calm::title_room(rect.w, slot_pointed, lead);
-        let cut = calm::text_width(window, &title, 13.0, gpui_kit::FontWeight::MEDIUM) > room;
+        // The title is as big as the list's own rows say (`sidebar_text_size`).
+        let (title_size, line_size) = self.list_text();
+        let cut = calm::text_width(window, &title, title_size, gpui_kit::FontWeight::MEDIUM) > room;
         let group: SharedString = format!("session-row-{ix}").into();
         let row_buttons_held = self.row_buttons_held(window);
         let words = match field {
@@ -1829,7 +1840,7 @@ impl Workspace {
                         div()
                             .min_w_0()
                             .truncate()
-                            .text_size(px(13.0))
+                            .text_size(px(title_size))
                             .font_weight(gpui_kit::FontWeight::MEDIUM)
                             .text_color(if archived { theme.text_faint } else { theme.text })
                             .child(SharedString::from(title.clone())),
@@ -1845,7 +1856,7 @@ impl Workspace {
                         .flex_col()
                         .child(title_line)
                         .child(probe::named(
-                            div().min_w_0().truncate().text_size(px(11.0)).line_height(px(15.0)).text_color(theme.text_faint).child(SharedString::from(said)),
+                            div().min_w_0().truncate().text_size(px(line_size)).line_height(px(15.0)).text_color(theme.text_faint).child(SharedString::from(said)),
                             move || format!("session-model-{ix}"),
                         ))
                         .into_any_element(),
