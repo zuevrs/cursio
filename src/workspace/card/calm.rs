@@ -27,9 +27,20 @@ pub(super) fn change_row_height() -> f32 {
     crate::scale::row_height(crate::scale::Row::Change)
 }
 
-/// A row of a list that is clicked: as tall as `height`, the corners of a control, a tone when it is pointed at and a deeper one
-/// while it is pressed. Nothing is drawn round it, and it has no fill at rest.
+/// A row of a list that is clicked: as tall as `height`, the corners of a control, a tone when it is pointed at (which comes up and goes down with the pointer,
+/// `controls::fade_hover`) and a deeper one while it is pressed. Nothing is drawn round it, and it has no fill at rest.
 pub(super) fn list_row(id: impl Into<ElementId>, height: f32, theme: Theme) -> Stateful<gpui_kit::Div> {
+    row_frame(id, height).eased_hover_press_tone(&theme, Tone::Raised)
+}
+
+/// The row of `list_row` whose tone for the pointer comes at once and not eased: for a row that lays a piece of its own tone over its end while it is pointed at
+/// (`covering_slot`), which takes that tone at once and would show as a block against a row that is still coming up to it.
+pub(super) fn list_row_with_cover(id: impl Into<ElementId>, height: f32, theme: Theme) -> Stateful<gpui_kit::Div> {
+    row_frame(id, height).hover_tone(&theme, Tone::Raised).pressed_tone(&theme, Tone::Raised)
+}
+
+/// What a row of a list is before it is lit by the pointer: its height, its room, its corners and the hand over it.
+fn row_frame(id: impl Into<ElementId>, height: f32) -> Stateful<gpui_kit::Div> {
     div()
         .id(id)
         .w_full()
@@ -42,8 +53,6 @@ pub(super) fn list_row(id: impl Into<ElementId>, height: f32, theme: Theme) -> S
         // A row as tall as a changed file is, which is a row of 26 points, has the corner of a small thing (design60: 6 up to 26 points tall, 10 from 28); a session's row is taller.
         .rounded(px(if height <= change_row_height() { design::R_SMALL } else { design::R_CONTROL }))
         .cursor_pointer()
-        .hover_tone(&theme, Tone::Raised)
-        .pressed_tone(&theme, Tone::Raised)
 }
 
 /// Clear until the row of `group` is pointed at, whole then. It is laid out all the while and takes a click wherever it is (a

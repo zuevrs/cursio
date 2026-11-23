@@ -1689,7 +1689,7 @@ impl Workspace {
                 .into_any_element(),
             });
         }
-        let row = calm::list_row(("session-earlier", ix), calm::session_row_height() + self.session_model_room(), theme)
+        let row = calm::list_row_with_cover(("session-earlier", ix), calm::session_row_height() + self.session_model_room(), theme)
             .group(group.clone())
             .on_hover(cx.listener(move |this, on: &bool, _, _| this.row_pointed(ix, *on)))
             .when(row_focused, |row| ringed_stop(row, theme))

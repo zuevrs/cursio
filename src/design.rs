@@ -24,7 +24,7 @@ use crate::theme::{
     Appearance, Chrome, HOVER_STEP, PRESSED_STEP, SELECTED_STEP, Theme, contrast, luminance, mix, over, schemes, wash_of,
 };
 use gpui_kit::{
-    BoxShadow, Div, Hsla, InteractiveElement, StatefulInteractiveElement, Styled, black, div, hsla, linear_color_stop, linear_gradient,
+    BoxShadow, Div, Hsla, InteractiveElement, ParentElement, StatefulInteractiveElement, Styled, black, div, hsla, linear_color_stop, linear_gradient,
     point, white,
 };
 
@@ -380,6 +380,25 @@ pub trait Surface: Styled + Sized {
     {
         let on = pressed(theme, tone);
         self.active(move |style| style.bg(on))
+    }
+
+    /// `hover_tone` that comes and goes: the fill is eased in over the pointer's arrival and out over its leaving where motion is wanted, and ends on the very
+    /// colour `hover_tone` gives (`controls::fade_hover`); where motion is not wanted it IS `hover_tone`. Say it after `rounded` and before the children are
+    /// added: the fill is laid by a first child that takes the corners the thing has and lies under what it holds.
+    fn eased_hover_tone(self, theme: &Theme, tone: Tone) -> Self
+    where
+        Self: StatefulInteractiveElement + ParentElement,
+    {
+        crate::controls::fade_hover(self, theme, tone, false)
+    }
+
+    /// `hover_tone` and `pressed_tone` in one: the first eased as `eased_hover_tone` says, the second the element's own style, at once, and drawn over the eased
+    /// fill (which is not laid while the button is down on the thing).
+    fn eased_hover_press_tone(self, theme: &Theme, tone: Tone) -> Self
+    where
+        Self: StatefulInteractiveElement + ParentElement,
+    {
+        crate::controls::fade_hover(self, theme, tone, true)
     }
 
     /// Filled with the tone of what is picked: call it when it is.

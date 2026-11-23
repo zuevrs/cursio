@@ -1681,14 +1681,14 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
             // The line is given, as a row of a tool's is: 15 on 24, whatever the line that the words would inherit.
             .line_height(px(rich::TOOL_LINE))
             .text_color(dim)
+            // The tone for the pointer is said before the words, so that what comes up and goes down with the pointer lies under them (`controls::fade_hover`).
+            .when(more, |this| this.cursor_pointer().eased_hover_tone(&theme, Tone::Raised))
             .child(layer)
             // The words are named `chat-thinking-label-N` and not `chat-thought-label-N` (nor are their parts `chat-thought-…`): the layout lint of the scripts takes every
             // `chat-thought-` box that ends in a number for a row of the list, and these stand inside their row.
             .child(label)
             .when(more, |this| {
                 let line = this
-                    .cursor_pointer()
-                    .hover_tone(&theme, Tone::Raised)
                     .child(rich::line_chevron(open, moving, ("thought-chevron", ix), "thought-chevron-fade", format!("chat-thought-chevron-{ix}"), pointed, theme, window, cx))
                     .on_click(move |_: &ClickEvent, _, cx| {
                         let key = key.clone();
@@ -2460,7 +2460,7 @@ pub(super) fn all_control(ix: usize, root: usize, shown: bool, all: bool, words:
         .text_size(px(THREAD_META))
         // accent: press — the word button that shows all the lines of a tool
         .text_color(if quiet { dim(theme) } else { legible(theme.accent, theme) })
-        .hover_tone(&theme, Tone::Raised)
+        .eased_hover_tone(&theme, Tone::Raised)
         .child(SharedString::from(words))
         .on_click(move |_: &ClickEvent, _, cx| {
             let key = key.clone();

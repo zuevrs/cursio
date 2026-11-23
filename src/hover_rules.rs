@@ -1,6 +1,9 @@
 //! What is pointed at has one recipe. The window's hover is the text's own ink at 6 per cent of an alpha over whatever the thing stands
 //! on (`design::wash`; over a tone, `design::hover`; over a fill that is no tone, `design::hover_over`), and what is pressed is the same at
-//! 15 (`design::press`). It does not change the border of the thing and it does not pick a colour of its own. This test reads the sources
+//! 15 (`design::press`). It does not change the border of the thing and it does not pick a colour of its own. Where motion is wanted the fill of a
+//! row, a choice or a popover's row comes up over the pointer's arrival and goes down over its leaving (`Surface::eased_hover_tone`, `controls::fade_hover`),
+//! and it ends on the very colour that the recipe gives, so the recipe is what it was and only the time it takes is new; where motion is not wanted it IS
+//! the plain `hover_tone`. This test reads the sources
 //! and counts, file by file, the lines that make a colour for a hover BY HAND: a line that names a hover (`hover`, `hovered`, `hover_bg`,
 //! `group_hover`, `pointed`; any case) and mixes, tints or writes a colour in the same line (`mix(`, `.opacity(0.34)`, `hsla(`, `rgba(`,
 //! `rgb(`, `white()`, `black()`, the card of a question's own `lit(`), or a line whose hover sets the border of the thing. A file may have as

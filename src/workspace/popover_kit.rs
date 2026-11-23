@@ -44,8 +44,7 @@ pub(in crate::workspace) fn choice(id: impl Into<ElementId>, on: bool, theme: Th
         .gap(px(design::SM))
         .rounded(px(design::R_SMALL))
         .cursor_pointer()
-        .hover_tone(&theme, Tone::Floating)
-        .pressed_tone(&theme, Tone::Floating)
+        .eased_hover_press_tone(&theme, Tone::Floating)
         .when(on, |row| row.selected_tone(&theme, Tone::Floating))
 }
 

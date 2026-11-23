@@ -612,7 +612,7 @@ fn frame_with(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyEl
             .my(px(-1.0))
             .rounded(px(design::R_SMALL))
             .when(more, |this| {
-                let line = this.cursor_pointer().hover_tone(&theme, Tone::Raised).on_click({
+                let line = this.cursor_pointer().eased_hover_tone(&theme, Tone::Raised).on_click({
                     let key = key.clone();
                     move |_: &ClickEvent, _, cx| {
                         let key = key.clone();
