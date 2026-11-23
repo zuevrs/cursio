@@ -1214,6 +1214,14 @@ mod recent_agents_tests;
 // The card of a pane and the line round the pane that has the keyboard bend continuously: the skins that a frame laid, read in a window.
 #[cfg(all(test, feature = "offscreen"))]
 mod pane_curve_window_tests;
+// Copy and Paste in the menu of a file of the Files tree, and Move to Trash on a Mac (`b3369`): nothing is removed for good.
+mod files_ops;
+#[cfg(test)]
+mod files_ops_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod files_ops_window_tests;
+// Copy remote URL in the menu of a file (`b3385`).
+mod files_remote_url;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1951,6 +1959,11 @@ struct FilesPanel {
     listing_tasks: Vec<Task<()>>,
     /// What each Tab kept of the panel's width and page, and which Tab the panel's own are (`panel_memory`).
     memory: panel_memory::PanelMemory,
+    /// What Copy in the menu of a file took: a file or a folder of this Mac, kept to be pasted into a folder (`files_ops`).
+    copied: Option<PathBuf>,
+    /// How a file goes to the Trash, where a test puts a stand-in in place of the system's (`files_ops`).
+    #[cfg(target_os = "macos")]
+    trash_with: Option<files_ops::TrashCall>,
 }
 
 /// The files of a project, by their paths from its root.
@@ -2145,6 +2158,15 @@ enum FilesDo {
     ViewAtHead,
     /// The commits that touched the file, listed in the foot of the Changes panel (`ship_history`): a file of this Mac.
     History,
+    /// The file or the folder is kept to be pasted (`files_ops`).
+    CopyFile,
+    /// What was copied is pasted into the folder, or beside the file (`files_ops`).
+    PasteFile,
+    /// The file or the folder goes to the system's Trash, from where it can be put back (`files_ops`).
+    #[cfg(target_os = "macos")]
+    Trash,
+    /// The address of the file on the site of its project's remote goes to the clipboard (`files_remote_url`): a file of this Mac that git keeps.
+    CopyRemoteUrl,
 }
 
 pub struct Workspace {

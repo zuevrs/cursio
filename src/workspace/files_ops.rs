@@ -1,0 +1,286 @@
+//! Copy, Paste and Move to Trash for a file or a folder of the Files tree (`b3369`). Copy keeps the address
+//! of one file or folder, Paste puts a copy of it in the folder that the menu was opened on (or beside the file), and Move to Trash hands it to the system's own Trash.
+//! What a person could lose is the thing that none of them does: nothing is removed for good here (the Trash can give a file back), a paste never writes over what is
+//! there (the copy takes ` copy`, ` copy 2` ... after the name, as Finder's does), and a folder is never copied into itself.
+//!
+//! The work is done off the window's thread (a folder may be large) and the panel looks again when it ends. These lines are for the files of this Mac: what is on another
+//! Computer is not copied or trashed from here (it is brought here first), so `far` has none of them.
+
+use super::*;
+use std::ffi::{OsStr, OsString};
+use std::io;
+
+/// How many names ` copy`, ` copy 2` ... are tried before a paste gives up on finding a free one.
+const MOST_COPIES: u32 = 1000;
+
+/// What a copy's name has after the name it was made from, as a copy in Finder does (`notes copy.txt`, `notes copy 2.txt`): a name of a file that is made, which does not
+/// change with the window's language, so that a person who works in two languages does not meet two spellings.
+const COPY: &str = " copy";
+
+/// Why a paste or a move to the Trash did not happen.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Trouble {
+    /// What was copied is not there any more.
+    Gone,
+    /// The folder to paste into is not there any more.
+    NoFolder,
+    /// A folder pasted into itself, or into a folder inside it.
+    IntoItself,
+    /// The system said no or failed: a sentence, made when it happened (it names the file and says the cause).
+    Failed(String),
+}
+
+impl Trouble {
+    pub(super) fn words(&self) -> String {
+        match self {
+            Trouble::Gone => tr!("What was copied is not there any more.").to_string(),
+            Trouble::NoFolder => tr!("The folder to paste into is not there any more.").to_string(),
+            Trouble::IntoItself => tr!("A folder is not copied into itself.").to_string(),
+            Trouble::Failed(words) => words.clone(),
+        }
+    }
+
+    /// A paste that the system refused, in the words of its cause.
+    fn not_pasted(from: &Path, error: &io::Error) -> Trouble {
+        Trouble::Failed(tr_f!("{name} was not pasted: {why}.", name = shown(from), why = crate::io_words::why_at(from, error)))
+    }
+}
+
+/// The name of a file or a folder as a sentence says it: its last name, with the middle left out of one that is very long.
+pub(super) fn shown(path: &Path) -> String {
+    let name = path.file_name().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned());
+    crate::graphemes::middle(&name, 40)
+}
+
+/// The lines of the menu of a file or a folder that come after the ones that copy its path: the address of a file on its site, then Copy, Paste (only once something
+/// was copied) and Move to Trash (only where the system has a Trash that can be reached: a Mac). The label, the name that the probes know it by, and what it does,
+/// as `files_menu_items` has them.
+pub(super) fn more_items(dir: bool, far: bool, copied: bool) -> Vec<(String, String, FilesDo)> {
+    if far {
+        return Vec::new();
+    }
+    let item = |label: &str, key: &str, what: FilesDo| (label.to_string(), key.to_string(), what);
+    let mut items = Vec::new();
+    if !dir {
+        items.push(item(tr!("Copy remote URL"), "copy-remote-url", FilesDo::CopyRemoteUrl));
+    }
+    items.push(item(tr!("Copy"), "copy-file", FilesDo::CopyFile));
+    if copied {
+        items.push(item(tr!("Paste"), "paste-file", FilesDo::PasteFile));
+    }
+    items.extend(trash_items());
+    items
+}
+
+#[cfg(target_os = "macos")]
+fn trash_items() -> Vec<(String, String, FilesDo)> {
+    vec![(tr!("Move to Trash").to_string(), "trash".to_string(), FilesDo::Trash)]
+}
+
+/// Windows has a Recycle Bin that the standard library cannot reach, so it has no line: nothing is offered that would remove a file for good.
+#[cfg(not(target_os = "macos"))]
+fn trash_items() -> Vec<(String, String, FilesDo)> {
+    Vec::new()
+}
+
+/// A name for what is pasted into `dir` that nothing has: its own name when that is free, and else the name with ` copy` after it (before the extension of a file), then
+/// ` copy 2`, ` copy 3` ... The name is never one that is there, a link that leads nowhere included.
+pub(super) fn free_name(dir: &Path, name: &OsStr, folder: bool) -> io::Result<PathBuf> {
+    let plain = dir.join(name);
+    if !taken(&plain) {
+        return Ok(plain);
+    }
+    // A folder has no extension: the dot in `v1.2` is part of its name.
+    let path = Path::new(name);
+    let (stem, extension) = if folder { (name, None) } else { (path.file_stem().unwrap_or(name), path.extension()) };
+    for number in 1..=MOST_COPIES {
+        let mut candidate: OsString = stem.to_os_string();
+        candidate.push(COPY);
+        if number > 1 {
+            candidate.push(format!(" {number}"));
+        }
+        if let Some(extension) = extension {
+            candidate.push(".");
+            candidate.push(extension);
+        }
+        let candidate = dir.join(candidate);
+        if !taken(&candidate) {
+            return Ok(candidate);
+        }
+    }
+    Err(io::Error::other(tr!("it has too many copies here already")))
+}
+
+fn taken(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok()
+}
+
+/// Puts a copy of `from` (a file, a link or a folder with all that is in it) into the folder `into`, under a name that is free there, and says where it is. A link is
+/// copied as a link and never followed, so that a folder that links to its own parent is not copied for ever and a link out of the project stays a link. A copy that
+/// failed half way leaves what it made: nothing here removes a file.
+pub(super) fn paste(from: &Path, into: &Path) -> Result<PathBuf, Trouble> {
+    let meta = match std::fs::symlink_metadata(from) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(Trouble::Gone),
+        Err(error) => return Err(Trouble::not_pasted(from, &error)),
+    };
+    if !std::fs::metadata(into).is_ok_and(|meta| meta.is_dir()) {
+        return Err(Trouble::NoFolder);
+    }
+    if meta.is_dir()
+        && let (Ok(source), Ok(target)) = (crate::os_fs::canonical(from), crate::os_fs::canonical(into))
+        && crate::os_fs::is_within(&target, &source)
+    {
+        return Err(Trouble::IntoItself);
+    }
+    let name = from.file_name().ok_or(Trouble::Gone)?;
+    let to = free_name(into, name, meta.is_dir()).map_err(|error| Trouble::not_pasted(from, &error))?;
+    copy_all(from, &to).map_err(|error| Trouble::not_pasted(from, &error))?;
+    Ok(to)
+}
+
+/// `from` as `to`, which is not there yet.
+fn copy_all(from: &Path, to: &Path) -> io::Result<()> {
+    let kind = std::fs::symlink_metadata(from)?.file_type();
+    if kind.is_symlink() {
+        crate::os_fs::symlink(std::fs::read_link(from)?, to)
+    } else if kind.is_dir() {
+        std::fs::create_dir(to)?;
+        for entry in std::fs::read_dir(from)? {
+            let entry = entry?;
+            copy_all(&entry.path(), &to.join(entry.file_name()))?;
+        }
+        // The folder is given what the original has once it is full, so that a folder that may not be written into is still copied whole. A system that
+        // will not take the mode (an access list that says otherwise) leaves the folder with the mode that a new one has, which is no reason to say the paste failed.
+        if let Ok(original) = std::fs::metadata(from) {
+            let _ = std::fs::set_permissions(to, original.permissions());
+        }
+        Ok(())
+    } else if kind.is_file() {
+        std::fs::copy(from, to).map(|_| ())
+    } else {
+        Err(io::Error::other(tr!("it is not a file or a folder")))
+    }
+}
+
+/// The call that moves a path to the Trash: the system's own, or a stand-in that a test puts in its place. It says in a sentence why when it could not.
+#[cfg(target_os = "macos")]
+pub(super) type TrashCall = fn(&Path) -> Result<(), String>;
+
+/// Moves what is at `path` to the Trash with `how`, and says in a sentence why when it could not.
+#[cfg(target_os = "macos")]
+pub(super) fn trash(path: &Path, how: TrashCall) -> Result<(), Trouble> {
+    match std::fs::symlink_metadata(path) {
+        Ok(_) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Err(Trouble::Failed(tr_f!("{name} is not there any more.", name = shown(path))));
+        }
+        Err(error) => {
+            return Err(Trouble::Failed(tr_f!("{name} was not moved to the Trash: {why}.", name = shown(path), why = crate::io_words::why_at(path, &error))));
+        }
+    }
+    how(path).map_err(|why| Trouble::Failed(tr_f!("{name} was not moved to the Trash: {why}.", name = shown(path), why = why)))
+}
+
+impl Workspace {
+    /// The lines that the menu of `path` has after those that copy its path (`more_items`), by what is copied now.
+    pub(super) fn files_more_items(&self, dir: bool, far: bool) -> Vec<(String, String, FilesDo)> {
+        more_items(dir, far, self.files.copied.is_some())
+    }
+
+    /// Copy: the file or the folder is kept for Paste.
+    pub(super) fn files_copy(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        let words = tr_f!("Copied {name}. Paste it into a folder.", name = shown(&path));
+        self.files.copied = Some(path);
+        self.say_here(words, false, cx);
+    }
+
+    /// Paste: what was copied goes into `target` when that is a folder, and into the folder of `target` when it is a file.
+    pub(super) fn files_paste(&mut self, target: PathBuf, cx: &mut Context<Self>) {
+        let Some(from) = self.files.copied.clone() else {
+            self.say_here(tr!("Nothing was copied yet: copy a file or a folder first.").to_string(), true, cx);
+            return;
+        };
+        // A row that is a folder takes the paste into it; a file's takes it beside the file; a row of a folder that went since the list was drawn takes nothing.
+        let into = match std::fs::metadata(&target) {
+            Ok(meta) if meta.is_dir() => target,
+            Ok(_) => target.parent().map_or(target.clone(), Path::to_path_buf),
+            Err(_) => {
+                self.say_here(Trouble::NoFolder.words(), true, cx);
+                return;
+            }
+        };
+        cx.spawn(async move |this, cx| {
+            let done = cx.background_executor().spawn(async move { paste(&from, &into) }).await;
+            let _ = this.update(cx, |this, cx| this.files_pasted(done, cx));
+        })
+        .detach();
+    }
+
+    /// What the panel does when a paste is over: the copy is shown in its place, and said, or the trouble is.
+    fn files_pasted(&mut self, done: Result<PathBuf, Trouble>, cx: &mut Context<Self>) {
+        match done {
+            Ok(made) => {
+                self.files_show_new(&made, cx);
+                self.say_here(tr_f!("Pasted {name}.", name = shown(&made)), false, cx);
+            }
+            Err(trouble) => self.say_here(trouble.words(), true, cx),
+        }
+        cx.notify();
+    }
+
+    /// The tree reads its open folders again (a folder that was open has the copy in its listing only now), opens the folder that has the copy, and brings the copy into view, as
+    /// a file that was made in the panel is (`new_make`): the list that shows only what has changed would not show it until git has looked.
+    fn files_show_new(&mut self, path: &Path, cx: &mut Context<Self>) {
+        self.files.changed_only = false;
+        if let Some(tree) = self.files.tree.as_mut() {
+            tree.refresh();
+            if let Some(folder) = path.parent() {
+                tree.reveal(folder);
+            }
+        }
+        if let Some(line) = self.files.tree.as_ref().and_then(|tree| tree.line_of(path)) {
+            self.scroll_files_to(line, cx);
+        }
+    }
+
+    /// Move to Trash: the file or the folder goes to the system's Trash, where the person can take it back.
+    #[cfg(target_os = "macos")]
+    pub(super) fn files_trash(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        // The folder of the project is what the list hangs from: it is not moved out from under it.
+        if self.files.tree.as_ref().is_some_and(|tree| tree.root() == path.as_path()) {
+            self.say_here(tr!("The project folder is not moved to the Trash from its own list.").to_string(), true, cx);
+            return;
+        }
+        let how = self.files.trash_with.unwrap_or(crate::macos::trash_item);
+        cx.spawn_in(window, async move |this, cx| {
+            let named = path.clone();
+            let done = cx.background_executor().spawn(async move { trash(&path, how) }).await;
+            let _ = this.update_in(cx, |this, window, cx| this.files_trashed(&named, done, window, cx));
+        })
+        .detach();
+    }
+
+    /// What the panel does when the move to the Trash is over: what was shown of the thing is put away, the tree looks again, and it is said.
+    #[cfg(target_os = "macos")]
+    fn files_trashed(&mut self, path: &Path, done: Result<(), Trouble>, window: &mut Window, cx: &mut Context<Self>) {
+        match done {
+            Ok(()) => {
+                // A file that was read, picked or copied is not there any more, nor is anything that was in a folder that went.
+                if self.preview_subject().is_some_and(|(shown, _)| crate::os_fs::is_within(&shown, path)) {
+                    self.preview_close(window, cx);
+                }
+                self.files.card.chosen.retain(|picked| !crate::os_fs::is_within(picked, path));
+                if self.files.copied.as_deref().is_some_and(|copied| crate::os_fs::is_within(copied, path)) {
+                    self.files.copied = None;
+                }
+                if let Some(tree) = self.files.tree.as_mut() {
+                    tree.refresh();
+                }
+                self.say_here(tr_f!("Moved {name} to the Trash.", name = shown(path)), false, cx);
+            }
+            Err(trouble) => self.say_here(trouble.words(), true, cx),
+        }
+        cx.notify();
+    }
+}

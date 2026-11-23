@@ -1019,6 +1019,71 @@ pub fn open_login_items_settings() {
 #[cfg(feature = "offscreen")]
 pub fn open_login_items_settings() {}
 
+/// Moves the file or the folder at `path` to the Trash and says in a few words why when it could not (the cause, as `io_words` says it, for a sentence that has the name of the
+/// file before it). It is the system's own call, `-[NSFileManager trashItemAtURL:resultingItemURL:error:]`: the thing is where a person looks for it, Put Back knows its place,
+/// and it is no removal. (A plain move into `~/.Trash` is refused to a program that the person has not given leave to read that folder.)
+///
+/// The offscreen build is what the tests and the scripted runs are made with, and a move into a person's own Trash is not one that either could take back, so there it says no.
+/// The call below is still compiled there (and not called), so that a mistake in it shows in a test build and not only in the window's.
+pub fn trash_item(path: &std::path::Path) -> Result<(), String> {
+    if cfg!(feature = "offscreen") {
+        return Err(tr!("the Trash is not used in a test").to_string());
+    }
+    system_trash(path)
+}
+
+fn system_trash(path: &std::path::Path) -> Result<(), String> {
+    use objc2_foundation::NSError;
+    let Some(text) = path.to_str() else {
+        return Err(tr!("its name is not text").to_string());
+    };
+    // The two classes are Foundation's own and are in every program that has a window, so they are named as names (`class!`), not looked up by a string that may come back empty.
+    let (files, urls) = (objc2::class!(NSFileManager), objc2::class!(NSURL));
+    objc2::rc::autoreleasepool(|_| {
+        // SAFETY: `+[NSURL fileURLWithPath:]` is given a string and answers a file URL (or nothing); `+[NSFileManager defaultManager]` is the shared manager, which answers
+        // `-trashItemAtURL:resultingItemURL:error:` for that URL, with a place for the new URL that may be NULL and an out `NSError **`, and returns `BOOL`.
+        unsafe {
+            let url: Option<Retained<AnyObject>> = msg_send![urls, fileURLWithPath: &*NSString::from_str(text)];
+            let manager: Option<Retained<AnyObject>> = msg_send![files, defaultManager];
+            let (Some(url), Some(manager)) = (url, manager) else {
+                return Err(tr!("the system would not make an address of it").to_string());
+            };
+            let mut error: *mut NSError = std::ptr::null_mut();
+            let done: Bool = msg_send![&*manager, trashItemAtURL: &*url, resultingItemURL: std::ptr::null_mut::<*mut AnyObject>(), error: &mut error];
+            if done.as_bool() { Ok(()) } else { Err(crate::io_words::why(&trash_error(error.as_ref()))) }
+        }
+    })
+}
+
+/// What a refused move to the Trash was, as an error that `io_words` has words for: the number of the system's own error where it has one, else its own sentence. The domains
+/// are the system's constants and not strings written here.
+fn trash_error(error: Option<&objc2_foundation::NSError>) -> std::io::Error {
+    use objc2_foundation::{NSCocoaErrorDomain, NSPOSIXErrorDomain};
+    use std::io::{Error, ErrorKind};
+    let Some(error) = error else {
+        return Error::other(tr!("the system did not say why"));
+    };
+    let (code, domain) = (error.code(), error.domain());
+    // SAFETY: the two are the system's own constants, which stay for as long as the program does.
+    let (cocoa, posix) = unsafe { (&*domain == NSCocoaErrorDomain, &*domain == NSPOSIXErrorDomain) };
+    match code {
+        // `NSFileNoSuchFileError` and `NSFileReadNoSuchFileError`, `NSFileWriteNoPermissionError` and `NSFileReadNoPermissionError`, `NSFileWriteOutOfSpaceError` (`ENOSPC`)
+        // and `NSFileWriteVolumeReadOnlyError` (`EROFS`).
+        4 | 260 if cocoa => Error::from(ErrorKind::NotFound),
+        257 | 513 if cocoa => Error::from(ErrorKind::PermissionDenied),
+        640 if cocoa => Error::from_raw_os_error(28),
+        642 if cocoa => Error::from_raw_os_error(30),
+        number if posix => Error::from_raw_os_error(i32::try_from(number).unwrap_or(0)),
+        // The system's own sentence, cut to a line and written as a cause is (a small first letter, no full stop).
+        _ => {
+            let said = error.localizedDescription().to_string();
+            let said = crate::graphemes::head(said.trim().trim_end_matches('.'), 160);
+            let mut letters = said.chars();
+            Error::other(letters.next().map_or_else(String::new, |first| first.to_lowercase().chain(letters).collect()))
+        }
+    }
+}
+
 // Carbon's three calls for secure event input (`CarbonEventsCore.h`, in HIToolbox): the ones that Terminal's "Secure Keyboard Entry" uses.
 // They are linked, and named, in no test and no scripted build: a test never has the real ones to call (`secure_input::system` gives the
 // recording input there).
