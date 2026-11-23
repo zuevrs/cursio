@@ -1,0 +1,65 @@
+id = "project-grounds"
+name = "Project Grounds"
+version = "0.1.0"
+description = "A ground behind the empty Thread that depends on the project: four scenes, and a few lines of Luau that choose one"
+kind = "luau"
+capabilities = ["places"]
+
+[engines]
+cursio = "0.1.0-alpha.6"
+
+[[panels]]
+id = "grounds"
+title = "Grounds"
+
+[[backgrounds]]
+id = "dawn"
+name = "Dawn"
+parallax = { x = 10, y = 5 }
+
+[[backgrounds.layers]]
+picture = "img/dawn-back.png"
+depth = 0.2
+
+[[backgrounds.layers]]
+picture = "img/dawn-front.png"
+depth = 0.8
+
+[[backgrounds]]
+id = "dusk"
+name = "Dusk"
+parallax = { x = 10, y = 5 }
+
+[[backgrounds.layers]]
+picture = "img/dusk-back.png"
+depth = 0.2
+
+[[backgrounds.layers]]
+picture = "img/dusk-front.png"
+depth = 0.8
+
+[[backgrounds]]
+id = "night"
+name = "Night"
+parallax = { x = 10, y = 5 }
+
+[[backgrounds.layers]]
+picture = "img/night-back.png"
+depth = 0.2
+
+[[backgrounds.layers]]
+picture = "img/night-front.png"
+depth = 0.8
+
+[[backgrounds]]
+id = "paper"
+name = "Paper"
+parallax = { x = 6, y = 3 }
+
+[[backgrounds.layers]]
+picture = "img/paper-back.png"
+depth = 0.2
+
+[[backgrounds.layers]]
+picture = "img/paper-front.png"
+depth = 0.8

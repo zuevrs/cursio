@@ -26,6 +26,8 @@ usage: cursio plugin list [--json]
            the last lines of a plugin's log (the last 50 by default)
        cursio plugin doctor [--json]
            what is wrong with each plugin that is not running
+       cursio plugin check DIR [--call NAME [--with JSON]] [--json]
+           load the plugin in a folder and draw it once, changing nothing of yours (Luau code is run, a program is not); ends with 1 when anything is wrong
        cursio plugin new ID [--rust] [--description TEXT]
            scaffold a new Rust plugin in ~/.config/cursio/plugins/ID (--rust is the only template)
        cursio plugin build ID [--release] [--json]
@@ -49,7 +51,8 @@ usage: cursio plugin list [--json]
        any of them: --machine NAME, on another computer
 
 A plugin is a folder in ~/.config/cursio/plugins/<id> with a plugin.toml and a
-program that speaks Cursio's plugin protocol over standard input and output.
+program that speaks Cursio's plugin protocol over standard input and output, or
+(kind = \"luau\") Luau code that runs in the window and starts no program.
 Cursio's own commands keep an agent from turning a plugin on (`cursio plugin
 enable` refuses in an agent pane and asks for the id typed in a terminal, and
 Settings -> Plugins in the window has a card of its own for it). An agent runs
@@ -93,6 +96,7 @@ pub const SUBCOMMANDS: &[(&str, Subcommand)] = &[
     ("outdated", outdated_plugin_cmd),
     ("search", search_plugin_cmd),
     ("remove", remove_plugin_cmd),
+    ("check", check_plugin_cmd),
 ];
 
 pub fn command(args: &[String]) -> i32 {
@@ -780,6 +784,37 @@ fn doctor(rest: &[String]) -> Result<i32, String> {
     Ok(0)
 }
 
+/// The function that `check` is asked to call once, with the data made up for it (`--call NAME`, `--with JSON`, which is null when it is left out).
+fn check_ask(args: &Args) -> Result<Option<crate::plugin_check::Ask>, String> {
+    match (args.option(&["--call"]), args.option(&["--with"])) {
+        (None, None) => Ok(None),
+        (None, Some(_)) => Err("`--with` goes with `--call NAME`: it is the data that the function is called with".to_string()),
+        (Some(function), with) => {
+            let with = match with {
+                Some(text) => serde_json::from_str(text).map_err(|error| format!("`--with` is not JSON ({error})"))?,
+                None => serde_json::Value::Null,
+            };
+            Ok(Some(crate::plugin_check::Ask { function: function.to_string(), with }))
+        }
+    }
+}
+
+/// `cursio plugin check DIR`: the folder is loaded and drawn once (`plugin_check`), and the command ends with 1 when the report has a problem.
+fn check_plugin_cmd(rest: &[String]) -> Result<i32, String> {
+    let args = Args::read(rest, &["--json"], &["--call", "--with"])?;
+    let [folder] = args.words.as_slice() else {
+        return Err("which folder? `cursio plugin check DIR [--call NAME [--with JSON]] [--json]`".to_string());
+    };
+    let ask = check_ask(&args)?;
+    let report = crate::plugin_check::check_folder(std::path::Path::new(folder), ask.as_ref());
+    if args.flag(&["--json"]) {
+        println!("{}", serde_json::to_string_pretty(&report.json()).map_err(|error| error.to_string())?);
+    } else {
+        print!("{}", report.words());
+    }
+    Ok(if report.ok { 0 } else { 1 })
+}
+
 fn new_plugin(rest: &[String]) -> Result<i32, String> {
     if rest.iter().any(|w| w == "--skill") {
         print!("{}", crate::plugin_scaffold::plugin_authoring_guide_md());
@@ -1274,7 +1309,7 @@ mod tests {
             names,
             vec![
                 "list", "enable", "disable", "reload", "logs", "doctor", "new", "build", "dev", "run", "install",
-                "update", "rollback", "outdated", "search", "remove"
+                "update", "rollback", "outdated", "search", "remove", "check"
             ]
         );
 
@@ -1497,3 +1532,8 @@ mod table_tests;
 #[cfg(test)]
 #[path = "plugin_cmd_luau_tests.rs"]
 mod plugin_cmd_luau_tests;
+
+// What `check` reads from the command line and the code it ends with (b2709).
+#[cfg(test)]
+#[path = "plugin_cmd_check_tests.rs"]
+mod plugin_cmd_check_tests;

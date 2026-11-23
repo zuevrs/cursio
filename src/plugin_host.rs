@@ -226,6 +226,9 @@ pub mod remove;
 mod turn_asks;
 pub mod luau_files;
 pub mod luau_kind;
+// The door that the Luau code of a folder under check is given: the engine's own answer to its calls (b2709).
+#[cfg(feature = "luau")]
+pub(crate) mod luau_door;
 
 const KNOWN_TOP_KEYS: &[&str] = &[
     "id",
@@ -1436,6 +1439,9 @@ pub struct PluginSlot {
     pub places: BTreeMap<String, PlaceFlow>,
     /// Whether the log of this plugin has been told that it may not fill places (`places::Denied`): once, however many times it asks.
     pub place_denial_logged: bool,
+    /// Where the pictures that this plugin sends are kept, when that is not `picture::kept_dir()`: a check of a folder keeps them in a folder of its own and takes it away
+    /// (`plugin_check`), so that a check changes nothing of what the person has.
+    pub kept: Option<PathBuf>,
 }
 
 /// Active 20-second post-update health watch on a restarted plugin.
@@ -1506,6 +1512,7 @@ impl PluginSlot {
             strikes: crate::turn_check::Strikes::default(),
             places: BTreeMap::new(),
             place_denial_logged: false,
+            kept: None,
         }
     }
 
@@ -1515,6 +1522,11 @@ impl PluginSlot {
             return &self.runtime_panels;
         }
         self.manifest.as_ref().map(|manifest| manifest.panels.as_slice()).unwrap_or(&[])
+    }
+
+    /// Where the pictures that this plugin sends are kept: the folder of Cursio's data, unless a check gave it a folder of its own (`kept`).
+    fn kept_dir(&self) -> PathBuf {
+        self.kept.clone().unwrap_or_else(picture::kept_dir)
     }
 
     /// What the person sees this plugin called: its name, else its folder's.
@@ -1542,10 +1554,10 @@ impl PluginSlot {
     /// turn all the same (so that a plugin that sends nothing else stays within ten a second), and shows a toast at most once in
     /// five seconds.
     fn push_panel(&mut self, panel: &str, doc: &Value, now: Instant, effects: &mut Vec<EngineEffect>) -> Result<(), (String, String)> {
-        let (plugin, name) = (self.id.clone(), self.shown_name());
+        let (plugin, name, kept) = (self.id.clone(), self.shown_name(), self.kept_dir());
         let flow = self.panels.entry(panel.to_string()).or_default();
         flow.last_sent = Some(now);
-        match tsp::panel::news_with_pictures(doc, &self.dir, &picture::kept_dir()) {
+        match tsp::panel::news_with_pictures(doc, &self.dir, &kept) {
             Ok(news) => {
                 flow.shown = true;
                 effects.push(EngineEffect::PanelNews { plugin, panel: panel.to_string(), news });
@@ -1603,7 +1615,7 @@ impl PluginSlot {
     /// Reads a chip and, when it is good, tells the windows; takes the chip away from them when there is none. A chip that is not taken leaves the last good one, takes its turn
     /// all the same (so that a plugin that sends nothing else stays within ten a second), and shows a toast at most once in five seconds.
     fn push_place(&mut self, place: &str, data: Option<&PlaceSpec>, now: Instant, effects: &mut Vec<EngineEffect>) -> Result<(), (String, String)> {
-        let (plugin, name) = (self.id.clone(), self.shown_name());
+        let (plugin, name, kept) = (self.id.clone(), self.shown_name(), self.kept_dir());
         let flow = self.places.entry(place.to_string()).or_default();
         let Some(spec) = data else {
             if std::mem::take(&mut flow.shown) {
@@ -1613,7 +1625,7 @@ impl PluginSlot {
             return Ok(());
         };
         flow.last_sent = Some(now);
-        match spec.settle(&self.dir, &picture::kept_dir()) {
+        match spec.settle(&self.dir, &kept) {
             Ok(chip) => {
                 flow.shown = true;
                 effects.push(EngineEffect::PlaceSet { plugin, place: place.to_string(), chip: Some(chip) });

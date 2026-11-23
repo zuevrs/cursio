@@ -5,9 +5,12 @@
 
 use std::fmt;
 
-use crate::plugin_proto::{ERR_BAD_PARAMS, ERR_CAP_REACHED, ERR_REFUSED, ERR_TIMEOUT, ERR_UNKNOWN_METHOD};
+use crate::plugin_proto::{ERR_BAD_PARAMS, ERR_CAP_REACHED};
+#[cfg(test)]
+use crate::plugin_proto::{ERR_REFUSED, ERR_TIMEOUT, ERR_UNKNOWN_METHOD};
 use crate::tsp::panel::Refused;
 
+#[cfg(test)]
 use super::Failure;
 
 /// A code of the protocol and the words that go with it. The text of a Lua error that the host raised is `Display`: `code: words`.
@@ -36,7 +39,8 @@ pub fn of_door((code, words): (String, String)) -> Told {
 
 /// What a VM that did not give a value comes to. A script that ran past its deadline is `timeout`, as a program that did not answer is; a VM that ran out of memory has
 /// reached a cap; a function the plugin does not have is an unknown method; a value that could not cross is bad parameters. The rest is `refused`: the host had no answer
-/// to give (the script failed, the folder could not be used, a call is already running, the VM is gone).
+/// to give (the script failed, the folder could not be used, a call is already running, the VM is gone). The supervisor words a failure with it (`runner`).
+#[cfg(test)]
 pub fn of_failure(failure: &Failure) -> Told {
     let code = match failure {
         Failure::Deadline => ERR_TIMEOUT,

@@ -114,9 +114,10 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
        cursio machine update NAME [--json]
                               put this build of Cursio on the Computer NAME over ssh when what runs there is another build, and say
                               which build was there and whether anything was sent
-       cursio plugin new|build|dev|run|install|update|rollback|outdated|search|list|enable|disable|remove|reload|logs|doctor [ID] [--json] [--machine NAME]
-                              write, build, get and steer plugins; `cursio plugin --help` has the flags of each and `cursio plugin --skill`
-                              prints the guide for an agent that writes one
+       cursio plugin new|build|dev|run|install|update|rollback|outdated|search|list|enable|disable|remove|reload|logs|doctor|check [ID] [--json] [--machine NAME]
+                              write, build, get and steer plugins; `check DIR [--call NAME [--with JSON]]` loads a folder before it is installed
+                              and says what its code drew; `cursio plugin --help` has the flags of each and `cursio plugin --skill` prints
+                              the guide for an agent that writes one
        cursio ... --machine NAME
                               any of the above, about another computer's panes
 ";
