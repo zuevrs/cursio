@@ -1513,12 +1513,13 @@ pub(super) fn turn_counts<'a>(items: &'a [Item], footer: usize, cwd: &str) -> Ve
 }
 /// What is done about a turn that did not end well: the same message is said again.
 pub(super) fn retry_button(theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    retry_button_as(false, theme, view, cx)
+}
+
+/// `retry_button`, filled as the one thing to do (`primary`, `error_look`) where it is the first way out of the card of a failed turn (`failure_ways`).
+pub(super) fn retry_button_as(primary: bool, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let view = view.clone();
-    let look = ButtonCustomVariant::new(cx)
-        .color(crate::design::fill(&theme, crate::design::Tone::Raised))
-        .foreground(theme.text)
-        .hover(theme.pill_hover)
-        .active(crate::design::press(&theme));
+    let look = error_look(primary, &theme, cx);
     named(
         Button::new("chat-retry")
             .label(chat_states::words::TRY_AGAIN)
@@ -1578,11 +1579,26 @@ pub(super) fn continue_button(theme: Theme, view: &WeakEntity<ChatView>, cx: &Ap
 
 /// A button of an error row as `retry_button` is: the same raised step of the pane, the same size, nothing that it does yet.
 pub(super) fn error_button(button: Button, theme: Theme, cx: &App) -> Button {
-    let look = ButtonCustomVariant::new(cx)
-        .color(crate::design::fill(&theme, crate::design::Tone::Raised))
+    error_button_as(button, false, theme, cx)
+}
+
+/// What an error row's pill is filled with: the raised step of the pane or, for the first way out of the card of a failed turn, the fill and the ink of the primary button
+/// (`design::primary`), the one bright pill that Cursor's own card has for its one way on (b2587).
+fn error_look(primary: bool, theme: &Theme, cx: &App) -> ButtonCustomVariant {
+    if primary {
+        let fills = crate::design::primary(theme);
+        return ButtonCustomVariant::new(cx).color(fills.fill).foreground(fills.ink).hover(fills.hover).active(fills.pressed);
+    }
+    ButtonCustomVariant::new(cx)
+        .color(crate::design::fill(theme, crate::design::Tone::Raised))
         .foreground(theme.text)
         .hover(theme.pill_hover)
-        .active(crate::design::press(&theme));
+        .active(crate::design::press(theme))
+}
+
+/// `error_button`, filled as the one thing to do where `primary` (see `error_look`).
+pub(super) fn error_button_as(button: Button, primary: bool, theme: Theme, cx: &App) -> Button {
+    let look = error_look(primary, &theme, cx);
     button
         .custom(look)
         .compact()
@@ -1644,6 +1660,8 @@ pub(super) fn failure_ways(this: &ChatView, ix: usize, words: &str, who: &str, m
     }
     for action in offered {
         let label = action.label();
+        // The first way out is the one thing to do and is the bright pill (`error_look`); the second is the raised pill it was.
+        let first = action_els.is_empty();
         match action {
             chat_states::Action::SwitchModel => {
                 // The menu is the one of the chip of the model: the models that the agent has, without how much it thinks. An agent that
@@ -1652,20 +1670,20 @@ pub(super) fn failure_ways(this: &ChatView, ix: usize, words: &str, who: &str, m
                 match chat_options::footer(who, &settings).model.filter(|control| !control.rows.is_empty()) {
                     Some(control) => {
                         let live = this.card_theme.clone();
-                        let chip = error_button(Button::new(("chat-error-model", ix)).label(label), theme, cx)
+                        let chip = error_button_as(Button::new(("chat-error-model", ix)).label(label), first, theme, cx)
                             .key_context(crate::controls::stop_context("chat-error-model"))
                             .dropdown_caret(true)
                             .dropdown_framed(Anchor::BottomLeft, model_menu::list_menu(model_menu::Part::Model, &control, live, view));
                         action_els.push(named(div().flex_none().child(chip), || "chat-error-model".to_string()).into_any_element());
                     }
-                    None => action_els.push(retry_button(theme, view, cx)),
+                    None => action_els.push(retry_button_as(first, theme, view, cx)),
                 }
             }
             chat_states::Action::SwitchAccount { profile } => {
                 let view = view.clone();
                 action_els.push(
                     named(
-                        error_button(Button::new(("chat-error-switch-account", ix)).label(label), theme, cx).key_context(crate::controls::stop_context("chat-error-switch-account")).on_click(move |_: &ClickEvent, _, cx| {
+                        error_button_as(Button::new(("chat-error-switch-account", ix)).label(label), first, theme, cx).key_context(crate::controls::stop_context("chat-error-switch-account")).on_click(move |_: &ClickEvent, _, cx| {
                             view.update(cx, |this, cx| this.switch_account_and_carry_on(profile.clone(), cx)).ok();
                         }),
                         || "chat-error-switch-account".to_string(),
@@ -1677,7 +1695,7 @@ pub(super) fn failure_ways(this: &ChatView, ix: usize, words: &str, who: &str, m
                 let view = view.clone();
                 action_els.push(
                     named(
-                        error_button(Button::new(("chat-error-sign-in", ix)).label(label), theme, cx).key_context(crate::controls::stop_context("chat-error-sign-in")).on_click(move |_: &ClickEvent, _, cx| {
+                        error_button_as(Button::new(("chat-error-sign-in", ix)).label(label), first, theme, cx).key_context(crate::controls::stop_context("chat-error-sign-in")).on_click(move |_: &ClickEvent, _, cx| {
                             view.update(cx, |_, cx| cx.emit(ChatEvent::OpenTerminal)).ok();
                         }),
                         || "chat-error-sign-in".to_string(),
@@ -1691,7 +1709,7 @@ pub(super) fn failure_ways(this: &ChatView, ix: usize, words: &str, who: &str, m
                 let view = view.clone();
                 action_els.push(
                     named(
-                        error_button(Button::new(("chat-error-new-thread", ix)).label(label), theme, cx).key_context(crate::controls::stop_context("chat-error-new-thread")).on_click(move |_: &ClickEvent, _, cx| {
+                        error_button_as(Button::new(("chat-error-new-thread", ix)).label(label), first, theme, cx).key_context(crate::controls::stop_context("chat-error-new-thread")).on_click(move |_: &ClickEvent, _, cx| {
                             view.update(cx, |this, cx| this.new_thread_with_summary(cx)).ok();
                         }),
                         || "chat-error-new-thread".to_string(),
@@ -1705,7 +1723,7 @@ pub(super) fn failure_ways(this: &ChatView, ix: usize, words: &str, who: &str, m
                 let (view, id) = (view.clone(), next.as_ref().map(|next| next.id.clone()).unwrap_or_default());
                 action_els.push(
                     named(
-                        error_button(Button::new(("chat-limit-continue", ix)).label(label), theme, cx).key_context(crate::controls::stop_context("chat-limit-continue")).on_click(move |_: &ClickEvent, _, cx| {
+                        error_button_as(Button::new(("chat-limit-continue", ix)).label(label), first, theme, cx).key_context(crate::controls::stop_context("chat-limit-continue")).on_click(move |_: &ClickEvent, _, cx| {
                             view.update(cx, |_, cx| cx.emit(ChatEvent::PickAgent { id: id.clone(), alt: false })).ok();
                         }),
                         || "chat-limit-continue".to_string(),
@@ -1713,7 +1731,7 @@ pub(super) fn failure_ways(this: &ChatView, ix: usize, words: &str, who: &str, m
                     .into_any_element(),
                 );
             }
-            chat_states::Action::TryAgain => action_els.push(retry_button(theme, view, cx)),
+            chat_states::Action::TryAgain => action_els.push(retry_button_as(first, theme, view, cx)),
         }
     }
     // The limit line's second, quiet action (b2064): `Resume at 18:40` asks the window to go on by itself when the limit resets, and once it is asked for the line reads
@@ -1789,7 +1807,21 @@ const MONO_EM: f32 = 0.64;
 /// the width, not a measure of the layout, as `user_fold` is, so that `more` is the same in every frame; it counts at the widest glyph, so a text that is cut
 /// always has its `more`.
 pub(super) fn details_need_more(details: &str, width: f32) -> bool {
-    let per_line = ((width / (MONO_EM * (THREAD_META - 0.5))).floor() as usize).max(1);
+    lines_over(details, width, MONO_EM)
+}
+
+/// The widest that a glyph of the window's own face is, in ems: the 0.6 that `MONO_EM` stands over.
+const SENTENCE_EM: f32 = 0.6;
+
+/// `details_need_more` for a sentence that is drawn in the window's own face (`chat_states::reads_as_a_sentence`), whose glyphs are narrower than the mono font's: counted at
+/// the widest that the face has, so that a sentence that fits in its three lines has no `more` that would open nothing.
+pub(super) fn sentence_needs_more(details: &str, width: f32) -> bool {
+    lines_over(details, width, SENTENCE_EM)
+}
+
+/// Whether `details` take more than `ERROR_TEXT_LINES` lines in `width` points where a glyph is at most `em` ems wide.
+fn lines_over(details: &str, width: f32, em: f32) -> bool {
+    let per_line = ((width / (em * (THREAD_META - 0.5))).floor() as usize).max(1);
     details.trim_end().lines().map(|line| line.chars().count().div_ceil(per_line).max(1)).sum::<usize>() > ERROR_TEXT_LINES
 }
 

@@ -155,7 +155,7 @@ impl Workspace {
     /// card knows the agent and the form that is being opened, which is the form the pane is in, so a press that goes back from there carries the
     /// conversation as one from a pane that is known does; without it the Thread came back WITHOUT the line that was typed on the screen. A pane that
     /// is not switched has no card to say it.
-    fn switch_on_its_way(&self, id: PaneId, cx: &gpui_kit::App) -> Option<Switch> {
+    pub(super) fn switch_on_its_way(&self, id: PaneId, cx: &gpui_kit::App) -> Option<Switch> {
         let pane = self.panes.get(&id)?;
         let held = pane.switching.as_ref()?;
         let terminal = pane.terminal.read(cx);

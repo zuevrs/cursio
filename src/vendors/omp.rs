@@ -585,19 +585,32 @@ pub(crate) fn omp_every_session(product: Product, home: &Path, now: SystemTime, 
     }
     files.sort_by_key(|file| std::cmp::Reverse(file.0));
     let mut found = Vec::new();
+    let mut continued = std::collections::HashSet::new();
     for (at, path) in files.into_iter().take_while(|(at, _)| reach.takes(*at)) {
         if found.len() >= most {
             break;
         }
-        // Being written to: that session is going on.
-        if !going && now.duration_since(at).is_ok_and(|ago| ago < LIVE) {
+        // Being written to: that session is going on. Its head is read all the same, for the file that it goes on with is the conversation's row.
+        let going_on = !going && now.duration_since(at).is_ok_and(|ago| ago < LIVE);
+        let Some(head) = omp_head_to(&path, product, reach.head()) else { continue };
+        continued.extend(head.continues.clone().filter(|_| product == Product::Omp));
+        if going_on {
             continue;
         }
-        let Some(head) = omp_head_to(&path, product, reach.head()) else { continue };
         let (Some(id), Some(cwd), Some(title)) = (head.id, head.cwd, head.title) else { continue };
         found.push(Past { product, id, title, cwd, at, file: Some(path), archived: false, named: false });
     }
-    found
+    one_row_to_a_conversation(found, &continued)
+}
+
+/// The sessions without the ones that another file goes on with: omp 19 writes a conversation on in a NEW file (a header with `continuationOf`) when the file it was
+/// in is held by another program, so one conversation is in two files or more, and the list has ONE row for it: the newest file's, with its title and its time. `continued` is
+/// every id that some header read says a file goes on with, the file of a session that is being written to included.
+fn one_row_to_a_conversation(found: Vec<Past>, continued: &std::collections::HashSet<String>) -> Vec<Past> {
+    if continued.is_empty() {
+        return found;
+    }
+    found.into_iter().filter(|past| !continued.contains(&past.id)).collect()
 }
 
 /// The sessions of omp, or of pi, of a project that are not being written to. Both keep
@@ -655,19 +668,22 @@ pub(crate) fn omp_sessions(product: Product, roots: &[PathBuf], home: &Path, now
     }
     files.sort_by_key(|file| std::cmp::Reverse(file.0));
     let mut found = Vec::new();
+    let mut continued = std::collections::HashSet::new();
     for (at, path) in files.into_iter().take_while(|(at, _)| reach.takes(*at)).take(reach.files) {
-        // Being written to: that session is going on.
-        if !going && now.duration_since(at).is_ok_and(|ago| ago < LIVE) {
+        // Being written to: that session is going on. Its head is read all the same, for the file that it goes on with is the conversation's row.
+        let going_on = !going && now.duration_since(at).is_ok_and(|ago| ago < LIVE);
+        let Some(head) = omp_head_to(&path, product, reach.head()) else { continue };
+        continued.extend(head.continues.clone().filter(|_| product == Product::Omp));
+        if going_on {
             continue;
         }
-        let Some(head) = omp_head_to(&path, product, reach.head()) else { continue };
         let (Some(id), Some(cwd), Some(title)) = (head.id, head.cwd, head.title) else { continue };
         if !within(roots, &cwd) {
             continue;
         }
         found.push(Past { product, id, title, cwd, at, file: Some(path), archived: false, named: false });
     }
-    found
+    one_row_to_a_conversation(found, &continued)
 }
 
 /// What the first lines of a session of omp or pi say: its id and where it was, and
@@ -676,6 +692,9 @@ pub(crate) struct OmpHead {
     pub(crate) id: Option<String>,
     pub(crate) cwd: Option<PathBuf>,
     pub(crate) title: Option<String>,
+    /// The id of the session whose conversation this file goes on with, as omp 19 writes it into the header (`continuationOf`): the file that a session was
+    /// written on in when the first was held by another program. A copy that Cursio makes for a fork or a side says `parentSession` and is no such file.
+    pub(crate) continues: Option<String>,
 }
 
 /// What is verified of pi from a real Pi 0.73.1 session (`src/sessions/pi_0.73.1_real_session.jsonl`) and from
@@ -692,7 +711,7 @@ pub(crate) fn omp_head(path: &Path, product: Product) -> Option<OmpHead> {
 
 /// The same, reading no more than `limit` bytes of the file.
 pub(crate) fn omp_head_to(path: &Path, product: Product, limit: u64) -> Option<OmpHead> {
-    let mut head = OmpHead { id: None, cwd: None, title: None };
+    let mut head = OmpHead { id: None, cwd: None, title: None, continues: None };
     let mut asked_first = None;
     let mut named = None;
     for line in head_lines(path, limit)? {
@@ -714,6 +733,7 @@ pub(crate) fn omp_head_to(path: &Path, product: Product, limit: u64) -> Option<O
             Some("session") => {
                 head.id = report.get("id").and_then(Value::as_str).map(str::to_string);
                 head.cwd = report.get("cwd").and_then(Value::as_str).filter(|cwd| crate::os_paths::is_rooted(cwd)).map(PathBuf::from);
+                head.continues = report.get("continuationOf").and_then(Value::as_str).filter(|of| !of.is_empty()).map(str::to_string);
             }
             Some("session_info") if product == Product::Pi => {
                 named = report.get("name").and_then(Value::as_str).and_then(title_of);

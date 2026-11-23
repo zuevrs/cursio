@@ -876,6 +876,9 @@ pub struct Engine {
     /// The first lines the agent printed besides its messages, which say why it did not come up better than the last ones do: a
     /// stack trace ends in its frames and begins with what went wrong.
     first_printed: Vec<String>,
+    /// The session that omp said it opened in place of the one it was asked for, because the conversation went on in another file (`omp_redirect`):
+    /// kept apart from the lines above, which are cut to a few and would lose it behind others. The session that omp then answers with is the Thread's own.
+    omp_went_to: Option<String>,
     /// A session that was asked for could not be gone back to, and a window shows why: the program stays, for the window to
     /// let go of it (see `fatal`).
     stays: bool,
@@ -1112,6 +1115,7 @@ impl Engine {
             replay_failed: None,
             preview: None,
             first_printed: Vec::new(),
+            omp_went_to: None,
             stays: false,
             retry_at: None,
             retries: 0,
@@ -1225,6 +1229,14 @@ impl Engine {
                     // saves them, and an agent that fails on its key often prints it. What is looked at is a little more than what is
                     // kept, so that a key that stands at the bound is whole to the redaction before the line is cut.
                     let plain = inert(&line);
+                    // omp that opened another file than the one it was asked for says which, before it answers (`omp_redirect`): read from the line as it
+                    // came, for the redaction below may take an id for a key.
+                    if self.opts.omp_rpc
+                        && self.before_session()
+                        && let Some(target) = omp_redirect::resumed_in(&plain)
+                    {
+                        self.omp_went_to = Some(target.to_string());
+                    }
                     let looked_at = crate::graphemes::head(&plain, MOST_LOG_LINE * 4);
                     let line = crate::graphemes::head(&crate::report::redact(looked_at), MOST_LOG_LINE).to_string();
                     if self.first_printed.len() < FIRST_PRINTED {

@@ -493,6 +493,11 @@ impl Engine {
                     (None, None) => None,
                 };
                 if let Some(note_text) = msg {
+                    // omp that saves to another file, because the one it was in is held by another process, says so in a notice; the Thread goes on in the new file
+                    // and shows no word of it (no file name, no id): the person did nothing and has nothing to do (`omp_redirect`). omp's failures to write are other words.
+                    if omp_redirect::is_write_redirect(&note_text) {
+                        return;
+                    }
                     // Red is for what failed: a warning is a note like the others.
                     let bad = matches!(text(update, "level").or_else(|| text(update, "severity")), Some("error" | "fatal"));
                     if bad && note_text.starts_with(omp_rpc::COMPACTION_FAILED) {

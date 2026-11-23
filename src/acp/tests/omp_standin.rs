@@ -11,6 +11,10 @@
 //! - where it is told which folder it files its sessions in (`files_in_folder`, fix174: omp started in `~` moves to `/tmp` and files under
 //!   `--private-tmp--`), a `switch_session` to a real file of THAT folder opens it (its header's id, its messages), and one to a real file of another
 //!   folder answers `cancelled`, as C54 measured.
+//! - omp 19 (read from its program with `strings`, not run): a session whose conversation went on in another file (a file whose header says
+//!   `continuationOf` it) is not opened by `--resume`; the newest file of the chain is, and omp says so on its error output in one of four wordings
+//!   (`Redirect`); and a session that another process holds is saved on in a NEW file at the first write, with a `notice` frame and the same words on the
+//!   error output (`FakeOmp::saves_elsewhere`).
 
 use super::*;
 use crate::acp::omp_rpc::OmpRpcBridge;
@@ -26,6 +30,9 @@ pub(super) struct OmpSession {
     pub(super) file: String,
     /// What was said in it, in order: a role and the words.
     pub(super) said: Vec<(&'static str, String)>,
+    /// The id of the session that this file goes on with (`continuationOf` in omp 19's header): its entries are the other's, and the other is no longer
+    /// written to.
+    pub(super) continues: Option<String>,
 }
 
 impl OmpSession {
@@ -35,6 +42,40 @@ impl OmpSession {
             folder: folder.to_path_buf(),
             file: format!("/home/p/.omp/agent/sessions/{}/2026-11-02T10-00-00-000Z_{id}.jsonl", crate::sessions::omp_folder(folder)),
             said: said.iter().map(|(role, words)| (*role, words.to_string())).collect(),
+            continues: None,
+        }
+    }
+
+    /// The same, as the file that goes on with the session `id`.
+    pub(super) fn continuing(mut self, id: &str) -> OmpSession {
+        self.continues = Some(id.to_string());
+        self
+    }
+}
+
+/// How omp 19 words its line about the file it went on in (`Mte` of its program): by how the two files relate, and how many there are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Redirect {
+    /// `Session OLD went on in NEW; resuming NEW.` (one other file)
+    WentOn,
+    /// `Session NEW, which OLD continues, has the newest turn of their conversation; resuming NEW.`
+    Earlier,
+    /// `Session NEW, another copy of the conversation in OLD, has its newest turn; resuming NEW.`
+    Other,
+    /// `Session OLD went on in 2 other files; resuming the one with the newest turn, NEW.`
+    Many,
+}
+
+impl Redirect {
+    pub(super) const ALL: [Redirect; 4] = [Redirect::WentOn, Redirect::Earlier, Redirect::Other, Redirect::Many];
+
+    pub(super) fn line(self, asked: &OmpSession, opened: &OmpSession) -> String {
+        let (old, new) = (&asked.file, &opened.file);
+        match self {
+            Redirect::WentOn => format!("Session {old} went on in {new}; resuming {new}."),
+            Redirect::Earlier => format!("Session {new}, which {old} continues, has the newest turn of their conversation; resuming {new}."),
+            Redirect::Other => format!("Session {new}, another copy of the conversation in {old}, has its newest turn; resuming {new}."),
+            Redirect::Many => format!("Session {old} went on in 2 other files; resuming the one with the newest turn, {new}."),
         }
     }
 }
@@ -80,6 +121,12 @@ pub(super) struct FakeOmp {
     /// they were asked for. `Wired::release_held` says them.
     holds: Vec<&'static str>,
     held: Vec<String>,
+    /// How it words the line about the file it went on in, when `--resume` named a session that another file continues.
+    pub(super) wording: Redirect,
+    /// What it said on its error output at its start and the engine has not heard yet.
+    printed: Vec<String>,
+    /// The session that `--resume` named and the file of the same conversation that it opened instead.
+    went_on: Option<(OmpSession, OmpSession)>,
 }
 
 /// What omp 18.16.0 answers in place of a frame that is over the 1 MiB of protocol 1 (the text of its program, read with `strings`).
@@ -108,14 +155,58 @@ impl FakeOmp {
             commands: Vec::new(),
             holds: Vec::new(),
             held: Vec::new(),
+            wording: Redirect::WentOn,
+            printed: Vec::new(),
+            went_on: None,
         };
         if let Some(asked) = asked {
-            match omp.kept.iter().find(|one| one.id == asked || one.id.starts_with(&asked) || one.file == asked) {
-                Some(found) => omp.current = found.clone(),
+            match omp.kept.iter().find(|one| one.id == asked || one.id.starts_with(&asked) || one.file == asked).cloned() {
+                Some(found) => {
+                    let newest = omp.newest_of(&found);
+                    if newest.id != found.id {
+                        omp.went_on = Some((found, newest.clone()));
+                    }
+                    omp.current = newest;
+                }
                 None => omp.ended = Some((1, not_found_line(&asked))),
             }
         }
         omp
+    }
+
+    /// The newest file of the conversation that `from` is in: the one that continues it, and the one that continues that.
+    fn newest_of(&self, from: &OmpSession) -> OmpSession {
+        let mut newest = from.clone();
+        for _ in 0..self.kept.len() {
+            match self.kept.iter().find(|one| one.continues.as_deref() == Some(newest.id.as_str())) {
+                Some(next) => newest = next.clone(),
+                None => break,
+            }
+        }
+        newest
+    }
+
+    /// The session that omp is in now.
+    pub(super) fn now_in(&self) -> &OmpSession {
+        &self.current
+    }
+
+    /// omp saves to a NEW file from now on, because the session it is in is held by another process (`reason`: `open-elsewhere`, `replaced` or
+    /// `contested`, the three that its program words): the new file goes on with the old, with the same entries, and omp says so as a `notice` frame and, in
+    /// the same words, on its error output. Returns the frame and the line.
+    pub(super) fn saves_elsewhere(&mut self, reason: &str, new_id: &str) -> (String, String) {
+        let old = self.current.clone();
+        let mut new = OmpSession::new(new_id, &old.folder, &[]).continuing(&old.id);
+        new.said = old.said.clone();
+        let (from, to) = (&old.file, &new.file);
+        let words = match reason {
+            "open-elsewhere" => format!("Session {from} is open for writing in another omp process, so this session now saves to {to} instead of mixing its entries into that file."),
+            "replaced" => format!("Session {from} changed on disk and no longer reads as this session; it is left untouched and this session now saves to {to}."),
+            _ => format!("Another program kept writing to session {from}; it is left to that writer and this session now saves to {to}."),
+        };
+        self.kept.push(new.clone());
+        self.current = new;
+        (json!({"type": "notice", "level": "warning", "message": words, "source": "session-persistence"}).to_string(), words)
     }
 
     /// The folder omp works in once it has started (omp 18.14.0, C54 of the real checks of 2026-11-02): the one its own flag `--cwd` names, in
@@ -167,7 +258,7 @@ impl FakeOmp {
             }
         }
         let folder = made_in.filter(|_| self.reads_headers).unwrap_or_else(|| self.folder.clone());
-        Some(OmpSession { id: id?, folder, file: path.to_string(), said })
+        Some(OmpSession { id: id?, folder, file: path.to_string(), said, continues: None })
     }
 
     /// omp is slow to answer these commands: each answer is kept until `Wired::release_held`, and every other command is answered at once.
@@ -318,9 +409,16 @@ impl Wired {
         let started = crate::acp::cli::command_to_start(&options);
         let mut omp = FakeOmp::start(&folder, kept, &started);
         setup(&mut omp);
+        if let Some((asked, opened)) = omp.went_on.take() {
+            omp.printed.push(omp.wording.line(&asked, &opened));
+        }
         let bridge = OmpRpcBridge::for_command(&started);
         let mut wired = Wired { talk: Talk::new(options), bridge, omp, fed: 0 };
         wired.talk.ev(Ev::Start);
+        // What omp printed at its start is on the error output before its first frame is answered.
+        for line in std::mem::take(&mut wired.omp.printed) {
+            wired.talk.ev(Ev::Log(line));
+        }
         wired.run();
         if let Some((code, words)) = wired.omp.ended.clone() {
             wired.talk.ev(Ev::Log(words));
@@ -361,6 +459,20 @@ impl Wired {
     /// What the window has been told, taken.
     pub(super) fn heard(&mut self) -> Vec<chat::Event> {
         self.talk.heard()
+    }
+
+    /// omp says a frame that nobody asked for (a `notice`): it goes through the bridge, and what the engine says of it goes back.
+    pub(super) fn omp_says(&mut self, frame: &str) {
+        let (more, told) = self.bridge.from_rpc(frame);
+        self.deliver(more, told);
+        self.run();
+    }
+
+    /// omp saves on in a new file (`FakeOmp::saves_elsewhere`) and the engine hears both ways that omp says it: the notice and the error output.
+    pub(super) fn omp_saves_elsewhere(&mut self, reason: &str, new_id: &str) {
+        let (frame, line) = self.omp.saves_elsewhere(reason, new_id);
+        self.talk.ev(Ev::Log(line));
+        self.omp_says(&frame);
     }
 
     /// What omp kept back (`FakeOmp::hold`) is said now, in the order that it was asked for: the answers go through the bridge as they would have, late,

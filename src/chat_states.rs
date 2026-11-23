@@ -53,7 +53,7 @@ const S5: f32 = 24.0;
 const META: f32 = crate::chat_ui::THREAD_META;
 const ROW: f32 = crate::chat_ui::THREAD_ROW;
 const PROSE: f32 = crate::chat_ui::PROSE;
-/// How high the buttons of a card of these states are (`look_button`): the band of an ended Thread keeps its padding to the row that the field is at rest by it.
+/// How high the buttons of a card of these states are (`look_button_as`): the band of an ended Thread keeps its padding to the row that the field is at rest by it.
 const BUTTON: f32 = 28.0;
 /// How many lines of what the program printed the fold of a failure holds.
 const MOST_DETAILS: usize = 8;
@@ -545,6 +545,28 @@ fn with_agent(who: &str, line: &str) -> String {
         Some(rest) => format!("{who}{rest}"),
         None => line.to_string(),
     }
+}
+
+/// What a pill of the card is filled with when it is no more than a tone: the tone's fill at rest, pointed at and pressed, and the text's own ink on it.
+fn tone_fills(theme: &Theme, tone: Tone) -> design::Fills {
+    design::Fills { fill: design::fill(theme, tone), hover: design::hover(theme, tone), pressed: design::pressed(theme, tone), ink: theme.text }
+}
+
+/// What was being done when the Thread did not open, in plain words: the first thing under `Details` (b2587), above what the program printed, which begins with a
+/// path of its own folder as often as not and is no first word for a person. A session that was asked for again is gone back to; with none, a Thread is started.
+fn doing_line(resuming: bool) -> String {
+    if resuming { tr!("Going back to this Thread").to_string() } else { tr!("Starting a new Thread").to_string() }
+}
+
+/// Whether `text`, what a program or a service said of a failure, is a sentence and not a dump: one line of three words or more that ends as a sentence does and has
+/// nothing in it that is copied rather than read (a bracket, a brace, a bar, a slash, a backquote). The card of a failed turn draws such a line in the window's own face, as
+/// Cursor's card has its second line as plain words (b2587), and everything else in the mono one.
+pub fn reads_as_a_sentence(text: &str) -> bool {
+    let text = text.trim();
+    text.lines().count() == 1
+        && text.ends_with(['.', '!', '?'])
+        && text.split_whitespace().count() >= 3
+        && !text.contains(['{', '}', '[', ']', '<', '>', '|', '\\', '/', '`', '=', '~'])
 }
 
 /// How many conversation items have arrived so far during a session replay, and the total expected when known.
@@ -1155,16 +1177,12 @@ impl States {
         widgets::disc(size, crate::mark::auto_rgb(who), face, None, theme)
     }
 
-    /// A button as the states draw them, without what it does. `tone` is what it is filled as: raised, on the list's own ground; sunken,
-    /// on a card that is raised itself (the band of an ended Thread: in light a raised button on it is as white as the card).
-    fn look_button(&self, name: impl Into<SharedString>, label: &'static str, tone: Tone, cx: &mut Context<Self>) -> Button {
+    /// A button as the states draw them, without what it does, filled as `fills` say: `tone_fills` of a tone (raised, on the list's own ground; sunken, on a card that
+    /// is raised itself: the band of an ended Thread, where in light a raised button is as white as the card) or `design::primary` for the one thing to do, which is
+    /// what the first way of the card of a Thread that did not open is (Cursor's card has one bright pill and the rest as words; b2587).
+    fn look_button_as(&self, name: impl Into<SharedString>, label: &'static str, fills: design::Fills, cx: &mut Context<Self>) -> Button {
         let name: SharedString = name.into();
-        let Look { theme, .. } = self.look;
-        let look = ButtonCustomVariant::new(cx)
-            .color(design::fill(&theme, tone))
-            .foreground(theme.text)
-            .hover(design::hover(&theme, tone))
-            .active(design::pressed(&theme, tone));
+        let look = ButtonCustomVariant::new(cx).color(fills.fill).foreground(fills.ink).hover(fills.hover).active(fills.pressed);
         Button::new(name.clone())
             .label(label)
             .custom(look)
@@ -1183,11 +1201,17 @@ impl States {
         self.button_of(Tone::Raised, name, label, way, cx)
     }
 
-    /// The same, filled as `tone` (see `look_button`).
+    /// The same, filled as `tone` (see `look_button_as`).
     fn button_of(&self, tone: Tone, name: impl Into<SharedString>, label: &'static str, way: Way, cx: &mut Context<Self>) -> AnyElement {
+        let Look { theme, .. } = self.look;
+        self.button_as(tone_fills(&theme, tone), name, label, way, cx)
+    }
+
+    /// The same, filled as `fills` say (see `look_button_as`).
+    fn button_as(&self, fills: design::Fills, name: impl Into<SharedString>, label: &'static str, way: Way, cx: &mut Context<Self>) -> AnyElement {
         let name: SharedString = name.into();
         let me = cx.entity().downgrade();
-        let button = self.look_button(name.clone(), label, tone, cx).on_click(move |_: &ClickEvent, _, cx| {
+        let button = self.look_button_as(name.clone(), label, fills, cx).on_click(move |_: &ClickEvent, _, cx| {
             me.update(cx, |_, cx| cx.emit(way.clone())).ok();
         });
         named(button, move || name.to_string()).into_any_element()
@@ -1352,6 +1376,13 @@ impl States {
                 || "chat-state-detail-lines".to_string(),
             )
         });
+        // What was being done, in plain words, stands over what the program said (`doing_line`), so that what a person meets first under `Details` is no path.
+        let doing = (self.open && !lines.is_empty()).then(|| {
+            named(
+                div().w_full().min_w_0().text_size(px(META)).text_color(dim).child(SharedString::from(doing_line(session.is_some()))),
+                || "chat-state-doing".to_string(),
+            )
+        });
         let held = kind == DeadEnd::DidNotOpen && is_held_failure(words);
         // A start that was given up on for taking too long is told by one sentence that is the card's title (`Claude Code did not start in time`), with the
         // same buttons and the agent's own words behind `Details` (build240, his A710): no second line says it again.
@@ -1364,21 +1395,24 @@ impl States {
             div().min_w_0().child(SharedString::from(reason)).into_any_element()
         };
         let mut buttons: Vec<AnyElement> = Vec::new();
+        // The first way is the one thing to do and is the bright pill (`design::primary`), as the one button of Cursor's card is; the others are the raised pills they were.
+        let raised = tone_fills(&theme, Tone::Raised);
+        let fills_of = |drawn: usize| if drawn == 0 { design::primary(&theme) } else { raised };
         for button in start_buttons(kind, who, words, install.is_some() || look_at.is_some(), missing, held, self.local) {
             match button {
                 DeadEndButton::TryAgain => {
-                    buttons.push(self.button("chat-state-retry", tr!(words::TRY_AGAIN), Way::Resume(session.clone()), cx));
+                    buttons.push(self.button_as(fills_of(buttons.len()), "chat-state-retry", tr!(words::TRY_AGAIN), Way::Resume(session.clone()), cx));
                 }
                 DeadEndButton::ContinueInCopy => {
-                    buttons.push(self.button("chat-state-fork", tr!(words::CONTINUE_IN_COPY), Way::Fork(session.clone()), cx));
+                    buttons.push(self.button_as(fills_of(buttons.len()), "chat-state-fork", tr!(words::CONTINUE_IN_COPY), Way::Fork(session.clone()), cx));
                 }
                 DeadEndButton::ResumeThread => {
-                    buttons.push(self.button("chat-ended-resume", tr!("Resume Thread"), Way::Resume(session.clone()), cx));
+                    buttons.push(self.button_as(fills_of(buttons.len()), "chat-ended-resume", tr!("Resume Thread"), Way::Resume(session.clone()), cx));
                 }
                 DeadEndButton::ShowInstall => {
                     buttons.push(
                         named(
-                            self.look_button("chat-ended-install", tr!("Show how to install"), Tone::Raised, cx).on_click(cx.listener(
+                            self.look_button_as("chat-ended-install", tr!("Show how to install"), fills_of(buttons.len()), cx).on_click(cx.listener(
                                 |this, _: &ClickEvent, _, cx| {
                                     this.how = !this.how;
                                     cx.notify();
@@ -1390,18 +1424,18 @@ impl States {
                     );
                 }
                 DeadEndButton::OpenInTerminal => {
-                    buttons.push(self.button("chat-state-terminal", tr!(words::OPEN_IN_TERMINAL), Way::Terminal, cx));
+                    buttons.push(self.button_as(fills_of(buttons.len()), "chat-state-terminal", tr!(words::OPEN_IN_TERMINAL), Way::Terminal, cx));
                 }
                 DeadEndButton::NewThread => {
-                    buttons.push(self.button("chat-state-new-thread", tr!(errors_form::say::NEW_THREAD), Way::NewThread, cx));
+                    buttons.push(self.button_as(fills_of(buttons.len()), "chat-state-new-thread", tr!(errors_form::say::NEW_THREAD), Way::NewThread, cx));
                 }
                 DeadEndButton::OpenAgents => {
-                    buttons.push(self.button("chat-state-open-agents", tr!(words::OPEN_AGENTS), Way::OpenAgents, cx));
+                    buttons.push(self.button_as(fills_of(buttons.len()), "chat-state-open-agents", tr!(words::OPEN_AGENTS), Way::OpenAgents, cx));
                 }
                 DeadEndButton::InstallInTerminal => {
                     // The first line of the agent's card is typed into a new tab of the window and not run (`Way::TypeInstall`); words that say where to look are not typed.
                     if let (Some(line), Some(name)) = (install, install_probe_of(who, command.as_deref())) {
-                        buttons.push(self.button(name, tr!(crate::firstrun::INSTALL_IN_A_TERMINAL), Way::TypeInstall(line.to_string()), cx));
+                        buttons.push(self.button_as(fills_of(buttons.len()), name, tr!(crate::firstrun::INSTALL_IN_A_TERMINAL), Way::TypeInstall(line.to_string()), cx));
                     }
                 }
             }
@@ -1412,7 +1446,7 @@ impl States {
             && !held
             && let Carry::Found(Some(summary)) = &self.carry
         {
-            buttons.push(self.button("chat-state-carry", tr!(words::CONTINUE_FROM_SUMMARY), Way::Carry(summary.clone()), cx));
+            buttons.push(self.button_as(fills_of(buttons.len()), "chat-state-carry", tr!(words::CONTINUE_FROM_SUMMARY), Way::Carry(summary.clone()), cx));
         }
         let ways = div().pt(px(S1)).flex().flex_wrap().items_center().gap(px(S2)).children(buttons);
         let how = install.or(look_at).filter(|_| self.how);
@@ -1424,7 +1458,9 @@ impl States {
             .gap(px(S2))
             .p(px(S4))
             .rounded(px(design::R_PANEL))
+            // A card has the one line of a card (`Surface::edge`): the raised step is one step from the pane and, with no line, the card was a place on the page that nothing bounded.
             .tone(&theme, Tone::Raised)
+            .edge(&theme, Tone::Raised)
             .child(
                 div()
                     .flex()
@@ -1468,7 +1504,7 @@ impl States {
                 )
             }))
             .children(refusal.map(|said| named(div().text_size(px(META)).text_color(dim).child(SharedString::from(said)), || "chat-state-refusal".to_string())))
-            .when(!lines.is_empty(), |card| card.child(toggle).children(shown));
+            .when(!lines.is_empty(), |card| card.child(toggle).children(doing).children(shown));
         named(Self::centred().child(named(card, || "chat-state-card".to_string())), || "chat-state-failed".to_string()).into_any_element()
     }
 
@@ -1848,6 +1884,9 @@ mod hostile_tests;
 mod failed_load_tests;
 #[cfg(test)]
 mod language_tests;
+// What a line of a failure's words is read as, and what the card says was being done (b2587).
+#[cfg(test)]
+mod said_plain_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2615,6 +2654,8 @@ mod tests {
 mod window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod failed_load_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod said_plain_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod dead_ends_tests;
 #[cfg(all(test, feature = "offscreen"))]
