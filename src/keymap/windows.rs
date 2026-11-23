@@ -157,6 +157,8 @@ pub static ENTRIES: &[Entry] = &[
     keys("quote-selection", &[at(crate::chat_ui::BAR_CONTEXT, &["ctrl-shift-l"])]),
     keys("add-to-prompt", &[at(PEEK_CONTEXT, &["ctrl-shift-l"])]),
     keys("open-settings", &[at(WORKSPACE, &["ctrl-,"]), at("Settings", &["ctrl-,"])]),
+    // The Mac's second command on the comma takes Alt with Shift (rule 2): Control with Shift on the comma is Move tab left's.
+    keys("open-diagnostics", &[at(WORKSPACE, &["alt-shift-,"]), at("Settings", &["alt-shift-,"])]),
     keys("find", &[at(WORKSPACE, &["ctrl-shift-f"])]),
     keys("find-next", &[at(WORKSPACE, &["ctrl-shift-g"])]),
     keys("find-previous", &[at(WORKSPACE, &["alt-shift-g"])]),

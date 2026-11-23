@@ -496,6 +496,7 @@ Every key below can be changed in Settings, Keyboard (`⌘,`): press a key to re
 | Next tab where an agent waits | ⌘J |
 | Next and previous computer | ⌃⌘] and ⌃⌘[ |
 | Settings | ⌘, |
+| Diagnostics, the page of the settings that says how the agents, the session server and the plugins stand | ⇧⌘, |
 
 **In a pane**
 
@@ -551,7 +552,7 @@ The keys that work from anywhere (show the window, answer agents, dictation, poi
 - Go to: `next-attention`, `next-computer`, `previous-computer`, `command-palette`, `command-history`, `insert-recent-path`, `toggle-files`, `go-to-project`, `go-to-tab`, `go-to-session`, `ask-agent`, `focus-sessions`, `focus-files`, `focus-changes`, `ask-on-the-side`, `thread-prev-prompt`, `thread-next-prompt`, `thread-page-up`, `thread-page-down`, `thread-start`, `thread-end`, `next-unviewed-file`, `go-back`, `go-forward`, `focus-next-area`, `focus-previous-area`, `quick-look`
 - Find: `find`, `find-next`, `find-previous`, `find-file`
 - Look: `bigger-text`, `smaller-text`, `actual-text-size`, `bigger-interface`, `smaller-interface`, `reset-interface`, `toggle-appearance`
-- Cursio: `quit`, `quit-and-end-sessions`, `hide`, `hide-others`, `minimize`, `toggle-full-screen`, `quote-selection`, `add-to-prompt`, `open-settings`, `context-menu`, `undo-archive`
+- Cursio: `quit`, `quit-and-end-sessions`, `hide`, `hide-others`, `minimize`, `toggle-full-screen`, `quote-selection`, `add-to-prompt`, `open-settings`, `open-diagnostics`, `context-menu`, `undo-archive`
 
 A key is written as GPUI writes it, the modifiers in the order `ctrl`, `alt`, `cmd`, `shift` and then the key: `cmd-shift-]`, `alt-cmd-left`, `ctrl-tab`, `f5`. A word that is no key, and an id that is no command, are told on the Keyboard page and left out; the rest of the table still works.
 

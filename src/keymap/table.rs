@@ -230,6 +230,9 @@ pub static ROWS: &[Row] = &[
     },
     // The same key in the Settings' own context: pressed again while they have the keyboard, it puts them away.
     row("open-settings", "Open settings", Group::App, || Box::new(OpenSettings), &[at(WORKSPACE, &["cmd-,"]), at("Settings", &["cmd-,"])]),
+    // Rex Beta's Shift-Command-comma (`client.diagnostics`), the second command on the settings' key: the settings, open on the Diagnostics page. In the Settings' own context
+    // too, so that it works with them open, and there it goes to the page and does not put them away.
+    row("open-diagnostics", tr_const!("Open diagnostics"), Group::App, || Box::new(OpenDiagnostics), &[at(WORKSPACE, &["cmd-shift-,"]), at("Settings", &["cmd-shift-,"])]),
     row("find", "Find", Group::Find, || Box::new(OpenFind), &[at(WORKSPACE, &["cmd-f"])]),
     row("find-next", "Find next", Group::Find, || Box::new(FindNext), &[at(WORKSPACE, &["cmd-g"])]),
     row("find-previous", "Find previous", Group::Find, || Box::new(FindPrevious), &[at(WORKSPACE, &["cmd-shift-g"])]),

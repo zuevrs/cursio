@@ -71,6 +71,7 @@ command-palette | Workspace: cmd-shift-p cmd-p; Chat: cmd-k; Palette: cmd-k | Wo
 quote-selection | SelectionBar: cmd-l | SelectionBar: ctrl-shift-l
 add-to-prompt | Peek: cmd-l | Peek: ctrl-shift-l
 open-settings | Workspace: cmd-,; Settings: cmd-, | Workspace: ctrl-,; Settings: ctrl-,
+open-diagnostics | Workspace: cmd-shift-,; Settings: cmd-shift-, | Workspace: alt-shift-,; Settings: alt-shift-,
 find | Workspace: cmd-f | Workspace: ctrl-shift-f
 find-next | Workspace: cmd-g | Workspace: ctrl-shift-g
 find-previous | Workspace: cmd-shift-g | Workspace: alt-shift-g

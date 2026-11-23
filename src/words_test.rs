@@ -1527,7 +1527,10 @@ mod translations {
         // that preference itself (`CursioSetFontSmoothing`) are names for the system's calls and no text of the window, so no `tr!` can hold them, as with the class names of b2608: 762 to 764 (the scanner of this file said so).
         // Raised by 5 with the Quick Look door (b3544): the two names of the environment and the one line of the record that a scripted run writes in place of the panel (`quicklook.rs`), and the title and the
         // reason of the key of the key table and of the Windows table that says it has no key there (`keymap/table.rs`, `keymap/windows.rs`, bare as the rows beside them are): 762 to 767.
-        ("Other window files", 769),
+        // Raised by 6 to the new fact (b3537, the key that opens the Diagnostics page): `keymap/table.rs` and `keymap/windows.rs` each say the new row's chord twice (the Workspace's context and the Settings' own,
+        // as the row of Open settings does) and the key context `Settings` once, and the scanner counts a chord with a comma in it and the name of a key context as bare English, as it counts the ones of every other
+        // row of those tables; no `tr!` can hold them (a key is not a text of the window): 762 to 768 on its own, 769 to 775 with the two of the text smoothing and the five of the Quick Look door that the stack already had (the scanner of this file said so).
+        ("Other window files", 775),
         ("Palette", 24),
         // MENDED to the new fact (design58_rail_modern_look over b1663): the card's old caption (`hint_of`), the line of facts and the glyph buttons' tips went out with the new head, chips and foot; the eight texts of the old caption that b1663 had moved to the table of keys leave only once, so the row is the pick's own count, 360 to 356, which is 4 above the 352 that stood before it.
         // Lowered by 7 with the one folded row over what stands under an agent (his A991g, 2026-11-18): the block `Agents`, its rows and the line of the subagents that a turn started went out of the card, and what the

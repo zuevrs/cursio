@@ -99,10 +99,12 @@ fn the_old_list_is_the_one_the_task_dumped() {
     // Mended again to the new fact in b3527: two lines more, `alt-cmd-w` for Close tab in the Workspace and its quiet line in the Palette, put beside Shift-Command-W's where the table binds them: 248 + 2 = 250 (the two packs that added lines met here, 246 + 2 + 2), and the last line is still the one that it always was, two places later.
     // Mended again to the new fact in b3528: two lines more, `ctrl-shift-pageup` for Move tab left in the Workspace and its quiet line in the Palette, put beside the sign's where the table binds them: 250 + 2 = 252, and the last line is still the one that it always was, two places later.
     // Mended again to the new fact in b3529: two lines more, `ctrl-shift-pagedown` for Move tab right in the Workspace and its quiet line in the Palette, put beside the sign's where the table binds them: 252 + 2 = 254, and the last line is still the one that it always was, two places later.
-    let lines: Vec<&str> = OLD_KEYS.lines().collect();
-    assert_eq!(lines.len(), 256);
-    assert_eq!(lines[0], "cmd-q\tcursio::Quit\t");
-    assert_eq!(lines[255], "escape\tcursio::OfferClose\tOffering > Input");
     // Mended again to the new fact in b3530: one line more, `cmd-shift-up` for the start of the Thread in the context of the Thread, put beside Home's where the table binds it: 254 + 1 = 255, and the last line is still the one that it always was, one place later.
     // Mended again to the new fact in b3531: one line more, `cmd-shift-down` for the end of the Thread in the context of the Thread, put beside End's where the table binds it: 255 + 1 = 256, and the last line is still the one that it always was, one place later.
+    // Mended again to the new fact in the key that opens Diagnostics: three lines more, `cmd-shift-,` for Open diagnostics in the Workspace and in the Settings' own context (put
+    // beside Open settings' two) and its quiet line in the Palette (put beside Open settings' too): 256 + 3 = 259, and the last line is still the one that it always was, three places later.
+    let lines: Vec<&str> = OLD_KEYS.lines().collect();
+    assert_eq!(lines.len(), 259);
+    assert_eq!(lines[0], "cmd-q\tcursio::Quit\t");
+    assert_eq!(lines[258], "escape\tcursio::OfferClose\tOffering > Input");
 }

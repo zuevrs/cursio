@@ -54,7 +54,7 @@ pub(super) fn ripple(at: f32, late: f32) -> (f32, f32) {
 
 /// The actions of the keys and the menus that the window with no tab does NOT hear, by the action's name, and why. Every other one that a key or
 /// a menu line can send is heard: by `render_empty` (the handlers of the window with tabs, the same functions), or by the shell's own root
-/// (`Shell::render`: Settings, Welcome, Minimize, Zoom, Full Screen, Close Pane for a sheet, Quit, the other computer), or is the application's
+/// (`Shell::render`: Settings, Diagnostics, Welcome, Minimize, Zoom, Full Screen, Close Pane for a sheet and, with none over the window, for the window itself, Quit, the other computer), or is the application's
 /// (`app::run`: Hide, About ...). `empty_window_keys_tests` asks the real window for each action that the key map and the menus offer, so an
 /// action that is added later and is heard by neither shows up there as a choice: heard here, or named here with its reason. Only that test
 /// reads the list, so it is not in the program that runs.
