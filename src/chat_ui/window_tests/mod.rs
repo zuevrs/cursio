@@ -741,3 +741,19 @@ mod chips_in_the_words;
 // A command or a skill chosen from the list of a `/` is one chip with a slash before its name and the same words in it; the window's own commands act at once and leave none (b3283).
 mod command_chip;
 mod isolation_existing;
+// A message of his of more than 100,000 characters is not laid out: its card is one line that says so, with no cut and no box that edits it (b3260).
+mod user_too_long;
+// A sent message dims while another is edited or going back is asked, and the lights are back under the pointer (b3261).
+mod user_dimmed;
+// The message whose turn runs has a spinner in its corner that gives way to Stop under the pointer (b3262).
+mod user_busy;
+// `Expand` under a table of an answer opens it as large as the Thread lets it (b3264).
+mod table_big;
+// A file that an answer names in code is a chip (b3265).
+mod file_chip;
+// A press on a link of the Thread's words asks first, `Open external link?` (b3266).
+mod link_ask;
+// `Add to the Thread` in the menu of a link to a file and of a file chip (b3267).
+mod add_to_chat;
+// The two ways of setting the calls that Cursor has beside `Grouped` and `Every call`, as a window draws them (b3269).
+mod calls_density;

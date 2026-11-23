@@ -20,8 +20,9 @@ pub(in crate::settings_ui) const SHOW_THINKING: &str = "Show thinking";
 pub(in crate::settings_ui) const SHOW_THINKING_ABOUT: &str = "One line for each thought; press it to read the words. Off: they are not shown.";
 pub(in crate::settings_ui) const SHOW_THINKING_WORDS: &str = "thinking thoughts thought reasoning think fold folded hide hidden show shown";
 pub(in crate::settings_ui) const CALLS: &str = "Calls in a Thread";
-pub(in crate::settings_ui) const CALLS_ABOUT: &str = "Grouped: while the agent works, a run of calls is one line; press it to see them. Every call: a row for each.";
-pub(in crate::settings_ui) const CALLS_WORDS: &str = "calls call grouped group grouping every each run line rows tools thread chat work works working files read fold folded one many";
+pub(in crate::settings_ui) const CALLS_ABOUT: &str =
+    "Grouped: while the agent works, a run of calls is one line; press it to see them. Every call: a row for each. Diff focus: edits open. Detailed: commands too.";
+pub(in crate::settings_ui) const CALLS_WORDS: &str = "calls call grouped group grouping every each run line rows tools thread chat work works working files read fold folded one many diff focus detailed density edits shells output";
 /// Which calls leave the rows of a Thread: the ones that worked, all of them, or all of them and the thinking. The one that failed or that asks is never one of them.
 pub(in crate::settings_ui) const HIDE_CALLS: &str = tr_const!("Hide calls");
 pub(in crate::settings_ui) const HIDE_CALLS_ABOUT: &str =
@@ -191,7 +192,7 @@ impl SettingsView {
         inside.push(self.row(SHOW_THINKING, SHOW_THINKING_ABOUT, SHOW_THINKING_WORDS, show_thoughts));
         let calls = self.segments(
             "settings-thread-calls",
-            &[("Grouped", ThreadCalls::Grouped), ("Every call", ThreadCalls::Every)],
+            &[("Grouped", ThreadCalls::Grouped), ("Every call", ThreadCalls::Every), (tr!("Diff focus"), ThreadCalls::DiffFocus), (tr!("Detailed"), ThreadCalls::Detailed)],
             config.thread_calls(),
             Pick::ThreadCalls,
             cx,

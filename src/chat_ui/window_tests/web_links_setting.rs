@@ -43,8 +43,11 @@ fn a_link_in_the_words_of_an_answer_and_the_open_line_of_its_menu_go_to_cursios_
     let asked = heard_by_the_window(cx, &view);
     let answer = at(&boxes(cx, handle), "chat-said-1");
     let (x, y) = (answer.0 + 40.0, answer.1 + 12.0);
-    // A click on the link: the window is asked to open it in Cursio's Browser, and nothing goes to the system.
+    // A click on the link asks first (b3266, `link_ask`); `Open Link` then asks the window to open it in Cursio's Browser, and nothing goes to the system.
     press(cx, handle, x, y, MouseButton::Left, 1);
+    assert!(asked.borrow().is_empty(), "the click only asks");
+    let (go_x, go_y) = middle(at(&boxes(cx, handle), "chat-link-ask-open"));
+    press(cx, handle, go_x, go_y, MouseButton::Left, 1);
     assert_eq!(*asked.borrow(), [DOCS], "the window was asked to open the address in Cursio's own Browser");
     assert_eq!(cx.opened_url(), None, "and the system was handed nothing");
     // `Open link` of the link's menu does what a click does.

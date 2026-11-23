@@ -49,7 +49,7 @@ impl ChatView {
 
     /// Tells the Thread which calls have rows (`Config::hide_calls`). Every row is set again from the first of the conversation, since a call that goes can change what a run of
     /// work begins with, what the line of a run says, how many rows it holds and the room above its neighbours; the list is told which rows are not as they were, and so keeps
-    /// the place that it was at. What the reader opened is forgotten, as in `set_calls_grouped`: the runs are not the same ones. The calls are items of the session either way:
+    /// the place that it was at. What the reader opened is forgotten, as in `set_calls`: the runs are not the same ones. The calls are items of the session either way:
     /// they come back as they were. What the find looks for is what is shown, so a call that has no row is not lit.
     pub fn set_hide_calls(&mut self, hide: HideCalls, cx: &mut Context<Self>) {
         if hide == self.hide_calls {

@@ -21,9 +21,10 @@ pub(super) struct EditPlan {
 /// Whether the message `item` can be opened as an edit box now: it is his, it has been said (a message that waits for its turn has the
 /// line over the field to be changed in), it has words or files, and the agent is up and idle. It is the very condition of the arrow
 /// back under the message (`Action::Revert`), asked of `chat_msgs::actions` itself, so that the two cannot part: the box does what the
-/// arrow does (the conversation goes back to before the message), and says the new words from there.
+/// arrow does (the conversation goes back to before the message), and says the new words from there. A message that is too long to be laid out
+/// (`user_box::too_long`, b3260) is the one exception: its words are not set, so no box is opened that would set them; the arrow back is still under it.
 pub(super) fn editable(item: &Item, now: &Now) -> bool {
-    matches!(item, Item::User { .. }) && actions(item, false, *now).contains(&Action::Revert)
+    matches!(item, Item::User { text, .. } if !super::user_box::too_long(text)) && actions(item, false, *now).contains(&Action::Revert)
 }
 
 /// What sending an edit of the message at `ix` would cut and ask: the plan, from the items. `local` is whether the files are on this

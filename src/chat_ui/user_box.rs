@@ -105,6 +105,19 @@ pub(super) fn user_fold(words: &str) -> bool {
     lines_at_least(words) as f32 > CUT_LINES
 }
 
+/// The most characters of a message of his that are laid out (b3260; Cursor's `text.length > 1e5`). A message of more is not set at all: its card says that it is too long
+/// (`too_long`) and holds none of the words, which Copy and the menu of the message still have whole.
+pub(super) const TOO_LONG: usize = 100_000;
+
+/// Whether his words are more than `TOO_LONG` characters. The count stops at the first character past the limit, so that a text of a hundred megabytes is not counted to its end, and the
+/// length in bytes settles every text that cannot be near it (a character is at least one byte and at most four): the words of every ordinary message are not counted at all.
+pub(super) fn too_long(words: &str) -> bool {
+    if words.len() <= TOO_LONG {
+        return false;
+    }
+    words.len() > TOO_LONG * 4 || words.chars().nth(TOO_LONG).is_some()
+}
+
 /// His words, set so that the last line of them leaves the room that the corner of the box needs at the bottom right, where the time,
 /// Copy and the arrow stand over it. There is no way in the library to float a box into the end of a line, so the words end in a run of
 /// em spaces as wide as the corner: where the last line has that much room left, the run is on it; where it has not, the run wraps to a
@@ -295,6 +308,23 @@ mod tests {
         // 140 characters of 3 bytes each are one line of the box; counted by bytes they would be three.
         assert!(!user_fold(&"\u{3042}".repeat(LINE_CHARS)));
         assert!(!user_fold("\u{1F600}\n\u{1F600}\n\u{1F600}"));
+    }
+
+    #[test]
+    fn a_message_of_more_than_a_hundred_thousand_characters_is_too_long_to_be_laid_out_and_the_count_is_of_characters() {
+        assert_eq!(TOO_LONG, 100_000, "Cursor's limit, `text.length > 1e5`");
+        assert!(!too_long(""));
+        assert!(!too_long("fix the build"));
+        assert!(!too_long(&"a".repeat(TOO_LONG)), "a hundred thousand characters are laid out");
+        assert!(too_long(&"a".repeat(TOO_LONG + 1)), "one more is not");
+        // Characters and not bytes, at every size of a character: 60,000 letters of two bytes are 120,000 bytes, and 100,000 emoji of four bytes are 400,000.
+        assert!(!too_long(&"\u{e9}".repeat(60_000)));
+        assert!(!too_long(&"\u{3042}".repeat(TOO_LONG)));
+        assert!(too_long(&"\u{3042}".repeat(TOO_LONG + 1)));
+        assert!(!too_long(&"\u{1F600}".repeat(TOO_LONG)));
+        assert!(too_long(&"\u{1F600}".repeat(TOO_LONG + 1)));
+        // A text that is far past it, in bytes alone, is settled without a count.
+        assert!(too_long(&"a".repeat(TOO_LONG * 10)));
     }
 
     #[test]

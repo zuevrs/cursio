@@ -29,7 +29,7 @@ const MOST_TITLE: usize = 70;
 const MOST_ADDRESS: usize = 512;
 
 /// How tall the chip is, in design points: a step under the line of the prose (24), so that it sits in it without moving the line.
-const CHIP_H: f32 = 20.0;
+pub(super) const CHIP_H: f32 = 20.0;
 
 /// One issue or pull request, as a link names it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

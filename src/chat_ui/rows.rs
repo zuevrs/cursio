@@ -1108,8 +1108,10 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
     let corner = facts.as_ref().map(|facts| message_corner(ix, facts, questions.is_some(), theme, view, cx));
     // Files alone have no card to hold the corner: it is under their cards, at the right.
     let has_words = !text.trim().is_empty();
+    // Words of more than `user_box::TOO_LONG` characters are not laid out (b3260): the card says so in one line, is not cut, and is not edited (`edit_box::editable`, which `can_edit` is).
+    let too_long = has_words && user_box::too_long(text);
     let (in_card, under) = if has_words { (corner, None) } else { (None, corner) };
-    let cut = has_words && user_box::user_fold(text);
+    let cut = has_words && !too_long && user_box::user_fold(text);
     let shut = cut && !view.read_with(cx, |this, _| this.is_open(&user_box::key(ix), false)).unwrap_or(false);
     let open = cut && !shut;
     // The card has the box's fill, one solid colour, and no edge: the words stand on it. The pointer on a message that can be edited fills it with the tone that the one wash
@@ -1146,7 +1148,14 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
         // The corner stands at the end of the last line of the words, which keep room for it (`corner_words`); under a message cut at its whole third line it stands in the
         // foot, beside `Show more`, and the words keep no room for it.
         let (corner_in_foot, corner_at_end) = if foot { (in_card, None) } else { (None, in_card) };
-        let words = if corner_at_end.is_some() { corner_words(text, facts.as_ref().and_then(|facts| facts.stamp.as_deref()), window) } else { text.to_string() };
+        let said = if too_long { tr!("Message is too long to display") } else { text };
+        let words = if corner_at_end.is_some() { corner_words(said, facts.as_ref().and_then(|facts| facts.stamp.as_deref()), window) } else { said.to_string() };
+        // The words that are laid out are his, selected as the agent's are; the notice of a message that is not laid out is the window's, quiet, and nothing to select or to copy.
+        let set: AnyElement = if too_long {
+            named(div().w_full().text_color(dim(theme)).child(SharedString::from(words)), move || format!("msg-toolong-{ix}")).into_any_element()
+        } else {
+            selection::HisWords::new(ix, SharedString::from(words), view.read_with(cx, |this, _| this.his_selected(ix)).ok().flatten(), theme.term.selection, view.clone()).into_any_element()
+        };
         let spoken = div()
             .w_full()
             .text_size(px(PROSE))
@@ -1154,7 +1163,7 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
             .text_color(theme.text)
             .whitespace_normal()
             .when(shut, |this| this.max_h(px(how_cut.height())).overflow_hidden())
-            .child(selection::HisWords::new(ix, SharedString::from(words), view.read_with(cx, |this, _| this.his_selected(ix)).ok().flatten(), theme.term.selection, view.clone()));
+            .child(set);
         // An open message that holds more than `user_box::OPEN_MOST` scrolls its own lines (`open_box`), with the wheel its own first; one that is shut again is taken back to its first line.
         if shut {
             view.read_with(cx, |this, _| this.nested.rest(ix)).ok();
@@ -1283,7 +1292,7 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
             move || format!("msg-steered-{ix}"),
         )
     });
-    div()
+    let row = div()
         .w_full()
         .flex()
         .flex_col()
@@ -1296,7 +1305,19 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
         .children(steered)
         .children(under)
         .children(questions.map(|questions| div().w_full().child(questions)))
-        .into_any_element()
+        .into_any_element();
+    // While another message is edited, or going back is asked about a message before this one, the message keeps half of its ink, and all of it under the pointer (`user_state`, b3261).
+    let dim = view
+        .read_with(cx, |this, _| {
+            let back = this.revert_ask.as_ref().map(|ask| ask.ix).or_else(|| this.revert_confirm.as_ref().map(|(at, _, _)| *at));
+            user_state::dimmed(ix, this.editing.as_ref().map(|edit| edit.ix), back).then_some(this.strip_hover == Some(ix))
+        })
+        .ok()
+        .flatten();
+    match dim {
+        Some(lit) => user_state::Dim::new(ix, lit, row).into_any_element(),
+        None => row,
+    }
 }
 
 /// `Show more` under a message that is cut at its whole third line (`user_box::Cut::Foot`), and `Show less` under one that is open: the Thread's small dim words, a button of
@@ -1734,7 +1755,7 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
                     .markdown_block_renderer(pictures::BLOCK, move |node, _, _| pictures::block(node, theme, &pictures_door))
                     .text_color(thing)
                     .on_link_click(move |url, event, window, cx| {
-                        if !link_menu::asked(&links_door, url, event, window, cx) { view_links::follow(&links_door, url, cx) }
+                        if !link_menu::asked(&links_door, url, event, window, cx) { link_ask::press(&links_door, url, window, cx) }
                     })
             };
             let capped = capped_lines(text);

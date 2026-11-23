@@ -78,13 +78,17 @@ fn the_right_button_on_a_link_opens_its_menu_and_open_and_copy_do_what_they_say(
 }
 
 #[gpui_kit::test]
-fn a_click_on_a_link_opens_it_as_before_and_no_menu_comes(cx: &mut TestAppContext) {
+fn a_click_on_a_link_asks_first_and_open_link_opens_it_and_no_menu_comes(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, _terminal, _view) = live_thread_saying(cx, &format!("[Read the whole documentation of the project here]({DOCS})"));
     let (x, y) = on_first_line(&boxes(cx, handle));
     press(cx, handle, x, y, MouseButton::Left, 1);
-    assert_eq!(cx.opened_url().as_deref(), Some(DOCS), "a click keeps its meaning");
-    assert!(named(&boxes(cx, handle), "chat-link-menu").is_empty(), "and opens no menu");
+    // Mended to the new fact (b3266): a click on a link of another computer asks first (`link_ask`), and `Open Link` is what opens it, where the setting says.
+    assert_eq!(cx.opened_url(), None, "a click asks before it opens");
+    let (open_x, open_y) = middle(at(&boxes(cx, handle), "chat-link-ask-open"));
+    press(cx, handle, open_x, open_y, MouseButton::Left, 1);
+    assert_eq!(cx.opened_url().as_deref(), Some(DOCS), "and Open Link opens it");
+    assert!(named(&boxes(cx, handle), "chat-link-menu").is_empty(), "and no menu comes");
 }
 
 #[gpui_kit::test]

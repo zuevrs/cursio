@@ -2035,6 +2035,8 @@ pub(super) struct StripFacts {
     pub(super) then: Then,
     /// A press on his message opens the box that edits it (`edit_box::editable`).
     pub(super) can_edit: bool,
+    /// His message is the one that the turn which runs answers (`chat_msgs::turn_runs`): its corner has an arc, which Stop takes the place of under the pointer (b3262).
+    pub(super) running: bool,
 }
 
 /// What the conversation says of the message at `ix` for its buttons; None where there is no conversation to read.
@@ -2088,7 +2090,8 @@ pub(super) fn strip_facts(ix: usize, item: &Item, view: &WeakEntity<ChatView>, c
         };
         let can_edit = by_user && edit_box::editable(actual, &chat_msgs::Now::of(log));
         let over = !by_user && this.slots.get(ix).is_some_and(|slot| slot.over);
-        Some(StripFacts { actions, copied, over, focus, confirm, stamp, worked, asking, then, can_edit })
+        let running = by_user && chat_msgs::turn_runs(log, ix);
+        Some(StripFacts { actions, copied, over, focus, confirm, stamp, worked, asking, then, can_edit, running })
     })
     .ok()
     .flatten()
@@ -2307,6 +2310,13 @@ pub(super) fn corner_button(id: (&'static str, usize), icon: &'static str, theme
         .custom(look)
 }
 
+/// The Stop of the corner of his message (b3262): a button of the same look as `corner_button`, with the one square that stops anything in it (`controls::stop_mark`), as the Stop of the field has.
+pub(super) fn corner_stop_button(id: (&'static str, usize), theme: Theme, cx: &App) -> Button {
+    let pointed = user_box::pointed(&theme);
+    let look = ButtonCustomVariant::new(cx).color(gpui_kit::transparent_black()).foreground(dim(theme)).hover(pointed).active(pointed);
+    Button::new(id).rounded_full().size(px(STRIP)).p_0().cursor_pointer().tab_stop(true).custom(look).child(crate::controls::stop_mark(dim(theme)))
+}
+
 /// The corner of his message as the row sets it (`message_corner`): `line` is faded in with the pointer as the buttons under an answer are (`Pointed`), and `fades` says whether it is: a question under the
 /// message keeps it in sight. `on` is whether the pointer is on the message, as the Thread holds it (`ChatView::strip_hover`).
 #[derive(IntoElement)]
@@ -2315,11 +2325,26 @@ pub(super) struct Corner {
     on: bool,
     pub(super) fades: bool,
     line: gpui_kit::Stateful<Div>,
+    /// The Stop of the turn that this message starts, where that turn runs (`StripFacts::running`): it stands in the corner's last place, under the arc that says the turn goes on.
+    stop: Option<AnyElement>,
+    theme: Theme,
 }
 
 impl RenderOnce for Corner {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        if self.fades { pointed_fade(("chat-corner-fade", self.ix).into(), self.on, self.line, window, cx) } else { self.line.into_any_element() }
+        let line = if self.fades { pointed_fade(("chat-corner-fade", self.ix).into(), self.on, self.line, window, cx) } else { self.line.into_any_element() };
+        match self.stop {
+            // The arc is there at rest, and not with the pointer as the buttons are; the pointer on the message turns it into Stop (`user_state::running_slot`, b3262).
+            Some(stop) => div()
+                .flex()
+                .items_center()
+                .justify_end()
+                .gap(px(2.0))
+                .child(line)
+                .child(user_state::running_slot(self.ix, self.on, stop, self.theme, window, cx))
+                .into_any_element(),
+            None => line,
+        }
     }
 }
 
@@ -2359,7 +2384,17 @@ pub(super) fn message_corner(ix: usize, facts: &StripFacts, has_questions: bool,
         .children(time)
         .children(buttons);
     let on = view.read_with(cx, |this, _| this.strip_hover == Some(ix)).unwrap_or(false);
-    Corner { ix, on, fades: !has_questions, line: corner }
+    // The turn that this message starts runs: the Stop that is the same button as the field's (`press_stop`, with the words of its look), made once and shown where the arc was.
+    let stop = facts.running.then(|| {
+        let (door, words) = (view.clone(), view.read_with(cx, |this, cx| this.stop_look(cx).words()).unwrap_or(tr!("Stop")));
+        let mut button = corner_stop_button(("msg-stop-button", ix), theme, cx).tab_stop(false).on_click(move |_: &ClickEvent, _, cx| {
+            cx.stop_propagation();
+            door.update(cx, |this, cx| this.press_stop(cx)).ok();
+        });
+        button.interactivity().tooltip(widgets::tip(words, None, None, theme));
+        named(button, move || format!("msg-stop-{ix}")).into_any_element()
+    });
+    Corner { ix, on, fades: !has_questions, line: corner, stop, theme }
 }
 
 /// What stands under a message while taking it back is asked about or is in the way: what git says that putting the files back would
