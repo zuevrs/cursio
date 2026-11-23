@@ -107,6 +107,9 @@ mod mcp_setup;
 mod menu;
 mod osc;
 mod outside;
+// The Luau of the plugins that draw in the window: one VM for each plugin, on a thread of its own. The engine is in `gui` (the `luau` feature), not in the server.
+#[cfg(feature = "luau")]
+mod luau_host;
 mod plugin_build;
 mod plugin_cmd;
 mod plugin_host;
