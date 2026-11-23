@@ -292,6 +292,16 @@ impl QuickEntryView {
         quick_entry::default_target(&self.agents, &self.recent, self.project.as_deref())
     }
 
+    /// What the bar says when the pane that the person picked has gone before the send (b3115): the words would go to the default, an agent that nobody chose, so the bar says where they go
+    /// instead of switching without a word. None while the pick is there, and where nothing was picked (the default that follows what waits is what the person was told to expect).
+    pub fn gone_words(&self) -> Option<String> {
+        let pane = self.picked.as_ref()?.pane()?;
+        if self.agents.iter().any(|agent| &agent.pane == pane) {
+            return None;
+        }
+        Some(tr_f!("That pane has gone: sending to {}", self.target().label()))
+    }
+
     fn groups(&self) -> Groups {
         quick_entry::groups(&self.agents, &self.recent, self.project.as_deref())
     }
@@ -325,6 +335,7 @@ impl QuickEntryView {
             out.push_str(&format!("row {ix}: {}\n", row.label()));
         }
         out.push_str(&format!("note: {}\n", self.note.as_deref().unwrap_or("none")));
+        out.push_str(&format!("gone: {}\n", self.gone_words().as_deref().unwrap_or("none")));
         out.push_str(&format!("chips: {}\n", self.chips.len()));
         for (ix, chip) in self.chips.iter().enumerate() {
             out.push_str(&format!("chip {}: {} ({})\n", ix + 1, chip.name(), if chip.picture { "picture" } else { "file" }));
@@ -825,9 +836,11 @@ impl Render for QuickEntryView {
         let target = self.target();
         // What is written decides how tall the field is: one line to five, as the text has lines.
         let lines = self.text(cx).split('\n').count().clamp(1, quick_entry::MOST_LINES);
-        let hint = match (&self.note, &target) {
+        // What the shell said when it could not send comes first; then that the pane that was picked has gone, in the same quiet line (`gone_words`).
+        let hint = match (&self.note, self.gone_words()) {
             (Some(note), _) => div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(theme.warn).child(note.clone()),
-            (None, _) => div()
+            (None, Some(gone)) => div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(theme.warn).child(gone),
+            (None, None) => div()
                 .flex_1()
                 .min_w_0()
                 .truncate()
@@ -964,3 +977,4 @@ mod scale_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod short_screen_tests;
+mod gone_pane_tests;

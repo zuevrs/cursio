@@ -54,6 +54,15 @@ impl Which {
         }
     }
 
+    /// How long the window stands for, in seconds.
+    fn span(self) -> u64 {
+        match self {
+            Which::Five => crate::limits::FIVE_HOURS as u64,
+            Which::Week => crate::limits::WEEK as u64,
+            Which::Month => crate::limits::MONTH as u64,
+        }
+    }
+
     /// The window as the quiet line under the field says it.
     fn short(self) -> &'static str {
         match self {
@@ -224,6 +233,12 @@ pub fn body(facts: Facts<'_>, mark: AnyElement, tail: Vec<AnyElement>, stem: &st
         .child(head.build(theme))
         .children(blocks)
         .when(faster, |this| {
+            // Where the pace is a clear overrun the line says which window runs out and in how long (`forecast`); where a window only goes faster than its time it says what it always said. It is one
+            // line in the one place either way, and the bars keep the colours of their levels.
+            let words: SharedString = match forecast(said) {
+                Some((which, secs)) => tr_f!("{window} runs out in {time} at this pace", window = which.title(), time = crate::elapsed::span_fine(secs)).into(),
+                None => tr!("Used up faster than the time passes").into(),
+            };
             this.child(
                 div()
                     .w_full()
@@ -234,7 +249,7 @@ pub fn body(facts: Facts<'_>, mark: AnyElement, tail: Vec<AnyElement>, stem: &st
                     .line_height(px(card_kit::NOTE_LINE))
                     .text_color(theme.text_faint)
                     .child(crate::widgets::dot(theme.waiting, 5.0))
-                    .child(tr!("Used up faster than the time passes")),
+                    .child(div().min_w_0().truncate().child(words)),
             )
         })
         .when_some(used, |this, used| {
@@ -261,6 +276,49 @@ fn told(said: &Said) -> Vec<(Which, &Part)> {
 /// Whether a window is used up faster than the time of it passes.
 fn goes_faster(said: &Said) -> bool {
     told(said).iter().any(|(_, part)| part.pace == Pace::Over)
+}
+
+/// How many seconds a length of time stands for as `elapsed::span_fine` writes it (`Part::resets_in`): `3d 4h`, `2h 10m`, `35m`, `42s`. A piece that is not one of these counts for nothing,
+/// and `now` is none.
+fn seconds_of(span: &str) -> u64 {
+    span.split_whitespace()
+        .filter_map(|piece| {
+            let unit = piece.chars().last()?;
+            let number: u64 = piece[..piece.len() - unit.len_utf8()].parse().ok()?;
+            let each = match unit {
+                'd' => 86_400,
+                'h' => 3_600,
+                'm' => 60,
+                's' => 1,
+                _ => return None,
+            };
+            Some(number * each)
+        })
+        .sum()
+}
+
+/// The window that the pace says will be used up before it resets, and in how many seconds from now (to the minute): of the windows where that is a clear overrun, the one that runs out
+/// first, the card's order breaking a tie; none where there is none. The card says it in a line and never in the colour of a bar.
+fn forecast(said: &Said) -> Option<(Which, u64)> {
+    told(said).into_iter().filter_map(|(which, part)| Some((which, runs_out_in(which, part)?))).min_by_key(|(_, secs)| *secs)
+}
+
+/// How many seconds a window has until it is used up at the pace it has had, when that is a clear overrun: the window already says it goes faster than its time (`Pace::Over`), a tenth of it
+/// has passed and a tenth of it is used (before that a pace is a guess), it is not used up yet, it would be used up in three quarters of the time that is left or less, and the time that
+/// it would still have after that is ten minutes or more (a few minutes short of the reset are not worth a line). The pace is the used share over the time passed, and the answer is to the minute.
+fn runs_out_in(which: Which, part: &Part) -> Option<u64> {
+    let span = which.span();
+    let left = seconds_of(&part.resets_in);
+    let used = f64::from(part.fill);
+    if part.pace != Pace::Over || left == 0 || left >= span || !(0.1..1.0).contains(&used) {
+        return None;
+    }
+    let passed = span - left;
+    if passed * 10 < span {
+        return None;
+    }
+    let secs = (passed as f64 * (1.0 - used) / used / 60.0).round() as u64 * 60;
+    (secs * 4 <= left * 3 && left - secs >= 600).then_some(secs)
 }
 
 /// How tall a block is, counted high: its padding, the line of the name, the bar, the line under it and the gaps between them, and the edge of its box.
@@ -375,3 +433,6 @@ mod tests {
         assert_eq!(resets_words(&part(40, Pace::On)), "Resets in 3h 30m");
     }
 }
+
+#[cfg(test)]
+mod forecast_tests;

@@ -25,6 +25,21 @@ impl Workspace {
                 .is_some_and(|tab| tab.focused == id)
     }
 
+    /// The person is looking at the pane that has the keyboard, in the tab in front, in a window that is in front: a finish of it that was told to the system has been seen, and the
+    /// next one is news again (`finish_told`). Asked at every frame, where the dot of that pane is put out as well (`sync_focus`).
+    pub(super) fn finish_seen(&mut self, window: &Window) {
+        if self.finish_told.is_empty() {
+            return;
+        }
+        // A pane that has gone keeps no place.
+        self.finish_told.retain(|id| self.panes.contains_key(id));
+        if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused)
+            && self.watched(id, window)
+        {
+            self.finish_told.remove(&id);
+        }
+    }
+
     pub(super) fn is_agent(&self, process: &str) -> bool {
         self.candidates.iter().any(|agent| agent.binaries().contains(&process))
     }
@@ -235,14 +250,24 @@ impl Workspace {
         // What is said of a pane is what its folder says: a project may keep its panes quiet, or have them speak up.
         let settings = self.settings_of_pane(id, cx).notifications;
         let (wanted, toned) = self.told_by_grid(kind, &settings);
+        // An ask or a failure is news in its own right: it tells every time, and a finish after it is told again.
+        if matches!(kind, Kind::Waiting | Kind::Failed) {
+            self.finish_told.remove(&id);
+        }
+        // A finish that comes while an earlier one of the pane was told and has not been looked at tells the system nothing more: the first banner is still there to be
+        // answered, and an agent that starts turns of its own (a loop, a schedule) would ring at every one of them. The dot and the count were marked above and stay.
+        let repeat = matches!(kind, Kind::Finished) && self.finish_told.contains(&id);
         // A muted tab keeps its dot, above, and tells the system nothing: no banner and no sound (`tab_mute.rs`).
-        if (wanted || toned) && !notify::window_active(window) && !watched && !self.pane_muted(id) {
+        if (wanted || toned) && !notify::window_active(window) && !watched && !self.pane_muted(id) && !repeat {
             let note = self.note(id, kind, title, text, cx);
             if wanted {
                 cx.emit(WorkspaceEvent::Notify(note.clone()));
             }
             if toned {
                 cx.emit(WorkspaceEvent::Tone(note));
+            }
+            if matches!(kind, Kind::Finished) {
+                self.finish_told.insert(id);
             }
         }
         cx.notify();
@@ -351,8 +376,12 @@ impl Workspace {
                 self.attend(id, Kind::Failed, None, Some(text), window, cx);
             }
             None => {
-                // Answered, or on to the next thing: nothing is wanted now.
+                // Answered, or on to the next thing: nothing is wanted now. A finish whose dot was already out when the work began was dealt with (a look, or the rail's clear) and is not
+                // unread any more; one whose dot is still there stays unread through the work that follows, so that the next finish is not told again (`finish_told`).
                 if let Some(pane) = self.panes.get_mut(&id) {
+                    if !pane.attention && was != Some(AgentState::Working) {
+                        self.finish_told.remove(&id);
+                    }
                     pane.attention = false;
                 }
                 self.report_attention(cx);
@@ -758,6 +787,7 @@ impl Workspace {
         if let Some(pane) = self.panes.get_mut(&id) {
             pane.attention = false;
         }
+        self.finish_told.remove(&id);
         self.report_attention(cx);
         self.focus_current(window, cx);
         self.touch(cx);

@@ -35,12 +35,14 @@ fn in_a_row_of_the_model_menu(pair: &Pair) -> Outcome {
 
 #[test]
 fn the_slash_menu_finds_a_command_by_its_name_folded_as_a_whole() {
+    // MENDED TO THE NEW FACT of b3689 (the letters that were typed, in the order they were typed, are a fifth rank of a name): a mark, a zero-width space or a bidi control that
+    // sits among the letters of a name no longer keeps the word that was typed without it from finding the name, so `ru_stress_mark_in_text`, `bidi_override_in_the_middle` and
+    // `zero_width_space_in_a_word` are found now, and the last, which the reader expects to be found, is no deviation any more.
     let deviations = [
         "flag_across_two_flags",
-        "zero_width_space_in_a_word",
         "no_break_space_typed_as_space",
     ];
-    pairs::run("slash name", "YYY--YYY-YYYY--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYY--YY--", &deviations, in_a_command_name);
+    pairs::run("slash name", "YYY--YYYYYYYY--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYYYYYY--", &deviations, in_a_command_name);
 }
 
 #[test]

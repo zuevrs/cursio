@@ -23,6 +23,18 @@ pub const MOST_TEXT: usize = 64 << 20;
 /// Little-endian magic bytes of a standard Zstandard frame (`0xFD2FB528`).
 const ZSTD_MAGIC: [u8; 4] = [0x28, 0xB5, 0x2F, 0xFD];
 
+/// The `source.kind` that dsh's superagent puts on what it delivers into a worker's session: the mandate that starts the worker, and what it relays to it after (`form: relay`).
+const SUPERAGENT: &str = "dsh-superagent";
+
+/// The most of the mandate that the Thread of a worker shows, in characters: a ticket's brief is a page, and the Thread opens with it, not with a book.
+const MOST_MANDATE: usize = 4000;
+
+/// The mandate as the Thread shows it: its text, cut at a whole letter where it is over `MOST_MANDATE`, with an ellipsis at the cut.
+fn cut_mandate(text: &str) -> String {
+    let head = crate::graphemes::head(text, MOST_MANDATE);
+    if head.len() < text.len() { format!("{head}\u{2026}") } else { head.to_string() }
+}
+
 /// What was read from a `dsh` session log on disk.
 #[derive(Debug, Clone, PartialEq)]
 pub struct History {
@@ -63,6 +75,30 @@ pub fn load_file(path: &Path, max_messages: usize) -> Option<History> {
     let bytes = std::fs::read(path).ok()?;
     let text = decode_bytes_within(&bytes, MOST_TEXT)?;
     parse_jsonl(&text, max_messages)
+}
+
+/// How many records from the head of a log `title_of` looks into for the title: a rename comes right after the session is made (a superagent names a worker's session for its ticket
+/// at once), and dsh's own title of a session is written after its first turn; a log is not read to its end for one.
+const TITLE_RECORDS: usize = 400;
+
+/// The most of a title that is taken: a title is a line of a list, and one that a log makes a page of is cut.
+const MOST_TITLE: usize = 200;
+
+/// The title that dsh's log of a session says it was given (`session/title`: dsh's own, and the one a superagent gives a worker's session, which is its ticket's title), none where the log has
+/// none, is not there, is over `vendors::dsh::MOST_LOG` bytes or cannot be decoded. Of the records at the head of the log the last title is the one: a rename that came later wins.
+/// `dsh`'s own list of sessions (`session/list`) says no title, so the Sessions panel asks the log (b2571).
+pub fn title_of(sessions_dir: &Path, session_id: &str, cwd: &Path) -> Option<String> {
+    let file = find_session_file(sessions_dir, session_id, cwd)?;
+    let bytes = std::fs::metadata(&file).ok().filter(|meta| meta.len() <= crate::vendors::dsh::MOST_LOG).and_then(|_| std::fs::read(&file).ok())?;
+    let text = decode_bytes_within(&bytes, MOST_TEXT)?;
+    let title = text
+        .lines()
+        .take(TITLE_RECORDS)
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter(|record| record.get("event").or_else(|| record.get("type")).and_then(Value::as_str) == Some("session/title"))
+        .filter_map(|record| record.get("data").unwrap_or(&record).get("title").and_then(Value::as_str).map(str::trim).filter(|title| !title.is_empty()).map(str::to_string))
+        .last()?;
+    Some(crate::graphemes::head(&title, MOST_TITLE).to_string())
 }
 
 /// Finds the highest-generation log file (`session.v<N>.jsonl.zstd` / `.jsonl`) for `(session_id, cwd)` under `sessions_dir`.
@@ -322,6 +358,8 @@ pub fn parse_jsonl(text: &str, max_messages: usize) -> Option<History> {
     let mut title: Option<String> = None;
     let mut updates: Vec<Value> = Vec::new();
     let mut emitted_tools: HashSet<String> = HashSet::new();
+    // The place among the updates of the mandate that a superagent gave the session, once it is told (b2571).
+    let mut mandate: Option<usize> = None;
 
     for (line_idx, raw_line) in text.lines().enumerate() {
         let line = raw_line.trim();
@@ -359,20 +397,27 @@ pub fn parse_jsonl(text: &str, max_messages: usize) -> Option<History> {
                 }
             }
             "user/message" => {
-                // `dsh` plugins inject system/context blocks as `user/message` with `data.source.kind != "user"`.
                 let source_kind = data
                     .get("source")
                     .or_else(|| data.pointer("/message/source"))
                     .and_then(|s| s.get("kind"))
                     .and_then(Value::as_str);
-                if source_kind.is_some_and(|k| k != "user") {
-                    continue;
-                }
                 let content = data
                     .get("content")
                     .or_else(|| data.pointer("/message/content"))
                     .or_else(|| data.get("text"));
-                let user_text = extract_content_text(content);
+                // What dsh's superagent delivers into a worker's session carries its own source, so that it is never taken for a message of a person's. The first of it is the mandate, what the
+                // worker was asked to do, and it is the first message of the worker's Thread (b2571: the Thread opened with the worker's reply and said nothing of what it answered); what the
+                // superagent delivers after it is left out, as it was.
+                let from_superagent = source_kind == Some(SUPERAGENT);
+                // `dsh` plugins inject system/context blocks as `user/message` with `data.source.kind != "user"`.
+                if source_kind.is_some_and(|k| k != "user") && !(from_superagent && mandate.is_none()) {
+                    continue;
+                }
+                let mut user_text = extract_content_text(content);
+                if from_superagent {
+                    user_text = cut_mandate(user_text.trim());
+                }
                 if !user_text.is_empty() {
                     let msg_id = data
                         .get("id")
@@ -381,6 +426,9 @@ pub fn parse_jsonl(text: &str, max_messages: usize) -> Option<History> {
                         .filter(|s| !s.is_empty())
                         .map(str::to_string)
                         .unwrap_or_else(|| format!("user-{seq}"));
+                    if from_superagent {
+                        mandate = Some(updates.len());
+                    }
                     updates.push(json!({
                         "sessionUpdate": "user_message_chunk",
                         "messageId": msg_id,
@@ -482,6 +530,12 @@ pub fn parse_jsonl(text: &str, max_messages: usize) -> Option<History> {
         return None;
     }
 
+    // A log that holds the mandate and nothing the worker said is a session that nothing was said in, as it was when the mandate was left out: there is nothing in it to go back to.
+    if mandate.is_some() && updates.len() == 1 {
+        updates.clear();
+        mandate = None;
+    }
+
     let mut omitted = 0usize;
     if max_messages > 0 && updates.len() > max_messages {
         let mut start = updates.len() - max_messages;
@@ -494,18 +548,25 @@ pub fn parse_jsonl(text: &str, max_messages: usize) -> Option<History> {
         if start >= updates.len() {
             start = updates.len() - max_messages;
         }
-        omitted = start;
+        // The mandate is the one thing of the beginning that stays: a worker that has been at work for hours has a long log, and what it was asked is what its Thread opens with.
+        let kept = mandate.filter(|at| *at < start).map(|at| updates[at].clone());
+        omitted = start - usize::from(kept.is_some());
         updates.drain(..start);
-        updates.insert(
-            0,
-            json!({
-                "sessionUpdate": "agent_thought_chunk",
-                "content": {
-                    "type": "text",
-                    "text": format!("({omitted} earlier items omitted)")
-                }
-            }),
-        );
+        if omitted > 0 {
+            updates.insert(
+                0,
+                json!({
+                    "sessionUpdate": "agent_thought_chunk",
+                    "content": {
+                        "type": "text",
+                        "text": format!("({omitted} earlier items omitted)")
+                    }
+                }),
+            );
+        }
+        if let Some(first) = kept {
+            updates.insert(0, first);
+        }
     }
 
     if let Some(title) = title {
@@ -981,3 +1042,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }
+
+/// The Thread of a worker that a superagent started: what it was asked, a quiet note of it first, and what the Sessions panel calls it (b2571).
+#[cfg(test)]
+mod mandate_tests;

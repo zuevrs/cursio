@@ -1185,6 +1185,9 @@ mod pane_minimap_tests;
 mod pane_head_shows;
 #[cfg(all(test, feature = "offscreen"))]
 mod pane_head_shows_tests;
+// A finish that nobody has looked at is told to the system once (b2989): the next finish of that pane makes no banner and no tone, an ask or a failure still tells every time.
+#[cfg(all(test, feature = "offscreen"))]
+mod unread_finish_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -2141,6 +2144,8 @@ pub struct Workspace {
     extras: Extras,
     /// How many panes here were last said to be asking for attention.
     reported_attention: usize,
+    /// The panes whose finish was told to the system and has not been looked at since: the next finish of one of them is marked but not told again (`attend`).
+    finish_told: HashSet<PaneId>,
     /// Where the current tab's panes were last put.
     layout: Layout,
     /// What the cards were laid out in at the last frame: the margins, the panels and whether the Glass makes them one surface (`one_surface.rs`). Written by `render`
@@ -2818,6 +2823,7 @@ impl Render for Workspace {
         let area = cards.panes;
         self.surface.set(one_surface::Surface { panes: area, margins });
         self.know_panes_for_autobalance();
+        self.finish_seen(window);
         if self.sync_focus(window, cx) {
             self.touch(cx);
         }
