@@ -156,6 +156,19 @@ impl Narrow {
     pub const PREFIXED: [Narrow; 7] =
         [Narrow::Commands, Narrow::Agents, Narrow::Tabs, Narrow::Files, Narrow::History, Narrow::Words, Narrow::Text];
 
+    /// The narrowings that Command-] and Command-[ walk over, in the order of the chips (`has_chip`): the whole list, then each prefix that shows one. The ones that show none (the words of the Threads and
+    /// the text of the files) and the two that are not typed as a prefix (`set ` and the help) are not on the ring: a key from one of them goes to the whole list.
+    pub const FILTERS: [Narrow; 6] = [Narrow::All, Narrow::Commands, Narrow::Agents, Narrow::Tabs, Narrow::Files, Narrow::History];
+
+    /// The narrowing that comes after this one on the ring (`forward`), or before it; the whole list when this one is not on the ring.
+    pub fn next_filter(self, forward: bool) -> Narrow {
+        let Some(at) = Narrow::FILTERS.iter().position(|filter| *filter == self) else {
+            return Narrow::All;
+        };
+        let size = Narrow::FILTERS.len();
+        Narrow::FILTERS[(at + if forward { 1 } else { size - 1 }) % size]
+    }
+
     /// Whether the prefix has a chip under the field before anything is typed. The words of the Threads and the text of the files have none:
     /// nothing of them is shown before a person types, a chip more would not fit the narrowest card, and the help (`?`) says the prefix.
     pub fn has_chip(self) -> bool {
@@ -252,6 +265,20 @@ pub fn split(query: &str) -> (Narrow, &str) {
         _ => return (Narrow::All, query),
     };
     (narrow, chars.as_str().trim_start())
+}
+
+/// The query that Command-] (`forward`) or Command-[ asks for: the words of `query` kept, under the next narrowing of the ring (`Narrow::next_filter`), with its prefix written in front. A narrowing that
+/// cannot be said with these words, because they begin with a prefix of their own and the query would be taken for another narrowing, is passed over for the next one.
+pub fn stepped_query(query: &str, forward: bool) -> String {
+    let (mut narrow, words) = split(query);
+    for _ in 0..Narrow::FILTERS.len() {
+        narrow = narrow.next_filter(forward);
+        let said = format!("{}{words}", narrow.prefix().map(String::from).unwrap_or_default());
+        if split(&said).0 == narrow {
+            return said;
+        }
+    }
+    query.to_string()
 }
 
 /// What follows `set` and a blank at the start of a query: the words of a setting (`set bell`). `set` alone, or inside a longer word

@@ -730,6 +730,10 @@ pub enum Pick {
     ComputerIcons(Vec<String>),
     /// The computers that the list of the tabs leaves out (`computers_hidden`, `computer_looks.rs`): the whole list of their names.
     ComputersHidden(Vec<String>),
+    /// Whether the palette opens with the words that were in it the last time (`palette_keeps_text`, `workspace/palette.rs`).
+    PaletteKeepsText(bool),
+    /// Whether an update that was downloaded and checked goes on by itself (`install_updates`, `workspace/update_window.rs`).
+    InstallUpdates(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -1228,6 +1232,8 @@ impl Pick {
             Pick::SshAgentPath(text) => one("", "ssh_agent_path", Setting::Text(text.trim().to_string())),
             Pick::ComputerIcons(list) => one("", "computer_icons", Setting::List(list.clone())),
             Pick::ComputersHidden(list) => one("", "computers_hidden", Setting::List(list.clone())),
+            Pick::PaletteKeepsText(on) => one("", "palette_keeps_text", Setting::Bool(*on)),
+            Pick::InstallUpdates(on) => one("", "install_updates", Setting::Bool(*on)),
         }
     }
 

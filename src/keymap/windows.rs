@@ -217,6 +217,8 @@ pub static ENTRIES: &[Entry] = &[
     // The reason is said through `tr_const!` because the table of bare English texts (`words_test`) only goes down.
     no_key("undo-archive", tr_const!("control and a letter alone is what a program in a pane is given, so the Undo on the line after Archive is the way back here")),
     no_key("quick-look", "Quick Look is the Mac's own panel, so there is nothing to start on Windows"),
+    // Control-Shift-E is the equalizing of the panes, so Alt-Shift-E; in the Thread's context, where Copy mode's Alt-Shift-E of the Terminal cannot meet it (`table.rs`).
+    keys("archive-session", &[at(CHAT, &["alt-shift-e"])]),
 ];
 
 /// What Windows does with the command that has this id.

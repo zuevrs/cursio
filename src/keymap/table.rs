@@ -311,6 +311,10 @@ pub static ROWS: &[Row] = &[
     row("undo-archive", tr_const!("Undo the last archive"), Group::App, || Box::new(UndoArchive), &[at(WORKSPACE, &["cmd-z"])]),
     // The files that the screen of the Terminal in front names, in the system's Quick Look panel (`quicklook.rs`, b3544); the same key again puts the panel away.
     row("quick-look", "Quick Look the links on the screen", Group::GoTo, || Box::new(QuickLook), &[at(WORKSPACE, &["cmd-y"])]),
+    // The session of the pane that has the keyboard, into the fold at the foot of the Sessions list (`workspace/card/session_rows.rs`, b3700); `Unarchive session` is a line of the palette alone.
+    // The key is the Thread's: Copy mode has the same chord in the Terminal, and a pane is either one or the other, so the two are bound where they cannot both hold the keyboard (the
+    // Workspace would make `edit::clashes` tell every person that the two keys clash); in a Terminal pane the palette's line does it.
+    row("archive-session", "Archive session", Group::GoTo, || Box::new(ArchiveSession), &[at(CHAT, &["cmd-shift-e"])]),
 ];
 
 /// The contexts that keep Tab for themselves: the window root binds Tab and Shift-Tab to move the focus, and a terminal needs them as plain keys,

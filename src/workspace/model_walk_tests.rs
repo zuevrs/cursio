@@ -161,6 +161,7 @@ const NEEDS_TWO_STOPPED: &str = "needs two Threads that a limit stopped and whos
 const NEEDS_TWO_CUT: &str = "needs two Threads that a restart cut and that are offered to go on; the walk has none, so the command only says that none waits";
 const ONLY_WHILE_HIDDEN: &str = "is offered only while `tabs_hide` is `hidden`, which the walk's window never has, and brings a drawer or a strip over the panes: that is no part of the model";
 const NEEDS_A_TURN: &str = "needs a Thread with a finished turn or a selection; a stand-in pane has neither, so the command only says so";
+const NEEDS_A_SESSION: &str = "needs a pane whose agent has said its session, and writes the marks file of the Sessions list; a stand-in pane has no session, so the command only says so";
 const BY_THE_SHAPE: &str = "is Split Right or Split Down, as the drawn shape of the pane asks, and the walk's model has no sizes to ask it (the two it chooses between are drawn)";
 const TO_THE_OTHER_SIDE: &str = "is Split Right or Split Down with the new pane taken to the other side of the pane, which the walk's model has no sides for (the two it is made of are drawn)";
 const A_HEAD: &str = "draws the head of the pane that has the keyboard whole, or puts it back: the frame draws it and the walk's model of the arrangement has no part in it";
@@ -294,6 +295,8 @@ fn part_of(command: Command) -> Part {
         RevealTabs => Part::Out(ONLY_WHILE_HIDDEN),
         // The door to the archived sessions (`build201_tabs_calm` t4): left out so that the walk's draws, which are counted over the commands that are in, stay what they were.
         ArchivedSessions => Part::Out(THE_SAME_PANEL),
+        // The key and the two lines of the palette that put the session of the pane in front into that fold and out of it (b3700).
+        ArchiveSession | UnarchiveSession => Part::Out(NEEDS_A_SESSION),
         OpenFolder => Part::Out(A_DIALOG),
         ImportThread | ExportThread | ExportThreadMarkdown => Part::Out(A_FILE_DIALOG),
         NewManager => Part::Out(A_NEW_MANAGER),

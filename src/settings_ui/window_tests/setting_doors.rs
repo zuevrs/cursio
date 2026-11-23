@@ -1,0 +1,159 @@
+//! The doors of the palette to the rows of the settings pages (b3180). The table `rows.tsv` is the rows that the pages list, and the first test holds it to them: a row that a page
+//! gains, or loses, turns it red and says how to make the file again. A door takes the page to its row and lights it, and opens the group of advanced settings that the row sits
+//! behind; a row that a switch or a command is the door to already has no second line.
+
+use super::*;
+use crate::keymap::table::ROWS;
+use crate::settings_ui::rows;
+use std::collections::BTreeSet;
+
+/// The pages whose rows are settings that a person asks for by name (`rows.rs` says which pages are left out, and why).
+const PAGES: [Page; 12] = [
+    Page::General,
+    Page::Appearance,
+    Page::Notifications,
+    Page::Shortcuts,
+    Page::Dictation,
+    Page::Projects,
+    Page::Terminal,
+    Page::Agents,
+    Page::Rail,
+    Page::Tools,
+    Page::Computers,
+    Page::About,
+];
+
+/// Where the file is, for the test that makes it again.
+const TABLE_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/settings_ui/rows.tsv");
+
+const HEADER: &str = "# The rows of the settings pages that the palette opens Settings at, by their names (`settings_ui/rows.rs`). Made from the rows that the pages list by the test\n\
+# `window_tests/setting_doors.rs`; when a page gains or loses a row, `CURSIO_BLESS=1 cargo test --locked --release --features offscreen setting_doors` makes it again.\n\
+# One line for a row: the page, the group of advanced settings that it sits behind (a dash for none) and its title, with a tab between them.\n";
+
+/// The settings with everything turned on that makes a page list a row more (dictation, the frame of a screenshot, a computer in the list).
+fn everything_on() -> Config {
+    Config::parse("[notifications]\nenabled = true\n\n[voice]\nenabled = true\n\n[region]\nenabled = true\n\n[[machine]]\nname = \"box\"\nhost = \"box.example\"\n")
+        .expect("a config with everything on")
+}
+
+/// What a page lists: the title of each row and the group of advanced settings that it sits behind.
+type Planned = Vec<(&'static str, Option<&'static str>)>;
+
+/// The lines that the pages ask for, each row once, in the order of the pages and of their rows: `page`, `group` (a dash for none) and `title`, with a tab between.
+fn wanted(cx: &mut TestAppContext) -> Vec<String> {
+    let commands: BTreeSet<&str> = ROWS.iter().map(|row| row.title()).collect();
+    // One window for each way the settings can be; the pages list what they list for those settings.
+    let mut listed: Vec<Vec<Planned>> = Vec::new();
+    for config in [Config::default(), everything_on()] {
+        let (_guard, _handle, view) = settings_window(cx, Page::General, &config);
+        listed.push(
+            PAGES
+                .iter()
+                .map(|page| cx.update(|cx| view.read(cx).searchable_plan(*page)).into_iter().map(|(title, _, _, group)| (title, group)).collect())
+                .collect(),
+        );
+    }
+    let mut lines: Vec<String> = Vec::new();
+    let mut seen: BTreeSet<(&str, &str)> = BTreeSet::new();
+    for (at, page) in PAGES.iter().enumerate() {
+        for rows in &listed {
+            for (title, group) in &rows[at] {
+                // The Keyboard page lists a row for each command of the window: the palette has the command itself.
+                if *page == Page::Shortcuts && commands.contains(title) {
+                    continue;
+                }
+                // One door for a title of a page: two rows of one name would be two lines for one thing.
+                if !seen.insert((page.title(), *title)) {
+                    continue;
+                }
+                lines.push(format!("{}\t{}\t{}", page.name(), group.unwrap_or("-"), title));
+            }
+        }
+    }
+    lines
+}
+
+fn lines_of(table: &str) -> BTreeSet<&str> {
+    table.lines().filter(|line| !line.is_empty() && !line.starts_with('#')).collect()
+}
+
+#[gpui_kit::test]
+fn the_table_of_doors_is_what_the_pages_list(cx: &mut TestAppContext) {
+    let wanted = wanted(cx);
+    assert!(wanted.len() > 150, "the pages were read: {} rows", wanted.len());
+    if std::env::var_os("CURSIO_BLESS").is_some_and(|word| word == "1") {
+        std::fs::write(TABLE_PATH, format!("{HEADER}{}\n", wanted.join("\n"))).expect("the table of doors is written");
+        return;
+    }
+    let want: BTreeSet<&str> = wanted.iter().map(String::as_str).collect();
+    let have = lines_of(rows::table());
+    let without: Vec<&&str> = want.difference(&have).collect();
+    let gone: Vec<&&str> = have.difference(&want).collect();
+    assert!(
+        without.is_empty() && gone.is_empty(),
+        "`settings_ui/rows.tsv` is not what the pages list.\n  rows that have no door: {without:?}\n  doors of no row: {gone:?}\n  \
+         `CURSIO_BLESS=1 cargo test --locked --release --features offscreen setting_doors` makes the file again: commit it with the row."
+    );
+}
+
+#[test]
+fn every_line_of_the_table_is_a_door_of_a_page_that_the_settings_have() {
+    let table = rows::table();
+    assert_eq!(rows::doors().len(), lines_of(table).len(), "each line names a page of the settings, a group and a title");
+    assert!(rows::doors().iter().all(|door| PAGES.contains(&door.page)), "only the pages that are meant to have doors");
+    for line in lines_of(table) {
+        assert_eq!(line.split('\t').count(), 3, "{line:?}: a page, a group and a title");
+    }
+    assert!(rows::parse("terminal\t-\tShape\nnopage\t-\tX\nbroken\n# remark\n").len() == 1, "a line of no page, a short line and a remark are no doors");
+}
+
+#[test]
+fn the_rows_that_a_page_shows_only_in_some_state_have_doors_and_the_commands_of_the_keyboard_page_have_none() {
+    let table = rows::table();
+    for line in [
+        "terminal\t-\tLigatures",
+        "terminal\tterminal\tHistory file",
+        "dictation\t-\tPress Return after the words",
+        "computers\t-\tOnly online",
+        "shortcuts\t-\tKey sequence hints",
+    ] {
+        assert!(lines_of(table).contains(line), "no door for {line:?}");
+    }
+    assert!(!table.lines().any(|line| line.starts_with("shortcuts\t-\tNew tab")), "a command of the window is reached by its own name");
+}
+
+#[test]
+fn a_row_that_a_switch_or_a_command_is_the_door_to_has_no_second_line() {
+    for title in ["Visual bell", "Copy on select", "Prefer generated titles", "Flash copied text"] {
+        assert!(rows::covered_by_a_switch(title), "{title}: the palette has `Enable` or `Disable` for it");
+    }
+    for title in ["Ligatures", "Show", "Family", "Theme", "Line height"] {
+        assert!(!rows::covered_by_a_switch(title), "{title}: no switch is this row");
+    }
+    for (page, title) in rows::HAS_ITS_OWN {
+        assert!(rows::doors().iter().any(|door| door.page == page && door.title == title), "{title} is a row of the table, which a command is the door to");
+        assert!(!rows::listed().iter().any(|door| door.page == page && door.title == title), "{title} has its command and no second line");
+    }
+    assert!(rows::listed().iter().any(|door| door.title == "Ligatures"));
+    assert!(!rows::listed().iter().any(|door| door.title == "Visual bell"));
+}
+
+#[gpui_kit::test]
+fn a_door_takes_the_page_to_its_row_and_lights_it_and_opens_the_group_that_it_sits_behind(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
+    assert!(!said(cx, &view).contains("lit:"), "no row is lit before a door is used");
+    let door = |title: &str| *rows::doors().iter().find(|door| door.title == title).unwrap_or_else(|| panic!("no door for {title}"));
+
+    let ligatures = door("Ligatures");
+    assert_eq!((ligatures.page, ligatures.group), (Page::Terminal, None));
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.show_setting_row(ligatures.page, ligatures.title, ligatures.group, window, cx))).expect("the window is open");
+    let told = said(cx, &view);
+    assert!(told.contains("  lit: Ligatures on terminal\n"), "{told}");
+    assert!(!told.contains("advanced open"), "a row of the page itself opens no fold: {told}");
+
+    let history = door("History file");
+    assert_eq!(history.group, Some("terminal"), "the history file is behind the fold of the Terminal page");
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.show_setting_row(history.page, history.title, history.group, window, cx))).expect("the window is open");
+    let told = said(cx, &view);
+    assert!(told.contains("  lit: History file on terminal\n") && told.contains("  advanced open: terminal\n"), "the fold is open and the row is lit: {told}");
+}

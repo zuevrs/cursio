@@ -605,6 +605,11 @@ pub enum Command {
     /// Writes the Thread in front, where it has had something said in it, as the Markdown document that `Copy Thread as markdown` makes, to a file whose place the dialog of the system asks
     /// for, as the line `Export Thread as markdown...` of the pane's head menu does for its own pane. It has no key of its own.
     ExportThreadMarkdown,
+    /// The session of the pane that has the keyboard, put into the fold at the foot of the Sessions list as the row's own Archive does (`workspace/card/session_rows.rs`, b3700; Shift-Command-E;
+    /// Cursor's `archiveActiveAgent`). Offered where the pane has a session that is not in the fold. It is not `Archive task`, which takes a Worktree away.
+    ArchiveSession,
+    /// The session of the pane that has the keyboard, taken out of the fold (Cursor's `unarchiveActiveAgent`). Offered where the pane's session is in it; it has no key.
+    UnarchiveSession,
 }
 
 impl Command {
@@ -828,6 +833,8 @@ impl Command {
         Command::ZenMode,
         Command::CopyMode,
         Command::ExportThreadMarkdown,
+        Command::ArchiveSession,
+        Command::UnarchiveSession,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1021,6 +1028,8 @@ impl Command {
             Command::ToggleOnlyOnline => tr_const!("Show only online computers"),
             Command::QuickLook => tr_const!("Quick Look the links on the screen"),
             Command::OpenSshConfig => tr_const!("Open SSH config file"),
+            Command::ArchiveSession => tr_const!("Archive session"),
+            Command::UnarchiveSession => tr_const!("Unarchive session"),
             Command::SplitBestFit => tr_const!("Split pane best fit"),
             Command::CopySettingsPath => tr_const!("Copy settings path"),
             Command::CheckForUpdates => tr_const!("Check for updates"),
@@ -1199,6 +1208,7 @@ impl Command {
             | Command::UnlockProjectTabs
             | Command::CleanUpBranches
             | Command::SessionNote
+            | Command::UnarchiveSession
             | Command::ShowMoreLines
             | Command::FoldAllProjects
             | Command::OpenFileAtRevision
@@ -1349,6 +1359,7 @@ impl Command {
             Command::NextSearchResult => "next-search-result",
             Command::PreviousSearchResult => "previous-search-result",
             Command::OpenGallery => "open-gallery",
+            Command::ArchiveSession => "archive-session",
             Command::ToggleDensity => return None,
         })
     }
@@ -1625,6 +1636,8 @@ impl Command {
             Command::RevealTabs => tr_const!("reveal tabs tab list strip sidebar side column vertical horizontal hidden hide bring back show drawer edge toolbar bar open"),
             Command::ToggleOnlyOnline => tr_const!("show only online computers computer machines machine hosts host ssh connected connection offline reachable list tabs hide leave out every all"),
             Command::QuickLook => tr_const!("quick look preview peek file files image picture pdf link links path paths screen output finder space"),
+            Command::ArchiveSession => tr_const!("archive session thread agent chat put away hide fold tidy done finished close finish clear list sessions panel current open pane"),
+            Command::UnarchiveSession => tr_const!("unarchive session thread agent chat bring back restore show fold undo archived archive list sessions panel current open pane"),
             Command::SplitBestFit => tr_const!("split pane divide shape wide tall fit best auto automatic right down"),
             Command::CopySettingsPath => tr_const!("copy settings path config file toml where is the config folder location clipboard paste edit open find cursio"),
             Command::CheckForUpdates => tr_const!("check for updates update updates newer new version look now latest release github download available upgrade cursio"),
@@ -1795,6 +1808,9 @@ pub enum Choice {
     /// A shell that this PC has, to open a new tab in (`New Tab: PowerShell`, `os_shell::list`, b2507): the tab runs that program and its words, as the one of
     /// `terminal_command` does. Kept among what was picked lately by the shell's name.
     Shell(crate::os_shell::list::ListedShell),
+    /// A row of a page of the settings (`settings_ui::rows`, b3180): Settings open at the page, with the row lit and the group of advanced settings that holds it open. Found by the name of the row and
+    /// listed by `set `, never at rest, as the switches are; kept among what was picked lately by the page and the title.
+    SettingRow { page: crate::settings_ui::Page, title: &'static str, group: Option<&'static str> },
 }
 
 impl Choice {
@@ -1809,6 +1825,7 @@ impl Choice {
             | Choice::PluginCommand { .. }
             | Choice::PluginPanel { .. }
             | Choice::Setting { .. }
+            | Choice::SettingRow { .. }
             | Choice::KeyMode(_)
             | Choice::Shell(_)
             | Choice::ThreadSettings => Kind::Command,
@@ -1848,6 +1865,8 @@ impl Choice {
             Choice::PluginPanel { plugin, panel } => format!("plugin-panel:{plugin}:{panel}"),
             // By the switch and not by the way it goes: `Enable bell` that was picked is `Disable bell` the next time it is found.
             Choice::Setting { id, .. } => format!("setting:{id}"),
+            // By the page and the row's English title: the row is the same one in every language.
+            Choice::SettingRow { page, title, .. } => format!("setting-row:{}:{title}", format!("{page:?}").to_lowercase()),
             Choice::KeyMode(name) => format!("key-mode:{name}"),
             // By the name of the shell: the place of its program may move from one run to the next, and the row is the same one.
             Choice::Shell(shell) => format!("shell:{}", shell.name),
@@ -1858,13 +1877,13 @@ impl Choice {
     /// A switch of a page that the palette made a command of: found by typing, never listed at rest (the list of commands is the one a person
     /// knows, and the groups say how many more there are).
     fn quiet_at_rest(&self) -> bool {
-        matches!(self, Choice::Setting { .. })
+        matches!(self, Choice::Setting { .. } | Choice::SettingRow { .. })
     }
 
     /// What `set ` lists: the switches of the pages, and the commands written by hand that are one (`Command::is_setting`).
     fn is_setting(&self) -> bool {
         match self {
-            Choice::Setting { .. } => true,
+            Choice::Setting { .. } | Choice::SettingRow { .. } => true,
             Choice::Command(command) => command.is_setting(),
             _ => false,
         }
@@ -2161,6 +2180,22 @@ impl Entry {
                 None => tr_f!("{page} settings", page = page),
             }),
             keywords: words.to_string(),
+            urgent: false,
+            tint: None,
+            show: Show::Nothing,
+            copy: None,
+            logo: None,
+        }
+    }
+
+    /// A row of a page of the settings as a command (`settings_ui::rows`, b3180): its title, and under it the page it is on, as a switch's line says it. `group` is the fold of advanced settings that
+    /// the row sits behind, which opens with it. The title is said as the page says it on this system (`Keep this PC awake` where a Mac's row says `Keep the Mac awake`).
+    pub fn setting_row(page: crate::settings_ui::Page, page_title: &str, title: &'static str, group: Option<&'static str>) -> Entry {
+        Entry {
+            choice: Choice::SettingRow { page, title, group },
+            title: tr!(crate::os_words::system_words(title)).to_string(),
+            detail: Some(tr_f!("{page} settings", page = page_title)),
+            keywords: String::new(),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -2998,6 +3033,16 @@ impl Palette {
         self.one.is_some()
     }
 
+    /// What is typed in it now: the window keeps it, when the palette is put away, for the next time that the one search opens (`palette_keeps_text`).
+    pub fn typed(&self, cx: &gpui_kit::App) -> String {
+        self.query(cx)
+    }
+
+    /// What is typed is selected, so that the first letter typed takes its place: the one search that opens with the words of the last time in it (`palette_keeps_text`).
+    pub fn select_typed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.field.update(cx, |field, cx| field.select_all(window, cx));
+    }
+
     /// What the one search is narrowed to by what is typed.
     pub fn narrowed(&self) -> Narrow {
         self.narrow
@@ -3108,7 +3153,8 @@ impl Palette {
                     | Choice::Prefix(_)
                     | Choice::Words(_)
                     | Choice::Join(_)
-                    | Choice::Setting { .. },
+                    | Choice::Setting { .. }
+                    | Choice::SettingRow { .. },
                     Some(detail),
                 ) => format!("  [{detail}]"),
                 // What a look into the text of the files lists says what the row says at its right: the file its folder, quietly, and how many of its
@@ -3188,6 +3234,16 @@ impl Palette {
         // A click on a row that narrows the list leaves the palette open: the keyboard goes back to what is typed.
         self.focus_handle(cx).focus(window, cx);
         self.refilter(cx);
+    }
+
+    /// Command-] and Command-[ (`forward` or not): the one search goes to the next narrowing that has a chip, or back to the one before it, with the words that were typed kept (`goto::stepped_query`;
+    /// Cursor's `cyclePaletteFilterNext`). Another palette has no narrowings, and a line that is asked for has no list: the key does nothing there.
+    fn cycle_filter(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.one.is_none() || self.ask.is_some() {
+            return;
+        }
+        let stepped = goto::stepped_query(&self.query(cx), forward);
+        self.set_query(&stepped, window, cx);
     }
 
     fn refilter(&mut self, cx: &mut Context<Self>) {
@@ -3445,6 +3501,9 @@ impl Palette {
             ("tab", _, _, true) => self.step(-1, cx),
             ("pageup", ..) => self.page(-(ROWS as isize), cx),
             ("pagedown", ..) => self.page(ROWS as isize, cx),
+            // Command-] and Command-[ go to the next narrowing and the one before it: the keys of the next and the previous pane, which are put out while the palette is open.
+            ("]", ..) if command_key::alone(m) => self.cycle_filter(true, window, cx),
+            ("[", ..) if command_key::alone(m) => self.cycle_filter(false, window, cx),
             _ => return,
         }
         cx.stop_propagation();
@@ -3470,7 +3529,9 @@ const RECENT_SHOWN: usize = 5;
 const NOTE_SAID: usize = 20;
 
 fn cand(entry: &Entry) -> goto::Cand<'_> {
-    goto::Cand { title: &entry.title, detail: entry.detail.as_deref().unwrap_or(""), keywords: &entry.keywords }
+    // The page that a door of the settings says under its title (`Choice::SettingRow`) is for the eye: the words `terminal` are no word of the hundred rows that the page has.
+    let detail = if matches!(entry.choice, Choice::SettingRow { .. }) { "" } else { entry.detail.as_deref().unwrap_or("") };
+    goto::Cand { title: &entry.title, detail, keywords: &entry.keywords }
 }
 
 /// `cand` and the title that the code wrote for the row in English, which is also what a query is held up to where the window speaks another
@@ -3799,6 +3860,10 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::ThreadSettings => return "palette-thread-settings".to_string(),
         // `ctl palette-set-told-bell`: by the name the page gives the switch; not counted among the commands either.
         Choice::Setting { id, .. } => return format!("palette-set-{id}"),
+        // `ctl palette-setting-row-terminal-ligatures`: by the page and the title of the row; not counted among the commands either.
+        Choice::SettingRow { page, title, .. } => {
+            return format!("palette-setting-row-{}-{}", format!("{page:?}").to_lowercase(), crate::probe::slug(title, || "row".to_string()));
+        }
         // `ctl palette-key-mode-panes`: not counted among the commands either.
         Choice::KeyMode(name) => return format!("palette-key-mode-{}", crate::probe::slug(name, || "mode".to_string())),
         // `ctl palette-text-0` is a file that the look into the text of the files found and `ctl palette-line-0` a line of one: each is counted by itself.
@@ -4049,7 +4114,7 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::PluginCommand { .. } | Choice::PluginPanel { .. } | Choice::KeyMode(_) => assets::ZAP,
         // The picture that the Terminal has in the menu of the plus: the row opens one.
         Choice::Shell(_) => assets::TERMINAL,
-        Choice::ThreadSettings | Choice::Setting { .. } => assets::SETTINGS,
+        Choice::ThreadSettings | Choice::Setting { .. } | Choice::SettingRow { .. } => assets::SETTINGS,
         Choice::Setup(Setup::Doctor) => assets::CHECK,
         Choice::Setup(_) => assets::ZAP,
         Choice::Project(_) => assets::FOLDER,
@@ -5334,9 +5399,16 @@ mod tests {
         // Mended again to the new fact in the walk between a person's messages: Go to your previous and next message are the Terminal's two prompt keys,
         // Command-Up and Command-Down, bound in the Thread's own context, so each of the two keys is one key for each kind of pane (the two contexts never
         // share a pane, `keymap::edit::overlap`).
+        // Mended again to the new fact where Archive session (b3700) met Copy mode (b3462): both have Shift-Command-E, Copy mode in the Terminal's context and Archive session in the
+        // Thread's, so the key is one key for each kind of pane, as the two above are.
         let mut keys: Vec<&str> = Command::ALL
             .iter()
-            .filter(|command| !matches!(command, Command::UnpinTab | Command::UnzoomPane | Command::ReturnPaneToSplit | Command::ThreadPreviousPrompt | Command::ThreadNextPrompt))
+            .filter(|command| {
+                !matches!(
+                    command,
+                    Command::UnpinTab | Command::UnzoomPane | Command::ReturnPaneToSplit | Command::ThreadPreviousPrompt | Command::ThreadNextPrompt | Command::ArchiveSession
+                )
+            })
             .filter_map(|command| command.shortcut())
             .collect();
         let count = keys.len();
@@ -6273,3 +6345,9 @@ mod open_diagnostics_tests;
 // The palette's lines for a Thread as a file (`Import Thread...`): their words, and that they have no key and open no list.
 #[cfg(test)]
 mod thread_file_commands_tests;
+// The next filter of the one search (b3577): the ring of narrowings and the query that a step of it makes.
+#[cfg(test)]
+mod filter_cycle_tests;
+// The rows of the settings pages as doors of the palette (b3180): the line of a row, its key, that it is quiet at rest and listed by `set `.
+#[cfg(test)]
+mod setting_door_tests;

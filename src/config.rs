@@ -4706,8 +4706,14 @@ pub struct Config {
     /// Whether a newer Cursio that the check found is downloaded in the background, checked against its checksum and kept in Cursio's own folder for the
     /// person to open (`downloads()` is the answer: on unless this says `false`, and only while `check_updates` is on; the file's own word is kept so that
     /// a default is not written out). Nothing is opened, installed or replaced by itself (`update_check/download.rs`): on a PC the person's press of `Update` on the card
-    /// opens the file beside the build that runs, and only a press of `Restart to update` starts the new one (`workspace/update_window.rs`).
+    /// opens the file beside the build that runs, and only a press of `Restart to update` starts the new one, unless `install_updates` is on (`workspace/update_window.rs`).
     pub download_updates: Option<bool>,
+    /// Whether an update that was downloaded and checked goes on by itself (`install_updates`, b3517; Rex Beta's `Install updates automatically`): off unless the file says `true`. Only a build that runs from the
+    /// folders of its setup (Windows) can bring a new version in beside itself and start it; any other build ignores the key and Settings has no row for it there. On, the file that is whole is opened beside the
+    /// build that runs and the new program is asked who it is with no press of `Update`, and when the new build speaks the language of the panes that run and the window cannot be seen (minimized, hidden or behind
+    /// every other window), it is made current and started and this window ends as `Quit` ends it, so the panes and the agents in them keep running. A build that would end the panes still asks first, and an
+    /// update that stopped waits for the person's press (`workspace/update_window.rs`, `Auto`). Settings, About has the switch `Install updates automatically`.
+    pub install_updates: bool,
     /// Whether `Update` on the row of an agent presses Return for the person (`agent_update_return()` is the answer: off unless this says `true`; the file's
     /// own word is kept so that a default is not written out). Off, Update only TYPES the agent's own update line into a new tab and the person runs it.
     /// On, the window presses Return after the line, but only in the new tab that it has just brought to the front, only for an agent whose card has
@@ -4756,6 +4762,10 @@ pub struct Config {
     /// sequence (`cmd-k>cmd-s`) is waited for (`workspace/chain_hint.rs`). On unless the file says `false`. Off draws no card and changes nothing
     /// else: the wait is the same and the next key still runs its command. Settings, Keyboard has the switch `Key sequence hints`.
     pub chain_hints: bool,
+    /// Whether the one search opens with the words that were in it the last time it was put away, selected so that the first letter typed takes their place (`palette_keeps_text`, b3632; Cursor's
+    /// `preserveInput`). Off unless the file says `true`: the palette opens empty, as it always did. What is kept stays in the window's memory and is never written to a file. Settings, Keyboard has the
+    /// switch `Keep the last text in the palette`.
+    pub palette_keeps_text: bool,
     /// With `theme = "auto"`, the look worn while the system is light, and the one worn while it is dark: the id of a named look, as
     /// `theme` says it. The window follows the system between the two while it is open; a side not said (or an id that is no scheme) is
     /// Cursio's own for it, so with neither said it follows between Cursio's own two. A named `theme` ignores both.
@@ -5121,6 +5131,7 @@ impl Default for Config {
             remote_control: true,
             check_updates: None,
             download_updates: None,
+            install_updates: false,
             agent_update_return: None,
             update_channel: None,
             reduce_motion: ReduceMotion::Auto,
@@ -5135,6 +5146,7 @@ impl Default for Config {
             keys: KeysConfig::default(),
             keymap_prefix: None,
             chain_hints: true,
+            palette_keeps_text: false,
             theme_light: ThemeChoice::Auto,
             theme_dark: ThemeChoice::Auto,
             terminal_command: String::new(),
@@ -6156,6 +6168,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # always listed. It holds together with computers_only_online. The funnel's menu, under "Computers", writes this.
 # computers_shown = []
 
+# Whether the palette (the one search, Command-P) opens with the words that were in it the last time, selected so that the first letter you type takes their place. false opens it empty. What is
+# kept stays in the open window and is never written to a file. Settings, Keyboard, "Keep the last text in the palette" writes this.
+# palette_keeps_text = false
+
 # [font]
 # The family of the panes. Left out, it is SF Mono where this Mac has it and Menlo where it has not; a family named here stays.
 # family = "Menlo"
@@ -6869,6 +6885,15 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Finder when you ask: Cursio never opens, installs or replaces anything by itself. false downloads
 # nothing and leaves the look as it is; the look turned off turns this off too.
 # download_updates = true
+
+# Only a build that runs from the folders of its setup (Windows) can do this; any other build ignores
+# the key. true lets an update that was downloaded and checked go on by itself: the new version is
+# opened beside the one that runs, and when it speaks the same language as the panes that run and the
+# window cannot be seen (minimized, hidden or behind every other window) it is made current and
+# started, and this window closes; the panes and the agents in them keep running. A version that would
+# end the panes still asks first. false leaves each step to the card: Update opens the new version
+# and Restart to update starts it. Settings, About, "Install updates automatically" writes this.
+# install_updates = false
 
 # Update on the row of an agent (the mark's list, the Agents page) types the agent's own update line, such as
 # claude update, into a new tab, and the tab is yours: Cursio never runs an installer that nobody looked at.
@@ -10943,3 +10968,11 @@ mod computer_looks_keys_tests;
 // `thread_calls = "diff-focus"` and `"detailed"`, the two ways of setting the calls that Cursor has beside the two that were (b3269).
 #[cfg(test)]
 mod thread_density_tests;
+
+// `palette_keeps_text` (b3632): the palette that opens with the words of the last time, off unless the file says `true`; the key, what Settings writes, the template and the reference.
+#[cfg(test)]
+mod palette_keeps_text_tests;
+
+// `install_updates` (b3517): the update that goes by itself, off unless the file says `true`; the key, what Settings writes, the template and the reference.
+#[cfg(test)]
+mod install_updates_tests;

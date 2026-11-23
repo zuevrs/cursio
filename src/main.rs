@@ -545,6 +545,8 @@ mod escapes;
 mod models_probe;
 // The dotenv file of a project's folder, that the tool which asks a person for a secret writes: private, whole or not at all, the lines it did not write kept.
 mod dotenv;
+// `cursio setting`: every setting of the settings file by its id, to read and to write from a program (b3520).
+mod setting_cli;
 
 use wire::Request;
 
@@ -714,6 +716,12 @@ usage: cursio                 open the window
                               config.toml.cursio-backup-TIME, is made first)
        cursio omp-config [--machine NAME] [--profile DIR] [--json] list [--tab TAB] | get ID | set ID VALUE... | reset ID
                               read, set and reset the settings of omp (cursio omp-config --help)
+       cursio setting [--json] list [--changed] [WORDS...] | get ID | set ID VALUE... | reset ID
+                              every setting of the settings file by its id, for a program to read and to write: list says
+                              each with what it is now (--changed: only the ones that the file sets), get says one, set
+                              writes one as Settings does and refuses a value that the file cannot take (nothing is
+                              written then, exit 1), and reset takes it out of the file so that its default answers
+                              (cursio setting --help)
        cursio actions [--json]
                               every verb of this command line and every tool of the MCP server, as one list: the name, a
                               line about it, its flags, and whether it takes --json and a Computer; --json prints it for a
@@ -886,6 +894,7 @@ fn main() {
         Some("completions") => std::process::exit(completions::command(&rest())),
         Some("report") => std::process::exit(report::command(&rest())),
         Some("actions") => std::process::exit(action_list::command(&rest())),
+        Some("setting") => std::process::exit(setting_cli::command(&rest())),
         Some("import") => std::process::exit(import::command(&rest())),
         Some(command) if control::run_known(command) => {
             std::process::exit(control::run(command, &rest()).unwrap_or(2))
@@ -989,7 +998,7 @@ fn usage_of(verb: &str) -> Option<String> {
 /// too: before the audit `cursio --kill-server --help`, typed to read what it does, ended the session server and every pane it ran.
 const HELP_FROM_USAGE: &[&str] = &[
     "ps", "list", "whoami", "spawn", "read", "send", "keys", "answer", "wait", "name", "close", "kill", "restart", "notify", "tab", "agent", "status",
-    "statusline", "hooks", "machine", "actions", "--list", "--kill-server", "server", "--daemon", "--stdio", "--far", "--voice", "run",
+    "statusline", "hooks", "machine", "actions", "setting", "--list", "--kill-server", "server", "--daemon", "--stdio", "--far", "--voice", "run",
 ];
 
 fn verb_help(verb: &str) -> Option<String> {

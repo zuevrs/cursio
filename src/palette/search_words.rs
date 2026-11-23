@@ -49,6 +49,7 @@ pub(super) fn english_title(entry: &Entry) -> &'static str {
     match &entry.choice {
         Choice::Command(command) | Choice::Rebind(command) => command.title(),
         Choice::Setup(setup) => setup.title(),
+        Choice::SettingRow { title, .. } => title,
         _ => "",
     }
 }

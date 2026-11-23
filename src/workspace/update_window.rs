@@ -1,5 +1,5 @@
 //! The update from the window, on Windows (build238, item 4): a press of `Update` brings the new build in beside the one that runs, a press of `Restart to update` makes it current,
-//! starts it and ends this window. Nothing restarts by itself, and the old build stays in its folder for a way back.
+//! starts it and ends this window. Nothing restarts by itself unless `install_updates` is on (`Auto`, at the end of this file), and the old build stays in its folder for a way back.
 //!
 //! The steps, each in the background and each said on the card as it goes (`Phase`): the file (`update_download.rs` fetches it and checks its sum; a press that finds it not whole asks
 //! for it at once), the zip opened into a folder of its own beside the build that runs, and the new program asked who it is (`win_install::beside`). When it has answered, the card
@@ -284,6 +284,8 @@ impl Workspace {
         }
         self.update_inside_step(Phase::Ready(checked.language), cx);
         self.update_inside_show();
+        // Where the update goes by itself and the window cannot be seen, the new build is started now (`update_auto`).
+        self.update_auto(cx);
         cx.notify();
     }
 
@@ -343,5 +345,65 @@ impl Workspace {
                 self.update_inside_failed(words, cx);
             }
         }
+    }
+}
+
+/// What the update that goes by itself (`install_updates`, b3517) does next.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Auto {
+    /// Nothing: a step is under way, the update stopped (a stop is the person's to press again), the new build speaks another language than the panes that run (the card asks first), the file is not
+    /// whole yet, or a person can see the window.
+    Wait,
+    /// The file is whole and nothing was begun: it is opened beside the build that runs and the new program is asked who it is, as a press of `Update` does.
+    Begin,
+    /// The new build is there, speaks the language of the panes that run, and the window cannot be seen: it is made current and started and this window ends, as a press of `Restart to update` does.
+    Leave,
+}
+
+/// What the update that goes by itself does next, from how far the update has got (`phase`: none while nothing was begun), whether the file of the newest version is whole, and whether the window can
+/// be seen. Nothing here ends the panes: a build of another language is never taken without the person's press, and neither is an update that stopped.
+pub(super) fn auto_step(phase: Option<&Phase>, whole: bool, in_sight: bool) -> Auto {
+    match phase {
+        None if whole => Auto::Begin,
+        Some(Phase::Ready(Language::Same)) if !in_sight => Auto::Leave,
+        _ => Auto::Wait,
+    }
+}
+
+impl Workspace {
+    /// Looks at what the update that goes by itself should do now, and does it (`install_updates`, off unless the file says `true`). It is called where something that it waits for may have come: a
+    /// look that found a file already whole, a download that ended, the new build that answered, the window that went out of sight and the switch that was turned on. It does nothing where the
+    /// switch is off, the look is off, this is the window of another computer, or the window does not update from folders of its own (the notice has no row for the update from the window).
+    pub(super) fn update_auto(&mut self, cx: &mut Context<Self>) {
+        if !self.config.install_updates || !self.config.check_updates() || self.machine.is_some() {
+            return;
+        }
+        let Some(row) = self.update_rows().iter().find(|row| row.action == Action::InWindow).cloned() else { return };
+        let phase = self.update.inside_of(&row).map(|inside| inside.phase.clone());
+        let whole = matches!(self.update.standing, Standing::Whole(_));
+        match auto_step(phase.as_ref(), whole, self.update.in_sight) {
+            Auto::Wait => {}
+            Auto::Begin => self.update_inside_begin(&row, cx),
+            Auto::Leave => self.update_inside_leave(false, cx),
+        }
+    }
+
+    /// The window can be seen, or cannot (`update_sight`): what waited for it is looked at again.
+    pub(super) fn update_auto_seen(&mut self, in_sight: bool, cx: &mut Context<Self>) {
+        self.update.in_sight = in_sight;
+        self.update_auto(cx);
+    }
+
+    /// Called with every frame: the first one makes the look at the window's visibility (hidden, minimized, behind every other window or on a sleeping display is not in sight), which tells the
+    /// window whenever that changes; the update that goes by itself waits for it. Until the window has said that it cannot be seen it is taken to be seen.
+    pub(super) fn update_sight(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.update.sight.is_some() {
+            return;
+        }
+        self.update.in_sight = window.is_visible();
+        let this = cx.entity().downgrade();
+        self.update.sight = Some(window.observe_window_visibility(move |visibility, _, cx| {
+            this.update(cx, |this, cx| this.update_auto_seen(visibility.is_visible(), cx)).ok();
+        }));
     }
 }

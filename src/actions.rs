@@ -196,6 +196,8 @@ actions!(
         // The Terminal pane that has the keyboard goes into copy mode, or out of it (`palette::Command::CopyMode`, `copy_mode`): its keys move a cursor over what the pane keeps, and the
         // program hears none of them. Its key is Command-Shift-E (Alt-Shift-E on Windows, `keymap/table.rs`).
         EnterCopyMode,
+        // The session of the pane that has the keyboard goes into the fold at the foot of the Sessions list (`palette::Command::ArchiveSession`, b3700). Its key is Shift-Command-E in a Thread pane (`keymap/table.rs`; the Terminal's is Copy mode).
+        ArchiveSession,
     ]
 );
 

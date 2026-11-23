@@ -32,14 +32,14 @@ pub(super) const UPDATE_BY_HAND: &str = "To update by hand, unpack the new zip i
 /// (`ROW_WORDS_LEAST` and the gap between them and this come to more than the row has there).
 const NEWER_UNDER: f32 = 260.0;
 /// What the row `Download updates` says: what is downloaded and when, from where, that it is checked, where it is kept and that Cursio never installs it. On a PC the card
-/// of the new version opens the file beside the build that runs when a person presses `Update` on it, and restarts nothing by itself (`workspace/update_window.rs`), and the
+/// of the new version opens the file beside the build that runs when a person presses `Update` on it, and restarts nothing by itself unless `install_updates` is on (`workspace/update_window.rs`), and the
 /// row says that instead.
 #[cfg(not(windows))]
 pub(super) const DOWNLOAD_DETAIL: &str =
     "When a newer Cursio is out, downloads it from GitHub, checks it and keeps it in Cursio's own folder; Cursio never installs or replaces itself";
 #[cfg(windows)]
 pub(super) const DOWNLOAD_DETAIL: &str =
-    "When a newer Cursio is out, downloads it from GitHub, checks it and keeps it in Cursio's own folder; Update on its card opens it beside this version, and Cursio never restarts by itself";
+    "When a newer Cursio is out, downloads it from GitHub, checks it and keeps it in Cursio's own folder; Update on its card opens it beside this version, and Cursio never restarts by itself unless Install updates automatically is on";
 /// The same, while `Look for updates` is off: the switch is dimmed and says so.
 pub(super) const DOWNLOAD_OFF_DETAIL: &str = "Off while Look for updates is off: nothing is asked and nothing is downloaded";
 #[cfg(not(windows))]
@@ -48,6 +48,14 @@ pub(super) const DOWNLOAD_WORDS: &str =
 #[cfg(windows)]
 pub(super) const DOWNLOAD_WORDS: &str =
     "download updates newer version zip background checksum sha256 file finder explorer installer install automatic keep folder show in finder restart card";
+
+/// What the row `Install updates automatically` says (b3517): when the update that was downloaded and checked goes on by itself, where, and what stays. Only a PC has the row: a build that runs from the folders
+/// of its setup is the one that can bring a new version in beside itself and start it (`workspace/update_window.rs`, `Auto`).
+pub(super) const INSTALL_TITLE: &str = tr_const!("Install updates automatically");
+pub(super) const INSTALL_DETAIL: &str =
+    tr_const!("When a new version is downloaded and checked, opens it beside this one and starts it while this window cannot be seen; your panes and agents keep running, and a version that would end the panes still asks first");
+pub(super) const INSTALL_WORDS: &str =
+    "install updates automatically automatic update restart relaunch new version download background hidden minimized visible window panes keep running card windows setup";
 
 /// What the row `Update channel` says. No preview exists today, and it says so.
 pub(super) const CHANNEL_DETAIL: &str = "Stable is the newest release. Preview also takes versions marked as pre-release; none exists today";
@@ -383,6 +391,12 @@ impl SettingsView {
             );
             items.push(self.row("Download updates", DOWNLOAD_OFF_DETAIL, DOWNLOAD_WORDS, dim));
         }
+        // The update that goes by itself is a PC's: only a build that runs from the folders of its setup can bring a new version in beside itself and start it (`workspace/update_window.rs`), so a page drawn
+        // as a Mac draws it has no row for it.
+        if super::mac_only::windows_here() {
+            let press = self.switch("settings-install-updates", self.config.install_updates, Pick::InstallUpdates, cx);
+            items.push(self.row(tr!(INSTALL_TITLE), tr!(INSTALL_DETAIL), INSTALL_WORDS, press));
+        }
         let channel = self.segments(
             "about-channel",
             &[("Stable", crate::config::UpdateChannel::Stable), ("Preview", crate::config::UpdateChannel::Preview)],
@@ -582,6 +596,9 @@ impl SettingsView {
         entries.push(("Look for updates", self.look_detail(), LOOK_WORDS, None));
         let download = if self.config.check_updates() { DOWNLOAD_DETAIL } else { DOWNLOAD_OFF_DETAIL };
         entries.push(("Download updates", download.to_string(), DOWNLOAD_WORDS, None));
+        if super::mac_only::windows_here() {
+            entries.push((tr!(INSTALL_TITLE), tr!(INSTALL_DETAIL).to_string(), INSTALL_WORDS, None));
+        }
         entries.push(("Update channel", CHANNEL_DETAIL.to_string(), CHANNEL_WORDS, None));
         entries.push((AGENT_RETURN_TITLE, AGENT_RETURN_DETAIL.to_string(), AGENT_RETURN_WORDS, None));
         entries.push(("Settings file", SETTINGS_FILE_DETAIL.to_string(), SETTINGS_FILE_WORDS, None));

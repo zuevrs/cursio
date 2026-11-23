@@ -120,6 +120,9 @@ impl Workspace {
             Command::RevealTabs => self.reveal_the_tabs(cx),
             // The files that the Terminal in front names, in the system's panel (`quick_look.rs`, b3544).
             Command::QuickLook => self.quick_look(cx),
+            // The session of the pane that has the keyboard, into the fold of the Sessions list and out of it (`card/session_rows.rs`, b3700).
+            Command::ArchiveSession => self.archive_open_session(true, cx),
+            Command::UnarchiveSession => self.archive_open_session(false, cx),
             Command::ToggleActivity => self.toggle_activity(cx),
             Command::ChangeInterfaceStyle => self.open_styles(window, cx),
             Command::Bigger => self.apply_font_size(self.font_size + FONT_STEP, cx),
