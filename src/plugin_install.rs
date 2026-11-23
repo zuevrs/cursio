@@ -829,6 +829,10 @@ pub fn validate_staged_plugin(
             return Err(format!("refused: manifest path `{arg}` contains `..`"));
         }
     }
+    if manifest.is_luau() {
+        // Luau code is the folder itself, and nothing is built for it (b2707): a folder with no `init.luau`, or with more code than a plugin holds, is refused here and not installed to be invalid there.
+        plugin_host::luau_kind::pin_of_folder(&raw, &canon_root)?;
+    }
 
     Ok(manifest)
 }
@@ -974,6 +978,10 @@ pub fn format_install_report(
     ));
     out.push_str(&format!("Source:      {}\n", source.summary_label()));
     out.push_str(&format!("Adds:        {}\n", describe_manifest_declarations(manifest)));
+    if manifest.is_luau() {
+        // Code that runs in the window: nothing is started for it and nothing is built (b2707).
+        out.push_str("Runs:        in the window, as Luau code (no program is started, nothing is built)\n");
+    }
     if let Some(build) = build_summary {
         for line in build.lines() {
             out.push_str(line);
@@ -1100,7 +1108,8 @@ pub fn install_plugin(
     write_source_record(&opts.data_dir, &manifest.id, &source_record)?;
 
     let mut build_outcome = None;
-    if build {
+    // Luau code has no build, and `--build` on it is the same as leaving it out: the report says so.
+    if build && !manifest.is_luau() {
         let outcome = crate::plugin_build::build_plugin_dir(
             &manifest.id,
             &dest_dir,
@@ -1148,8 +1157,8 @@ pub struct UpdateOutcome {
     pub old_rev: String,
     pub new_rev: String,
     pub manifest_changed: bool,
-    /// Whether the files that the manifest's `run` line names hold something else after the update and its build: the approval pins them
-    /// beside the manifest, so a program that was written again is `Needs approval` as a changed manifest is.
+    /// Whether the files that the manifest's `run` line names hold something else after the update and its build (for a Luau plugin, whether any of its `.luau` files does, or there are others):
+    /// the approval pins them beside the manifest, so a program that was written again is `Needs approval` as a changed manifest is.
     pub program_changed: bool,
 }
 
@@ -1625,7 +1634,7 @@ pub fn update_plugin(id: &str, opts: &InstallOptions) -> Result<UpdateOutcome, S
     let new_disc = plugin_host::discover_one(id, &plugin_dir);
     let manifest_changed = old_disc.manifest_sha256 != new_disc.manifest_sha256;
 
-    if manifest.build.is_some() || plugin_dir.join("Cargo.toml").is_file() {
+    if !manifest.is_luau() && (manifest.build.is_some() || plugin_dir.join("Cargo.toml").is_file()) {
         match crate::plugin_build::build_plugin_dir(
             id,
             &plugin_dir,
@@ -1913,6 +1922,8 @@ mod hostile_tests;
 mod git_program_tests;
 #[cfg(test)]
 mod text_folding_tests;
+#[cfg(test)]
+mod luau_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -308,12 +308,22 @@ fn enable_lines(
     // an argument of the program could draw over the line that the person is about to answer for. Nothing is cut, so that no part of the program
     // that runs is hidden behind an ellipsis: the manifest itself is no longer than `MAX_MANIFEST_BYTES`.
     let said = |text: &str| crate::plugin_proto::shown(text, crate::plugin_proto::MAX_MANIFEST_BYTES);
+    let runs = if manifest.is_luau() {
+        // Luau code runs in the window (b2707): no program and no build, so the one thing to say is the file that starts it.
+        format!("in the window, as Luau code from {} (no program is started)", crate::plugin_proto::LUAU_ENTRY)
+    } else if manifest.is_data_only() {
+        "none (data only: the window draws its scenes and no program runs)".to_string()
+    } else {
+        said(&manifest.run.join(" "))
+    };
     let mut lines = vec![
         format!("Plugin:  {} ({} {})", manifest.id, said(&manifest.name), said(&manifest.version)),
         format!("Folder:  {}", dir.display()),
-        format!("Run:     {}", if manifest.is_data_only() { "none (data only: the window draws its scenes and no program runs)".to_string() } else { said(&manifest.run.join(" ")) }),
+        format!("Run:     {runs}"),
     ];
-    if let Some(words) = crate::plugin_build::build_words(manifest.build.as_deref(), dir) {
+    if !manifest.is_luau()
+        && let Some(words) = crate::plugin_build::build_words(manifest.build.as_deref(), dir)
+    {
         lines.push(format!("Build:   {words}"));
     }
     if let Some(from) = source.and_then(crate::plugin_proto::PluginSource::came_from_line) {
@@ -401,9 +411,13 @@ fn enable(rest: &[String]) -> Result<i32, String> {
         println!("{line}");
     }
     println!();
-    println!(
-        "Enabling {id} runs its code on THIS MACHINE with your user account's access whenever Cursio is open. Turn on only plugins you wrote or trust."
-    );
+    if manifest.is_luau() {
+        println!("Enabling {id} runs its Luau code inside the Cursio window whenever Cursio is open, and starts no program. Turn on only plugins you wrote or trust.");
+    } else {
+        println!(
+            "Enabling {id} runs its code on THIS MACHINE with your user account's access whenever Cursio is open. Turn on only plugins you wrote or trust."
+        );
+    }
     print!("Type `{id}` to enable: ");
     let _ = std::io::stdout().flush();
 
@@ -440,7 +454,8 @@ fn enable(rest: &[String]) -> Result<i32, String> {
                 approvals.save(&data_dir).map_err(|e| format!("cannot save the approval: {}", crate::io_words::why(&e)))?;
             }
             config_edit::set_plugin_enabled(id, true)?;
-            if plugin_host::resolve_run_argv(manifest, &dir).is_err()
+            if !manifest.is_luau()
+                && plugin_host::resolve_run_argv(manifest, &dir).is_err()
                 && (manifest.build.is_some() || dir.join("Cargo.toml").is_file())
             {
                 let _ = crate::plugin_build::build_plugin_dir(
@@ -881,6 +896,9 @@ fn build_plugin(rest: &[String]) -> Result<i32, String> {
         Ok(m) => m,
         Err(reason) => return Err(invalid_manifest(id, reason)),
     };
+    if manifest.is_luau() {
+        return Err(luau_not_built(id));
+    }
     let outcome = crate::plugin_build::build_plugin_dir(
         id,
         &dir,
@@ -929,7 +947,15 @@ fn dev_plugin(rest: &[String]) -> Result<i32, String> {
     if let Err(reason) = &disc.manifest {
         return Err(invalid_manifest(id, reason));
     }
+    if disc.manifest.as_ref().is_ok_and(crate::plugin_proto::PluginManifest::is_luau) {
+        return Err(luau_not_built(id));
+    }
     crate::plugin_build::run_dev_loop(id, &dir, &config::data_dir(), &Budgets::default())
+}
+
+/// What `build` and `dev` say of a plugin of kind `luau`: its code runs in the window as it is, so there is nothing for them to do (and a `cargo build` of a folder that has no program would only fail).
+fn luau_not_built(id: &str) -> String {
+    format!("plugin `{id}` is Luau code that runs in the window as it is: there is nothing to build")
 }
 
 /// Parses `cursio plugin run ID NAME [ARGS...] [--json]` arguments.
@@ -1466,3 +1492,8 @@ mod plugin_cmd_places_tests;
 #[cfg(test)]
 #[path = "plugin_cmd_table_tests.rs"]
 mod table_tests;
+
+// What `enable` says of a plugin of kind `luau` (it runs in the window and starts no program) and what `build` and `dev` say of it (there is nothing to build): b2707.
+#[cfg(test)]
+#[path = "plugin_cmd_luau_tests.rs"]
+mod plugin_cmd_luau_tests;

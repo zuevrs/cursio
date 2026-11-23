@@ -284,6 +284,10 @@ impl SettingsView {
             out.push_str(&format!("  plugins asking: turn on {asking}\n"));
             // The two dim lines of the card, where the plugin has the data for them (`plugin_confirmation`).
             if let Some(plugin) = self.plugins.list.iter().find(|plugin| &plugin.id == asking) {
+                // Where the code of the plugin runs, as a word that a script reads and not the card's sentence: Luau code runs in the window (b2707), and a program's card says what it always did.
+                if plugin.kind == crate::plugin_proto::PluginKind::Luau {
+                    out.push_str("  plugins asking runs: window\n");
+                }
                 if let Some(words) = &plugin.build_words {
                     out.push_str(&format!("  plugins asking build: {words}\n"));
                 }
@@ -453,20 +457,34 @@ impl SettingsView {
             || "plugin-confirm".to_string(),
         );
         let changed = matches!(plugin.status, PluginStatus::NeedsApproval);
+        let luau = plugin.kind == crate::plugin_proto::PluginKind::Luau;
         self.ask_card(format!("Turn on \u{201c}{name}\u{201d}?"))
             .when(changed, |card| {
-                card.child(div().text_size(px(12.5)).text_color(theme.warn).child("Its manifest or its program changed since you turned it on."))
+                let words = if luau { tr!("Its manifest or its code changed since you turned it on.") } else { "Its manifest or its program changed since you turned it on." };
+                card.child(div().text_size(px(12.5)).text_color(theme.warn).child(words))
             })
-            .child(
-                div()
-                    .text_size(px(12.5))
-                    .line_height(px(18.0))
-                    .text_color(theme.text)
-                    .child(SharedString::from(format!(
-                        "This plugin runs its own code on {}, with your user account\u{2019}s access, whenever Cursio is open. Turn on only plugins that you wrote or that you trust.",
-                        crate::this_computer::in_a_sentence()
+            .when(!luau, |card| {
+                card.child(named(
+                    div()
+                        .text_size(px(12.5))
+                        .line_height(px(18.0))
+                        .text_color(theme.text)
+                        .child(SharedString::from(format!(
+                            "This plugin runs its own code on {}, with your user account\u{2019}s access, whenever Cursio is open. Turn on only plugins that you wrote or that you trust.",
+                            crate::this_computer::in_a_sentence()
+                        ))),
+                    || "plugin-confirm-runs".to_string(),
+                ))
+            })
+            // Luau code has no program: it runs inside the window itself, and the card says that instead of where a program runs (b2707).
+            .when(luau, |card| {
+                card.child(named(
+                    div().text_size(px(12.5)).line_height(px(18.0)).text_color(theme.text).child(SharedString::from(tr!(
+                        "This plugin is Luau code. It runs inside the Cursio window, with no program of its own, whenever Cursio is open. Turn on only plugins that you wrote or that you trust."
                     ))),
-            )
+                    || "plugin-confirm-luau".to_string(),
+                ))
+            })
             // How turning it on builds it, where it came from and what it declares: dim lines, each only where its data is (`o5`, L5 of fix103).
             .when(plugin.build_words.is_some() || plugin.came_from.is_some() || !plugin.capabilities.is_empty() || plugin.checks_turns, |card| {
                 let line = |id: &'static str, label: &str, words: &str| {
@@ -670,9 +688,13 @@ impl SettingsView {
             card = card.child(div().pl(px(44.0)).text_size(px(12.0)).text_color(theme.danger).child(SharedString::from(line)));
         }
         if matches!(plugin.status, PluginStatus::NeedsApproval) {
-            card = card.child(
-                div().pl(px(44.0)).text_size(px(12.0)).text_color(theme.warn).child("Its manifest or its program changed since you turned it on (a new build changes the program). Turn it on again to approve the change."),
-            );
+            // Luau code is not built, so what changed is its code and there is no build to blame (b2707).
+            let words = if plugin.kind == crate::plugin_proto::PluginKind::Luau {
+                tr!("Its manifest or its code changed since you turned it on. Turn it on again to approve the change.")
+            } else {
+                "Its manifest or its program changed since you turned it on (a new build changes the program). Turn it on again to approve the change."
+            };
+            card = card.child(div().pl(px(44.0)).text_size(px(12.0)).text_color(theme.warn).child(words));
         }
         // Why this Cursio will not turn it on, before the switch is pressed.
         if let Some(words) = plugin.cannot_turn_on.as_deref() {
