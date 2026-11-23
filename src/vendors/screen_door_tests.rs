@@ -50,8 +50,10 @@ fn the_card_and_the_list_of_programs_say_the_same_word_for_a_first_message_on_ev
 ///
 /// Mended to the new fact (the door of Hermes Agent, built with the `--resume SESSION` of its own `--help` and the id that a Thread's `session/new` gives): no card is on the list today. Hermes Agent
 /// was the one, with the reason that the id of a Thread's session (`local-<64 hex>`) was not known to be the id that its screen takes; what it says of itself holds `acpSessionId`,
-/// `currentHermesSessionId` and `rootHermesSessionId` as one word (`_meta.hermes.sessionProvenance`), so the id of the Thread is the id to type. NOT seen: `hermes --resume` of that id on a real
-/// screen, and a `session/list` with a session in it.
+/// `currentHermesSessionId` and `rootHermesSessionId` as one word (`_meta.hermes.sessionProvenance`), so the id of the Thread is the id to type. SEEN since on a real 0.23.2 (2026-11-21, a
+/// private home): `hermes --resume local-<64 hex>` of such an id opens that conversation on its own screen, and `session/list` answers with the sessions that a protocol run began (the ones
+/// that its screen began are not in that list: `hermes_sessions.rs` adds them). NOT seen: whether the id still takes `--resume` after Hermes has compressed a long conversation
+/// (`sessionProvenance` also holds a `compressionDepth` and a `parentHermesSessionId`, which were 0 and none in the one `session/new` that was kept).
 const NO_DOOR: &[(VendorId, &str)] = &[];
 
 /// What is wrong with the door of a card, in a line that names it, or nothing when it is right. `program` is what its screen is run as (`tui_binary`), `product` whether its agent is one to go back to
