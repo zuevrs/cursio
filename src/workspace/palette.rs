@@ -600,6 +600,8 @@ impl Workspace {
                     Command::ExportThread => front.is_some_and(|tab| self.has_thread_document(tab.focused, cx)),
                     // A pane to put away is the one with the keyboard; the cards are fanned when there are some.
                     Command::ParkPane => front.is_some(),
+                    // The head that is asked for is the one of the pane with the keyboard, and there is nothing to ask for while every head is drawn whole (`pane_head_shows.rs`).
+                    Command::RevealPaneHead => front.is_some() && self.config.pane_head != crate::config::PaneHeadShows::Always,
                     Command::ParkedPanes => !self.parked_panes.is_empty(),
                     // A pane pops out where it is tiled and has company, and a float goes back; the one that fits is listed.
                     Command::PopOutPane => front.is_some_and(|tab| self.float_hand(tab.focused) == float::Hand::PopOut),

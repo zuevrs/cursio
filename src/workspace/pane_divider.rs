@@ -5,6 +5,10 @@
 //! until the pointer is sixteen points off, so a half is easy to find and a small shake of the hand does not lose it. A room whose half is ten points or less has no
 //! middle to find. What the drag has done is one flag of the drag itself (`Drag::at_middle`): a divider picked up at an even split is not yet held.
 //!
+//! The zone: the gap between two panes is eight points and is all the room a divider takes, but the place that takes hold of it is sixteen points across, the
+//! gap and four points of each pane that borders it. The zone lies under the panes, so whatever a pane draws over its edge (a scrollbar, a button of its head, a
+//! card) still takes its own press, and the divider has what they leave.
+//!
 //! The cursor: the strip of a divider is eight points wide and a pointer that is quicker than a frame leaves it, so the pane it came to gave its own (the I-beam of
 //! a terminal) in the middle of the drag. While a divider is held one layer that paints nothing and takes nothing from what lies under it covers the window and
 //! carries the resize cursor of the divider's axis.
@@ -15,6 +19,20 @@ use super::*;
 pub(super) const CAPTURE: f32 = 10.0;
 /// How near the middle a divider that this drag has taken there stays.
 pub(super) const STAY: f32 = 16.0;
+/// How many points across the place that takes hold of a divider is: wider than the eight points that the divider takes room for, so that it is easier to find.
+pub(super) const HIT: f32 = 16.0;
+/// How far the place reaches over each pane that borders the gap, in points: what `HIT` has over the gap, shared by its two sides.
+pub(super) const REACH: f32 = (HIT - GAP) / 2.0;
+
+/// The place that takes hold of the divider whose gap is `gap`: the gap widened by `reach` points on both sides, across the divider only (along it, it is the gap's own
+/// length). A reach of nothing, or less, is the gap as it is.
+pub(super) fn hit_rect(gap: Rect, axis: Axis, reach: f32) -> Rect {
+    let by = reach.max(0.0);
+    match axis {
+        Axis::Columns => Rect::new(gap.x - by, gap.y, gap.w + 2.0 * by, gap.h),
+        Axis::Rows => Rect::new(gap.x, gap.y - by, gap.w, gap.h + 2.0 * by),
+    }
+}
 
 /// The middle (`0.5`), when the pointer asks for `wanted` in a room of `usable` points and is near enough to it: within `CAPTURE` points, or `STAY` where the drag has
 /// taken the divider there already (`held`). None where it is not, and where half the room is `CAPTURE` points or less.
@@ -42,6 +60,17 @@ pub(super) fn dragged(parent: Rect, axis: Axis, position: f32, held: bool) -> (f
 }
 
 impl Workspace {
+    /// How far the place that takes hold of a divider that runs `axis` reaches over the panes beside it, in points: `REACH`, and no more than the margin that a pane keeps round its
+    /// content (`terminal.padding` at the sides, two points less under the last row). Where a terminal's own view comes up to the edge it takes a press for a selection and does not
+    /// stop it, so a divider that reached over it would be taken hold of and a selection begun by the same press.
+    pub(super) fn divider_reach(&self, axis: Axis) -> f32 {
+        let side = crate::config::padding_of(self.config.terminal.padding);
+        REACH.min(match axis {
+            Axis::Columns => side,
+            Axis::Rows => crate::config::bottom_room(side),
+        })
+    }
+
     /// The layer that carries the cursor of a divider that is held, or none while no divider is: it lies over the whole window, paints nothing and is no hit that the
     /// panes under it miss (it takes no mouse of its own, so the pointer's moves and its release go where they always went).
     pub(super) fn divider_shield(&self) -> Option<gpui_kit::AnyElement> {

@@ -734,6 +734,8 @@ pub(crate) fn set_menus(cx: &mut gpui_kit::App) {
             MenuItem::action(tr!("Split Right"), SplitRight),
             MenuItem::action(tr!("Split Down"), SplitDown),
             MenuItem::action(tr!("Split Best Fit"), SplitBestFit),
+            MenuItem::action(tr!("Split Left"), SplitLeft),
+            MenuItem::action(tr!("Split Up"), SplitUp),
             MenuItem::action(tr!("Zoom Pane"), ZoomPane),
             MenuItem::separator(),
             MenuItem::action(tr!("Close Pane"), ClosePane),

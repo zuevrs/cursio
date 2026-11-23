@@ -844,9 +844,12 @@ const MANAGER_ICON: f32 = 26.0;
 
 impl Workspace {
     /// Whether a menu or a card of this pane hangs from its head now: the pointer is on that and not on the head, so the head stays as it is meanwhile and what comes with the pointer
-    /// on the head (its buttons, and the bar's that lie over it) is held drawn.
+    /// on the head (its buttons, and the bar's that lie over it) is held drawn. It is also held whole while the setting `pane_head` is `always` and while a hand brought it back
+    /// (`head_is_shown_whole`).
     pub(super) fn head_held_open(&self, id: PaneId) -> bool {
-        self.pane_menu.as_ref().is_some_and(|menu| menu.pane == id) || panes::pane_hud_popover().is_some_and(|open| *open.key() == self.hud_key(id))
+        self.head_is_shown_whole(id)
+            || self.pane_menu.as_ref().is_some_and(|menu| menu.pane == id)
+            || panes::pane_hud_popover().is_some_and(|open| *open.key() == self.hud_key(id))
     }
 
     /// The lines the pane's menu gets: what the header does not carry (the services of the project, what runs in the pane), and the
@@ -1471,7 +1474,7 @@ impl Workspace {
         // tile's tooltip, with what the chip used to fold away.
         let tile_status = if dead { Some(mark::Status::Failed) } else { crate::notify::marks::keep(tile.status) };
         // What the head draws while the pointer is not on it: what asks the person, and nothing else (`AtRest`).
-        let at_rest = AtRest::of(Asks {
+        let asks = Asks {
             dot: tile_status,
             chip: state.as_ref().and_then(|chip| chip.stand),
             asleep: asleep && !dead,
@@ -1479,7 +1482,10 @@ impl Workspace {
             ended: ended_is_said,
             switching: waiting.is_some(),
             open: held_open,
-        });
+        };
+        let at_rest = AtRest::of(asks);
+        // With `pane_head` hidden, a head that asks the person nothing is not drawn at all, not even under the pointer, and keeps its room (`pane_head_shows.rs`).
+        let head_hidden = self.head_is_hidden(id, asks);
         let letters = |words: &Option<String>| words.as_deref().map_or(0, |words| words.chars().count());
         // What plugins put in the head: icons before its own buttons, as many as the head has room for (else the pane's menu has them).
         // The head draws what the person did not hide (`chrome_buttons`); the buttons of plugins that are hidden are lines of the pane's menu.
@@ -1838,7 +1844,12 @@ impl Workspace {
                     div()
                         .id(("pane-head-tile", id))
                         .flex_none()
-                        .when(!tile_words.is_empty() && !menu_open, |this| this.tooltip(widgets::tip_of(tile_words.clone(), None, theme)))
+                        // Where the pane stands among the others of its tab, as a small picture under what the tile says (`pane_minimap.rs`); a pane that is alone has the words only.
+                        .when(!menu_open, |this| match self.tile_tip(id, rect, &tile_words, theme) {
+                            Some(card) => this.tooltip(card),
+                            None if !tile_words.is_empty() => this.tooltip(widgets::tip_of(tile_words.clone(), None, theme)),
+                            None => this,
+                        })
                         // While the pane's other form is on its way the mark breathes (`switch_wait`), and the tile, the name and the words stay drawn meanwhile.
                         .when_some(waiting.as_ref().and_then(switch_wait::Wait::mark), |this, strength| this.opacity(strength))
                         .child(mark::tile_with(tabs::DISC, tile.tint, tile.face, tile_status, theme, move || {
@@ -2191,6 +2202,7 @@ impl Workspace {
         let fade = self.fades.of(id, widgets::now());
         let clear = 1.0 - fade.surface;
         let header = header.when(fade.surface > 0.0, |head| head.opacity(clear));
+        let header = header.when(head_hidden, |head| head.invisible());
         // The Board lies over everything under the bar and leaves the bar's own row uncovered, and a card that stands up into that row (the Glass of a Mac, a head over the panes) showed its fill, its line and its lift there as a box
         // on the Board's ground (b3088 (4), `04_A853_board_open_on_glass_light.png`): while the Board is open the card is faded out wholly, as a pane is that the settings fade, and it is as it was the frame after the Board is put away (`end_overview`).
         let fade = if self.overview.is_some() { pane_fade::Fade { surface: 1.0, ..fade } } else { fade };

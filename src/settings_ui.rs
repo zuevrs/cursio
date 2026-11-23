@@ -4456,6 +4456,8 @@ impl SettingsView {
                 (tr!("Reduce motion"), terminal_page::reduce_motion_about().to_string(), terminal_page::REDUCE_MOTION_WORDS, None),
                 // After `Reduce motion` and before the import (the page's order, `terminal_page.rs`).
                 (tr!("Diff colours"), terminal_page::diff_colours_about().to_string(), terminal_page::DIFF_COLOURS_WORDS, None),
+                // After `Text contrast` and before the import (the page's order, `terminal_page.rs`).
+                (tr!("Pane head"), tr!(terminal_page::PANE_HEAD_ABOUT).to_string(), terminal_page::PANE_HEAD_WORDS, None),
                 (
                     tr!("Import from another terminal"),
                     String::new(),

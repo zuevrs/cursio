@@ -38,6 +38,7 @@ alt-cmd-p	cursio::PinTab	Workspace
 cmd-d	cursio::SplitRight	Workspace
 cmd-shift-d	cursio::SplitDown	Workspace
 cmd-enter	cursio::SplitBestFit	Terminal
+cmd-shift-left	cursio::SplitLeft	Workspace
 cmd-shift-]	cursio::NextTab	Workspace
 cmd-shift-[	cursio::PreviousTab	Workspace
 cmd-shift-\	cursio::ShowAllTabs	Workspace
@@ -145,6 +146,7 @@ cmd-shift-w	zed::NoAction	Palette
 alt-cmd-w	zed::NoAction	Palette
 cmd-d	zed::NoAction	Palette
 cmd-shift-d	zed::NoAction	Palette
+cmd-shift-left	zed::NoAction	Palette
 cmd-shift-]	zed::NoAction	Palette
 cmd-shift-[	zed::NoAction	Palette
 ctrl-tab	zed::NoAction	Palette

@@ -184,6 +184,10 @@ actions!(
         QueueRowEdit,
         QueueRowRemove,
         QueueRowSend,
+        // The Shell menu's Split Left and Split Up: the pane that has the keyboard is split as Split Right and Split Down split it, and the new pane takes the place to its LEFT or ABOVE it
+        // (`workspace/tab_ops.rs`: `split_before`). Split Left has Command-Shift-Left; Split Up has no key of its own (`keymap/table.rs`).
+        SplitLeft,
+        SplitUp,
     ]
 );
 

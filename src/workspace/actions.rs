@@ -22,6 +22,8 @@ impl Workspace {
             Command::SplitRight => self.split(Axis::Columns, window, cx),
             Command::SplitDown => self.split(Axis::Rows, window, cx),
             Command::SplitBestFit => self.split_best_fit(window, cx),
+            Command::SplitLeft => self.split_before(Axis::Columns, window, cx),
+            Command::SplitUp => self.split_before(Axis::Rows, window, cx),
             Command::ClosePane => {
                 if self.front_is_chosen() {
                     // Tabs were chosen and the one in front is among them: the key is for the lot (`tab_select.rs`).
@@ -173,6 +175,8 @@ impl Workspace {
                     self.export_thread(id, window, cx);
                 }
             }
+            // The head of the pane that has the keyboard is drawn whole, or put back (`pane_head_shows.rs`).
+            Command::RevealPaneHead => self.reveal_pane_head(cx),
             Command::Commit => self.ship_goto_message(window, cx),
             Command::Push => {
                 self.card_open(card::View::Changes, window, cx);
@@ -479,6 +483,14 @@ impl Workspace {
 
     pub(super) fn on_split_best_fit(&mut self, _: &SplitBestFit, window: &mut Window, cx: &mut Context<Self>) {
         self.run_command(Command::SplitBestFit, window, cx);
+    }
+
+    pub(super) fn on_split_left(&mut self, _: &SplitLeft, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::SplitLeft, window, cx);
+    }
+
+    pub(super) fn on_split_up(&mut self, _: &SplitUp, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::SplitUp, window, cx);
     }
 
     pub(super) fn on_next_attention(&mut self, _: &NextAttention, window: &mut Window, cx: &mut Context<Self>) {

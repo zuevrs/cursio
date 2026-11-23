@@ -585,6 +585,15 @@ pub enum Command {
     PreviousSearchResult,
     /// The pictures that the Thread in front holds, side by side in one sheet over the window, the newest first: one that scrolled out of sight long ago is a press from view. Its key is Shift-Command-'.
     OpenGallery,
+    /// Splits the pane that has the keyboard as `Split right` does, and puts the new pane to its LEFT (Rex's `pane.split.left`, Command-Shift-Left). The rules of `Split right` are its
+    /// own (the new pane's folder, what a zoomed or a floating pane does): the new pane is made where `Split right` makes it and is then taken to the other side of the pane.
+    SplitLeft,
+    /// Splits the pane that has the keyboard as `Split down` does, and puts the new pane ABOVE it (Rex's `pane.split.up`). Rex gives it Command-Shift-Up, which is the key of a Terminal
+    /// pane's `Select the output of the last command` here, so it has no key of its own unless a person gives it one (`split-up` of `keymap/table.rs`).
+    SplitUp,
+    /// Draws the head of the pane that has the keyboard whole, or puts it back as the setting `pane_head` has it (Rex's `Reveal Pane Header`). It is listed while the heads are not all drawn
+    /// whole already. It has no key of its own.
+    RevealPaneHead,
 }
 
 impl Command {
@@ -802,6 +811,9 @@ impl Command {
         Command::NextSearchResult,
         Command::PreviousSearchResult,
         Command::OpenGallery,
+        Command::SplitLeft,
+        Command::SplitUp,
+        Command::RevealPaneHead,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1023,6 +1035,9 @@ impl Command {
             Command::NextSearchResult => tr_const!("Next search result"),
             Command::PreviousSearchResult => tr_const!("Previous search result"),
             Command::OpenGallery => tr_const!("Show the pictures of this Thread"),
+            Command::SplitLeft => tr_const!("Split pane left"),
+            Command::SplitUp => tr_const!("Split pane up"),
+            Command::RevealPaneHead => tr_const!("Reveal pane head"),
         }
     }
 
@@ -1104,6 +1119,8 @@ impl Command {
             Command::NewTab => "new-tab",
             Command::SplitRight => "split-right",
             Command::SplitDown => "split-down",
+            Command::SplitLeft => "split-left",
+            Command::SplitUp => "split-up",
             Command::ClosePane => "close-pane",
             Command::CloseTab => "close-tab",
             Command::PinTab | Command::UnpinTab => "pin-tab",
@@ -1292,6 +1309,7 @@ impl Command {
             | Command::OpenSshConfig
             | Command::ImportThread
             | Command::ExportThread
+            | Command::RevealPaneHead
             | Command::RestartShell => return None,
             Command::ToggleFullScreen => "toggle-full-screen",
             Command::ZoomPane | Command::UnzoomPane => "zoom-pane",
@@ -1615,6 +1633,9 @@ impl Command {
             Command::NextSearchResult => tr_const!("next search result hit match line found go to following forward after f4 files text"),
             Command::PreviousSearchResult => tr_const!("previous search result hit match line found go back before earlier backward shift f4 files text"),
             Command::OpenGallery => tr_const!("pictures gallery images image photos screenshots screenshot thumbnails grid sheet show this thread all the pictures"),
+            Command::SplitLeft => tr_const!("pane vertical divide side before beside west"),
+            Command::SplitUp => tr_const!("pane horizontal divide above top north over"),
+            Command::RevealPaneHead => tr_const!("pane head header title bar strip tile name buttons show hide hidden hover always bring back reveal draw"),
         }
     }
 }

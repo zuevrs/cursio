@@ -1171,6 +1171,20 @@ mod text_search_keys_tests;
 // The gallery of a Thread's pictures: its key, its sheet and the viewer over it.
 #[cfg(all(test, feature = "offscreen"))]
 mod picture_gallery_tests;
+// The place that takes hold of a divider is wider than its gap and lies under the panes: which presses reach it and which do not.
+#[cfg(all(test, feature = "offscreen"))]
+mod divider_zone_tests;
+// Split left and Split up: where the new pane goes in the tab's tree, and the three ways in.
+#[cfg(all(test, feature = "offscreen"))]
+mod split_toward_tests;
+// The small picture of where a pane stands among the others of its tab, which the tile of its head shows when it is rested on.
+mod pane_minimap;
+#[cfg(all(test, feature = "offscreen"))]
+mod pane_minimap_tests;
+// When the head of a pane is drawn (`pane_head`: always, on hover or hidden) and the command that brings one back.
+mod pane_head_shows;
+#[cfg(all(test, feature = "offscreen"))]
+mod pane_head_shows_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -2358,6 +2372,8 @@ pub struct Workspace {
     empty_page: Option<start_tab::EmptyPage>,
     /// The panes that a layout was saved with as a page that nobody answered, and whose Thread is not up yet: each is the page again as soon as it is (`start_tab.rs`).
     pending_pages: HashSet<PaneId>,
+    /// The panes whose head a hand brought whole with `Reveal pane head`, until the command is run again for them (`pane_head_shows.rs`).
+    head_revealed: HashSet<PaneId>,
     /// The clone that `Open repository...` is making, if one is going on (`open_repo.rs`).
     open_repo: open_repo::State,
     /// The look that cleans away the Worktree of a Task whose pull request was merged, when the setting is on (`auto_clean.rs`, b872).
@@ -2528,6 +2544,8 @@ impl Workspace {
         popover_kit::overlay("pick", &self.pick_focus, pick.at, window_size, 280.0, height, rows, Some(foot), Some(keys), dismiss, theme)
     }
 
+    /// A divider: the pill in the middle of its gap and the place that takes hold of it (`pane_divider::hit_rect`: the gap and a little of each pane beside it). It lies UNDER
+    /// the panes, so a scrollbar, a button of a pane's head or a card that a pane draws over its edge takes its own press first, and the divider has the rest.
     fn render_divider(
         &self,
         index: usize,
@@ -2535,7 +2553,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let theme = self.theme;
-        let rect = divider.rect;
+        let rect = pane_divider::hit_rect(divider.rect, divider.axis, self.divider_reach(divider.axis));
         let group = SharedString::from(format!("divider-{index}"));
         let axis = divider.axis;
         let path = divider.path.clone();
@@ -2889,6 +2907,8 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_split_right))
             .on_action(cx.listener(Self::on_split_down))
             .on_action(cx.listener(Self::on_split_best_fit))
+            .on_action(cx.listener(Self::on_split_left))
+            .on_action(cx.listener(Self::on_split_up))
             .on_action(cx.listener(Self::on_next_attention))
             .on_action(cx.listener(Self::on_next_tab))
             .on_action(cx.listener(Self::on_previous_tab))
@@ -3051,10 +3071,12 @@ impl Render for Workspace {
         }
         // The names of what a float draws are not where they were when it is gone.
         probe::forget_named("float-");
-        layer.extend(self.render_panes(&layout.panes, focused, window, cx));
+        // The dividers are laid BEFORE the panes: the place that takes hold of one is wider than its gap and reaches over the edge of each pane beside it, and what a pane draws
+        // there (a scrollbar, a button of its head) is to take its own press.
         for (index, divider) in layout.dividers.iter().enumerate().filter(|_| !docked) {
             layer.push(self.render_divider(index, divider, cx).into_any_element());
         }
+        layer.extend(self.render_panes(&layout.panes, focused, window, cx));
         // The line round the pane that has the keyboard, when it is not the pane's own border of the one point it always was (`focus_border`).
         layer.extend(self.render_focus_line(&layout.panes, focused));
         layer.extend(files_over_panes);

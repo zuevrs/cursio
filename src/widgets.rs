@@ -952,6 +952,8 @@ pub struct Tip {
     follows: bool,
     /// Its voyage from the place of the card before it, when it follows one.
     voyage: Rc<RefCell<tip_travel::Voyage>>,
+    /// A picture under its words, drawn again each time the card is (`tip_picture`).
+    picture: Option<Rc<dyn Fn() -> gpui_kit::AnyElement>>,
 }
 
 impl Tip {
@@ -980,6 +982,7 @@ impl Tip {
             gate: None,
             follows: false,
             voyage: Rc::default(),
+            picture: None,
         }
     }
 
@@ -1041,6 +1044,11 @@ impl Render for Tip {
         }
         let rows: Vec<TipRow> = std::iter::once((label, self.key.clone())).chain(more).collect();
         let card = tip_box_rows(theme, &rows, hint, wraps, most);
+        // The picture of a tooltip that has one stands under its words and its line (`tip_picture`).
+        let card = match &self.picture {
+            Some(picture) => card.child(picture()),
+            None => card,
+        };
         if !moves() {
             self.comes_into_sight();
             return tip_stand(card, self.beside, window, most).into_any_element();
@@ -1164,6 +1172,27 @@ pub fn tip_with(
     move |_, cx| {
         let (label, hint) = (label.clone(), hint.clone());
         cx.new(|_| Tip::new(label, Some(hint), None, theme, true)).into()
+    }
+}
+
+/// The same, with a picture under the words: `picture` makes it each time the card is drawn (the small map of where a pane stands among the others of its tab,
+/// `workspace/pane_minimap.rs`). The card comes as that of `tip_of` does, for the words are the title of a thing.
+pub fn tip_picture(
+    label: String,
+    hint: Option<String>,
+    picture: impl Fn() -> gpui_kit::AnyElement + 'static,
+    theme: Theme,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let (label, hint) = (SharedString::from(label), hint.map(SharedString::from));
+    let picture: Rc<dyn Fn() -> gpui_kit::AnyElement> = Rc::new(picture);
+    move |_, cx| {
+        let (label, hint, picture) = (label.clone(), hint.clone(), picture.clone());
+        cx.new(|_| {
+            let mut tip = Tip::new(label, hint, None, theme, true);
+            tip.picture = Some(picture);
+            tip
+        })
+        .into()
     }
 }
 
@@ -3120,6 +3149,7 @@ mod tests {
                 gate: None,
                 follows: false,
                 voyage: Rc::default(),
+                picture: None,
             };
             let (_, cx) = cx.add_window_view(|_, _| Blank);
             let view = cx.new(|_| tip);
@@ -3201,6 +3231,7 @@ mod tests {
                 gate: None,
                 follows: false,
                 voyage: Rc::default(),
+                picture: None,
             };
             let view = cx.new(|_| tip);
             for _ in 0..8 {
@@ -3271,6 +3302,7 @@ mod tests {
                     gate: None,
                     follows: false,
                     voyage: Rc::default(),
+                    picture: None,
                 };
                 let view = cx.new(|_| tip);
                 let mut seen = false;
