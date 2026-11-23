@@ -608,13 +608,13 @@ impl Workspace {
                 chrome.lights
             ),
             (false, true) => dump_line("chrome: on hover, the caption buttons are shown (the window is narrow, maximized or full screen)\n".to_string()),
-            // The list is shown and its title row is hidden at rest: the row's own line, in the shape of the pill's.
-            (false, false) if chrome.head.applies => format!(
-                "chrome: on hover, list row {} ({:.2}), lights {:.2}",
+            // The list is shown and its title row is hidden at rest: the row's own line, in the shape of the pill's and written as a dump's line too (no person reads it).
+            (false, false) if chrome.head.applies => dump_line(format!(
+                "chrome: on hover, list row {} ({:.2}), lights {:.2}\n",
                 if chrome.head.pill.is_up() { "up" } else { "down" },
                 chrome.head.shown,
                 chrome.lights
-            ),
+            )),
             (false, false) => "chrome: on hover, the buttons are shown (the window is narrow or in full screen, or the list is at the right edge)".to_string(),
         })
     }
