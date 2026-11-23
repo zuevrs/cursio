@@ -84,7 +84,7 @@ pub(super) fn tick_box(id: impl Into<ElementId>, on: bool, locked: bool, theme: 
 
 /// What the Changes view says when there is nothing to list: that nothing has changed, or that the folder is not in a git
 /// repository and what to do about it (a quiet picture and a line, `controls::state_block`).
-fn empty_changes(in_repository: bool, branch: Option<&str>, theme: Theme) -> StateBlock {
+pub(super) fn empty_changes(in_repository: bool, branch: Option<&str>, theme: Theme) -> StateBlock {
     // A clean branch says `No changes` and, under it, which branch it is (design65, his A949j: `nothing_changed_line`).
     state_block(Phase::Empty, Room::Panel, nothing_changed(in_repository), &theme)
         .icon(assets::GIT_BRANCH)
@@ -94,7 +94,7 @@ fn empty_changes(in_repository: bool, branch: Option<&str>, theme: Theme) -> Sta
 
 /// What the Changes view says when git is not there to ask: the sentence names the computer that lacks it (this Mac, or the name that
 /// was given to the other one), and the line under it says what to do.
-fn no_git_words(machine: Option<&str>) -> (String, &'static str) {
+pub(super) fn no_git_words(machine: Option<&str>) -> (String, &'static str) {
     (format!("Git is not installed on {}", machine.unwrap_or(crate::this_computer::in_a_sentence())), "Install Git, then try again")
 }
 
@@ -258,7 +258,7 @@ impl Workspace {
         let ship = &self.files.card.ship;
         let again = |cx: &mut Context<Self>| Way::retry("changes-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.ship_again(cx)));
         match &ship.trouble {
-            Some(gitops::Error::NotARepo) => return empty_changes(false, None, theme).into_any_element(),
+            Some(gitops::Error::NotARepo) => return self.changes_without_repository(tree, theme, cx),
             Some(gitops::Error::NoGit) => {
                 let (title, line) = no_git_words(self.machine.as_deref());
                 return StateBlock::failed(Room::Panel, title, Why::plain(line), again(cx), &theme).named("state-changes-nogit").into_any_element();
@@ -269,7 +269,7 @@ impl Workspace {
         let end = (low && ship.read.is_some()).then(|| self.ship_foot(window, cx, true));
         let list = match &ship.read {
             Some(_) => self.ship_list(width, end, window, cx),
-            None if tree.changes().is_empty() && ship.trouble.is_none() => empty_changes(self.in_repository(tree), tree.branch(), theme).into_any_element(),
+            None if tree.changes().is_empty() && ship.trouble.is_none() => self.changes_nothing(tree, theme, cx),
             // What git said is the line under the sentence, in the font of the terminal.
             None => match &ship.trouble {
                 Some(error) => {
@@ -491,7 +491,7 @@ impl Workspace {
         }
         if rows.is_empty() {
             self.files.card.changes_rows_drawn.set(0);
-            list = list.child(empty_changes(self.in_repository(tree), tree.branch(), theme));
+            list = list.child(self.changes_nothing(tree, theme, cx));
             return widgets::scrolling(list.children(end), &self.files.card.scroll_changes).into_any_element();
         }
         let review = self.files.card.review.as_ref().filter(|review| review.root == tree.root());
@@ -2039,13 +2039,8 @@ impl Workspace {
         }
         if matches!(key, "pageup" | "pagedown") {
             cx.stop_propagation();
-            if total > 0 {
-                let cur = self.files.card.change_pick.min(total - 1);
-                self.files.card.change_pick = if key == "pageup" {
-                    cur.saturating_sub(10)
-                } else {
-                    (cur + 10).min(total - 1)
-                };
+            if let Some(next) = controls::walk_page(key, self.files.card.change_pick, total, controls::PAGE) {
+                self.files.card.change_pick = next;
                 cx.notify();
             }
             return;

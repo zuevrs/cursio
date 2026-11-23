@@ -676,6 +676,8 @@ pub enum Pick {
     TabsPlace(config::TabsPlace),
     /// Whether the window's width follows the tab list's (`window_follows_list`, `workspace/sidebar_width.rs`).
     WindowFollowsList(bool),
+    /// Whether a scroll over the list of the tabs walks the tabs (`tabs_wheel`, `workspace/sidebar_wheel.rs`).
+    TabsWheel(bool),
     /// Whether the list names only the computers that are connected now (`computers_only_online`, `workspace/sidebar_computers.rs`).
     ComputersOnlyOnline(bool),
     /// The computers over ssh that the list names, by name; none named is every computer (`computers_shown`, `workspace/sidebar_computers.rs`).
@@ -1226,6 +1228,7 @@ impl Pick {
                 vec![layout, Change::Set { table: "", key, value: Setting::Text(word.to_string()) }]
             }
             Pick::WindowFollowsList(on) => one("", "window_follows_list", Setting::Bool(*on)),
+            Pick::TabsWheel(on) => one("", "tabs_wheel", Setting::Bool(*on)),
             Pick::ComputersOnlyOnline(on) => one("", "computers_only_online", Setting::Bool(*on)),
             Pick::ComputersShown(names) => one("", "computers_shown", Setting::List(names.clone())),
             Pick::Language(language) => one("", "language", Setting::Text(language.word().to_string())),

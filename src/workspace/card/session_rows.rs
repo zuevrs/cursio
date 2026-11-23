@@ -2121,9 +2121,7 @@ impl Workspace {
         }
         if matches!(key, "pageup" | "pagedown") {
             cx.stop_propagation();
-            if total > 0 {
-                let cur = self.files.card.session_pick.min(total - 1);
-                let next = if key == "pageup" { cur.saturating_sub(10) } else { (cur + 10).min(total - 1) };
+            if let Some(next) = controls::walk_page(key, self.files.card.session_pick, total, controls::PAGE) {
                 self.walked_to(next, sessions);
                 cx.notify();
             }

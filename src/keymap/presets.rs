@@ -10,7 +10,7 @@
 use super::chains;
 use super::chord::Chord;
 use super::edit::{self, Token};
-use super::table::{Row, row_of, ROWS};
+use super::table::{self, Row, row_of};
 use crate::config::KeysConfig;
 use std::sync::OnceLock;
 
@@ -221,11 +221,12 @@ pub fn plan(preset: &'static Preset, keys: &KeysConfig) -> Plan {
             plan.prefix = PrefixMove::Off;
         }
         plan.prefix_after = None;
-        for row in ROWS.iter().filter(|row| row.rebindable) {
+        for row in table::all().iter().filter(|row| row.rebindable) {
             let now = edit::tokens_of(row, keys);
             let was = edit::default_tokens(row, &bare);
             if now == was {
-                plan.same += 1;
+                // The rows made for the palette's commands (`commands.rs`) have no key until a person gives one, so they have none to keep and are no part of this count.
+                plan.same += usize::from(row.command.is_none());
             } else {
                 plan.moves.push(Move {
                     row,
@@ -293,7 +294,8 @@ pub fn plan(preset: &'static Preset, keys: &KeysConfig) -> Plan {
             });
         }
     }
-    plan.kept = ROWS.iter().filter(|row| row.rebindable && !preset.rows.iter().any(|(id, _)| *id == row.id)).count();
+    // The commands that the preset says nothing of and that have a key to keep: a row made for a palette command has none, and a preset names no such row.
+    plan.kept = table::all().iter().filter(|row| row.rebindable && row.command.is_none() && !preset.rows.iter().any(|(id, _)| *id == row.id)).count();
     plan
 }
 
@@ -381,7 +383,7 @@ impl Plan {
 
 /// Whether two sets of keys give every command the same keys and have the same prefix.
 fn same_keys(a: &KeysConfig, b: &KeysConfig) -> bool {
-    chains::prefix_of(a) == chains::prefix_of(b) && ROWS.iter().filter(|row| row.rebindable).all(|row| edit::tokens_of(row, a) == edit::tokens_of(row, b))
+    chains::prefix_of(a) == chains::prefix_of(b) && table::all().iter().filter(|row| row.rebindable).all(|row| edit::tokens_of(row, a) == edit::tokens_of(row, b))
 }
 
 /// The keys that each preset makes of the table's own: worked out once, as they do not depend on anything a person changes.

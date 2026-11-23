@@ -134,8 +134,17 @@ impl Workspace {
             },
         ));
         self.palette = Some(palette);
-        // Two things asking for the keyboard at once is one too many.
+        // Two things asking for the keyboard at once is one too many. The menu of the marks goes, and so does any other menu that was open: one that stayed under the search would have no
+        // keyboard when the search went, and the Escape that follows would be heard by nobody (Escape puts one layer away at a time, b1850 D6). The keyboard is the search's, so none is given back.
         self.mark_menu = None;
+        self.pane_menu = None;
+        self.sidebar.menu = None;
+        if self.files_menu.take().is_some() {
+            // The row the menu was of is outlined by the tree until its rows are made again.
+            self.files.list_made = 0;
+        }
+        self.files.card.drop_menu();
+        self.menu_return_focus = None;
         cx.notify();
     }
 

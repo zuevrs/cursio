@@ -13,10 +13,12 @@
 //! `run_commands` are the keys of the file that run several commands one after another (`[[key_commands]]`, b3659): each is sent as its own key would send it.
 //! `windows` is the table's twin for Windows: the chords each command has there, or the reason that it has none, and the bindings the window makes from them.
 //! `reserved` is the list of the chords that macOS keeps for itself (b3550), which the Keyboard page says to a person who records one.
+//! `commands` makes a row for every command of the palette that the table has none written for, so that each command can be given a key.
 
 pub mod bindings;
 pub mod chains;
 pub mod chord;
+pub mod commands;
 pub mod edit;
 pub mod layout;
 pub mod listen;
@@ -95,3 +97,6 @@ mod second_chords_tests;
 // The key of Close window (b3536): Control-Command-W, in no context.
 #[cfg(test)]
 mod close_window_key_tests;
+// The row that each command of the palette has (b3549): the ids, and that a key given to one runs it.
+#[cfg(all(test, feature = "offscreen"))]
+mod commands_tests;

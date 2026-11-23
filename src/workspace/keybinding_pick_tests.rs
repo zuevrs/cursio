@@ -15,14 +15,16 @@ fn the_list_holds_the_commands_that_have_a_key_the_page_can_change_each_once() {
     assert!(listed.len() > 20, "the table is long: {}", listed.len());
     let mut rows = HashSet::new();
     for command in &listed {
-        let id = command.key_id().expect("a listed command has a row");
+        let id = command.bind_id().expect("a listed command has a row");
         assert!(row_of(id).is_some_and(|row| row.rebindable), "{command:?}: its keys can be changed");
         assert!(rows.insert(id), "{id} is listed twice");
     }
-    assert!(!listed.contains(&Command::ChangeKeybinding), "it has no keys of its own to change");
-    assert!(listed.contains(&Command::NextTab) && listed.contains(&Command::ToggleAppearance));
+    // Mended to the new fact (b3549): every command that the palette lists has a row to give a key to, the one that is written or the one that is made for it
+    // (`keymap/commands.rs`), `Change keybinding...` among them, so the list is as long as the palette is.
+    assert!(listed.contains(&Command::ChangeKeybinding), "it can be given a key as any command can");
+    assert!(listed.contains(&Command::NextTab) && listed.contains(&Command::ToggleAppearance) && listed.contains(&Command::ReleaseNotes));
     // Not one that has no row: a pick could not record anything for it.
-    for command in Command::ALL.iter().filter(|command| command.key_id().is_none()) {
+    for command in Command::ALL.iter().filter(|command| command.bind_id().is_none()) {
         assert!(!listed.contains(command), "{command:?} has no row");
     }
     // `Pin tab` and `Unpin tab` are one row of the page: the first of them stands for it.
@@ -62,7 +64,7 @@ fn the_command_opens_the_list_and_return_on_a_row_asks_the_shell_for_the_recorde
         .update(cx, |_, window, cx| window.dispatch_keystroke(gpui_kit::Keystroke::parse("enter").expect("a key"), cx))
         .expect("the window is open");
     cx.run_until_parked();
-    assert_eq!(*heard.borrow(), [first.key_id().unwrap()], "the first row was picked");
+    assert_eq!(*heard.borrow(), [first.bind_id().unwrap()], "the first row was picked");
     assert!(workspace.read_with(cx, |ws, _| ws.palette.is_none()), "the list is put away by the pick");
 }
 
@@ -81,8 +83,9 @@ fn a_pick_of_a_command_that_has_no_row_asks_for_nothing(cx: &mut TestAppContext)
     handle
         .update(cx, |_, _, cx| {
             workspace.update(cx, |ws, cx| {
-                ws.rebind_picked(Command::ChangeKeybinding, cx);
-                ws.rebind_picked(Command::ReleaseNotes, cx);
+                // Mended to the new fact (b3549): the two that stood here have a row now. These are lines of the Mac's menu bar, which the palette does not list on a Mac.
+                ws.rebind_picked(Command::ZoomWindow, cx);
+                ws.rebind_picked(Command::About, cx);
             })
         })
         .unwrap();

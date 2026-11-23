@@ -50,9 +50,10 @@ fn the_foot_of_such_a_row_says_what_command_return_does(cx: &mut TestAppContext)
 #[gpui_kit::test]
 fn a_command_with_no_key_to_change_is_run_by_command_return_as_before_and_its_foot_says_nothing_of_a_key(cx: &mut TestAppContext) {
     let _guard = crate::probe::lock_window();
-    // `Release notes` has no row on the Keyboard page.
-    assert!(Command::ReleaseNotes.key_id().is_none());
-    let (heard, foot) = pressed(cx, Entry::command(Command::ReleaseNotes), true);
-    assert_eq!(heard, [Choice::Command(Command::ReleaseNotes)]);
+    // Mended to the new fact (b3549): `Release notes`, which stood here, has a row of its own now (every command that the palette lists has one, `keymap/commands.rs`). `Zoom` is a
+    // line of the Mac's menu bar that the palette lists only where a window has no menu bar, so on a Mac it has no row on the Keyboard page.
+    assert!(Command::ZoomWindow.bind_id().is_none());
+    let (heard, foot) = pressed(cx, Entry::command(Command::ZoomWindow), true);
+    assert_eq!(heard, [Choice::Command(Command::ZoomWindow)]);
     assert!(foot.iter().all(|(_, does)| *does != "change key"), "{foot:?}");
 }

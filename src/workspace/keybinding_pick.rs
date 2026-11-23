@@ -7,14 +7,14 @@ use crate::palette::{Command, Entry, Palette};
 use std::collections::HashSet;
 
 impl Workspace {
-    /// The commands the list holds: those of the palette that have a row on the Keyboard page whose keys can be changed, in the palette's
-    /// order. Commands that share one row (`Pin tab` and `Unpin tab` are one) are listed once, for the first of them.
+    /// The commands the list holds: those of the palette that have a row on the Keyboard page whose keys can be changed (every command the palette lists on this
+    /// system does: `keymap/commands.rs`), in the palette's order. Commands that share one row (`Pin tab` and `Unpin tab` are one) are listed once, for the first of them.
     pub(super) fn rebindable_commands() -> Vec<Command> {
         let mut rows = HashSet::new();
         Command::ALL
             .iter()
             .copied()
-            .filter(|command| command.has_rebindable_key() && rows.insert(command.key_id()))
+            .filter(|command| command.has_rebindable_key() && rows.insert(command.bind_id()))
             .collect()
     }
 
@@ -33,7 +33,7 @@ impl Workspace {
     /// A command was picked in that list: the shell is asked to show its row of the Keyboard page, recording. A command that has no row that
     /// can be changed asks for nothing (the list never holds one).
     pub(super) fn rebind_picked(&mut self, command: Command, cx: &mut Context<Self>) {
-        if let Some(id) = command.key_id().filter(|_| command.has_rebindable_key()) {
+        if let Some(id) = command.bind_id().filter(|_| command.has_rebindable_key()) {
             cx.emit(WorkspaceEvent::ChangeKeybinding(id));
         }
     }

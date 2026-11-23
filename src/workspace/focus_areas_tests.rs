@@ -25,7 +25,7 @@ fn temp_folder(tag: &str) -> PathBuf {
 /// A window of `tabs` tabs (their panes are 1, 2, ...), the first in front, the keyboard in its pane. With `vertical` the tabs are the list at
 /// the left; `sessions` and `files` open those panels (with the list at the left the Sessions are its last group, opened in place: `build297_sessions_in_the_list`). The lock of the
 /// registry of controls comes with it.
-fn scene(cx: &mut TestAppContext, tabs: PaneId, vertical: bool, sessions: bool, files: bool) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
+pub(super) fn scene(cx: &mut TestAppContext, tabs: PaneId, vertical: bool, sessions: bool, files: bool) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
     let guard = crate::probe::lock_window();
     let (handle, view) = scene_in_app(cx, tabs, vertical, sessions, files, true);
     (guard, handle, view)
@@ -85,7 +85,7 @@ fn press_none(cx: &mut TestAppContext, handle: AnyWindowHandle) {
 }
 
 /// A key pressed where the keyboard is, and the frames after it.
-fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keystroke: &str) {
+pub(super) fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keystroke: &str) {
     cx.update_window(handle, |_, window, cx| {
         window.press(keystroke, cx);
         window.render_frame(cx);
@@ -97,7 +97,7 @@ fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keystroke: &str) {
 }
 
 /// Where the keyboard is, read from the window and not from the code that moves it: the pane that has it, the stop of a list or a panel.
-fn keyboard(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) -> String {
+pub(super) fn keyboard(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) -> String {
     cx.update_window(handle, |_, window, cx| {
         let ws = view.read(cx);
         let pane = ws.tabs[ws.active].focused;
@@ -118,7 +118,7 @@ fn rings(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<String> {
     spots(cx, handle, "focus-ring-").keys().cloned().collect()
 }
 
-fn front_tab(cx: &mut TestAppContext, view: &Entity<Workspace>) -> usize {
+pub(super) fn front_tab(cx: &mut TestAppContext, view: &Entity<Workspace>) -> usize {
     cx.update(|cx| view.read(cx).active)
 }
 
@@ -305,7 +305,7 @@ fn two_windows_have_each_their_own_ring(cx: &mut TestAppContext) {
 // ---- the list of the tabs ----------------------------------------------------------------------------------------------------------------
 
 /// The list of the tabs has the keyboard (F6 from the pane to it).
-fn to_the_list(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) {
+pub(super) fn to_the_list(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) {
     for _ in 0..4 {
         if keyboard(cx, handle, view) == "rail" {
             return;
@@ -316,7 +316,7 @@ fn to_the_list(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<W
     panic!("the list of the tabs did not get the keyboard: {}", keyboard(cx, handle, view));
 }
 
-fn picked(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Option<usize> {
+pub(super) fn picked(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Option<usize> {
     cx.update(|cx| {
         let ws = view.read(cx);
         ws.areas.pick().and_then(|id| ws.tabs.iter().position(|tab| tab.id == id))

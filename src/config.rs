@@ -5026,6 +5026,9 @@ pub struct Config {
     /// not named is left out of the list, with its tabs, and the quiet line at the foot says how many are left out; This Mac is always listed. It holds together with
     /// `computers_only_online`: both are asked of each computer. Read as `machine_order` is: no blanks round a name, none empty, none twice.
     pub computers_shown: Vec<String>,
+    /// Whether a scroll over the list of the vertical tabs walks the tabs: a notch of a wheel goes to the next tab or the one before it, and a trackpad goes one tab for each stretch of its
+    /// travel (`workspace/sidebar_wheel.rs`). Off unless the file says on: the list scrolls under the wheel as it always did.
+    pub tabs_wheel: bool,
 }
 
 impl Config {
@@ -5296,6 +5299,7 @@ impl Default for Config {
             computer_icons: Vec::new(),
             computers_hidden: Vec::new(),
             computers_shown: Vec::new(),
+            tabs_wheel: false,
         }
     }
 }
@@ -6254,6 +6258,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # less the list's width, and a window that is full screen or maximised is never resized. Off: the window is not resized for the list,
 # and the panes take the room it leaves. Settings, Appearance, "Resize the window with the tab list" writes this.
 # window_follows_list = false
+
+# Whether a scroll over the list of the vertical tabs walks the tabs. On: a notch of a wheel goes to the next tab or the one before it, and a trackpad goes one tab for each
+# stretch of its travel, from the tab in front; the walk stops at the first and the last tab, and the list does not scroll under the wheel (it follows the tab in front).
+# Off: the list scrolls under the wheel as it always did. Settings, Appearance, "Switch tabs with the wheel" writes this.
+# tabs_wheel = false
 
 # Whether the list of the tabs names only the computers that are connected now. The computer in front and any computer that has a tab in
 # the window are listed whether or not they are connected, and one quiet line at the foot of the list says how many are left out. Settings,
@@ -11150,3 +11159,6 @@ mod log_level_tests;
 // `sidebar_text_size` (his A1065, b3485): how big the text of the sidebar's rows is, the system's size until the file says a number.
 #[cfg(test)]
 mod sidebar_text_tests;
+// `tabs_wheel`: the switch that makes the wheel over the list of the tabs walk them (b1850, B3).
+#[cfg(test)]
+mod tabs_wheel_tests;

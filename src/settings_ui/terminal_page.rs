@@ -246,6 +246,13 @@ pub(super) fn window_follows_list_about() -> &'static str {
 }
 pub(super) const WINDOW_FOLLOWS_LIST_WORDS: &str =
     "resize the window with the tab list window width follows list narrower wider put away bring back hide show sidebar side column panes keep width size screen full screen maximised grow shrink";
+/// What the row `Switch tabs with the wheel` says under its title (b1850, B3), and what the search matches it against: the page's row and the search's table share them. The line says what
+/// the switch does in the page's one sentence: no full stop, no more than 72 letters.
+pub(super) fn tabs_wheel_about() -> &'static str {
+    tr!("A turn of the wheel over the list goes to the next tab")
+}
+pub(super) const TABS_WHEEL_WORDS: &str =
+    "switch tabs with the wheel scroll mouse trackpad notch walk next previous tab list sidebar side column up down turn change";
 /// A size in points as a stepper says it (`12 pt`): the number is made first and whole, since a hole of the table cannot carry a format spec, and the unit stands in the one
 /// sentence that the table holds.
 pub(super) fn points_shown(points: f32) -> String {
@@ -591,6 +598,7 @@ impl SettingsView {
             cx,
         );
         let window_follows_list = self.switch("window-follows-list", config.window_follows_list, Pick::WindowFollowsList, cx);
+        let tabs_wheel = self.switch("tabs-wheel", config.tabs_wheel, Pick::TabsWheel, cx);
         // What the window does with its top buttons while the list is put away (`chrome_when_list_away`, design40): drawn as they were, or only under the pointer.
         let chrome_away = self.segments(
             "chrome-when-list-away",
@@ -694,6 +702,8 @@ impl SettingsView {
             self.tab_list_row(tab_list),
             // Whether the window's width follows the list's (`window_follows_list`, his A1046a): right after the row of the list, whose words it is about. Off unless the person turns it on.
             self.row(tr!("Resize the window with the tab list"), window_follows_list_about(), WINDOW_FOLLOWS_LIST_WORDS, window_follows_list),
+            // Whether a scroll over the list walks the tabs (`tabs_wheel`, b1850 B3): with the rows about the list. Off unless the person turns it on.
+            self.row(tr!("Switch tabs with the wheel"), tabs_wheel_about(), TABS_WHEEL_WORDS, tabs_wheel),
             // What the window's top buttons do while the list is put away: after the rows about the list, as they all are (design40).
             self.row(tr!("Bar when the list is away"), chrome_away_words(config.tabs == config::TabsLayout::Vertical), CHROME_AWAY_WORDS, chrome_away),
             // The line under a Thread's name, in the tab list and in Sessions: after the rows about the list (`list_rows`).

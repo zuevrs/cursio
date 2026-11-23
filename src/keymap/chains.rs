@@ -15,7 +15,7 @@
 use super::chord::{Chord, Mods};
 use super::edit::{self, Token};
 use super::layout::Layout;
-use super::table::{ROWS, Row};
+use super::table::{self, Row};
 use super::taps::Tap;
 use crate::config::KeysConfig;
 use std::time::{Duration, Instant};
@@ -71,7 +71,7 @@ impl Armed {
     pub fn of(keys: &KeysConfig) -> Armed {
         let prefix = prefix_of(keys);
         let (mut chains, mut taps, mut sequences) = (Vec::new(), Vec::new(), Vec::new());
-        for row in ROWS.iter().filter(|row| row.rebindable) {
+        for row in table::all().iter().filter(|row| row.rebindable) {
             for token in edit::tokens_of(row, keys) {
                 match token {
                     Token::Chain(chord) if prefix.is_some() => chains.push((row, chord)),

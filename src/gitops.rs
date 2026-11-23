@@ -200,6 +200,9 @@ mod remote_url;
 mod remote_url_tests;
 #[cfg(feature = "gui")]
 pub use remote_url::{NoUrl, remote_url_of};
+/// Starting a repository in a folder that has none: only the `.git` folder is made, and a folder that has one is left as it is (b3402).
+#[cfg(all(test, feature = "gui"))]
+mod init_tests;
 
 /// A commit's name: its hash, in full.
 pub type Oid = String;
@@ -1365,6 +1368,18 @@ pub fn unstage_all(root: &Path) -> Result<(), Error> {
 /// Whether the index has a file in conflict: a path that is at the stages 1 to 3.
 fn in_conflict(root: &Path) -> Result<bool, Error> {
     Ok(!git_ok(root, &["ls-files", "--unmerged", "-z"], QUICK, true, None)?.stdout.is_empty())
+}
+
+// ---- starting a repository -----------------------------------------------------------
+
+/// Starts a repository in a folder that has none (`git init`): a `.git` folder is made there and nothing else is written, no commit and no file of the person's.
+/// The name of the first branch is the person's own (`init.defaultBranch`), never one that is chosen here. A folder that is a repository already is
+/// left as it is (git says it reinitialized it), and a folder that is not there is `Error::NotARepo`, as it is for every call here. Whether a folder
+/// should be offered one (it must not be inside a repository already, or the git of a nested folder would be made) is for the caller to ask. The window alone asks it:
+/// the headless server has no window to start a repository from.
+#[cfg(feature = "gui")]
+pub fn init(root: &Path) -> Result<(), Error> {
+    git_ok(root, &["init", "--quiet"], WRITE, false, None).map(|_| ())
 }
 
 /// Which changes of a file a diff is of.

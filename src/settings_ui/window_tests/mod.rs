@@ -645,3 +645,5 @@ mod log_level_row;
 mod tab_icons_preview;
 // The row `Sidebar text size`, the last of the card `Tab list` on the Appearance page: a press on an arrow picks the size one point away, none is the system's size, and the search finds the row (b3485).
 mod sidebar_text_row;
+// The commands of the palette that the table of keys writes no row for stand on the Keyboard page, take a recorded key, and are none of what a search lists (b3549).
+mod keyboard_more;

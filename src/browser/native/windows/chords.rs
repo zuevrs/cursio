@@ -19,7 +19,7 @@ use super::super::model::{self, Act, Chord, Route, Stroke};
 use crate::config::KeysConfig;
 use crate::keymap::chord::{Chord as Typed, Mods};
 use crate::keymap::layout::{Layout, SCAN_CODES};
-use crate::keymap::table::ROWS;
+use crate::keymap::table;
 use crate::keymap::windows::{arrives_as, chords_in, left_to_the_system_as};
 use gpui_kit::Modifiers;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT};
@@ -118,7 +118,7 @@ const PANE_CONTEXTS: [&str; 2] = ["", "Workspace"];
 /// Whether the window binds `arrived`, a chord as a press arrives: a chord that a command has in the contexts of a pane on a PC (the person's own where the file gives one: `chords_in`), or the chord that stands for one on
 /// the layout in use.
 fn bound(arrived: &Typed, layout: Option<&Layout>, keys: &KeysConfig) -> bool {
-    ROWS.iter().any(|row| {
+    table::all().iter().any(|row| {
         row.contexts().filter(|context| PANE_CONTEXTS.contains(context)).any(|context| {
             chords_in(row, context, keys).iter().filter_map(|word| Typed::parse(word)).any(|chord| chord == *arrived || layout.is_some_and(|layout| layout.twins_of(&chord).contains(arrived)))
         })

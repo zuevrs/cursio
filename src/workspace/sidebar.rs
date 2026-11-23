@@ -203,8 +203,12 @@ pub(super) struct SidebarState {
     pub(super) reveal_body: Cell<bool>,
     /// The tab that is carried over the list, and where the pointer rests on it (`tab_hook`): only while a tab is carried.
     pub(super) carry: Option<tab_hook::Carry>,
+    /// What the wheel over the list has counted of the gesture under way (`tabs_wheel`, `sidebar_wheel.rs`). In memory, never saved.
+    pub(super) wheel: crate::sidebar::wheel::Wheel,
     /// The add that the list of the tabs asked the server for and waits to hear of (`tab_hook::Asked`).
     pub(super) asked: Option<tab_hook::Asked>,
+    /// What the list knows of a carry for the timer that scrolls it near its top and its foot (`sidebar_pull.rs`). In memory, never saved.
+    pub(super) pull: super::sidebar_pull::ListPull,
     /// What the pill that follows the carried tab says under its name: written when the list is drawn, read when the pill is.
     pub(super) says: tab_hook::Said,
     /// The project whose heading a carried project would take the place of: lit while a project is carried over it (`project_move.rs`).
@@ -334,6 +338,8 @@ impl SidebarState {
             reveal_body: Cell::new(false),
             carry: None,
             asked: None,
+            pull: Default::default(),
+            wheel: Default::default(),
             says: Default::default(),
             project_over: None,
             away: false,
@@ -2459,6 +2465,8 @@ impl Workspace {
                         cx.notify();
                     }
                 }))
+                // A tab carried near the top or the foot of a list that goes on scrolls it (`sidebar_pull.rs`).
+                .on_drag_move::<DraggedTab>(cx.listener(|this, event: &gpui_kit::DragMoveEvent<DraggedTab>, window, cx| this.list_pointer(event.event.position, window, cx)))
                 .drag_over::<ExternalPaths>(move |style, dropped, _, _| tab_drop::style_strip_drop(style, dropped, &theme))
                 .on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| {
                     cx.stop_propagation();

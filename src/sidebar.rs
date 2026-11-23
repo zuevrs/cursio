@@ -722,6 +722,8 @@ pub fn anchor_of(rows: &[Row], sections: &[Section], at: usize) -> Option<(bool,
 
 // The two-finger swipe that shows and hides the list, read from the scroll events (`sidebar_swipe`, build118 t4).
 pub mod swipe;
+// What a scroll over the list walks, when `tabs_wheel` is on: the tabs a stretch of a wheel or of a trackpad's travel comes to (b1850, B3).
+pub mod wheel;
 // What is on show while the list hides itself: the drawer's one rule (`tabs_hide`, build124 t3).
 pub mod hide;
 // The window's top buttons that show only under the pointer while the list is away: the pill's one rule and its glide (`chrome_when_list_away`, design40).
@@ -780,6 +782,8 @@ mod sort_tests;
 // The sections of the person's own in the list (`list_memory`): which tabs a section holds and where its group stands.
 #[cfg(test)]
 mod section_tests;
+#[cfg(test)]
+mod wheel_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

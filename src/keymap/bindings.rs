@@ -5,7 +5,7 @@
 //! context of the row; a row it names with no chord has none.
 
 use super::chord::Chord;
-use super::table::{Row, CONTROL_C_STAYS_IN, F4_STAYS_IN, F6_STAYS_IN, ROWS, TAB_STAYS_IN};
+use super::table::{self, Row, CONTROL_C_STAYS_IN, F4_STAYS_IN, F6_STAYS_IN, TAB_STAYS_IN};
 use crate::config::KeysConfig;
 use gpui_kit::{Action, App, KeyBinding, KeyBindingContextPredicate, NoAction};
 use std::rc::Rc;
@@ -47,15 +47,15 @@ pub fn assemble(keys: &KeysConfig, chords_in: impl Fn(&Row, &str, &KeysConfig) -
             all.extend(bind("ctrl-c", Box::new(NoAction), context, cx));
         }
     }
-    for row in ROWS {
+    for row in table::all() {
         for place in row.binds {
             for chord in chords_in(row, place.context, keys) {
-                all.extend(bind(&chord, (row.make)(), place.context, cx));
+                all.extend(bind(&chord, row.action(), place.context, cx));
             }
         }
     }
     // With the palette open the keys belong to it: shortcuts that would change the window behind it do nothing, and tab moves in its list.
-    for row in ROWS.iter().filter(|row| row.quiet && row.contexts().any(|context| context == "Workspace")) {
+    for row in table::all().iter().filter(|row| row.quiet && row.contexts().any(|context| context == "Workspace")) {
         for chord in chords_in(row, "Workspace", keys) {
             all.extend(bind(&chord, Box::new(NoAction), "Palette", cx));
         }

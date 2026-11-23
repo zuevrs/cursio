@@ -53,6 +53,8 @@ pub(crate) mod sidebar_swipe;
 mod pinch_zoom;
 // The window's width follows the tab list's while the switch `window_follows_list` is on (his A1046a).
 mod sidebar_width;
+// The wheel over the list walks the tabs while the switch `tabs_wheel` is on (b1850, B3).
+mod sidebar_wheel;
 // The word `hidden` of `tabs_hide`: the tabs that no pointer brings (his A1046b).
 mod tabs_hidden;
 mod tab_ops;
@@ -111,6 +113,8 @@ mod pane_keys;
 mod glide;
 mod drop_preview;
 mod tab_gap;
+// A tab carried to the top or the foot of the list of the vertical tabs scrolls it, as it scrolls the strip (b1850, D8).
+mod sidebar_pull;
 mod park;
 mod empty_window;
 // What the window with no tab keeps beside its card: the bar's buttons that have a door there, and the button that gives the closed tab back (`build156`, D1 to D3).
@@ -1290,6 +1294,24 @@ mod band_ghost_tests;
 // The plate that glides to the picked tab in the strip (b3313).
 #[cfg(all(test, feature = "offscreen"))]
 mod strip_plate_tests;
+// A scroll over the list of the vertical tabs walks the tabs while `tabs_wheel` is on, and does nothing while it is off (b1850, B3).
+#[cfg(all(test, feature = "offscreen"))]
+mod sidebar_wheel_tests;
+// Escape puts away one layer of the window at a time, the one on top first (b1850, D6).
+#[cfg(all(test, feature = "offscreen"))]
+mod escape_layers_tests;
+// Home and End and the pages in the one search (b1850, D5).
+#[cfg(all(test, feature = "offscreen"))]
+mod palette_edge_keys_tests;
+// PageUp, PageDown and typed letters on the list of the tabs (b1850, D5).
+#[cfg(all(test, feature = "offscreen"))]
+mod rail_page_keys_tests;
+// A key given to a command that the table has no row written for runs it (b3549).
+#[cfg(all(test, feature = "offscreen"))]
+mod run_command_key_tests;
+// A tab carried to either end of the list of the vertical tabs scrolls the list by itself: how fast, for how long, and with one timer (b1850, D8).
+#[cfg(all(test, feature = "offscreen"))]
+mod sidebar_pull_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -3060,6 +3082,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_new_terminal))
             .on_action(cx.listener(|this, action: &RunKeyScript, window, cx| this.run_key_script(action.0, window, cx)))
             .on_action(cx.listener(|this, action: &RunKeyCommands, window, cx| this.run_key_commands(action.0, window, cx)))
+            .on_action(cx.listener(Self::on_run_command))
             .on_action(cx.listener(Self::on_close_tab))
             .on_action(cx.listener(Self::on_rename_tab))
             .on_action(cx.listener(Self::on_close_pane))
@@ -3204,6 +3227,8 @@ impl Render for Workspace {
             })
             // The ear of the swipe that puts the list of the tabs away (`sidebar_swipe.rs`): a layer that paints nothing, and none while the gesture is off.
             .children(self.swipe_ears(cx))
+            // Behind the swipe's ear, so that the swipe hears each scroll first: the wheel that walks the tabs (`tabs_wheel`, b1850 B3).
+            .children(self.wheel_ears(cx))
             // The ear of the pinch that zooms a pane (`pinch_zoom.rs`): a layer that paints nothing, and none while the gestures are off.
             .children(self.pinch_ears(cx))
             // The ear of the drawer (`sidebar_hide.rs`): the pointer at the list's edge, a press, the pointer leaving; none while the list does not hide.

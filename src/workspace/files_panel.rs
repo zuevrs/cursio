@@ -1371,12 +1371,7 @@ impl Workspace {
         }
         match key {
             "pageup" | "pagedown" => {
-                let step = 10usize;
-                let next = if key == "pagedown" {
-                    (current + step).min(len - 1)
-                } else {
-                    current.saturating_sub(step)
-                };
+                let next = crate::controls::walk_page(key, current, len, crate::controls::PAGE).unwrap_or(current);
                 list.update(cx, |list, cx| {
                     list.set_selected_index(Some(next), cx);
                     list.scroll_to_item(next, ScrollStrategy::Nearest);

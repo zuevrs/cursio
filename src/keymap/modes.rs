@@ -341,7 +341,7 @@ fn entry_clashes(keys: &KeysConfig) -> Vec<(&str, &'static Row, Chord)> {
                 mine.push(chord);
             }
         }
-        for row in super::table::ROWS.iter().filter(|row| row.contexts().any(|context| edit::overlap(context, CONTEXT))) {
+        for row in super::table::all().iter().filter(|row| row.contexts().any(|context| edit::overlap(context, CONTEXT))) {
             for token in edit::tokens_of(row, keys) {
                 if let Token::Chord(chord) = token
                     && mine.contains(&same_key(&chord))

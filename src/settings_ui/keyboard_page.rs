@@ -13,7 +13,7 @@ use crate::keymap::chord::{Chord, Mods};
 use crate::keymap::edit::{self, Heard, Token};
 use crate::keymap::listen;
 use crate::keymap::presets::{self, Preset, PrefixMove};
-use crate::keymap::table::{Group, ROWS, Row, row_of};
+use crate::keymap::table::{self, Group, Row, row_of};
 use crate::keymap::taps::{self, Tap};
 use gpui_kit::Keystroke;
 use std::time::Instant;
@@ -39,9 +39,11 @@ pub(super) fn narrowed(typed: &str, keys: &crate::config::KeysConfig) -> Option<
     if typed.trim().is_empty() {
         return None;
     }
-    let said: Vec<String> = ROWS.iter().map(|row| edit::tokens_of(row, keys).iter().map(Token::glyphs).collect::<Vec<_>>().join(" ")).collect();
-    let ids: Vec<String> = ROWS.iter().map(|row| row.id.replace('-', " ")).collect();
-    let mut entries: Vec<settings_search::Entry> = ROWS
+    // Every row of the table counts, the commands that only have a row made for them (`keymap/commands.rs`, b3549) as well: the page lists them under `More commands`.
+    let all = table::all();
+    let said: Vec<String> = all.iter().map(|row| edit::tokens_of(row, keys).iter().map(Token::glyphs).collect::<Vec<_>>().join(" ")).collect();
+    let ids: Vec<String> = all.iter().map(|row| row.id.replace('-', " ")).collect();
+    let mut entries: Vec<settings_search::Entry> = all
         .iter()
         .enumerate()
         .map(|(at, row)| settings_search::Entry { page: row.group.words(), label: row.title(), detail: &said[at], keywords: &ids[at] })
@@ -50,12 +52,12 @@ pub(super) fn narrowed(typed: &str, keys: &crate::config::KeysConfig) -> Option<
     entries.push(settings_search::Entry { page: "", label: tr!(HINTS_TITLE), detail: "", keywords: HINTS_WORDS });
     entries.push(settings_search::Entry { page: "", label: tr!(KEEPS_TITLE), detail: "", keywords: KEEPS_WORDS });
     let hits = settings_search::rank(typed, &entries);
-    let own = |index: usize| match index - ROWS.len() {
+    let own = |index: usize| match index - all.len() {
         0 => PREFIX_ID,
         1 => HINTS_ID,
         _ => KEEPS_ID,
     };
-    Some(hits.iter().map(|hit| ROWS.get(hit.index).map_or_else(|| own(hit.index), |row| row.id)).collect())
+    Some(hits.iter().map(|hit| all.get(hit.index).map_or_else(|| own(hit.index), |row| row.id)).collect())
 }
 
 /// Key caps for a row that stands on a card of the page. The shared `controls::keys` fills a cap one step over what FLOATS (a tooltip, the footer of the
@@ -65,12 +67,13 @@ fn card_keys(glyphs: &str, theme: &Theme) -> Div {
     controls::keys_over(glyphs, theme.text_faint, design::hover(theme, Tone::Card))
 }
 
-/// What a search is given of the Keyboard page's own rows (`searchable_of`): one for each command of the table, and the line that puts all of them back.
+/// What a search is given of the Keyboard page's own rows (`searchable_of`): one for each command that the table writes a row for (the commands that only have a row made for them,
+/// `keymap/commands.rs`, are on the page and no search lists them: `key_row`), and the line that puts all of them back.
 pub(super) fn entries() -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
     // In the order the page draws them: the presets, group by group the commands, then the line that puts all of them back.
     let mut all: Vec<_> = Group::ALL
         .into_iter()
-        .flat_map(|group| ROWS.iter().filter(move |row| row.group == group))
+        .flat_map(|group| table::all().iter().filter(move |row| row.group == group && row.command.is_none()))
         .map(|row| (row.title(), if row.rebindable { String::new() } else { tr!(FIXED).to_string() }, KEY_WORDS, None))
         .collect();
     all.insert(0, (tr!(PRESET_TITLE), String::new(), PRESET_WORDS, None));
@@ -176,7 +179,12 @@ impl SettingsView {
     fn key_row(&self, row: &'static Row, cx: &mut Context<Self>) -> Item {
         let detail = self.key_detail(row);
         let item = self.row_told(row.title(), detail, KEY_WORDS, self.key_control(row, cx));
-        self.key_pointed(row.id, item, cx)
+        match self.key_pointed(row.id, item, cx) {
+            // A command that the table writes no row for is on the page for a person who goes to it, but no search lists it: a hundred and thirty rows more would be a hundred and thirty
+            // more answers to every word, and the palette's `Change keybinding...` comes to the row by its id.
+            Item::Row(made) if row.command.is_some() => Item::Row(super::Row { searched: false, ..made }),
+            other => other,
+        }
     }
 
     /// The row, told when the pointer is on it and when it is not: the `+` of a command is drawn for the row that is pointed at (and for the one
@@ -412,7 +420,7 @@ impl SettingsView {
             listed += 1;
         }
         for group in Group::ALL {
-            let rows: Vec<&'static Row> = ROWS.iter().filter(|row| row.group == group && stays(row.id)).collect();
+            let rows: Vec<&'static Row> = table::all().iter().filter(|row| row.group == group && stays(row.id)).collect();
             if rows.is_empty() {
                 continue;
             }
@@ -426,7 +434,7 @@ impl SettingsView {
         items.extend(self.key_extra_items());
         items.push(Item::Break);
         // An entry that types a key or turns a key mode on or off is no command's key and Restore leaves it, so it is not something to restore.
-        let changed = ROWS.iter().any(|row| edit::is_changed(row, &self.config.keys))
+        let changed = table::all().iter().any(|row| edit::is_changed(row, &self.config.keys))
             || self.config.keys.rows.keys().any(|id| !id.starts_with(crate::keymap::send::PREFIX) && !id.starts_with(crate::config_edit::KEY_MODE_PREFIX))
             || self.config.keys.prefix.is_some();
         items.push(self.row(
