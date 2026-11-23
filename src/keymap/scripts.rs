@@ -98,7 +98,7 @@ impl Scripts {
 
 /// Whether a key may run a program: one that holds Command, Control or Option, or a function key. A plain key, or Shift with a letter, is what is typed,
 /// and a binding on it would take that letter from every field and every program in the window.
-fn may_run(chord: &Chord) -> bool {
+pub(super) fn may_run(chord: &Chord) -> bool {
     let function = chord.key.strip_prefix('f').is_some_and(|number| !number.is_empty() && number.chars().all(|digit| digit.is_ascii_digit()));
     chord.mods.cmd || chord.mods.ctrl || chord.mods.alt || function
 }

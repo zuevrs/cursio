@@ -211,3 +211,9 @@ pub struct StyleInterface(pub crate::config::InterfaceStyle);
 #[derive(Clone, PartialEq, Action)]
 #[action(namespace = cursio, no_json)]
 pub struct PickScheme(pub String);
+
+/// A key of `[[key_commands]]` (`keymap::run_commands`): runs the commands of the entry at this place in the file's list, one after another
+/// (`workspace/key_commands.rs`; b3659).
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = cursio, no_json)]
+pub struct RunKeyCommands(pub usize);

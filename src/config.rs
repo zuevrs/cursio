@@ -3736,6 +3736,8 @@ pub struct KeysConfig {
     pub modes: key_modes::KeyModes,
     /// The keys that run a program of the person's own, `[[key_run]]` (`config/key_runs.rs`): the words only, kept whole; the window judges them (`keymap::scripts`).
     pub runs: key_runs::KeyRuns,
+    /// The keys that run several commands one after another, `[[key_commands]]` (`config/key_commands.rs`): the words only, kept whole; the window judges them (`keymap::run_commands`).
+    pub commands: key_commands::KeyCommands,
     /// What is wrong with the table, a line each.
     pub problems: Vec<String>,
 }
@@ -5413,6 +5415,8 @@ impl Config {
             config.keys.modes = key_modes::KeyModes::read(table.get("key_mode"));
             // So is `[[key_run]]`, the keys that run a program: the words, a table at a time (`keymap::scripts` judges them).
             config.keys.runs = key_runs::KeyRuns::read(table.get("key_run"));
+            // And `[[key_commands]]`, the keys that run several commands one after another: the words, a table at a time (`keymap::run_commands` judges them).
+            config.keys.commands = key_commands::KeyCommands::read(table.get("key_commands"));
         }
         config
     }
@@ -10254,6 +10258,12 @@ pub mod key_runs;
 
 #[cfg(test)]
 mod key_runs_tests;
+
+// Keys that run several commands one after another, `[[key_commands]]` (b3659). The words only; `keymap::run_commands` is what judges them.
+pub mod key_commands;
+
+#[cfg(test)]
+mod key_commands_tests;
 
 // `tabs_side` (build187, b673): the edge the list of the vertical tabs stands at, and the width each edge keeps.
 #[cfg(test)]

@@ -13,7 +13,9 @@ cmd-down	cursio::ThreadNextPrompt	Chat
 pageup	cursio::ThreadPageUp	Chat
 pagedown	cursio::ThreadPageDown	Chat
 home	cursio::ThreadStart	Chat
+cmd-shift-up	cursio::ThreadStart	Chat
 end	cursio::ThreadEnd	Chat
+cmd-shift-down	cursio::ThreadEnd	Chat
 cmd-shift-up	cursio::SelectLastOutput	Terminal
 cmd-shift-c	cursio::CopyLastOutput	Terminal
 cmd-shift-down	cursio::SelectBlockOutput	Terminal
@@ -30,6 +32,7 @@ cmd-w	cursio::ClosePane	Welcome
 cmd-w	cursio::ClosePane	Import
 cmd-w	cursio::ClosePane	QuickEntry
 cmd-shift-w	cursio::CloseTab	Workspace
+alt-cmd-w	cursio::CloseTab	Workspace
 cmd-shift-t	cursio::ReopenClosedTab	Workspace
 alt-cmd-p	cursio::PinTab	Workspace
 cmd-d	cursio::SplitRight	Workspace
@@ -51,7 +54,9 @@ cmd-shift-r	cursio::RenameTab	Workspace
 ctrl-shift-down	cursio::ParkPane	Workspace
 ctrl-shift-up	cursio::ParkedPanes	Workspace
 ctrl-shift-,	cursio::MoveTabLeft	Workspace
+ctrl-shift-pageup	cursio::MoveTabLeft	Workspace
 ctrl-shift-.	cursio::MoveTabRight	Workspace
+ctrl-shift-pagedown	cursio::MoveTabRight	Workspace
 ctrl-alt-up	cursio::MoveTabUp	Workspace
 ctrl-alt-down	cursio::MoveTabDown	Workspace
 ctrl-cmd-left	cursio::ResizePaneLeft	Workspace
@@ -126,6 +131,7 @@ cmd-9	cursio::SelectTab(8)	Workspace
 cmd-t	zed::NoAction	Palette
 cmd-w	zed::NoAction	Palette
 cmd-shift-w	zed::NoAction	Palette
+alt-cmd-w	zed::NoAction	Palette
 cmd-d	zed::NoAction	Palette
 cmd-shift-d	zed::NoAction	Palette
 cmd-shift-]	zed::NoAction	Palette
@@ -196,7 +202,9 @@ ctrl-shift-down	zed::NoAction	Palette
 ctrl-shift-up	zed::NoAction	Palette
 cmd-shift-r	zed::NoAction	Palette
 ctrl-shift-,	zed::NoAction	Palette
+ctrl-shift-pageup	zed::NoAction	Palette
 ctrl-shift-.	zed::NoAction	Palette
+ctrl-shift-pagedown	zed::NoAction	Palette
 ctrl-alt-up	zed::NoAction	Palette
 ctrl-alt-down	zed::NoAction	Palette
 alt-cmd-shift-left	zed::NoAction	Palette

@@ -77,5 +77,7 @@ pub fn assemble(keys: &KeysConfig, chords_in: impl Fn(&Row, &str, &KeysConfig) -
     all.extend(super::modes::bindings(keys, cx));
     // And the keys that run a program (`scripts.rs`), last of all: a key that a person gave a program is theirs over a command's default.
     all.extend(super::scripts::bindings(keys, cx));
+    // The keys that run several commands (`run_commands.rs`) come after those, for the same reason.
+    all.extend(super::run_commands::bindings(keys, cx));
     all
 }

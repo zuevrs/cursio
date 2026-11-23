@@ -13,8 +13,8 @@ thread-prev-prompt | Chat: cmd-up | Chat: ctrl-up
 thread-next-prompt | Chat: cmd-down | Chat: ctrl-down
 thread-page-up | Chat: pageup | Chat: pageup
 thread-page-down | Chat: pagedown | Chat: pagedown
-thread-start | Chat: home | Chat: home
-thread-end | Chat: end | Chat: end
+thread-start | Chat: home cmd-shift-up | Chat: home
+thread-end | Chat: end cmd-shift-down | Chat: end
 select-last-output | Terminal: cmd-shift-up | Terminal: ctrl-alt-up
 copy-last-output | Terminal: cmd-shift-c | Terminal: ctrl-shift-u
 select-block-output | Terminal: cmd-shift-down | Terminal: ctrl-alt-down
@@ -23,7 +23,7 @@ new-tab | Workspace: cmd-t | Workspace: ctrl-shift-t
 new-thread | Workspace: alt-cmd-n cmd-n | Workspace: ctrl-shift-n
 new-terminal | Workspace: alt-cmd-t | Workspace: alt-shift-n
 close-pane | Workspace: cmd-w; Settings: cmd-w; Welcome: cmd-w; Import: cmd-w; QuickEntry: cmd-w | Workspace: ctrl-shift-w; Settings: ctrl-shift-w; Welcome: ctrl-shift-w; Import: ctrl-shift-w; QuickEntry: ctrl-shift-w
-close-tab | Workspace: cmd-shift-w | Workspace: alt-shift-w ctrl-f4
+close-tab | Workspace: cmd-shift-w alt-cmd-w | Workspace: alt-shift-w ctrl-f4
 reopen-closed-tab | Workspace: cmd-shift-t | Workspace: alt-shift-t
 pin-tab | Workspace: alt-cmd-p | Workspace: alt-shift-p
 split-right | Workspace: cmd-d | Workspace: ctrl-shift-d
@@ -42,8 +42,8 @@ equalize-panes | Workspace: ctrl-cmd-= | Workspace: ctrl-shift-e
 rename-tab | Workspace: cmd-shift-r | Workspace: alt-shift-r
 park-pane | Workspace: ctrl-shift-down | Workspace: ctrl-shift-down
 parked-panes | Workspace: ctrl-shift-up | Workspace: ctrl-shift-up
-move-tab-left | Workspace: ctrl-shift-, | Workspace: ctrl-shift-,
-move-tab-right | Workspace: ctrl-shift-. | Workspace: ctrl-shift-.
+move-tab-left | Workspace: ctrl-shift-, ctrl-shift-pageup | Workspace: ctrl-shift-,
+move-tab-right | Workspace: ctrl-shift-. ctrl-shift-pagedown | Workspace: ctrl-shift-.
 move-tab-up | Workspace: ctrl-alt-up | Workspace: ctrl-shift-pageup
 move-tab-down | Workspace: ctrl-alt-down | Workspace: ctrl-shift-pagedown
 resize-pane-left | Workspace: ctrl-cmd-left | Workspace: alt-shift-left

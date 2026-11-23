@@ -53,16 +53,21 @@ fn every_row_of_every_preset_is_a_command_that_can_be_changed_with_keys_written_
     assert!(presets::by_id("emacs").is_none());
 }
 
+/// Mended to the new fact (b3527): Close tab has Option-Command-W as its second chord, which was the one change Ghostty's list had, so Cursio has every key that Ghostty has
+/// (the test was `ghostty_changes_one_command_because_cursio_already_has_its_keys`). A person's own list for Close tab that lacks the second key still gets it.
 #[test]
-fn ghostty_changes_one_command_because_cursio_already_has_its_keys() {
+fn ghostty_changes_nothing_because_cursio_has_all_its_keys() {
     let plan = presets::plan(&GHOSTTY, &KeysConfig::default());
-    assert_eq!(plan.moves.iter().map(|one| one.row.id).collect::<Vec<_>>(), ["close-tab"]);
-    assert_eq!(gained(&plan, "close-tab"), ["alt-cmd-w"]);
+    assert!(plan.moves.is_empty(), "{:?}", plan.moves.iter().map(|one| one.row.id).collect::<Vec<_>>());
     assert!(plan.left.is_empty(), "{:?}", plan.left.iter().map(|one| (one.row.id, one.token.unparse(), one.other.id)).collect::<Vec<_>>());
-    assert_eq!(plan.same, GHOSTTY.rows.len() - 1, "every other command already has what Ghostty has for it");
+    assert_eq!(plan.same, GHOSTTY.rows.len(), "every command already has what Ghostty has for it");
     let rebindable = ROWS.iter().filter(|row| row.rebindable).count();
     assert_eq!(plan.kept, rebindable - GHOSTTY.rows.len());
-    assert_eq!(plan.rows, [("close-tab", Some(words_of(&["cmd-shift-w", "alt-cmd-w"])))], "the whole list of the command is written, the key it had first");
+    assert!(plan.rows.is_empty(), "nothing is written: {:?}", plan.rows);
+    let own = keys(&[("close-tab", &["cmd-shift-w"])]);
+    let plan = presets::plan(&GHOSTTY, &own);
+    assert_eq!(plan.moves.iter().map(|one| one.row.id).collect::<Vec<_>>(), ["close-tab"]);
+    assert_eq!(gained(&plan, "close-tab"), ["alt-cmd-w"]);
 }
 
 fn words_of(list: &[&str]) -> Vec<String> {
@@ -167,12 +172,13 @@ fn cursio_puts_every_changed_command_back_and_the_plan_counts_them() {
 fn the_page_can_say_which_preset_the_keys_are() {
     let current = |now: &KeysConfig| presets::current(now).map(|preset| preset.id);
     assert_eq!(current(&KeysConfig::default()), Some("cursio"));
+    // Mended to the new fact (b3527): Ghostty's one change is a key that the table has, so its keys are Cursio's own and the page says Cursio's.
     let ghostty = after(&presets::plan(&GHOSTTY, &KeysConfig::default()), &KeysConfig::default());
-    assert_eq!(current(&ghostty), Some("ghostty"));
+    assert_eq!(current(&ghostty), Some("cursio"));
     let kitty = after(&presets::plan(&KITTY, &KeysConfig::default()), &KeysConfig::default());
     assert_eq!(current(&kitty), Some("kitty"));
     // Both added, or one command that a person changed on top of one: the keys are their own.
-    let both = after(&presets::plan(&KITTY, &ghostty), &ghostty);
+    let both = after(&presets::plan(&TMUX, &kitty), &kitty);
     assert_eq!(current(&both), None);
     assert_eq!(current(&keys(&[("new-tab", &["cmd-shift-x"])])), None);
     assert_eq!(current(&after(&presets::plan(&CURSIO, &kitty), &kitty)), Some("cursio"));
@@ -182,13 +188,6 @@ fn the_page_can_say_which_preset_the_keys_are() {
 
 #[test]
 fn the_summary_and_the_lines_say_what_changes_in_words_before_anything_is_applied() {
-    let rebindable = ROWS.iter().filter(|row| row.rebindable).count();
-    let plan = presets::plan(&GHOSTTY, &KeysConfig::default());
-    assert_eq!(
-        plan.summary(),
-        format!("1 command changes; {} commands already have these keys; {} commands keep theirs because Ghostty has none for them", GHOSTTY.rows.len() - 1, rebindable - GHOSTTY.rows.len())
-    );
-    assert_eq!(plan.lines(), ["Close tab gets \u{2325}\u{2318}W"]);
     let plan = presets::plan(&KITTY, &KeysConfig::default());
     let summary = plan.summary();
     assert!(summary.starts_with("12 commands change; ") && summary.contains("1 key is not added because another command has it; "), "{summary}");

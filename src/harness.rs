@@ -292,7 +292,7 @@ fn as_pressed(keystroke: Keystroke, read: impl FnOnce(Keystroke) -> Keystroke) -
 /// a program in a pane would read. A chord that no command holds takes the swap, and so do the five that a command has in a pane or in the main window and that a field, a pane's
 /// Control-C and Control-V, the browser, the Settings page's search, the palette's split and a Thread's send (Command-Return, which a terminal pane's `Split pane best fit` has too)
 /// read by hand with the secondary key: a script says the same words for both places, and those are the by-hand readings that it most often means. Words that name no `cmd` and every word on a Mac or in the window's own tests (they press the Mac's keys and pin what the table says of them)
-/// stay as they are.
+/// stay as they are. Where two commands hold one chord on a Mac, the one that has a chord of its own at that place on a PC is the one the script means.
 fn host_keys_of(words: &str) -> String {
     use crate::keymap::chord::Chord;
     const READ_BY_HAND: [&str; 5] = ["cmd-a", "cmd-c", "cmd-enter", "cmd-f", "cmd-v"];
@@ -306,15 +306,24 @@ fn host_keys_of(words: &str) -> String {
         return swapped;
     }
     let mut held = false;
+    // A chord that two commands hold on a Mac (the start of a Thread and a pane's last output have Shift-Command-Up) means the one that has a chord of its own at that place on a PC: the first
+    // holder's first chord answers only when no holder has one.
+    let mut fallback: Option<String> = None;
     for row in crate::keymap::table::ROWS {
         for bind in row.binds {
             let Some(place) = bind.chords.iter().position(|mac| Chord::parse(mac).as_ref() == Some(&chord)) else { continue };
             held = true;
             let pc = crate::keymap::windows::defaults(row, bind.context);
-            if let Some(answer) = pc.get(place).or(pc.first()) {
+            if let Some(answer) = pc.get(place) {
                 return answer.clone();
             }
+            if fallback.is_none() {
+                fallback = pc.first().cloned();
+            }
         }
+    }
+    if let Some(answer) = fallback {
+        return answer;
     }
     if held { words.to_string() } else { swapped }
 }

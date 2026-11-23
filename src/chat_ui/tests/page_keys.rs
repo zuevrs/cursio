@@ -108,8 +108,8 @@ fn the_page_keys_are_the_threads_and_the_fields_own_keys_stay_the_fields() {
     let chords = |id: &str| ROWS.iter().find(|row| row.id == id).map(|row| row.binds.iter().map(|bind| (bind.context, bind.chords.to_vec())).collect::<Vec<_>>());
     assert_eq!(chords("thread-page-up"), Some(vec![("Chat", vec!["pageup"])]));
     assert_eq!(chords("thread-page-down"), Some(vec![("Chat", vec!["pagedown"])]));
-    assert_eq!(chords("thread-start"), Some(vec![("Chat", vec!["home"])]));
-    assert_eq!(chords("thread-end"), Some(vec![("Chat", vec!["end"])]));
+    assert_eq!(chords("thread-start"), Some(vec![("Chat", vec!["home", "cmd-shift-up"])]), "Home, and Shift-Command-Up after it (b3530)");
+    assert_eq!(chords("thread-end"), Some(vec![("Chat", vec!["end", "cmd-shift-down"])]), "End, and Shift-Command-Down after it (b3531)");
     let old = include_str!("../../keymap/old_keys.txt");
     for key in ["pageup\tinput::MovePageUp\tComposer > Input", "pagedown\tinput::MovePageDown\tComposer > Input"] {
         assert!(old.lines().any(|line| line == key), "the field keeps {key}");

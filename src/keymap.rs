@@ -10,7 +10,9 @@
 //! Russian, Dvorak or Colemak keyboard as it does on a US one. What the terminal receives is `keys.rs` and is not here.
 //! `modes` are the key modes of the file (`[[key_mode]]`, k2 of `build184`): sets of keys that are on for a while, which `listen` hears before all the rest.
 //! `scripts` are the keys of the file that run a program of the person's own (`[[key_run]]`, k3 of `build184`), and `scripts_run` is the run.
+//! `run_commands` are the keys of the file that run several commands one after another (`[[key_commands]]`, b3659): each is sent as its own key would send it.
 //! `windows` is the table's twin for Windows: the chords each command has there, or the reason that it has none, and the bindings the window makes from them.
+//! `reserved` is the list of the chords that macOS keeps for itself (b3550), which the Keyboard page says to a person who records one.
 
 pub mod bindings;
 pub mod chains;
@@ -21,6 +23,8 @@ pub mod listen;
 pub mod live;
 pub mod modes;
 pub mod presets;
+pub mod reserved;
+pub mod run_commands;
 pub mod scripts;
 pub mod scripts_run;
 pub mod send;
@@ -79,3 +83,12 @@ mod insert_path_key_tests;
 mod reference_chords_tests;
 #[cfg(test)]
 mod windows_tests;
+// The keys that run several commands one after another (`[[key_commands]]`, b3659): what is read, bound, told and sent.
+#[cfg(all(test, feature = "offscreen"))]
+mod run_commands_tests;
+// The chords that the system keeps for itself, said to a person who records one for a command (b3550).
+#[cfg(test)]
+mod reserved_tests;
+// The second chords of five commands of the table (b3527 to b3531).
+#[cfg(test)]
+mod second_chords_tests;
