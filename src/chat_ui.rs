@@ -39,7 +39,9 @@ use crate::workspace::glyph;
 use gpui_kit::component::attachment::{Attachment, AttachmentContent, AttachmentDescription, AttachmentMedia, AttachmentTitle};
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::clipboard::Clipboard;
-use gpui_kit::component::input::{Backspace, Escape, InputEvent, MoveDown, MoveUp, Paste, Position, Textarea, TextareaState};
+use gpui_kit::component::input::{
+    Backspace, DeleteToBeginningOfLine, DeleteToPreviousWordStart, Enter, Escape, InputEvent, MoveDown, MoveUp, Paste, Position, Textarea, TextareaState,
+};
 use crate::controls::DropdownFramed as _;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::text::{TextView, TextViewStyle};
@@ -391,6 +393,10 @@ mod format_bar;
 mod view_format;
 // The picture of a page that the agent took, shown again under the answer where the call that took it is behind a shut line (`page_picture`).
 mod page_picture;
+// The chips inside the words of the field: a mention that was chosen from the list of an `@` stands in the words as one piece that the field draws as a chip
+// (`prompt_chips` is what a chip is, `view_chips` draws it, writes it and takes it out).
+mod prompt_chips;
+mod view_chips;
 
 // Where a gap or an edge of the Thread may stand is written down once, with the reason of each number, in `tests/thread_set.rs`, and two lints read the drawing
 // of 24 states at 410, 700 and 1100 points against it (`window_tests/thread_gaps_lint.rs`, `thread_edges_lint.rs`): a number that moves in the table below or in
@@ -1291,6 +1297,9 @@ pub struct ChatView {
     /// When Escape was last pressed in the field of an omp Thread with nothing in it and nothing to stop: a second one soon after opens the
     /// rewind (omp's `doubleEscapeAction`).
     last_escape: Option<Instant>,
+    /// When the words of the field last changed: a Backspace on the empty field that comes at once after the one that emptied it is the repeat of that held key, and does not
+    /// take a chip off the row (`take_back_chip`).
+    last_typed: Option<Instant>,
     /// Pictures that were not attached because the agent takes none (see `Event::Takes`): each is offered as a path instead, as a pill
     /// over the field, until it is taken, or the message is sent.
     path_offers: Vec<String>,
@@ -1537,6 +1546,8 @@ pub struct ChatView {
     queue_focus: FocusHandle,
     /// The line of the queue that the keyboard is on, by its words and its row, while it walks them; none while it is anywhere else (`view_strips::queue_walk`).
     queue_walk: Option<view_strips::queue_walk::On>,
+    /// What the chips inside the words of the field keep from one frame to the next (`view_chips.rs`).
+    field_chips: view_chips::FieldChips,
 }
 
 /// Cached conversation-wide summaries keyed by `ChatLog::told` so per-frame `render` does not scan all items.
@@ -1904,6 +1915,8 @@ impl ChatView {
                         cx.notify();
                     }
                     this.draft_edited = true;
+                    // The Backspace that empties the field and the repeat of that same held key are one thing and not two (`take_back_chip`).
+                    this.last_typed = Some(widgets::now());
                     this.draft_touch(cx);
                     this.offer(cx);
                 }
@@ -2028,6 +2041,7 @@ impl ChatView {
             picker_sheet: None,
             refused_open: None,
             last_escape: None,
+            last_typed: None,
             path_offers: Vec::new(),
             states,
             index: None,
@@ -2140,6 +2154,7 @@ impl ChatView {
             format: Default::default(),
             queue_focus: cx.focus_handle(),
             queue_walk: None,
+            field_chips: Default::default(),
         };
         view.folder_forms_sync(cx);
         if let Some(log) = view.terminal.read(cx).chat() {

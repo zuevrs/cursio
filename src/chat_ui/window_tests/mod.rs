@@ -730,3 +730,13 @@ mod user_open_box;
 mod compact_offer;
 // The keyboard among the lines that wait: Up from the field, the arrows, Escape, Right, Command-Backspace and Enter, through the window's own keymap.
 mod queue_walk_keys;
+// The box that the Link button opens for the address when none is copied, in the bar's place with the keyboard in its line, and the paste of an address over selected words (b3279).
+mod link_editor;
+// Return in a list of the field: Shift and Return (and Return where Command and Return sends) begin the next item as one step of undo, and the key that sends still sends (b3280).
+mod list_continue;
+// Backspace at the very start of the field takes back the last chip of the row over it when the field is empty, one for each press, and not the repeat of the key that emptied it (b3281).
+mod backspace_at_start;
+// A mention chosen from the list of an `@` is one chip in the words with the same words in it: the caret takes it whole, one Backspace or its x takes it out, the card of the file stays (b3282).
+mod chips_in_the_words;
+// A command or a skill chosen from the list of a `/` is one chip with a slash before its name and the same words in it; the window's own commands act at once and leave none (b3283).
+mod command_chip;
