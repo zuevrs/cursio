@@ -33,6 +33,8 @@ mod omp_facts;
 pub(crate) mod omp_form;
 // What a helper of omp says in its card: its words, as rows of the card (the calls of it are told by `omp_rpc`).
 mod omp_helper;
+// What omp 19 says when it opens or writes another file than the one it was given (a continuation of the session), and how a Thread reads it: no word of it is a person's.
+mod omp_redirect;
 // What a start line of omp's own protocol is, in either of its two modes (`--mode rpc`, `--mode rpc-ui`): the one place that reads those words.
 pub(crate) mod omp_mode;
 pub mod omp_rpc;

@@ -214,6 +214,7 @@ impl Engine {
         self.replaying = false;
         self.replayed = 0;
         self.first_printed.clear();
+        self.omp_went_to = None;
         self.log.clear();
         self.stays = false;
         self.retry_at = None;
@@ -277,7 +278,9 @@ impl Engine {
     /// stays wherever it stands among them. Where the agent printed nothing else, `unfinished` is offered in their place.
     fn printed_with_failure(&self, unfinished: Option<String>) -> Vec<String> {
         if !self.before_session() {
-            return self.log.iter().rev().take(6).rev().cloned().collect();
+            // omp's words about the file it went on in say nothing of what failed, and a path of its own folder is no first word of a card (`omp_redirect`).
+            let said: Vec<&String> = self.log.iter().filter(|line| !omp_redirect::is_redirect_talk(line)).collect();
+            return said[said.len().saturating_sub(6)..].iter().map(|line| (*line).clone()).collect();
         }
         let said: Vec<&String> = self.log.iter().filter(|line| !is_chatter(line)).collect();
         let mut lines: Vec<String> = said[said.len().saturating_sub(6)..].iter().map(|line| (*line).clone()).collect();
@@ -782,6 +785,13 @@ impl Engine {
             !asked.is_empty() && self.opts.omp_rpc && self.swap.is_none() && self.opts.fork.is_none() && self.forked.is_none()
         })?;
         let made = text(result, "sessionId").filter(|made| !made.is_empty())?;
+        // omp 19 opens the file with the newest turn of the conversation when the one it was asked for went on in another, and says so on its error
+        // output first (`omp_redirect`). That is the same conversation under the id of its newest file, which the Thread takes as its own: an answer that
+        // omp did not explain stays what it was (a session that is not the one that was asked for), and so does an answer that names another file than
+        // the one omp said it went to.
+        if self.omp_went_to.as_deref().is_some_and(|went| went.eq_ignore_ascii_case(made)) {
+            return None;
+        }
         (!asked.contains(made) && !made.contains(asked)).then(|| asked.to_string())
     }
 
@@ -1670,12 +1680,13 @@ fn is_session_not_found_line(line: &str) -> bool {
 
 /// Whether a line that the agent printed is its own log of what it is doing and not a word of what went wrong: it begins with the tag of a level that is no error (`[INFO]`, `[DEBUG]`,
 /// `[WARNING]`), or with a date (`2026-11-22 10:00:01,123 ...`, as a logging library writes it) and does not name an error level. A line that names one (`[ERROR]`, `CRITICAL`, `level=error`)
-/// is not it, dated or not, and nor is a line that begins otherwise (the frames of a trace and its last line, `Error: ...`, `npm WARN ...`).
+/// is not it, dated or not, and nor is a line that begins otherwise (the frames of a trace and its last line, `Error: ...`, `npm WARN ...`). omp's word that it
+/// went on in another file than the one it was given is chatter too (`omp_redirect`): it is what omp says of a start that went well.
 fn is_chatter(line: &str) -> bool {
     let line = line.trim();
     let upper = line.to_ascii_uppercase();
     let tagged = upper.starts_with("[INFO]") || upper.starts_with("[DEBUG]") || upper.starts_with("[WARNING]");
-    tagged || (begins_with_date(line) && !names_an_error_level(line))
+    tagged || (begins_with_date(line) && !names_an_error_level(line)) || omp_redirect::is_redirect_talk(line)
 }
 
 /// Whether `line` begins with a date as year, month and day (`2026-11-22`, or with slashes), in brackets or not.

@@ -185,7 +185,7 @@ const ERRNOS: &[&str] = &[
 ];
 
 /// The callees whose string is the label of a button: `widgets::button(id, "Label", ..)`, `self.button(name, "Label", ..)`.
-const BUTTONS: &[&str] = &["widgets::button", "button", "destructive_button", "look_button", "button_of", "also", "word", "pill", "Way::new"];
+const BUTTONS: &[&str] = &["widgets::button", "button", "destructive_button", "look_button", "look_button_as", "button_of", "button_as", "also", "word", "pill", "Way::new"];
 
 /// What a format puts a number in front of when it spells a time by hand: `{} min`, `{secs}s`, `{n} days`, `{} ago`. The window says a time
 /// in one way, `crate::elapsed` (`5m`, `2m 14s`, `5m ago`, `just now`), and nothing else in a window file spells one.

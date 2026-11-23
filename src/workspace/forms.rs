@@ -1023,6 +1023,8 @@ impl Workspace {
         // there (`cursor_bridge`), and a pane that goes back to a session is held until the copy is made.
         let bridging = self.bridging_for(id, &input, cwd.as_ref(), cx);
         let bridge_now = bridging.as_ref().zip(session.as_deref()).and_then(|(bridging, session)| bridging.job_for(session));
+        // omp keeps a conversation in one file that one program writes at a time: the form that comes waits for the one that goes to be gone (`omp_end_wait`).
+        let omp_ending = if lookup.is_none() && bridge_now.is_none() { self.omp_to_wait_for(id, &input, session.as_deref(), cx) } else { Vec::new() };
         // The other form runs in the folder the conversation is filed under, also where the old pane did not know its own.
         let cwd = cwd.or_else(|| bridging.as_ref().and_then(|bridging| bridging.folder().cloned()));
         // The old one goes first: a session is not to be in two agents at once, and its children stay running under the
@@ -1045,7 +1047,7 @@ impl Workspace {
                 if let Some(session) = session {
                     terminal.resumes(session);
                 }
-                if lookup.is_some() || bridge_now.is_some() {
+                if lookup.is_some() || bridge_now.is_some() || !omp_ending.is_empty() {
                     terminal.hold_for_switch_lookup();
                 }
             });
@@ -1073,6 +1075,8 @@ impl Workspace {
             self.lookup_switched_session(new, product, lookup_cwd, since, held, bridging, cx);
         } else if let (Some(bridging), Some(job)) = (bridging, bridge_now) {
             self.bridge_switched_pane(new, bridging, job, cx);
+        } else if !omp_ending.is_empty() {
+            self.release_when_omp_is_gone(new, omp_ending, cx);
         }
         cx.notify();
         Some(new)

@@ -415,14 +415,17 @@ impl ChatView {
         let said = (!details.is_empty()).then(|| {
             let pane = self.rail.read(cx).room().map_or(column_guess(), |(pane, _)| pane).min(column_cap());
             let width = pane - 2.0 * self.column_margin() - 2.0 * (thread_card::ROOM + thread_card::SIDE);
-            let long = details_need_more(details, width);
+            // What a service said in a sentence is read in the window's own face, as the plain second line of Cursor's card is (b2587); what is a dump of it (a trace, a
+            // record, a path) stays in the mono one.
+            let sentence = chat_states::reads_as_a_sentence(details);
+            let long = if sentence { sentence_needs_more(details, width) } else { details_need_more(details, width) };
             let text = div()
                 .id(("chat-error-card-text", row))
                 .w_full()
                 .min_w_0()
                 .text_size(px(THREAD_META - 0.5))
                 .line_height(px(ERROR_TEXT_LINE))
-                .font_family(self.mono.clone())
+                .when(!sentence, |this| this.font_family(self.mono.clone()))
                 .text_color(dim(theme))
                 .when(long && !expanded, |this| this.line_clamp(ERROR_TEXT_LINES).text_ellipsis())
                 .when(long && expanded, |this| this.max_h(px(ERROR_TEXT_MOST)).overflow_y_scroll())

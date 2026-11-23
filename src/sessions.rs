@@ -59,6 +59,9 @@ mod project_bound_tests;
 // omp 18.20 files a place under the person's home folder by the path below home (`-Projects`), which the list of a project there has to look for as well.
 #[cfg(test)]
 mod omp_home_names_tests;
+// omp 19 writes a conversation on in a new file when the first is held by another program: the list has one row for the two.
+#[cfg(test)]
+mod omp_chain_tests;
 // The cut of a project's list to the newest rows leaves every agent its newest ones, so a busy agent does not push a quiet one out of the list.
 #[cfg(test)]
 mod fair_cut_tests;

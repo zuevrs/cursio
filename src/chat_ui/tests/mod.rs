@@ -206,3 +206,5 @@ mod format_bar_tests;
 mod page_picture;
 // What is known of the port of the server that the chip over the field names: asked once while the question is out, held for a few seconds, and asked again when it is old (b2653).
 mod port_watch;
+// A line of what the program said that is a sentence is read in the window's own face and counted for `more` in that face (b2587).
+mod error_card_sentence;
