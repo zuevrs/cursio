@@ -4295,6 +4295,10 @@ pub struct Config {
     pub pane_style: PaneStyle,
     /// `normal` or `higher`: how far the words of the window stand from what is behind them (`theme::text_contrast`; the window's side is `workspace::look`).
     pub text_contrast: TextContrast,
+    /// Whether the colours of the look the window wears are on the surfaces of the window itself (`tint_with_theme`, b3480; Rex Beta has a switch of the same name): on unless the file says off,
+    /// as it always was. Off, the ground, the bar, the list at the side and what floats stay Cursio's own colours of the same light or dark, under panes that wear the look
+    /// (`theme::neutral_chrome`; the window's side is `workspace::look`).
+    pub tint_with_theme: bool,
     /// Whether the panes of a tab are made even whenever one opens or closes (`autobalance_panes`: off unless the file says on). Off, only
     /// Equalize panes (⌃⌘=) does it. The window's side is `workspace/autobalance.rs`; Settings, Terminal has the switch.
     pub autobalance_panes: bool,
@@ -4589,6 +4593,7 @@ impl Default for Config {
             custom_instructions: String::new(),
             pane_style: PaneStyle::Comfortable,
             text_contrast: TextContrast::Normal,
+            tint_with_theme: true,
             autobalance_panes: false,
             fade_inactive: FadeInactive::None,
             fade_amount: FADE_DEFAULT,
@@ -5243,6 +5248,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # further towards white on a dark look and towards black on a light one, and the quiet and the faintest words to a
 # higher floor. The text of a pane is not this key's: terminal_min_contrast is its own.
 # text_contrast = "normal"
+
+# Whether the colours of the look you wear are on the window itself: the list at the side, the bars, the ground and what
+# floats. True is how it has always been. False keeps those in Cursio's own colours (the dark or the light ones) under
+# panes, terminals and Threads that wear the look. Cursio Dark and Cursio Light are Cursio's own either way.
+# tint_with_theme = true
 
 # "off", "option" or "always": a swipe of two fingers across the trackpad puts the list of the vertical tabs
 # away (across the list, to the left) and brings it back (from the left edge of the window, to the right).
@@ -9945,6 +9955,9 @@ mod web_links_tests;
 // `text_contrast` (b2025): how far the words of the window stand from what is behind them.
 #[cfg(test)]
 mod text_contrast_tests;
+// `tint_with_theme` (b3480): whether the colours of the look are on the surfaces of the window itself.
+#[cfg(test)]
+mod tint_with_theme_tests;
 
 // `notifications.sound_volume` (b2025): how loud the tones of the Sound cells are.
 #[cfg(test)]

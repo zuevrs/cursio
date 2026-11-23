@@ -1871,6 +1871,14 @@ impl Shell {
                 }
             }
         }
+        // Whether the colours of the look are on the surfaces of the window itself (`tint_with_theme`, b3480): each window dresses itself again.
+        if new.tint_with_theme != old.tint_with_theme {
+            for machine in &self.list {
+                if let Slot::Ready { workspace, .. } = &machine.slot {
+                    workspace.update(cx, |workspace, cx| workspace.set_tint_with_theme(new.tint_with_theme, window, cx));
+                }
+            }
+        }
         // `reduce_motion` is the file's word over the system's: said again at once, in the two steps that are taken when the window is
         // brought up (the system is read, then the file's word is put over it).
         if new.reduce_motion != old.reduce_motion && !self.scripted {

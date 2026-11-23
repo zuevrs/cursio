@@ -27,6 +27,8 @@ mod window_ground_tests;
 mod windows_glass_tests;
 // The `higher` step of the setting `text_contrast`: the words of a finished theme taken further from what is behind them (b2025).
 mod text_contrast;
+// The surfaces of the window in Cursio's own colours under the panes of a look, when the setting `tint_with_theme` is off (b3480).
+mod neutral_chrome;
 
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};

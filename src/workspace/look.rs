@@ -19,6 +19,9 @@ pub(super) struct Look {
     pub(super) extended_palette: bool,
     /// The setting `text_contrast`: how far the words of the window stand from what is behind them (`Theme::with_text_contrast`; b2025).
     pub(super) text_contrast: crate::config::TextContrast,
+    /// The setting `tint_with_theme`: whether the colours of the look go on the surfaces of the window itself, or those stay Cursio's own under the panes
+    /// that wear the look (`Theme::with_neutral_chrome`; b3480).
+    pub(super) tint_with_theme: bool,
     /// How long the last change of scheme took to put on the window.
     pub(super) took: Duration,
     /// The list of looks as the window last looked at it (when it was made, and at each `relook`): a look that this has and the list has not
@@ -34,6 +37,7 @@ impl Look {
             glass,
             extended_palette: false,
             text_contrast: crate::config::TextContrast::Normal,
+            tint_with_theme: true,
             took: Duration::ZERO,
             known: schemes::all(),
         };
@@ -50,6 +54,12 @@ impl Look {
     /// The setting `text_contrast` as a window is made: it is dressed in it from its first frame.
     pub(super) fn with_text_contrast(mut self, contrast: crate::config::TextContrast) -> Look {
         self.text_contrast = contrast;
+        self
+    }
+
+    /// The setting `tint_with_theme` as a window is made: it is dressed in it from its first frame.
+    pub(super) fn with_tint_with_theme(mut self, on: bool) -> Look {
+        self.tint_with_theme = on;
         self
     }
 
@@ -124,6 +134,10 @@ impl Look {
     /// This is the one place a window's `Theme` is made, so the table is made here, once for a theme, and never in a frame.
     pub(super) fn dress(&self, scheme: &Scheme) -> Theme {
         let mut theme = Theme::from_scheme(scheme);
+        // Before the glass, which is made from the surfaces the window has, and before the words, which are held to them.
+        if !self.tint_with_theme {
+            theme = theme.with_neutral_chrome();
+        }
         if self.extended_palette {
             theme.term = theme.term.with_extended();
         }
@@ -392,6 +406,17 @@ impl Workspace {
             return;
         }
         self.look.text_contrast = contrast;
+        let scheme = schemes::find(self.theme.scheme).unwrap_or_else(|| schemes::default_for(self.theme.appearance));
+        self.set_scheme(scheme, window, cx);
+    }
+
+    /// The colours of the look are on the surfaces of the window or are not (`tint_with_theme`, b3480): the window is dressed again in the scheme it wears, so that the whole window, the
+    /// settings and the miniatures included, are made again at once. The panes and the terminals are the look's either way and do not move.
+    pub fn set_tint_with_theme(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.look.tint_with_theme == on {
+            return;
+        }
+        self.look.tint_with_theme = on;
         let scheme = schemes::find(self.theme.scheme).unwrap_or_else(|| schemes::default_for(self.theme.appearance));
         self.set_scheme(scheme, window, cx);
     }
