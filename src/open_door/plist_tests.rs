@@ -84,6 +84,19 @@ fn a_folder_dropped_on_the_dock_icon_is_a_document_that_the_app_may_view() {
 }
 
 #[test]
+fn the_plist_gives_the_app_the_scheme_that_a_link_to_a_setting_begins_with() {
+    // A link copied from the settings (`cursio://settings/terminal/line-height`) opens the window from any program that shows it, once the system knows who answers `cursio`.
+    let plist = flat(&plist());
+    // Mended to the new fact (b3637 and b3477 wrote the same block): the URL type is named by the app's identity and says the app Views what it is given, as `bundle.sh` has it.
+    let scheme = "<key>CFBundleURLTypes</key><array><dict>\
+                  <key>CFBundleURLName</key><string>dev.cursio.terminal</string>\
+                  <key>CFBundleTypeRole</key><string>Viewer</string>\
+                  <key>CFBundleURLSchemes</key><array><string>cursio</string></array>\
+                  </dict></array>";
+    assert!(plist.contains(scheme), "the scheme of a link is not in the plist as it is pinned: {plist}");
+}
+
+#[test]
 fn the_plist_is_well_formed_and_the_shell_fills_in_only_what_it_should() {
     let text = plist();
     // The heredoc is not quoted: a dollar sign, a backquote or a backslash in it belongs to the shell. Only the two names that bundle.sh

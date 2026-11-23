@@ -21,7 +21,7 @@ impl SettingsView {
     /// The row `Default zoom`: the percent that a page opens at, with the buttons that go one step down and up of the steps that a page's own zoom goes by.
     pub(super) fn browser_zoom_row(&self, cx: &mut Context<Self>) -> Item {
         let now = self.config.browser_zoom;
-        let stepper = self.stepper("browser-zoom", format!("{now}%"), zoom_step(now, -1).map(Pick::BrowserZoom), zoom_step(now, 1).map(Pick::BrowserZoom), cx);
+        let stepper = self.stepper("browser-zoom", format!("{now}%"), Some(Pick::BrowserZoom(now)), zoom_step(now, -1).map(Pick::BrowserZoom), zoom_step(now, 1).map(Pick::BrowserZoom), cx);
         self.row(tr!(ZOOM_TITLE), tr!(ZOOM_ABOUT), ZOOM_WORDS, stepper)
     }
 

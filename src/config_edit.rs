@@ -737,6 +737,15 @@ pub enum Pick {
     PaletteKeepsText(bool),
     /// Whether an update that was downloaded and checked goes on by itself (`install_updates`, `workspace/update_window.rs`).
     InstallUpdates(bool),
+    /// One row put back to what the program ships (b3476, the small button beside a row whose value is not the default): the keys that the row's control writes are taken out of
+    /// the file, as (table, key) with the table empty for a key at the top, so that the default answers and the file is left without the line.
+    ResetRow(Vec<(&'static str, &'static str)>),
+    /// Whether the window listens to the gestures of the trackpad (`trackpad_gestures`, b3489): written both ways, as the other switches are, so that a press and the file say the same thing.
+    TrackpadGestures(bool),
+    /// Whether the window is put on the screen when Cursio starts (`show_window_on_launch`, b3493): written both ways, as the other switches are, so that a press and the file say the same thing.
+    ShowWindowOnLaunch(bool),
+    /// What the libraries under the window say that the window's log keeps (`log_level`, b3638): the level, written as its word.
+    LogLevel(config::LogLevel),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -1238,6 +1247,10 @@ impl Pick {
             Pick::ComputersHidden(list) => one("", "computers_hidden", Setting::List(list.clone())),
             Pick::PaletteKeepsText(on) => one("", "palette_keeps_text", Setting::Bool(*on)),
             Pick::InstallUpdates(on) => one("", "install_updates", Setting::Bool(*on)),
+            Pick::ResetRow(keys) => keys.iter().map(|&(table, key)| Change::Unset { table, key }).collect(),
+            Pick::TrackpadGestures(on) => one("", "trackpad_gestures", Setting::Bool(*on)),
+            Pick::ShowWindowOnLaunch(on) => one("", "show_window_on_launch", Setting::Bool(*on)),
+            Pick::LogLevel(level) => one("", "log_level", Setting::Text(level.word().to_string())),
         }
     }
 

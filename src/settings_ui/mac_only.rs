@@ -100,7 +100,7 @@ impl MacOnly {
 /// to a person who looks for it; these are hidden, so that what a person looks for on Windows (`menu bar click`, `secure input`) is not found in a row that is not
 /// there. Each is `(the page, the title of the row)`, the title as the page says it. (The icon itself and the login item were here until
 /// `build300_win_long_tail_window_place`: Windows has both now, `tray.rs` and `login_item/run.rs`.)
-const ABSENT: [(Page, &str); 6] = [
+const ABSENT: [(Page, &str); 7] = [
     (Page::Terminal, "Secure Keyboard Entry"),
     (Page::Terminal, "Protect password prompts"),
     (Page::Shortcuts, MacOnly::MenuBarClick.title()),
@@ -110,6 +110,8 @@ const ABSENT: [(Page, &str); 6] = [
     (Page::Rail, "Taps for the pull"),
     // The Focus that the tone keeps quiet in is the Mac's own (`INFocusStatusCenter`, `macos::focus_is_on`); Windows has no answer to give.
     (Page::Notifications, tr_const!("Stay quiet in a Focus")),
+    // Whether the window opens when Cursio starts is kept on a Mac only (b3493): where a PC has no icon that always brings the window back, so it always opens it (`shell/launch.rs`).
+    (Page::General, tr_const!("Show window on launch")),
 ];
 
 /// Whether the row titled `title` on `page` is one that a window of Windows (`windows`) has not, and so does not draw or look through. A title that the page asks for through `tr!` is
@@ -235,6 +237,8 @@ mod tests {
                 ("Rail", "Taps for the pull"),
                 // Mended to the NEW fact (b2336, his A994): the Focus that the tone keeps quiet in is the Mac's own (`INFocusStatusCenter`), so its row is hidden on Windows.
                 ("Notifications", "Stay quiet in a Focus"),
+                // Mended to the NEW fact (b3493): whether the window opens at the start is a Mac's key too (a PC always opens it), so its row is hidden on Windows.
+                ("General", "Show window on launch"),
             ]
         );
         assert_eq!(ABSENT[0].1, MacOnly::SecureKeyboardEntry.title(), "Secure Keyboard Entry is one of the six too, and is named as they are");

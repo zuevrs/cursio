@@ -108,6 +108,7 @@ impl SettingsView {
         let undo_stepper = self.stepper(
             "undo",
             if undo <= 0.0 { "Off".to_string() } else { crate::elapsed::took(std::time::Duration::from_secs_f32(undo)) },
+            Some(Pick::RailUndo(undo)),
             (undo - UNDO_STEP >= UNDO_SECONDS.0).then_some(Pick::RailUndo(undo - UNDO_STEP)),
             (undo + UNDO_STEP <= UNDO_SECONDS.1).then_some(Pick::RailUndo(undo + UNDO_STEP)),
             cx,

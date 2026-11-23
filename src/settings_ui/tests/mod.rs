@@ -65,3 +65,9 @@ mod places;
 mod agent_page_writes;
 // Where the page of a throwaway home looks for the folder of each agent that has hooks: one list, made from the cards, so a card that is added needs no member of its own.
 mod places_list;
+
+// The Reset of a row without a window (b3476): what a pick weighs, the keys a row's button takes out, and what the file comes to.
+mod reset_rows;
+
+// The link to one setting without a window (b3477): the name of a row in it, and what is read as one.
+mod row_link;

@@ -40,7 +40,8 @@ fn the_general_page_ends_with_one_row_display_language_and_the_one_line_that_say
             // Mended to the NEW fact (b3797, the pack small_decisions, and the rows that ask first): the language is no longer the last row of the page. The switch `Hide emails and
             // custom model names` stands right after it as the last row of the first card, and the rows that ask before closing, unpinning or archiving are the card under that.
             assert_eq!(titles.get(at[0] + 1), Some(&"Hide emails and custom model names"), "the switch that hides emails comes right after it: {titles:?}");
-            assert_eq!(titles[at[0] - 1], "Keep the Mac awake", "it comes after the row of the Mac's sleep: {titles:?}");
+            // Mended to the NEW fact (b3489): the row `Use trackpad gestures` stands between the Mac's sleep and this row.
+            assert_eq!(titles[at[0] - 2..at[0]], ["Keep the Mac awake", "Use trackpad gestures"], "it comes after the rows of the Mac's sleep and of the gestures: {titles:?}");
             let hint = rows[at[0]].detail.as_ref().map(|(words, colour)| (words.to_string(), *colour));
             assert_eq!(hint.as_ref().map(|(words, _)| words.as_str()), Some("Applies the next time Cursio opens."), "the one quiet line under it");
             assert_eq!(hint.map(|(_, colour)| colour), Some(view.theme.text_dim), "in the colour of every hint");

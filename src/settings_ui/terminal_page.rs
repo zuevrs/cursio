@@ -505,6 +505,7 @@ impl SettingsView {
         let glass_amount = self.stepper(
             "glass-amount",
             config.glass_amount.shown(),
+            Some(Pick::GlassAmount(config.glass_amount.0)),
             (config.glass_amount.0 > config::GlassAmount::LEAST).then(|| Pick::GlassAmount(config.glass_amount.stepped(false).0)),
             (config.glass_amount.0 < config::GlassAmount::MOST).then(|| Pick::GlassAmount(config.glass_amount.stepped(true).0)),
             cx,
@@ -520,6 +521,7 @@ impl SettingsView {
         let ui_scale = self.stepper(
             "ui-scale",
             format!("{}%", config.ui_scale.0),
+            Some(Pick::UiScale(config.ui_scale.0)),
             (config.ui_scale.0 > config::UiScale::LEAST).then(|| Pick::UiScale(config.ui_scale.stepped(false).0)),
             (config.ui_scale.0 < config::UiScale::MOST).then(|| Pick::UiScale(config.ui_scale.stepped(true).0)),
             cx,
@@ -751,7 +753,7 @@ impl SettingsView {
     /// Whether this page waits for a swipe: the list is hidden at the edge, where the swipe is on whatever the file's `sidebar_swipe` says (`Workspace::swipe_mode`), and the tabs are in the list, so there is one
     /// for it to bring (`swipe_ears`). With the list always shown, or the tabs along the top, the row says only what it does.
     fn swipe_listens(&self) -> bool {
-        self.config.tabs_hide.hides() && self.config.tabs == config::TabsLayout::Vertical
+        self.config.trackpad_gestures && self.config.tabs_hide.hides() && self.config.tabs == config::TabsLayout::Vertical
     }
 
     /// What the last gesture the window heard came to, in words (`swipe_heard_words`): only while the row listens (`swipe_listens`) and only once a gesture was heard; with none heard there is no line. A gesture that was
@@ -944,6 +946,7 @@ impl SettingsView {
         let scrollback = self.stepper(
             "scrollback",
             lines_shown(now),
+            Some(Pick::Scrollback(now)),
             SCROLLBACK_STEPS.iter().rev().find(|steps| **steps < now).map(|steps| Pick::Scrollback(*steps)),
             SCROLLBACK_STEPS.iter().find(|steps| **steps > now).map(|steps| Pick::Scrollback(*steps)),
             cx,
@@ -956,6 +959,7 @@ impl SettingsView {
             self.stepper(
                 "terminal-padding-x",
                 points_shown(room_x),
+                Some(Pick::TerminalPaddingX(room_x)),
                 (room_x > room_least + 0.001).then(|| Pick::TerminalPaddingX((room_x - PADDING_STEP).max(room_least))),
                 (room_x < room_most - 0.001).then(|| Pick::TerminalPaddingX((room_x + PADDING_STEP).min(room_most))),
                 cx,
@@ -967,6 +971,7 @@ impl SettingsView {
             self.stepper(
                 "terminal-padding-y",
                 points_shown(room_y),
+                Some(Pick::TerminalPaddingY(room_y)),
                 (room_y > room_least + 0.001).then(|| Pick::TerminalPaddingY((room_y - PADDING_STEP).max(room_least))),
                 (room_y < room_most - 0.001).then(|| Pick::TerminalPaddingY((room_y + PADDING_STEP).min(room_most))),
                 cx,
@@ -1183,6 +1188,8 @@ impl SettingsView {
             self.stepper(
                 "cursor-blink-interval",
                 crate::elapsed::millis(shown),
+                // A press makes the speed Custom, so what is shown is never a key of its own: the row of the speed above has the Reset.
+                None,
                 (shown > least).then(|| Pick::CursorBlinkInterval(shown.saturating_sub(BLINK_STEP).max(least))),
                 (shown < most).then(|| Pick::CursorBlinkInterval((shown + BLINK_STEP).min(most))),
                 cx,
@@ -1425,6 +1432,7 @@ impl SettingsView {
             self.stepper(
                 "font-size",
                 points_shown(size),
+                Some(Pick::FontSize(size)),
                 (size - 1.0 >= TEXT_SIZES.0).then_some(Pick::FontSize(size - 1.0)),
                 (size + 1.0 <= TEXT_SIZES.1).then_some(Pick::FontSize(size + 1.0)),
                 cx,
@@ -1438,6 +1446,7 @@ impl SettingsView {
             self.stepper(
                 "font-line-height",
                 format!("{line:.2}"),
+                Some(Pick::FontLineHeight(line)),
                 (line - LINE_STEP >= lowest - 0.001).then(|| Pick::FontLineHeight(tidy((line - LINE_STEP).max(lowest)))),
                 (line + LINE_STEP <= highest + 0.001).then(|| Pick::FontLineHeight(tidy((line + LINE_STEP).min(highest)))),
                 cx,
@@ -1465,6 +1474,7 @@ impl SettingsView {
             self.stepper(
                 "font-cell-width",
                 format!("{share:.0}%"),
+                Some(Pick::FontCellWidth(font.cell_width)),
                 (share > least + 0.001).then(|| Pick::FontCellWidth(config::CellWidth::Percent(narrower.max(least)))),
                 (share < most - 0.001).then(|| Pick::FontCellWidth(config::CellWidth::Percent(wider.min(most)))),
                 cx,
@@ -1494,6 +1504,7 @@ impl SettingsView {
             self.stepper(
                 "code-size",
                 format!("{code_percent:.0}%"),
+                Some(Pick::FontCodeSize(font.code_size)),
                 (code_percent - CODE_STEP >= least_code - 0.001).then(|| Pick::FontCodeSize((code_percent - CODE_STEP).max(least_code))),
                 (code_percent + CODE_STEP <= most_code + 0.001).then(|| Pick::FontCodeSize((code_percent + CODE_STEP).min(most_code))),
                 cx,

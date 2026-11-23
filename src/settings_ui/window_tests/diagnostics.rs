@@ -54,7 +54,8 @@ fn the_page_has_a_row_in_the_list_between_plugins_and_about_and_says_it_is_looki
     let looking = rows(cx, &view);
     assert_eq!(
         looking.iter().map(|(title, _)| *title).collect::<Vec<_>>(),
-        ["On this computer", "Session server", "Logs", "Plugin check", "Look again", "Report for an issue"]
+        // Mended to the NEW fact (b3638): the rows `Log level` and `Window log` stand after `Logs`, before the plugins.
+        ["On this computer", "Session server", "Logs", "Log level", "Window log", "Plugin check", "Look again", "Report for an issue"]
     );
     assert!(looking[0].1.starts_with("Looking at this computer"), "{looking:?}");
 }
@@ -71,7 +72,8 @@ fn once_the_look_is_in_each_agent_that_is_here_has_a_row_with_its_version_and_it
     let table = rows(cx, &view);
     let titles: Vec<&str> = table.iter().map(|(title, _)| *title).collect();
     // The card of the computer first (what it found, the server, the logs, the plugin check), then the agents that are here, then the report.
-    assert_eq!(titles, ["On this computer", "Session server", "Logs", "Plugin check", "Claude Code", "Codex", "Look again", "Report for an issue"]);
+    // Mended to the NEW fact (b3638): the rows `Log level` and `Window log` stand after `Logs`, before the plugins.
+    assert_eq!(titles, ["On this computer", "Session server", "Logs", "Log level", "Window log", "Plugin check", "Claude Code", "Codex", "Look again", "Report for an issue"]);
     let said_of = |title: &str| table.iter().find(|(row, _)| *row == title).map(|(_, said)| said.clone()).unwrap_or_default();
     // MENDED to the new fact (the cards of Droid, Hermes Agent, Antigravity and Devin): Cursio knows thirteen agents, so the card says 2 of the 13 and the dump 2 here and 11 away.
     assert!(said_of("On this computer").starts_with("2 of the 13 agents Cursio knows are on this computer\nNot here: "), "{}", said_of("On this computer"));

@@ -89,7 +89,8 @@ fn the_rows_of_every_page_are_listed_before_and_after_for_windows_and_for_the_sy
     // Mended to the new fact (build274, build275): the keys of the rail's tiles and the taps for its pull are asked of the Mac's own calls, so their rows are a sixth and a seventh that a Windows page does not have.
     // Mended to the NEW fact (build300, items 1 and 3): the row of the menu bar icon (the tray icon on a PC) and the login item are drawn on Windows now, so they are no longer two of the rows that go: five are left.
     // Mended to the NEW fact (b2336): the row `Stay quiet in a Focus` is a Mac's own too (a Focus is what `INFocusStatusCenter` tells, `macos::focus_is_on`; Windows has none to ask), so it is a sixth that a Windows page does not have.
-    assert_eq!(gone.len(), 6, "the six rows that only a Mac has are the ones that go: {:?}", gone.iter().map(|row| &row.2).collect::<Vec<_>>());
+    // Mended to the NEW fact (b3493): the row `Show window on launch` is a Mac's own key too (a PC always opens the window), so it is a seventh that a Windows page does not have.
+    assert_eq!(gone.len(), 7, "the seven rows that only a Mac has are the ones that go: {:?}", gone.iter().map(|row| &row.2).collect::<Vec<_>>());
     assert!(after.iter().all(|row| before.contains(row)), "a row of Windows that was not there before");
     assert_ne!(text_of(&after), text_of(&mac), "a Windows window says some rows in its own words");
     if let Some(folder) = std::env::var_os("CURSIO_ROWS_DUMP") {

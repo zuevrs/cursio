@@ -46,6 +46,7 @@ mod quick;
 mod point_words;
 mod sign_in_back;
 mod door;
+pub(crate) mod launch;
 #[cfg(all(test, feature = "offscreen"))]
 mod update_cover_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -136,6 +137,9 @@ mod reduce_motion_tests;
 // A look of the rows of the theme that the settings point at is worn by the window while they do, and put back when they leave.
 #[cfg(all(test, feature = "offscreen"))]
 mod settings_try_tests;
+// A link to a setting that the system handed over opens the settings at the page and the row it names (b3477).
+#[cfg(all(test, feature = "offscreen"))]
+mod settings_link_tests;
 // Where Cursio's icon is: the row `Show app icon` and Over Full-Screen Apps together, and the kind of app that the two ask of the system (his A1065a, b3176).
 #[cfg(target_os = "macos")]
 mod app_icon;
@@ -529,6 +533,8 @@ impl Shell {
             }),
         ];
         let events = cx.subscribe_in(&local, window, Self::on_workspace);
+        // Off, the window was made and not put on the screen (`show_window_on_launch`, `launch.rs`): the shell starts as a window that was sent away has it.
+        let opens = launch::opens_the_window(&config, scripted, scripted || welcome::seen());
         let mut shell = Shell {
             config,
             machines,
@@ -549,7 +555,7 @@ impl Shell {
             resident: false,
             #[cfg(windows)]
             place: place::Place::default(),
-            visible: true,
+            visible: opens,
             style: SummonStyle::Window,
             shown_at: Instant::now(),
             #[cfg(target_os = "macos")]
@@ -1880,6 +1886,8 @@ impl Shell {
         // Every mark that is drawn from now on, in any window, follows it.
         widgets::set_agent_icons(new.agent_icons);
         crate::mark::set_shell_icons(new.shell_icons);
+        // What the libraries say is kept in the window's log from the level that the file names now (`log_level`, b3638).
+        crate::logging::keep(new.log_level);
         // The plugins that are on were changed in the file, or a plugin's own table (the step of its `parallax`, b2700): their scenes are read again, before the setting (b2698).
         if crate::plugin_scenes::scenes_may_differ(&old, &new) {
             crate::chat_ui::backdrops::set_scenes(crate::plugin_scenes::here(&new));
@@ -2001,7 +2009,7 @@ impl Shell {
         self.reset_shortcuts(&old, cx);
         // Show app icon: the Dock icon comes or goes as the file now says, at once, and only when it moves, since a change of kind takes the keyboard away (`app_icon.rs`).
         #[cfg(target_os = "macos")]
-        if !self.scripted && app_icon::dock_moved(old.menubar.app_icon(), new.menubar.app_icon(), self.over_fullscreen) {
+        if !self.scripted && app_icon::dock_moved(old.menubar.app_icon(), new.menubar.app_icon(), self.over_fullscreen, self.window_is_shown()) {
             self.put_the_app_kind(cx);
             self.take_the_keyboard_back(window, cx);
         }
@@ -2585,8 +2593,13 @@ impl Shell {
 
     /// Brings the window to the user, wherever he is, with the keyboard in it.
     pub fn show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        let was_visible = self.visible;
         self.visible = true;
         self.shown_at = Instant::now();
+        // With `Menu bar only` the Dock icon, and the menu bar of the app with it, comes with the window: before it is brought forward (`app_icon.rs`).
+        #[cfg(target_os = "macos")]
+        self.app_kind_follows_the_window(was_visible, window, cx);
         // "Reduce motion" can be switched while Cursio is away, and macOS tells no one: it is read each time.
         if !self.scripted {
             gpui_kit::base::apply_system_reduce_motion(cx);
@@ -2633,6 +2646,8 @@ impl Shell {
 
     /// Sends the window away, and the keyboard back to where it was.
     pub fn hide(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        let was_visible = self.visible;
         self.visible = false;
         self.refresh_rail(window, cx);
         self.follow_secure_input(window, cx);
@@ -2647,6 +2662,9 @@ impl Shell {
             }
             SummonStyle::Dropdown => self.slide_away(window, cx),
         }
+        // With `Menu bar only` the Dock icon goes with the window, once it is away (`app_icon.rs`).
+        #[cfg(target_os = "macos")]
+        self.app_kind_follows_the_window(was_visible, window, cx);
         cx.notify();
     }
 
@@ -2789,6 +2807,8 @@ impl Shell {
             if !self.scripted && !self.visible && self.motion.is_none() {
                 self.visible = true;
                 self.shown_at = Instant::now();
+                #[cfg(target_os = "macos")]
+                self.app_kind_follows_the_window(false, window, cx);
                 self.refresh_status();
             }
             // The user is back: what was said while they were away is out of

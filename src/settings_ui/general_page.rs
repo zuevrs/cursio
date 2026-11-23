@@ -8,7 +8,16 @@
 use super::*;
 
 /// The line under `Show app icon`: what the third word does, which the other two do not say.
-pub(super) const APP_ICON_ABOUT: &str = tr_const!("Menu bar only takes the Dock icon away; Cursio is then found in the menu bar");
+pub(super) const APP_ICON_ABOUT: &str = tr_const!("Menu bar only takes the Dock icon away while the window is closed; Cursio is then found in the menu bar");
+/// The line under `Use trackpad gestures` (b3489): what the one switch holds.
+pub(super) const GESTURES_ABOUT: &str = tr_const!("Pinch to zoom a pane, swipe to put the tab list away");
+/// What finds the row `Use trackpad gestures`, beside its title.
+pub(super) const GESTURES_WORDS: &str = "trackpad gestures pinch zoom swipe sidebar tab list touchpad two fingers";
+/// The line under `Show window on launch` (b3493): what off does, and what brings the window back.
+pub(super) const LAUNCH_ABOUT: &str = tr_const!("Off starts Cursio in the background; its icon or its shortcut brings the window");
+/// What finds the row `Show window on launch`, beside its title.
+pub(super) const LAUNCH_WORDS: &str = "show window on launch startup start open background hidden hide no window quiet login";
+
 /// What finds the row `Show app icon`, beside its title. `tray` and `status` are what the row was found by when it was the switch of the menu bar icon.
 pub(super) const APP_ICON_WORDS: &str = "show app icon dock menu bar tray status hide hidden only both background accessory";
 
@@ -24,7 +33,8 @@ pub(super) fn icon_row_words() -> (&'static str, &'static str, &'static str) {
 }
 
 impl SettingsView {
-    /// The rows of General, in the order they are read: what a new tab is, then the icon of the app, the login item, the sleep of the Mac and the language of the words.
+    /// The rows of General, in the order they are read: what a new tab is, then the icon of the app, the login item, whether the window is shown when Cursio starts, the sleep of the Mac, the trackpad
+    /// and the language of the words.
     pub(super) fn general_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let config = &self.config;
         let keep_awake = self.segments(
@@ -44,12 +54,16 @@ impl SettingsView {
             &[(2, tr!(page_words::LANGUAGE_AUTO_TIP))],
             cx,
         );
+        let gestures = self.switch("trackpad-gestures", config.trackpad_gestures, Pick::TrackpadGestures, cx);
+        let launch = self.switch("show-window-on-launch", config.show_window_on_launch, Pick::ShowWindowOnLaunch, cx);
         let mut items = vec![
             Item::Heading("Startup"),
             self.new_tab_item(cx),
             self.app_icon_item(cx),
             self.login_item_item(cx),
+            self.row(tr!("Show window on launch"), tr!(LAUNCH_ABOUT), LAUNCH_WORDS, launch),
             self.row(page_words::keep_awake(), page_words::keep_awake_about(), page_words::KEEP_AWAKE_WORDS, keep_awake),
+            self.row(tr!("Use trackpad gestures"), tr!(GESTURES_ABOUT), GESTURES_WORDS, gestures),
             self.row(tr!(page_words::LANGUAGE), tr!(page_words::LANGUAGE_ABOUT), page_words::LANGUAGE_WORDS, language),
             // For a screen share (`hide_private`): the last row of the first card, after the language. A card is two to eight rows under a head (`settings_kit_rules::CARD_ROWS`), so the one row of
             // a card of its own is not a card; the card `Ask first` that follows holds what takes something away. Off until the file says otherwise.

@@ -39,6 +39,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 mod computers;
+mod count_badge;
 pub use computers::Computing;
 pub(crate) use schedules::NOTHING_RUNS;
 mod checkpoints_page;
@@ -154,6 +155,9 @@ mod accounts_page;
 mod permissions_capture;
 // What the scenes of a plugin add to the row `Empty Thread background`, a preview before each name, and the row of the steps under it (b2700).
 mod scene_rows;
+mod row_reset;
+// A link to one setting, and the offer of it in the menu of a found row (b3477).
+mod row_link;
 #[cfg(test)]
 mod pc_words_tests;
 #[cfg(test)]
@@ -1098,6 +1102,8 @@ pub struct SettingsView {
     command_line: command_row::CommandLine,
     /// The rows that the search showed in the last frame, in the order they were shown, and the one the keyboard is on.
     results_shown: Vec<(Page, &'static str, Option<&'static str>)>,
+    /// The offer of the link of a found row (`row_link.rs`): which row, by its place in `results_shown`, and where the right button was pressed. One at most.
+    result_menu: Option<(usize, gpui_kit::Point<gpui_kit::Pixels>)>,
     cursor: usize,
     /// How many rows each page has of what is searched for, as the list of pages tells it.
     counts: [usize; Page::ALL.len()],
@@ -1132,6 +1138,8 @@ pub struct SettingsView {
     /// The groups of advanced settings that are open, by their ids: the line of each opens and closes it, a page that holds
     /// something that was set opens its group, and going to what a search found in a group opens it.
     expanded_advanced: HashSet<&'static str>,
+    /// The keys of the config that the file leaves out and the program decides (`row_reset::absent_keys`), read again whenever the config is: a row of them has no Reset until its line is written.
+    absent: HashSet<String>,
     /// The Library page: what the library holds, its form, and the change that is being looked at.
     library: library_page::LibraryPage,
     /// The Customize page: what was read of the agents' files, which pill, agent and places are shown, and the row that is open.
@@ -1312,6 +1320,7 @@ impl SettingsView {
             login_item: login_item::current_status(),
             command_line: Default::default(),
             results_shown: Vec::new(),
+            result_menu: None,
             cursor: 0,
             counts: [0; Page::ALL.len()],
             subs: Default::default(),
@@ -1328,6 +1337,7 @@ impl SettingsView {
             swipe_tick: None,
             swipe_seen: String::new(),
             expanded_advanced: HashSet::new(),
+            absent: row_reset::absent_keys(config),
             library,
             customize,
             sheet: false,
@@ -1413,6 +1423,7 @@ impl SettingsView {
         let agent_changed = (self.config.ssh_agent, &self.config.ssh_agent_path, &self.config.machines) != (config.ssh_agent, &config.ssh_agent_path, &config.machines);
         let before = self.groups_set(self.page);
         self.config = config.clone();
+        self.absent = row_reset::absent_keys(config);
         for group in self.groups_set(self.page) {
             if !before.contains(&group) {
                 self.expanded_advanced.insert(group);
@@ -2642,6 +2653,11 @@ impl SettingsView {
             || in_catalogue
             || in_schedule
             || self.computers.is_typing(window, cx);
+        if event.keystroke.key == "escape" && self.result_menu.take().is_some() {
+            cx.notify();
+            cx.stop_propagation();
+            return;
+        }
         if self.computers_key(event, window, cx) {
             cx.stop_propagation();
             return;
@@ -2983,6 +2999,8 @@ impl SettingsView {
         // from one to the next.
         let chosen = options.iter().position(|(_, value)| *value == current);
         let values: Vec<T> = options.iter().map(|(_, value)| value.clone()).collect();
+        // The small Reset of a row that is not at its default (b3476); a choice of On and Off is a switch drawn as words, and a switch is its own way back.
+        let reset = if chosen.is_none() || (&current as &dyn Any).is::<bool>() { None } else { row_reset::of_choice(&values, &current, pick) };
         #[cfg(all(test, feature = "offscreen"))]
         {
             values.iter().for_each(|value| built(pick(value.clone())));
@@ -3022,7 +3040,7 @@ impl SettingsView {
             };
             // None of the palette's colours is the line's while one of the theme's own is (the two rows of the line's colour share one setting): the chip says so.
             let select = if id == "focus-border-palette" { select.empty(tr!("None")) } else { select };
-            return div().flex_none().child(select);
+            return self.with_reset(id, div().flex_none().child(select), reset, cx);
         }
         let theme = self.theme;
         let tabs = options.into_iter().enumerate().map(|(ix, (label, _))| {
@@ -3058,7 +3076,7 @@ impl SettingsView {
                 }
             }))
             .children(tabs);
-        div().flex_none().child(self.stop_of(
+        let track = div().flex_none().child(self.stop_of(
             id,
             controls::RADIUS_CARD,
             move |this, event, _, cx| {
@@ -3072,20 +3090,24 @@ impl SettingsView {
             },
             bar,
             cx,
-        ))
+        ));
+        self.with_reset(id, track, reset, cx)
     }
 
-    /// A number that goes up and down by a step.
+    /// A number that goes up and down by a step. `now` is the pick that would write the number that is shown (none for a number that is not one key's own): the small Reset of the row is
+    /// there while that is not the default (b3476).
     fn stepper(
         &self,
         id: &'static str,
         shown: String,
+        now: Option<Pick>,
         down: Option<Pick>,
         up: Option<Pick>,
         cx: &mut Context<Self>,
     ) -> Div {
         #[cfg(all(test, feature = "offscreen"))]
         down.iter().chain(up.iter()).for_each(|pick| built(pick.clone()));
+        let reset = now.as_ref().and_then(row_reset::of_number);
         let theme = self.theme;
         let button = |which: usize, icon: &'static str, pick: Option<Pick>, cx: &mut Context<Self>| {
             named(
@@ -3116,7 +3138,7 @@ impl SettingsView {
                     .child(SharedString::from(shown)),
             )
             .child(button(1, assets::PLUS, up, cx));
-        div().flex_none().child(self.stop_of(
+        let stepper = div().flex_none().child(self.stop_of(
             id,
             controls::RADIUS_CARD,
             move |this, event, _, cx| {
@@ -3128,7 +3150,8 @@ impl SettingsView {
             },
             inner,
             cx,
-        ))
+        ));
+        self.with_reset(id, stepper, reset, cx)
     }
 
     /// A setting: its name, what it does in words that can be read, and the control that changes it. The words are there only
@@ -4334,6 +4357,7 @@ impl SettingsView {
             let told_finished = self.stepper(
                 "told-finished",
                 seconds_shown(told.finished_after),
+                Some(Pick::NotifyFinished(told.finished_after)),
                 shorter(told.finished_after).map(Pick::NotifyFinished),
                 longer(told.finished_after).map(Pick::NotifyFinished),
                 cx,
@@ -4341,6 +4365,7 @@ impl SettingsView {
             let told_quiet = self.stepper(
                 "told-quiet",
                 seconds_shown(told.agent_idle),
+                Some(Pick::NotifyQuiet(told.agent_idle)),
                 shorter(told.agent_idle).map(Pick::NotifyQuiet),
                 longer(told.agent_idle).map(Pick::NotifyQuiet),
                 cx,
@@ -4429,7 +4454,9 @@ impl SettingsView {
                         login_item::login_item_words(),
                         None,
                     ),
+                    (tr!("Show window on launch"), tr!(general_page::LAUNCH_ABOUT).to_string(), general_page::LAUNCH_WORDS, None),
                     (page_words::keep_awake(), page_words::keep_awake_about().to_string(), page_words::KEEP_AWAKE_WORDS, None),
+                    (tr!("Use trackpad gestures"), tr!(general_page::GESTURES_ABOUT).to_string(), general_page::GESTURES_WORDS, None),
                     (tr!(page_words::LANGUAGE), tr!(page_words::LANGUAGE_ABOUT).to_string(), page_words::LANGUAGE_WORDS, None),
                     (tr!("Hide emails and custom model names"), tr!(general_page::HIDE_PRIVATE_ABOUT).to_string(), general_page::HIDE_PRIVATE_WORDS, None),
                 ];
@@ -5142,6 +5169,7 @@ impl SettingsView {
                 .filter(|mark| mark.end < at.len())
                 .map(|mark| (at[mark.start]..at[mark.end], strong))
                 .collect();
+            let menu_at = self.result_menu.filter(|(open, _)| *open == n).map(|(_, at)| at);
             let line = div()
                 .id(("settings-result", n))
                 .w_full()
@@ -5156,6 +5184,14 @@ impl SettingsView {
                 .when(chosen, |line| line.bg(controls::active_fill(&theme)))
                 .when(!chosen, |line| line.hover(|style| style.bg(controls::hover_fill(&theme))))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_result(n, window, cx)))
+                // The right button offers the link of the row (`row_link.rs`).
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                        this.result_menu = Some((n, event.position));
+                        cx.notify();
+                    }),
+                )
                 .child(
                     div()
                         .flex()
@@ -5188,7 +5224,8 @@ impl SettingsView {
                             .text_color(theme.text_dim)
                             .child(hit.detail.clone()),
                     )
-                });
+                })
+                .when_some(menu_at, |line, at| line.child(self.result_menu_layer(n, at, cx)));
             out.push(named(line, move || format!("settings-result-{n}")).into_any_element());
         }
         out
@@ -5204,6 +5241,11 @@ impl SettingsView {
         self.open_the_computer_behind(page, title, &typed);
         // What was found in a group of advanced settings is shown there, so the group is open.
         self.expanded_advanced.extend(group);
+        self.light_row(page, title, window, cx);
+    }
+
+    /// The row called `title` of `page`, which is open, is lit for a moment where it stands (a search that was gone to and a link both end here), and the keyboard is the window's.
+    fn light_row(&mut self, page: Page, title: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
         self.flash_epoch = self.flash_epoch.wrapping_add(1);
         let epoch = self.flash_epoch;
@@ -5261,7 +5303,10 @@ impl SettingsView {
             || "search".to_string(),
         );
         let search = named(search, || "settings-search".to_string());
-        let open_config = self.config_link("open-config", Tone::Ground, cx);
+        // The wide list has the way to the file and the way to the docs in one row: a second row would take the last page of the list out of the biggest card.
+        let shared = !shape.narrow;
+        let open_config = self.config_link("open-config", Tone::Ground, shared, cx);
+        let open_docs = self.docs_link("open-docs", Tone::Ground, shared, cx);
         // The pages are one stop of the Tab key, whichever way they are laid out: the arrows go from one to the next inside it,
         // and the ring is on the page that is lit while the keyboard is there.
         let group = self.stop("pages", cx);
@@ -5270,6 +5315,7 @@ impl SettingsView {
             let chips = Page::ALL.iter().enumerate().filter(|(_, page)| page.listed()).map(|(ix, page)| {
                 let page = *page;
                 let lit = page == self.page && !searching;
+                let looks = if searching { 0 } else { self.looks_wanted(page) };
                 div()
                     .relative()
                     .flex_none()
@@ -5281,6 +5327,7 @@ impl SettingsView {
                         )
                         .on(Tone::Ground)
                         .selected(lit)
+                        .when(looks > 0, |chip| chip.child(named(count_badge::badge(looks, &theme), move || format!("page-{}-badge", page.name()))))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             this.go(page, window, cx);
                             window.focus(&this.focus, cx);
@@ -5346,8 +5393,8 @@ impl SettingsView {
                         .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.pages_key(event, window, cx)))
                         .children(chips),
                 )
-                // Under the pages and not among them: it opens a file, and in the row of the pages it was read as one more page.
-                .child(div().flex_none().flex().child(open_config));
+                // Under the pages and not among them: it opens a file, and in the row of the pages it was read as one more page. The way to the docs is beside it.
+                .child(div().flex_none().flex().items_center().gap(px(controls::XS)).child(open_config).child(open_docs));
         }
         if self.pages_follow.replace(false) {
             self.pages_scroll.scroll_to_item(page_follow_target(&self.pages_scroll, self.page));
@@ -5369,6 +5416,7 @@ impl SettingsView {
                 theme.text_dim
             };
             let head = listed.iter().position(|known| *known == page).and_then(|at| overs[at]).map(|over| group_head(over, &theme));
+            let looks = if searching { 0 } else { self.looks_wanted(page) };
             let line = named(
                 div()
                     .id(("page-item", ix))
@@ -5392,6 +5440,7 @@ impl SettingsView {
                     }))
                     .child(glyph(page.icon(), controls::ICON, ink))
                     .child(page.title())
+                    .when(looks > 0, |row| row.child(named(count_badge::badge(looks, &theme).ml_auto(), move || format!("page-{}-badge", page.name()))))
                     .when(group_ring && active, |row| row.child(keys::ring_over(&theme, controls::RADIUS_CARD)))
                     .when(searching, |row| {
                         row.child(
@@ -5444,7 +5493,7 @@ impl SettingsView {
                 )
                 .child(page_list_fades(self.pages_scroll.clone(), ground)),
             )
-            .child(open_config)
+            .child(div().flex_none().flex().items_center().gap(px(controls::XS)).child(open_config).child(open_docs))
     }
 }
 
@@ -5667,7 +5716,12 @@ impl Render for SettingsView {
         let lead = (!searching && !self.sheet && shape.lead).then(|| page_leads::lead_of(self.page)).filter(|lead| !lead.is_empty());
         self.lead_shown.set(lead.is_some());
         let found = if searching { self.found_rows(&query) } else { Vec::new() };
-        self.results_shown = found.iter().map(|hit| (hit.page, hit.title, hit.group)).collect();
+        let shown: Vec<_> = found.iter().map(|hit| (hit.page, hit.title, hit.group)).collect();
+        // The offer of a link belongs to one of the rows that were found: when other rows are found, it goes.
+        if shown != self.results_shown {
+            self.result_menu = None;
+        }
+        self.results_shown = shown;
         self.cursor = self.cursor.min(found.len().saturating_sub(1));
         self.counts = Page::ALL.map(|page| found.iter().filter(|hit| hit.page == page).count());
         let items = if searching { Vec::new() } else { self.items(self.page, window, cx) };

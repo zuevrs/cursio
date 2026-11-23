@@ -255,3 +255,15 @@ fn the_bundle_tells_the_system_that_the_app_takes_the_scheme_that_the_parser_rea
     let entry = format!("<key>CFBundleURLSchemes</key><array><string>{SCHEME}</string></array>");
     assert!(bundle.contains(&entry), "bundle.sh does not register the scheme {SCHEME:?} in Info.plist");
 }
+
+#[test]
+fn a_link_of_the_settings_is_kept_whole_and_one_that_hides_something_or_runs_on_is_refused() {
+    let settings = |address: &str| Link::Settings(address.to_string());
+    assert_eq!(taken("cursio://settings/terminal/line-height"), settings("cursio://settings/terminal/line-height"));
+    assert_eq!(taken("CURSIO://Settings/terminal/"), settings("cursio://settings/terminal"), "the act is read in any case and a slash at its end is fine");
+    assert_eq!(taken("cursio://settings/about?x=1#y"), settings("cursio://settings/about"), "a field or a fragment is none of its business");
+    assert_eq!(refused("cursio://settingsx/terminal"), Refusal::Unknown, "another act that begins with the same letters is not this one");
+    assert_eq!(refused("cursio://settings/terminal\u{202E}"), Refusal::Hidden, "a mark that turns a line round is refused as it is anywhere");
+    assert_eq!(refused(&format!("cursio://settings/{}", "a".repeat(MOST_LINE))), Refusal::TooLong);
+    assert_eq!(settings("cursio://settings/terminal").line(), None, "it puts no words on a Thread");
+}

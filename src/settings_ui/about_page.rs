@@ -297,7 +297,7 @@ impl About {
 
 impl SettingsView {
     /// The newer version and its page, while the switch is on (a switch that was just turned off takes the row at once).
-    fn about_newer(&self) -> Option<&(String, String)> {
+    pub(super) fn about_newer(&self) -> Option<&(String, String)> {
         self.about.newer.as_ref().filter(|_| self.config.check_updates())
     }
 
