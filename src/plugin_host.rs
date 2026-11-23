@@ -179,6 +179,14 @@
 //!   The chip goes to every window as `Reply::PluginPlace`, and to a window that joins later; it is taken away when the plugin stops. A window that shows another Computer shows no chip: the
 //!   plugins that it would hear are the other machine's, and nothing of a foreign machine's plugins is drawn.
 //!
+//! ## Luau plugins (what a plugin may be made of, b2707)
+//!
+//! `kind = "luau"` makes a plugin of Luau code that runs INSIDE the window: no program is started for it, so its manifest has no `run` and no `build`, and its folder is the code (`init.luau` starts it, and every other
+//! `.luau` file of the folder is code that it may load). The manifest names `engines.cursio` of `LUAU_SINCE` or newer, so that an older Cursio refuses the plugin at the turn-on in words that say which Cursio it needs
+//! (`luau_kind::check`, `needs::turn_on_refusal`). The approval pins EVERY `.luau` file of the folder beside `plugin.toml` (`luau_files::pin`, held in `DiscoveredPlugin::run_sha256`): a file that is edited, added or taken away
+//! is `Needs approval`. An install refuses a folder that has no `init.luau` and builds nothing for one that has; the Turn on card and `cursio plugin enable` say that the code runs in the window and starts no program.
+//! Until an engine for the code is built in, a Luau plugin that is on and approved stands `Failed` and says so (`luau_kind::NO_ENGINE`).
+//!
 //! ## 4. Budgets & Supervision (`Budgets`)
 //!
 //! - `init` or `command` reply: 2000 ms (`call_timeout`).
@@ -213,6 +221,8 @@ pub mod needs;
 pub mod places;
 pub mod remove;
 mod turn_asks;
+pub mod luau_files;
+pub mod luau_kind;
 
 const KNOWN_TOP_KEYS: &[&str] = &[
     "id",
@@ -237,6 +247,7 @@ const KNOWN_TOP_KEYS: &[&str] = &[
     "tools",
     "cli",
     "backgrounds",
+    "kind",
 ];
 
 // ---- Budgets ----------------------------------------------------------------
@@ -476,7 +487,10 @@ pub fn validate_manifest(manifest: &PluginManifest, raw: &str, folder_name: &str
             manifest.protocol
         ));
     }
-    if manifest.run.is_empty() {
+    if manifest.kind == PluginKind::Luau {
+        // Code that runs in the window has no program and no build, and names the Cursio that reads it (b2707).
+        luau_kind::check(manifest, raw)?;
+    } else if manifest.run.is_empty() {
         // A plugin that gives scenes may have no program (b2697); any other that has none is refused as it always was.
         backgrounds::check_without_run(manifest, raw)?;
     } else if !is_safe_run_program(&manifest.run[0]) {
@@ -836,6 +850,7 @@ pub struct DiscoveredPlugin {
     pub manifest_sha256: Option<String>,
     /// One digest of the files that the manifest's `run` line names inside the folder (`run_files::digest`), which an approval pins beside
     /// the manifest's hash. None when the manifest is not valid, or names no file that is there: an interpreter, a program not yet built.
+    /// For a plugin of kind `luau` it is the digest of every `.luau` file of the folder (`luau_files::pin`, b2707): the code is what the approval pins.
     pub run_sha256: Option<String>,
     pub manifest: Result<PluginManifest, String>,
 }
@@ -918,8 +933,20 @@ pub fn discover_one(folder_name: &str, dir: &Path) -> DiscoveredPlugin {
             };
         }
     };
-    let parsed = parse_manifest(&raw, folder_name);
-    let run_sha256 = parsed.as_ref().ok().and_then(|manifest| run_files::digest(&manifest.run, dir));
+    let mut parsed = parse_manifest(&raw, folder_name);
+    // What an approval pins beside the manifest: the program that `run` names, or, for Luau code, every `.luau` file of the folder. A Luau plugin whose folder cannot be one (no `init.luau`, too many
+    // files) is invalid in the words that say so.
+    let run_sha256 = if parsed.as_ref().is_ok_and(PluginManifest::is_luau) {
+        match luau_kind::pin_of_folder(&raw, dir) {
+            Ok(digest) => Some(digest),
+            Err(why) => {
+                parsed = Err(why);
+                None
+            }
+        }
+    } else {
+        parsed.as_ref().ok().and_then(|manifest| run_files::digest(&manifest.run, dir))
+    };
     DiscoveredPlugin {
         id: folder_name.to_string(),
         dir: dir.to_path_buf(),
@@ -1725,12 +1752,14 @@ impl PluginSlot {
                     pane_actions: m.pane_actions.clone(),
                     composer_actions: m.composer_actions.clone(),
                     openers: m.openers.clone(),
-                    build_words: crate::plugin_build::build_words(m.build.as_deref(), &self.dir),
+                    // Luau code is not built, whatever else its folder holds.
+                    build_words: if m.is_luau() { None } else { crate::plugin_build::build_words(m.build.as_deref(), &self.dir) },
                     came_from: self.source_info.as_ref().and_then(PluginSource::came_from_line),
                     capabilities: needs::declared(m),
                     // A plugin that is on has been through the turn-on, so only one that is off is looked at.
                     cannot_turn_on: if self.enabled { None } else { needs::turn_on_refusal(m, &self.dir, needs::RUNNING) },
                     checks_turns: m.checks_turns,
+                    kind: m.kind,
                 }
             }
             Err(reason) => PluginSummary {
@@ -1763,6 +1792,7 @@ impl PluginSlot {
                 capabilities: Vec::new(),
                 cannot_turn_on: None,
                 checks_turns: false,
+                kind: PluginKind::Process,
             },
         }
     }
@@ -2003,6 +2033,14 @@ impl Engine {
         let Ok(manifest) = &slot.manifest else {
             return;
         };
+        if manifest.is_luau() {
+            // Luau code runs in the window and no program is started for it (b2707). Until an engine for it is built in, the plugin that is on and approved says that it cannot run, instead of
+            // standing `running` with nothing behind it; the engine's own start replaces this line.
+            slot.status = PluginStatus::Failed(luau_kind::NO_ENGINE.to_string());
+            slot.restart_at = None;
+            slot.init_deadline = None;
+            return;
+        }
         if manifest.is_data_only() {
             // Nothing to start: its scenes are files that the window reads itself. It counts as on (the switch of its card is on) with no process and no `init`.
             slot.status = PluginStatus::Running;
@@ -4973,6 +5011,13 @@ mod places_tests;
 // The permission that the places ask, and the table that holds them (b2702).
 #[cfg(test)]
 mod places_guard_tests;
+// The kind `luau` (b2707): what its manifest may say, the files that its approval pins, and what its slot does while no engine is built in.
+#[cfg(test)]
+mod luau_kind_tests;
+#[cfg(test)]
+mod luau_files_tests;
+#[cfg(test)]
+mod luau_slots_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

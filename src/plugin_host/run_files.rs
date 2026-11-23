@@ -22,7 +22,7 @@ const CHUNK: u64 = 1 << 20;
 
 /// The size above which a file is not read: it is known by its size and its times instead (a plugin that names a file of this size is
 /// either a very large program, which is hashed once and does not change, or somebody making the host read for minutes).
-const MAX_READ: u64 = 256 << 20;
+pub(super) const MAX_READ: u64 = 256 << 20;
 
 /// How long a file must have been left alone before what was read of it is kept.
 const AT_REST_SECS: i64 = 2;
@@ -114,8 +114,8 @@ fn digest_at(run: &[String], dir: &Path, now: SystemTime, max_read: u64) -> Opti
 }
 
 /// The digest of one file: of its bytes, or of its size and times when it is over `max_read`, or a word when it is gone or cannot be read
-/// (each of those is a change from what it was).
-fn file_digest(path: &Path, now: SystemTime, max_read: u64) -> String {
+/// (each of those is a change from what it was). The files of a Luau plugin are pinned with it too (`luau_files`), so that one cache holds what was read.
+pub(super) fn file_digest(path: &Path, now: SystemTime, max_read: u64) -> String {
     let Ok(meta) = std::fs::metadata(path) else {
         return "gone".to_string();
     };

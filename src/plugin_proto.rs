@@ -72,6 +72,19 @@ pub const MAX_SCENE_BYTES: u64 = 8 * 1024 * 1024;
 /// The first Cursio that reads `[[backgrounds]]`. A manifest that has them names this build, or a newer, in `engines.cursio`, so that an older Cursio refuses the
 /// plugin at the turn-on in words that say which Cursio it needs (`plugin_host::backgrounds`).
 pub const BACKGROUNDS_SINCE: &str = "0.1.0-alpha.5";
+/// The first Cursio that reads `kind = "luau"`, a plugin that is Luau code and no program (b2707). A manifest of that kind names this build, or a newer, in `engines.cursio`, so that an older Cursio
+/// (which would ignore the key and then fail to read a plugin that has no `run`) refuses the plugin at the turn-on in words that say which Cursio it needs (`plugin_host::luau_kind`).
+pub const LUAU_SINCE: &str = "0.1.0-alpha.6";
+/// The file of a Luau plugin's own folder that starts it.
+pub const LUAU_ENTRY: &str = "init.luau";
+/// The ending of the files of a Luau plugin that an approval pins, in any case of letters (`plugin_host::luau_files`): the loader reads files with this ending and no other.
+pub const LUAU_EXTENSION: &str = "luau";
+/// The most Luau files that a plugin's folder holds, at any depth: the approval pins each of them, and a folder is not made to cost without bound.
+pub const MAX_LUAU_FILES: usize = 256;
+/// The most bytes that the Luau files of a plugin's folder weigh together.
+pub const MAX_LUAU_BYTES: u64 = 8 * 1024 * 1024;
+/// The most entries of any kind (files and folders) that are looked at to find the Luau files of a plugin's folder.
+pub const MAX_LUAU_ENTRIES: usize = 10_000;
 
 /// Known server event names that a plugin may subscribe to in its `init` reply.
 pub const KNOWN_EVENTS: &[&str] = &[
@@ -654,6 +667,23 @@ impl PluginEngines {
     }
 }
 
+/// What a plugin is made of (`kind` in `plugin.toml`, b2707): a program that the host starts and speaks to (`process`, which is what a manifest with no `kind` is), or Luau code that runs
+/// inside the window and starts no program (`luau`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PluginKind {
+    #[default]
+    Process,
+    Luau,
+}
+
+impl PluginKind {
+    /// Whether the plugin is a program: the kind that every manifest had before `kind` was a key, and so the one that is left out of what is written.
+    pub fn is_process(&self) -> bool {
+        *self == PluginKind::Process
+    }
+}
+
 /// Parsed and validated `plugin.toml` manifest.
 ///
 /// Unknown tables (`[[tools]]`, `[[cli]]`, etc.) are recorded in `unknown` and ignored so an older Cursio never refuses a newer
@@ -667,7 +697,10 @@ pub struct PluginManifest {
     pub description: String,
     #[serde(default = "default_protocol")]
     pub protocol: u32,
-    /// The program and its arguments. None for a plugin that is only data (it gives scenes and nothing a program would answer: `validate_manifest`).
+    /// What the plugin is made of: a program (the default) or Luau code that runs in the window (`kind = "luau"`, b2707: it has no `run` and no `build`, and names `LUAU_SINCE` in `engines.cursio`).
+    #[serde(default, skip_serializing_if = "PluginKind::is_process")]
+    pub kind: PluginKind,
+    /// The program and its arguments. None for a plugin that is only data (it gives scenes and nothing a program would answer: `validate_manifest`) and for a Luau plugin.
     #[serde(default)]
     pub run: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -730,9 +763,15 @@ impl PluginManifest {
         }
     }
 
-    /// Whether the plugin is only data: it names no program to run. `validate_manifest` lets a plugin be that when it gives scenes and holds nothing that a program would answer.
+    /// Whether the plugin is only data: it names no program to run, and it is not Luau code either. `validate_manifest` lets a plugin be that when it gives scenes and holds nothing that a
+    /// program would answer.
     pub fn is_data_only(&self) -> bool {
-        self.run.is_empty()
+        self.run.is_empty() && self.kind == PluginKind::Process
+    }
+
+    /// Whether the plugin is Luau code that runs in the window (`kind = "luau"`, b2707): it has no program, and nothing is started for it.
+    pub fn is_luau(&self) -> bool {
+        self.kind == PluginKind::Luau
     }
 }
 
@@ -1591,6 +1630,10 @@ pub struct PluginSummary {
     /// allows nothing. False for a plugin that says nothing, and for a server that does not say.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub checks_turns: bool,
+    /// What the plugin is made of (`kind` of its manifest): the card that turns a Luau plugin on says that it runs in the window and starts no program. A program for a plugin that says nothing, and for a
+    /// server that does not say.
+    #[serde(default, skip_serializing_if = "PluginKind::is_process")]
+    pub kind: PluginKind,
 }
 
 /// Provenance written to `<data_dir>/plugins/<id>/source.json` by `install`, `update`, and `rollback`.

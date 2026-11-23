@@ -2593,6 +2593,7 @@ mod tests {
             capabilities: vec!["panes.read".into()],
             cannot_turn_on: Some("needs a newer Cursio".into()),
             checks_turns: true,
+            kind: crate::plugin_proto::PluginKind::Luau,
         };
         let replies = [
             Reply::Plugins {
