@@ -712,6 +712,14 @@ pub enum Pick {
     UiFont(String),
     /// The order of the buttons in the head and in the foot of the list of the vertical tabs (`list_buttons`): both words are written, `standard` too, so that a press that goes back and forth changes one key in place.
     ListButtons(config::ListButtons),
+    /// Where ssh finds the keys it offers to a computer (`ssh_agent`, `ssh_agent.rs`).
+    SshAgent(crate::ssh_agent::Choice),
+    /// The socket of the agent that the choice `Custom` names (`ssh_agent_path`); a blank takes the key out.
+    SshAgentPath(String),
+    /// The pictures that the computers were given (`computer_icons`, `computer_looks.rs`): the whole list, each entry `NAME=picture`.
+    ComputerIcons(Vec<String>),
+    /// The computers that the list of the tabs leaves out (`computers_hidden`, `computer_looks.rs`): the whole list of their names.
+    ComputersHidden(Vec<String>),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -1199,6 +1207,11 @@ impl Pick {
             Pick::FontCodeSize(percent) => one("font", "code_size", Setting::Int(percent.round() as i64)),
             Pick::UiFont(family) => one("", "ui_font", Setting::Text(family.clone())),
             Pick::ListButtons(order) => one("", "list_buttons", Setting::Text(order.word().to_string())),
+            Pick::SshAgent(choice) => one("", "ssh_agent", Setting::Text(choice.word().to_string())),
+            Pick::SshAgentPath(text) if text.trim().is_empty() => vec![Change::Unset { table: "", key: "ssh_agent_path" }],
+            Pick::SshAgentPath(text) => one("", "ssh_agent_path", Setting::Text(text.trim().to_string())),
+            Pick::ComputerIcons(list) => one("", "computer_icons", Setting::List(list.clone())),
+            Pick::ComputersHidden(list) => one("", "computers_hidden", Setting::List(list.clone())),
         }
     }
 

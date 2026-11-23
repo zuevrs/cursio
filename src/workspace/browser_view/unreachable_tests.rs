@@ -13,7 +13,7 @@ use gpui_kit::{Bounds, Pixels, TestAppContext};
 use std::cell::RefCell;
 
 /// A host that does nothing and notes where the window sends a page.
-struct Noting(Rc<RefCell<Vec<Go>>>);
+pub(super) struct Noting(pub(super) Rc<RefCell<Vec<Go>>>);
 
 impl Host for Noting {
     fn place(&self, _window: &mut Window, _bounds: Option<Bounds<Pixels>>) {}

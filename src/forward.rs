@@ -268,6 +268,7 @@ fn supervise(run: &Run, program: &str, machine: &MachineConfig, unit: Duration) 
         run.set(State::Starting);
         let mut command = crate::os_exec::command(program);
         command.args(args(machine, run.local, run.remote)).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+        crate::ssh_agent::apply(&mut command);
         let mut child = match spawn_run(run, &mut command) {
             Ok(child) => child,
             Err(error) if crate::catalogue::spawn_is_transient(&error) => {

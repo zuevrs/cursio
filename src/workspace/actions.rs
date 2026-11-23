@@ -387,6 +387,11 @@ impl Workspace {
                     cx.emit(WorkspaceEvent::Tell(tr_f!("The settings file could not be opened: {}", crate::io_words::why(&error))));
                 }
             }
+            Command::OpenSshConfig => {
+                if let Err(error) = crate::ssh_agent::open_config() {
+                    cx.emit(WorkspaceEvent::Tell(tr_f!("The ssh configuration could not be opened: {}", crate::io_words::why(&error))));
+                }
+            }
             Command::ToggleFullScreen => window.toggle_fullscreen(),
         }
     }
@@ -439,6 +444,12 @@ impl Workspace {
     }
 
     pub(super) fn on_rename_tab(&mut self, _: &RenameTab, window: &mut Window, cx: &mut Context<Self>) {
+        // Shift with the reload key is the browser's hard reload while its page or its address has the keyboard, as the plain key is its reload (`on_open_history`): the tab is renamed
+        // from the palette, the menu or a double click there.
+        if self.browser_shown() && (self.browser_has_keyboard(window) || self.browser_address_has_keyboard(window, cx)) {
+            self.browser_send(crate::browser::Cmd::HardReload);
+            return;
+        }
         self.run_command(Command::RenameTab, window, cx);
     }
 

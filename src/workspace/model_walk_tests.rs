@@ -261,7 +261,7 @@ fn part_of(command: Command) -> Part {
         | ClearViewed | OpenFileAtRevision => Part::Out(GIT),
         // Another program, or a file outside the test's home (Quick Look hands the files of a screen to the system's panel, b3544).
         OpenScrollbackInEditor | OpenGuide | ReleaseNotes | OpenInCursor | OpenInZed | OpenInVsCode | OpenInEditor | InstallCommandLine
-        | ReportProblem | SaveSelectionAsPrompt | CheckForUpdates | QuickLook => Part::Out(OPENS),
+        | ReportProblem | SaveSelectionAsPrompt | CheckForUpdates | QuickLook | OpenSshConfig => Part::Out(OPENS),
         RestartShell => Part::Out(NEEDS_A_SERVER),
         ResumeLastSessionAgents => Part::Out(STARTS_AGENTS),
         // Mended to the new fact (`build294_browser_is_a_tab`): `Show the browser` (`Browser`) is no command any more; the Browser is the tab that `New Browser tab` makes.

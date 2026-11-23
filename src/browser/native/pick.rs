@@ -28,7 +28,7 @@ const PICK_JS: &str = r#"(function () {
   var W = window, NS = '__cursioPickState', CONFIG = __CONFIG__;
   if (W[NS] && W[NS].alive) { W[NS].start(CONFIG); return; }
   var READ = (__READ__);
-  var P = { alive: true, on: false, cfg: CONFIG, hover: null, last: null, marks: [], host: null, root: null, box: null, flag: null, listeners: [], timer: 0 };
+  var P = { alive: true, on: false, cfg: CONFIG, hover: null, last: null, marks: [], host: null, root: null, box: null, flag: null, listeners: [], timer: 0, shims: [] };
   W[NS] = P;
   var post = function (message) {
     try { message.nonce = P.cfg.nonce; W.webkit.messageHandlers.cursioPick.postMessage(JSON.stringify(message)); } catch (e) { }
@@ -40,6 +40,7 @@ const PICK_JS: &str = r#"(function () {
     P.host = document.createElement('div');
     P.host.style.cssText = 'all:initial;position:fixed;left:0;top:0;width:0;height:0;z-index:2147483647;pointer-events:none;';
     P.root = P.host.attachShadow({ mode: 'closed' });
+    P.shims = [];
     P.box = make('div', 'position:fixed;box-sizing:border-box;display:none;pointer-events:none;border:2px solid ' + P.cfg.edge + ';background:' + P.cfg.fill + ';');
     P.flag = make('div', 'position:fixed;display:none;pointer-events:none;font:11px/1.35 -apple-system,system-ui,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:70vw;padding:1px 6px;border-radius:4px;color:' + P.cfg.ink + ';background:' + P.cfg.edge + ';');
     P.root.appendChild(P.box);
@@ -94,6 +95,32 @@ const PICK_JS: &str = r#"(function () {
       m.badge.style.left = Math.max(2, b.left - 2) + 'px';
       m.badge.style.top = Math.max(2, b.top - 11) + 'px';
     });
+    shim();
+  };
+  // The page's engine gives a control that is disabled no click (and some give it no mouse event of any kind), so a press on one would never reach the handler below. While a pick is on,
+  // each such control with a box has a transparent shim of the picker's own over it, in the closed root, which takes the press instead; `at` looks through the host for what the page has
+  // under the point, so the pick is of the control and never of the shim. A shim is only ever where the page gets no click anyway: the pick swallows them all.
+  var shim = function () {
+    var controls = [];
+    if (P.on && typeof document.elementsFromPoint === 'function') {
+      ensure();
+      try { controls = Array.prototype.slice.call(document.querySelectorAll(':disabled'), 0, 200); } catch (e) { controls = []; }
+    }
+    var used = 0;
+    controls.forEach(function (el) {
+      var b = el.getBoundingClientRect();
+      if (!(b.width > 0 && b.height > 0)) { return; }
+      var node = P.shims[used];
+      if (!node) { node = make('div', 'position:fixed;box-sizing:border-box;pointer-events:auto;background:transparent;'); P.root.appendChild(node); P.shims.push(node); }
+      node.style.display = 'block';
+      node.style.left = b.left + 'px';
+      node.style.top = b.top + 'px';
+      node.style.width = b.width + 'px';
+      node.style.height = b.height + 'px';
+      used++;
+    });
+    for (var i = used; i < P.shims.length; i++) { P.shims[i].style.display = 'none'; }
+    if (!P.on) { P.shims.forEach(function (node) { node.remove(); }); P.shims = []; }
   };
   var nodeOf = function (el, depth, budget) {
     var out = { nodeType: 1, nodeName: String(el.nodeName), localName: String(el.localName || ''), attributes: [], children: [] };
@@ -153,7 +180,13 @@ const PICK_JS: &str = r#"(function () {
       role: roleOf(el), name: nameOf(el), reading: reading
     };
   };
-  var at = function (x, y) { var el = document.elementFromPoint(x, y); return el && el !== P.host ? el : null; };
+  var at = function (x, y) {
+    var all = null;
+    try { all = document.elementsFromPoint(x, y); } catch (e) { all = null; }
+    if (all) { for (var i = 0; i < all.length; i++) { if (all[i] !== P.host) { return all[i]; } } return null; }
+    var el = document.elementFromPoint(x, y);
+    return el && el !== P.host ? el : null;
+  };
   var on = function (type, handler) { W.addEventListener(type, handler, true); P.listeners.push([type, handler]); };
   var swallow = function (e) { e.preventDefault(); e.stopImmediatePropagation(); };
   var hold = function () {
@@ -188,6 +221,7 @@ const PICK_JS: &str = r#"(function () {
     ensure();
     P.on = true;
     hold();
+    shim();
     if (!P.timer) { P.timer = W.setInterval(place, 400); }
   };
   P.stop = function () {
@@ -195,6 +229,7 @@ const PICK_JS: &str = r#"(function () {
     P.hover = null;
     P.listeners.forEach(function (pair) { W.removeEventListener(pair[0], pair[1], true); });
     P.listeners = [];
+    shim();
     if (P.box) { P.box.style.display = 'none'; P.flag.style.display = 'none'; }
     if (!P.marks.length && P.timer) { W.clearInterval(P.timer); P.timer = 0; }
   };
@@ -529,11 +564,30 @@ mod tests {
     /// `closest`, no event target, no parent of what was hit.
     #[test]
     fn the_script_takes_the_element_under_the_pointer_at_the_pointers_own_place_and_no_container() {
-        assert!(PICK_JS.contains("var at = function (x, y) { var el = document.elementFromPoint(x, y); return el && el !== P.host ? el : null; };"));
+        // The host is over the page now (its shims sit over the controls that are disabled), so the element at the point is the first one under it, and a web view that has no list of them answers as it did.
+        assert!(PICK_JS.contains("try { all = document.elementsFromPoint(x, y); } catch (e) { all = null; }"));
+        assert!(PICK_JS.contains("if (all) { for (var i = 0; i < all.length; i++) { if (all[i] !== P.host) { return all[i]; } } return null; }"));
+        assert!(PICK_JS.contains("var el = document.elementFromPoint(x, y);\n    return el && el !== P.host ? el : null;"));
         assert_eq!(PICK_JS.matches("at(e.clientX, e.clientY)").count(), 2, "the outline under the pointer and the click");
         for container in ["closest(", "e.target", "composedPath", "parentElement", "offsetParent"] {
             assert!(!PICK_JS.contains(container), "the script's own picking never reaches for a container: {container}");
         }
+    }
+
+    /// A press on a button that is disabled picked nothing with the pick on (b3213): the page's engine gives a disabled control no click, so the handler never heard it. While a pick is on, each
+    /// disabled control that has a box has a transparent shim of the picker's own over it, in the closed root; the point is read through the host (`elementsFromPoint`), so what is picked is the
+    /// control and never the shim; and the shims are taken away with the pick. A page that cannot list the elements at a point gets none. The logic is run against a model of a page, in node, in
+    /// the run's own tools; what a real web view does with the press is looked at in a real window, which the kit cannot show.
+    #[test]
+    fn a_disabled_control_has_a_shim_over_it_while_a_pick_is_on_and_the_point_is_read_through_the_host() {
+        assert!(PICK_JS.contains("document.querySelectorAll(':disabled')"), "the controls that the engine gives no press");
+        assert!(PICK_JS.contains("typeof document.elementsFromPoint === 'function'"), "a page that cannot say what is at a point gets no shims, which would only hide the control from it");
+        assert!(PICK_JS.contains("pointer-events:auto;background:transparent;"), "the shim takes the press and draws nothing");
+        assert!(PICK_JS.contains("P.root.appendChild(node)"), "in the closed root, where the page cannot reach it");
+        let stop = &PICK_JS[PICK_JS.find("P.stop = function").expect("stop")..];
+        assert!(stop[..stop.find("};").expect("the end of stop")].contains("shim();"), "the shims go with the pick");
+        let at = &PICK_JS[PICK_JS.find("var at = function").expect("at")..];
+        assert!(at[..at.find("var on = function").expect("the next")].contains("all[i] !== P.host"), "the host is looked through: the first element under it is the page's");
     }
 
     #[test]

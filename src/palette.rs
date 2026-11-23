@@ -563,6 +563,9 @@ pub enum Command {
     /// The files that the screen of the pane in front names, shown in the system's Quick Look panel (`quicklook.rs`, b3544; Command-Y): a Mac's own, so a Windows palette does not list it.
     /// A second press puts the panel away. Web addresses are only counted and said, never fetched.
     QuickLook,
+    /// The file of ssh (`~/.ssh/config`, where each computer is said how it is reached) opens as text in the editor of the machine, made empty where there is none (b3581, Rex Beta's `Open SSH
+    /// Configuration File`): the door that the block `SSH agent` of Settings, Computers has as a button. It has no key of its own.
+    OpenSshConfig,
 }
 
 impl Command {
@@ -771,6 +774,7 @@ impl Command {
         Command::ToggleOnlyOnline,
         Command::ChangeCursorStyle,
         Command::QuickLook,
+        Command::OpenSshConfig,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -961,6 +965,7 @@ impl Command {
             Command::RevealTabs => tr_const!("Reveal the tabs"),
             Command::ToggleOnlyOnline => tr_const!("Show only online computers"),
             Command::QuickLook => tr_const!("Quick Look the links on the screen"),
+            Command::OpenSshConfig => tr_const!("Open SSH config file"),
             Command::SplitBestFit => tr_const!("Split pane best fit"),
             Command::CopySettingsPath => tr_const!("Copy settings path"),
             Command::CheckForUpdates => tr_const!("Check for updates"),
@@ -1247,6 +1252,7 @@ impl Command {
             | Command::RevealTabs
             | Command::ToggleOnlyOnline
             | Command::ChangeCursorStyle
+            | Command::OpenSshConfig
             | Command::RestartShell => return None,
             Command::ToggleFullScreen => "toggle-full-screen",
             Command::ZoomPane | Command::UnzoomPane => "zoom-pane",
@@ -1552,6 +1558,7 @@ impl Command {
             Command::NextComputer => tr_const!("next computer machine remote switch other host ssh"),
             Command::PreviousComputer => tr_const!("previous computer machine remote switch other host ssh back"),
             Command::OpenConfigFile => tr_const!("open config file settings toml edit text editor configuration"),
+            Command::OpenSshConfig => tr_const!("open ssh config configuration file hosts host computers computer remote edit text editor identity agent keys"),
             Command::ToggleFullScreen => tr_const!("full screen fullscreen toggle enter exit leave whole screen borderless immersive presentation"),
             Command::ChromeOnHover => tr_const!("top bar buttons chrome window lights traffic hover pointer mouse over hide show away put away list tab tabs sidebar vertical one row pill corner reveal appear always quiet"),
             Command::JoinSession => tr_const!("join attach second screen another terminal running session sessions shared server tmux persistent remote watch follow take over into open same"),
@@ -6142,6 +6149,9 @@ mod shell_rows_tests;
 // The commands that came with the choices of the shape of the window (his A1046b, A1046c): `Reveal the tabs` and `Show only online computers`: their titles, their words, and that neither has a key.
 #[cfg(test)]
 mod shape_choices_tests;
+// `Open SSH config file` (b3581): that it is in the list once with no key, and the words that find it.
+#[cfg(test)]
+mod ssh_config_row_tests;
 // `⌘↵` on the row of a command whose key can be changed asks for the recorder of that key, and the foot says so (Rex Beta's `⌘↵ Change Keybinding`).
 #[cfg(test)]
 mod rebind_foot_tests;

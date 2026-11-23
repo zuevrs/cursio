@@ -171,6 +171,8 @@ const NOT_UNIX: Table = Table {
         ("src/plugin_install.rs", 3, "a link in the folder of a plugin is read and not made again in the copy: it is left out of it, as the comment says"),
         ("src/region.rs", 1, "`make_dir` makes the folder of the pictures with the access that its parent gives, where a Unix makes it for its owner alone"),
         ("src/running.rs", 1, "`is_gone` takes `NotFound` for the process that ended between the look and the press, as `os_process` says it: the same answer"),
+        // b3514 (his A1065, a new row, the table is mended to the new fact): the line under the field of a custom agent says whether a file is a socket, and the agent of a Windows is a named pipe.
+        ("src/ssh_agent/page.rs", 1, "`is_socket` has no socket file to ask about on Windows (its ssh agent is a named pipe, which a path cannot be asked about), so a path that was typed is taken as an agent's and no line says it is not one"),
     ],
 };
 

@@ -350,6 +350,10 @@ pub(super) struct Extras {
     pub(super) renaming: Option<String>,
     pub(super) rename: Entity<Field>,
     pub(super) rename_note: Option<String>,
+    /// The block of the agent that ssh asks for keys: its field (`ssh_agent_block.rs`).
+    pub(super) agent: super::ssh_agent_block::Agent,
+    /// The field over the list of computers that narrows it from five computers (`computer_looks_rows.rs`, b3511).
+    pub(super) filter: Entity<Field>,
     _changes: Vec<Subscription>,
 }
 
@@ -362,6 +366,8 @@ impl Extras {
         let path_here = field(&tr_f!("On {}: a file to send, or the folder to fetch into (Downloads)", crate::this_computer::in_a_sentence()), window, cx);
         let path_there = field(tr!("On that computer: where it goes, or the file to fetch"), window, cx);
         let rename = field(tr!("New name"), window, cx);
+        let filter = field(tr!("Filter computers"), window, cx);
+        let agent = super::ssh_agent_block::Agent::new(theme, window, cx);
         let changes = vec![cx.subscribe(&path_there, |this, _, _: &FieldEvent, cx| this.look_far(cx))];
         // Only a scripted picture touches them before the page is open (it shows one reading of this Mac that never changes).
         #[cfg_attr(not(feature = "offscreen"), allow(unused_mut))]
@@ -406,6 +412,8 @@ impl Extras {
             renaming: None,
             rename,
             rename_note: None,
+            agent,
+            filter,
             _changes: changes,
         }
     }
@@ -425,14 +433,16 @@ impl Extras {
         }
     }
 
-    pub(super) fn all_fields(&self) -> [&Entity<Field>; 6] {
-        [&self.port_here, &self.port_there, &self.port_label, &self.path_here, &self.path_there, &self.rename]
+    pub(super) fn all_fields(&self) -> [&Entity<Field>; 8] {
+        [&self.port_here, &self.port_there, &self.port_label, &self.path_here, &self.path_there, &self.rename, &self.agent.path, &self.filter]
     }
 
     /// Whether the keyboard is in one of the fields of a block, or in the box that a computer is renamed in.
     pub(super) fn is_typing(&self, window: &Window, cx: &gpui_kit::App) -> bool {
         self.rename.read(cx).focus.is_focused(window)
             || [Block::Ports, Block::Files].iter().any(|block| self.fields(*block).iter().any(|field| field.read(cx).focus.is_focused(window)))
+            || self.agent.path.read(cx).focus.is_focused(window)
+            || self.filter.read(cx).focus.is_focused(window)
     }
 
     /// What was learned about the builds of a computer when it answered.
@@ -539,6 +549,8 @@ impl SettingsView {
         if self.page != Page::Computers {
             self.computers.meters_polling = None;
             self.computers.menu = None;
+            // What the agent said is stale by the next opening: it is asked again then.
+            self.computers.agent.forget_answer();
             return;
         }
         #[cfg(feature = "offscreen")]
@@ -552,6 +564,7 @@ impl SettingsView {
         let interval = METERS_INTERVAL;
 
         self.poll_meters_once(cx);
+        self.ask_the_agent_once(cx);
         if self.computers.meters_polling.is_none() {
             self.computers.meters_polling = Some(cx.spawn(async move |this, cx| {
                 loop {
@@ -1098,6 +1111,9 @@ impl SettingsView {
                 }
                 _ => return false,
             }
+        }
+        if self.ssh_fields_key(event, window, cx) || self.computers_filter_key(event, window, cx) {
+            return true;
         }
         let Some((name, block)) = self.computers.open.clone() else { return false };
         let fields: Vec<Entity<Field>> = self.computers.fields(block).into_iter().cloned().collect();
@@ -1997,6 +2013,8 @@ impl SettingsView {
             // among the first three: what stands above it does not move, which is what the scripts that press the controls of this page without scrolling look for. The search has it under the same condition (`searchable_plan`).
             let only_online = self.switch("computers-only-online", self.config.computers_only_online, Pick::ComputersOnlyOnline, cx);
             items.push(self.row(tr!("Only online"), only_online_about(), ONLY_ONLINE_WORDS, only_online));
+            // The block of the agent that ssh asks for keys stands under the same condition (a computer over ssh is what it is for), after that row, so that nothing above it moves.
+            items.push(Item::Block { label: tr!("SSH agent"), words: super::ssh_agent_block::SSH_AGENT_WORDS, body: self.ssh_agent_block(window, cx).into_any_element() });
             items.push(Item::About(page_words::COMPUTERS_FOOTER));
         }
         items
@@ -2262,6 +2280,7 @@ impl SettingsView {
                     move || format!("machine-raw-{ix}"),
                 ))
             })
+            .child(self.computer_looks_rows(ix, name, cx))
             .child(
                 div()
                     .flex()
@@ -2407,10 +2426,25 @@ impl SettingsView {
     /// is to say of it is under the line when it is pressed.
     fn machine_list(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let mut rows: Vec<Div> = vec![self.this_mac_row(cx)];
+        // From five computers the list has a field that narrows it (b3511); this Mac's own line is never narrowed away, and each line keeps its own number whatever place the list gives it.
+        let typed = self.computers_filter_text(cx);
         for (ix, machine) in self.config.machines.iter().enumerate() {
-            rows.push(self.computer_row(ix, machine, window, cx));
+            if super::computer_looks_rows::matches_filter(&typed, &machine.name, &machine.host) {
+                rows.push(self.computer_row(ix, machine, window, cx));
+            }
         }
-        div().flex_none().flex().flex_col().gap(px(8.0)).child(self.block_title(tr!("Your computers"), "")).child(named(self.list_card(rows), || "machine-list".to_string()))
+        if rows.len() == 1 && !typed.is_empty() {
+            rows.push(self.no_computer_matches());
+        }
+        let filter = self.computers_have_a_filter().then(|| self.computers_filter(window, cx));
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .child(self.block_title(tr!("Your computers"), ""))
+            .children(filter)
+            .child(named(self.list_card(rows), || "machine-list".to_string()))
     }
 
     /// A way to add a computer: where ssh goes, in one field, and the names that the ssh config gives. What it is called is asked for

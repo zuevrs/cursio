@@ -39,11 +39,15 @@ pub(super) const ON_FOOT: &str = tr_const!("Click an element to add it to the Th
 pub(super) const ON_FOOT_ALONE: &str = tr_const!("Click an element to copy it. Esc stops.");
 /// What the foot says after a click in a tab that has no Thread: the element's words are on the clipboard and nothing was added to a prompt.
 pub(super) const COPIED_ALONE: &str = tr_const!("Copied the element: this tab has no Thread to add it to");
+/// What the foot says when the question about a page that did not load was put on the prompt of an agent (`Ask agent` on the page's failure): it is added and nothing is sent. The name of
+/// the agent follows it in brackets (`browser_deliver`).
+pub(super) const FAILURE_ADDED: &str = tr_const!("Added the page's error to the prompt");
 
-/// Whether a line of the foot is one of the picker's own: what a click does while it is on, and that a click copied the element. They are said in the window's language, so they are
-/// told by the words the window has for them and not by the beginning of the English text (`is_info_notice`: a line that is not information is drawn as a trouble).
+/// Whether a line of the foot is one of the picker's own: what a click does while it is on, and that a click copied the element, and the line that says the page's error went to a prompt
+/// (which has the agent's name after it). They are said in the window's language, so they are told by the words the window has for them and not by the beginning of the English text
+/// (`is_info_notice`: a line that is not information is drawn as a trouble).
 pub(super) fn is_notice(text: &str) -> bool {
-    [ON_FOOT, ON_FOOT_ALONE, COPIED_ALONE].into_iter().any(|own| text == tr!(own))
+    [ON_FOOT, ON_FOOT_ALONE, COPIED_ALONE].into_iter().any(|own| text == tr!(own)) || text.starts_with(tr!(FAILURE_ADDED))
 }
 
 /// What the browser is doing for the button, kept in `Browser`.

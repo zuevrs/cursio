@@ -21,6 +21,7 @@ use std::time::SystemTime;
 
 mod annotating;
 mod area;
+mod loading_bar;
 mod native_pane;
 mod pane;
 #[cfg(test)]
@@ -65,6 +66,15 @@ mod unreachable_tests;
 mod native_keyboard_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod web_link_tests;
+// The line along the foot of the address while a page loads.
+#[cfg(all(test, feature = "offscreen"))]
+mod loading_bar_tests;
+// `Ask agent` on the page that did not load.
+#[cfg(all(test, feature = "offscreen"))]
+mod failure_ask_tests;
+// Shift with the reload key: the page again from the server.
+#[cfg(all(test, feature = "offscreen"))]
+mod hard_reload_tests;
 use area::Pick;
 pub(in crate::workspace) use native_pane::PageDo;
 pub(super) use pane::{BrowserSeat, NAME as BROWSER_NAME};
@@ -131,6 +141,8 @@ pub(super) enum PageKey {
     /// The keyboard goes to the address (`⌘L`, `Ctrl+L`).
     Address,
     Reload,
+    /// Reload with Shift held (`⌘⇧R`, `Ctrl+Shift+R`): the page again from the server, with nothing of it taken from the cache.
+    HardReload,
     /// The page goes back or forward (`⌘[` and `⌘]` on a Mac; on a PC these are Alt with the arrows, which are the panes' moves and are asked there, `history_of`).
     Back,
     Forward,
@@ -152,6 +164,7 @@ pub(super) fn page_key(pc: bool, layout: Option<&crate::keymap::layout::Layout>,
     }
     Some(match key {
         "l" => PageKey::Address,
+        "r" if held.shift => PageKey::HardReload,
         "r" => PageKey::Reload,
         "[" if !pc => PageKey::Back,
         "]" if !pc => PageKey::Forward,
@@ -1696,6 +1709,7 @@ impl Workspace {
             match page_key(crate::keymap::windows::windows_keys(), layout.as_deref(), event.keystroke.key.as_str(), &event.keystroke.modifiers) {
                 Some(PageKey::ToTerminal) => self.browser_hands_back(window, cx),
                 Some(PageKey::Reload) => self.browser_send(Cmd::Reload),
+                Some(PageKey::HardReload) => self.browser_send(Cmd::HardReload),
                 Some(PageKey::Back) => self.browser_send(Cmd::Back),
                 Some(PageKey::Forward) => self.browser_send(Cmd::Forward),
                 _ => return,
@@ -2050,6 +2064,7 @@ impl Workspace {
                 Some(PageKey::ToTerminal) => self.browser_hands_back(window, cx),
                 Some(PageKey::Address) => self.browser_edit_address(window, cx),
                 Some(PageKey::Reload) => self.browser_send(Cmd::Reload),
+                Some(PageKey::HardReload) => self.browser_send(Cmd::HardReload),
                 Some(PageKey::Back) => self.browser_send(Cmd::Back),
                 Some(PageKey::Forward) => self.browser_send(Cmd::Forward),
                 Some(PageKey::Paste) => match cx.read_from_clipboard().and_then(|item| item.text()) {
@@ -2418,7 +2433,7 @@ impl Workspace {
 
     /// The address in the bar: plain text in the head, which takes the well and the ring only while it is typed in (`editing`). The one field is in one place: a bar that is not the one
     /// that draws the page, in a tab that has two panes of the Browser, only says the address.
-    fn browser_address(&self, editing: bool, cx: &mut Context<Self>) -> impl IntoElement {
+    fn browser_address(&self, editing: bool, loading: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let address = shown_address(&self.browser.at.url);
         probe::named(
@@ -2459,7 +2474,9 @@ impl Workspace {
                         .into_any_element(),
                 })
                 // The card of rows that typing makes hangs from the bottom edge of this box, as wide as it (`native_suggest_anchor`).
-                .children(editing.then(|| self.native_suggest_anchor())),
+                .children(editing.then(|| self.native_suggest_anchor()))
+                // While the page loads the foot of the address says so (`loading_bar`); the line takes no room and no click.
+                .when(loading, |well| well.child(loading_bar::bar(&theme))),
             || "browser-url".to_string(),
         )
     }

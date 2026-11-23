@@ -9,7 +9,8 @@
 //!
 //! The switch `Only online` (`computers_only_online`, his A1046c, off unless the person turns it on) leaves out of the list a computer that is not connected now: its heading is not drawn (it has no rows to draw: one with rows is never left out), and one quiet line after
 //! the last computer says how many are left out. Two kinds stay whatever their link says: the computer in front, and a computer whose window has rows in the list (a link that dropped
-//! keeps its rows, veiled, and a person must not lose sight of tabs that are open). What is left out is decided by `is_left_out`, one function of four facts, and nothing is closed or disconnected by it.
+//! keeps its rows, veiled, and a person must not lose sight of tabs that are open). What is left out is decided by `is_left_out`, one function of four facts, and nothing is closed or disconnected by it. A computer is also left out when the person chose to hide it (`computers_hidden`, his A1065, b3512: Settings, Computers,
+//! `Show in the tab list`), on the same two exceptions (`is_chosen_out`), and the quiet line counts it as well.
 
 use super::*;
 use crate::machines::Status;
@@ -23,6 +24,12 @@ pub(super) const QUIET: f32 = 28.0;
 /// With the switch off nothing is left out.
 pub(super) fn is_left_out(only_online: bool, status: Status, in_front: bool, has_rows: bool) -> bool {
     only_online && !in_front && !has_rows && !matches!(status, Status::Ready)
+}
+
+/// Whether the list leaves a computer out because the person chose to hide it (`computers_hidden`, his A1065, b3512): the computer in front is never left out and neither is one whose window has rows in the list, so
+/// that a person does not lose sight of tabs that are open.
+pub(super) fn is_chosen_out(chosen: bool, in_front: bool, has_rows: bool) -> bool {
+    chosen && !in_front && !has_rows
 }
 
 /// Whether the entry of a computer in the list's table is one that is left out: the computer in front has none, and is never left out.
@@ -53,7 +60,7 @@ pub(super) struct Far {
     veiled: bool,
     /// The window holds a session with it, so its tabs are known; one that is still being reached, or could not be, has none to list.
     reached: bool,
-    /// The switch `Only online` leaves it out of the list: it has no heading and no rows to draw (`is_left_out`; the keys have no place there either, because one with rows is never left out).
+    /// The switch `Only online`, or the person's own choice (`computers_hidden`), leaves it out of the list: it has no heading and no rows to draw (`is_left_out`; the keys have no place there either, because one with rows is never left out).
     left_out: bool,
     /// The eye is on in the window that draws the list: it is what the agents do, two lines each.
     activity: bool,
@@ -228,6 +235,15 @@ impl Workspace {
         own.is_some_and(|name| machines.is_folded(name))
     }
 
+    /// The picture at the heading of the computer called `name`: the one that was chosen for it in Settings, Computers (`computer_icons`, `computer_looks.rs`), else the server for a computer over ssh. This Mac
+    /// is not one of the computers that a person gives a picture, and keeps its own, a laptop.
+    pub(super) fn heading_picture(&self, name: &str, remote: bool) -> &'static str {
+        if !remote {
+            return crate::assets::LAPTOP;
+        }
+        crate::computer_looks::asset_for(crate::computer_looks::icon_of(&self.config.computer_icons, name), true)
+    }
+
     /// What the list draws for the computer at `ix`, which is not the one in front.
     pub(super) fn far_of(&self, ix: usize, cx: &gpui_kit::App) -> Far {
         let machines = self.machines.read(cx);
@@ -247,7 +263,9 @@ impl Workspace {
         let (sections, away) = if folded { model::put_away(&rows, sections) } else { (sections, 0) };
         let with_model = self.config.list_rows.shows_model() && !activity;
         // This is asked only for a computer that is not in front: the one in front has no entry and is never left out.
-        let left_out = is_left_out(self.config.computers_only_online, chip.status, false, !rows.is_empty());
+        // This Mac is not one of the computers that a person leaves out: it is where the window is.
+        let chosen = chip.is_remote() && crate::computer_looks::is_hidden(&self.config.computers_hidden, chip.name.as_ref());
+        let left_out = is_left_out(self.config.computers_only_online, chip.status, false, !rows.is_empty()) || is_chosen_out(chosen, false, !rows.is_empty());
         Far { afters: Self::sidebar_after_words(&rows), rows, sections, folded, away, veiled, reached, left_out, activity, with_model }
     }
 
@@ -310,7 +328,7 @@ impl Workspace {
         }
     }
 
-    /// The one quiet line after the last computer that says how many the switch `Only online` left out (`left_out_words`): it names none of them and takes no press. It is drawn only while some are left out.
+    /// The one quiet line after the last computer that says how many the list left out (the switch `Only online`, or the person's choice; `left_out_words`): it names none of them and takes no press. It is drawn only while some are left out.
     pub(super) fn side_left_out_note(&self, n: usize) -> gpui_kit::AnyElement {
         let theme = self.theme;
         probe::named(
@@ -467,3 +485,13 @@ impl Workspace {
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "sidebar_only_online_tests.rs"]
 mod only_online_tests;
+
+// The picture at the heading of a computer, and the computers that the person left out of the list (his A1065: b3510, b3512).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "sidebar_computer_looks_tests.rs"]
+mod computer_looks_tests;
+
+// `Open SSH config file` of the palette (b3581): one press, one opening, through the door that Settings has as a button.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "ssh_config_command_tests.rs"]
+mod ssh_config_command_tests;

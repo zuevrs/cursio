@@ -202,6 +202,8 @@ pub fn zoom_words(zoom: f64) -> String {
 pub enum Act {
     Address,
     Reload,
+    /// Reload with Shift: the page again from the server, with no cache.
+    HardReload,
     Back,
     Forward,
     ToTerminal,
@@ -260,6 +262,7 @@ pub fn route(chord: &Chord, pc: bool) -> Route {
     match chord.key {
         "." => Route::Browser(Act::ToTerminal),
         "l" => Route::Browser(Act::Address),
+        "r" if chord.shift => Route::Browser(Act::HardReload),
         "r" => Route::Browser(Act::Reload),
         "[" if !pc => Route::Browser(Act::Back),
         "]" if !pc => Route::Browser(Act::Forward),

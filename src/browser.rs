@@ -1232,6 +1232,8 @@ pub enum Cmd {
     Navigate { url: String },
     /// The person stopped a page that is loading.
     InputStop,
+    /// The person reloaded the page and asked the server for it again, with nothing of it taken from the cache (Shift with the reload key, as every browser has it).
+    HardReload,
     /// Inspects the DOM element at `(x, y)` CSS pixels and returns a summary for an agent.
     InspectAt { x: f64, y: f64 },
     /// Queries the bounding box and selector of the DOM element under the pointer at `(x, y)` CSS pixels during Inspect mode.
@@ -1376,6 +1378,7 @@ impl Cmd {
                 | Cmd::InputText { .. }
                 | Cmd::InputCopy { .. }
                 | Cmd::InputStop
+                | Cmd::HardReload
                 | Cmd::Navigate { .. }
                 | Cmd::InspectAt { .. }
                 | Cmd::InspectHover { .. }
@@ -1875,6 +1878,7 @@ impl Host {
                 | Cmd::InputText { .. }
                 | Cmd::InputCopy { .. }
                 | Cmd::InputStop
+                | Cmd::HardReload
                 | Cmd::Navigate { .. }
                 | Cmd::InspectAt { .. }
                 | Cmd::InspectHover { .. }
@@ -1925,6 +1929,7 @@ impl Host {
             | Cmd::InputText { .. }
             | Cmd::InputCopy { .. }
             | Cmd::InputStop
+            | Cmd::HardReload
             | Cmd::Navigate { .. }
             | Cmd::InspectAt { .. }
             | Cmd::InspectHover { .. }) => self.input(input),

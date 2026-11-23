@@ -14,6 +14,7 @@ mod sweep;
 mod update;
 mod words;
 mod set_up;
+mod ssh_agent;
 
 use crate::config::MachineConfig;
 #[cfg(unix)]

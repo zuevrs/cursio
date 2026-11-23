@@ -152,6 +152,7 @@ mod session_index;
 mod sha256;
 mod shellint;
 mod snapshot;
+mod ssh_agent;
 mod start_folder;
 mod start_prompt;
 mod stdio;
@@ -262,6 +263,9 @@ mod chat_tools;
 mod chat_ui;
 #[cfg(feature = "gui")]
 mod compose;
+// What a person chose for each computer: the picture it has in the lists and whether the list of the tabs shows it (his A1065, b3510, b3512).
+#[cfg(feature = "gui")]
+mod computer_looks;
 #[cfg(feature = "gui")]
 mod controls;
 #[cfg(feature = "gui")]

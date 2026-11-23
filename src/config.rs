@@ -4821,6 +4821,16 @@ pub struct Config {
     /// Whether the list of the tabs names only the computers that are connected now (`workspace/sidebar_computers.rs`). The computer in front and any computer that has a
     /// tab in this window are listed whether or not they are connected, and one quiet line at the foot of the list says how many are left out. Off unless the file says on.
     pub computers_only_online: bool,
+    /// Where ssh finds the keys that it offers to a computer (`ssh_agent`): `system`, what the environment of Cursio says (the default), `mac`, the agent that the Mac runs for the person who is
+    /// logged in, or `custom`, the socket that `ssh_agent_path` names (`ssh_agent.rs`).
+    pub ssh_agent: crate::ssh_agent::Choice,
+    /// The socket of the agent that `ssh_agent = "custom"` names; `~/` is the home folder.
+    pub ssh_agent_path: String,
+    /// The picture that each computer has in the lists (`computer_icons`, `computer_looks.rs`): one entry for each, `NAME=picture`, with the name as it is written in its `[[machine]]` table and the picture one of
+    /// `server`, `laptop`, `terminal`, `globe`, `bot` or `zap`. A computer with no entry has the server.
+    pub computer_icons: Vec<String>,
+    /// The computers that the list of the tabs leaves out (`computers_hidden`, `computer_looks.rs`), by the name in their `[[machine]]` table. One that has a tab in the window, or is in front, stays listed.
+    pub computers_hidden: Vec<String>,
 }
 
 impl Config {
@@ -5079,6 +5089,10 @@ impl Default for Config {
             agent_menu: AgentMenu::default(),
             window_follows_list: false,
             computers_only_online: false,
+            ssh_agent: crate::ssh_agent::Choice::System,
+            ssh_agent_path: String::new(),
+            computer_icons: Vec::new(),
+            computers_hidden: Vec::new(),
         }
     }
 }
@@ -6018,6 +6032,20 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # sequence such as "cmd-k>cmd-s" in [keys], is waited for. false draws no card and changes nothing else: the wait is the same and the next key
 # still runs its command. Settings, Keyboard, "Key sequence hints" writes this.
 # chain_hints = true
+# Where ssh finds the keys that it offers to a computer. "system" is what the environment of Cursio says (SSH_AUTH_SOCK), as for an ssh typed in the shell that
+# started it. "mac" is the agent that the Mac itself runs for you. "custom" is the socket that ssh_agent_path names. Settings, Computers, SSH agent writes this.
+# ssh_agent = "system"
+
+# The socket of the agent that ssh_agent = "custom" names, as in "~/.ssh/agent.sock"; ~/ is the home folder. Left empty, "custom" leaves the environment as it is.
+# ssh_agent_path = ""
+
+# The picture of each computer in the lists, one entry for each: its name as written in its [[machine]] table, =, and server, laptop, terminal, globe, bot or zap.
+# A computer with no entry has the server. Settings, Computers, the open part of a computer, Picture, writes this.
+# computer_icons = ["devbox=bot"]
+
+# The computers that the list of the tabs leaves out, by the name in their [[machine]] table. A computer that has a tab in the window, and the computer in front, stay listed.
+# Settings, Computers, the open part of a computer, "Show in the tab list", writes this.
+# computers_hidden = ["old-mac"]
 
 # [font]
 # The family of the panes. Left out, it is SF Mono where this Mac has it and Menlo where it has not; a family named here stays.
@@ -6995,7 +7023,11 @@ fn ensure_config_file_at(path: &std::path::Path) -> std::io::Result<bool> {
 
 /// Opens the config file in the user's text editor.
 pub fn open_settings() -> std::io::Result<()> {
-    let path = ensure_config_file()?;
+    open_text(&ensure_config_file()?)
+}
+
+/// Opens the file at `path` as text, in the editor of the machine.
+pub fn open_text(path: &std::path::Path) -> std::io::Result<()> {
     let opener = if cfg!(target_os = "macos") {
         std::path::PathBuf::from("/usr/bin/open")
     } else if cfg!(windows) {
@@ -10761,3 +10793,10 @@ mod ui_font_tests;
 // `list_buttons`: the order of the buttons in the head and in the foot of the list, standard unless the file says reversed.
 #[cfg(test)]
 mod list_buttons_tests;
+// `ssh_agent` and `ssh_agent_path` (his A1065, b3513): which agent ssh asks for keys.
+#[cfg(test)]
+mod ssh_agent_keys_tests;
+
+// `computer_icons` (his A1065, b3510): the picture of each computer.
+#[cfg(test)]
+mod computer_looks_keys_tests;
