@@ -598,6 +598,10 @@ pub enum Command {
     /// (`workspace/zen.rs`). `Enter Zen mode` while it is off and `Leave Zen mode` while it is on (`title_while_on`); Escape twice and the button of the corner leave it
     /// too. Its key is Control-Command-Z on a Mac.
     ZenMode,
+    /// The Terminal pane in front goes into copy mode, or out of it: its keys move a cursor over what the pane keeps (the screen and the history), select by character, line
+    /// or block, search, find a letter and copy, as Vim's do (`copy_mode`, `view/copy_mode_pane.rs`). Its key is Command-Shift-E (Alt-Shift-E on Windows). A Thread has no
+    /// screen of a shell to go over, so the window says so there.
+    CopyMode,
 }
 
 impl Command {
@@ -819,6 +823,7 @@ impl Command {
         Command::SplitUp,
         Command::RevealPaneHead,
         Command::ZenMode,
+        Command::CopyMode,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1044,6 +1049,7 @@ impl Command {
             Command::SplitUp => tr_const!("Split pane up"),
             Command::RevealPaneHead => tr_const!("Reveal pane head"),
             Command::ZenMode => tr_const!("Enter Zen mode"),
+            Command::CopyMode => tr_const!("Copy mode"),
         }
     }
 
@@ -1320,6 +1326,7 @@ impl Command {
             | Command::RestartShell => return None,
             Command::ToggleFullScreen => "toggle-full-screen",
             Command::ZenMode => "zen-mode",
+            Command::CopyMode => "copy-mode",
             Command::ZoomPane | Command::UnzoomPane => "zoom-pane",
             Command::PopOutPane | Command::ReturnPaneToSplit => "pop-out-pane",
             Command::Quit => "quit",
@@ -1645,6 +1652,7 @@ impl Command {
             Command::SplitUp => tr_const!("pane horizontal divide above top north over"),
             Command::RevealPaneHead => tr_const!("pane head header title bar strip tile name buttons show hide hidden hover always bring back reveal draw"),
             Command::ZenMode => tr_const!("zen mode focus distraction free hide chrome sidebar list panels bar one view only pane whole window calm quiet clean minimal exit leave"),
+            Command::CopyMode => tr_const!("copy mode vim vi keyboard select selection visual yank mark cursor search find scrollback history tmux wezterm"),
         }
     }
 }

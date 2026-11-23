@@ -87,7 +87,8 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     // Mended to the new fact (the keys of the two references): `Split pane best fit` (`keymap/table.rs`, `Group::Panes`, Command-Return in a terminal pane) is one more row of this list, 23 -> 24.
     // Mended to the new fact (b3541, b3542): `Split pane left` (Command-Shift-Left) and `Split pane up` (no key until a person gives it one) are two more rows of this list, 24 -> 26.
     ("Shortcuts", "Panes", 26, KEYS_TO_SCAN),
-    ("Shortcuts", "Terminal", 10, KEYS_TO_SCAN),
+    // Mended to the new fact (b3462): `Copy mode` (`keymap/table.rs`, `Group::Terminal`, Shift-Command-E in a terminal pane) is one more row of this list, 10 -> 11.
+    ("Shortcuts", "Terminal", 11, KEYS_TO_SCAN),
     // Mended in fix265 to the new fact: build186 (l2) put the command `Insert recent path` (`keymap/table.rs`, no key by default, a person gives it one) into this group, so the list of its keys has one row more: 19 -> 20.
     // Mended to the new fact (r242, build234): the two keys between a person's messages in a Thread (`thread-prev-prompt` and `thread-next-prompt`, `keymap/table.rs`, `Group::GoTo`) are two more rows in this list.
     // Mended to the new fact (build309): the four page keys of a Thread (`thread-page-up`, `thread-page-down`, `thread-start` and `thread-end`, `keymap/table.rs`, `Group::GoTo`) are four more rows in this list, 22 -> 26.

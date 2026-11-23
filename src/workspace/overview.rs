@@ -445,7 +445,9 @@ pub(super) fn art_from_terminal(terminal: &Terminal, shows_chat: bool, rect: Rec
         None => {
             // The lock is held for the copy, and no longer.
             let screen = {
-                let term = terminal.term.lock();
+                let mut term = terminal.term.lock();
+                // A pane in copy mode whose history was let go of while nobody looked has its cursor put back inside the screen before the library reads the cell under it.
+                crate::copy_mode::keep_in_grid(&mut term);
                 thumb::Screen::of(&term, &theme.term)
             };
             Show::Screen(screen.picture(thumb::RUNS_PER_ROW))

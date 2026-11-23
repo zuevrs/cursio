@@ -132,6 +132,9 @@ pub static ROWS: &[Row] = &[
     row("select-last-output", "Select the output of the last command", Group::Terminal, || Box::new(SelectLastOutput), &[at(TERMINAL, &["cmd-shift-up"])]),
     row("copy-last-output", "Copy the output of the last command", Group::Terminal, || Box::new(CopyLastOutput), &[at(TERMINAL, &["cmd-shift-c"])]),
     row("select-block-output", "Select the output of the command under the pointer", Group::Terminal, || Box::new(SelectBlockOutput), &[at(TERMINAL, &["cmd-shift-down"])]),
+    // Copy mode: the pane's keys become a cursor over what it keeps, with the selecting, the searching and the yanking of Vim (`copy_mode`). The same key leaves it. The keys
+    // inside the mode are the mode's own and are not rows of this table.
+    row("copy-mode", tr_const!("Copy mode"), Group::Terminal, || Box::new(EnterCopyMode), &[at(TERMINAL, &["cmd-shift-e"])]),
     Row {
         rebindable: false,
         ..row("emoji-and-symbols", "Emoji and symbols", Group::Terminal, || Box::new(gpui_kit::component::input::ShowCharacterPalette), &[at(TERMINAL, &["ctrl-cmd-space"])])

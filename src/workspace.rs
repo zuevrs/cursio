@@ -1192,6 +1192,9 @@ mod unread_finish_tests;
 mod zen;
 #[cfg(all(test, feature = "offscreen"))]
 mod zen_tests;
+// The palette's `Copy mode`: the Terminal pane in front goes into the mode and out of it (`b3462`).
+#[cfg(all(test, feature = "offscreen"))]
+mod copy_mode_command_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

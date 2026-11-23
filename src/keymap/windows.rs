@@ -88,6 +88,8 @@ pub static ENTRIES: &[Entry] = &[
     keys("select-last-output", &[at(TERMINAL, &["ctrl-alt-up"])]),
     keys("copy-last-output", &[at(TERMINAL, &["ctrl-shift-u"])]),
     keys("select-block-output", &[at(TERMINAL, &["ctrl-alt-down"])]),
+    // Control-Shift-E is Equalize panes' (and both would reach a pane in front), so Copy mode keeps the letter and takes Alt with Shift.
+    keys("copy-mode", &[at(TERMINAL, &["alt-shift-e"])]),
     no_key("emoji-and-symbols", "Windows opens its own emoji panel with the Windows key and a full stop, which the system keeps for itself"),
     // Tabs and panes.
     keys("new-tab", &[at(WORKSPACE, &["ctrl-shift-t"])]),

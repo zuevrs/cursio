@@ -513,7 +513,7 @@ pub(crate) const ITERM_ACTIONS: &[ItermAction] = &[
     ItermAction { number: 56, name: "swap panes", ours: None, why: "The sources do not say which way this number swaps, and Cursio does not guess" },
     ItermAction { number: 63, name: "send snippet", ours: None, why: NO_TEXT },
     ItermAction { number: 66, name: "sequence of actions", ours: None, why: "It runs more than one action, and a key of Cursio runs one" },
-    ItermAction { number: 73, name: "copy mode", ours: None, why: "Cursio has no copy mode" },
+    ItermAction { number: 73, name: "copy mode", ours: Some("copy-mode"), why: "" },
 ];
 
 fn hex(text: &str) -> Option<u32> {

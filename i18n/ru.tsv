@@ -248,3 +248,17 @@ Already added as {shown}	Уже добавлен как {shown}
 Multiplies wheel and trackpad; Option on a wheel is five times faster	Умножает колесо и трекпад; Option на колесе — в пять раз быстрее
 {keys} (not valid)	{keys} (недопустимо)
 {points} pt	{points} пт
+
+# Copy mode of a pane (its badge and its palette line)
+Copy mode	Режим копирования
+Copy mode is for a terminal	Режим копирования есть только у терминала
+Selecting	Выделение
+Selecting lines	Выделение строк
+Selecting a block	Выделение блока
+No match for {words}	Нет совпадений: {words}
+No {letter} in the line	В строке нет «{letter}»
+Search began again from the other end	Поиск начат с другого конца
+Nothing is selected	Ничего не выделено
+Nothing to copy	Нечего копировать
+v selects, / searches, q leaves	v выделяет, / ищет, q выходит
+y copies, o swaps ends	y копирует, o меняет конец

@@ -20,7 +20,7 @@
 
 use alacritty_terminal::event::{Event as PtyEvent, EventListener};
 use alacritty_terminal::term::{Config, Osc52, Term, TermMode};
-use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
+use alacritty_terminal::vte::ansi::{CursorShape, CursorStyle, Processor, StdSyncHandler};
 
 /// What the emulator is set to, for a terminal that keeps `scrollback` lines: the window's, and the server's, which
 /// reads the same bytes and answers what a program asks. Both follow the kitty keyboard protocol (the server
@@ -36,6 +36,9 @@ pub fn emulator(scrollback: usize, osc52: Osc52) -> Config {
         osc52,
         kitty_keyboard: true,
         semantic_escape_chars: WORD_ENDS.to_string(),
+        // The cursor of copy mode (`copy_mode`) is a steady block whatever the shape the program asked of its own: it is another cursor, and the person
+        // looks for it while it moves under the keys.
+        vi_mode_cursor_style: Some(CursorStyle { shape: CursorShape::Block, blinking: false }),
         ..Config::default()
     }
 }

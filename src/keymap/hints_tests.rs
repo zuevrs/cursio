@@ -18,7 +18,8 @@ use crate::palette::Command;
 /// with their keys (the search of the text of the files and Shift-Command-apostrophe), put here for the same reason: they are no commands that had none.
 /// Split pane left (Command-Shift-Left) came with its key too (the pane that has the keyboard is split to the other side), and stands in this list for the same reason.
 /// Zen mode, the very last of the stack, is new with its key Control-Command-Z (b3644) and is here for the same reason.
-const OLD: [(Command, &str); 71] = [
+/// Copy mode (b3462) came with its key, `⇧⌘E`, and stands with the other keys of the Terminal group.
+const OLD: [(Command, &str); 72] = [
     (Command::NewTab, "⌘T"),
     (Command::SplitRight, "⌘D"),
     (Command::SplitDown, "⇧⌘D"),
@@ -54,6 +55,7 @@ const OLD: [(Command, &str); 71] = [
     (Command::SelectLastOutput, "⇧⌘↑"),
     (Command::CopyLastOutput, "⇧⌘C"),
     (Command::SelectBlockOutput, "⇧⌘↓"),
+    (Command::CopyMode, "⇧⌘E"),
     (Command::ParkPane, "⌃⇧↓"),
     (Command::ParkedPanes, "⌃⇧↑"),
     (Command::MoveTabLeft, "⌃⇧,"),

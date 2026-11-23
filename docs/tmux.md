@@ -55,9 +55,33 @@ z = "zoom-pane"
 
 ⌃G turns on `panes`: a chip with its name stands in the bar, `h`, `l` and `z` run their commands, and Esc ends it. A mode never takes a key in a Thread's field or in a Terminal pane that runs a program of its own, which is where tmux is, unless the mode says `takes_input = true`. The palette has a line `Key mode: panes` that turns it on without its key.
 
+## Copy mode, as in tmux
+
+⇧⌘E (Alt-Shift-E on Windows; `copy-mode` in `[keys]`, `Copy mode` in the palette) turns a Terminal pane's keys into a cursor over what the pane keeps, as tmux's `prefix [` does with `mode-keys vi`. A badge at the top right of the pane says that it is on, what is selected and where the cursor is in the history; the same key leaves it.
+
+| Keys | What they do |
+| --- | --- |
+| `h` `j` `k` `l`, the arrows | move one cell or row |
+| `w` `b` `e`, `W` `B` `E` | by word, and by blanks |
+| `0` `^` `$` | to the start, the first letter, the end of the line |
+| `H` `M` `L` | to the top, the middle and the foot of the screen |
+| `gg` `G` | to the oldest line and to the live screen |
+| `Ctrl-b` `Ctrl-f`, `Ctrl-u` `Ctrl-d` | a page and a half page back or on |
+| `{` `}` | to the paragraph before or after |
+| a number, then a key | repeats it that many times |
+| `v` `V` `Ctrl-v` | begin a selection by character, by line, by block (the same key again ends it) |
+| `o` | swaps the ends of the selection |
+| `y` or Return, `Y` | copy the selection, copy to the end of the line |
+| `f` `F` `t` `T`, then a letter | find the letter in the line; `;` and `,` repeat it, the same way or back |
+| `/` `?`, then words and Return | search the history (small letters find both, a capital makes it exact); `n` and `N` go on and back |
+| Escape | lets the selection go, then ends the mode and puts the pane back where it was |
+| `q`, `Ctrl-c` | end the mode at once |
+
+A copy ends the mode with what was copied still selected and in sight, as `copy-selection-and-cancel` does. A press of the pointer or a paste ends it too. These keys are fixed: there is no setting for them, and the `copy-mode-vi` table of a tmux.conf is not read. To open it by tmux's own key, set a prefix and give the command a key after it: `copy-mode = ["cmd-shift-e", "prefix ["]`.
+
 ## Bring your tmux.conf along
 
-`cursio import --keys` reads the keys that tmux left on this Mac (`~/.tmux.conf` or `~/.config/tmux/tmux.conf`) and says, for each, the command of Cursio's it is for and the line of `[keys]` it would be. A key that has no counterpart (a copy mode, a key table, a key that types text) is listed apart, with the reason. It only reads: nothing is written and no program is run.
+`cursio import --keys` reads the keys that tmux left on this Mac (`~/.tmux.conf` or `~/.config/tmux/tmux.conf`) and says, for each, the command of Cursio's it is for and the line of `[keys]` it would be. A key that has no counterpart (a key inside tmux's copy mode, which has fixed keys here, a key table, a key that types text) is listed apart, with the reason. It only reads: nothing is written and no program is run.
 
 ```sh
 cursio import --keys --from tmux
