@@ -44,6 +44,22 @@ pub(super) fn selected_words(view: &Entity<ChatView>, cx: &App) -> String {
     text[field.selected_range()].to_string()
 }
 
+/// The words of the field now.
+pub(super) fn words(view: &Entity<ChatView>, cx: &TestAppContext) -> String {
+    view.read_with(cx, |view, cx| view.draft(cx))
+}
+
+/// A key as the window hears it, in an update of its own.
+pub(super) fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, key: &'static str) {
+    cx.update_window(handle, |_, window, cx| window.press(key, cx)).unwrap();
+}
+
+/// The key that takes the last step of the field back. A window hears a dispatched action only after the update that dispatched it ends (it is deferred), so what
+/// the action did is read in the next update, never in the same one.
+pub(super) fn undo(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    cx.dispatch_action(handle, Undo);
+}
+
 #[gpui_kit::test]
 fn the_keys_of_italic_underline_and_strike_mark_the_selected_words_and_the_same_key_takes_the_mark_off(cx: &mut TestAppContext) {
     let (_guard, handle, view) = field_with(cx, "one two three", 4..7);
@@ -64,31 +80,25 @@ fn the_keys_of_italic_underline_and_strike_mark_the_selected_words_and_the_same_
 #[gpui_kit::test]
 fn the_keys_of_the_lists_write_the_lead_of_the_line_and_one_undo_takes_a_key_back(cx: &mut TestAppContext) {
     let (_guard, handle, view) = field_with(cx, "one two three", 4..7);
-    cx.update_window(handle, |_, window, cx| {
-        window.press("cmd-shift-8", cx);
-        assert_eq!(view.read(cx).draft(cx), "- one two three", "a bulleted list");
-        window.dispatch_action(Box::new(Undo), cx);
-        assert_eq!(view.read(cx).draft(cx), "one two three", "one undo takes the whole key back");
-        // A Mac says Shift, Command and 7 as the sign that Shift makes, with no Shift held (`cmd-&`): it is the same key.
-        window.press("cmd-&", cx);
-        assert_eq!(view.read(cx).draft(cx), "1. one two three", "an ordered list, by the key as the keyboard sends it");
-    })
-    .unwrap();
+    press(cx, handle, "cmd-shift-8");
+    assert_eq!(words(&view, cx), "- one two three", "a bulleted list");
+    undo(cx, handle);
+    assert_eq!(words(&view, cx), "one two three", "one undo takes the whole key back");
+    // A Mac says Shift, Command and 7 as the sign that Shift makes, with no Shift held (`cmd-&`): it is the same key.
+    press(cx, handle, "cmd-&");
+    assert_eq!(words(&view, cx), "1. one two three", "an ordered list, by the key as the keyboard sends it");
 }
 
 #[gpui_kit::test]
 fn two_keys_are_two_steps_of_undo_and_no_key_is_typed_into_the_field(cx: &mut TestAppContext) {
     let (_guard, handle, view) = field_with(cx, "one two three", 4..7);
-    cx.update_window(handle, |_, window, cx| {
-        window.press("cmd-i", cx);
-        window.press("cmd-shift-8", cx);
-        assert_eq!(view.read(cx).draft(cx), "- one *two* three");
-        window.dispatch_action(Box::new(Undo), cx);
-        assert_eq!(view.read(cx).draft(cx), "one *two* three", "the first undo takes the list back and keeps the mark");
-        window.dispatch_action(Box::new(Undo), cx);
-        assert_eq!(view.read(cx).draft(cx), "one two three", "the second takes the mark back");
-    })
-    .unwrap();
+    press(cx, handle, "cmd-i");
+    press(cx, handle, "cmd-shift-8");
+    assert_eq!(words(&view, cx), "- one *two* three");
+    undo(cx, handle);
+    assert_eq!(words(&view, cx), "one *two* three", "the first undo takes the list back and keeps the mark");
+    undo(cx, handle);
+    assert_eq!(words(&view, cx), "one two three", "the second takes the mark back");
 }
 
 #[gpui_kit::test]
