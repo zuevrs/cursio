@@ -317,7 +317,7 @@ mod ink;
 // Where the work of a new Thread runs, `This folder` or `New worktree`: the chip in the row over the field of the empty Thread, its menu and the line under the
 // field while the worktree is made (`design27_new_task_as_a_chip`). The window says what it says (`set_isolation_source`) and a press goes back as `ChatEvent::Isolation`.
 mod isolation;
-pub use isolation::{Choice as IsolationChoice, Isolation, Making as IsolationMaking, MAKING as ISOLATION_MAKING, STOPPING_GIT, STOPPING_SETUP};
+pub use isolation::{Choice as IsolationChoice, Isolation, Making as IsolationMaking, OnBranch as IsolationBranch, MAKING as ISOLATION_MAKING, STOPPING_GIT, STOPPING_SETUP};
 // Whether the keyboard is in a field that the Thread draws besides its line to write in, which the window asks to note the pane it is in (`Workspace::sync_focus`).
 mod keyboard_in;
 // The door from a plan to the work: `Copy plan` and `Implement in a new Thread` under a plan that was decided, and the words of the plan that they carry.

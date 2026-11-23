@@ -594,6 +594,10 @@ pub enum Command {
     /// Draws the head of the pane that has the keyboard whole, or puts it back as the setting `pane_head` has it (Rex's `Reveal Pane Header`). It is listed while the heads are not all drawn
     /// whole already. It has no key of its own.
     RevealPaneHead,
+    /// Zen mode: the window keeps one view, the pane that has the keyboard, over all of the window, and puts away the list of the tabs, the panels and the bar
+    /// (`workspace/zen.rs`). `Enter Zen mode` while it is off and `Leave Zen mode` while it is on (`title_while_on`); Escape twice and the button of the corner leave it
+    /// too. Its key is Control-Command-Z on a Mac.
+    ZenMode,
 }
 
 impl Command {
@@ -814,6 +818,7 @@ impl Command {
         Command::SplitLeft,
         Command::SplitUp,
         Command::RevealPaneHead,
+        Command::ZenMode,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1038,6 +1043,7 @@ impl Command {
             Command::SplitLeft => tr_const!("Split pane left"),
             Command::SplitUp => tr_const!("Split pane up"),
             Command::RevealPaneHead => tr_const!("Reveal pane head"),
+            Command::ZenMode => tr_const!("Enter Zen mode"),
         }
     }
 
@@ -1068,6 +1074,7 @@ impl Command {
             Command::TogglePromptBar => tr!("Disable prompt bar"),
             Command::ToggleSecureKeyboardEntry => tr!("Disable secure keyboard entry"),
             Command::ToggleFullScreen => tr!("Exit full screen"),
+            Command::ZenMode => tr!("Leave Zen mode"),
             // The row that puts the floats away is the way back while none is drawn and its last press put some away (b2272).
             Command::MinimizeAllFloatingPanes => tr!("Show all floating panes"),
             _ => return None,
@@ -1312,6 +1319,7 @@ impl Command {
             | Command::RevealPaneHead
             | Command::RestartShell => return None,
             Command::ToggleFullScreen => "toggle-full-screen",
+            Command::ZenMode => "zen-mode",
             Command::ZoomPane | Command::UnzoomPane => "zoom-pane",
             Command::PopOutPane | Command::ReturnPaneToSplit => "pop-out-pane",
             Command::Quit => "quit",
@@ -1636,6 +1644,7 @@ impl Command {
             Command::SplitLeft => tr_const!("pane vertical divide side before beside west"),
             Command::SplitUp => tr_const!("pane horizontal divide above top north over"),
             Command::RevealPaneHead => tr_const!("pane head header title bar strip tile name buttons show hide hidden hover always bring back reveal draw"),
+            Command::ZenMode => tr_const!("zen mode focus distraction free hide chrome sidebar list panels bar one view only pane whole window calm quiet clean minimal exit leave"),
         }
     }
 }

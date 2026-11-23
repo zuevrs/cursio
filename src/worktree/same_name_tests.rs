@@ -17,6 +17,7 @@ fn task(path: &str, name: &str, branch: &str) -> Entry {
         origin: Origin::Task,
         name: name.into(),
         base: None,
+        adopted: false,
         copied: Vec::new(),
         manifest: BTreeMap::new(),
     }

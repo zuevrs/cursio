@@ -209,7 +209,8 @@ impl Workspace {
     /// list. The two do not meet in a real window (`put_the_list_away` refuses while the list hides, and `tabs_hide_changed` lets go of what a hand put away); a window that had both
     /// would still have the one drawer, since the state and the frame's branch are one.
     pub(super) fn drawer_on(&self) -> bool {
-        self.tabs_hide_on() || (self.vertical() && self.sidebar.away)
+        // Zen mode puts the list away for good: it has no drawer either (`zen.rs`).
+        !self.zen_on() && (self.tabs_hide_on() || (self.vertical() && self.sidebar.away))
     }
 
     /// Whether the list has its drawer in a window this wide: it has one, and the list would have room (a window under 480 points has the strip and no list, so no edge to bring it from).
@@ -708,9 +709,14 @@ impl Workspace {
         probe::named(
             controls::bar_button("side-show", self.panel_sign(), self.theme)
                 .in_plate(in_plate)
-                .tooltip(widgets::tip("Show the tab list", None, None, self.theme))
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                    this.bring_back_the_list(cx);
+                // In Zen mode this is the corner's one button, and it is the way out (`zen.rs`).
+                .tooltip(widgets::tip(if self.zen_on() { tr!(super::zen::LEAVE_ZEN) } else { "Show the tab list" }, None, None, self.theme))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    if this.zen_on() {
+                        this.leave_zen(window, cx);
+                    } else {
+                        this.bring_back_the_list(cx);
+                    }
                 })),
             || "side-show".to_string(),
         )

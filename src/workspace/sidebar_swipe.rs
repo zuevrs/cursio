@@ -46,7 +46,7 @@ impl Workspace {
     /// The ear of the swipe for the frame that is drawn: a layer that paints nothing and puts up one listener of the wheel, and no layer
     /// at all where there is nothing to hear (the gesture is off, or the tabs are along the top), so the setting off costs a window nothing.
     pub(super) fn swipe_ears(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.swipe_mode() == SidebarSwipe::Off || !self.vertical() {
+        if self.swipe_mode() == SidebarSwipe::Off || !self.vertical() || self.zen_on() {
             return None;
         }
         let this = cx.weak_entity();

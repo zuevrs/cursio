@@ -11,6 +11,8 @@ mod cleanup;
 mod merge;
 #[cfg(test)]
 mod programs_tests;
+#[cfg(test)]
+mod adopted_tests;
 
 pub(in crate::workspace) use cleanup::CleanSheet;
 
@@ -30,6 +32,10 @@ pub(super) fn archive_words(state: &worktree::State, agent_working: bool) -> (St
     let (mut words, how) = match (state.changed, state.alone) {
         // Git could not say what is not committed: nothing is promised, whatever else is true (`State::unread`).
         _ if state.unread => (unread_words(state), Line::Warning),
+        // A branch that was there before the task is kept whatever it holds: the sentence does not promise that it goes (`State::adopted`).
+        (0, 0) if state.merged && state.adopted => {
+            (tr_f!("All of it is in {base}. {branch} is kept: it was there before the task.", base = state.base.as_str(), branch = branch), Line::Good)
+        }
         (0, 0) if state.merged => (format!("All of it is in {}: the branch goes too.", state.base), Line::Good),
         (0, 0) => (format!("Nothing is lost: {branch} keeps its commits."), Line::Plain),
         (changed, 0) => (format!("{} will be lost.", many(changed, "uncommitted file", "uncommitted files")), Line::Bad),
@@ -110,9 +116,10 @@ pub(super) fn archive_lines(state: &worktree::State, agent_working: bool, merged
 
 /// Whether taking the task away would lose work, as the question puts it: what is not committed, and commits that no remote has, unless
 /// GitHub merged the pull request (then those are the branch that was deleted over there, and the branch here keeps them). A status that git could not give
-/// is a risk too: what is in the folder is not known.
+/// is a risk too: what is in the folder is not known. Commits that only a branch has are no risk where the branch was the person's before the task: it stays
+/// (`State::adopted`).
 pub(super) fn archive_risky(state: &worktree::State, merged_pr: Option<u64>) -> bool {
-    state.unread || state.changed > 0 || (state.alone > 0 && merged_pr.is_none())
+    state.unread || state.changed > 0 || (state.alone > 0 && merged_pr.is_none() && !state.adopted)
 }
 
 /// How the task is taken away. `Mode::Remove` is the one that never loses work, and it refuses commits that no remote has; for a merged pull

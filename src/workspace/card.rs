@@ -1163,6 +1163,10 @@ impl Workspace {
     /// right. Whichever it is, the panel at the other side is left as it was, open or shut: this is how the palette, the
     /// keys, a notification or a review comment reach a view, and none of them has a reason to put the other one away.
     pub(super) fn card_open(&mut self, view: View, window: &mut Window, cx: &mut Context<Self>) {
+        // Zen mode keeps the panels away, so a panel that is asked for ends it first and what was asked for is seen (`zen.rs`).
+        if self.zen_on() {
+            self.leave_zen(window, cx);
+        }
         self.board_gives_way(window, cx);
         self.board_gives_way(window, cx);
         let side = if view == View::Sessions { files_panel::Side::Left } else { files_panel::Side::Right };

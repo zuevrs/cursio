@@ -197,7 +197,7 @@ pub const VERBS: &[Verb] = &[
         "worktree",
         "a git worktree of its own for a task",
         &["new", "list", "archive", "clear-build"],
-        &["--agent", "--prompt", "--wait", "--timeout", "--terminal", "--base", "--branch", "--setup", "--no-setup", "--repo", "--pane", "--json", "--force", "--machine"],
+        &["--agent", "--prompt", "--wait", "--timeout", "--terminal", "--base", "--branch", "--on", "--setup", "--no-setup", "--repo", "--pane", "--json", "--force", "--machine"],
         More::Nothing,
     ),
     verb(

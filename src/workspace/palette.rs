@@ -421,6 +421,7 @@ impl Workspace {
             Command::TabsStripAt if self.config.strip_at == crate::config::StripAt::Bottom => while_on(command, entry),
             // The title says where a press goes: out of full screen while the window fills the screen, into it otherwise. The last frame noted which.
             Command::ToggleFullScreen if self.full_screen.get() => while_on(command, entry),
+            Command::ZenMode if self.zen_on() => while_on(command, entry),
             // The same for the choice of two ways to show the top buttons while the list is away: the title says the way a press goes to.
             Command::ChromeOnHover if self.config.chrome_when_list_away() == crate::config::ChromeWhenListAway::Hover => while_on(command, entry),
             // Opening the pull request is updating it once the branch has one, and the row says which.
@@ -673,6 +674,8 @@ impl Workspace {
                     // Zoom needs a tab with company; Unzoom a pane that is zoomed; a pane breaks out of a tab that has others.
                     Command::ZoomPane => front.is_some_and(|tab| tab.zoomed.is_none() && tab.root.zoomable(self.float.lead(tab))),
                     Command::UnzoomPane => front.is_some_and(|tab| tab.zoomed.is_some()),
+                    // Zen needs a tab to keep one view of; while it is on, the row is the way out whatever the tab is.
+                    Command::ZenMode => front.is_some() || self.zen_on(),
                     Command::BreakPaneOut => front.is_some_and(|tab| self.float.panes(tab).len() > 1),
                     Command::UndoLastTurn => self.turn_to_undo(cx).is_some(),
                     // Only over a Thread that has a message of the person in it, which is what the two commands walk between.

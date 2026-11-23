@@ -87,7 +87,7 @@ impl Workspace {
             name: tab.name.clone(),
             kept_with: tab.kept_with.as_ref().map(|root| root.to_string_lossy().into_owned()),
             pinned: tab.pinned,
-            zoomed: layout::keep_zoom(tab.zoomed, &tab.root),
+            zoomed: self.zoom_to_save(tab),
             marks: self
                 .float
                 .panes(tab)

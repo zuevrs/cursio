@@ -284,6 +284,8 @@ fn part_of(command: Command) -> Part {
         OpenBoard => Part::Out(THE_OVERVIEW),
         // The window's own state, in the palette and in the View menu (`full_screen_tests`): the walk does not change what the window is.
         ToggleFullScreen => Part::Out(THE_WINDOW_ITSELF),
+        // Zen mode holds the zoom of the tab in front for as long as it is on (`zen_tests`): it is a mode of the window, as full screen is, and left out so that the walk's draws stay what they were.
+        ZenMode => Part::Out(THE_WINDOW_ITSELF),
         Notices => Part::Out(A_LIST),
         // The tabs that the setting `hidden` takes out of every layout (his A1046b): the walk's window never has that setting, and what the command brings is a drawer over the panes, no part of the model.
         RevealTabs => Part::Out(ONLY_WHILE_HIDDEN),

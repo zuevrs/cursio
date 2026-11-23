@@ -301,7 +301,8 @@ impl Workspace {
     /// Whether the window is drawn in one row now: the tabs are in a list at the side and the list is put away (`list_put_away`: a window under 480 points and a list
     /// that hides itself have their own ways).
     pub(super) fn one_row(&self, window_width: f32) -> bool {
-        one_row_allowed(crate::caption::windows_window()) && self.list_put_away(window_width)
+        // Zen mode is drawn in one row whatever the tabs are (`zen.rs`): the bar is not drawn and the head of the pane wears the corner.
+        one_row_allowed(crate::caption::windows_window()) && (self.zen_on() || self.list_put_away(window_width))
     }
 
     /// Where the cards (the panes and the panels beside them) begin from the top: under the bar, or, where the window has no row over its cards (`one_surface.rs`: the heads are the
@@ -375,7 +376,7 @@ impl Workspace {
     /// A983c) and a list that is put away keeps its plus and its way back as they are, with the older sessions at ⇧⌘S, the palette and a line of the `...` menu.
     pub(super) fn pill_buttons(&self, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let mut buttons = vec![self.show_toggle(true, cx).into_any_element()];
-        if !self.config.bar_buttons().has("new-tab") {
+        if !self.zen_on() && !self.config.bar_buttons().has("new-tab") {
             buttons.push(self.capsule_new_tab(true, cx));
         }
         buttons

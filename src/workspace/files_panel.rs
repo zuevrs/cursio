@@ -240,6 +240,10 @@ impl Workspace {
     /// The sessions have their panel beside the panes whether the tabs are in the sidebar or along the top: the list of the tabs ends with
     /// its own few of them (`Earlier`), and this is the whole of them, with the filter.
     pub(super) fn docks(&self, window_width: f32) -> (f32, f32) {
+        // Zen mode keeps the panes alone: a panel that is open stays open and has no room until Zen ends (`zen.rs`).
+        if self.zen_on() {
+            return (0.0, 0.0);
+        }
         let avail = window_width - self.list_edges(window_width).list();
         let wanted = |side: Side, open: bool, made, begins| open.then(|| wanted_width(made, begins, avail, side));
         let margins = self.margins(window_width);
