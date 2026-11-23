@@ -633,7 +633,7 @@ fn tool_said(name: String, words: &'static str, theme: Theme) -> AnyElement {
 /// picture (`PictureViewer`; the line `Open in default app` of its menu is what the press used to do), as a picture of a card does. The
 /// picture is a file that the engine kept on the computer the agent runs on: where that is not this one, or the file has been cleaned
 /// away, or it is no picture that the Thread draws, one quiet line stands in its place and the address is not said.
-fn tool_thumb(uri: &str, ix: usize, at: usize, theme: Theme, door: &WeakEntity<ChatView>) -> AnyElement {
+pub(super) fn tool_thumb(uri: &str, ix: usize, at: usize, theme: Theme, door: &WeakEntity<ChatView>) -> AnyElement {
     let Prose::File(path) = prose_of(uri) else { return tool_unavailable(format!("chat-toolpic-{ix}-{at}-unavailable"), theme) };
     tool_thumb_file(path, ix, at, theme, door)
 }

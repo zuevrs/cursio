@@ -223,7 +223,7 @@ Two panels sit beside the panes. Sessions, at the left (⌥⌘S), lists the sess
 
 ## A Thread
 
-A Thread draws the conversation: your messages, what the agent says, and what it does as rows. The rows say what it read, what it searched, what it edited with its lines added and taken out, and which command it ran. While it works, one dim line under the last row says what it does now.
+A Thread draws the conversation: your messages, what the agent says, and what it does as rows. The rows say what it read, what it searched, what it edited with its lines added and taken out, and which command it ran. While it works, one dim line under the last row says what it does now. A picture that the agent took of a page with its browser tools stays in the row of the call. When the turn ends and the rows of its work are one line, the last picture is shown again under the answer, small, and a click opens it.
 
 When the agent asks, the question is a card over the field: Allow, Reject or Always allow, with an edit shown as a diff.
 
