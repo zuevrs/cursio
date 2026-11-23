@@ -363,7 +363,7 @@ impl Workspace {
 
     /// One pane of a card's list, as the window has it. A pane of another tab that is alone in its tab, and the tab has a name, is called
     /// by that name: it is how an agent that was started with one (`--name builder`) is told everywhere.
-    fn program_line(&self, id: PaneId, here: bool, agents: &[rail::Agent], cx: &gpui_kit::App) -> Option<facts::PaneLine<Mark>> {
+    pub(super) fn program_line(&self, id: PaneId, here: bool, agents: &[rail::Agent], cx: &gpui_kit::App) -> Option<facts::PaneLine<Mark>> {
         let pane = self.panes.get(&id)?;
         let terminal = pane.terminal.read(cx);
         let badge = self.badges(&[id], agents).pop()?;

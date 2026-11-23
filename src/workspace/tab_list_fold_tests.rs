@@ -7,7 +7,9 @@ use super::popover_kit::{click, spots};
 use super::tab_list_rows_tests::{agent, middle_of, open, point_at, set, Opened};
 use super::*;
 use crate::wire::AgentState;
+use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
+use std::time::Duration;
 
 // Numbers that no other test gives a pane: what the window knows of what an agent does is kept for each pane number for the whole run.
 const FRONT: PaneId = 9301;
@@ -37,6 +39,15 @@ fn six(cx: &mut TestAppContext) -> Opened {
     opened
 }
 
+/// Where a press on a heading has settled: the rows that it puts away or brings back go and come over a time of the list's own, on a clock that the test steps by hand (`list_motion.rs`).
+fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    let time = Duration::from_millis(600);
+    cx.executor().advance_clock(time);
+    crate::widgets::advance_clock(time);
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+}
+
 /// The places of the tabs that a frame draws a row for.
 fn drawn_tabs(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<usize> {
     let mut places: Vec<usize> = spots(cx, handle, "side-tab-").into_keys().filter_map(|name| name.strip_prefix("side-tab-")?.parse().ok()).collect();
@@ -60,11 +71,13 @@ fn a_press_on_a_heading_folds_its_project_to_the_tab_in_front_and_the_tabs_that_
     let (_guard, handle, view, _clock) = six(cx);
     assert_eq!(drawn_tabs(cx, handle), [0, 1, 2, 3, 4, 5], "every tab is listed to begin with");
     click(cx, handle, "side-heading-", "side-heading-0");
+    settle(cx, handle);
     assert_eq!(drawn_tabs(cx, handle), [0, 2, 3, 4, 5], "the tab at work is put away; the tab in front and the tab that asks stay, and the other projects are whole");
     let said = described(cx, &view);
     assert!(said.contains("heading alpha [folded, 1 away]"), "the list says what it put away:\n{said}");
     assert!(said.contains("heading beta\n"), "another project is as it was:\n{said}");
     click(cx, handle, "side-heading-", "side-heading-0");
+    settle(cx, handle);
     assert_eq!(drawn_tabs(cx, handle), [0, 1, 2, 3, 4, 5], "a second press lists them all again");
     assert!(described(cx, &view).contains("heading alpha\n"), "and the heading no longer says it is folded");
 }
@@ -73,6 +86,7 @@ fn a_press_on_a_heading_folds_its_project_to_the_tab_in_front_and_the_tabs_that_
 fn a_tab_that_begins_to_ask_comes_back_into_a_folded_project_and_the_tab_in_front_stays_where_the_person_goes(cx: &mut TestAppContext) {
     let (_guard, handle, view, _clock) = six(cx);
     click(cx, handle, "side-heading-", "side-heading-0");
+    settle(cx, handle);
     assert_eq!(drawn_tabs(cx, handle), [0, 2, 3, 4, 5]);
     // The agent that was at work asks: it stands in the list again, with its project folded.
     set(cx, &view, AT_WORK, agent(AgentState::Waiting, Some("Allow the edit?")));

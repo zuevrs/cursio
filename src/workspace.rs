@@ -1240,6 +1240,36 @@ mod thread_link_window_tests;
 // The commands `Change light theme...` and `Change dark theme...`: a look picked for one side of the pair, written as that side only (b3360).
 #[cfg(all(test, feature = "offscreen"))]
 mod look_pair_commands_tests;
+// The panes of a tab as rows under it in the list (`b3340`): the chevron that opens them, a press on a line, its close cross, the card, the row that is shut again.
+#[cfg(all(test, feature = "offscreen"))]
+mod pane_well_tests;
+// Which tabs have their panes unfurled and which lines they have, as the model of the list says them (`b3340`): no window, no frame.
+#[cfg(test)]
+mod pane_well_state_tests;
+// The rows of the list in motion (`b3341`): the quiet rows of a heading that is pressed go and come over 200 ms, and the rows of the other view come in over 180 ms.
+mod list_motion;
+// How much of a fold's rows is listed as a function of the clock (`b3341`): no window, no frame.
+#[cfg(test)]
+mod list_motion_tests;
+// The pictures of that motion, a frame at a time on a clock stepped by hand (`b3341`).
+#[cfg(all(test, feature = "offscreen"))]
+mod list_motion_window_tests;
+// The foot of the list as a filter pill that widens while it is used (`b3342`): the field, the cross, the funnel in it, and where the pill is on its way.
+mod foot_filter;
+// How wide the pill is as a function of the clock (`b3342`): no window, no frame.
+#[cfg(test)]
+mod foot_filter_tests;
+// The pill in a window: it takes the keyboard when it is pressed, widens, and takes the words back (`b3342`).
+#[cfg(all(test, feature = "offscreen"))]
+mod foot_filter_window_tests;
+// The words typed in the foot narrow the tabs, the other computers and the Sessions as they are typed (`b3343`).
+mod foot_narrow;
+// Which words a row has to have and how the foot's words join the Sessions' own (`b3343`): no window, no frame.
+#[cfg(test)]
+mod foot_narrow_tests;
+// The list narrowing in a window as words are typed (`b3343`).
+#[cfg(all(test, feature = "offscreen"))]
+mod foot_narrow_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -2779,6 +2809,8 @@ impl Render for Workspace {
         // The same for the name of a session that is being typed in the Sessions panel.
         self.naming_left(window, cx);
         self.session_tend(window, cx);
+        // The field of the foot's filter, and where its pill is going (`foot_filter.rs`).
+        self.foot_tend(window, cx);
         // The pane being marked may have gone away since.
         if self.mark_menu.as_ref().is_some_and(|menu| !self.panes.contains_key(&menu.pane)) {
             self.mark_menu = None;

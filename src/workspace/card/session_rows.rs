@@ -882,10 +882,10 @@ impl Workspace {
         self.files.card.filter.as_ref().map(|field| field.read(cx).text().trim().to_string()).unwrap_or_default()
     }
 
-    /// What the head of the list asks for.
+    /// What the head of the list asks for: the words of its own field and the words typed in the foot of the tab list (`foot_narrow::joined`), both of which every session has to have.
     pub(super) fn session_filter(&self, cx: &gpui_kit::App) -> Filter {
         let card = &self.files.card;
-        Filter { text: self.session_query(cx), agents: card.chips.clone(), archived: card.show_archived, untitled: card.show_untitled }
+        Filter { text: self.with_foot_words(self.session_query(cx), cx), agents: card.chips.clone(), archived: card.show_archived, untitled: card.show_untitled }
     }
 
     /// The place the filter is typed in, made the first time the panel is drawn; and the keyboard is given back from a menu
