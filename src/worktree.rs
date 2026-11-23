@@ -64,6 +64,8 @@ mod sandbox_note_tests;
 mod held_words_tests;
 #[cfg(all(test, windows))]
 mod deep_paths_tests;
+#[cfg(test)]
+mod own_command_tests;
 
 use crate::config::Config;
 use crate::disk;
@@ -117,6 +119,9 @@ const GIT_PATIENCE: Duration = Duration::from_secs(120);
 const GIT_QUICK: Duration = Duration::from_secs(20);
 /// How long the project's setup has to end.
 pub const SETUP_PATIENCE: Duration = Duration::from_secs(600);
+/// How long the command that runs before a Worktree is taken away is given: someone waits at the question that took it, and what it is for (stopping a
+/// server, dropping a database) is short.
+pub const REMOVED_PATIENCE: Duration = Duration::from_secs(120);
 /// How long what a setup started has to go when it is hung up on request, before what is left of it is killed.
 const STOP_GRACE: Duration = Duration::from_millis(1500);
 /// What `make_files_unless` says when it was asked to stop before git was: nothing is made then.
@@ -1057,16 +1062,22 @@ pub enum Setup {
 fn log_of(new: &Path, name: &str) -> PathBuf {
     match git_dir_of(new) {
         Some(admin) => admin.join(SETUP_LOG),
-        // A test build keeps these with the other folders of the test process, which go when it ends.
-        #[cfg(test)]
-        None => {
-            let folder = crate::testkit::scratch::process_dir("setup-logs");
-            let _ = fs::create_dir_all(&folder);
-            private_log_in(&folder, name)
-        }
-        #[cfg(not(test))]
-        None => private_log_in(&std::env::temp_dir(), name),
+        None => log_apart(name),
     }
+}
+
+/// Where the words of a command are kept when git has no folder of its own for the task, or when they have to be there after the task is gone
+/// (what runs as a Worktree is taken away): the temp folder. A test build keeps these with the other folders of the test process, which go when it ends.
+fn log_apart(name: &str) -> PathBuf {
+    #[cfg(test)]
+    let folder = {
+        let folder = crate::testkit::scratch::process_dir("setup-logs");
+        let _ = fs::create_dir_all(&folder);
+        folder
+    };
+    #[cfg(not(test))]
+    let folder = std::env::temp_dir();
+    private_log_in(&folder, name)
 }
 
 /// A log of its own, made here and now: a name that is known beforehand (a name and a process) is a name that someone else
@@ -1159,9 +1170,22 @@ fn end_group(child: &mut Child, group: crate::os_process::Pid) {
     let _ = child.wait();
 }
 
+/// The command that the person gave for a Worktree (`worktree_made_command` when one is made, `worktree_removed_command` before one is taken
+/// away), run as the project's setup is: the same shell, the same variables, a group of its own that is ended with it. Its words are kept in the
+/// temp folder and not in git's folder for the task, which is gone when the task is: what it said of a removal has to be there afterwards.
+pub fn run_own(new: &Path, top: &Path, name: &str, command: &str, patience: Duration, stop: &Stop) -> Setup {
+    let (shell, flags) = setup_shell();
+    run_command(&shell, &flags, new, top, name, command, patience, stop, log_apart(name))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn run_setup(shell: &Path, flags: &[&str], new: &Path, top: &Path, name: &str, command: &str, patience: Duration, stop: &Stop) -> Setup {
-    let log = log_of(new, name);
+    run_command(shell, flags, new, top, name, command, patience, stop, log_of(new, name))
+}
+
+/// `run_setup` with the log that its words go to given.
+#[allow(clippy::too_many_arguments)]
+fn run_command(shell: &Path, flags: &[&str], new: &Path, top: &Path, name: &str, command: &str, patience: Duration, stop: &Stop, log: PathBuf) -> Setup {
     let failed = |why: String| Setup::Failed { command: command.to_string(), why, log: log.clone() };
     let file = match fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&log) {
         Ok(file) => file,
@@ -1230,6 +1254,8 @@ pub struct Made {
     pub branch: String,
     pub carried: Carried,
     pub setup: Setup,
+    /// What the command that the person gave for a new Worktree came to (`run_own`): nothing where they gave none or the making was stopped.
+    pub own: Setup,
     /// What did not go as it should, though the task is made.
     pub notes: Vec<String>,
 }
@@ -1327,7 +1353,7 @@ pub fn make_files_unless(plan: &Plan, stop: &Stop) -> Result<Made, String> {
             notes.push(format!("the files that were copied are not marked: {error}"));
         }
     }
-    Ok(Made { path: created.path, branch: created.branch, carried, setup: Setup::Nothing, notes })
+    Ok(Made { path: created.path, branch: created.branch, carried, setup: Setup::Nothing, own: Setup::Nothing, notes })
 }
 
 /// The second part: what the project says to run in the new folder, if it says something.
@@ -1337,9 +1363,19 @@ pub fn make_setup(plan: &Plan, made: Made) -> Made {
 
 /// `make_setup`, unless it is asked to stop: before it starts it is not run, and while it runs it is ended (`Setup::Stopped`).
 /// The task is made either way and is kept.
-pub fn make_setup_unless(plan: &Plan, mut made: Made, stop: &Stop) -> Made {
+pub fn make_setup_unless(plan: &Plan, made: Made, stop: &Stop) -> Made {
+    make_setup_with(plan, made, None, stop)
+}
+
+/// `make_setup_unless`, and after the project's setup the command that the person gave for a new Worktree (`own`, `worktree_made_command`), which is run in
+/// the new folder in the same way. It runs whatever the setup came to (a setup that fails leaves the task made, and what the person asked to run in it is
+/// theirs), and it does not run once the making was stopped. What it came to is `made.own`.
+pub fn make_setup_with(plan: &Plan, mut made: Made, own: Option<&str>, stop: &Stop) -> Made {
     if let Some(command) = plan.project.setup.as_deref().filter(|_| !stop.asked()) {
         made.setup = setup(&made.path, &plan.project.top, &plan.name, command, SETUP_PATIENCE, stop);
+    }
+    if let Some(command) = own.filter(|_| !stop.asked()) {
+        made.own = run_own(&made.path, &plan.project.top, &plan.name, command, SETUP_PATIENCE, stop);
     }
     made
 }
@@ -1659,6 +1695,9 @@ pub struct Archived {
     pub branch_deleted: bool,
     /// Why it was not taken away, when it was not.
     pub kept: Option<String>,
+    /// What the command that the person gave for a Worktree that goes came to (`archive_with`): nothing where they gave none, or where nothing was
+    /// going to be taken away.
+    pub before: Setup,
 }
 
 /// A copy that is out of a task while the task is archived: where it was, what it held and its mode, to be put back.
@@ -1796,6 +1835,13 @@ impl Registration {
 /// and stays with its commits when it is not. `from` is a folder of the project that is there (the project's own, or
 /// any task's): the task named by `path` may be one whose folder was taken away by hand, which git still lists.
 pub fn archive(from: &Path, path: &Path, mode: Mode) -> Result<Archived, String> {
+    archive_with(from, path, mode, None)
+}
+
+/// `archive`, and where the task is going to be taken away and the person gave a command to run first (`before`, `worktree_removed_command`), that command is run
+/// in the task's folder, which is still whole, at the last moment: after every check that could keep the task, and before git is asked to take it. A command that
+/// does not end well does not keep the task (a broken one would make a task that cannot be archived), and what it came to is `Archived::before`.
+pub fn archive_with(from: &Path, path: &Path, mode: Mode, before: Option<&str>) -> Result<Archived, String> {
     let wanted = whole(path);
     let entries = list(from)?;
     let (main, entry) = (
@@ -1811,18 +1857,24 @@ pub fn archive(from: &Path, path: &Path, mode: Mode) -> Result<Archived, String>
         Origin::Task => {}
     }
     let state = state_of(entry, main);
-    let kept = |state: State, why: String| Ok(Archived { state, removed: false, branch_deleted: false, kept: Some(why) });
+    let kept = |state: State, why: String, before: Setup| Ok(Archived { state, removed: false, branch_deleted: false, kept: Some(why), before });
     if mode == Mode::Check {
-        return Ok(Archived { state, removed: false, branch_deleted: false, kept: None });
+        return Ok(Archived { state, removed: false, branch_deleted: false, kept: None, before: Setup::Nothing });
     }
     if entry.locked {
-        return kept(state, "it is locked: unlock it with git first".to_string());
+        return kept(state, "it is locked: unlock it with git first".to_string(), Setup::Nothing);
     }
     if state.at_risk() && mode != Mode::Force {
         // "it has 3 files with changes" is a sentence; a status that was not read has no "it has": its words are a clause of their own.
         let why = if state.unread { state.words() } else { format!("it has {}", state.words()) };
-        return kept(state, why);
+        return kept(state, why, Setup::Nothing);
     }
+    // The task goes, as far as anything above can tell: what the person gave to run before that is run now, in the folder while it is there (a folder that is
+    // gone by hand has nothing to run in).
+    let ran = match before.filter(|_| entry.path.is_dir()) {
+        Some(command) => run_own(&entry.path, &main.path, &entry.name, command, REMOVED_PATIENCE, &Stop::default()),
+        None => Setup::Nothing,
+    };
     // What is asked of git here is only what git itself allows: without `--force` it refuses what has changes.
     // (A folder that is gone has nothing in it to lose, and git forgets it the same way.)
     let folder = entry.path.to_string_lossy().into_owned();
@@ -1848,7 +1900,7 @@ pub fn archive(from: &Path, path: &Path, mode: Mode) -> Result<Archived, String>
                 registration.put_back(&entry.path);
             }
             return match failed {
-                Ok(said) => kept(state, removal_words(said.complaint(), cfg!(windows))),
+                Ok(said) => kept(state, removal_words(said.complaint(), cfg!(windows)), ran),
                 Err(error) => Err(error),
             };
         }
@@ -1858,7 +1910,7 @@ pub fn archive(from: &Path, path: &Path, mode: Mode) -> Result<Archived, String>
     if let Some(branch) = entry.branch.as_deref().filter(|_| state.merged) {
         branch_deleted = run(&main.path, &["branch", "-D", "--", branch], GIT_QUICK).is_ok_and(|said| said.ok);
     }
-    Ok(Archived { state, removed: true, branch_deleted, kept: None })
+    Ok(Archived { state, removed: true, branch_deleted, kept: None, before: ran })
 }
 
 /// Whether git keeps submodules for a worktree: the folder `modules` in git's own folder for the worktree says so, and it is what makes
@@ -2157,7 +2209,9 @@ fn new_task_in(config: &Config, rest: &[String]) -> Result<i32, String> {
             let _ = std::io::Write::flush(&mut std::io::stdout());
         }
     }
-    let made = make(&plan, run_setup)?;
+    // The person's own command for a new Worktree runs where the project's setup does: after it, and only where the setup is asked for.
+    let made = make_files(&plan)?;
+    let made = if run_setup { make_setup_with(&plan, made, config.worktree_made_command.as_deref(), &Stop::default()) } else { made };
     said.push(format!("task    {}", plan.name));
     said.push(format!("folder  {}", made.path.display()));
     said.push(format!("branch  {} (from {} at {})", made.branch, plan.base, &plan.base_commit[..plan.base_commit.len().min(9)]));
@@ -2193,6 +2247,18 @@ fn new_task_in(config: &Config, rest: &[String]) -> Result<i32, String> {
         Setup::Stopped { command, log } => {
             failed = true;
             said.push(format!("setup   {command}: stopped (what it said: {})", log.display()));
+        }
+    }
+    match &made.own {
+        Setup::Nothing => {}
+        Setup::Done { command, log } => said.push(format!("command {command}: done (what it said: {})", log.display())),
+        Setup::Failed { command, why, log } => {
+            failed = true;
+            said.push(format!("command {command}: {why} (what it said: {})", log.display()));
+        }
+        Setup::Stopped { command, log } => {
+            failed = true;
+            said.push(format!("command {command}: stopped (what it said: {})", log.display()));
         }
     }
     let mut started = None;

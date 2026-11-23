@@ -25,6 +25,9 @@ use std::path::{Path, PathBuf};
 /// well; one that is an action is a button (`widgets::button`).
 pub(crate) const CHOICE_LOOKS: &[(&str, usize, &str)] = &[
     ("src/settings_ui.rs", 1, "the strip of the pages in a narrow window: a chip for each page, the lit one selected (a way to a page, not a setting)"),
+    // Mended to the new fact (the agents settings pack, `Models in the list`): an agent's page lists the models the agent offered, one chip each, lit while the model is in the lists of models; the kit has no
+    // control for a choice of many, so the chip that a press turns on and off is the one line of the file that draws it.
+    ("src/settings_ui/agent_page/texts.rs", 1, "the models an agent listed, a chip each, lit while the model is in the lists of models (the kit has no control for a pick of many)"),
     ("src/settings_ui/browser_card.rs", 1, "the browsers that were found, a chip each with the chosen one lit (the Tools page's own item takes it out)"),
     ("src/settings_ui/computers.rs", 10, "chips that are acts or a pick on the Computers page: Reconnect now, Roll back, Try again, Open, the offers of a far folder, Go on and Cancel of a move, Details, and the ssh hosts"),
     // Mended in r206 to the new fact: build172 took the Library's raw chip away (it has ONE chip now, the kind of a new entry), and brought the Customize sheet's own two (next row).

@@ -315,6 +315,8 @@ impl Workspace {
             return;
         }
         let cow_cfg = self.config.worktree_cow;
+        // What the person gave to run in a new Worktree (`worktree_made_command`): after the project's setup, if it has one.
+        let own = self.config.worktree_made_command.clone();
         self.isolation.makings += 1;
         let token = self.isolation.makings;
         let stop = worktree::Stop::default();
@@ -354,11 +356,11 @@ impl Workspace {
             };
             // The setup is what can take a while: it is said, and the Thread stays as it is. A Cancel that came while git worked is the last word: the setup
             // is not started.
-            let made = match plan.project.setup.clone() {
+            let made = match plan.project.setup.clone().or_else(|| own.clone()) {
                 Some(command) if !job.asked() => {
                     let _ = this.update(cx, |this, cx| this.isolation_says(token, format!("Running the setup: {command}"), cx));
-                    let (again, stop) = (plan.clone(), job.clone());
-                    cx.background_executor().spawn(async move { worktree::make_setup_unless(&again, made, &stop) }).await
+                    let (again, stop, own) = (plan.clone(), job.clone(), own.clone());
+                    cx.background_executor().spawn(async move { worktree::make_setup_with(&again, made, own.as_deref(), &stop) }).await
                 }
                 _ => made,
             };
@@ -441,10 +443,18 @@ impl Workspace {
         }
         self.isolation_go_on(id, plan, &made, making.said, making.files, window, cx);
         // A setup that did not end well is no reason to undo the task: it is there, and what the setup said is kept.
+        let mut told: Vec<String> = Vec::new();
         if let worktree::Setup::Failed { command, why, log } = &made.setup {
-            cx.emit(WorkspaceEvent::Tell(format!("The setup of {} did not end well ({command}: {why}). What it said is in {}.", plan.name, log.display())));
+            told.push(format!("The setup of {} did not end well ({command}: {why}). What it said is in {}.", plan.name, log.display()));
         } else if let Some(note) = made.notes.first() {
-            cx.emit(WorkspaceEvent::Tell(note.clone()));
+            told.push(note.clone());
+        }
+        // The command that the person gave for a new Worktree is told in the same line, where it did not end well.
+        if let worktree::Setup::Failed { command, why, log } = &made.own {
+            told.push(tr_f!("Your command for a new Worktree did not end well ({command}: {why}). What it said is in {log}.", command = command, why = why, log = log.display()));
+        }
+        if !told.is_empty() {
+            cx.emit(WorkspaceEvent::Tell(told.join(" ")));
         }
         cx.notify();
     }

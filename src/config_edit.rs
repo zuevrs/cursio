@@ -560,9 +560,19 @@ pub enum Pick {
     /// The models starred for ONE agent (the agent's key, and the values in the order they were starred): `[model_stars]` says them under the key.
     /// No value at all takes the key out, so that an agent with no star has no key (`build138_thread_send_models`).
     ModelStars(&'static str, Vec<String>),
+    /// The models that the list of models of ONE agent leaves out (the agent's key, and the values as the agent gives them): `[model_hidden]` says them under the key. No value at all
+    /// takes the key out, so that nothing is left out of that agent's list.
+    ModelHidden(&'static str, Vec<String>),
+    /// The order of the agents in the `+` menu, each by its id in the catalogue (`[agent_menu] order`). No id at all takes the key out, which is the usual order.
+    AgentMenuOrder(Vec<String>),
+    /// The agents that the `+` menu leaves out, each by its id (`[agent_menu] hidden`). No id at all takes the key out, so that every agent that is here is listed.
+    AgentMenuHidden(Vec<String>),
     /// The model that writes the small jobs of ONE agent (the agent's key, and the model's value): none takes the key out of `[small_job_model]`, which
     /// is the way it was, the model that the Thread started with.
     SmallJobModel(&'static str, Option<String>),
+    /// The program, with its flags, that starts ONE built-in agent (the agent's key, and the line as it is typed): none takes the key out of `[agent_program]`, which is the agent started
+    /// as it was.
+    AgentProgram(&'static str, Option<String>),
     /// One word of what a new Thread of ONE agent starts with (the agent's key, which word, and its value as the agent words it; none takes the word out of
     /// `[agent_start.KEY]`, so that the agent chooses it again): the page of one agent writes its Model, Effort and Mode rows this way, never into the agent's own file
     /// (`config::AgentStart`).
@@ -583,6 +593,10 @@ pub enum Pick {
     /// Whether a new Task starts with a Worktree (`task_worktree`: `ask` unless the file says otherwise, `always`, `never`): all three words are written,
     /// `ask` too, so that a press that goes back and forth changes one key in place.
     TaskWorktree(config::TaskWorktree),
+    /// The command that runs in a new Worktree once it is made (`worktree_made_command`): the text as typed, trimmed; nothing typed takes the key out, which is no command.
+    WorktreeMadeCommand(String),
+    /// The command that runs in a Worktree just before it is taken away (`worktree_removed_command`): the same.
+    WorktreeRemovedCommand(String),
     /// Whether the window's top buttons stay drawn while the list of the vertical tabs is put away (`chrome_when_list_away`, design40): both words are written,
     /// `always` too, so that a press and a command that go back and forth change one key in place, and a person's word is kept when what a window does until it
     /// is said changes.
@@ -1023,8 +1037,16 @@ impl Pick {
             Pick::CustomInstructions(text) => one("", "custom_instructions", Setting::Text(config::instructions_of(text))),
             Pick::ModelStars(agent, values) if values.is_empty() => vec![Change::Unset { table: "model_stars", key: agent }],
             Pick::ModelStars(agent, values) => one("model_stars", agent, Setting::List(values.clone())),
+            Pick::ModelHidden(agent, values) if values.is_empty() => vec![Change::Unset { table: "model_hidden", key: agent }],
+            Pick::ModelHidden(agent, values) => one("model_hidden", agent, Setting::List(values.clone())),
+            Pick::AgentMenuOrder(ids) if ids.is_empty() => vec![Change::Unset { table: "agent_menu", key: "order" }],
+            Pick::AgentMenuOrder(ids) => one("agent_menu", "order", Setting::List(ids.clone())),
+            Pick::AgentMenuHidden(ids) if ids.is_empty() => vec![Change::Unset { table: "agent_menu", key: "hidden" }],
+            Pick::AgentMenuHidden(ids) => one("agent_menu", "hidden", Setting::List(ids.clone())),
             Pick::SmallJobModel(agent, Some(model)) if !model.trim().is_empty() => one("small_job_model", agent, Setting::Text(model.trim().to_string())),
             Pick::SmallJobModel(agent, _) => vec![Change::Unset { table: "small_job_model", key: agent }],
+            Pick::AgentProgram(agent, Some(line)) if !line.trim().is_empty() => one("agent_program", agent, Setting::Text(line.trim().to_string())),
+            Pick::AgentProgram(agent, _) => vec![Change::Unset { table: "agent_program", key: agent }],
             Pick::AgentStart(agent, word, Some(value)) if !value.trim().is_empty() => {
                 vec![Change::SetForAgent { agent, key: word.key(), value: Setting::Text(value.trim().to_string()) }]
             }
@@ -1036,6 +1058,10 @@ impl Pick {
             Pick::CleanMergedAfter(days) => one("", "worktree_clean_days", Setting::Int(i64::from((*days).min(config::MOST_CLEAN_DAYS)))),
             Pick::TabsSide(side) => one("", "tabs_side", Setting::Text(side.word().to_string())),
             Pick::TaskWorktree(how) => one("", "task_worktree", Setting::Text(how.word().to_string())),
+            Pick::WorktreeMadeCommand(text) if text.trim().is_empty() => vec![Change::Unset { table: "", key: "worktree_made_command" }],
+            Pick::WorktreeMadeCommand(text) => one("", "worktree_made_command", Setting::Text(text.trim().to_string())),
+            Pick::WorktreeRemovedCommand(text) if text.trim().is_empty() => vec![Change::Unset { table: "", key: "worktree_removed_command" }],
+            Pick::WorktreeRemovedCommand(text) => one("", "worktree_removed_command", Setting::Text(text.trim().to_string())),
             Pick::ChromeWhenListAway(way) => one("", "chrome_when_list_away", Setting::Text(way.word().to_string())),
             Pick::MachineOrder(names) => one("", "machine_order", Setting::List(names.clone())),
             Pick::SoundVolume(volume) => one("notifications", "sound_volume", Setting::Text(volume.word().to_string())),

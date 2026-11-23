@@ -81,6 +81,10 @@ impl ChatView {
         if let Some(log) = log.filter(|_| ready) {
             footer.recommend(&log.recommended);
         }
+        // The models that the person left out of this agent's list (`[model_hidden]`) are no rows of it, in the menu of the chip and in the first menu's own tab; the one in use is.
+        if let Some(model) = footer.model.as_mut() {
+            super::model_hidden::leave_out(model, self.hidden_for(&who));
+        }
         let usage = log.and_then(|log| log.usage.clone());
         let breakdown = log.map(breakdown_of).unwrap_or((50, 30, 20));
         // How much of the plan is left, where the agent has told (what the rail and the card read last: nothing is read for this) and is

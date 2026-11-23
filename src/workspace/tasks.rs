@@ -246,6 +246,8 @@ impl Workspace {
         ask.working = true;
         ask.problem = None;
         let held = ask.focus.clone();
+        // What the person gave to run before a Worktree goes (`worktree_removed_command`).
+        let before = self.config.worktree_removed_command.clone();
         let running = self.close_tabs_in(&root, main, window, cx);
         // Closing a pane gives the keyboard to the pane in front: the question keeps it, for the Escape and the Enter after a refusal.
         window.focus(&held, cx);
@@ -266,7 +268,7 @@ impl Workspace {
                             return Err("files in it changed since the question was asked: look at it again".to_string());
                         }
                     }
-                    worktree::archive(&from, &from, mode)
+                    worktree::archive_with(&from, &from, mode, before.as_deref())
                 })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| this.task_archived(done, &name, window, cx));
@@ -291,6 +293,11 @@ impl Workspace {
                     (Some(branch), false) => format!("{name} was archived. Its branch {branch} is kept, with its commits."),
                     (None, _) => format!("{name} was archived."),
                 };
+                // The command that the person gave to run before it went is told where it did not end well: the task is gone all the same.
+                let told = match removal_command_words(&done.before) {
+                    Some(words) => format!("{told} {words}"),
+                    None => told,
+                };
                 cx.emit(WorkspaceEvent::Tell(told));
                 cx.notify();
                 return;
@@ -313,8 +320,9 @@ impl Workspace {
     /// and then what came of it.
     pub(super) fn remove_kept_worktree(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.notice("Removing the worktree\u{2026}", false, cx);
+        let before = self.config.worktree_removed_command.clone();
         cx.spawn(async move |this, cx| {
-            let done = cx.background_executor().spawn(async move { worktree::archive(&path, &path, Mode::Remove) }).await;
+            let done = cx.background_executor().spawn(async move { worktree::archive_with(&path, &path, Mode::Remove, before.as_deref()) }).await;
             let _ = this.update(cx, |this, cx| this.kept_worktree_removed(done, cx));
         })
         .detach();
@@ -323,7 +331,10 @@ impl Workspace {
     /// The removal is over: the worktree is gone, or it stays and the line says why.
     fn kept_worktree_removed(&mut self, done: Result<worktree::Archived, String>, cx: &mut Context<Self>) {
         match done {
-            Ok(done) if done.removed => self.notice("Worktree removed", false, cx),
+            Ok(done) if done.removed => match removal_command_words(&done.before) {
+                Some(words) => self.notice(format!("Worktree removed. {words}"), true, cx),
+                None => self.notice("Worktree removed", false, cx),
+            },
             Ok(done) => self.notice(kept_words(&done.state, done.kept.as_deref()), true, cx),
             Err(problem) => self.notice(format!("The worktree was not removed: {problem}"), true, cx),
         }
@@ -577,6 +588,17 @@ fn closing_in(tabs: &[(u64, bool, Vec<PaneId>)], inside: &HashSet<PaneId>) -> Cl
         closing.panes.extend(here);
     }
     closing
+}
+
+/// What a line says of the command that the person gave to run before a Worktree goes (`worktree_removed_command`), where it did not end well: nothing
+/// where it ended well or there was none. The Worktree is taken away all the same, and what the command said is in the log that is named.
+fn removal_command_words(ran: &worktree::Setup) -> Option<String> {
+    match ran {
+        worktree::Setup::Failed { command, why, log } => {
+            Some(tr_f!("Your command before it went did not end well ({command}: {why}). What it said is in {log}.", command = command, why = why, log = log.display()))
+        }
+        worktree::Setup::Nothing | worktree::Setup::Done { .. } | worktree::Setup::Stopped { .. } => None,
+    }
 }
 
 /// What stays of a worktree that was not taken away, and why, in one line: the files that are not committed are named (the first few,

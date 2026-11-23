@@ -26,13 +26,20 @@ pub(super) enum Said {
 
 impl SettingsView {
     /// The lines of the frame `How it starts` that are the rows of what a start is given, with the one sentence of where a pick goes; for omp, the door to its own sheet.
-    pub(super) fn agent_page_start_lines(&self, row: &Listed<'_>, data: &Data, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(super) fn agent_page_start_lines(&self, row: &Listed<'_>, data: &Data, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         if data.vendor == VendorId::Omp {
             return vec![self.agent_page_omp_door(row, cx)];
         }
         let theme = self.theme;
         let rows = model::rows(&self.agent_page_start_inputs(data));
-        let mut lines: Vec<AnyElement> = rows.iter().map(|shown| self.agent_page_start_row(data, shown, cx)).collect();
+        // The lines of the models (a typed id, and which models the lists show) stand under the Model row, with its siblings.
+        let mut lines: Vec<AnyElement> = Vec::new();
+        for shown in &rows {
+            lines.push(self.agent_page_start_row(data, shown, cx));
+            if matches!(shown.part, model::Part::Model) {
+                lines.extend(self.agent_page_model_lines(data, window, cx));
+            }
+        }
         let mut notes: Vec<(&'static str, String)> = model::note(data.vendor, &rows).map(|words| ("agent-page-starts-note", words)).into_iter().collect();
         // Opened from a Thread of this agent, the page says what a Thread does with a change: the one that runs keeps what it began with (the `This Thread uses` lines are what that is). The
         // note above has the same sentence for a model that is given at the start, and the page does not say it twice; an agent with no row has no change to say it of.
@@ -347,6 +354,9 @@ impl SettingsView {
                 let editable = if control.editable { "menu" } else { "said" };
                 out.push_str(&format!("    start {}: {} | {} | {kind} {names} | {} | {}\n", control.part.slug(), control.chip(), control.source.words(title), editable, choices.join(", ")));
             }
+        }
+        if rows.iter().any(|row| matches!(row.part, model::Part::Model)) {
+            out.push_str(&self.agent_page_texts_describe(data));
         }
         if let Some(words) = model::note(data.vendor, &rows) {
             out.push_str(&format!("    start note: {words}\n"));
