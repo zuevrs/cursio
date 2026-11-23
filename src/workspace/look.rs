@@ -223,7 +223,8 @@ impl Workspace {
     }
 
     /// The fields that something keeps while it is open are told of the new scheme: the name of a tab (in the strip, in the menu of marks and
-    /// in the Sessions card), the name of a new file, the title of a pull request, the query that picks a branch and the address of the browser.
+    /// in the Sessions card), the name of a new file, the title of a pull request, the query that picks a branch, the words of the find in a
+    /// change that is looked at, and the address of the browser.
     /// Each was made in the scheme of its moment and told of nothing, so a window that went from light to dark with one of them open drew its ink
     /// in the old scheme (b304).
     fn fields_dress(&self, theme: Theme, cx: &mut Context<Self>) {
@@ -237,7 +238,8 @@ impl Workspace {
             .chain(naming.iter())
             .chain(self.files.card.new_entry.iter().map(|entry| &entry.field))
             .chain(ship.sheet.iter().map(|sheet| &sheet.title))
-            .chain(ship.branch_menu.iter().map(|menu| &menu.query));
+            .chain(ship.branch_menu.iter().map(|menu| &menu.query))
+            .chain(self.files.card.peek.iter().filter_map(|peek| peek.find_field()));
         for field in fields {
             field.update(cx, |field, cx| field.set_theme(theme, cx));
         }

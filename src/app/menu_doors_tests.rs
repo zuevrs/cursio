@@ -35,7 +35,18 @@ const LONE: [(&str, &str, &str); 22] = [
     ("Copy Version Info", "Copy version info", "the palette"),
 ];
 
-/// The labels of the lines of a list of menus, with the submenus read as well.
+/// The submenus of choices in the View menu (b3181): each line of one is a way of picking what the submenu names, ticked while it is the one in force, so it is no command of its own
+/// and `LONE` does not list it line by line (the lines of the colour schemes are as many as the picker has). The submenu is listed here with the palette row that is its door on Windows
+/// (the other half of that row, or the picker it opens, does the other ways; Settings, Appearance has a row for each choice too) and the way in words. A new submenu is added here, and
+/// the test of the lines below reads the rest.
+const CHOICES: [(&str, &str, &str); 4] = [
+    ("Color Scheme", "Change theme...", "the palette's picker of looks, which lists every scheme"),
+    ("Tabs", "Put the tabs at the bottom", "the palette (Put the tabs at the top, and the two about the tab list's side, are its other ways), and the row Tab position of Settings"),
+    ("Pane Style", "Use compact pane heads", "the palette (Use comfortable pane heads is its other way), and the row of Settings"),
+    ("Interface Style", "Change interface style...", "the palette's page of the two styles, and the row of Settings"),
+];
+
+/// The labels of the lines of a list of menus, with the submenus read as well, but for the submenus of choices (`CHOICES`), whose lines are not commands of their own.
 fn labels(items: &[OwnedMenuItem], lone: &mut Vec<String>) {
     for item in items {
         match item {
@@ -44,7 +55,11 @@ fn labels(items: &[OwnedMenuItem], lone: &mut Vec<String>) {
                     lone.push(name.clone());
                 }
             }
-            OwnedMenuItem::Submenu(menu) => labels(&menu.items, lone),
+            OwnedMenuItem::Submenu(menu) => {
+                if !CHOICES.iter().any(|(name, _, _)| menu.name.as_ref() == *name) {
+                    labels(&menu.items, lone)
+                }
+            }
             OwnedMenuItem::Separator | OwnedMenuItem::SystemMenu(_) => {}
         }
     }
@@ -69,6 +84,35 @@ fn every_line_of_the_menus_that_no_row_of_the_key_table_runs_has_a_door_on_windo
         assert!(way.split_whitespace().count() >= 2, "{label}: the way is said in words");
         if !title.is_empty() {
             assert_eq!(Command::ALL.iter().filter(|row| row.title() == title).count(), 1, "{label}: the palette has one row, `{title}`");
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn each_submenu_of_choices_is_listed_with_its_door_on_windows_and_is_made_of_ways_to_pick(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        set_menus(cx);
+    });
+    let menus = cx.read(|cx| cx.get_menus()).expect("menus installed");
+    let view = menus.iter().find(|menu| menu.name.as_ref() == "View").expect("the View menu");
+    for (name, title, way) in CHOICES {
+        let found = view.items.iter().find_map(|item| match item {
+            OwnedMenuItem::Submenu(menu) if menu.name.as_ref() == name => Some(menu),
+            _ => None,
+        });
+        let menu = found.unwrap_or_else(|| panic!("{name} is not a submenu of the View menu"));
+        assert!(menu.items.len() >= 2, "{name}: a choice has two ways at least");
+        assert!(menu.items.iter().all(|item| matches!(item, OwnedMenuItem::Action { .. })), "{name}: every line is a way to pick");
+        assert!(way.split_whitespace().count() >= 2, "{name}: the way is said in words");
+        assert_eq!(Command::ALL.iter().filter(|row| row.title() == title).count(), 1, "{name}: the palette has one row, `{title}`");
+    }
+    // A submenu that is not listed would have its lines counted as lone ones by the test above; one that is gone from the menu is taken out of the list.
+    for menu in &menus {
+        for item in &menu.items {
+            if let OwnedMenuItem::Submenu(sub) = item {
+                assert!(CHOICES.iter().any(|(name, _, _)| sub.name.as_ref() == *name), "{} > {}: a submenu that no list accounts for", menu.name, sub.name);
+            }
         }
     }
 }

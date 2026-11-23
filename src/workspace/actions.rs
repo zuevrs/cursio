@@ -107,6 +107,8 @@ impl Workspace {
             Command::ToggleOnlyOnline => cx.emit(WorkspaceEvent::Setting(Pick::ComputersOnlyOnline(!self.config.computers_only_online))),
             // The tabs that are `hidden` come by hand (`tabs_hidden.rs`, his A1046b).
             Command::RevealTabs => self.reveal_the_tabs(cx),
+            // The files that the Terminal in front names, in the system's panel (`quick_look.rs`, b3544).
+            Command::QuickLook => self.quick_look(cx),
             Command::ToggleActivity => self.toggle_activity(cx),
             Command::ChangeInterfaceStyle => self.open_styles(window, cx),
             Command::Bigger => self.apply_font_size(self.font_size + FONT_STEP, cx),
@@ -654,6 +656,10 @@ impl Workspace {
     /// behind it is not drawn, and a bar that opened there would take the keyboard to a place that is not on the screen (the palette's Find,
     /// and the key with the keyboard outside the Thread, came here).
     fn open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A change that is looked at over the panes covers them and has a bar of its own (b3573); one that cannot be searched leaves the key to the pane.
+        if self.peek_find_open(window, cx) {
+            return;
+        }
         if let Some(chat) = self.focused_pane().filter(|pane| pane.shows_chat()).and_then(|pane| pane.chat.clone()) {
             chat.update(cx, |chat, cx| chat.find_by_key(window, cx));
             return;
@@ -668,6 +674,10 @@ impl Workspace {
     /// The next match in the focused pane, toward older text or newer; with
     /// no find bar open, it opens.
     fn find_step(&mut self, older: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // The next match of a change that is looked at over the panes goes down the change (the key that says `older` goes forward in it).
+        if self.peek_find_step(older, window, cx) {
+            return;
+        }
         if let Some(chat) = self.focused_pane().filter(|pane| pane.shows_chat()).and_then(|pane| pane.chat.clone()) {
             chat.update(cx, |chat, cx| chat.find_step_by_key(older, window, cx));
             return;

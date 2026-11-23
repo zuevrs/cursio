@@ -54,6 +54,7 @@ use std::time::{Duration, Instant};
 
 mod app_link;
 mod echo;
+mod quick_look;
 pub(crate) mod file_drag;
 mod smooth;
 
@@ -4360,3 +4361,6 @@ mod paste_words_tests;
 // The find bar's two switches, `Aa` and `.*` (b1715).
 #[cfg(all(test, feature = "offscreen"))]
 mod find_toggles_window_tests;
+// What the screen of a Terminal names for Quick Look (b3544).
+#[cfg(all(test, feature = "offscreen"))]
+mod quick_look_window_tests;

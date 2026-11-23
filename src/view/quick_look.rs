@@ -1,0 +1,36 @@
+//! What a pane's screen names for Quick Look (`quicklook`, b3544): the rows that are drawn now, read as the lines they belong to, and whether the pane's paths are this Mac's.
+
+use super::*;
+use crate::lines;
+use crate::quicklook::{self, Seen};
+
+impl TerminalView {
+    /// The files that the screen of this pane names, as it is drawn now: the rows of the screen (scrolled back or not), each logical line once however many rows it wraps over,
+    /// less the row that stands for a fold, which has no text of its own. A pane of another computer, or one whose program is the way to another computer, has paths that are
+    /// that computer's (`Seen::Elsewhere`), as a Command-click on one of them opens nothing either.
+    pub(crate) fn quick_look_found(&self, cx: &App) -> Seen {
+        let terminal = self.terminal.read(cx);
+        if self.far.is_some() || terminal.process.as_deref().is_some_and(links::paths::is_a_way_to_another_computer) {
+            return Seen::Elsewhere;
+        }
+        let term = terminal.term.lock();
+        let offset = term.grid().display_offset() as i32;
+        let mut starts: Vec<i32> = Vec::new();
+        let mut texts: Vec<Vec<char>> = Vec::new();
+        for row in 0..alacritty_terminal::grid::Dimensions::screen_lines(term.grid()) {
+            if self.fold.as_ref().is_some_and(|screen| matches!(screen.rows.get(row), Some(Shown::More(_)))) {
+                continue;
+            }
+            let start = lines::line_start(&term, Line(self.line_on_row(row, offset)));
+            if starts.contains(&start.0) {
+                continue;
+            }
+            starts.push(start.0);
+            let mut logical = lines::Logical::default();
+            lines::read_line(&term, start, &mut logical);
+            texts.push(logical.chars());
+        }
+        let project = terminal.cwd.as_deref().and_then(links::paths::project_of);
+        quicklook::found_in(&texts, terminal.cwd.as_deref(), project.as_deref())
+    }
+}

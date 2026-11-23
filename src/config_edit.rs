@@ -685,6 +685,9 @@ pub enum Pick {
     /// A computer of the list is called by another name (Settings, Computers, `Rename`): the file follows (`Change::RenameMachine`), and the window that has the computer open
     /// opens it again under the new name, with the layout it had.
     RenameMachine { from: String, to: String },
+    /// Whether the card that lists what the next key does stands while a prefix or the first chord of a sequence is waited for (`chain_hints`,
+    /// `workspace/chain_hint.rs`).
+    ChainHints(bool),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -1159,6 +1162,7 @@ impl Pick {
             Pick::BrowserZoom(percent) => one("", "browser_zoom", Setting::Int(i64::from(*percent))),
             Pick::ShowIgnoredFiles(on) => one("", "show_ignored_files", Setting::Bool(*on)),
             Pick::MergeDropAgentLine(on) => one("", "merge_drop_agent_line", Setting::Bool(*on)),
+            Pick::ChainHints(on) => one("", "chain_hints", Setting::Bool(*on)),
         }
     }
 

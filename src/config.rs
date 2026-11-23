@@ -4489,6 +4489,10 @@ pub struct Config {
     /// The key that opens a chain of two, as tmux's `Ctrl+B` does (`keymap_prefix = "ctrl-b"`): after it, the next key within a second and a
     /// half runs a command (`keymap/chains.rs`, `keymap/listen.rs`). Not said, chains are off and no key changes. `Config::parse` copies it to `keys.prefix`.
     pub keymap_prefix: Option<String>,
+    /// Whether the card that lists what the next key does stands at the foot of the panes while a prefix (`keymap_prefix`) or the first chord of a
+    /// sequence (`cmd-k>cmd-s`) is waited for (`workspace/chain_hint.rs`). On unless the file says `false`. Off draws no card and changes nothing
+    /// else: the wait is the same and the next key still runs its command. Settings, Keyboard has the switch `Key sequence hints`.
+    pub chain_hints: bool,
     /// With `theme = "auto"`, the look worn while the system is light, and the one worn while it is dark: the id of a named look, as
     /// `theme` says it. The window follows the system between the two while it is open; a side not said (or an id that is no scheme) is
     /// Cursio's own for it, so with neither said it follows between Cursio's own two. A named `theme` ignores both.
@@ -4823,6 +4827,7 @@ impl Default for Config {
             projects: project::Projects::default(),
             keys: KeysConfig::default(),
             keymap_prefix: None,
+            chain_hints: true,
             theme_light: ThemeChoice::Auto,
             theme_dark: ThemeChoice::Auto,
             terminal_command: String::new(),
@@ -5744,6 +5749,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # the window are listed whether or not they are connected, and one quiet line at the foot of the list says how many are left out. Settings,
 # Computers, "Only online" and the palette's "Show only online computers" and "Show every computer" write this.
 # computers_only_online = false
+
+# Whether the card that lists what the next key does stands at the foot of the panes while a prefix (keymap_prefix), or the first key of a
+# sequence such as "cmd-k>cmd-s" in [keys], is waited for. false draws no card and changes nothing else: the wait is the same and the next key
+# still runs its command. Settings, Keyboard, "Key sequence hints" writes this.
+# chain_hints = true
 
 # [font]
 # The family of the panes. Left out, it is SF Mono where this Mac has it and Menlo where it has not; a family named here stays.
@@ -10400,3 +10410,6 @@ mod rename_state_tests;
 // `notifications.working_tone` and the three like it: which of the eight sounds each state plays (b3507).
 #[cfg(test)]
 mod tone_picks_tests;
+// `chain_hints` (b3178): the card that lists what the next key does, on unless the file says `false`; the key, what Settings writes, the template and the reference.
+#[cfg(test)]
+mod chain_hints_tests;

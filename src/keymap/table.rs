@@ -282,6 +282,8 @@ pub static ROWS: &[Row] = &[
     // no archive waits for goes on to the pane or the field that has the keyboard (`Workspace::on_undo_archive`). The field of a Thread and every other field
     // keep their own Command-Z, which is bound in a context deeper than the window's.
     row("undo-archive", tr_const!("Undo the last archive"), Group::App, || Box::new(UndoArchive), &[at(WORKSPACE, &["cmd-z"])]),
+    // The files that the screen of the Terminal in front names, in the system's Quick Look panel (`quicklook.rs`, b3544); the same key again puts the panel away.
+    row("quick-look", "Quick Look the links on the screen", Group::GoTo, || Box::new(QuickLook), &[at(WORKSPACE, &["cmd-y"])]),
 ];
 
 /// The contexts that keep Tab for themselves: the window root binds Tab and Shift-Tab to move the focus, and a terminal needs them as plain keys,

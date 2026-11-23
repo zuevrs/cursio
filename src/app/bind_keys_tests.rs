@@ -94,8 +94,10 @@ fn the_old_list_is_the_one_the_task_dumped() {
     // each put where the table binds it: `cmd-n` for New Thread, `cmd-e` for Show what changed and `alt-cmd-enter` for Pop out pane (the last two with their quiet line in the
     // Palette), `ctrl-cmd-i` for Insert recent path (not quiet, so one line), `ctrl-cmd-f` for the full screen and `cmd-enter` for the split along the longer side of a
     // terminal pane: 238 + 8 = 246, and the last line is still the one that it always was, eight places later.
+    // Mended again to the new fact in b3544 (Quick Look of the links on the screen): two lines more, `cmd-y` for Quick Look in the Workspace and its quiet line in the
+    // Palette, put beside the F6 lines: 246 + 2 = 248, and the last line is still the one that it always was, two places later.
     let lines: Vec<&str> = OLD_KEYS.lines().collect();
-    assert_eq!(lines.len(), 246);
+    assert_eq!(lines.len(), 248);
     assert_eq!(lines[0], "cmd-q\tcursio::Quit\t");
-    assert_eq!(lines[245], "escape\tcursio::OfferClose\tOffering > Input");
+    assert_eq!(lines[247], "escape\tcursio::OfferClose\tOffering > Input");
 }

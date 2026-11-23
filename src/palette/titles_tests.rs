@@ -10,7 +10,9 @@ use super::*;
 /// `Worktree` are, and the plan of the row names it so; the pin is mended to that one new fact.
 /// `Browser` joined the list in build294 for `New Browser tab`: the Browser is a kind of tab as the Terminal and the Thread are, and the window's word for the kind is
 /// written with its capital as theirs are; the pin is mended to that one new fact.
-const KEEP: &[&str] = &["Cursio", "Cursio's", "Cursor", "Zed", "VS", "Code", "Thread", "Threads", "Terminal", "ID", "PR", "Worktree", "MCP", "Manager", "Browser"];
+/// `Look` joined the list in b3544 for `Quick Look the links on the screen`: Quick Look is the name of the system's own panel and is written with both capitals as the
+/// system writes it, so the pin is mended to that one new fact.
+const KEEP: &[&str] = &["Cursio", "Cursio's", "Cursor", "Zed", "VS", "Code", "Thread", "Threads", "Terminal", "ID", "PR", "Worktree", "MCP", "Manager", "Browser", "Look"];
 
 /// The words of `title` after the first that begin with a capital and are not on the list above.
 fn capitals_in(title: &str) -> Vec<&str> {

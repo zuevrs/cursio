@@ -21,7 +21,9 @@ impl Workspace {
     /// The chip, over the panes, or nothing. `area` is where the panes are. It fades in (`CHIP_IN`), where motion is wanted (`widgets::moves()`); where it is not, it is whole in
     /// the first frame of the wait.
     pub(super) fn render_chain_hint(&self, area: Rect, window: &Window) -> Option<gpui_kit::AnyElement> {
-        let Some(hint) = listen::hint(window.window_handle()) else {
+        // `chain_hints = false` leaves the wait as it is (`keymap::listen` holds it and the next key still runs its command): only the card is not drawn.
+        let hint = self.config.chain_hints.then(|| listen::hint(window.window_handle())).flatten();
+        let Some(hint) = hint else {
             probe::forget_named("chain-hint");
             return None;
         };
@@ -30,9 +32,9 @@ impl Workspace {
     }
 
     /// What a script reads of the chip: the prefix and what each key after it does (`prefix hint:`), or the chords of a sequence that were pressed
-    /// and what each key after them does (`sequence hint:`), or nothing when no wait is on.
+    /// and what each key after them does (`sequence hint:`), or nothing when no wait is on or the hints are switched off (`chain_hints`), as no card is drawn then.
     pub(super) fn chain_hint_report(&self) -> String {
-        match listen::hint_anywhere() {
+        match listen::hint_anywhere().filter(|_| self.config.chain_hints) {
             Some(hint) => format!(
                 "{} hint: {} then {}\n",
                 if crate::keymap::live::armed().prefix.as_ref() == Some(&hint.prefix) { "prefix" } else { "sequence" },
@@ -120,14 +122,21 @@ mod fade_tests {
 
     /// A window of one pane (a stand-in: nothing runs in it) with the sequence bound as the app binds keys. No wait is on.
     fn opened(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle) {
+        let (guard, handle, _workspace) = opened_with(cx, true);
+        (guard, handle)
+    }
+
+    /// The same window, with the hints (`chain_hints`) on or off, and the window's model for what a script would read of it.
+    fn opened_with(cx: &mut TestAppContext, hints: bool) -> (crate::probe::WindowGuard, AnyWindowHandle, gpui_kit::Entity<Workspace>) {
         listen::reset();
-        let (guard, handle, _workspace) = window(cx, |window, cx| {
+        let (guard, handle, workspace) = window(cx, |window, cx| {
             let mut ws = quiet_workspace(window, cx);
+            ws.config.chain_hints = hints;
             tab_of(&mut ws, &[1], "chain-hint", window, cx);
             ws
         });
         cx.update(|cx| crate::app::bind_keys_with(cx, &sequence()));
-        (guard, handle)
+        (guard, handle, workspace)
     }
 
     /// A frame is drawn, and how clear the chip was in it: none where no chip stood in the frame.
@@ -175,5 +184,29 @@ mod fade_tests {
             cx.set_reduce_motion(false);
             widgets::follow_the_system(cx);
         });
+    }
+
+    /// `chain_hints = false` (b3178): the first chord of the sequence is pressed and the wait for the next one is on as ever, but no card is drawn and a script
+    /// reads no hint.
+    #[gpui_kit::test]
+    fn with_the_hints_off_the_wait_is_on_and_no_card_is_drawn(cx: &mut TestAppContext) {
+        let _clock = widgets::step_clock_in_test();
+        let (_guard, handle, workspace) = opened_with(cx, false);
+        cx.simulate_keystrokes(handle, "ctrl-a");
+        assert!(listen::hint_anywhere().is_some(), "the wait for the next chord is on, whatever the card does");
+        assert_eq!(clear(cx, handle), None, "the hints are off: no card in the frame");
+        assert_eq!(workspace.read_with(cx, |ws, _| ws.chain_hint_report()), "", "and a script reads none");
+        cx.simulate_keystrokes(handle, "escape");
+        assert!(listen::hint_anywhere().is_none(), "Esc ends the wait, card or none");
+    }
+
+    /// The same window with the hints on (the default) draws the card for the wait and a script reads it.
+    #[gpui_kit::test]
+    fn with_the_hints_on_the_card_stands_and_a_script_reads_it(cx: &mut TestAppContext) {
+        let _clock = widgets::step_clock_in_test();
+        let (_guard, handle, workspace) = opened_with(cx, true);
+        cx.simulate_keystrokes(handle, "ctrl-a");
+        assert!(clear(cx, handle).is_some(), "the card stands while the next chord is waited for");
+        assert!(workspace.read_with(cx, |ws, _| ws.chain_hint_report()).starts_with("sequence hint:"), "and a script reads it");
     }
 }

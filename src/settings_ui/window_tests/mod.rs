@@ -568,3 +568,5 @@ mod dictation_language_rows;
 mod dictation_input_row;
 // The four rows of what each state sounds like, with a Play button for each, under the grid of the Notifications page (b3507).
 mod sound_tone_rows;
+// The switch `Key sequence hints` of the Keyboard page (b3178): on until the file says `chain_hints = false`, and a press picks the other end.
+mod chain_hints_row;

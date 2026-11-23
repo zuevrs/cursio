@@ -660,6 +660,11 @@ impl Workspace {
                     Command::CopyPaneNumber => front.is_some_and(|tab| self.panes.contains_key(&tab.focused)),
                     // The list is drawn over the panes of a window that has a tab: the window with none draws no overlay (`empty_window::NOT_HEARD`).
                     Command::Notices => front.is_some(),
+                    // A Terminal's screen is what it reads: a Thread and the Browser have none, and a Windows palette has no such panel (`Command::only_on_a_mac`).
+                    Command::QuickLook => {
+                        command.listed_when(crate::os_words::windows_words())
+                            && front.and_then(|tab| self.panes.get(&tab.focused)).is_some_and(|pane| !pane.shows_chat() && pane.browser.is_none())
+                    }
                     // A manager is an agent that the person marked: the mark is offered for an agent that has none, and its taking away
                     // and its brief for one that has.
                     Command::MakeManager => front.is_some_and(|tab| self.can_make_manager(tab.focused, cx)),

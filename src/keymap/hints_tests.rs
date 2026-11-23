@@ -10,8 +10,9 @@ use crate::palette::Command;
 /// the two that move a tab a row up and down in the list at the side (build96, t5) and Back and Forward (build99, t1) and F6 and Shift-F6 (build99, t2), whose keys were new then,
 /// and the last two, Go to your previous message and Go to your next message (the walk between a person's messages in a Thread): the Terminal's two prompt keys in the Thread's
 /// own context. The last two of all, Enter full screen and Insert recent path, had no key when this list was written and the table has given each one since: mended to the new fact,
-/// they were in the list of the commands with none (`a_command_that_had_no_keys_still_has_none` reads this list).
-const OLD: [(Command, &str); 63] = [
+/// they were in the list of the commands with none (`a_command_that_had_no_keys_still_has_none` reads this list). The one more of b3544, Quick Look the links on the screen, is
+/// the same: it had no key and the table gives it Command-Y, so the pin is mended to that new fact and the command stands in this list now.
+const OLD: [(Command, &str); 64] = [
     (Command::NewTab, "⌘T"),
     (Command::SplitRight, "⌘D"),
     (Command::SplitDown, "⇧⌘D"),
@@ -75,6 +76,7 @@ const OLD: [(Command, &str); 63] = [
     (Command::ThreadNextPrompt, "⌘↓"),
     (Command::ToggleFullScreen, "⌃⌘F"),
     (Command::InsertRecentPath, "⌃⌘I"),
+    (Command::QuickLook, "⌘Y"),
 ];
 
 #[test]

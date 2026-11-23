@@ -10,6 +10,7 @@ use crate::theme::Theme;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{App, ClickEvent, Div, InteractiveElement, Keystroke, MouseButton, ParentElement, Stateful, StatefulInteractiveElement, Styled, Window, div, svg};
 use regex::{Regex, RegexBuilder};
+use std::ops::Range;
 
 /// How the words of a find bar are read: the three switches. The default is what a bar did before them: the letters as typed, a capital and its
 /// small letter alike, a match anywhere, even inside a longer word.
@@ -229,6 +230,57 @@ impl Matcher {
             How::Pattern { regex, whole } => regex.find_iter(text).any(|hit| !hit.is_empty() && (!*whole || stands_alone_in(text, hit.start(), hit.end()))),
         }
     }
+
+    /// Where `text` says the words: the byte places of each match, in order, none inside another (the next is looked for after the last one ends). A bar that lights the
+    /// words in a line asks this, where `says` only tells that the line has them. Letters are compared one for one, so a letter written as itself in the text and as a letter
+    /// and its mark in the words (`says` reads both as one) is said by `says` and may have no place here: the caller lights the whole line for such a text.
+    pub fn spans(&self, text: &str) -> Vec<Range<usize>> {
+        match &self.how {
+            How::Nothing | How::Invalid => Vec::new(),
+            How::Exact(needle) => text.match_indices(needle.as_str()).map(|(start, found)| start..start + found.len()).collect(),
+            How::Folded(needle) => spans_of(text, &needle.chars().collect::<Vec<char>>(), true, false),
+            How::Whole { needle, folded } => spans_of(text, needle, *folded, true),
+            How::Pattern { regex, whole } => regex
+                .find_iter(text)
+                .filter(|hit| !hit.is_empty() && (!*whole || stands_alone_in(text, hit.start(), hit.end())))
+                .map(|hit| hit.range())
+                .collect(),
+        }
+    }
+}
+
+/// The places of `needle` in `text`, one letter for one (`folded`: each letter of the text is made small before it is compared), none inside another; with `whole`
+/// only where the match stands by itself (`stands_alone`).
+fn spans_of(text: &str, needle: &[char], folded: bool, whole: bool) -> Vec<Range<usize>> {
+    let mut spans = Vec::new();
+    if needle.is_empty() {
+        return spans;
+    }
+    let mut next = 0;
+    for (start, first) in text.char_indices() {
+        if start < next {
+            continue;
+        }
+        let mut chars = text[start..].chars();
+        let mut length = 0;
+        let mut last = first;
+        let said = needle.iter().all(|&want| {
+            let Some(got) = chars.next() else { return false };
+            last = got;
+            length += got.len_utf8();
+            (if folded { fold(got) } else { got }) == want
+        });
+        if !said {
+            continue;
+        }
+        let end = start + length;
+        if whole && !stands_alone(text[..start].chars().next_back(), first, last, text[end..].chars().next()) {
+            continue;
+        }
+        spans.push(start..end);
+        next = end;
+    }
+    spans
 }
 
 /// Whether `text` has `needle` in it where it stands by itself (`folded`: each letter of the text is made small before it is compared).
@@ -259,6 +311,8 @@ fn says_whole(text: &str, needle: &[char], folded: bool) -> bool {
 pub enum Bar {
     Terminal,
     Thread,
+    /// The bar under the head of a change that is looked at over the panes (b3573).
+    Diff,
 }
 
 impl Bar {
@@ -270,6 +324,9 @@ impl Bar {
             (Bar::Thread, Switch::Case) => "chat-find-case",
             (Bar::Thread, Switch::Word) => "chat-find-word",
             (Bar::Thread, Switch::Regex) => "chat-find-regex",
+            (Bar::Diff, Switch::Case) => "peek-find-case",
+            (Bar::Diff, Switch::Word) => "peek-find-word",
+            (Bar::Diff, Switch::Regex) => "peek-find-regex",
         }
     }
 
@@ -277,6 +334,7 @@ impl Bar {
         match self {
             Bar::Terminal => "find-empty",
             Bar::Thread => "chat-find-empty",
+            Bar::Diff => "peek-find-empty",
         }
     }
 }
@@ -340,3 +398,5 @@ pub fn empty_button(bar: Bar, theme: Theme) -> Stateful<Div> {
 
 #[cfg(test)]
 mod matcher_tests;
+#[cfg(test)]
+mod spans_tests;

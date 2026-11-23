@@ -102,6 +102,7 @@ const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     ("src/plugin_host.rs", 1, "named", "`apply_effects` runs the program that a plugin asked the host to run, in the plugin's folder and with a scrubbed environment"),
     ("src/plugin_install.rs", 1, "git", "`run_git_command` runs `disk::git()`, and nothing where none was found (it was the bare name `git` until fix114)"),
     ("src/pty.rs", 1, "shell", "`spawn_shell` runs the shell that its caller chose for the pane"),
+    ("src/quicklook.rs", 1, "root", "`start` runs `/usr/bin/qlmanage -p` on a Mac, the system's own program for its Quick Look panel, with the absolute paths of files that are there"),
     ("src/region.rs", 2, "root", "`ask_to_record` runs `/usr/bin/open` and `take` the `/usr/sbin/screencapture` that `capture_command` names"),
     ("src/remote.rs", 3, "remote", "`ssh_command`, `exec_with` and `connect_with` run the `program` that their callers pass, which is `remote::program()`"),
     // Mended to the new fact: `make_zip` is the zip of `write`, and where there is no `zip` a Windows PC has the `tar.exe` that it brings, which writes a zip for a name that ends in `.zip`.

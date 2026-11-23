@@ -89,6 +89,7 @@ pub(super) const NOT_HEARD: &[(&str, &str)] = &[
     ("DecreaseFontSize", "the text of the terminals: there is no terminal to show it"),
     ("ResetFontSize", "the text of the terminals: there is no terminal to show it"),
     ("OpenFind", "there is no pane to search"),
+    ("QuickLook", "there is no pane to read the links of"),
     ("FindNext", "there is no pane to search"),
     ("FindPrevious", "there is no pane to search"),
     ("ClearScreen", "a terminal's own action: there is no terminal"),
@@ -186,6 +187,10 @@ impl Workspace {
             .on_action(cx.listener(Self::on_open_sessions))
             .on_action(cx.listener(Self::on_new_thread))
             .on_action(cx.listener(Self::on_customize_view))
+            .on_action(cx.listener(Self::on_place_tabs))
+            .on_action(cx.listener(Self::on_pick_scheme))
+            .on_action(cx.listener(Self::on_style_panes))
+            .on_action(cx.listener(Self::on_style_interface))
             // The ear of the pill (`chrome_pill.rs`): the pointer at the top right corner, a press, the pointer leaving; none unless the buttons are asked to show on hover, and none
             // on a Mac, whose buttons this window leaves where they are.
             .children(crate::caption::windows_window().then(|| self.chrome_ears(cx)).flatten())
