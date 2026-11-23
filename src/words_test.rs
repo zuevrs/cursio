@@ -1512,7 +1512,9 @@ mod translations {
         // `tr_f!` and `tr_const!`, and three nouns that were put into a sentence (`much` and `many`, `effort` and `mode`) are whole sentences now, which is three texts more; what stays bare there is the
         // engine's own words that other code reads back in English (the protocol of the Thread's notes, listed with their readers in `src/editor/language_tests.rs`), the variables of the environment, the
         // keys of the JSON, the names of fonts, libraries and registry values, the names of the browsers and the log line of the backdrop: 901 to 761; and 1 more where the six slices met main (2026-11-22, `orb_i18n_batch`: the scanner said 762, a bare text that main's files gained): the row is 762.
-        ("Other window files", 762),
+        // Raised by 2 with `font_smoothing.rs` (b2899): the name of the preference that macOS reads for the smoothing of text (`AppleFontSmoothing`) and the one that Cursio leaves behind to say that it set
+        // that preference itself (`CursioSetFontSmoothing`) are names for the system's calls and no text of the window, so no `tr!` can hold them, as with the class names of b2608: 762 to 764 (the scanner of this file said so).
+        ("Other window files", 764),
         ("Palette", 24),
         // MENDED to the new fact (design58_rail_modern_look over b1663): the card's old caption (`hint_of`), the line of facts and the glyph buttons' tips went out with the new head, chips and foot; the eight texts of the old caption that b1663 had moved to the table of keys leave only once, so the row is the pick's own count, 360 to 356, which is 4 above the 352 that stood before it.
         // Lowered by 7 with the one folded row over what stands under an agent (his A991g, 2026-11-18): the block `Agents`, its rows and the line of the subagents that a turn started went out of the card, and what the
