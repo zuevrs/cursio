@@ -256,6 +256,9 @@ pub(super) struct Peek {
     /// read once and only read: no comment goes on its lines, no piece of it goes to the index, and it is not read again, for a turn does
     /// not change.
     pub(super) turn: Option<u32>,
+    /// The hash of the commit that this change is of (`card_peek_commit`), none for a change of the working tree and for one of an older turn. It is read once and only read,
+    /// as a turn's is: no comment goes on its lines and no piece of it goes to the index.
+    pub(super) commit: Option<String>,
     /// What the change that is shown comes to as one number (`Looked::print`), kept with it so that a viewed file's change is folded without
     /// its lines being read again at each frame.
     pub(super) print: Option<super::card::viewed::Print>,
@@ -264,6 +267,11 @@ pub(super) struct Peek {
 }
 
 impl Peek {
+    /// The change is of something that is over, an older turn or a commit: it is only looked at.
+    pub(super) fn past(&self) -> bool {
+        self.turn.is_some() || self.commit.is_some()
+    }
+
     /// What was read of the change is what is shown now.
     fn see(&mut self, looked: Looked) {
         self.print = looked.print();
@@ -305,6 +313,8 @@ const NOT_TEXT: &str = "It is not text: git says only that it differs.";
 /// What is said over a change whose every changed line differs from its other side in whitespace only: the lines are drawn as git has them, and
 /// a person who looks for what changed is told at once that no letter of it did.
 const ONLY_WHITESPACE: &str = tr_const!("Only whitespace changed: the letters are the same.");
+/// What is said of a file that a commit touched where no line of it changed in a way that can be shown (a change of mode, a file that was moved as it was).
+const NOT_IN_LINES: &str = tr_const!("That commit changed this file in no line that can be shown.");
 
 /// Whether a change is nothing but whitespace: something was put in or taken out, and what is left of the lines of each side once every space, tab
 /// and line end is dropped is the same (an indent that moved, a blank line that went, two lines joined or one split). A change with a letter on one
@@ -491,6 +501,24 @@ fn look_scoped(place: &ship::Place, root: &Path, path: &str, scope: gitops::Scop
     }
 }
 
+/// What one commit did to one file, read where the project is: the lines it put in and took out. It is what `cursio git diff --commit HASH -- FILE` says, so it is read in the
+/// same way on another computer.
+fn look_commit(place: &ship::Place, root: &Path, oid: &str, path: &str) -> Looked {
+    match ship::ask(place, root, &ship::Do::CommitPatch { oid: oid.to_string(), path: path.to_string() }) {
+        Ok(value) => {
+            let parsed = diff::parse(value.get("diff").and_then(|text| text.as_str()).unwrap_or_default());
+            if parsed.binary {
+                Looked::Said(NOT_TEXT.to_string())
+            } else if parsed.is_empty() {
+                Looked::Said(tr!(NOT_IN_LINES).to_string())
+            } else {
+                Looked::Shown(parsed)
+            }
+        }
+        Err(error) => Looked::Said(error.to_string()),
+    }
+}
+
 /// Reads a change, or the part of it that `scope` says, where the project is.
 pub(in crate::workspace) fn look_part(
     far: Option<&Arc<Far>>,
@@ -571,6 +599,7 @@ impl Workspace {
             scope,
             kit: None,
             turn: None,
+            commit: None,
             print: None,
             more: More::default(),
         });
@@ -615,6 +644,48 @@ impl Workspace {
             scope: None,
             kit: None,
             turn: Some(number),
+            commit: None,
+            print: None,
+            more: More::default(),
+        });
+        self.files_menu = None;
+        window.focus(&self.peek_focus, cx);
+        cx.notify();
+    }
+
+    /// Opens one file of a commit over the panes, from the page of that commit in the Branch view: what the commit did to it, read from git out of the way of the window. It is only
+    /// looked at (see `Peek::commit`).
+    pub(super) fn card_peek_commit(&mut self, root: &Path, oid: &str, path: &str, kind: crate::gitops::Kind, window: &mut Window, cx: &mut Context<Self>) {
+        let Ok((place, _)) = self.ship_target() else { return };
+        let (asked_root, asked_oid, asked_path) = (root.to_path_buf(), oid.to_string(), path.to_string());
+        let (kept_root, kept_oid, kept_path) = (asked_root.clone(), asked_oid.clone(), asked_path.clone());
+        let task = cx.spawn(async move |this, cx| {
+            let looked = cx.background_executor().spawn(async move { look_commit(&place, &asked_root, &asked_oid, &asked_path) }).await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(peek) = this.files.card.peek.as_mut().filter(|peek| peek.commit.as_deref() == Some(kept_oid.as_str()) && peek.root == kept_root && peek.path == kept_path) {
+                    peek.state = looked;
+                    cx.notify();
+                }
+            });
+        });
+        self.files.card.close_preview();
+        self.files.card.peek = Some(Peek {
+            root: root.to_path_buf(),
+            path: path.to_string(),
+            mark: super::card::commit_page::mark(kind),
+            state: Looked::Reading,
+            scroll: ScrollHandle::new(),
+            _reading: Some(task),
+            read_at: Instant::now(),
+            again: None,
+            stale: false,
+            updated: None,
+            _flash: None,
+            writing: None,
+            scope: None,
+            kit: None,
+            turn: None,
+            commit: Some(oid.to_string()),
             print: None,
             more: More::default(),
         });
@@ -643,7 +714,7 @@ impl Workspace {
         let place = self.ship_target().ok().map(|(place, _)| place);
         let every = self.safety_net(PEEK_EVERY);
         let Some(peek) = self.files.card.peek.as_mut() else { return };
-        if peek.turn.is_some() {
+        if peek.past() {
             return;
         }
         if peek.again.is_some() || matches!(peek.state, Looked::Reading) {
@@ -745,8 +816,8 @@ impl Workspace {
     /// under the line, with what was written about the line before in it.
     fn comment_on(&mut self, hunk: usize, line: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(peek) = self.files.card.peek.as_ref() else { return };
-        // The comments are about the lines of the working tree: a turn that is over has none to take.
-        if peek.turn.is_some() {
+        // The comments are about the lines of the working tree: a turn or a commit that is over has none to take.
+        if peek.past() {
             return;
         }
         let Looked::Shown(shown) = &peek.state else { return };
@@ -1037,7 +1108,7 @@ impl Workspace {
             return self.kit_send_selection(window, cx);
         }
         // The notes that went stay on their lines (b2081) and are not what the key hands over: only those that are ready are.
-        let ready = self.files.card.review.as_ref().filter(|review| review.root == peek.root && peek.turn.is_none()).map_or(0, |review| diff::tally(&review.comments).ready());
+        let ready = self.files.card.review.as_ref().filter(|review| review.root == peek.root && !peek.past()).map_or(0, |review| diff::tally(&review.comments).ready());
         if ready > 0 {
             return self.review_send(window, cx);
         }
@@ -1059,7 +1130,7 @@ impl Workspace {
         };
         let target = self.hunk_target(cx);
         let label = target.label();
-        let (here, review_tally) = match self.files.card.review.as_ref().filter(|review| review.root == peek.root && peek.turn.is_none()) {
+        let (here, review_tally) = match self.files.card.review.as_ref().filter(|review| review.root == peek.root && !peek.past()) {
             Some(review) => (
                 review.comments.iter().enumerate().filter(|(_, comment)| comment.path == peek.path).collect::<Vec<_>>(),
                 diff::tally(&review.comments),
@@ -1070,7 +1141,7 @@ impl Workspace {
         let words = send_words(target, label, room);
         let updated = peek.updated.is_some_and(|at| at.elapsed() < UPDATED_FOR);
         let kit = peek.kit.as_ref().filter(|_| matches!(peek.state, Looked::Shown(_)));
-        let hint = kit.is_none() && matches!(peek.state, Looked::Shown(_)) && review_tally.total == 0 && room.hint && peek.turn.is_none();
+        let hint = kit.is_none() && matches!(peek.state, Looked::Shown(_)) && review_tally.total == 0 && room.hint && !peek.past();
         // The arrows go to the next file of the list that the change is of: the changes of the working tree, or, for an older turn, the
         // files of that turn (`peek_neighbour`).
         let parts = Parts::of(area.w, matches!(peek.state, Looked::Shown(_)), updated, hint);
@@ -1337,11 +1408,18 @@ impl Workspace {
     /// rows (the turn is only read, and the arrows stay inside it). The two buttons of the head and the two keys all ask this one function, so
     /// they never differ about where an end is.
     pub(super) fn peek_neighbour(&self, peek: &Peek, forward: bool) -> Option<usize> {
-        let paths: Vec<&str> = match peek.turn {
-            Some(number) => self.turn_files(number)?.iter().map(|file| file.change.path.as_str()).collect(),
-            None => self.files.tree.as_ref()?.changes().iter().map(|change| change.path.as_str()).collect(),
+        let paths: Vec<&str> = match (peek.turn, peek.commit.as_deref()) {
+            (Some(number), _) => self.turn_files(number)?.iter().map(|file| file.change.path.as_str()).collect(),
+            (None, Some(oid)) => self.commit_files(&peek.root, oid)?.iter().map(|file| file.path.as_str()).collect(),
+            (None, None) => self.files.tree.as_ref()?.changes().iter().map(|change| change.path.as_str()).collect(),
         };
         kit::neighbour(&paths, &peek.path, forward)
+    }
+
+    /// The files of the commit that the Branch view's page is open on, in the order of the page: the list that `[` and `]` walk for a file of that commit.
+    pub(super) fn commit_files(&self, root: &Path, oid: &str) -> Option<&[crate::gitops::Changed]> {
+        let viewing = self.files.card.ship.folders.get(root)?.commit.as_ref().filter(|viewing| viewing.oid == oid)?;
+        Some(viewing.got.as_ref()?.as_ref().ok()?.files.as_slice())
     }
 
     /// Whether there is a file before this one and after it, as `[` and `]` count them (`peek_neighbour`).
@@ -1479,8 +1557,8 @@ impl Workspace {
     ) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let (added, removed) = hunk.counts();
-        // A turn that is over is only looked at: its piece is not handed to the agent as if it were what the folder holds now.
-        let past = self.files.card.peek.as_ref().is_some_and(|peek| peek.turn.is_some());
+        // A turn or a commit that is over is only looked at: its piece is not handed to the agent as if it were what the folder holds now.
+        let past = self.files.card.peek.as_ref().is_some_and(Peek::past);
         let button = self
             .send_pill(("peek-send", ix), words, target, self.hunk_help(target, cx))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.send_hunk(ix, window, cx)));
@@ -1828,6 +1906,18 @@ impl Workspace {
             out.push_str(&match &peek.state {
                 Looked::Reading => format!("peek: {} reading\n", peek.path),
                 Looked::Said(text) => format!("peek: {}: {text}\n", peek.path),
+                // A commit that is over has no button, no tip and no part of the index either: only what it did to the file.
+                Looked::Shown(shown) if peek.commit.is_some() => {
+                    let (added, removed) = shown.counts();
+                    format!(
+                        "peek: {} {} +{added} -{removed}, {} hunk{}, commit {}, read only\n",
+                        peek.path,
+                        peek.mark.letter(),
+                        shown.hunks.len(),
+                        if shown.hunks.len() == 1 { "" } else { "s" },
+                        peek.commit.as_deref().unwrap_or_default().chars().take(7).collect::<String>(),
+                    )
+                }
                 // A turn that is over has no button, no tip and no part of the index: only what it did to the file.
                 Looked::Shown(shown) if peek.turn.is_some() => {
                     let (added, removed) = shown.counts();

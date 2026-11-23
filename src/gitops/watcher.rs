@@ -8,7 +8,8 @@
 //! The rules: while a pull request is open and its checks are not done, every 15 seconds at most; otherwise every 2
 //! minutes; after a failure, longer each time it fails again (up to half an hour), and at once for a failure that
 //! will not mend by itself (no `gh`, no sign-in, no GitHub remote); never while the window is hidden; and never two
-//! asks less than 15 seconds apart, however often the person asks for one.
+//! asks less than 15 seconds apart, however often the person asks for one. A branch that only a row of the list of tabs
+//! wants (`set_background`: nobody is looking at it) keeps the 2 minutes while its checks run too.
 
 use super::{Error, Pr, PrState};
 use std::time::{Duration, Instant};
@@ -52,6 +53,9 @@ pub struct Watcher {
     failures: u32,
     /// The person wants it looked at now.
     nudged: bool,
+    /// Nobody is looking at the branch: it is asked about only for a row of the list of tabs that says its pull request. It is asked on the
+    /// quiet pace whatever its checks are doing, so that the folders of a long list do not each ask every 15 seconds.
+    background: bool,
 }
 
 impl Default for Watcher {
@@ -63,7 +67,7 @@ impl Default for Watcher {
 impl Watcher {
     /// A window that is shown, and has not asked yet.
     pub fn new() -> Watcher {
-        Watcher { visible: true, asked: None, in_flight: None, busy: false, failures: 0, nudged: false }
+        Watcher { visible: true, asked: None, in_flight: None, busy: false, failures: 0, nudged: false, background: false }
     }
 
     /// The window is shown, or hidden (minimised, or another desktop): nothing is asked while it is hidden.
@@ -71,10 +75,27 @@ impl Watcher {
         self.visible = visible;
     }
 
+    /// The branch is looked at by nobody (it is in a tab that is not in front), or it is again: a look at one that is not is never sooner than
+    /// the quiet pace, so a branch whose checks run is asked about every 2 minutes and not every 15 seconds until its tab is in front.
+    pub fn set_background(&mut self, background: bool) {
+        self.background = background;
+    }
+
+    /// Whether nobody looks at the branch (`set_background`).
+    pub fn is_background(&self) -> bool {
+        self.background
+    }
+
     /// The person did something that changes the answer (pushed, made a pull request) or asked to look again: ask as
     /// soon as the least wait between two asks allows.
     pub fn nudge(&mut self) {
         self.nudged = true;
+    }
+
+    /// What the ask is about changed under it (a person picked another base to compare the branch with): the next ask is at once, and not only when the least wait between two
+    /// asks is over. An ask that is out is still waited for, unless the window gives it up first (`give_up`).
+    pub fn again(&mut self) {
+        self.asked = None;
     }
 
     /// How long until the next ask is due; zero when it is. None while the window is hidden: not at all.
@@ -88,7 +109,7 @@ impl Watcher {
             return Some(STUCK.saturating_sub(since(sent)));
         }
         let Some(asked) = self.asked else { return Some(Duration::ZERO) };
-        let wait = if self.nudged { BUSY } else { interval(self.busy, self.failures) };
+        let wait = if self.nudged { BUSY } else { interval(self.busy && !self.background, self.failures) };
         Some(wait.saturating_sub(since(asked)))
     }
 
@@ -282,6 +303,21 @@ mod tests {
     }
 
     #[test]
+    fn asking_again_is_at_once_inside_the_least_wait_and_an_ask_that_is_out_is_waited_for_unless_it_is_given_up() {
+        let start = Instant::now();
+        let mut watcher = Watcher::new();
+        asked(&mut watcher, start, &Ok(None));
+        assert!(!watcher.due(start + secs(1)), "a quiet look is two minutes away");
+        watcher.again();
+        assert!(watcher.due(start + secs(1)), "another base was picked: the next look is now, not after the 15 seconds that two asks are kept apart");
+        watcher.begin(start + secs(1));
+        watcher.again();
+        assert!(!watcher.due(start + secs(2)), "an ask that is out is waited for");
+        watcher.give_up();
+        assert!(watcher.due(start + secs(2)), "until the window gives it up, as it does for the old base");
+    }
+
+    #[test]
     fn an_ask_that_is_out_is_not_asked_again_until_it_is_back_or_is_lost() {
         let start = Instant::now();
         let mut watcher = Watcher::new();
@@ -349,5 +385,28 @@ mod tests {
         }
         assert_eq!(hidden_asks, 0);
         assert!(count > 20 && count < 3 * 60 * 60 / 15, "it asked {count} times in 3 hours");
+    }
+
+    #[test]
+    fn a_branch_that_nobody_looks_at_is_asked_on_the_quiet_pace_while_its_checks_run_and_is_quick_again_when_its_tab_comes_to_the_front() {
+        let start = Instant::now();
+        let running = Ok(Some(pr(PrState::Open, &[CheckState::Pending])));
+        let mut watcher = Watcher::new();
+        watcher.set_background(true);
+        asked(&mut watcher, start, &running);
+        assert_eq!(watcher.next_in(start), Some(secs(120)), "a row of the list is no reason to ask every 15 seconds");
+        assert!(!watcher.due(start + secs(119)));
+        assert!(watcher.due(start + secs(120)));
+        // The tab comes to the front while the checks still run: it is asked as a branch that is looked at is, counted from the last ask.
+        watcher.set_background(false);
+        assert_eq!(watcher.next_in(start + secs(10)), Some(secs(5)));
+        assert!(watcher.due(start + secs(20)));
+        // A failure is waited out on the same scale in the background as anywhere, and a hidden window asks nothing either way.
+        let mut failing = Watcher::new();
+        failing.set_background(true);
+        asked(&mut failing, start, &Err(Error::Timeout { secs: 30 }));
+        assert_eq!(failing.next_in(start), Some(secs(240)));
+        failing.set_visible(false);
+        assert_eq!(failing.next_in(start), None);
     }
 }

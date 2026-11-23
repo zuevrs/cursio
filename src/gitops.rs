@@ -36,6 +36,8 @@ mod base_tag_tests;
 #[cfg(test)]
 mod base_tip_tests;
 mod cli;
+/// What one commit changed, for the Branch view's page of a commit (`cursio git diff --commit`).
+mod commit;
 /// A repository brought to this computer by its address, and what the address may be (`Open repository...`, b873).
 pub mod clone;
 #[cfg(test)]
@@ -105,6 +107,10 @@ mod halfway_tests;
 #[cfg(test)]
 mod unhappy_repos2_tests;
 pub use cli::command;
+pub use commit::{commit_changes, commit_patch};
+/// The files of a commit as the window draws its page (`cursio git diff --commit` says them through the command line, which names no type of them).
+#[cfg(feature = "gui")]
+pub use commit::{Changed, Changes};
 pub use graph::{Graph, Lane, graph};
 pub use halfway::{halfway, way_back, words as halfway_words};
 pub use network::Unreachable;
@@ -112,7 +118,7 @@ pub use probe::{Probe, probe};
 /// What the window asks of the command line in this process; the headless server has no window to ask.
 #[cfg(feature = "gui")]
 pub use cli::answer;
-pub use gh::{Check, CheckState, Checks, ItemKind, Mergeable, Pr, PrState, Review, Summary, checks, issue_view, named, pr_create, pr_for_branch, pr_merge, pull_view};
+pub use gh::{Check, CheckState, Checks, ItemKind, Mergeable, Pr, PrState, Review, Summary, checks, issue_view, named, pr_create, pr_for_branch, pr_merge, pr_ready, pull_view};
 /// A merge that leaves the agent's line out of its message (the key `merge_drop_agent_line`): what the merges of a window ask for. `cursio git pr merge` has no config to read the key from, and keeps the message as it is.
 #[cfg(feature = "gui")]
 pub use gh::{MergeAs, pr_merge_with};
@@ -176,6 +182,12 @@ mod config_leak_tests;
 /// The listings that only read (`log`, `branches`) take a person's words, which may hold the characters that their formats end a field and a record with.
 #[cfg(test)]
 mod framing_tests;
+/// Taking a pull request out of draft and back (`pr_ready`, `cursio git pr ready`), against a stand-in `gh`.
+#[cfg(test)]
+mod ready_tests;
+/// The files of a branch read against a branch that a person picked in place of the usual base (`branch_changes_against`, `cursio git branch-status --against`).
+#[cfg(test)]
+mod against_tests;
 
 /// A commit's name: its hash, in full.
 pub type Oid = String;
@@ -285,6 +297,11 @@ pub enum Error {
     TagExists { name: String },
     /// A tag that is not there.
     NoSuchTag { name: String },
+    /// A pull request was to be taken out of draft, or put back in one, and it cannot be: it is not the one of this folder's branch, or it is not
+    /// open any more. `why` says which in a sentence; nothing was asked of GitHub (see `gh::pr_ready`).
+    NotChanged { why: String },
+    /// A commit that the project does not have, or words that are no hash of one: what was to be shown of a commit is not shown.
+    NoSuchCommit { name: String },
 }
 
 impl Error {
@@ -388,6 +405,8 @@ impl std::fmt::Display for Error {
             Error::BadTag { name } => write!(f, "not a tag name: {}", one_line(name)),
             Error::TagExists { name } => write!(f, "there is a tag {} already", one_line(name)),
             Error::NoSuchTag { name } => write!(f, "there is no tag {}", one_line(name)),
+            Error::NotChanged { why } => write!(f, "the pull request was not changed: {why}"),
+            Error::NoSuchCommit { name } => write!(f, "there is no commit {}", one_line(name)),
         }
     }
 }
@@ -1432,6 +1451,27 @@ pub fn branch_changes(root: &Path) -> Result<BranchChanges, Error> {
 /// `branch_changes` with the most files it lists given: `MOST_FILES` for the window, a few for a test of the cut.
 fn branch_changes_within(root: &Path, most: usize) -> Result<BranchChanges, Error> {
     let (base, merge_base) = base_merge_oid(root)?;
+    branch_changes_since(root, base, merge_base, most)
+}
+
+/// `branch_changes` against a branch that a person picked in place of the usual base (`cursio git branch-status --against NAME`): from where that branch and
+/// this one parted. A name that is no branch of the project is `BadName`, and so is one that could be an option or a path.
+pub fn branch_changes_against(root: &Path, base: &str) -> Result<BranchChanges, Error> {
+    let refused = || Error::BadName { name: crate::graphemes::head(base, 200).to_string() };
+    if base.is_empty() || base.starts_with('-') || !plain_name(base) {
+        return Err(refused());
+    }
+    // Each is a branch, so git is given its whole name (`base_ref`).
+    let ran = git(root, &["merge-base", &base_ref::full(root, base), "HEAD"], QUICK, true, None)?;
+    let merge_base = ran.out().trim().to_string();
+    if !ran.ok() || merge_base.is_empty() || !merge_base.chars().all(|ch| ch.is_ascii_hexdigit()) {
+        return Err(refused());
+    }
+    branch_changes_since(root, base.to_string(), merge_base, MOST_FILES)
+}
+
+/// The files that changed since `merge_base`, with the base's name as the answer says it.
+fn branch_changes_since(root: &Path, base: String, merge_base: Oid, most: usize) -> Result<BranchChanges, Error> {
     let ran = git_ok(root, &["diff", "--name-status", "-z", "--no-renames", &merge_base], QUICK, true, None)?;
     let out = ran.out();
     let parts: Vec<&str> = out.split('\0').filter(|s| !s.is_empty()).collect();

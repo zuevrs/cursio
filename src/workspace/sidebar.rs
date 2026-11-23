@@ -1242,13 +1242,21 @@ impl Workspace {
         // (`tab_stack::more_label`, b992); a tab of three or fewer says nothing here.
         let more = mark::stack::more_words(row.panes)
             .map(|words| probe::named(super::tab_stack::more_label(words, theme), move || format!("side-more-{ix}")));
+        // The pull request of the branch the tab's Thread works on, as its number and what its checks come to (`#42 ✓`), quiet at the end of the title's line:
+        // it is how a row says that the work has gone to review, and whether it is green, without the card being opened (`tab_facts::pane_pr`).
+        let pr = row.facts.pr.as_ref().filter(|_| !renaming).map(|pr| {
+            probe::named(
+                div().flex_none().child(super::tab_facts::facts_line(crate::facts::pr_pieces(pr), theme, 11.0)),
+                move || format!("side-pr-{ix}"),
+            )
+        });
         let words = div()
             .flex_1()
             .min_w_0()
             .flex()
             .flex_col()
             .justify_center()
-            .child(div().flex().items_center().gap(px(controls::XS)).child(div().flex_1().min_w_0().child(title)).children(pin).children(mute).children(more))
+            .child(div().flex().items_center().gap(px(controls::XS)).child(div().flex_1().min_w_0().child(title)).children(pin).children(mute).children(more).children(pr))
             .when(two && !renaming, |this| {
                 this.child(
                     div()

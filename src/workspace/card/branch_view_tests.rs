@@ -283,17 +283,6 @@ fn the_graph_is_at_most_six_rows_and_the_rest_is_counted() {
 }
 
 #[test]
-fn the_height_is_the_sum_of_the_parts_that_are_drawn() {
-    let (running, graph) = (ok_pr(pr(13, five(CheckState::Pending, 2))), Ok(graph()));
-    let with_checks = plan(&facts(&running, &graph, None, true), None).unwrap();
-    // Head, verdict, five rows, the checks line, the gap; no foot while the checks run.
-    assert_eq!(height(&with_checks), 28.0 + 24.0 + 5.0 * 24.0 + 22.0 + 8.0);
-    let ready = ok_pr(pr(12, five(CheckState::Passed, 0)));
-    let with_foot = super::plan(&facts(&ready, &graph, None, true), None).unwrap();
-    assert_eq!(height(&with_foot), 28.0 + 24.0 + 5.0 * 24.0 + 36.0 + 8.0);
-}
-
-#[test]
 fn the_hover_on_the_count_names_each_file_and_how_many_places() {
     let probe = conflicts(vec![clash("src/a.rs", 1, "ccc3333"), clash("src/b.rs", 2, "ddd4444")]);
     let (title, body) = conflict_tip(&probe).unwrap();

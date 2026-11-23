@@ -19,6 +19,7 @@ use crate::agent_row;
 use crate::controls::card_kit;
 use crate::design::card as anatomy;
 use crate::facts::{self, Facts, Last};
+use crate::gitops;
 use crate::sidebar_nest::Nest;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -423,6 +424,9 @@ impl Workspace {
             if found.branch.is_none() {
                 found.branch = self.pane_branch(pane);
             }
+            if found.pr.is_none() {
+                found.pr = self.pane_pr(pane);
+            }
             if found.last.is_none() {
                 found.last = self.facts.last_of(id);
             }
@@ -433,7 +437,7 @@ impl Workspace {
     }
 
     /// The branch a pane's folder is on, with what git said of it when that was the branch git was asked about.
-    fn pane_branch(&self, pane: &Pane) -> Option<facts::Branch> {
+    pub(super) fn pane_branch(&self, pane: &Pane) -> Option<facts::Branch> {
         let project = pane.project.as_ref()?;
         let name = project.branch.as_deref()?;
         match self.facts.seen.get(project.worktree()) {
@@ -443,6 +447,43 @@ impl Workspace {
             _ => facts::branch_of(&facts::Head::Branch(name.to_string()), None, None),
         }
     }
+
+    /// The pull request of the branch a pane's folder is on, as the window last heard it from GitHub (`ship::branch` asks, on the clock of
+    /// `gitops::watcher`, for the folders of the Threads that a row of the list stands for). Only what was heard of THIS branch of the folder,
+    /// and not longer ago than the longest wait a failure brings a folder to: what was heard before that does not say what the checks are now. A
+    /// branch with no pull request, and a folder that GitHub could not be asked about, say nothing.
+    fn pane_pr(&self, pane: &Pane) -> Option<facts::PrFact> {
+        let project = pane.project.as_ref().filter(|project| project.kind == projects::Kind::Git)?;
+        let name = project.branch.as_deref()?;
+        let folder = self.files.card.ship.folders.get(project.worktree())?;
+        if folder.branch.as_deref() != Some(name) || !folder.at.is_some_and(|at| at.elapsed() < gitops::watcher::LONGEST) {
+            return None;
+        }
+        match folder.pr.as_ref()? {
+            Ok(Some(pr)) => Some(pr_fact(pr)),
+            _ => None,
+        }
+    }
+}
+
+/// What a row of the list says of a pull request: its number, whether it is a draft, merged or closed, and what its checks come to. The checks of a
+/// merged or a closed one are history and are not said.
+fn pr_fact(pr: &gitops::Pr) -> facts::PrFact {
+    let state = match pr.state {
+        gitops::PrState::Merged => facts::PrState::Merged,
+        gitops::PrState::Closed => facts::PrState::Closed,
+        gitops::PrState::Open if pr.draft => facts::PrState::Draft,
+        gitops::PrState::Open => facts::PrState::Open,
+    };
+    let checks = match (state, pr.checks.summary) {
+        (facts::PrState::Merged | facts::PrState::Closed, _) => facts::Checks::Absent,
+        (_, gitops::Summary::Passing) => facts::Checks::Passing,
+        (_, gitops::Summary::Failing(_)) => facts::Checks::Failing,
+        (_, gitops::Summary::Pending(_)) => facts::Checks::Pending,
+        (_, gitops::Summary::None) => facts::Checks::Absent,
+        (_, gitops::Summary::Unknown) => facts::Checks::Unknown,
+    };
+    facts::PrFact { number: u32::try_from(pr.number).unwrap_or(u32::MAX), state, checks }
 }
 
 // ---- showing them ---------------------------------------------------------------------------------------------------

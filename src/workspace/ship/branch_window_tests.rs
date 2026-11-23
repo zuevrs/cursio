@@ -76,6 +76,11 @@ impl StandIn {
             "    [ -f \"$D/view\" ] && { cat \"$D/view\"; exit 0; }",
             "    [ -f \"$D/view-err\" ] && { cat \"$D/view-err\" >&2; exit 1; }",
             "    echo 'no pull requests found for branch \"feature\"' >&2; exit 1 ;;",
+            // `pr ready` says what `ready-err` has and ends with 1, or makes `view-after` what `pr view` prints from then on.
+            "  \"pr ready\")",
+            "    [ -f \"$D/ready-err\" ] && { cat \"$D/ready-err\" >&2; exit 1; }",
+            "    [ -f \"$D/view-after\" ] && cp \"$D/view-after\" \"$D/view\"",
+            "    exit 0 ;;",
             "esac",
             "echo \"stand-in gh: not supported: $*\" >&2",
             "exit 2",
@@ -98,6 +103,21 @@ impl StandIn {
 
     fn looks(&self) -> usize {
         self.calls().iter().filter(|call| call.starts_with("pr view")).count()
+    }
+
+    /// What `pr view` prints once `pr ready` has gone through.
+    fn after(&self, json: &str) {
+        fs::write(self.dir.join("view-after"), json).unwrap();
+    }
+
+    /// From now on `pr ready` is refused with these words.
+    fn refuse_ready(&self, words: &str) {
+        fs::write(self.dir.join("ready-err"), words).unwrap();
+    }
+
+    /// The calls that told GitHub to change the draft state.
+    fn readies(&self) -> Vec<String> {
+        self.calls().into_iter().filter(|call| call.starts_with("pr ready")).collect()
     }
 }
 
@@ -702,3 +722,12 @@ mod git_card_window_tests;
 // The line of how the checks of that pull request ended (`b2073`).
 #[path = "git_ci_window_tests.rs"]
 mod git_ci_window_tests;
+// The line that says whether the pull request is a draft, and its two buttons.
+#[path = "branch_draft_window_tests.rs"]
+mod draft_window_tests;
+// The pull request on the row of a tab in the vertical list, and the slow look that asks for it (`b2765`).
+#[path = "row_pr_window_tests.rs"]
+mod row_pr_window_tests;
+// The page of a commit in the Branch view and the base that the view is compared with (`b2766`).
+#[path = "commit_window_tests.rs"]
+mod commit_window_tests;

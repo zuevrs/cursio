@@ -528,16 +528,21 @@ impl Workspace {
     }
 
     /// `]` and `[`: the next file of the changes, or the one before; for a file of an older turn, the next or the one before among the files of
-    /// that turn, which is opened as it is, read only (`peek_neighbour` says which).
+    /// that turn, and for a file of a commit among the files of that commit, each opened as it is, read only (`peek_neighbour` says which).
     pub(super) fn peek_file(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(peek) = self.files.card.peek.as_ref() else { return };
         let Some(to) = self.peek_neighbour(peek, forward) else { return };
-        match peek.turn {
-            Some(number) => {
+        match (peek.turn, peek.commit.clone()) {
+            (Some(number), _) => {
                 let Some(file) = self.turn_files(number).and_then(|files| files.get(to)).cloned() else { return };
                 self.card_peek_past(number, file, window, cx);
             }
-            None => {
+            (None, Some(oid)) => {
+                let root = peek.root.clone();
+                let Some(file) = self.commit_files(&root, &oid).and_then(|files| files.get(to)).cloned() else { return };
+                self.card_peek_commit(&root, &oid, &file.path, file.kind, window, cx);
+            }
+            (None, None) => {
                 let Some(change) = self.files.tree.as_ref().and_then(|tree| tree.changes().get(to)).cloned() else { return };
                 self.card_peek(change, None, window, cx);
             }

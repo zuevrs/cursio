@@ -20,6 +20,8 @@ use serde_json::Value;
 // What GitHub and git say of the branch of each folder that a Thread is shown in, kept up to date while it is shown.
 // (`pub(in crate::workspace)`: the window tests of the loop, `pr_loop/run_window_tests.rs`, make a `Folder` to be told what GitHub said.)
 pub(in crate::workspace) mod branch;
+// What the Branch view shows of one commit that a person opened, and of the base they picked to compare with: what is kept for it, and what is asked.
+pub(in crate::workspace) mod commit_view;
 
 /// How many branches the pull request sheet offers to go into.
 const MOST_BASES: usize = 6;
@@ -115,6 +117,17 @@ pub(super) enum Do {
     TagDelete(String),
     /// The commits that touched one file, newest first (`cursio git log -- FILE`), for the history that the menu of a file opens.
     FileLog(String),
+    /// Takes the pull request of the branch, by its number, out of draft (`cursio git pr ready N`), or with `draft` puts it back in draft
+    /// (`cursio git pr ready --undo N`): what `Mark ready` and `Back to draft` of the Branch view ask.
+    PrDraft { number: u64, draft: bool },
+    /// The files that one commit changed against its first parent, and the lines of each (`cursio git diff --commit HASH --stat`): the page of a commit in the
+    /// Branch view lists them.
+    CommitChanges(String),
+    /// What one commit did to one file, as a diff to read (`cursio git diff --commit HASH -- FILE`): what a file of that page opens.
+    CommitPatch { oid: String, path: String },
+    /// The files that differ from where another branch and this one parted (`cursio git branch-status --against BRANCH`): the Branch scope of the Changes view
+    /// once a person has picked a base in the Branch view.
+    BranchStatusAgainst(String),
 }
 
 impl Do {
@@ -280,6 +293,32 @@ impl Do {
             Do::TagNew(name) => vec!["tag".to_string(), "new".to_string(), "--".to_string(), name.clone()],
             Do::TagDelete(name) => vec!["tag".to_string(), "delete".to_string(), "--yes".to_string(), "--".to_string(), name.clone()],
             Do::FileLog(path) => vec!["log".to_string(), "--".to_string(), path.clone()],
+            Do::PrDraft { number, draft } => {
+                let mut all = said(&["pr", "ready"]);
+                if *draft {
+                    all.push("--undo".to_string());
+                }
+                all.push(number.to_string());
+                all
+            }
+            Do::CommitChanges(oid) => {
+                let mut all = said(&["diff"]);
+                opt(&mut all, "--commit", oid);
+                all.push("--stat".to_string());
+                all
+            }
+            Do::CommitPatch { oid, path } => {
+                let mut all = said(&["diff"]);
+                opt(&mut all, "--commit", oid);
+                all.push("--".to_string());
+                all.push(crate::remote::safe_git_path(path));
+                all
+            }
+            Do::BranchStatusAgainst(base) => {
+                let mut all = said(&["branch-status"]);
+                opt(&mut all, "--against", base);
+                all
+            }
         }
     }
 
@@ -1257,6 +1296,8 @@ impl Workspace {
             self.files.card.ship.trouble = None;
         }
         let need_branch = self.files.card.changes_scope == super::card::ReviewScope::BranchVsBase;
+        // The base that a person picked in the Branch view, where the branch has no pull request (a pull request's base is GitHub's): the files are read against it.
+        let against = self.branch_base_picked(root);
         let ship = &self.files.card.ship;
         let fresh = !ship.stale
             && ship.read.as_ref().is_some_and(|read| read.root == root && read.of == tree.changes() && read.at.elapsed() < believed);
@@ -1275,7 +1316,10 @@ impl Workspace {
                     .spawn(async move {
                         let said = ask(&there, &at, &Do::Status);
                         let branch_changes = need_branch
-                            .then(|| ask(&there, &at, &Do::BranchStatus).ok().and_then(|val| field::<gitops::BranchChanges>(&val, "branch_changes")))
+                            .then(|| {
+                                let what = against.map_or(Do::BranchStatus, Do::BranchStatusAgainst);
+                                ask(&there, &at, &what).ok().and_then(|val| field::<gitops::BranchChanges>(&val, "branch_changes"))
+                            })
                             .flatten();
                         let settled = match &said {
                             Ok(value) => field::<gitops::Status>(value, "status").map(|status| settled_in(&there, &at, &status)).unwrap_or_default(),
@@ -1630,8 +1674,11 @@ impl Workspace {
         ship.chip = false;
         ship.menu = false;
         ship.branch_menu = None;
-        ship.popover = None;
+        let left = ship.popover.take().map(|pop| pop.pane);
         ship.depth.forget_questions();
+        if let Some(pane) = left {
+            self.branch_commit_forget(pane);
+        }
         self.focus_current(window, cx);
         cx.notify();
     }

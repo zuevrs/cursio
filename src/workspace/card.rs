@@ -53,6 +53,9 @@ mod review_ask;
 pub(in crate::workspace) mod turn_pick;
 // The files of the Changes list that a person marked as viewed: what is kept, the walk to the next one, and the tick (`build49_review_remembers`).
 pub(in crate::workspace) mod viewed;
+// The page of one commit in the Branch view (what it changed, a line for each file) and the menu of the bases that the view can be compared with: the plan, and what draws it.
+pub(in crate::workspace) mod commit_page;
+mod commit_block;
 
 /// How long what was read of the sessions is believed.
 const EARLIER_FOR: Duration = Duration::from_secs(20);

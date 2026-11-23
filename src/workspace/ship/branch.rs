@@ -1,7 +1,9 @@
 //! What GitHub and git say of the branch of each folder that a Thread is shown in, kept up to date while it is shown, and not only while the
 //! panel at the right is open: the chip over the field needs it. One folder has one entry however many Threads are in it, and each entry
 //! follows the policy of `gitops::watcher` on its own: every 15 seconds while the checks of its pull request run, every 2 minutes otherwise,
-//! slower after a failure, and never while the window cannot be seen.
+//! slower after a failure, and never while the window cannot be seen. With the tabs in the sidebar the rows say the pull request of their branch
+//! (`tab_facts`), so the folders of the Threads of the tabs that are not in front are asked too, only for that and on the quiet pace
+//! (`branch_wanted_by_rows`).
 //!
 //! The pull request is asked of GitHub as `ship_poll` asks it; while the panel is open on the same folder it is that poll that asks, and
 //! what it heard is handed on here (`branch_fed`), so that a folder is never asked twice. The graph beside the base and the probe of the
@@ -12,6 +14,12 @@
 use super::*;
 use crate::gitops::{Graph, Pr, Probe};
 use std::collections::HashMap;
+
+/// The most folders that are asked about only for the rows of the list of tabs: a window with more tabs than this says the pull request of the first of them.
+const MOST_BY_ROWS: usize = 12;
+
+/// How many of those folders are asked about at the same time: `gh` is a program that is started for each.
+const ROW_LOOKS_AT_ONCE: usize = 2;
 
 /// What the window knows of the branch of one folder.
 pub(in crate::workspace) struct Folder {
@@ -32,6 +40,14 @@ pub(in crate::workspace) struct Folder {
     reading: Option<Task<()>>,
     timer: Option<Task<()>>,
     armed: Option<Instant>,
+    /// A change of the pull request's draft state that GitHub has not answered yet (`branch_draft`); it goes with the folder, which cancels it.
+    turning: Option<Task<()>>,
+    /// The commit that a person opened in the Branch view: its page stands in place of the view (`commit_view`).
+    pub commit: Option<commit_view::Viewing>,
+    /// The branch that a person picked to compare this one with, in place of the usual base: none where nothing was picked. A pull request has its own base, which wins.
+    pub base: Option<String>,
+    /// The ask for the branches of the project that the menu of the base is made from, while it is out.
+    pub picking: Option<Task<()>>,
 }
 
 impl Folder {
@@ -48,7 +64,36 @@ impl Folder {
             reading: None,
             timer: None,
             armed: None,
+            turning: None,
+            commit: None,
+            base: None,
+            picking: None,
         }
+    }
+
+    /// Whether the pull request is being taken out of draft or put back in it, and GitHub has not said yet.
+    pub(in crate::workspace) fn changing(&self) -> bool {
+        self.turning.is_some()
+    }
+
+    /// Another base to compare the branch with was picked (none: the usual one again). Says whether it is another than before. What a look that is out
+    /// would bring is about the old base, so it is dropped, and the next look is at once, whatever the watcher's least wait between two asks is.
+    pub(in crate::workspace) fn rebase(&mut self, base: Option<String>) -> bool {
+        if self.base == base {
+            return false;
+        }
+        self.base = base;
+        self.reading = None;
+        // The probe of the merge was made for the commits of the old base, whatever the new rows say.
+        self.probed.clear();
+        self.watcher.give_up();
+        self.watcher.again();
+        true
+    }
+
+    /// Whether a look is under way at a folder that only the row of a tab asks about (`branch_wanted_by_rows`).
+    fn reading_for_a_row(&self) -> bool {
+        self.reading.is_some() && self.watcher.is_background()
     }
 
     /// Takes what the panel's own poll heard of this branch's pull request, for a folder that was made AFTER that poll came back: the Branch scope
@@ -158,6 +203,32 @@ impl Workspace {
         found
     }
 
+    /// The folders that the rows of the list of tabs say a pull request for, which is only while the tabs are in the sidebar: the folder of every Thread
+    /// of every tab (a folder once, those of the tab in front first), but not one on no branch, on a detached head or on the usual branch of its project,
+    /// which has no pull request of its own to say; at most `MOST_BY_ROWS` of them, the first in the order of the tabs. They are asked of GitHub only for
+    /// the row, on the quiet pace (`Watcher::set_background`); `branch_tick` leaves out those that `branch_wanted` has.
+    fn branch_wanted_by_rows(&self) -> Vec<(PathBuf, Option<String>)> {
+        let mut found: Vec<(PathBuf, Option<String>)> = Vec::new();
+        if self.config.tabs != crate::config::TabsLayout::Vertical {
+            return found;
+        }
+        let others = self.tabs.iter().enumerate().filter(|(at, _)| *at != self.active).map(|(_, tab)| tab);
+        for tab in self.tabs.get(self.active).into_iter().chain(others) {
+            for id in self.float.panes(tab) {
+                let Some(pane) = self.panes.get(&id).filter(|pane| pane.chat.is_some()) else { continue };
+                let Some(project) = pane.project.as_ref().filter(|project| project.kind == projects::Kind::Git) else { continue };
+                // The branch is known by the name that the project found; the usual one of the project says nothing of a pull request.
+                if self.pane_branch(pane).is_none_or(|branch| branch.detached || branch.is_default) {
+                    continue;
+                }
+                if found.len() < MOST_BY_ROWS && !found.iter().any(|(root, _)| root.as_path() == project.worktree()) {
+                    found.push((project.worktree().to_path_buf(), project.branch.clone()));
+                }
+            }
+        }
+        found
+    }
+
     /// The folder that a pane's Thread is in, as `branch_wanted` keys it: none where the pane is in no git repository.
     pub(in crate::workspace) fn branch_folder_of(&self, id: PaneId) -> Option<PathBuf> {
         let project = self.panes.get(&id)?.project.as_ref().filter(|project| project.kind == projects::Kind::Git)?;
@@ -207,24 +278,38 @@ impl Workspace {
         let Ok(place) = place_of(&self.config, self.machine.as_deref()) else { return };
         let visible = self.files.card.ship.visible;
         let mut seeded = Vec::new();
-        for (root, branch) in self.branch_wanted() {
+        let wanted = self.branch_wanted();
+        let by_rows: Vec<_> = self.branch_wanted_by_rows().into_iter().filter(|(root, _)| !wanted.iter().any(|(known, _)| known == root)).collect();
+        let looked_at = wanted.len();
+        // A long list of tabs is asked about a few folders at a time, not all at once: each look comes back to this and the frames call it again.
+        let mut reading = self.files.card.ship.folders.values().filter(|folder| folder.reading_for_a_row()).count();
+        for (at, (root, branch)) in wanted.into_iter().chain(by_rows).enumerate() {
             let covered = self.branch_covered(&root);
             let ship = &mut self.files.card.ship;
             let folder = ship.folders.entry(root.clone()).or_insert_with(|| Folder::new(branch.clone()));
             if folder.branch != branch {
                 *folder = Folder::new(branch.clone());
             }
+            // Nobody looks at a folder that is asked about only for the row of its tab.
+            folder.watcher.set_background(at >= looked_at);
             // The panel's poll asks for this folder (`covered`) and has heard already: hand it down now, not at its next look (`Folder::seed`).
             if covered && let Some(heard) = ship.prs.last.as_ref() && folder.seed(heard, Instant::now()) {
                 seeded.push(root.clone());
             }
+            let for_a_row = at >= looked_at;
             match folder.step(visible, Instant::now()) {
-                Step::Ask => self.branch_ask(&root, branch, place.clone(), covered, cx),
+                Step::Ask if for_a_row && reading >= ROW_LOOKS_AT_ONCE => {}
+                Step::Ask => {
+                    reading += usize::from(for_a_row);
+                    self.branch_ask(&root, branch, place.clone(), covered, cx);
+                }
                 Step::Wait(wait) => self.branch_arm(&root, wait, cx),
                 Step::Nothing => {}
             }
-            // The room that the folder takes, if it is a Task's, once (`tasks/clear_build.rs`): measured away from the window.
-            self.build_look(&root, cx);
+            // The room that the folder takes, if it is a Task's, once (`tasks/clear_build.rs`): measured away from the window, for the folders that are looked at.
+            if at < looked_at {
+                self.build_look(&root, cx);
+            }
         }
         // What `branch_fed` does after it hands a pull request down: the loop reads it (its line and its switches), and the card is drawn again.
         for root in seeded {
@@ -237,10 +322,10 @@ impl Workspace {
     fn branch_ask(&mut self, root: &Path, branch: Option<String>, place: Place, covered: bool, cx: &mut Context<Self>) {
         let Some(folder) = self.files.card.ship.folders.get_mut(root) else { return };
         folder.watcher.begin(Instant::now());
-        // The base of the pull request is the one to read the graph against; where there is none, git picks the usual one.
+        // The base of the pull request is the one to read the graph against; where there is none, the one a person picked, and else git picks the usual one.
         let base = match folder.pr.as_ref() {
             Some(Ok(Some(pr))) => Some(pr.base.clone()),
-            _ => None,
+            _ => folder.base.clone(),
         };
         let probed = folder.probed.clone();
         let have_probe = folder.probe.is_some();
@@ -389,6 +474,8 @@ impl Workspace {
     /// popover from the chip where it has not. `from` is the box the chip was drawn in.
     pub(in crate::workspace) fn branch_open(&mut self, id: PaneId, from: gpui_kit::Bounds<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         self.note_focus(id, cx);
+        // The chip says where the branch stands: it is the view, not the page of a commit that was open before.
+        self.branch_commit_forget(id);
         if let Some(root) = self.branch_folder_of(id) {
             // Looked at, so asked again if it has been a while.
             self.branch_nudge(&root, cx);
@@ -414,7 +501,9 @@ impl Workspace {
 
     /// The popover is put away, and the keyboard goes back to the pane.
     pub(in crate::workspace) fn branch_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.files.card.ship.popover.take().is_some() {
+        if let Some(pop) = self.files.card.ship.popover.take() {
+            // The page of a commit that stood in the card goes with it: the card opens as the view the next time.
+            self.branch_commit_forget(pop.pane);
             self.focus_current(window, cx);
             cx.notify();
         }
@@ -450,6 +539,10 @@ impl Workspace {
     pub(in crate::workspace) fn branch_do(&mut self, button: card::branch_view::Button, root: &Path, in_popover: bool, window: &mut Window, cx: &mut Context<Self>) {
         use super::git_asks::Ask;
         use card::branch_view::Button;
+        // The two buttons of the draft line change the pull request where they stand: the popover stays, to show the new state.
+        if let Button::MarkReady | Button::BackToDraft = button {
+            return self.branch_draft(root, button == Button::BackToDraft, cx);
+        }
         if in_popover {
             self.branch_close(window, cx);
         }
@@ -458,7 +551,53 @@ impl Workspace {
             Button::CreatePullRequest => self.branch_ask_agent(Ask::PullRequest, root, window, cx),
             Button::ResolveConflicts => self.branch_ask_agent(Ask::Conflicts, root, window, cx),
             Button::Merge => self.open_merge_task(window, cx),
+            Button::MarkReady | Button::BackToDraft => {}
         }
+    }
+
+    /// `Mark ready` or `Back to draft` was pressed: GitHub is asked to take the branch's pull request out of draft, or to put it back (`draft`),
+    /// away from the window and through `cursio git pr ready` like every other ask, so a project on another computer is asked there. A second
+    /// press while the first is out answers nothing (`Folder::changing`).
+    pub(in crate::workspace) fn branch_draft(&mut self, root: &Path, draft: bool, cx: &mut Context<Self>) {
+        let Ok(place) = place_of(&self.config, self.machine.as_deref()) else { return };
+        let Some(folder) = self.files.card.ship.folders.get_mut(root) else { return };
+        let Some(Ok(Some(pr))) = folder.pr.as_ref() else { return };
+        if folder.turning.is_some() {
+            return;
+        }
+        let (number, branch, asked) = (pr.number, folder.branch.clone(), root.to_path_buf());
+        folder.turning = Some(cx.spawn(async move |this, cx| {
+            let at = asked.clone();
+            let said = cx.background_executor().spawn(async move { ask(&place, &at, &Do::PrDraft { number, draft }) }).await;
+            let _ = this.update(cx, |this, cx| this.branch_drafted(asked, branch, said, cx));
+        }));
+        cx.notify();
+    }
+
+    /// GitHub answered the change of the draft state. What it says the pull request is now is what the view shows at once; a refusal is told in
+    /// the corner of the pane, in words (the pull request may have been merged on the web a moment ago). Either way GitHub is looked at again now:
+    /// by the panel's poll where the panel is on this folder, and by the folder's own look where it is not.
+    fn branch_drafted(&mut self, root: PathBuf, branch: Option<String>, said: Result<Value, gitops::Error>, cx: &mut Context<Self>) {
+        let Some(folder) = self.files.card.ship.folders.get_mut(&root).filter(|folder| folder.branch == branch) else { return };
+        folder.turning = None;
+        folder.watcher.nudge();
+        let refused = match said {
+            Ok(value) => {
+                if let Some(pr) = field::<Pr>(&value, "pr") {
+                    folder.pr = Some(Ok(Some(pr)));
+                }
+                None
+            }
+            Err(error) => Some(explain(&error).0),
+        };
+        if let Some(words) = refused {
+            self.say_here(words, true, cx);
+        }
+        if self.files.card.ship.prs.root.as_deref() == Some(root.as_path()) {
+            self.ship_pr_changed(cx);
+        }
+        self.branch_tick(cx);
+        cx.notify();
     }
 
     /// An ask of the agent about the branch of this folder: its words go on the line of the agent for the person to read and send.
@@ -479,3 +618,7 @@ mod tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "branch_window_tests.rs"]
 mod window_tests;
+
+#[cfg(test)]
+#[path = "branch_draft_tests.rs"]
+mod draft_tests;
