@@ -2,10 +2,12 @@
 //! Finder's Open in Cursio, and a folder dropped on the Dock icon. A person asked, so the window does what it does for a folder that was
 //! chosen in Open Folder...: a tab in it, the folder remembered as a project, and the first tab goes with it when nothing was done in it
 //! (`start_in_folder`), so a Cursio that was started by a folder opens in that folder and not beside an empty tab. A file is shown in the
-//! viewer. What is said back is one line for whoever asked (`open_door::Said`).
+//! viewer. What is said back is one line for whoever asked (`open_door::Said`). A `cursio://` link that the system hands over (`deeplink`) is asked from outside too:
+//! it opens a Thread of its own with its words on the line (`open_link`).
 
 use super::project_follow::folder_trouble;
 use super::*;
+use crate::deeplink::{Handed, Refusal};
 use crate::open_door::Said;
 
 impl Workspace {
@@ -48,5 +50,34 @@ impl Workspace {
             }
             None => Said::NotYet,
         }
+    }
+
+    /// A `cursio://` link that the system handed over, read already (`deeplink`): a Thread of its own opens, in the agent that a new Thread takes, so that what the person was
+    /// writing in another one is not touched, and the link's words go on its line when it is up. Nothing is sent: the person reads the words and sends them. A link that was
+    /// refused says why in the corner of the pane in front, and opens nothing. The shell asks only this Mac's window (`Shell::link_handed_over`).
+    pub fn open_link(&mut self, handed: Handed, window: &mut Window, cx: &mut Context<Self>) {
+        let link = match handed {
+            Ok(link) => link,
+            Err(refusal) => return self.say_here(refusal_words(refusal).to_string(), true, cx),
+        };
+        let Some(line) = link.line() else { return };
+        if let Some(pane) = self.open_thread_tab(false, window, cx) {
+            self.put_on_line_when_up(pane, line, window, cx);
+        }
+    }
+}
+
+/// What a refused link is answered with: a sentence about the link, never what the stranger wrote in it.
+fn refusal_words(refusal: Refusal) -> &'static str {
+    match refusal {
+        Refusal::Malformed => tr!("That link is not whole, so nothing was opened."),
+        Refusal::TooLong => tr!("That link is too long, so nothing was opened."),
+        Refusal::Unknown => tr!("That link asks for something that Cursio does not do, so nothing was opened."),
+        Refusal::NoText => tr!("That link has no words to put on a Thread."),
+        Refusal::TooMuchText => tr!("That link has more words than Cursio takes from a link, so nothing was opened."),
+        Refusal::Hidden => tr!("That link hides something in its words, so nothing was opened."),
+        Refusal::NotAPullRequest => tr!("That link does not point at a pull request on GitHub."),
+        Refusal::NoServer => tr!("That link does not say what the server is: one program to start, or one web address to reach."),
+        Refusal::BadName => tr!("That link gives the server no name that the library can keep: lowercase letters, digits and hyphens."),
     }
 }

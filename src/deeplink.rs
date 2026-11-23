@@ -1,0 +1,214 @@
+//! The `cursio://` links (`b3637`): an address that a page, a message or a README holds, handed to the app by the system (`open_paths`) and read here into
+//! what the window may do for it. Three acts are known. `cursio://prompt?text=WORDS` puts words on the line of a new Thread, `cursio://review?url=ADDRESS`
+//! puts there the words that ask for the review of a pull request on GitHub (the address is the page of the pull request), and
+//! `cursio://mcp?name=NAME&command=PROGRAM+WORDS` (or `url=ADDRESS` for a server that is reached) fills the form that adds an MCP server to the library of Customize.
+//!
+//! A link is written by a stranger and pressed by a person who may not have read it, so a link never does what the person has not seen: nothing is sent to an
+//! agent, nothing is run and nothing is saved. The words land on the line of a Thread that the link opens, and a server lands in the form that adds it, to be read,
+//! changed and sent or added (or not) by the person.
+//! What is read is strict for the same reason: the whole address is bounded; a field that is given twice is refused (the first and the last would be two
+//! readings of one link); words that hide something (a control character, the marks that turn a line round, the invisible letters that spell a second message
+//! that only an agent reads) are refused; and a link that asks for anything but the three acts is refused with a sentence, never guessed at.
+
+use crate::chat_ui::issue_chip::ref_of_url;
+
+/// The scheme of the addresses (`cursio://...`), as the app tells the system it takes.
+pub const SCHEME: &str = "cursio";
+
+/// The most characters that the words of a prompt hold.
+pub const MOST_TEXT: usize = 8_000;
+
+/// The most characters that a line of the form of a server holds (the program and its words, the address, the environment).
+pub const MOST_LINE: usize = 2_000;
+
+/// The longest link that is read, in bytes: room for `MOST_TEXT` letters that are each written as an escape of three bytes (`%E2%9C%93`, nine bytes) and for
+/// the rest of the address. One over this is a mistake or an attack, and is refused before any of it is read.
+const MOST_LINK: usize = 100_000;
+
+/// What a link asks the window to do.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Link {
+    /// These words go on the line of a new Thread. Nothing is sent.
+    Prompt(String),
+    /// A pull request on GitHub to be reviewed: the words that ask for it go on the line of a new Thread, as a prompt's do.
+    Review { owner: String, repo: String, number: u64 },
+    /// An MCP server for the library of Customize: the three lines of the form that adds one (its name; the program and its words, or the address; the environment or
+    /// the headers). Nothing is added or started: the form is filled, and the person adds it.
+    Server { name: String, first: String, second: String },
+}
+
+/// Why a link of ours was not taken. The window says it in a sentence (`Workspace::open_link`); none of them says what the stranger wrote.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// A link that is not whole: no `//` after the scheme, a `%` that is not followed by two digits, or bytes that are not text.
+    Malformed,
+    /// Longer than `MOST_LINK`.
+    TooLong,
+    /// Asks for something other than the acts above.
+    Unknown,
+    /// A prompt with no words.
+    NoText,
+    /// A prompt of more than `MOST_TEXT` characters.
+    TooMuchText,
+    /// Words that hide something from the person who reads them.
+    Hidden,
+    /// A review of something that is not a pull request on github.com.
+    NotAPullRequest,
+    /// A server that is given no program to start and no address to reach, or both, or an address that is not a web address.
+    NoServer,
+    /// A server with no name, or one that the library cannot keep things under (`library::check_name`).
+    BadName,
+}
+
+/// What the system's hand-over leaves for the window: a link that can be done, or the reason that it cannot.
+pub type Handed = Result<Link, Refusal>;
+
+/// Reads an address that the system handed over. None when it is not one of ours (another scheme: a folder or a page that the system gave), and for one of
+/// ours either the link or the reason that it was refused.
+pub fn parse(url: &str) -> Option<Handed> {
+    let (scheme, rest) = url.trim().split_once(':')?;
+    scheme.eq_ignore_ascii_case(SCHEME).then(|| read(rest))
+}
+
+impl Link {
+    /// The words that go on the line of the Thread that the link opens; none for a link that opens no Thread. A review names the pull request whole, with the repository,
+    /// for it need not be the project that the Thread is in; it ends with a line break so that what the person adds starts on a line of its own.
+    pub fn line(&self) -> Option<String> {
+        match self {
+            Link::Prompt(text) => Some(text.clone()),
+            Link::Review { owner, repo, number } => {
+                Some(format!("Review pull request {owner}/{repo}#{number}: https://github.com/{owner}/{repo}/pull/{number}\n"))
+            }
+            Link::Server { .. } => None,
+        }
+    }
+}
+
+/// What follows `cursio:` in a link of ours.
+fn read(rest: &str) -> Handed {
+    if rest.len() > MOST_LINK {
+        return Err(Refusal::TooLong);
+    }
+    let rest = rest.strip_prefix("//").ok_or(Refusal::Malformed)?;
+    // A fragment (`#...`) belongs to the page that made the link; it says nothing to the window.
+    let rest = rest.split('#').next().unwrap_or_default();
+    let (act, query) = rest.split_once('?').unwrap_or((rest, ""));
+    let fields = fields(query)?;
+    match act.trim_end_matches('/').to_ascii_lowercase().as_str() {
+        "prompt" => prompt(&fields),
+        "review" => review(&fields),
+        "mcp" => server(&fields),
+        _ => Err(Refusal::Unknown),
+    }
+}
+
+/// `cursio://prompt?text=WORDS`.
+fn prompt(fields: &[(String, String)]) -> Handed {
+    let text = field(fields, "text").unwrap_or_default().replace("\r\n", "\n");
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(Refusal::NoText);
+    }
+    if text.chars().count() > MOST_TEXT {
+        return Err(Refusal::TooMuchText);
+    }
+    if text.chars().any(hides) {
+        return Err(Refusal::Hidden);
+    }
+    Ok(Link::Prompt(text.to_string()))
+}
+
+/// `cursio://review?url=https://github.com/OWNER/REPO/pull/NUMBER`: the address is read as the rest of the window reads one (`issue_chip::ref_of_url`: github.com
+/// and no other host, whole names, a number), and an issue is not a pull request.
+fn review(fields: &[(String, String)]) -> Handed {
+    let each = field(fields, "url").and_then(ref_of_url).filter(|each| each.pull).ok_or(Refusal::NotAPullRequest)?;
+    Ok(Link::Review { owner: each.owner, repo: each.repo, number: each.number })
+}
+
+/// `cursio://mcp?name=NAME&command=PROGRAM+WORDS` or `...&url=https://ADDRESS`, and `env=NAME%3DVALUE+...` where the server wants it. The three lines are those of the form
+/// that adds a server (`SettingsView::fill_server_form`), so they are what its own Add reads: a name that the library keeps things under; a program and its words, or a
+/// web address, and not both; the environment or headers as it takes them. Each is one plain line, within bounds.
+fn server(fields: &[(String, String)]) -> Handed {
+    let name = field(fields, "name").unwrap_or_default().trim();
+    if crate::library::check_name(name).is_err() {
+        return Err(Refusal::BadName);
+    }
+    let first = match (field(fields, "command"), field(fields, "url")) {
+        (Some(program), None) => program.trim(),
+        (None, Some(address)) => {
+            let address = address.trim();
+            // As the form reads it: only the lower case scheme makes the line an address (any other is taken for a program).
+            let web = address.starts_with("https://") || address.starts_with("http://");
+            if !web || address.contains(char::is_whitespace) {
+                return Err(Refusal::NoServer);
+            }
+            address
+        }
+        _ => return Err(Refusal::NoServer),
+    };
+    if first.is_empty() {
+        return Err(Refusal::NoServer);
+    }
+    let second = field(fields, "env").unwrap_or_default().trim();
+    for line in [name, first, second] {
+        if line.chars().count() > MOST_LINE {
+            return Err(Refusal::TooMuchText);
+        }
+        if line.chars().any(|ch| hides(ch) || matches!(ch, '\n' | '\t')) {
+            return Err(Refusal::Hidden);
+        }
+    }
+    Ok(Link::Server { name: name.to_string(), first: first.to_string(), second: second.to_string() })
+}
+
+/// The fields of a query, each decoded, with the names in lower case. A name that comes twice makes the link unreadable (`Refusal::Malformed`).
+fn fields(query: &str) -> Result<Vec<(String, String)>, Refusal> {
+    let mut found: Vec<(String, String)> = Vec::new();
+    for pair in query.split('&').filter(|pair| !pair.is_empty()) {
+        let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
+        let name = decode(name)?.to_ascii_lowercase();
+        if found.iter().any(|(seen, _)| *seen == name) {
+            return Err(Refusal::Malformed);
+        }
+        found.push((name, decode(value)?));
+    }
+    Ok(found)
+}
+
+fn field<'a>(fields: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    fields.iter().find(|(found, _)| found == name).map(|(_, value)| value.as_str())
+}
+
+/// A part of a query as the words it stands for: `%XX` is the byte, a `+` is a space (as a form writes one), and the bytes must be UTF-8.
+fn decode(part: &str) -> Result<String, Refusal> {
+    let bytes = part.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'%' => {
+                let digits = bytes.get(at + 1..at + 3).ok_or(Refusal::Malformed)?;
+                let digit = |byte: u8| char::from(byte).to_digit(16).ok_or(Refusal::Malformed);
+                out.push(u8::try_from(digit(digits[0])? * 16 + digit(digits[1])?).map_err(|_| Refusal::Malformed)?);
+                at += 3;
+            }
+            b'+' => {
+                out.push(b' ');
+                at += 1;
+            }
+            byte => {
+                out.push(byte);
+                at += 1;
+            }
+        }
+    }
+    String::from_utf8(out).map_err(|_| Refusal::Malformed)
+}
+
+/// Whether a character would hide something from a person who reads the words: a control character other than the line break and the tab; a mark that turns the
+/// order of a line round (`U+202A` to `U+202E`, `U+2066` to `U+2069`); a letter with no shape (the zero-width space, the word joiner, the byte order mark); or one
+/// of the tag characters (`U+E0000` to `U+E007F`), which an agent reads as a second message that the person never sees.
+fn hides(ch: char) -> bool {
+    (ch.is_control() && !matches!(ch, '\n' | '\t'))
+        || matches!(ch, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200B}' | '\u{2060}' | '\u{FEFF}' | '\u{E0000}'..='\u{E007F}')
+}

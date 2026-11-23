@@ -146,6 +146,14 @@ cat > "$app/Contents/Info.plist" <<PLIST
             <key>LSItemContentTypes</key><array><string>public.folder</string></array>
         </dict>
     </array>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key><string>dev.cursio.terminal</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>CFBundleURLSchemes</key><array><string>cursio</string></array>
+        </dict>
+    </array>
     <key>NSServices</key>
     <array>
         <dict>

@@ -381,6 +381,18 @@ pub fn run() {
             }
         })
         .detach();
+        // The `cursio://` links that the system handed over, read already (`deeplink`), are done one by one in this Mac's window, as the folders are.
+        let (to_open_links, mut asked_to_open_links) = futures::channel::mpsc::unbounded::<crate::deeplink::Handed>();
+        crate::open_paths::listen_links(to_open_links);
+        cx.spawn({
+            let shell = shell.clone();
+            async move |cx| {
+                while let Some(handed) = asked_to_open_links.next().await {
+                    let _ = window.update(cx, |_, window, cx| shell.update(cx, |shell, cx| shell.link_handed_over(handed, window, cx)));
+                }
+            }
+        })
+        .detach();
         answer_banners(window, &shell, cx);
 
         if let Ok(path) = std::env::var("CURSIO_SCRIPT") {
