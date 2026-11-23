@@ -207,6 +207,8 @@ pub static ROWS: &[Row] = &[
     row("smaller-interface", "Zoom out the interface", Group::Look, || Box::new(DecreaseUiScale), &[at(WORKSPACE, &["alt-cmd--"])]),
     row("reset-interface", "Reset the interface zoom", Group::Look, || Box::new(ResetUiScale), &[at(WORKSPACE, &["alt-cmd-0"])]),
     row("toggle-appearance", "Switch light or dark", Group::Look, || Box::new(ToggleAppearance), &[at(WORKSPACE, &["cmd-shift-l"])]),
+    // Zen mode: one view over the whole window and the chrome put away; the same chord leaves it, and Escape twice does too (`workspace/zen.rs`). The palette row says which a press does now.
+    row("zen-mode", tr_const!("Enter Zen mode"), Group::Look, || Box::new(ZenMode), &[at(WORKSPACE, &["ctrl-cmd-z"])]),
     row("minimize", "Minimize", Group::App, || Box::new(Minimize), &[at(ANY, &["cmd-m"])]),
     // Control-Command-F takes the window to full screen and back, the chord that macOS gives its own Enter Full Screen; the palette row and the View menu line say which of the two a press does now.
     row("toggle-full-screen", tr_const!("Enter full screen"), Group::App, || Box::new(ToggleFullScreen), &[at(ANY, &["ctrl-cmd-f"])]),

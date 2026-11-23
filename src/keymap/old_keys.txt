@@ -81,6 +81,7 @@ alt-cmd-+	cursio::IncreaseUiScale	Workspace
 alt-cmd--	cursio::DecreaseUiScale	Workspace
 alt-cmd-0	cursio::ResetUiScale	Workspace
 cmd-shift-l	cursio::ToggleAppearance	Workspace
+ctrl-cmd-z	cursio::ZenMode	Workspace
 cmd-m	cursio::Minimize	
 ctrl-cmd-f	cursio::ToggleFullScreen	
 cmd-shift-p	cursio::TogglePalette	Workspace
@@ -173,6 +174,7 @@ alt-cmd-0	zed::NoAction	Palette
 cmd-shift-l	zed::NoAction	Palette
 cmd-,	zed::NoAction	Palette
 cmd-shift-,	zed::NoAction	Palette
+ctrl-cmd-z	zed::NoAction	Palette
 tab	zed::NoAction	Palette
 shift-tab	zed::NoAction	Palette
 cmd-1	zed::NoAction	Palette

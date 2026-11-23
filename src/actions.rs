@@ -188,6 +188,8 @@ actions!(
         // (`workspace/tab_ops.rs`: `split_before`). Split Left has Command-Shift-Left; Split Up has no key of its own (`keymap/table.rs`).
         SplitLeft,
         SplitUp,
+        // Zen mode: the window keeps one view and puts the chrome away, and the same key leaves it (`palette::Command::ZenMode`, `workspace/zen.rs`).
+        ZenMode,
     ]
 );
 

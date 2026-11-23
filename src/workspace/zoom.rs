@@ -101,6 +101,10 @@ impl Workspace {
     /// What the zoom button of a pane shows: nothing when the pane is alone in its tab (it has all of it), else whether it
     /// is the one that is zoomed.
     pub(super) fn zoom_state(&self, id: PaneId) -> Option<bool> {
+        // In Zen mode the zoom is the window's to hold and is no choice of the pane's: it draws no button or chip for it (`zen.rs`).
+        if self.zen_on() {
+            return None;
+        }
         let tab = self.tabs.get(self.active)?;
         tab.root.zoomable(id).then(|| tab.zoomed == Some(id))
     }

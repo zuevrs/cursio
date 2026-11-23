@@ -1188,6 +1188,10 @@ mod pane_head_shows_tests;
 // A finish that nobody has looked at is told to the system once (b2989): the next finish of that pane makes no banner and no tone, an ask or a failure still tells every time.
 #[cfg(all(test, feature = "offscreen"))]
 mod unread_finish_tests;
+// Zen mode: one view over the whole window, with the chrome put away and put back as it was, and its ways out (`zen.rs`).
+mod zen;
+#[cfg(all(test, feature = "offscreen"))]
+mod zen_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -2393,6 +2397,8 @@ pub struct Workspace {
     /// The project whose tabs the strip shows alone, as the chip at its left says (`strip_scope.rs`, `build311_horizontal_project_chip`); none is every project, which is
     /// what the strip always showed. It sits beside `folded` and changes nothing of it. Kept in the layout file (`State::strip_scope`).
     strip_scope: Option<PathBuf>,
+    /// Zen mode while it is on: one view over the whole window and the chrome put away (`zen.rs`). It is not kept in the layout file: a window opens out of it.
+    zen: Option<zen::Zen>,
 }
 
 /// Where the commands that were run are: in the files of this Mac, or on the
@@ -2627,10 +2633,14 @@ impl Render for Workspace {
         self.note_view_ticks(cx);
         // The last tab closed leaves the window as it is, with nothing to start from but one button (`empty_window.rs`).
         if self.is_empty_window() {
+            // It has no view to keep: Zen mode ends with the last tab.
+            self.zen = None;
             // It has no panes to make a row of: the window's buttons go back to the middle of its bar (`one_row.rs`).
             self.note_one_row(false, false, &[], 0.0, window);
             return self.render_empty(window, cx);
         }
+        // In Zen mode the tab in front shows the one pane that has the keyboard, decided before anything is laid out (`zen.rs`).
+        self.zen_hold();
         // The tab in front is always in the strip: a tab that came to the front from another project (a notification, the palette, the Board, a hook) takes the strip's scope
         // to its project, and a scope that has no tab left is every project again (`strip_scope.rs`). Before the strip's room is asked, which reads what the scope leaves.
         self.settle_scope(cx);
@@ -2903,6 +2913,8 @@ impl Render for Workspace {
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.hide_key(event, window, cx)))
             // The same for the strip that hides (`strip_hide.rs`).
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| this.strip_key(event, cx)))
+            // The second of two Escapes leaves Zen mode, and goes no further; the first is the pane's own (`zen.rs`).
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.zen_key(event, window, cx)))
             .on_action(cx.listener(Self::on_new_tab))
             .on_action(cx.listener(Self::on_new_terminal))
             .on_action(cx.listener(|this, action: &RunKeyScript, window, cx| this.run_key_script(action.0, window, cx)))
@@ -2955,6 +2967,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &MovePaneRight, window, cx| this.move_by_key(Direction::Right, window, cx)))
             .on_action(cx.listener(|this, _: &MovePaneUp, window, cx| this.move_by_key(Direction::Up, window, cx)))
             .on_action(cx.listener(|this, _: &MovePaneDown, window, cx| this.move_by_key(Direction::Down, window, cx)))
+            .on_action(cx.listener(|this, _: &ZenMode, window, cx| this.toggle_zen(window, cx)))
             .on_action(cx.listener(Self::on_zoom_pane))
             .on_action(cx.listener(Self::on_toggle_appearance))
             .on_action(cx.listener(Self::on_bigger))

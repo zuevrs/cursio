@@ -7,6 +7,9 @@
 //! `ChatEvent::Isolation`; the Thread draws the chip, the menu behind it (the two ways, and the branch the worktree is made from), and the line under the
 //! field while the first message waits for the worktree.
 //!
+//! A third way is a worktree on a branch that is there already (`Existing branch`: one of the project's that no folder has checked out, or one that only the remote has):
+//! the menu then lists those branches in place of the ones to make a new branch from, and archiving the task keeps the branch (`worktree::Start`).
+//!
 //! The chip stands only while the Thread has not begun: it is part of the row of the empty room, which is there until a message is said or held, and
 //! only where the window says that there is something to choose (a folder that is a git repository with a commit, on this Mac). It is the ONE
 //! door to it: the palette's `New task...` and the Board's button open a new Thread with the chip already on `New worktree`.
@@ -19,6 +22,8 @@ use std::rc::Rc;
 /// field while a worktree is made.
 pub const THIS_FOLDER: &str = tr_const!("This folder");
 pub const NEW_WORKTREE: &str = tr_const!("New worktree");
+/// The third way: a worktree on a branch that is there already.
+pub const EXISTING_BRANCH: &str = tr_const!("Existing branch");
 /// What the chip says while the work stays in the folder: where it will run, and not the name of the way.
 pub const IN_THIS_FOLDER: &str = tr_const!("In this folder");
 pub const MAKING: &str = "Making the worktree";
@@ -44,6 +49,12 @@ pub struct Isolation {
     pub bases: Vec<String>,
     /// The one of `bases` that is chosen.
     pub base: usize,
+    /// `Existing branch` is chosen: the worktree is made on one of `branches` as it is (`worktree` is on too, as the first message makes a worktree in both ways).
+    pub existing: bool,
+    /// The branches a worktree can be made on that are there already: the project's own that no folder has checked out, then the ones that only the remote has.
+    pub branches: Vec<OnBranch>,
+    /// The one of `branches` that is chosen.
+    pub branch: usize,
     /// What is being done while the first message waits for the worktree, if it does.
     pub making: Option<Making>,
     /// The folder that holds the worktrees of this project, as the config says it and written with `~` for the home folder (`~/Projects/app-worktrees`): the chip
@@ -53,6 +64,15 @@ pub struct Isolation {
     pub fixed: bool,
     /// This is the first Task that a person has opened, and it says once, in a line under the field, that a copy of the project is made for it (`COPY_NOTE`).
     pub says_copy: bool,
+}
+
+/// A branch a worktree can be made on that is there already.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OnBranch {
+    /// Its name, as git has it here, or as `origin` has it for one that only the remote has.
+    pub name: String,
+    /// Only the remote has it: the worktree is made on a branch of that name that is made here and follows the remote's.
+    pub remote: bool,
 }
 
 /// A worktree that is being made for the first message of this Thread.
@@ -73,6 +93,10 @@ pub enum Choice {
     Worktree,
     /// A branch of the list to make the worktree from: its place in `Isolation::bases`.
     Base(usize),
+    /// `Existing branch`: the worktree is made on a branch that is there already, the one that `Branch` names.
+    Existing,
+    /// A branch of the list to make the worktree on: its place in `Isolation::branches`.
+    Branch(usize),
     /// The first message was sent with `New worktree` chosen: its words and the files that go along with it. The field keeps them until the worktree is made.
     Make { words: String, files: Vec<String> },
     /// `Cancel` under the field, or Escape, while the worktree is made.
@@ -93,9 +117,20 @@ impl Isolation {
         self.bases.get(self.base).map(String::as_str)
     }
 
+    /// The branch the worktree is made on, as the chip's menu names it, while `Existing branch` is chosen.
+    pub fn branch_name(&self) -> Option<&str> {
+        self.branches.get(self.branch).map(|on| on.name.as_str())
+    }
+
     /// The name of the way that is chosen: what a script reads, and the title of its row in the menu.
     pub fn words(&self) -> &'static str {
-        if self.worktree { tr!(NEW_WORKTREE) } else { tr!(THIS_FOLDER) }
+        if self.existing {
+            tr!(EXISTING_BRANCH)
+        } else if self.worktree {
+            tr!(NEW_WORKTREE)
+        } else {
+            tr!(THIS_FOLDER)
+        }
     }
 
     /// What the chip says of what is chosen: not the name of the way but what will happen. With a worktree it says that a copy of the project is made and where
@@ -105,8 +140,14 @@ impl Isolation {
             return tr!(IN_THIS_FOLDER).to_string();
         }
         let kept = self.kept_in.as_ref().map(|folder| tr_f!(", in {folder}", folder = folder)).unwrap_or_default();
+        // On a branch that is there already the way is said by the branch, and what is made is the same copy of the project.
+        let way = match (self.existing, self.branch_name()) {
+            (true, Some(branch)) => tr_f!("On {branch}", branch = branch),
+            (true, None) => tr!(EXISTING_BRANCH).to_string(),
+            (false, _) => tr!(NEW_WORKTREE).to_string(),
+        };
         // words-allow: the owner asked for what a Task makes to be said in the plain words of a copy of the project, and the chip is where a person looks
-        tr_f!("{way} (a copy of this project{kept})", way = tr!(NEW_WORKTREE), kept = kept)
+        tr_f!("{way} (a copy of this project{kept})", way = way, kept = kept)
     }
 
     /// Whether the line under the field says, once, that a copy of the project is made: the first Task, with the worktree chosen and a chip to press. Where the
@@ -134,6 +175,11 @@ pub(super) fn worktree_note(base: Option<&str>) -> String {
         Some(base) => tr_f!("A branch and a folder of its own, made from {base}", base = base),
         None => tr!("A branch and a folder of its own").to_string(),
     }
+}
+
+/// The note under `Existing branch` in the menu: what is made, and what archiving does with the branch.
+pub(super) fn existing_note() -> String {
+    tr!("A folder of its own on a branch that is there already; archiving it keeps the branch").to_string()
 }
 
 /// The line that the words of the note are set on: the one that the Thread's other 14-point rows are given, so that the height that the room works out for the note is the
@@ -227,16 +273,44 @@ fn base_item(view: &WeakEntity<ChatView>, at: usize, base: &str, chosen: bool, l
     })
 }
 
-/// The menu behind the chip: the two ways, each with its note, and, where a worktree is chosen and the project has more than one branch, the branches to
-/// make it from. It has no title: the chip says what it is.
+/// A branch of the list the worktree can be made on: its name on one line (`at origin` for one that only the remote has), a check where it is the chosen one.
+fn branch_item(view: &WeakEntity<ChatView>, at: usize, on: &OnBranch, chosen: bool, live: LiveTheme) -> PopupMenuItem {
+    let view = view.clone();
+    let key = format!("chat-isolation-branch-{}", crate::probe::slug(&on.name, || "branch".to_string()));
+    let name = SharedString::from(if on.remote { tr_f!("{branch} (at origin)", branch = on.name.as_str()) } else { on.name.clone() });
+    PopupMenuItem::element(move |_, _| {
+        let theme = live.get();
+        let row = div().w_full().min_w_0().min_h(px(MENU_ROW)).flex().items_center().text_size(px(MENU_WORDS)).text_color(theme.text).truncate().child(name.clone());
+        named(row, {
+            let key = key.clone();
+            move || key.clone()
+        })
+    })
+    .checked(chosen)
+    .on_click(move |_, _, cx| {
+        view.update(cx, |_, cx| cx.emit(ChatEvent::Isolation(Choice::Branch(at)))).ok();
+    })
+}
+
+/// The menu behind the chip: the ways, each with its note (the third only where the project has a branch to make a worktree on), and, where a worktree is chosen,
+/// the branches to make it from (more than one of them) or, for `Existing branch`, the branches to make it on. It has no title: the chip says what it is.
 fn menu(isolation: Isolation, live: LiveTheme, view: WeakEntity<ChatView>) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     move |mut menu, _, _| {
         menu = menu.min_w(px(MENU_MIN)).max_w(px(MENU_MAX)).max_h(px(360.0)).scrollable(true);
         let folder = folder_note(&isolation.project);
         let worktree = worktree_note(isolation.base_name());
         menu = menu.item(way_item(&view, "chat-isolation-folder", tr!(THIS_FOLDER), folder, !isolation.worktree, Choice::Folder, live.clone()));
-        menu = menu.item(way_item(&view, "chat-isolation-worktree", tr!(NEW_WORKTREE), worktree, isolation.worktree, Choice::Worktree, live.clone()));
-        if isolation.worktree && isolation.bases.len() > 1 {
+        menu = menu.item(way_item(&view, "chat-isolation-worktree", tr!(NEW_WORKTREE), worktree, isolation.worktree && !isolation.existing, Choice::Worktree, live.clone()));
+        if !isolation.branches.is_empty() {
+            menu = menu.item(way_item(&view, "chat-isolation-existing", tr!(EXISTING_BRANCH), existing_note(), isolation.existing, Choice::Existing, live.clone()));
+        }
+        if isolation.existing {
+            menu = menu.item(PopupMenuItem::separator());
+            menu = menu.item(quiet_label(tr!("On branch"), "chat-isolation-on".to_string(), live.clone()));
+            for (at, on) in isolation.branches.iter().enumerate() {
+                menu = menu.item(branch_item(&view, at, on, at == isolation.branch, live.clone()));
+            }
+        } else if isolation.worktree && isolation.bases.len() > 1 {
             menu = menu.item(PopupMenuItem::separator());
             menu = menu.item(quiet_label(tr!("Start from"), "chat-isolation-from".to_string(), live.clone()));
             for (at, base) in isolation.bases.iter().enumerate() {

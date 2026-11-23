@@ -771,7 +771,7 @@ impl Workspace {
     pub(super) fn side_width(&self, window_width: f32) -> f32 {
         // A list that a swipe put away has no width: the strip has the tabs, as it has in a window too narrow for the list, and the width that was
         // dragged is still in `sidebar.width` (or `width_right`) for when it comes back.
-        if self.sidebar.away {
+        if self.sidebar.away || self.zen_on() {
             return 0.0;
         }
         // A list that hides itself is not in the layout either: the panes have its room and its drawer lies over them (`sidebar_hide.rs`).

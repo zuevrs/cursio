@@ -13,6 +13,10 @@ impl Workspace {
         if self.native_command(&command, window, cx) {
             return;
         }
+        // What shows a panel or the list of the tabs ends Zen mode first, so that what it does is seen and not done behind the window's back (`zen.rs`).
+        if self.zen_on() && super::zen::brings_chrome_back(command) {
+            self.leave_zen(window, cx);
+        }
         match command {
             // A Thread, or a plain shell where `new_tab` says so; New Terminal is the shell whatever it says (`agent_switch.rs`).
             Command::NewTab => self.open_new_tab(window, cx),
@@ -409,6 +413,7 @@ impl Workspace {
                 }
             }
             Command::ToggleFullScreen => window.toggle_fullscreen(),
+            Command::ZenMode => self.toggle_zen(window, cx),
         }
     }
 
@@ -780,6 +785,11 @@ impl Workspace {
     /// The View menu's `Show or Hide Tab List`: the list put away or brought back by the commands of the palette, or, where the list hides itself
     /// (`tabs_hide`), its drawer in or out; with the tabs along the top there is no list to show, and it asks for the vertical tabs, the one door to it.
     pub(super) fn on_toggle_tab_list(&mut self, _: &ToggleTabList, window: &mut Window, cx: &mut Context<Self>) {
+        // Zen mode keeps the list away: what asks for it ends Zen and leaves the list as the person had it (`zen.rs`).
+        if self.zen_on() {
+            self.leave_zen(window, cx);
+            return;
+        }
         // The strip that hides (`tabs_hide`, with the tabs along the top) is brought or put away by the same key.
         if self.strip_hides() {
             self.toggle_the_strip(cx);

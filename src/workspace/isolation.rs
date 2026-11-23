@@ -11,9 +11,9 @@
 //! on in the worktree's folder in the same pane (`replace_chat_in_pane`, as a Thread that is started again does): the agent's session is made again there,
 //! because the folder is a fact of the process that runs it, and the first message waits as one that is held, which is told to the agent once it is up.
 
-use super::tasks::{bases_of, sentence, CANCELLED};
+use super::tasks::{bases_of, existing_of, sentence, CANCELLED};
 use super::*;
-use crate::chat_ui::{Isolation, IsolationChoice, IsolationMaking, ISOLATION_MAKING, STOPPING_GIT, STOPPING_SETUP};
+use crate::chat_ui::{Isolation, IsolationBranch, IsolationChoice, IsolationMaking, ISOLATION_MAKING, STOPPING_GIT, STOPPING_SETUP};
 use crate::worktree;
 
 /// How long what git said of a folder is trusted for the next Thread that opens in it.
@@ -57,6 +57,11 @@ pub(super) struct Where {
     base: usize,
     /// The branch that was chosen before git had said which there are (a door that was given one): taken once it is among them.
     want_base: Option<String>,
+    /// `Existing branch` was chosen: the worktree is made on `on[on_at]` as it is, and not on a branch of its own. It stands with `wanted`.
+    existing: bool,
+    /// The branches a worktree can be made on that are there already, and the one chosen.
+    on: Vec<IsolationBranch>,
+    on_at: usize,
     /// The name of the task, where something handed it over with the words (an issue or a pull request): else it is made from the first message.
     name: Option<String>,
     /// The look at the folder, while it goes on.
@@ -78,6 +83,9 @@ impl Where {
             bases: Vec::new(),
             base: 0,
             want_base: None,
+            existing: false,
+            on: Vec::new(),
+            on_at: 0,
             name: None,
             work: None,
             making: None,
@@ -160,6 +168,7 @@ impl Workspace {
             if let Ok(project) = &project {
                 held.bases = bases_of(project);
                 held.base = held.want_base.take().and_then(|wanted| held.bases.iter().position(|base| *base == wanted)).unwrap_or(0);
+                held.on = existing_of(project);
             }
             held.project = Some(project.clone());
             held.work = None;
@@ -223,6 +232,9 @@ impl Workspace {
             worktree: held.wanted,
             bases: held.bases.clone(),
             base: held.base,
+            existing: held.wanted && held.existing && !held.on.is_empty(),
+            branches: held.on.clone(),
+            branch: held.on_at,
             making,
             kept_in,
             fixed: held.fixed,
@@ -234,7 +246,7 @@ impl Workspace {
     /// pull request handed over), and what is being done while the worktree is made (the words of the line under the field). Nothing for a Thread with no chip.
     pub(super) fn isolation_report(&self) -> String {
         let Some(said) = self.tabs.get(self.active).and_then(|tab| self.isolation_for(tab.focused)) else { return String::new() };
-        let from = said.base_name().map(|base| format!(", from {base}")).unwrap_or_default();
+        let from = if said.existing { said.branch_name().map(|branch| tr_f!(", on {branch}", branch = branch)) } else { said.base_name().map(|base| format!(", from {base}")) }.unwrap_or_default();
         let named = self.tabs.get(self.active).and_then(|tab| self.isolation.panes.get(&tab.focused)).and_then(|held| held.name.as_ref());
         let named = named.map(|name| format!(", named {name:?}")).unwrap_or_default();
         let doing = said.making.as_ref().map(|making| format!(", doing: {}{}", making.words, if making.stopping { " (stopping)" } else { "" })).unwrap_or_default();
@@ -248,12 +260,21 @@ impl Workspace {
             IsolationChoice::Make { words, files } => self.isolation_make(id, words, files, window, cx),
             IsolationChoice::Cancel => self.isolation_cancel(id, cx),
             IsolationChoice::NoteDrawn => self.isolation_note_drawn(id, cx),
-            IsolationChoice::Folder | IsolationChoice::Worktree | IsolationChoice::Base(_) => {
+            IsolationChoice::Folder | IsolationChoice::Worktree | IsolationChoice::Base(_) | IsolationChoice::Existing | IsolationChoice::Branch(_) => {
                 let Some(held) = self.isolation.panes.get_mut(&id) else { return };
                 match choice {
                     IsolationChoice::Folder => held.wanted = false,
-                    IsolationChoice::Worktree => held.wanted = true,
+                    IsolationChoice::Worktree => {
+                        held.wanted = true;
+                        held.existing = false;
+                    }
                     IsolationChoice::Base(at) if at < held.bases.len() => held.base = at,
+                    // Only where there is a branch to be on: a project with none has no such way, and a press that comes for it is left unheard.
+                    IsolationChoice::Existing if !held.on.is_empty() => {
+                        held.wanted = true;
+                        held.existing = true;
+                    }
+                    IsolationChoice::Branch(at) if at < held.on.len() => held.on_at = at,
                     _ => {}
                 }
                 cx.notify();
@@ -296,6 +317,9 @@ impl Workspace {
         let Some(held) = self.isolation.panes.get(&id).filter(|held| held.making.is_none()) else { return };
         let Some(Ok(project)) = held.project.clone() else { return };
         let (base, typed) = (held.bases.get(held.base).cloned(), held.name.clone());
+        // The branch to be on, when `Existing branch` is chosen: the name of the task is then made from it and not from the first message.
+        let on = held.existing.then(|| held.on.get(held.on_at).cloned()).flatten();
+        let said_for_name = on.as_ref().map_or_else(|| said.clone(), |on| on.name.clone());
         let home = crate::procinfo::home();
         let dir = match self.config.worktree_dir.as_deref() {
             Some(setting) => worktree::resolve_dir(setting, home.as_deref()).map(Some),
@@ -310,7 +334,7 @@ impl Workspace {
         };
         let chosen = typed.is_some();
         let prefix = self.config.worktree_branch_prefix.clone();
-        let derived = typed.unwrap_or_else(|| Self::isolation_name(&project, dir.as_deref(), prefix.as_deref(), &said));
+        let derived = typed.unwrap_or_else(|| Self::isolation_name(&project, dir.as_deref(), prefix.as_deref(), &said_for_name));
         if let Err(problem) = worktree::tidy_name(&derived) {
             self.say_why(id, sentence(&problem), true, cx);
             return;
@@ -335,7 +359,11 @@ impl Workspace {
                         let mut tried: Vec<String> = Vec::new();
                         let mut name = derived.clone();
                         let plan = loop {
-                            match worktree::plan(&project, &name, base.as_deref(), &options) {
+                            let planned = match &on {
+                                Some(on) => worktree::plan_on(&project, &name, &on.name, None, &options),
+                                None => worktree::plan(&project, &name, base.as_deref(), &options),
+                            };
+                            match planned {
                                 Err(why) if !chosen && why.contains("is there already") && tried.len() < 20 => {
                                     tried.push(name.clone());
                                     name = worktree::unique_name(&derived, |candidate| tried.iter().any(|known| known == candidate));

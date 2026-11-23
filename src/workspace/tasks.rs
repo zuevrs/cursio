@@ -130,6 +130,14 @@ pub(super) fn bases_of(project: &worktree::Project) -> Vec<String> {
     bases
 }
 
+/// The branches the chip offers to make a task ON, as they are: the project's own that no folder has checked out (git keeps a branch in one folder at a time), the one touched
+/// last first, then the ones that only `origin` has. A Task is never made on a pull request's number, only on a branch.
+pub(super) fn existing_of(project: &worktree::Project) -> Vec<crate::chat_ui::IsolationBranch> {
+    let here = project.branches.iter().filter(|branch| !project.in_use.contains(branch)).map(|name| (name, false));
+    let there = project.remote_branches.iter().map(|name| (name, true));
+    here.chain(there).take(MOST_BASES).map(|(name, remote)| crate::chat_ui::IsolationBranch { name: name.clone(), remote }).collect()
+}
+
 impl Workspace {
     // ---- what is asked ------------------------------------------------------
 
@@ -742,6 +750,8 @@ mod tests {
             main: PathBuf::from("/p"),
             branch: Some("main".to_string()),
             branches: branches.iter().map(|branch| branch.to_string()).collect(),
+            remote_branches: Vec::new(),
+            in_use: Vec::new(),
             carry: Vec::new(),
             caches: Vec::new(),
             include_folders: Vec::new(),

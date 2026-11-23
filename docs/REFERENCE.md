@@ -420,7 +420,7 @@ A project can say more in `.cursio/worktree.toml`:
 | `cow` | whether copy-on-write cloning of files and cache folders is on for this project |
 | `setup` | a command to run in the Task once it is made |
 
-`cursio worktree new` runs the setup only with `--setup`, and shows the command first. *Archive task* takes a Task away when nothing would be lost, and its branch with it when it is merged. The Board's blue button does what the New Tab key does and says so: New Thread, or New Terminal where a new tab is a Terminal.
+`cursio worktree new` runs the setup only with `--setup`, and shows the command first. *Archive task* takes a Task away when nothing would be lost, and its branch with it when it is merged and Cursio made it. A Task may be made on a branch that is there already, with `cursio worktree new NAME --on BRANCH` or the third way of the chip in a new Thread (*Existing branch*: one of the project's branches that no folder has checked out, or one that only `origin` has, which a branch of that name here then follows; never a pull request's number): archiving it takes its folder and never that branch. The Board's blue button does what the New Tab key does and says so: New Thread, or New Terminal where a new tab is a Terminal.
 
 ### Tools for agents
 
@@ -556,7 +556,7 @@ The keys that work from anywhere (show the window, answer agents, dictation, poi
 - Terminal: `copy`, `paste`, `select-all`, `clear-screen`, `previous-prompt`, `next-prompt`, `select-last-output`, `copy-last-output`, `select-block-output`, `emoji-and-symbols`
 - Go to: `next-attention`, `next-computer`, `previous-computer`, `command-palette`, `command-history`, `insert-recent-path`, `toggle-files`, `go-to-project`, `go-to-tab`, `go-to-session`, `ask-agent`, `focus-sessions`, `focus-files`, `focus-changes`, `ask-on-the-side`, `thread-prev-prompt`, `thread-next-prompt`, `thread-page-up`, `thread-page-down`, `thread-start`, `thread-end`, `next-unviewed-file`, `go-back`, `go-forward`, `focus-next-area`, `focus-previous-area`, `quick-look`
 - Find: `find`, `find-next`, `find-previous`, `find-file`, `search-in-files`, `next-search-result`, `previous-search-result`
-- Look: `bigger-text`, `smaller-text`, `actual-text-size`, `bigger-interface`, `smaller-interface`, `reset-interface`, `toggle-appearance`
+- Look: `bigger-text`, `smaller-text`, `actual-text-size`, `bigger-interface`, `smaller-interface`, `reset-interface`, `toggle-appearance`, `zen-mode`
 - Cursio: `quit`, `quit-and-end-sessions`, `hide`, `hide-others`, `minimize`, `toggle-full-screen`, `quote-selection`, `add-to-prompt`, `open-settings`, `open-diagnostics`, `context-menu`, `open-gallery`, `undo-archive`
 
 A key is written as GPUI writes it, the modifiers in the order `ctrl`, `alt`, `cmd`, `shift` and then the key: `cmd-shift-]`, `alt-cmd-left`, `ctrl-tab`, `f5`. A word that is no key, and an id that is no command, are told on the Keyboard page and left out; the rest of the table still works.

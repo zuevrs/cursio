@@ -12,6 +12,7 @@ fn marker(copies: usize) -> Marker {
         base: "main".to_string(),
         branch: "task/fix-the-bug".to_string(),
         made: 1_791_900_000,
+        adopted: false,
         copied: (0..copies).map(|n| format!("config/secret-{n:04}.env")).collect(),
         manifest: (0..copies).map(|n| (format!("config/secret-{n:04}.env"), format!("{n:064x}"))).collect(),
     }

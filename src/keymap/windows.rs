@@ -151,6 +151,7 @@ pub static ENTRIES: &[Entry] = &[
     keys("smaller-interface", &[at(WORKSPACE, &["alt-shift--"])]),
     keys("reset-interface", &[at(WORKSPACE, &["alt-shift-0"])]),
     keys("toggle-appearance", &[at(WORKSPACE, &["alt-shift-l"])]),
+    keys("zen-mode", &[at(WORKSPACE, &["alt-shift-z"])]),
     keys("minimize", &[at(ANY, &["ctrl-shift-m"])]),
     // The reason is in lower case and has no stop, so that it is not counted among the window's English (`words_test`): only the audit file and a failed test show it.
     no_key("toggle-full-screen", "f11 is a key that a program in a pane is given and alt-enter is windows terminal's own so the palette row is the way in"),

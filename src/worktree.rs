@@ -68,6 +68,8 @@ mod deep_paths_tests;
 mod own_command_tests;
 #[cfg(test)]
 mod prefix_tests;
+#[cfg(test)]
+mod existing_tests;
 
 use crate::config::Config;
 use crate::disk;
@@ -570,6 +572,11 @@ pub struct Project {
     pub branch: Option<String>,
     /// The branches, the one touched last first.
     pub branches: Vec<String>,
+    /// The branches that only `origin` has (no branch of that name is here), the one touched last first, as `origin` names them. A task may be made on one: a branch of
+    /// that name is made here, where the remote's is, and follows it (`Start::Remote`).
+    pub remote_branches: Vec<String>,
+    /// The branches that a worktree has checked out now, the project's own among them: git keeps a branch in one worktree at a time, so a task cannot be made on one of these.
+    pub in_use: Vec<String>,
     /// The files that will be copied to a task: the usual ones, the ones `.cursio/worktree.toml` lists and the ones
     /// `.worktreeinclude` names, that are there and that git does not have.
     pub carry: Vec<String>,
@@ -613,9 +620,22 @@ pub fn look(dir: &Path) -> Result<Project, String> {
     let entries = list(&top)?;
     let main = entries.first().map(|entry| entry.path.clone()).unwrap_or_else(|| top.clone());
     let branch = ask(&top, &["symbolic-ref", "--quiet", "--short", "HEAD"]).ok().filter(|branch| !branch.is_empty());
-    let branches = ask(&top, &["for-each-ref", "--sort=-committerdate", "--format=%(refname:short)", "refs/heads"])
-        .map(|text| text.lines().map(str::to_string).filter(|name| !name.is_empty()).take(MOST_BRANCHES).collect())
+    let every: Vec<String> = ask(&top, &["for-each-ref", "--sort=-committerdate", "--format=%(refname:short)", "refs/heads"])
+        .map(|text| text.lines().map(str::to_string).filter(|name| !name.is_empty()).collect())
         .unwrap_or_default();
+    // What `origin` has that no branch here is called: `origin/HEAD` is the remote's pointer to its default, and no branch.
+    let remote_branches = ask(&top, &["for-each-ref", "--sort=-committerdate", "--format=%(refname:short)", "refs/remotes/origin"])
+        .map(|text| {
+            text.lines()
+                .filter_map(|name| name.strip_prefix("origin/"))
+                .filter(|name| !name.is_empty() && *name != "HEAD" && !every.iter().any(|here| here == name))
+                .map(str::to_string)
+                .take(MOST_BRANCHES)
+                .collect()
+        })
+        .unwrap_or_default();
+    let in_use = entries.iter().filter_map(|entry| entry.branch.clone()).collect();
+    let branches = every.into_iter().take(MOST_BRANCHES).collect();
     let (settings, trouble) = read_settings(&top);
     let included = include::find(&top);
     let listed: Vec<String> = settings.copy.iter().chain(&included.files).cloned().collect();
@@ -630,7 +650,7 @@ pub fn look(dir: &Path) -> Result<Project, String> {
     };
     // A repository that was begun and has had no commit: `HEAD` names a branch that is not there yet.
     let unborn = !yes(&top, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]);
-    Ok(Project { carry, caches, include_folders, cow: settings.cow, setup: settings.setup, top, main, branch, branches, trouble, unborn })
+    Ok(Project { carry, caches, include_folders, cow: settings.cow, setup: settings.setup, top, main, branch, branches, remote_branches, in_use, trouble, unborn })
 }
 
 /// What more is asked of a plan than the project and a name.
@@ -647,12 +667,27 @@ pub struct Options {
     pub prefix: Option<String>,
 }
 
+/// Where the branch of a task comes from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Start {
+    /// A branch of its own that begins where the base is (`git worktree add -b`). Cursio made it, and takes it away with a task whose work is merged.
+    #[default]
+    New,
+    /// A branch of the person's that is here already, as it is. Cursio made no part of it: archiving the task takes its folder and never the branch.
+    Existing,
+    /// A branch that only `origin` has: a branch of that name is made here, where the remote's is, and follows it. That one is Cursio's to take away, as a new one is,
+    /// since the remote keeps what it had.
+    Remote,
+}
+
 /// What making a task comes to: where, on which branch, from what, what is copied, and what runs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
     pub project: Project,
     pub name: String,
     pub branch: String,
+    /// Where the branch comes from. `base` is what the task is counted against in every case; it is where the branch begins only for a new one.
+    pub start: Start,
     /// What it is made from, as it was asked for (a branch, a tag, a commit) or, when it begins at the remote's branch (the local one is behind
     /// it, or there is none), as `origin/<branch>`; and the commit that is.
     pub base: String,
@@ -696,15 +731,7 @@ fn start_of(top: &Path, base: &str) -> Option<(String, String)> {
 /// is a name that git takes, and the folder is not there. Nothing is made.
 pub fn plan(project: &Project, name: &str, base: Option<&str>, options: &Options) -> Result<Plan, String> {
     let name = tidy_name(name)?;
-    let base = base.map(str::trim).filter(|base| !base.is_empty()).map(str::to_string);
-    let base = base.or_else(|| project.branch.clone()).unwrap_or_else(|| "HEAD".to_string());
-    if !plain(&base) {
-        return Err(format!("{base:?} is not a branch, a tag or a commit"));
-    }
-    // A branch of the repository, a tag or a commit; and a branch that only the remote has is taken from there.
-    let (base, base_commit) = start_of(&project.top, &base).ok_or_else(|| {
-        if project.without_commits() { NO_COMMITS.to_string() } else { format!("there is no branch, tag or commit called {base}") }
-    })?;
+    let (base, base_commit) = base_of(project, base)?;
     let branch = match options.branch.as_deref().map(str::trim).filter(|branch| !branch.is_empty()) {
         Some(branch) => branch.to_string(),
         None => branch_for(options.prefix.as_deref(), &name),
@@ -715,6 +742,48 @@ pub fn plan(project: &Project, name: &str, base: Option<&str>, options: &Options
     if yes(&project.top, &["show-ref", "--verify", "--quiet", &format!("refs/heads/{branch}")]) {
         return Err(format!("a branch called {branch} is there already: another name, or archive the task that has it"));
     }
+    plan_in(project, name, branch, Start::New, base, base_commit, options)
+}
+
+/// What a task on a branch that is there already would be, or why it cannot: `on` is a branch of this project, or one that only `origin` has (a branch of that name is then
+/// made here, where the remote's is, and follows it). A task begins on a pull request's number by no way here: only on a branch. A branch that a worktree has checked out
+/// (the project's own folder too) is refused with that folder named, as git does not let one branch be in two. `base` is what the task is counted against (where the
+/// project is when none is given), never where the branch begins; `options.branch` is not read. Nothing is made.
+pub fn plan_on(project: &Project, name: &str, on: &str, base: Option<&str>, options: &Options) -> Result<Plan, String> {
+    let name = tidy_name(name)?;
+    let on = on.trim();
+    if !plain(on) || !yes(&project.top, &["check-ref-format", &format!("refs/heads/{on}")]) {
+        return Err(tr_f!("git does not take {name} as the name of a branch", name = format!("{on:?}")));
+    }
+    let start = if yes(&project.top, &["show-ref", "--verify", "--quiet", &format!("refs/heads/{on}")]) {
+        Start::Existing
+    } else if yes(&project.top, &["show-ref", "--verify", "--quiet", &format!("refs/remotes/origin/{on}")]) {
+        Start::Remote
+    } else {
+        return Err(tr_f!("there is no branch called {on}, here or at origin", on = on));
+    };
+    if let Some(holder) = list(&project.top)?.into_iter().find(|entry| entry.branch.as_deref() == Some(on)) {
+        return Err(tr_f!("{on} is checked out in {folder} already: git keeps a branch in one folder at a time", on = on, folder = holder.path.display()));
+    }
+    let (base, base_commit) = base_of(project, base)?;
+    plan_in(project, name, on.to_string(), start, base, base_commit, options)
+}
+
+/// What a task is counted against, and the commit that is: the base that was asked for, else the branch the project is on, else `HEAD`.
+fn base_of(project: &Project, base: Option<&str>) -> Result<(String, String), String> {
+    let base = base.map(str::trim).filter(|base| !base.is_empty()).map(str::to_string);
+    let base = base.or_else(|| project.branch.clone()).unwrap_or_else(|| "HEAD".to_string());
+    if !plain(&base) {
+        return Err(format!("{base:?} is not a branch, a tag or a commit"));
+    }
+    // A branch of the repository, a tag or a commit; and a branch that only the remote has is taken from there.
+    start_of(&project.top, &base).ok_or_else(|| {
+        if project.without_commits() { NO_COMMITS.to_string() } else { format!("there is no branch, tag or commit called {base}") }
+    })
+}
+
+/// The rest of a plan, the same for every way a branch comes: the folder is a place of its own and is not there, and what is copied to it.
+fn plan_in(project: &Project, name: String, branch: String, start: Start, base: String, base_commit: String, options: &Options) -> Result<Plan, String> {
     let path = place(&project.main, &name, options.dir.as_deref()).ok_or("the project has no place to put a task")?;
     if crate::os_fs::is_within(&path, &project.top) || crate::os_fs::is_within(&path, &project.main) {
         return Err(format!("{} is inside the project: its files would show as changes of it", path.display()));
@@ -730,7 +799,7 @@ pub fn plan(project: &Project, name: &str, base: Option<&str>, options: &Options
         return Err(format!("{} is there already: another name", path.display()));
     }
     let cow = options.cow.or(project.cow).unwrap_or(cfg!(target_os = "macos"));
-    Ok(Plan { project: project.clone(), name, branch, base, base_commit, path, cow })
+    Ok(Plan { project: project.clone(), name, branch, start, base, base_commit, path, cow })
 }
 
 // ---- making it -------------------------------------------------------------------------------------------------------
@@ -756,6 +825,9 @@ struct Marker {
     branch: String,
     /// When, in seconds of the epoch.
     made: u64,
+    /// The branch was there before the task and is somebody's own (`Start::Existing`): archiving takes the folder and never the branch. A task that was made before this
+    /// was kept has none of its branches so, as every branch of those was made for the task.
+    adopted: bool,
     /// The files that were copied to it: they are not work of the task, and are not counted among its changes, as long as each is
     /// as it was copied (`manifest`).
     copied: Vec<String>,
@@ -816,11 +888,15 @@ pub fn create(plan: &Plan) -> Result<Created, String> {
     // Git is given the folder in the spelling it takes: the long one of Windows (`\\?\C:\...`) that a folder that was read from the disk has is
     // taken by it for a remote, or it cannot make the folders under it.
     let path = crate::os_fs::plain(&plan.path).to_string_lossy().into_owned();
-    let said = run(
-        &plan.project.main,
-        &["worktree", "add", "-b", &plan.branch, "--", &path, &plan.base_commit],
-        GIT_PATIENCE,
-    )?;
+    let remote = format!("origin/{}", plan.branch);
+    let args: Vec<&str> = match plan.start {
+        Start::New => vec!["worktree", "add", "-b", &plan.branch, "--", &path, &plan.base_commit],
+        // The branch is there: the folder is made on it as it is, and nothing is made of a branch.
+        Start::Existing => vec!["worktree", "add", "--", &path, &plan.branch],
+        // The branch is the remote's: one of that name is made here at the remote's commit, and follows it.
+        Start::Remote => vec!["worktree", "add", "--track", "-b", &plan.branch, "--", &path, &remote],
+    };
+    let said = run(&plan.project.main, &args, GIT_PATIENCE)?;
     if !said.ok {
         return Err(cannot_make(&said.complaint(), std::env::var_os("CLAUDECODE").is_some_and(|set| !set.is_empty())));
     }
@@ -832,6 +908,7 @@ pub fn create(plan: &Plan) -> Result<Created, String> {
         base: plan.base.clone(),
         branch: plan.branch.clone(),
         made: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs()),
+        adopted: plan.start == Start::Existing,
         copied: Vec::new(),
         manifest: BTreeMap::new(),
     };
@@ -1463,6 +1540,8 @@ pub struct Entry {
     pub name: String,
     /// What a task was made from.
     pub base: Option<String>,
+    /// Its branch was somebody's own before the task (`Start::Existing`): the folder is Cursio's to take away and the branch is not.
+    pub adopted: bool,
     /// The files that were copied to it.
     pub copied: Vec<String>,
     /// What each of them held when it was copied, by its path: a copy that holds that still is not the task's work (see `Marker`).
@@ -1535,6 +1614,7 @@ pub fn list(dir: &Path) -> Result<Vec<Entry>, String> {
             Entry {
                 name: marker.as_ref().map(|marker| marker.name.clone()).filter(|name| !name.is_empty()).unwrap_or(folder),
                 base: marker.as_ref().map(|marker| marker.base.clone()).filter(|base| !base.is_empty()),
+                adopted: marker.as_ref().is_some_and(|marker| marker.adopted),
                 copied,
                 manifest,
                 path: raw.path,
@@ -1605,6 +1685,9 @@ pub struct State {
     pub alone: usize,
     /// All that the branch has, the base has.
     pub merged: bool,
+    /// The branch was somebody's own before the task (`Entry::adopted`): archiving keeps it whatever it holds, so commits that only it has are no risk, and "merged" is no
+    /// reason to take it away.
+    pub adopted: bool,
     /// What is not committed in the folder was NOT read: git was asked for the status and it did not come back whole (it timed out, refused the folder,
     /// found its index broken or could not be run), so `changed` and `files` say nothing and an empty list is no "none". A folder that is gone is not
     /// unread: it has nothing in it to lose.
@@ -1618,7 +1701,8 @@ impl State {
     /// Work that archiving would lose, or leave hanging on a branch that nobody knows of. A status that was not read is a risk: what is in the folder
     /// is not known, and not knowing is no reason to take it away.
     pub fn at_risk(&self) -> bool {
-        self.unread || self.changed > 0 || self.alone > 0
+        // Commits that only an adopted branch has stay on it, on a branch that its person knows of: archiving leaves nothing hanging.
+        self.unread || self.changed > 0 || (self.alone > 0 && !self.adopted)
     }
 
     /// What it is, in words. A status that was not read is told where the files with changes would be.
@@ -1711,7 +1795,7 @@ pub fn state_of(entry: &Entry, main: &Entry) -> State {
     let ahead = count(&["rev-list", "--count", &range]);
     let alone = count(&["rev-list", "--count", &tip, "--not", &base, "--remotes"]);
     let merged = yes(&main.path, &["merge-base", "--is-ancestor", &tip, &base]);
-    State { branch: entry.branch.clone(), base, changed, files, ahead, alone, merged, unread }
+    State { branch: entry.branch.clone(), base, changed, files, ahead, alone, merged, adopted: entry.adopted, unread }
 }
 
 /// A path made whole when its end is not there any more: what is there of it is made so, and the rest follows.
@@ -1731,7 +1815,7 @@ pub enum Mode {
     Check,
     /// Take it away if nothing would be lost.
     Remove,
-    /// Take it away whatever is not committed in it. Its commits are not lost: the branch is kept unless it is merged.
+    /// Take it away whatever is not committed in it. Its commits are not lost: the branch is kept unless it is merged and Cursio made it.
     Force,
 }
 
@@ -1741,7 +1825,7 @@ pub struct Archived {
     pub state: State,
     /// The folder is gone.
     pub removed: bool,
-    /// The branch is gone too: it was merged.
+    /// The branch is gone too: it was merged, and it was one that Cursio made for the task (never one that was there before: `Entry::adopted`).
     pub branch_deleted: bool,
     /// Why it was not taken away, when it was not.
     pub kept: Option<String>,
@@ -1882,7 +1966,7 @@ impl Registration {
 
 /// Archives a task: its state is looked at first, and what would be lost is never lost without `Mode::Force`. Only
 /// what Cursio made is taken away, and never the project itself. The branch goes with the folder when it is merged,
-/// and stays with its commits when it is not. `from` is a folder of the project that is there (the project's own, or
+/// and stays with its commits when it is not; one that was there before the task (`Entry::adopted`) always stays. `from` is a folder of the project that is there (the project's own, or
 /// any task's): the task named by `path` may be one whose folder was taken away by hand, which git still lists.
 pub fn archive(from: &Path, path: &Path, mode: Mode) -> Result<Archived, String> {
     archive_with(from, path, mode, None)
@@ -1955,9 +2039,10 @@ pub fn archive_with(from: &Path, path: &Path, mode: Mode, before: Option<&str>) 
             };
         }
     }
-    // A branch that has nothing that its base has not is of no use any more; one that has is kept with its commits.
+    // A branch that has nothing that its base has not is of no use any more; one that has is kept with its commits. A branch that was there before the task is
+    // somebody's own, and Cursio made no part of it: it is kept merged or not, so that what the person had is what they have.
     let mut branch_deleted = false;
-    if let Some(branch) = entry.branch.as_deref().filter(|_| state.merged) {
+    if let Some(branch) = entry.branch.as_deref().filter(|_| state.merged && !entry.adopted) {
         branch_deleted = run(&main.path, &["branch", "-D", "--", branch], GIT_QUICK).is_ok_and(|said| said.ok);
     }
     Ok(Archived { state, removed: true, branch_deleted, kept: None, before: ran })
@@ -2007,9 +2092,14 @@ pub fn wait_gone(pids: &[u32], within: Duration) -> bool {
 // ---- `cursio worktree` -------------------------------------------------------------------------------------------------
 
 pub const USAGE: &str = "\
-       cursio worktree new NAME [--agent AGENT] [--prompt TEXT] [--wait] [--timeout SECS] [--terminal] [--base BRANCH] [--branch NAME] [--setup | --no-setup] [--repo DIR] [--json]
+       cursio worktree new NAME [--agent AGENT] [--prompt TEXT] [--wait] [--timeout SECS] [--terminal] [--base BRANCH | --branch NAME | --on BRANCH] [--setup | --no-setup] [--repo DIR] [--json]
                               a git worktree of its own for a task (next to the
-                              project, on a branch cursio/NAME), the project's
+                              project, on a branch cursio/NAME; with --on, on a
+                              branch that is there already: one of the project's
+                              that no folder has checked out, or one that only
+                              origin has, which a branch here then follows. Not
+                              a pull request's number, and not with --base or
+                              --branch, which name a new branch), the project's
                               .env files and what .worktreeinclude names (files
                               as a .gitignore names them, folders cloned) copied;
                               with --setup, the setup that
@@ -2030,7 +2120,9 @@ pub const USAGE: &str = "\
                               (with --json, how each stands and the panes that are in it)
        cursio worktree archive NAME [--force] [--repo DIR] [--json]
                               take a task away when nothing would be lost; its
-                              branch with it when it is merged
+                              branch with it when it is merged, and Cursio made
+                              it (a branch that was there before the task, as
+                              --on gives one, always stays)
        cursio worktree clear-build NAME [--repo DIR] [--json]
                               take the build output out of a task's worktree: the
                               folders a build makes again (target, .next) when git
@@ -2196,12 +2288,16 @@ fn new_task_in(config: &Config, rest: &[String]) -> Result<i32, String> {
     let args = crate::control::Args::read(
         rest,
         &["--setup", "--no-setup", "--cow", "--no-cow", "--json", "--wait", "--terminal"],
-        &["--agent", "--prompt", "--timeout", "--base", "--branch", "--repo", "--pane"],
+        &["--agent", "--prompt", "--timeout", "--base", "--branch", "--on", "--repo", "--pane"],
     )?;
     let json = args.flag(&["--json"]);
     let [name] = args.words.as_slice() else {
-        return Err("cursio worktree new NAME [--agent AGENT] [--prompt TEXT] [--wait] [--timeout SECS] [--terminal] [--base BRANCH]".to_string());
+        return Err("cursio worktree new NAME [--agent AGENT] [--prompt TEXT] [--wait] [--timeout SECS] [--terminal] [--base BRANCH | --on BRANCH]".to_string());
     };
+    // `--on` takes a branch as it is; `--base` and `--branch` are about a new one, and the two ways at once would leave one of them unsaid.
+    if args.option(&["--on"]).is_some() && (args.option(&["--base"]).is_some() || args.option(&["--branch"]).is_some()) {
+        return Err(tr!("--on takes a branch that is there already: --base and --branch name a new one").to_string());
+    }
     let timeout = args.seconds(&["--timeout"])?;
     let wait = args.flag(&["--wait"]);
     let has_prompt = args.option(&["--prompt"]).is_some_and(|p| !p.trim().is_empty());
@@ -2241,7 +2337,10 @@ fn new_task_in(config: &Config, rest: &[String]) -> Result<i32, String> {
         project.cow.or(Some(config.worktree_cow))
     };
     let options = Options { branch: args.option(&["--branch"]).map(str::to_string), dir, cow, prefix: config.worktree_branch_prefix.clone() };
-    let plan = plan(&project, name, args.option(&["--base"]), &options)?;
+    let plan = match args.option(&["--on"]) {
+        Some(on) => plan_on(&project, name, on, None, &options)?,
+        None => plan(&project, name, args.option(&["--base"]), &options)?,
+    };
     if let Some(trouble) = &project.trouble {
         eprintln!("cursio: {trouble}");
     }
@@ -2264,7 +2363,11 @@ fn new_task_in(config: &Config, rest: &[String]) -> Result<i32, String> {
     let made = if run_setup { make_setup_with(&plan, made, config.worktree_made_command.as_deref(), &Stop::default()) } else { made };
     said.push(format!("task    {}", plan.name));
     said.push(format!("folder  {}", made.path.display()));
-    said.push(format!("branch  {} (from {} at {})", made.branch, plan.base, &plan.base_commit[..plan.base_commit.len().min(9)]));
+    said.push(match plan.start {
+        Start::New => format!("branch  {} (from {} at {})", made.branch, plan.base, &plan.base_commit[..plan.base_commit.len().min(9)]),
+        Start::Existing => tr_f!("branch  {branch} (the branch that was there, as it is; archiving keeps it)", branch = made.branch),
+        Start::Remote => tr_f!("branch  {branch} (made here where origin/{branch} is, and following it)", branch = made.branch),
+    });
     if !made.carried.copied.is_empty() {
         said.push(format!("copied  {}", made.carried.copied.join(", ")));
     }
@@ -2333,6 +2436,11 @@ fn new_task_in(config: &Config, rest: &[String]) -> Result<i32, String> {
             "task": plan.name,
             "folder": made.path,
             "branch": made.branch,
+            "start": match plan.start {
+                Start::New => "new",
+                Start::Existing => "existing",
+                Start::Remote => "remote",
+            },
             "base": plan.base,
             "setup_failed": failed,
             "agent": started.as_ref().map(|(name, pane, _)| serde_json::json!({"name": name, "pane": pane})),
@@ -2863,6 +2971,8 @@ mod tests {
             main: PathBuf::from("/p"),
             branch: Some("new".to_string()),
             branches: branches.iter().map(|branch| branch.to_string()).collect(),
+            remote_branches: Vec::new(),
+            in_use: Vec::new(),
             carry: Vec::new(),
             caches: Vec::new(),
             include_folders: Vec::new(),
@@ -3792,6 +3902,7 @@ mod tests {
             base: "main".into(),
             branch: "cursio/a".into(),
             made: 5,
+            adopted: false,
             copied: vec![".env".into(), "a b/\"q\".json".into(), "certs".into()],
             manifest: BTreeMap::from([(".env".to_string(), digest_of_bytes(b"x")), ("a b/\"q\".json".to_string(), digest_of_bytes(b"{}"))]),
         };

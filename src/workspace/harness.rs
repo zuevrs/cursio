@@ -664,6 +664,7 @@ impl Workspace {
         }
         self.loop_describe(&mut out);
         self.overview_describe(&mut out, cx);
+        out.push_str(&self.describe_zen());
         if let Some(palette) = &self.palette {
             out.push_str(&palette.read(cx).describe(cx));
         }

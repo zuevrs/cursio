@@ -23,13 +23,13 @@ impl Workspace {
     /// Whether the strip stands at the window's foot: the tabs are along the top (`tabs = "horizontal"`) and `strip_at` says `bottom`. A window with the list of the vertical tabs has no strip to put
     /// anywhere, and a window under 480 points that is asked for the list shows its strip in the bar, as ever.
     pub(super) fn strip_below(&self) -> bool {
-        self.config.tabs == TabsLayout::Horizontal && self.config.strip_at == StripAt::Bottom
+        self.config.tabs == TabsLayout::Horizontal && self.config.strip_at == StripAt::Bottom && !self.zen_on()
     }
 
     /// Whether the strip hides until it is asked for (`tabs_hide = "auto"` or `"hidden"` with the tabs along the top): the list's key read for the strip. With `auto` the pointer at its edge asks;
     /// with `hidden` only a hand does (`tabs_hidden.rs`).
     pub(super) fn strip_hides(&self) -> bool {
-        self.config.tabs == TabsLayout::Horizontal && self.config.tabs_hide.hides()
+        self.config.tabs == TabsLayout::Horizontal && self.config.tabs_hide.hides() && !self.zen_on()
     }
 
     /// How much of the window's height the strip's row takes in the LAYOUT: the whole row where the strip stands at the foot and does not hide, nothing everywhere else (a strip in the bar's row

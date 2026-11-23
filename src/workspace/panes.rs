@@ -281,6 +281,7 @@ impl Workspace {
             isolation: isolation::State::from_state(state.task_worktree_told),
             last_editor: state.last_editor.as_deref().and_then(crate::editor::Editor::from_word),
             strip_scope: strip_scope::restored(state.strip_scope.clone(), persist, this_mac, still_there),
+            zen: None,
         };
         workspace.restore(&state, window, cx);
         workspace.start_listening(window, cx);

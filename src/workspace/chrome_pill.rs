@@ -267,12 +267,14 @@ impl Workspace {
     /// list is put away too, so that a list put away with the pointer in the strip has the pill up from its first frame, as it was in the strip. A Windows window listens whenever the key says hover.
     fn chrome_listens(&self) -> bool {
         let windows = crate::caption::windows_window();
-        self.config.chrome_when_list_away() == ChromeWhenListAway::Hover && (windows || (self.vertical() && super::one_row::one_row_allowed(false)))
+        // Zen mode is drawn in one row whatever the tabs are, so a Mac's window in it listens as one whose list is put away does (`zen.rs`).
+        self.config.chrome_when_list_away() == ChromeWhenListAway::Hover && (windows || ((self.vertical() || self.zen_on()) && super::one_row::one_row_allowed(false)))
     }
 
     /// How many buttons the pill's second capsule holds: the way back for the list, and the new tab's plus unless the person hid it (`pill_buttons`).
     pub(super) fn pill_button_count(&self) -> usize {
-        1 + usize::from(!self.config.bar_buttons().has("new-tab"))
+        // Zen mode keeps the way out and nothing else in the corner (`zen.rs`).
+        1 + usize::from(!self.zen_on() && !self.config.bar_buttons().has("new-tab"))
     }
 
     /// Where the capsules stand, at the interface scale there is now. The capsule of the window's own buttons is as wide as the size the system draws them (`lights_fit`), so that they
