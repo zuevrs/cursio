@@ -23,7 +23,7 @@ fn keyboard_in_the_field(opened: &Opened, cx: &mut TestAppContext) {
 
 /// A key as the window hears it: the action, whichever the keymap said it.
 fn press(opened: &Opened, cx: &mut TestAppContext, action: Box<dyn gpui_kit::Action>) {
-    cx.update_window(opened.handle, |_, window, cx| window.dispatch_action(action, cx)).expect("the window is open");
+    dispatch_action(cx, opened.handle, action);
 }
 
 /// Frames of the window, the clock gone on by each of `steps` (milliseconds) before each is drawn: how far the reader has gone towards the end by each of them, from

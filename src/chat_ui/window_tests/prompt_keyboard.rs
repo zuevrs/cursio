@@ -25,7 +25,7 @@ pub(super) fn short_turns(count: usize) -> Vec<Event> {
 
 /// A key between messages as the window hears it (the action, whichever the keymap or the palette said it), and the frames that follow until the glide is over.
 fn pressed(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, action: Box<dyn gpui_kit::Action>) {
-    cx.update_window(handle, |_, window, cx| window.dispatch_action(action, cx)).unwrap();
+    dispatch_action(cx, handle, action);
     for _ in 0..4 {
         pass(70);
         drawn(cx, handle, view);

@@ -54,10 +54,9 @@ pub(super) fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, key: &'sta
     cx.update_window(handle, |_, window, cx| window.press(key, cx)).unwrap();
 }
 
-/// The key that takes the last step of the field back. A window hears a dispatched action only after the update that dispatched it ends (it is deferred), so what
-/// the action did is read in the next update, never in the same one.
+/// The key that takes the last step of the field back. What it did is read after this returns, in the next update (`dispatch_action`).
 pub(super) fn undo(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    cx.dispatch_action(handle, Undo);
+    dispatch_action(cx, handle, Box::new(Undo));
 }
 
 #[gpui_kit::test]

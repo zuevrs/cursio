@@ -123,6 +123,21 @@ pub(super) fn forget_told() {
     TOLD_BY.with(|told| told.borrow_mut().clear());
 }
 
+/// An action as the window hears it, whichever the keymap or the palette said it, in an update of its own. `Window::dispatch_action` only asks for the action: it runs AFTER the
+/// update that asked for it, so what it did is read in the next update and never in the same one (a test that dispatched and read in one update read the window as it was before:
+/// two tests of the keys that format the field were red for it, `format_keys.rs`). What the action began is run before this returns, as `TestAppContext::dispatch_action` does,
+/// which takes the action by its type and not boxed.
+pub(super) fn dispatch_action(cx: &mut TestAppContext, handle: AnyWindowHandle, action: Box<dyn gpui_kit::Action>) {
+    cx.update_window(handle, |_, window, cx| window.dispatch_action(action, cx)).expect("the window is open");
+    cx.run_until_parked();
+}
+
+/// `dispatch_action`, and then what `read` makes of the window in the next update: what it gives is what the action did.
+pub(super) fn dispatch_then_read<R>(cx: &mut TestAppContext, handle: AnyWindowHandle, action: Box<dyn gpui_kit::Action>, read: impl FnOnce(&mut Window, &mut App) -> R) -> R {
+    dispatch_action(cx, handle, action);
+    cx.update_window(handle, |_, window, cx| read(window, cx)).expect("the window is open")
+}
+
 mod composer_and_bar;
 mod permit_card;
 mod always_says_what_it_covers;

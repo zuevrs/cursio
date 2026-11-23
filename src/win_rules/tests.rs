@@ -82,7 +82,9 @@ const SLASH_LAST: Table = Table {
         ("src/farwatch.rs", 1, "`place` names a folder of another computer, which is a Linux or a Mac"),
         ("src/pricing.rs", 1, "`base_id` takes the model out of `provider/model`, which is not a place"),
         ("src/project.rs", 1, "`search` reads the name of a path that git printed, with `/`"),
-        ("src/settings_ui/computers.rs", 2, "`files_block` and `base_name` show paths of another computer"),
+        // MENDED to the new fact (`b3028`): `base_name` cuts a path at a `/` and at a `\` (pinned with the paths of Windows and of a Unix by `computers/base_name_tests.rs`), so one place is left: `files_block`
+        // shortens the offers of `transfer::offered`, which are made with `/` as the other computer says its paths.
+        ("src/settings_ui/computers.rs", 1, "`files_block` shows the last name of an offer, which is a path of another computer"),
         ("src/transfer.rs", 1, "`base_of` takes the last name of a path of another computer"),
         ("src/view.rs", 1, "`offer_view` shows the last part of what zsh or fish offered for the word, with the `/` they write"),
     ],

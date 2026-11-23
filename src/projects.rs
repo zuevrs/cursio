@@ -269,7 +269,12 @@ pub fn main_project_of(path: &Path, home: Option<&Path>) -> PathBuf {
 
 /// When `cwd` is inside a copy (live or archived) of `project`, returns that copy's short name.
 pub fn copy_name_in(project: &Path, cwd: &Path) -> Option<String> {
-    for copy in copies_of(project) {
+    copy_name_among(&copies_of(project), project, cwd)
+}
+
+/// `copy_name_in` for the copies of `project` that were read from the disk already.
+fn copy_name_among(copies: &[Copy], project: &Path, cwd: &Path) -> Option<String> {
+    for copy in copies {
         if copy.root != project && contains(&copy.root, cwd) {
             return Some(name_of(&copy.root));
         }
@@ -280,6 +285,56 @@ pub fn copy_name_in(project: &Path, cwd: &Path) -> Option<String> {
         return Some(name_of(&copy_root));
     }
     None
+}
+
+/// What a list that says the copy of each of its rows keeps for as long as the list lives: which copies the project has, read from the disk once, and the words of `copy_name_in` for each folder
+/// that was asked about, asked once. Nothing tells the list that a copy is made or taken away (the folder watch hears the index, the head and the refs, not the entries that git keeps for the
+/// copies), so `refresh` looks at those entries, once for each frame and not once for each row, and lets go of what was kept when they are not the ones it was made from.
+pub struct CopyNames {
+    project: PathBuf,
+    /// Where git keeps an entry for each copy: none for a folder that is no main repository, which has no copies to be made.
+    entries: Option<PathBuf>,
+    kept: std::cell::RefCell<Kept>,
+}
+
+#[derive(Default)]
+struct Kept {
+    /// The names of the entries that `copies` and `words` were made from.
+    seen: Vec<std::ffi::OsString>,
+    copies: Option<Vec<Copy>>,
+    words: HashMap<PathBuf, Option<String>>,
+}
+
+impl CopyNames {
+    pub fn new(project: &Path) -> Self {
+        let entries = crate::disk::copy_entries_dir(project);
+        let seen = entries.as_deref().map(crate::disk::entry_names).unwrap_or_default();
+        CopyNames { project: project.to_path_buf(), entries, kept: std::cell::RefCell::new(Kept { seen, ..Kept::default() }) }
+    }
+
+    /// Looks at the entries that git keeps for the copies: when a copy was made or taken away since what was kept was made, it is let go.
+    pub fn refresh(&self) {
+        let Some(entries) = &self.entries else { return };
+        let seen = crate::disk::entry_names(entries);
+        let mut kept = self.kept.borrow_mut();
+        if kept.seen != seen {
+            *kept = Kept { seen, ..Kept::default() };
+        }
+    }
+
+    /// The words of `copy_name_in` for `cwd`, in the project of this list.
+    pub fn name_in(&self, cwd: &Path) -> Option<String> {
+        if let Some(words) = self.kept.borrow().words.get(cwd) {
+            return words.clone();
+        }
+        if self.kept.borrow().copies.is_none() {
+            let copies = copies_of(&self.project);
+            self.kept.borrow_mut().copies = Some(copies);
+        }
+        let words = copy_name_among(self.kept.borrow().copies.as_deref().unwrap_or_default(), &self.project, cwd);
+        self.kept.borrow_mut().words.insert(cwd.to_path_buf(), words.clone());
+        words
+    }
 }
 
 /// Whether `cwd` belongs to `project` (either inside `project` itself, or inside a live or archived copy of `project`).
@@ -1138,3 +1193,7 @@ mod folder_check_tests;
 
 #[cfg(test)]
 mod text_folding_tests;
+
+// What the list of Sessions keeps of `copy_name_in` for its rows (b3763). The window tests of that list use its project, its copies that a Task makes and takes away.
+#[cfg(test)]
+pub(crate) mod copy_names_tests;

@@ -141,6 +141,8 @@ pub(super) struct SessionsCache {
     pub(super) arranged: std::rc::Rc<Arranged>,
     pub(super) chips: Vec<Chip>,
     pub(super) shown_chips: Vec<Chip>,
+    /// What the rows ask of the disk to say the copy that a session was in, kept for as long as this list lives (`Workspace::copy_name_of`).
+    pub(super) copy_names: std::rc::Rc<projects::CopyNames>,
 }
 
 /// Which of the items are listed and in which order: the pinned ones first, then the others, each group the newest first (the
@@ -1103,6 +1105,7 @@ impl Workspace {
                 // Only the filter (query text, chosen agent chips, or show_archived) changed: reuse `rows` and `items`.
                 let rows = cached.rows.clone();
                 let items = cached.items.clone();
+                let copy_names = cached.copy_names.clone();
                 drop(guard);
                 card.sessions_rebuilds.set(card.sessions_rebuilds.get() + 1);
                 let home = crate::procinfo::home();
@@ -1123,6 +1126,7 @@ impl Workspace {
                     arranged,
                     chips,
                     shown_chips,
+                    copy_names,
                 };
                 *card.sessions_cache.borrow_mut() = Some(next.clone());
                 return Some(next);
@@ -1150,6 +1154,7 @@ impl Workspace {
             arranged,
             chips,
             shown_chips,
+            copy_names: std::rc::Rc::new(projects::CopyNames::new(root)),
         };
         *card.sessions_cache.borrow_mut() = Some(next.clone());
         Some(next)
@@ -1292,6 +1297,8 @@ impl Workspace {
             let looking = state_block(Phase::Loading, Room::Panel, "Reading sessions\u{2026}", &theme).named("state-sessions-loading");
             return (list.child(looking), std::rc::Rc::new(Vec::new()));
         };
+        // Nothing tells the panel that a Task made or archived a copy: the entries that git keeps for the copies are looked at once for this frame, and the words kept for the rows go when they differ.
+        cached.copy_names.refresh();
         let rows = &cached.rows;
         let items = &cached.items;
         let filter = &cached.filter;
@@ -1526,6 +1533,16 @@ impl Workspace {
 
     // ---- a row -------------------------------------------------------------------------------------------------------------
 
+    /// The copy of the project that a session was in, as its row says it: the words that the list kept for the folder (`CopyNames`), so that the disk is asked once for the list and
+    /// not at each frame for each row; where no list stands, what `copy_name_in` says.
+    fn copy_name_of(&self, cwd: &Path) -> Option<String> {
+        let kept = self.files.card.sessions_cache.borrow().as_ref().map(|cached| cached.copy_names.clone());
+        match kept {
+            Some(names) => names.name_in(cwd),
+            None => self.sessions_root().and_then(|root| projects::copy_name_in(&root, cwd)),
+        }
+    }
+
     /// A session of an agent that is over: its tile, its title in one line (or the name it was given), and, at the end, one meta: how
     /// long ago it was, or, in the list of all folders, which folder it was in; or, for a session that its agent worked on again after
     /// it was archived, a quiet "Back". The whole row goes back to it. While it is pointed at (or a key has it), the buttons lie over the
@@ -1566,7 +1583,8 @@ impl Workspace {
         let when = item.at.map(|at| crate::elapsed::ago_at(now, at)).unwrap_or_default();
         // The copy it was in is asked for once for the row: its meta says it, and so does the card (`session_facts`). The list of every folder asks for none, for
         // what finds it reads the project's folders from the disk and a row is drawn at every frame; there the row says the folder and the card has no line for a copy.
-        let copy = if self.session_all() { None } else { self.sessions_root().and_then(|root| projects::copy_name_in(&root, &item.cwd)) };
+        // The words are the ones that the list kept for the folder (`copy_name_of`, b3763), so the disk is asked once for the list and not at each frame for each row.
+        let copy = if self.session_all() { None } else { self.copy_name_of(&item.cwd) };
         let meta = if self.session_all() {
             projects::name_of(&item.cwd)
         } else {
@@ -2630,6 +2648,11 @@ mod tests {
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_perf_tests.rs"]
 mod session_perf_tests;
+
+// What the rows ask of the disk to say the copy of a session (b3763).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_copy_reads_tests.rs"]
+mod session_copy_reads_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_scroll_tests.rs"]

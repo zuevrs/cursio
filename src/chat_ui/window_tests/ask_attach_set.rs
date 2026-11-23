@@ -149,17 +149,16 @@ fn a_question_whose_files_are_all_taken_off_says_none_and_the_program_lets_go_of
 #[gpui_kit::test]
 fn a_picture_that_is_pasted_in_a_question_of_a_set_is_a_file_of_that_question(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = asked(cx, of_a_set(0, &[], &[]));
-    // A paste is an action, and it runs after the update that asked for it: each paste is the end of one update and what it did is read in the next.
+    // A paste is an action: it is dispatched, and what it did is read in the next update (`dispatch_then_read`).
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| view.ask_act(Act::Row(2), window, cx));
         drawn_at(window, cx, 900.0);
         assert!(view.read(cx).ask.field.read(cx).focus.is_focused(window), "the row for words has put the keyboard in its field");
         let png = gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Png, vec![0x89, b'P', b'N', b'G', 1, 2, 3, 4]);
         cx.write_to_clipboard(ClipboardItem::new_image(&png));
-        window.dispatch_action(Box::new(Paste), cx);
     })
     .unwrap();
-    cx.update_window(handle, |_, window, cx| {
+    dispatch_then_read(cx, handle, Box::new(Paste), |window, cx| {
         let held = view.read(cx).ask.files.paths();
         assert_eq!(held.len(), 1, "the picture is a file of the question: {held:?}");
         let name = Path::new(&held[0]).file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
@@ -167,8 +166,7 @@ fn a_picture_that_is_pasted_in_a_question_of_a_set_is_a_file_of_that_question(cx
         let drawn = drawn_again(window, cx);
         assert!(drawn.contains_key("chat-ask-file-0"), "{:?}", names_with(&drawn, "chat-ask"));
         window.input("see this", cx);
-    })
-    .unwrap();
+    });
     // And it goes with the question when the person goes on (the words are in the field by now).
     cx.update_window(handle, |_, window, cx| {
         let held = view.read(cx).ask.files.paths();

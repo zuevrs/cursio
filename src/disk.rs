@@ -198,6 +198,24 @@ pub(crate) enum GitLookup {
     None,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many times this thread asked the disk what git says of a folder (`git_project_of`, `copies_of`, `copy_entries_dir`, `entry_names`), for a test to count: what a window
+    /// asks for each of its rows is counted where it reaches the disk (`session_copy_reads_tests`).
+    static ASKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many asks this thread has made so far: a test counts the difference over what it does.
+#[cfg(test)]
+pub(crate) fn asks() -> usize {
+    ASKED.with(std::cell::Cell::get)
+}
+
+#[cfg(test)]
+fn asked() {
+    ASKED.with(|asked| asked.set(asked.get() + 1));
+}
+
 /// Resolves the git project and optional linked-worktree copy that `dir` is inside.
 ///
 /// A linked worktree has a `.git` file pointing into `<common>/worktrees/<id>`; its `commondir` (or `../..` when
@@ -206,6 +224,8 @@ pub(crate) enum GitLookup {
 /// the bare repository folder itself. If the target or common directory is missing on disk (for instance, the main
 /// folder was moved or deleted), `GitLookup::Broken` is returned so the caller reports "no project".
 pub(crate) fn git_project_of(dir: &Path, home: Option<&Path>) -> GitLookup {
+    #[cfg(test)]
+    asked();
     let dir = crate::os_fs::canonical(dir).unwrap_or_else(|_| dir.to_path_buf());
     let home = home.map(|h| crate::os_fs::canonical(h).unwrap_or_else(|_| h.to_path_buf()));
     let mut at = Some(dir.as_path());
@@ -348,14 +368,10 @@ pub(crate) fn is_main_repo(dir: &Path) -> bool {
 /// directly from the file system without spawning `git`. Prunable entries whose working tree folder no longer exists
 /// on disk are skipped.
 pub(crate) fn copies_of(project: &Path) -> Vec<crate::projects::Copy> {
+    #[cfg(test)]
+    asked();
     let project = crate::os_fs::canonical(project).unwrap_or_else(|_| project.to_path_buf());
-    let common = if project.join(".git").is_dir() {
-        project.join(".git")
-    } else if project.join(".bare").is_dir() {
-        project.join(".bare")
-    } else if project.join("worktrees").is_dir() && project.join("HEAD").is_file() {
-        project.clone()
-    } else {
+    let Some(common) = common_dir_of(&project) else {
         return Vec::new();
     };
     let Ok(entries) = std::fs::read_dir(common.join("worktrees")) else {
@@ -404,6 +420,38 @@ pub(crate) fn copies_of(project: &Path) -> Vec<crate::projects::Copy> {
     copies.sort_by(|a, b| a.root.cmp(&b.root));
     copies.dedup_by(|a, b| a.root == b.root);
     copies
+}
+
+/// Where git keeps what the copies of `project` share: the `.git` folder of a clone, the `.bare` folder of a project that is kept as a bare clone, or the folder itself when it
+/// is a bare repository. None for a folder that is no main repository, which has no copies.
+fn common_dir_of(project: &Path) -> Option<PathBuf> {
+    if project.join(".git").is_dir() {
+        Some(project.join(".git"))
+    } else if project.join(".bare").is_dir() {
+        Some(project.join(".bare"))
+    } else if project.join("worktrees").is_dir() && project.join("HEAD").is_file() {
+        Some(project.to_path_buf())
+    } else {
+        None
+    }
+}
+
+/// The folder in which git keeps an entry for each copy of `project` (`<git folder>/worktrees`, where `copies_of` reads them): a copy that is made or taken away shows there first.
+/// None for a folder that is no main repository.
+pub(crate) fn copy_entries_dir(project: &Path) -> Option<PathBuf> {
+    #[cfg(test)]
+    asked();
+    common_dir_of(project).map(|common| common.join("worktrees"))
+}
+
+/// The names of what is in `dir` (see `copy_entries_dir`), in order: none for a folder that is not there.
+pub(crate) fn entry_names(dir: &Path) -> Vec<std::ffi::OsString> {
+    #[cfg(test)]
+    asked();
+    let mut names: Vec<std::ffi::OsString> =
+        std::fs::read_dir(dir).map(|entries| entries.flatten().map(|entry| entry.file_name()).collect()).unwrap_or_default();
+    names.sort();
+    names
 }
 
 /// The project a folder is in, and the branch it is on, when it is in one: the
