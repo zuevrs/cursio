@@ -12,21 +12,21 @@ use gpui_kit::{AnyWindowHandle, InputEvent as _, TestAppContext};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-struct Sheet {
+pub(super) struct Sheet {
     _guard: probe::WindowGuard,
-    handle: AnyWindowHandle,
+    pub(super) handle: AnyWindowHandle,
     view: Entity<ThemeEditorView>,
     /// What the sheet asked of the window, in words: `preview`, `close`, `saved ID`.
     heard: Rc<RefCell<Vec<String>>>,
     _listening: Subscription,
 }
 
-fn nord() -> &'static Scheme {
+pub(super) fn nord() -> &'static Scheme {
     schemes::find("nord").expect("Nord is built in")
 }
 
 /// The sheet over this look in a window of its own, with what it asks of the window written down.
-fn sheet_over(cx: &mut TestAppContext, base: &Scheme, in_place: bool) -> Sheet {
+pub(super) fn sheet_over(cx: &mut TestAppContext, base: &Scheme, in_place: bool) -> Sheet {
     let guard = probe::lock_window();
     let (base, theme) = (*base, Theme::from_scheme(base));
     let (handle, view) = cx.update(|cx| {
@@ -48,20 +48,20 @@ fn sheet_over(cx: &mut TestAppContext, base: &Scheme, in_place: bool) -> Sheet {
     Sheet { _guard: guard, handle, view, heard, _listening: listening }
 }
 
-fn ask(cx: &mut TestAppContext, sheet: &Sheet, what: impl FnOnce(&mut ThemeEditorView, &mut Window, &mut Context<ThemeEditorView>)) {
+pub(super) fn ask(cx: &mut TestAppContext, sheet: &Sheet, what: impl FnOnce(&mut ThemeEditorView, &mut Window, &mut Context<ThemeEditorView>)) {
     sheet.handle.update(cx, |_, window, cx| sheet.view.update(cx, |view, cx| what(view, window, cx))).expect("the window is open");
 }
 
-fn says(cx: &mut TestAppContext, sheet: &Sheet) -> String {
+pub(super) fn says(cx: &mut TestAppContext, sheet: &Sheet) -> String {
     sheet.view.read_with(cx, |view, _| view.describe())
 }
 
-fn heard(sheet: &Sheet) -> Vec<String> {
+pub(super) fn heard(sheet: &Sheet) -> Vec<String> {
     sheet.heard.borrow().clone()
 }
 
 /// The window drawn, so that every named control has the box it was drawn in.
-fn draw(cx: &mut TestAppContext, sheet: &Sheet) {
+pub(super) fn draw(cx: &mut TestAppContext, sheet: &Sheet) {
     cx.update_window(sheet.handle, |_, window, cx| {
         window.render_frame(cx);
         window.render_frame(cx);
@@ -72,7 +72,7 @@ fn draw(cx: &mut TestAppContext, sheet: &Sheet) {
 }
 
 /// A press and a let-go of the left button in the middle of a named control, as it was last drawn.
-fn press(cx: &mut TestAppContext, sheet: &Sheet, name: &str) {
+pub(super) fn press(cx: &mut TestAppContext, sheet: &Sheet, name: &str) {
     draw(cx, sheet);
     let (x, y) = probe::centre(name).unwrap_or_else(|| panic!("{name} is not drawn"));
     let position = gpui_kit::point(px(x), px(y));
@@ -92,7 +92,7 @@ fn press(cx: &mut TestAppContext, sheet: &Sheet, name: &str) {
 }
 
 /// A folder of looks for this test and the list that reads it, empty.
-fn folder_of_looks(name: &str) -> (std::path::PathBuf, OwnList) {
+pub(super) fn folder_of_looks(name: &str) -> (std::path::PathBuf, OwnList) {
     let dir = import::tests_folder(name);
     let own = OwnList::begin();
     assert!(own.reload(&dir).is_empty(), "an empty folder has no mistake");

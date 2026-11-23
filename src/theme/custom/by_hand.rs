@@ -38,7 +38,7 @@ const SELECTION_MIX: f32 = 0.28;
 const KEYS_SAID: &str = "name, extends, family, background, foreground, cursor, selection, accent and ansi";
 
 /// The names of the sixteen colours of a terminal, in the order of their numbers.
-const ANSI: [&str; 16] = [
+pub(super) const ANSI: [&str; 16] = [
     "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white", "bright_black", "bright_red", "bright_green", "bright_yellow", "bright_blue",
     "bright_magenta", "bright_cyan", "bright_white",
 ];

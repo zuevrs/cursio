@@ -267,7 +267,7 @@ fn part_of(command: Command) -> Part {
         // The eye of the list is the window's own memory too (`SidebarState::activity`): the walk takes it in.
         ToggleActivity => Part::In(2),
         // Lists of the palette that read the disk.
-        GoToSession | History | FindFile | Projects | ChangeTheme | InsertPrompt | InsertRecentPath | NewChatWith | RunSchedule | ChangeKeybinding | JoinSession | SearchInFiles | GoToDirectory => Part::Out(PALETTE),
+        GoToSession | History | FindFile | Projects | ChangeTheme | ChangeLightTheme | ChangeDarkTheme | InsertPrompt | InsertRecentPath | NewChatWith | RunSchedule | ChangeKeybinding | JoinSession | SearchInFiles | GoToDirectory => Part::Out(PALETTE),
         // The lines that a search of the files found.
         NextSearchResult | PreviousSearchResult => Part::Out(NEEDS_FOUND_LINES),
         // The pictures of a Thread, in a sheet.

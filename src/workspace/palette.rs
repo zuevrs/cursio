@@ -103,9 +103,13 @@ impl Workspace {
                     {
                         this.touch(cx);
                     }
-                    // A scheme that is chosen stays: the palette going away must not put the old one back.
+                    // A scheme that is chosen stays: the palette going away must not put the old one back. In the picker of a side of the pair
+                    // (`Change light theme...`) it is that side's look that is kept, and the window is not put in it (`keep_pair_side`).
                     if let Choice::Scheme(id) = choice {
-                        this.keep_scheme(id, window, cx);
+                        match palette.read(cx).side() {
+                            Some(side) => this.keep_pair_side(side, id, cx),
+                            None => this.keep_scheme(id, window, cx),
+                        }
                     }
                     // So does a style: it is worn and written before the page goes away.
                     if let Choice::Style(style) = choice {
@@ -455,6 +459,9 @@ impl Workspace {
                 let name = crate::theme::schemes::find(self.theme.scheme).map_or("", |scheme| scheme.name);
                 entry.showing(Show::Value(name.to_string()))
             }
+            // The look of each side of the pair, as the file says it (Cursio's own look of the side where it says none), whatever the window wears now.
+            Command::ChangeLightTheme => entry.showing(Show::Value(self.config.theme_pair().scheme(crate::theme::Appearance::Light).name.to_string())),
+            Command::ChangeDarkTheme => entry.showing(Show::Value(self.config.theme_pair().scheme(crate::theme::Appearance::Dark).name.to_string())),
             Command::ChangeInterfaceStyle => entry.showing(Show::Value(self.look.style().name().to_string())),
             _ => entry,
         }

@@ -277,13 +277,7 @@ impl Workspace {
     /// A scheme was chosen: it is kept, and the other machines and the file follow.
     pub(crate) fn keep_scheme(&mut self, id: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(scheme) = schemes::find(id) else {
-            // The row of a file that has a mistake and no look from before is no look to keep: what is wrong in it is said again.
-            if let Some(mistake) = theme::custom::mistake_of(id) {
-                self.say_here(format!("{}.toml: {}", mistake.stem, mistake.text), true, cx);
-            } else if let Some(gone) = self.look.known.iter().find(|known| known.id == id) {
-                // A row that was chosen in the moment between the file going and the picker being told: nothing is changed, and it is said why.
-                self.say_here(format!("{}.", gone_words(&[gone])), true, cx);
-            }
+            self.say_no_look(id, cx);
             return;
         };
         self.look.settle();
@@ -297,6 +291,52 @@ impl Workspace {
         cx.emit(WorkspaceEvent::Setting(Pick::Theme(ThemeChoice::from_word(scheme.id))));
     }
 
+    /// A row of the picker that is no look to keep was chosen: what is wrong with it is said, and nothing is changed.
+    fn say_no_look(&mut self, id: &'static str, cx: &mut Context<Self>) {
+        // The row of a file that has a mistake and no look from before is no look to keep: what is wrong in it is said again.
+        if let Some(mistake) = theme::custom::mistake_of(id) {
+            self.say_here(format!("{}.toml: {}", mistake.stem, mistake.text), true, cx);
+        } else if let Some(gone) = self.look.known.iter().find(|known| known.id == id) {
+            // A row that was chosen in the moment between the file going and the picker being told: nothing is changed, and it is said why.
+            self.say_here(format!("{}.", gone_words(&[gone])), true, cx);
+        }
+    }
+
+    /// A look was picked for one side of the pair, in `Change light theme...` or `Change dark theme...` (b3360): that side of the file is written, as the
+    /// row of the side in Settings writes it (Cursio's own look of the side is no word at all), and nothing more is: the look of this window is its own and
+    /// is not put on here, whatever the system is in. A window that follows the system and is on that side wears the look when the file is taken up
+    /// (`follow_system`); where it will not change, that is said, so that the pick is not taken for one that did nothing.
+    pub(crate) fn keep_pair_side(&mut self, side: Appearance, id: &'static str, cx: &mut Context<Self>) {
+        let Some(scheme) = schemes::find(id) else {
+            self.say_no_look(id, cx);
+            return;
+        };
+        let choice = if scheme.id == schemes::default_for(side).id {
+            ThemeChoice::Auto
+        } else {
+            match ThemeChoice::from_word(scheme.id) {
+                // A look that the list of words does not know is said by its id, as Settings says it.
+                ThemeChoice::Auto => ThemeChoice::Scheme(scheme.id),
+                word => word,
+            }
+        };
+        let light = side == Appearance::Light;
+        let follows = self.follows_the_system();
+        let said = match (follows, light) {
+            // On the side that the window is on now, it changes: that is the word.
+            (true, _) if side == system_appearance(cx) => None,
+            (true, true) => Some(tr_f!("{look} is kept for when the system is light.", look = scheme.name)),
+            (true, false) => Some(tr_f!("{look} is kept for when the system is dark.", look = scheme.name)),
+            (false, true) => Some(tr_f!("{look} is kept for when the system is light. This window does not follow the system, so it stays as it is.", look = scheme.name)),
+            (false, false) => Some(tr_f!("{look} is kept for when the system is dark. This window does not follow the system, so it stays as it is.", look = scheme.name)),
+        };
+        if let Some(said) = said {
+            self.say_here(said, false, cx);
+        }
+        // The file is written from where all the machines are known; each takes it up from there, and the window that follows the system wears it.
+        cx.emit(WorkspaceEvent::Setting(if light { Pick::ThemeLight(choice) } else { Pick::ThemeDark(choice) }));
+    }
+
     /// Opens the picker of schemes, on the one in use.
     pub fn open_themes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.palette.is_some() {
@@ -305,6 +345,19 @@ impl Workspace {
         let entries = theme_rows();
         let (current, theme) = (self.kept_scheme(), self.theme);
         let palette = cx.new(|cx| Palette::themes(entries, current, theme, window, cx));
+        self.show_palette(palette, window, cx);
+    }
+
+    /// Opens the picker of looks for one side of the pair (`Change light theme...`, `Change dark theme...`), on the look that side has now. What is chosen
+    /// in it is that side's (`keep_pair_side`); moving over the rows shows the look in this window as it does in the picker of the window's own look, and
+    /// leaving without a choice puts the window back.
+    pub fn open_themes_for(&mut self, side: Appearance, window: &mut Window, cx: &mut Context<Self>) {
+        if self.palette.is_some() {
+            self.close_palette(window, cx);
+        }
+        let entries = theme_rows();
+        let (current, theme) = (self.config.theme_pair().scheme(side).id, self.theme);
+        let palette = cx.new(|cx| Palette::themes_for(entries, current, side, theme, window, cx));
         self.show_palette(palette, window, cx);
     }
 
