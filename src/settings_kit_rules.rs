@@ -101,6 +101,8 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     // Mended to the new fact (b2781): the row Close finished helpers sits in the teach rows of the fold, 30 -> 31.
     // Mended to the new fact (b2760): the row `Draw visuals in replies` (the switch of the visuals that a reply may draw, key `draw_visuals`) is one more row of this fold, 31 -> 32.
     ("Agents", "fold agents", 32, "the fold More holds the rows of what agents are told, Undo, Threads, restarts, where helpers open, how many Threads work at once and search, the switch of the visuals, and three forms: the Agents page's own item splits it"),
+    // New fact (pack_wv_set_links, items 2 and 3): the rows `Search engine` and `Default zoom` stand with the Browser's other rows in `More`, which had eight rows, the most that a card may have, and has ten.
+    ("Tools", "fold tools", 10, "the fold More holds the pointer to the key for the screen, the browser's rows (the panel, the search engine, the zoom, the browsers found, the profile) and the two switches: the Tools page's own item splits it"),
     // New fact (b2780): the page has one switch of its own, `Show what is left`, which every bar of a plan follows (key `limits_left`). It stands alone under the cards of the plans that it turns and over the Used card.
     ("Subscriptions", "first", 1, "the one switch of the page, alone under the cards of the plans that it turns and with no word over it: the Subscriptions page's own item"),
 ];

@@ -5,7 +5,7 @@
 //! one click instead of being typed. A folder is read when it is opened, and
 //! again now and then while it is looked at; what the `.gitignore` of the
 //! project leaves out (`target`, `node_modules`) is not listed, as `git` would
-//! not list it.
+//! not list it (unless the key `show_ignored_files` says to).
 
 use crate::disk::{self, Change, Changes, Listing};
 pub use crate::disk::{Entry, Mark, branch_of, index, root_of};
@@ -37,6 +37,8 @@ pub struct Tree {
     far: bool,
     /// What git says has changed in the project, as it was last asked.
     changes: Changes,
+    /// What the ignore files leave out is listed too (the key `show_ignored_files`), in what is read here from now on.
+    show_ignored: bool,
     /// Bumped whenever the open folders, their listings, the branch, or git changes are updated.
     version: u64,
 }
@@ -57,8 +59,14 @@ fn names_below(root: &Path, path: &Path) -> Option<Vec<std::ffi::OsString>> {
 }
 
 impl Tree {
-    /// The files of a project, its first level open.
+    /// The files of a project, its first level open, with what the ignore files leave out left out.
+    #[cfg(test)]
     pub fn new(root: PathBuf) -> Tree {
+        Tree::new_with(root, false)
+    }
+
+    /// The files of a project, its first level open, with what the ignore files leave out listed too when `show_ignored` says so.
+    pub fn new_with(root: PathBuf, show_ignored: bool) -> Tree {
         let mut tree = Tree {
             branch: branch_of(&root),
             open: BTreeSet::new(),
@@ -66,6 +74,7 @@ impl Tree {
             root,
             far: false,
             changes: Changes::default(),
+            show_ignored,
             version: 1,
         };
         tree.open.insert(tree.root.clone());
@@ -73,12 +82,23 @@ impl Tree {
         tree
     }
 
+    /// Whether what the ignore files leave out is listed.
+    pub fn show_ignored(&self) -> bool {
+        self.show_ignored
+    }
+
+    /// Lists what the ignore files leave out, or stops. Whether that is a change: the folders that are open are read again by the next `refresh`
+    /// (or by the window's own reading of them), and not here.
+    pub fn set_show_ignored(&mut self, show: bool) -> bool {
+        std::mem::replace(&mut self.show_ignored, show) != show
+    }
+
     /// The files of a project on another computer, its first level open and
     /// nothing in it yet.
     pub fn far(root: PathBuf) -> Tree {
         let mut open = BTreeSet::new();
         open.insert(root.clone());
-        Tree { root, branch: None, open, listings: HashMap::new(), far: true, changes: Changes::default(), version: 1 }
+        Tree { root, branch: None, open, listings: HashMap::new(), far: true, changes: Changes::default(), show_ignored: false, version: 1 }
     }
 
     /// Monotonic revision counter bumped whenever the tree's open folders, listings, branch, or changes are modified.
@@ -208,7 +228,7 @@ impl Tree {
         }
         let open: Vec<PathBuf> = self.open.iter().cloned().collect();
         for dir in open {
-            let now = disk::list(&dir);
+            let now = disk::list_with(&dir, self.show_ignored);
             if self.listings.get(&dir) != Some(&now) {
                 self.listings.insert(dir, now);
                 changed = true;
@@ -344,7 +364,7 @@ impl Tree {
 
     fn read(&mut self, dir: &Path) {
         if !self.far {
-            self.listings.insert(dir.to_path_buf(), disk::list(dir));
+            self.listings.insert(dir.to_path_buf(), disk::list_with(dir, self.show_ignored));
         }
     }
 
@@ -1376,3 +1396,6 @@ mod names_tests;
 mod relative_windows_tests;
 #[cfg(test)]
 mod reveal_guard_tests;
+// The tree of the Files panel lists what git ignores only when it was made so or told so (`show_ignored_files`, pack_wv_set_links item 8).
+#[cfg(test)]
+mod ignored_tests;

@@ -501,14 +501,26 @@ pub(super) fn collect_remote_browser_ports(
 }
 
 /// Resolves an address typed or clicked for the Browser: on a remote computer, loopback and bare port URLs
-/// ensure an SSH `-L` forward is running and route to `http://127.0.0.1:local_port/...`.
+/// ensure an SSH `-L` forward is running and route to `http://127.0.0.1:local_port/...`. What is typed that is no address is searched for on
+/// `engine`, the one that `browser_search` names.
+pub(super) fn resolve_browser_address_in(
+    machine: Option<&crate::config::MachineConfig>,
+    forwards: &[crate::config::ForwardConfig],
+    engine: crate::config::SearchEngine,
+    typed: &str,
+) -> Result<String, String> {
+    let routed = crate::forward::route_browser_url(machine, forwards, typed)?;
+    stream::typed_address_with(&routed, engine)
+}
+
+/// The same with the engine that nothing names, which is what a test of the address reads.
+#[cfg(test)]
 pub(super) fn resolve_browser_address(
     machine: Option<&crate::config::MachineConfig>,
     forwards: &[crate::config::ForwardConfig],
     typed: &str,
 ) -> Result<String, String> {
-    let routed = crate::forward::route_browser_url(machine, forwards, typed)?;
-    stream::typed_address(&routed)
+    resolve_browser_address_in(machine, forwards, crate::config::SearchEngine::default(), typed)
 }
 
 #[cfg(test)]
@@ -1715,10 +1727,11 @@ impl Workspace {
         self.touch(cx);
     }
 
-    /// An address was typed and Enter pressed: a page is opened, or the reason it is not is said.
+    /// An address was typed and Enter pressed: a page is opened, or the reason it is not is said. Words that are no address go to the engine that
+    /// `browser_search` names (Settings, Tools, More, `Search engine`).
     fn browser_go(&mut self, typed: &str, window: &mut Window, cx: &mut Context<Self>) {
         let machine = self.machine.as_deref().and_then(|name| self.config.machine(name));
-        match resolve_browser_address(machine, &self.config.forwards, typed) {
+        match resolve_browser_address_in(machine, &self.config.forwards, self.config.browser_search, typed) {
             Err(why) => self.browser_say(why, cx),
             Ok(url) => self.browser_navigate_url(url, window, cx),
         }

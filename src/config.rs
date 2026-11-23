@@ -3746,6 +3746,60 @@ pub enum BrowserView {
     Mirror,
 }
 
+/// What the Browser's address field searches with when what is typed is no address (`browser_search`). Each is a search by `https` with the typed words as its one query
+/// (`browser::stream::typed_address_with`): no account, no cookie and no page of this computer goes with them, and `cursio browser open` and an agent's browser tool never search.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum SearchEngine {
+    /// What the field always searched with.
+    #[default]
+    DuckDuckGo,
+    Google,
+    Bing,
+    Brave,
+}
+
+impl SearchEngine {
+    /// The four, in the order the settings list them.
+    pub const ALL: [SearchEngine; 4] = [SearchEngine::DuckDuckGo, SearchEngine::Google, SearchEngine::Bing, SearchEngine::Brave];
+
+    /// The word the file has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            SearchEngine::DuckDuckGo => "duckduckgo",
+            SearchEngine::Google => "google",
+            SearchEngine::Bing => "bing",
+            SearchEngine::Brave => "brave",
+        }
+    }
+
+    /// The engine's name as the row of the settings says it: a name, the same in every language.
+    pub fn name(self) -> &'static str {
+        match self {
+            SearchEngine::DuckDuckGo => "DuckDuckGo",
+            SearchEngine::Google => "Google",
+            SearchEngine::Bing => "Bing",
+            SearchEngine::Brave => "Brave",
+        }
+    }
+
+    /// The address of a search up to the words: the engine's own page and its query `q=`, which the words follow.
+    pub fn address(self) -> &'static str {
+        match self {
+            SearchEngine::DuckDuckGo => "https://duckduckgo.com/?q=",
+            SearchEngine::Google => "https://www.google.com/search?q=",
+            SearchEngine::Bing => "https://www.bing.com/search?q=",
+            SearchEngine::Brave => "https://search.brave.com/search?q=",
+        }
+    }
+}
+
+/// How far a page of the Browser is zoomed when it opens, in percent (`browser_zoom`): `100` is the page as it is, and the least and the most are the ends of the steps that a page's own
+/// zoom goes by (`browser::native::model::ZOOM_STEPS`).
+pub const BROWSER_ZOOM_DEFAULT: u32 = 100;
+pub const BROWSER_ZOOM_LEAST: u32 = 50;
+pub const BROWSER_ZOOM_MOST: u32 = 300;
+
 /// Which plugins are enabled (`[plugins] enabled = ["id", ...]`) and which catalog indices
 /// (`[plugins] catalogs = ["owner/repo", "/path/to/catalog"]`) are searched.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -4076,6 +4130,10 @@ pub struct Config {
     /// `<project>-worktrees/<task>`, so that a project that lives in a synced or watched folder is not made to watch
     /// the work of its tasks as its own.
     pub worktree_dir: Option<String>,
+    /// What the branch of a new Task begins with (`worktree_branch_prefix`): `cursio/` while the file says nothing, what it says when it does, and `""` is the choice of no prefix (the
+    /// branch is the Task's name alone). A branch that git would not take is told when the Task is made. Settings, Projects has the block `Branch prefix`; read it through
+    /// `worktree::prefix_of`.
+    pub worktree_branch_prefix: Option<String>,
     /// Whether a new task on macOS clones `.env` and heavy build/dependency caches (`target`, `node_modules`, `.venv`,
     /// `.next`) from the main worktree using APFS Copy-on-Write (`clonefile(2)` / `cp -cR`), falling back cleanly when
     /// across volumes or on another filesystem. Default `true` on macOS.
@@ -4090,6 +4148,10 @@ pub struct Config {
     /// off, and nothing is ever cleaned by itself. It cleans only what Archive Task calls safe (`worktree::clean`), only while a window of
     /// this Mac is open, and keeps the branch with its commits. Settings, Projects has the same switch and number.
     pub worktree_clean_days: u32,
+    /// Whether the merge that a window makes (the sheet of a Task, the loop of a pull request) leaves the lines out of the message of the commit that name an agent as a co-author
+    /// (`merge_drop_agent_line`, `Co-Authored-By: Claude <noreply@anthropic.com>`): `false` (the default) is the message as GitHub makes it of the commits. A line that names a person stays.
+    /// Settings, Projects has the switch `Remove agent Co-Authored-By line`; `cursio git pr merge` has no config and keeps the message as it is (`gitops::MergeAs`).
+    pub merge_drop_agent_line: bool,
     /// Whether a new Task starts with a Worktree (`task_worktree`: `ask` unless the file says otherwise, `always`, `never`; see `TaskWorktree`). Settings, Projects
     /// has the same row, beside the folder, the cloning and the clean-up that belong to it.
     pub task_worktree: TaskWorktree,
@@ -4196,6 +4258,12 @@ pub struct Config {
     /// (Tools, Browser) writes it with `Choose a browser` and takes out with `Use the one Cursio finds`. It is looked at before `CURSIO_BROWSER` and
     /// before the places a browser is looked for, and one that is chosen and is not there is told, not passed over. Not said, Cursio looks for one.
     pub browser_path: Option<String>,
+    /// What the address field of the Browser searches with when what is typed is no address (`browser_search`, `SearchEngine`): `duckduckgo` unless the file says `google`, `bing` or
+    /// `brave`. The command and an agent's browser tool never search. Settings, Tools, More has the row `Search engine`.
+    pub browser_search: SearchEngine,
+    /// How far, in percent, a page of the Browser's native pages is zoomed when it opens (`browser_zoom`): `100` (the page as it is) unless the file says another, held to 50 and 300. A tab
+    /// that is open keeps the zoom it has, and `Actual size` of a page goes back to this one. Settings, Tools, More has the row `Default zoom`.
+    pub browser_zoom: u32,
     /// Agents of the user's own that speak the Agent Client Protocol, one `[[acp_agent]]` each; the catalogue (Settings, Agents)
     /// lists them with the ones Cursio knows.
     #[serde(rename = "acp_agent")]
@@ -4406,6 +4474,9 @@ pub struct Config {
     /// How the icon of a file is drawn in the Files tree and in the Changes list (`build148`; `file_icon_colour.rs`): `calm` unless the file says
     /// `colour`. Nothing about either list moves in `calm`.
     pub file_icons: FileIcons,
+    /// Whether the Files panel lists what git leaves out (`show_ignored_files`: `node_modules`, `target`, build output, anything a `.gitignore` names), among the other files. Off unless the file
+    /// says on, as it always was; `.git` and `.DS_Store` are never listed. Settings, Projects has the switch `Show ignored files`, under the row of the editor.
+    pub show_ignored_files: bool,
     /// Whether holding Cmd for a moment shows the numbers of the first nine tabs, in the strip and in the list (`build117`, t6; `workspace/tab_numbers.rs`):
     /// the number is the key that goes to the tab (`tabs::key_numbers`). Off unless the file says on: nothing is drawn on a tab for Cmd.
     pub tab_numbers: bool,
@@ -4578,10 +4649,12 @@ impl Default for Config {
             forwards: Vec::new(),
             clipboard_osc52: ClipboardOsc52::default(),
             worktree_dir: None,
+            worktree_branch_prefix: None,
             worktree_cow: cfg!(target_os = "macos"),
             worktree_made_command: None,
             worktree_removed_command: None,
             worktree_clean_days: 0,
+            merge_drop_agent_line: false,
             task_worktree: TaskWorktree::default(),
             editor: None,
             schedules: Schedules::default(),
@@ -4611,6 +4684,8 @@ impl Default for Config {
             diff_kit: false,
             browser_panel: BrowserPanel::default(),
             browser_path: None,
+            browser_search: SearchEngine::default(),
+            browser_zoom: BROWSER_ZOOM_DEFAULT,
             own_acp: Vec::new(),
             profiles: Vec::new(),
             default_chat_agent: None,
@@ -4676,6 +4751,7 @@ impl Default for Config {
             shell_icons: ShellIcons::default(),
             thread_background: ThreadBackground::default(),
             file_icons: FileIcons::default(),
+            show_ignored_files: false,
             tab_numbers: false,
             tab_bounce: false,
             interface_style: InterfaceStyle::unsaid(),
@@ -5136,6 +5212,10 @@ impl Config {
         for command in [&mut config.worktree_made_command, &mut config.worktree_removed_command] {
             *command = command.take().map(|text| text.trim().to_string()).filter(|text| usable_hook_command(text));
         }
+        // The blanks round a prefix of branches are not part of it, and one of only blanks is the empty prefix, which is kept (no prefix is a choice, and is not the key's absence).
+        config.worktree_branch_prefix = config.worktree_branch_prefix.take().map(|prefix| prefix.trim().to_string());
+        // The zoom that a page opens at is held to the ends of the steps that a page's own zoom goes by (a number that is a typing mistake is not a page of no size).
+        config.browser_zoom = config.browser_zoom.clamp(BROWSER_ZOOM_LEAST, BROWSER_ZOOM_MOST);
         // A year is the most that a clean-up waits (a number that is a typing mistake is not a Worktree kept for a lifetime).
         config.worktree_clean_days = config.worktree_clean_days.min(MOST_CLEAN_DAYS);
         config.next_waiting = config.next_waiting.trim().to_string();
@@ -5400,6 +5480,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # was) or "colour" (tinted by what the file is: Rust, Python, Markdown, a lock file ..., and a folder called src, docs, tests
 # or assets). In "colour" the Changes list also shows the icon before each name; in "calm" it has none.
 # file_icons = "calm"
+# Whether the Files panel lists what git leaves out: node_modules, target, build output, anything a .gitignore names.
+# false (the default) leaves them out, as it always did; true lists them among the other files. The folder .git and the
+# file .DS_Store are never listed. Settings, Projects has the switch Show ignored files.
+# show_ignored_files = false
 
 # Whether holding Cmd for a moment (0.4 s) shows a number on the first nine tabs, in the strip and in the list at the side:
 # the number is the key that goes to the tab, Cmd 1 to Cmd 9 (the ninth is the last tab where there are more than nine). The
@@ -6092,6 +6176,16 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Not said, Cursio looks for one: the installed apps, then the programs on your PATH. It is
 # looked at before the CURSIO_BROWSER variable, and one that is not there is told, not passed over.
 # browser_path = "/Applications/Brave Browser.app"
+# What the address field of the Browser searches with when what you type is no address (a phrase, or one word that
+# is no host): "duckduckgo" (the default), "google", "bing" or "brave". The words go to that engine's page by https as
+# one query, with no account and no cookie; `cursio browser open` and an agent's browser tool never search. Settings,
+# Tools, More has the row Search engine.
+# browser_search = "duckduckgo"
+# How far, in percent, a page of your own in the Browser is zoomed when it opens: 100 (the default) is the page as it
+# is, from 50 to 300. A tab that is open keeps the zoom it has, and Actual size of a page goes back to this one. The
+# system's own pages have it (see browser_view), and the pictures of the agent's browser do not. Settings, Tools,
+# More has the row Default zoom.
+# browser_zoom = 100
 
 # Whether a program in a pane may put text on the clipboard with the escape sequence
 # OSC 52: tmux and vim do, over ssh, to copy to the computer you are sitting at.
@@ -6145,12 +6239,24 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # CURSIO_WORKTREE, CURSIO_ROOT and CURSIO_TASK say where it is. Settings, Projects has the same rows.
 # worktree_made_command = "npm install"
 # worktree_removed_command = "docker compose down"
+# What the branch of a new Task begins with: "cursio/" (the default) makes cursio/NAME. A prefix of your own goes
+# before the name as it is written ("feature/" makes feature/NAME, "rz-" makes rz-NAME), "" is no prefix at all,
+# and one that git would not take in the name of a branch is told when the Task is made. Settings, Projects has
+# the block Branch prefix.
+# worktree_branch_prefix = "cursio/"
 # A Task whose pull request was merged has its Worktree cleaned away this many days after the merge, while
 # a Cursio window is open: only what Archive Task calls safe (nothing uncommitted, no commits after the merge,
 # not locked, no tab open in it), and the branch stays with its commits. 0 (the default) cleans nothing by
 # itself. Settings, Projects has the same switch and number; what it did is in worktree-clean.jsonl in
 # Cursio's data folder.
 # worktree_clean_days = 7
+# A merge that a Cursio window makes (the sheet of a Task, the loop of a pull request) asks GitHub for a squash, and
+# GitHub makes the message of the commit from the commits of the pull request, with the line that an agent put into
+# each of them to name itself as a co-author (Co-Authored-By: Claude <noreply@anthropic.com>). true leaves the lines
+# that name an agent out of that message, and a line that names a person stays; false (the default) leaves the
+# message as GitHub makes it. Settings, Projects has the switch Remove agent Co-Authored-By line. `cursio git pr
+# merge` keeps the message as it is.
+# merge_drop_agent_line = false
 # Whether a new Task starts with a Worktree: "ask" (the default) starts it with the chip over the field on "New worktree",
 # which says where the copy of the project will be made, and a press on the chip keeps the Task in the folder; "always" keeps
 # the Worktree on and draws no chip; "never" starts the Task in the folder, with the chip off (a press turns it on for that
@@ -10155,3 +10261,19 @@ mod agent_program_tests;
 // The commands of a Worktree that is made or taken away (`worktree_made_command`, `worktree_removed_command`): read, tidied, written by one pick, and told in the template and the reference.
 #[cfg(test)]
 mod worktree_commands_tests;
+// The keys of the pack `pack_wv_set_links` (2026-11-22), a file of tests for each: what the key reads, settles, writes and says in `docs/REFERENCE.md`.
+// `worktree_branch_prefix`: what the branch of a new Task begins with.
+#[cfg(test)]
+mod branch_prefix_tests;
+// `browser_search`: the engine that the address field of the Browser searches with.
+#[cfg(test)]
+mod browser_search_tests;
+// `browser_zoom`: how far a page of the Browser is zoomed when it opens.
+#[cfg(test)]
+mod browser_zoom_tests;
+// `show_ignored_files`: whether the Files panel lists what git leaves out.
+#[cfg(test)]
+mod show_ignored_tests;
+// `merge_drop_agent_line`: whether a merge leaves the lines that name an agent as a co-author out of its message.
+#[cfg(test)]
+mod merge_line_tests;

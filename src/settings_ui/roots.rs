@@ -127,10 +127,18 @@ impl SettingsView {
             },
         ];
         items.extend(self.editor_items(cx));
+        // The other row of the Files panel stands with the Editor row, and not at the head of the page.
+        items.push(self.show_ignored_row(cx));
         // The last part of the page: whether a merged Task's Worktree is cleaned away by itself (b872).
         items.extend(self.clean_items(cx));
         // The two commands of a Worktree stand after the rows of the Worktrees: they are what a person who has those wants next, and nothing above them moves.
         items.push(self.worktree_commands_card(window, cx));
+        // What the branch of a new Task begins with belongs to the Worktrees above it, and is the last part of the page.
+        items.push(Item::Block {
+            label: tr!(branch_prefix_row::BRANCH_TITLE),
+            words: branch_prefix_row::BRANCH_WORDS,
+            body: self.branch_prefix_block(window, cx).into_any_element(),
+        });
         items
     }
 
@@ -140,9 +148,11 @@ impl SettingsView {
         let mut rows = vec![
             ("Project folders", String::new(), ROOT_WORDS, None),
             ("Editor", self.editor_detail(), editor_row::EDITOR_WORDS, None),
+            self.show_ignored_searchable(),
         ];
         rows.extend(self.clean_searchable());
         rows.push((super::worktree_command_rows::COMMANDS_TITLE, String::new(), super::worktree_command_rows::COMMANDS_WORDS, None));
+        rows.push((tr!(branch_prefix_row::BRANCH_TITLE), String::new(), branch_prefix_row::BRANCH_WORDS, None));
         rows
     }
 

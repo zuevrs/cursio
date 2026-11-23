@@ -281,10 +281,10 @@ impl Workspace {
     // ---- the first message makes the worktree -------------------------------
 
     /// The name a task gets: the one it was handed over with, else the one the first message makes, with a number after it when that is in use (a branch of
-    /// that name is there, or its folder).
-    fn isolation_name(project: &worktree::Project, dir: Option<&Path>, said: &str) -> String {
+    /// that name is there, or its folder). The branch is the name after the prefix that the config gives (`worktree_branch_prefix`).
+    fn isolation_name(project: &worktree::Project, dir: Option<&Path>, prefix: Option<&str>, said: &str) -> String {
         let taken = |name: &str| {
-            let branch = format!("{}{name}", worktree::BRANCH_PREFIX);
+            let branch = worktree::branch_for(prefix, name);
             project.branches.contains(&branch) || worktree::place(&project.main, name, dir).is_some_and(|path| std::fs::symlink_metadata(path).is_ok())
         };
         worktree::name_for(said, taken)
@@ -309,7 +309,8 @@ impl Workspace {
             }
         };
         let chosen = typed.is_some();
-        let derived = typed.unwrap_or_else(|| Self::isolation_name(&project, dir.as_deref(), &said));
+        let prefix = self.config.worktree_branch_prefix.clone();
+        let derived = typed.unwrap_or_else(|| Self::isolation_name(&project, dir.as_deref(), prefix.as_deref(), &said));
         if let Err(problem) = worktree::tidy_name(&derived) {
             self.say_why(id, sentence(&problem), true, cx);
             return;
@@ -328,7 +329,7 @@ impl Workspace {
                     let stop = job.clone();
                     async move {
                         let cow = if !cow_cfg { Some(false) } else { project.cow.or(Some(cow_cfg)) };
-                        let options = worktree::Options { branch: None, dir, cow };
+                        let options = worktree::Options { branch: None, dir, cow, prefix };
                         // A name that was made from the first message may meet one that is taken in a way the Thread could not see (more branches than it
                         // knows, or one the remote has): the next number is tried. A name that was handed over is not.
                         let mut tried: Vec<String> = Vec::new();

@@ -601,6 +601,7 @@ mod tests {
                 branch: None,
                 dir: Some(dir.join("worktrees")),
                 cow: Some(false),
+                prefix: None,
             },
         )
         .unwrap();

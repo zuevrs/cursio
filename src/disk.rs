@@ -45,10 +45,17 @@ pub struct Listing {
 /// Downloads and the rest, each of which a Mac makes the user let Cursio into,
 /// with the window waiting for the answer.
 pub fn list(dir: &Path) -> Listing {
+    list_with(dir, false)
+}
+
+/// What is in a folder, with what the ignore files leave out listed too when `show_ignored` says so (the key `show_ignored_files`): the
+/// same order, the same most, and still not `.git` or `.DS_Store`. With it off this is [`list`].
+pub fn list_with(dir: &Path, show_ignored: bool) -> Listing {
     let Ok(found) = std::fs::read_dir(dir) else {
         return Listing { entries: Vec::new(), more: 0 };
     };
-    let rules = Rules::of(dir);
+    // The ignore files are not read when what they leave out is asked for.
+    let rules = (!show_ignored).then(|| Rules::of(dir));
     let mut entries: Vec<Entry> = found
         .flatten()
         .filter_map(|found| {
@@ -58,7 +65,7 @@ pub fn list(dir: &Path) -> Listing {
             }
             // A link is not followed: one to a folder is listed as a file.
             let is_dir = found.file_type().is_ok_and(|kind| kind.is_dir());
-            if rules.leaves_out(&name, is_dir) {
+            if rules.as_ref().is_some_and(|rules| rules.leaves_out(&name, is_dir)) {
                 return None;
             }
             Some(Entry { path: found.path(), name, dir: is_dir })
@@ -1549,4 +1556,9 @@ mod disk_program_doors_tests;
 #[cfg(test)]
 #[path = "disk_slow_git_tests.rs"]
 mod disk_slow_git_tests;
+
+// A folder lists what git leaves out only when asked to (`list_with`, the key `show_ignored_files`; pack_wv_set_links item 8).
+#[cfg(test)]
+#[path = "disk_ignored_tests.rs"]
+mod disk_ignored_tests;
 

@@ -14,6 +14,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
+// The agent's line in the message of a merge (the key `merge_drop_agent_line`).
+mod merge_line;
+pub use merge_line::MergeAs;
+
 /// How long `gh` has to say what a pull request is, and to make one. What it has to say what a pull request is also bounds
 /// how far a wait for its checks can run over the time it was given (`wait::OVER`).
 pub(super) const VIEW: Duration = Duration::from_secs(30);
@@ -569,7 +573,15 @@ pub fn pr_create(root: &Path, title: &str, body: &str, base: Option<&str>, draft
 /// given `--match-head-commit` so that a push in the moment between our look and its merge is refused by GitHub too. With none (a reading
 /// that has no commit in it) it is as it was: whatever the pull request is at is merged. Only the start of a commit's name need be given
 /// (7 to 64 hex digits): `gh` is handed the whole of it, as GitHub says it.
+///
+/// The message of the commit is GitHub's own, made of the commits of the pull request; `pr_merge_with` is the merge that leaves a line out of it.
 pub fn pr_merge(root: &Path, number: u64, seen_head: Option<&str>) -> Result<(), Error> {
+    pr_merge_with(root, number, seen_head, MergeAs::default())
+}
+
+/// `pr_merge`, with what is done to the message of the commit (`MergeAs`): where it says that the agent's line is left out and a commit of the pull request has one, GitHub is given a message that
+/// is made of the commits without it. Every other word of the merge, and every refusal before it, is `pr_merge`'s.
+pub fn pr_merge_with(root: &Path, number: u64, seen_head: Option<&str>, how: MergeAs) -> Result<(), Error> {
     // A test that merges names its own `gh` (`Place::fake_gh`, `use_gh_in_tests`): whatever is first on the path of whoever runs the
     // tests could be the real one, signed in, and is never asked to merge.
     #[cfg(test)]
@@ -594,11 +606,10 @@ pub fn pr_merge(root: &Path, number: u64, seen_head: Option<&str>) -> Result<(),
         return Err(Error::NotReady { why: hold.says(&own.base) });
     }
     let number = number.to_string();
-    let mut args = vec!["pr", "merge", number.as_str(), "--squash"];
-    if let Some(head) = matching.as_deref() {
-        args.extend(["--match-head-commit", head]);
-    }
-    let ran = gh(root, &args, None, CREATE)?;
+    // After every refusal above: the message is asked for only of a merge that is going to be made.
+    let message = if how.drop_agent_line { merge_line::message_for(root, &number)? } else { None };
+    let args = merge_line::merge_args(&number, matching.as_deref(), message.is_some());
+    let ran = gh(root, &args, message.as_deref().map(str::as_bytes), CREATE)?;
     if ran.ok() {
         return Ok(());
     }
@@ -897,6 +908,9 @@ pub fn pull_view(root: &Path, named: &Named) -> Result<Item, Error> {
 
 #[cfg(test)]
 mod hostile_tests;
+
+#[cfg(test)]
+mod merge_line_tests;
 
 #[cfg(test)]
 mod ssh_alias_tests;

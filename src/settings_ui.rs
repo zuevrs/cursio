@@ -43,6 +43,15 @@ pub use computers::Computing;
 pub(crate) use schedules::NOTHING_RUNS;
 mod checkpoints_page;
 mod clean_rows;
+// The Projects page's row `Worktree folder`: where the Worktrees of the Tasks are made (`worktree_dir`).
+mod worktree_folder_row;
+// The Projects page's switch `Show ignored files`: whether the Files panel lists what git leaves out (`show_ignored_files`).
+mod show_ignored_row;
+// The Projects page's block `Branch prefix`: what the branch of a new Task begins with (`worktree_branch_prefix`), and the fields of blocks like it (`row_fields`).
+mod branch_prefix_row;
+mod row_fields;
+// The Projects page's switch `Remove agent Co-Authored-By line`: whether a merge leaves the line that names an agent out of its message (`merge_drop_agent_line`).
+mod merge_line_row;
 mod customize;
 /// A throwaway home for a window test outside this module that opens the sheet: the sheet reads that, never the home of whoever runs the test.
 #[cfg(all(test, feature = "offscreen"))]
@@ -54,6 +63,10 @@ mod schedules;
 mod schedule_form;
 mod schedule_when;
 mod browser_card;
+// The row `Search engine` in `More` of the Tools page: the engine of the address field (`browser_search`).
+mod browser_search_row;
+// The row `Default zoom` in `More` of the Tools page: the zoom a page of the Browser opens at (`browser_zoom`).
+mod browser_zoom_row;
 pub(crate) mod agents_page;
 mod catalogue_page;
 mod rail_page;
@@ -1095,6 +1108,8 @@ pub struct SettingsView {
     scope: project_scope::Scope,
     /// The fields of the selection's two colours on the Terminal page (`selection_rows`).
     selection: selection_rows::Fields,
+    /// The fields of the blocks that stand beside the rows of a page: the prefix of the branch of a new Task (`row_fields`).
+    fields: row_fields::Fields,
     /// The pages that were visited, to walk back and forward over (`visits.rs`): the two buttons at the left of the head, ⌘[ and ⌘].
     visits: visits::Visits,
     /// The field of the Terminal page's block `Terminal command` (`terminal_command_row.rs`, the key `terminal_command`).
@@ -1169,6 +1184,7 @@ impl SettingsView {
             }
         });
         let selection = selection_rows::Fields::new(config, theme, window, cx);
+        let fields = row_fields::Fields::new(config, theme, window, cx);
         let view = SettingsView {
             focus: cx.focus_handle(),
             config: config.clone(),
@@ -1261,6 +1277,7 @@ impl SettingsView {
             front: None,
             scope: project_scope::Scope::All,
             selection,
+            fields,
             visits: visits::Visits::new(initial_page),
             terminal_command,
             this_mac_name,
@@ -1603,6 +1620,9 @@ impl SettingsView {
             for field in self.selection.all() {
                 field.update(cx, |field, cx| field.set_theme(theme, cx));
             }
+            for field in self.fields.all() {
+                field.update(cx, |field, cx| field.set_theme(theme, cx));
+            }
             for field in self.computers.all_fields() {
                 field.update(cx, |field, cx| field.set_theme(theme, cx));
             }
@@ -1782,6 +1802,8 @@ impl SettingsView {
             + &self.plugins_describe(cx)
             + &self.describe_schedules(cx)
             + &self.describe_browser()
+            + &self.browser_search_describe()
+            + &self.browser_zoom_describe()
             + &self.catalogue_describe(cx)
             + &self.teach_describe()
             + &self.agents_describe()
@@ -1938,6 +1960,10 @@ impl SettingsView {
         }
         if self.page == Page::Projects {
             out.push_str(&self.projects_describe());
+            out.push_str(&self.worktree_folder_describe());
+            out.push_str(&self.show_ignored_describe());
+            out.push_str(&self.branch_prefix_describe(cx));
+            out.push_str(&self.merge_line_describe());
         }
         if !self.config.project_roots.is_empty() {
             out.push_str(&format!("  project roots: {}\n", self.config.project_roots.join(", ")));
@@ -2483,12 +2509,14 @@ impl SettingsView {
         let in_fallback = self.fallback.read(cx).focus.is_focused(window);
         let in_root = self.root_field.read(cx).focus.is_focused(window);
         let in_selection = self.selection.has_keyboard(window, cx);
+        let in_fields = self.fields.has_keyboard(window, cx);
         let in_library = self.library_has_keyboard(window, cx);
         let in_customize = self.customize_has_keyboard(window, cx);
         let in_catalogue = self.catalogue_has_keyboard(window, cx);
         let in_schedule = self.schedule_has_keyboard(window, cx);
         let in_field = in_program || in_name || in_command || in_machine || in_host || in_search || in_history || in_terminal_command || in_this_mac_name || in_worktree_commands || in_instructions || in_root || in_fallback
             || in_selection
+            || in_fields
             || in_library
             || in_customize
             || in_catalogue
@@ -2520,7 +2548,7 @@ impl SettingsView {
                 } else if in_root && !self.root_field.read(cx).text().is_empty() {
                     self.root_note = None;
                     self.root_field.update(cx, |field, cx| field.clear(window, cx));
-                } else if escape_defocuses_field(in_history || in_terminal_command || in_this_mac_name || in_worktree_commands || in_instructions, in_fallback || in_selection) {
+                } else if escape_defocuses_field(in_history || in_terminal_command || in_this_mac_name || in_worktree_commands || in_instructions, in_fallback || in_selection || in_fields) {
                     window.focus(&self.focus, cx);
                 } else if in_library && self.library_escape(window, cx) {
                     // The field of the library's form was emptied.
@@ -2569,6 +2597,10 @@ impl SettingsView {
             }
             "enter" if in_selection => {
                 self.use_selection(window, cx);
+                cx.stop_propagation();
+            }
+            "enter" if in_fields => {
+                self.fields_enter(window, cx);
                 cx.stop_propagation();
             }
             "enter" if in_root => {

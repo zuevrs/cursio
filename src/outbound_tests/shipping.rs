@@ -161,7 +161,7 @@ fn no_product_code_adds_a_remote_or_widens_what_a_push_sends() {
             }
             if compact.contains("\"merge\"") && !mergers.contains(&rel) {
                 mergers.push(rel.clone());
-                if rel == "gitops/gh.rs" && !compact.contains("\"--squash\"") {
+                if (rel == "gitops/gh.rs" || rel == "gitops/gh/merge_line.rs") && !compact.contains("\"--squash\"") {
                     found.push(format!("{rel}:{}: a merge that is not the squash: {}", number + 1, line.trim()));
                 }
             }
@@ -175,10 +175,11 @@ fn no_product_code_adds_a_remote_or_widens_what_a_push_sends() {
         }
     }
     assert!(found.is_empty(), "a remote is added or a push is widened:\n{}", found.join("\n"));
-    // `gitops/cli.rs` is the word `merge` of `cursio git pr merge`, which calls the one in `gh.rs`; `vendors/cursor.rs` reads the parameter of an agent's tool.
+    // `gitops/cli.rs` is the word `merge` of `cursio git pr merge`, which calls the one in `gh/merge_line.rs` (MENDED to the new fact: the arguments of `gh pr merge --squash`
+    // are made there since the switch that leaves the agent's line out, and `gh.rs` no longer says the word); `vendors/cursor.rs` reads the parameter of an agent's tool.
     // `gitops/stash.rs` says `push` for `git stash push` (MENDED to the new fact): it puts changes aside in the repository's own `refs/stash` and sends nothing anywhere.
     mergers.sort();
-    assert_eq!(mergers, ["gitops/cli.rs", "gitops/gh.rs", "vendors/cursor.rs"], "a new place says `merge`: read it, a merge is the pull request's squash only");
+    assert_eq!(mergers, ["gitops/cli.rs", "gitops/gh/merge_line.rs", "vendors/cursor.rs"], "a new place says `merge`: read it, a merge is the pull request's squash only");
     pushers.sort();
     assert_eq!(pushers, ["completions.rs", "gitops.rs", "gitops/cli.rs", "gitops/stash.rs", "mcp.rs", "workspace/ship.rs"], "a new place says `push`: read what it sends, then add it here");
 }

@@ -62,6 +62,8 @@ pub(super) fn neighbours(days: u32) -> (Option<u32>, Option<u32>) {
 impl SettingsView {
     /// The row of how a new Task starts, then the switch's row and, with the switch on, the number's row. They have no head of their own (build170 p5: a
     /// head over one row): they stand in the card of the row of the editor above them, and the page's rows are two or three cards of two to eight.
+    /// The row of the folder that the Worktrees are made in stands after the first (`worktree_folder_row`).
+    /// The switch of the agent's line in the message of a merge stands last (`merge_line_row`).
     pub(super) fn clean_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let (how, days) = (self.config.task_worktree, self.config.worktree_clean_days);
         let ways = [("Ask", TaskWorktree::Ask), ("Always", TaskWorktree::Always), ("Never", TaskWorktree::Never)];
@@ -74,6 +76,7 @@ impl SettingsView {
         );
         let mut items = vec![
             self.row(TASK_TITLE, task_about(how), TASK_WORDS, start),
+            self.worktree_folder_row(cx),
             self.row_told(CLEAN_TITLE, Some((SharedString::from(clean_about(days)), self.theme.text_dim)), CLEAN_WORDS, on),
         ];
         if days > 0 {
@@ -81,6 +84,8 @@ impl SettingsView {
             let stepper = self.stepper("clean-days", days.to_string(), down.map(Pick::CleanMergedAfter), up.map(Pick::CleanMergedAfter), cx);
             items.push(self.row(DAYS_TITLE, DAYS_ABOUT, DAYS_WORDS, stepper));
         }
+        // What a merge leaves in its message: after the clean-up of what was merged, the other thing that happens after a merge.
+        items.push(self.merge_line_row(cx));
         items
     }
 
@@ -89,11 +94,13 @@ impl SettingsView {
         let days = self.config.worktree_clean_days;
         let mut rows = vec![
             (TASK_TITLE, task_about(self.config.task_worktree).to_string(), TASK_WORDS, None),
+            (tr!(worktree_folder_row::FOLDER_TITLE), self.worktree_folder_about(), worktree_folder_row::FOLDER_WORDS, None),
             (CLEAN_TITLE, clean_about(days), CLEAN_WORDS, None),
         ];
         if days > 0 {
             rows.push((DAYS_TITLE, DAYS_ABOUT.to_string(), DAYS_WORDS, None));
         }
+        rows.push(self.merge_line_searchable());
         rows
     }
 

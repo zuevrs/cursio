@@ -540,3 +540,15 @@ mod agent_model_rows;
 mod agent_program_row;
 // The card `Commands of a Worktree` of the Projects page: two fields (one for a new Worktree, one before one is taken away), each with `Use` and `Reset` and a line, and what a press picks.
 mod worktree_commands;
+// The row `Worktree folder` of the Projects page: where the Worktrees of the Tasks are made, chosen with the picker and taken back with Reset (`worktree_dir`).
+mod worktree_folder_row;
+// The block `Branch prefix` of the Projects page: what the branch of a new Task begins with, edited in a field, `Use` and `Reset` (`worktree_branch_prefix`).
+mod branch_prefix_row;
+// The switch `Show ignored files` of the Projects page: whether the Files panel lists what git leaves out (`show_ignored_files`).
+mod show_ignored_row;
+// The row `Search engine` among the Browser's rows in `More` of the Tools page: the engine of the address field (`browser_search`).
+mod browser_search_row;
+// The row `Default zoom` among the Browser's rows in `More` of the Tools page: the zoom a page opens at (`browser_zoom`).
+mod browser_zoom_row;
+// The switch `Remove agent Co-Authored-By line` of the Projects page: whether a merge leaves the agent's line out of its message (`merge_drop_agent_line`).
+mod merge_line_row;

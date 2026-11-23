@@ -18,7 +18,7 @@ pub(super) type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Work
 const SHELL: PaneId = 7800;
 
 /// What the stand-in was told: the addresses it was sent to, how it was told to go (`Go`), where the page's container was put (`None`: hidden), who it gave the keyboard to (`true`:
-/// the page), and what was run in the page.
+/// the page), what was run in the page, and the zooms it was told to take (in the order they came).
 #[derive(Default)]
 pub(super) struct Went {
     pub(super) to: RefCell<Vec<String>>,
@@ -26,6 +26,7 @@ pub(super) struct Went {
     pub(super) placed: RefCell<Vec<Option<Bounds<Pixels>>>>,
     pub(super) keyboard: RefCell<Vec<bool>>,
     pub(super) scripts: RefCell<Vec<String>>,
+    pub(super) zoomed: RefCell<Vec<f64>>,
 }
 
 struct StandIn(Rc<Went>);
@@ -45,7 +46,9 @@ impl Host for StandIn {
             self.0.to.borrow_mut().push(url);
         }
     }
-    fn zoom(&self, _tab: TabId, _zoom: f64) {}
+    fn zoom(&self, _tab: TabId, zoom: f64) {
+        self.0.zoomed.borrow_mut().push(zoom);
+    }
     fn find(&self, _tab: TabId, _text: &str, _backwards: bool) {}
     fn script(&self, _tab: TabId, source: &str) {
         self.0.scripts.borrow_mut().push(source.to_string());
@@ -68,9 +71,21 @@ fn frame(cx: &mut TestAppContext, handle: AnyWindowHandle) {
 
 /// A window with a Browser tab in front, the file asking for native pages, the stand-in as the pages, the keyboard in the address field, and these pages (address, title) already seen.
 pub(super) fn with_pages_seen(cx: &mut TestAppContext, seen: &[(&str, &str)]) -> Scene {
+    scene(cx, seen, None)
+}
+
+/// The same scene with no page seen and a `browser_zoom` that the file says (in percent), which the first tab opens at.
+pub(super) fn with_zoom_setting(cx: &mut TestAppContext, percent: u32) -> Scene {
+    scene(cx, &[], Some(percent))
+}
+
+fn scene(cx: &mut TestAppContext, seen: &[(&str, &str)], zoom: Option<u32>) -> Scene {
     let (guard, handle, ws) = kit::window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         ws.config.browser_view = Some(BrowserView::Native);
+        if let Some(percent) = zoom {
+            ws.config.browser_zoom = percent;
+        }
         tab_of(&mut ws, &[SHELL], "shell", window, cx);
         ws
     });

@@ -66,6 +66,8 @@ mod held_words_tests;
 mod deep_paths_tests;
 #[cfg(test)]
 mod own_command_tests;
+#[cfg(test)]
+mod prefix_tests;
 
 use crate::config::Config;
 use crate::disk;
@@ -84,6 +86,51 @@ use std::time::{Duration, Instant};
 
 /// The branch of a task is called this and the name of the task, unless a person names it.
 pub const BRANCH_PREFIX: &str = "cursio/";
+
+/// What the branch of a task begins with when the config says what it is (`worktree_branch_prefix`): `cursio/` when it says nothing, and what it says when it does. An empty
+/// prefix is the choice of no prefix, and is kept as that.
+pub fn prefix_of(setting: Option<&str>) -> &str {
+    setting.unwrap_or(BRANCH_PREFIX)
+}
+
+/// The branch of a task called `name`, under the prefix that the config gives: the two put together as they are (a prefix that does not end in `/` is a part of the name, as in
+/// `feature-`).
+pub fn branch_for(setting: Option<&str>, name: &str) -> String {
+    format!("{}{name}", prefix_of(setting))
+}
+
+/// Why git would not take the branches that a prefix makes (`prefix_fault`), in the three groups that the settings tell apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PrefixFault {
+    /// It begins with a dash: git would take the branch for an option.
+    Dash,
+    /// It begins with a slash or a dot, or a part of it between slashes begins with a dot.
+    Edge,
+    /// It has a character, a pair of characters or a part that ends so that git does not take it in the name of a branch.
+    Characters,
+}
+
+/// Whether a prefix would make branches that git refuses, and why: the rules of `git check-ref-format` for the name of a branch, which `plan` asks of the whole name (that is the
+/// word that counts; this one lets the settings say so before a Task does). No fault for a good prefix, and none for the empty one, which is the choice of no prefix.
+pub fn prefix_fault(prefix: &str) -> Option<PrefixFault> {
+    if prefix.starts_with('-') {
+        return Some(PrefixFault::Dash);
+    }
+    if prefix.starts_with('/') || prefix.split('/').any(|part| part.starts_with('.')) {
+        return Some(PrefixFault::Edge);
+    }
+    let odd = |ch: char| ch.is_control() || matches!(ch, ' ' | '~' | '^' | ':' | '?' | '*' | '[' | '\\');
+    if prefix.chars().any(odd) || prefix.contains("..") || prefix.contains("@{") || prefix.contains("//") {
+        return Some(PrefixFault::Characters);
+    }
+    // A part that a `/` follows is a whole part of the name and must not end in `.lock`; the last one goes on into the name of the task.
+    let mut parts: Vec<&str> = prefix.split('/').collect();
+    parts.pop();
+    if parts.iter().any(|part| part.ends_with(".lock")) {
+        return Some(PrefixFault::Characters);
+    }
+    None
+}
 /// The file in the project that says what more to copy and what to run.
 pub const SETTINGS: &str = ".cursio/worktree.toml";
 /// What is kept of a task in the folder that git keeps for its worktree: that it is Cursio's, what it was made from.
@@ -595,6 +642,9 @@ pub struct Options {
     pub dir: Option<PathBuf>,
     /// Whether Copy-on-Write cloning (`worktree_cow` of the config) is enabled.
     pub cow: Option<bool>,
+    /// What the branch of a task begins with (`worktree_branch_prefix` of the config): `None` is `cursio/`, and an empty one is no prefix. A branch of the person's own (`branch`) is
+    /// taken as it is, with no prefix.
+    pub prefix: Option<String>,
 }
 
 /// What making a task comes to: where, on which branch, from what, what is copied, and what runs.
@@ -657,7 +707,7 @@ pub fn plan(project: &Project, name: &str, base: Option<&str>, options: &Options
     })?;
     let branch = match options.branch.as_deref().map(str::trim).filter(|branch| !branch.is_empty()) {
         Some(branch) => branch.to_string(),
-        None => format!("{BRANCH_PREFIX}{name}"),
+        None => branch_for(options.prefix.as_deref(), &name),
     };
     if !plain(&branch) || !yes(&project.top, &["check-ref-format", &format!("refs/heads/{branch}")]) {
         return Err(format!("git does not take {branch:?} as the name of a branch"));
@@ -2190,7 +2240,7 @@ fn new_task_in(config: &Config, rest: &[String]) -> Result<i32, String> {
     } else {
         project.cow.or(Some(config.worktree_cow))
     };
-    let options = Options { branch: args.option(&["--branch"]).map(str::to_string), dir, cow };
+    let options = Options { branch: args.option(&["--branch"]).map(str::to_string), dir, cow, prefix: config.worktree_branch_prefix.clone() };
     let plan = plan(&project, name, args.option(&["--base"]), &options)?;
     if let Some(trouble) = &project.trouble {
         eprintln!("cursio: {trouble}");
@@ -2734,16 +2784,16 @@ mod tests {
         assert!(plan_with(&project, "nothing", Some("no-such-thing")).unwrap_err().contains("no-such-thing"));
         assert!(plan_with(&project, "option", Some("--output=/tmp/x")).is_err(), "a base is not an option of git");
         // A branch of the person's own, which git has to take.
-        let own = Options { branch: Some("feature/login".into()), dir: None, cow: None };
+        let own = Options { branch: Some("feature/login".into()), dir: None, cow: None, prefix: None };
         assert_eq!(plan(&project, "mine", None, &own).unwrap().branch, "feature/login");
-        let bad = Options { branch: Some("a b..c".into()), dir: None, cow: None };
+        let bad = Options { branch: Some("a b..c".into()), dir: None, cow: None, prefix: None };
         assert!(plan(&project, "bad", None, &bad).unwrap_err().contains("branch"));
-        let option = Options { branch: Some("-x".into()), dir: None, cow: None };
+        let option = Options { branch: Some("-x".into()), dir: None, cow: None, prefix: None };
         assert!(plan(&project, "option", None, &option).is_err());
         // The config's folder, and a folder inside the project (which would show as its changes).
-        let elsewhere = Options { branch: None, dir: Some(dir.join("tasks")), cow: None };
+        let elsewhere = Options { branch: None, dir: Some(dir.join("tasks")), cow: None, prefix: None };
         assert_eq!(plan(&project, "there", None, &elsewhere).unwrap().path, dir.join("tasks/app/there"));
-        let inside = Options { branch: None, dir: Some(top.join("tasks")), cow: None };
+        let inside = Options { branch: None, dir: Some(top.join("tasks")), cow: None, prefix: None };
         assert!(plan(&project, "inside", None, &inside).unwrap_err().contains("inside the project"));
         let _ = fs::remove_dir_all(&dir);
     }

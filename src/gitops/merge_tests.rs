@@ -51,7 +51,7 @@ fn verbs(place: &Place, view: &str, merge_err: &str, merge_code: i32) {
         "{ for a in \"$@\"; do printf '%s\\n' \"$a\"; done; echo ---; } >> \"$D/gh-args\"",
         "case \"$1 $2\" in",
         "  \"pr view\") cat \"$D/view\"; cat \"$D/view-err\" >&2 2>/dev/null; exit \"$(cat \"$D/view-code\" 2>/dev/null || echo 0)\" ;;",
-        "  \"pr merge\") [ -f \"$D/view-after\" ] && cp \"$D/view-after\" \"$D/view\"; cat \"$D/merge-err\" >&2; exit \"$(cat \"$D/merge-code\")\" ;;",
+        "  \"pr merge\") cat > \"$D/merge-stdin\"; [ -f \"$D/view-after\" ] && cp \"$D/view-after\" \"$D/view\"; cat \"$D/merge-err\" >&2; exit \"$(cat \"$D/merge-code\")\" ;;",
         "esac",
         "echo \"stand-in gh: not supported: $*\" >&2",
         "exit 2",
@@ -439,4 +439,53 @@ fn the_command_line_takes_the_commit_that_was_looked_at_and_refuses_what_is_not_
     }
     assert!(calls(&place).is_empty(), "{:?}", calls(&place));
     assert!(cli::answer(&["--help".to_string()]).1.contains("pr merge NUMBER --yes [--head SHA]"));
+}
+
+// ---- the agent's line left out of the message (`merge_drop_agent_line`, pack_wv_set_links item 9) ---------------------------------------------
+
+/// The pull request and, with it, the commits that `gh pr view --json commits` prints: the stand-in prints the one file for every `pr view`.
+#[cfg(unix)]
+fn view_with_commits(body: &str) -> String {
+    let commits = format!(r#""commits":[{{"messageBody":{body:?},"messageHeadline":"Fix the parser","oid":"{SEEN}"}}],"#);
+    ready_at(12, SEEN).replacen('{', &format!("{{{commits}"), 1)
+}
+
+/// What the stand-in was given on its standard input by the last `pr merge`.
+#[cfg(unix)]
+fn merge_input(place: &Place) -> String {
+    fs::read_to_string(place.dir.join("merge-stdin")).unwrap_or_default()
+}
+
+/// A merge that is asked to leave the agent's line out gives `gh` the message on its input (`--body-file -`) and asks it first what the commits are; a merge that is not asked, or that has no such line
+/// to leave out, is the merge it always was, with no message of ours.
+#[cfg(unix)]
+#[test]
+fn a_merge_that_leaves_the_agents_line_out_gives_gh_the_message_on_its_input_and_one_with_nothing_to_leave_out_is_the_merge_it_always_was() {
+    let Some(place) = Place::new("merge_agent_line") else { return };
+    let repo = place.repo("p");
+    let leave_out = gh::MergeAs { drop_agent_line: true };
+    let always = format!("pr merge 12 --squash --match-head-commit {SEEN}");
+    verbs(&place, &view_with_commits("It stopped at the first error.\n\nCo-Authored-By: Claude <noreply@anthropic.com>"), "", 0);
+    // The key is off: the merge it always was, and gh is not asked what the commits are.
+    assert_eq!(gh::pr_merge_with(&repo, 12, Some(SEEN), gh::MergeAs::default()), Ok(()));
+    assert_eq!(merges(&place), [always.clone()], "{:?}", calls(&place));
+    assert!(calls(&place).iter().all(|call| !call.ends_with("--json commits")), "{:?}", calls(&place));
+    assert_eq!(merge_input(&place), "", "no message of ours");
+    // The key is on and a commit has the line: gh is asked what the commits are and is given the message without it.
+    place.gh_forget();
+    assert_eq!(gh::pr_merge_with(&repo, 12, Some(SEEN), leave_out), Ok(()));
+    assert_eq!(merges(&place), [format!("{always} --body-file -")], "{:?}", calls(&place));
+    assert!(calls(&place).iter().any(|call| call == "pr view 12 --json commits"), "{:?}", calls(&place));
+    assert_eq!(merge_input(&place), "It stopped at the first error.");
+    // The key is on and no commit has the line of an agent: the merge it always was.
+    place.gh_forget();
+    says(&place, &view_with_commits("Co-Authored-By: Ada <ada@example.com>"), "", 0);
+    assert_eq!(gh::pr_merge_with(&repo, 12, Some(SEEN), leave_out), Ok(()));
+    assert_eq!(merges(&place), [always], "{:?}", calls(&place));
+    assert_eq!(merge_input(&place), "", "no message of ours where there is nothing to leave out");
+    // What holds a pull request back is still refused before the commits are asked for.
+    place.gh_forget();
+    says(&place, &view_with_commits("Co-Authored-By: Claude <noreply@anthropic.com>").replace("MERGEABLE", "CONFLICTING"), "", 0);
+    assert!(matches!(gh::pr_merge_with(&repo, 12, Some(SEEN), leave_out), Err(Error::NotReady { .. })));
+    assert!(merges(&place).is_empty() && calls(&place).iter().all(|call| !call.ends_with("--json commits")), "{:?}", calls(&place));
 }
