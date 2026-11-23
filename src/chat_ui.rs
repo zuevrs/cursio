@@ -353,6 +353,8 @@ mod model_change;
 mod leaving;
 // The question before a cold resume of a Claude Code Thread (b2780): one card over the field, `Resume` and `Not now`, asked once.
 mod cold_ask;
+// The offer to compact a quiet Thread that holds a lot (b2837): one card over the field, `Compact` and `Not now`, once for each quiet.
+mod compact_offer;
 // `Resume at 18:40` on the limit line and what the line shows while it waits (b2064); the window's side is `workspace/limit_go_on/hand.rs`.
 mod resume_at;
 pub use resume_at::{ResumeState, Said};
@@ -1237,6 +1239,8 @@ pub struct ChatView {
     cold_source: Option<cold_ask::ColdSource>,
     /// What the window last said to a look from a frame (`cold_source`): a look from `sync` reads this and never the window, which `sync` may be called from inside of (`cold_ask.rs`).
     cold_wanted: Option<bool>,
+    /// The offer to compact a quiet Thread (`compact_offer.rs`): where the window says whether it offers, and the quiet that was answered.
+    compact: compact_offer::Memory,
     /// What the window says of the go-on by hand of the stop at a row, asked while the limit line draws (`resume_at.rs`): none where nothing gave it, which offers nothing.
     resume_source: Option<resume_at::Source>,
     /// The rows that came a moment ago, by their place: what each was when it came, and when. They fade in, once, and only where motion
@@ -1993,6 +1997,7 @@ impl ChatView {
             cold_ask: None,
             cold_source: None,
             cold_wanted: None,
+            compact: compact_offer::Memory::default(),
             resume_source: None,
             arrived: HashMap::new(),
             empty: true,

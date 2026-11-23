@@ -36,7 +36,8 @@ fn every_page_in_the_list_has_one_lead_that_is_a_short_plain_sentence_unlike_the
     // Mended to the NEW fact (b2608): `macOS permissions` is a page of the list on a Mac, so it was fifteen and is sixteen.
     // And with both pages together (the batch that brought them): the list is seventeen on a Mac, the fifteen of before, the page of Diagnostics and the page of macOS permissions.
     // Mended to the new fact (b2703): the page of the places that a plugin may fill is a page of the list, so it was seventeen and is eighteen.
-    assert_eq!(seen.len(), 18, "the list has eighteen pages, each with its lead");
+    // Mended to the new fact (b2756): the Accounts page is a page of the list, so it was eighteen and is nineteen.
+    assert_eq!(seen.len(), 19, "the list has nineteen pages, each with its lead");
 }
 
 #[test]

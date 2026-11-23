@@ -46,6 +46,12 @@ impl Engine {
         }
     }
 
+    /// The folder of the account that the process runs on, as it was begun: what `cli::start_agent_in` put in its environment. None for an agent that is not watched and for one that
+    /// began with no account in use, which keeps its own login's.
+    pub(super) fn account_folder(&self) -> Option<PathBuf> {
+        self.account.as_ref()?.began_with.clone()
+    }
+
     /// Where the profiles are that the engine looks at: the folder it was told (`watch_account`), and for an agent that is not looked at, the person's own.
     pub(super) fn accounts_base(&self) -> PathBuf {
         self.account.as_ref().map_or_else(crate::accounts::accounts_dir, |watch| watch.base.clone())

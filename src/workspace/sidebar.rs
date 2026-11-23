@@ -1811,7 +1811,9 @@ impl Workspace {
         // The second row of the head holds the strip's own chip of the projects where the plan puts it in this column (`Home::Chip`, his A983a), and the list is narrowed by what the chip
         // says. The frames in which the list fades out keep the row (the plan has already moved the chip to the bar then), so that the rows do not jump up while the column goes.
         let with_chip = doors.projects == chrome_buttons::Home::Chip || self.sidebar_leaving().is_some();
-        let column = (f32::from(viewport.height) - bar_row() - FOOT - if with_chip { CHIP_ROW } else { 0.0 }).max(0.0);
+        // The limits of the agents that have told stand over the foot, a line for each (b2837, `list_limits.rs`): the rows have what they leave, and nothing of the list moves where none has told.
+        let limit_lines = self.list_limit_lines();
+        let column = (f32::from(viewport.height) - bar_row() - FOOT - list_limits::height(limit_lines.len()) - if with_chip { CHIP_ROW } else { 0.0 }).max(0.0);
         // What a carried tab would do where the pointer rests: the pill says it, and the rows show it.
         let hook = self.hook_now(cx);
         *self.sidebar.says.borrow_mut() = tab_hook::Says::of(hook.as_ref());
@@ -2274,6 +2276,7 @@ impl Workspace {
         };
         // The number of what waits for the person stands by the funnel while the bar has no Board button for it to come back as (his A858, R6): the Board's door at the foot.
         let count = if board_count { self.funnel_count(alerts, window, cx) } else { None };
+        let limits = self.list_limits_strip(&limit_lines, cx);
         let foot = div()
             .flex_none()
             .h(px(FOOT))
@@ -2359,6 +2362,7 @@ impl Workspace {
                 .child(top)
                 .children(chip_row)
                 .child(scrolling)
+                .children(limits)
                 .child(foot)
                 .child(edge),
             || "sidebar".to_string(),

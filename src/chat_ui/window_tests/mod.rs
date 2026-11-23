@@ -711,3 +711,5 @@ mod server_chip_listens;
 mod diff_gutter;
 // The words of a message of his that is open, as a box that scrolls its own lines, with its soft edges and its foot (b3259).
 mod user_open_box;
+// The offer to compact a quiet Thread that holds a lot (b2837): one card over the field, `Compact` says `/compact` once, `Not now` says nothing, and either answers that quiet only.
+mod compact_offer;

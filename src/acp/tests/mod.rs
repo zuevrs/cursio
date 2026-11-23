@@ -1036,3 +1036,5 @@ mod gemini_replay_wire;
 mod omp_protocol_two;
 // A change that comes with an exact patch of its file (AIR `diffPatch`) says where in the file it is, and the lines between its hunks are counted (b2200).
 mod diff_patch;
+// What Claude Code tells of its allowance is also kept in the folder of the account the Thread runs on, where the list of accounts reads the windows of an account (b2756, the Accounts page).
+mod account_limits;

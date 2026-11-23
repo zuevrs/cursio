@@ -574,3 +574,9 @@ mod chain_hints_row;
 mod keyboard_reserved;
 // What the Keyboard page says of the keys that run several commands: a card for them, a search that finds it, none of it for a file that has none (b3659).
 mod keyboard_commands;
+// The row `Show limits in the tab list` of the Usage and limits page (b2837): under `Show what is left`, one switch for the line of limits at the foot of the list, found by what it is about.
+mod limits_in_list_row;
+// The row `Offer to compact a quiet Thread` of the Agents page, behind More, after `Ask before an old Thread` (b2837): off until it is turned off, found by what it is about, and what a press picks.
+mod offer_compact_row;
+// The Accounts page (b2756): each agent's accounts in the order the rotation tries them, a bar for each window an account was told, and `Sign in again` that moves nothing.
+mod accounts_page;

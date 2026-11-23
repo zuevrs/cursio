@@ -99,6 +99,11 @@ pub(in crate::settings_ui) const RESUME_AGENTS_WORDS: &str = "resume restore res
 pub(in crate::settings_ui) const ASK_COLD: &str = tr_const!("Ask before an old Thread");
 pub(in crate::settings_ui) const ASK_COLD_ABOUT: &str = tr_const!("Claude Code asks first when you go back to a Thread that was quiet for an hour or more, as its next message costs more");
 pub(in crate::settings_ui) const ASK_COLD_WORDS: &str = "ask question cold resume old idle quiet hour cache expired claude thread conversation cost expensive confirm";
+/// The row that offers to compact a Thread that went quiet (`offer_compact`, b2837): its title, the line under it and the words that find it.
+pub(in crate::settings_ui) const OFFER_COMPACT: &str = tr_const!("Offer to compact a quiet Thread");
+pub(in crate::settings_ui) const OFFER_COMPACT_ABOUT: &str = tr_const!("A Thread that has been quiet for a while and holds a lot offers to compact; nothing is sent until you press Compact");
+pub(in crate::settings_ui) const OFFER_COMPACT_WORDS: &str =
+    "offer compact compaction summarize summary shrink context window full large long idle quiet thread conversation tokens cost cache expired command ask card";
 /// Whether a reply draws the visuals that an agent wrote (`draw_visuals`): the row says what it is and that what it draws has no network.
 pub(in crate::settings_ui) const DRAW_VISUALS: &str = tr_const!("Draw visuals in replies");
 pub(in crate::settings_ui) const DRAW_VISUALS_ABOUT: &str = tr_const!("A chart, mockup or demo that an agent draws in a reply is shown in place, in a view with no network.");
@@ -143,6 +148,7 @@ pub(in crate::settings_ui) fn more_is_set(config: &Config) -> bool {
         || config.thread_sleep() != start.thread_sleep()
         || config.resume_agents() != start.resume_agents()
         || config.ask_before_cold_resume != start.ask_before_cold_resume
+        || config.offer_compact != start.offer_compact
         || config.draw_visuals != start.draw_visuals
         || config.orchestration.enabled != start.orchestration.enabled
         || config.orchestration.max_depth != start.orchestration.max_depth
@@ -254,6 +260,9 @@ impl SettingsView {
         inside.push(self.row(RESUME_AGENTS, RESUME_AGENTS_ABOUT, RESUME_AGENTS_WORDS, resume_agents));
         let ask_cold = self.switch("ask-cold-resume", config.ask_before_cold_resume, Pick::AskBeforeColdResume, cx);
         inside.push(self.row(ASK_COLD, ASK_COLD_ABOUT, ASK_COLD_WORDS, ask_cold));
+        // The next row is about the same quiet Thread: it offers to compact it once it is large (b2837).
+        let offer_compact = self.switch("settings-offer-compact", config.offer_compact, Pick::OfferCompact, cx);
+        inside.push(self.row(tr!(OFFER_COMPACT), tr!(OFFER_COMPACT_ABOUT), OFFER_COMPACT_WORDS, offer_compact));
         // What a reply draws of what an agent wrote as a visual: off, the block stays code.
         let draw_visuals = self.switch("settings-draw-visuals", config.draw_visuals, Pick::DrawVisuals, cx);
         inside.push(self.row(tr!(DRAW_VISUALS), tr!(DRAW_VISUALS_ABOUT), DRAW_VISUALS_WORDS, draw_visuals));

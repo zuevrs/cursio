@@ -1434,6 +1434,11 @@ impl Engine {
         let Some(told) = self.vendor().and_then(|card| card.acp_quirks.allowance_of(update, now)) else {
             return;
         };
+        // The account that this Thread runs on keeps it in its own folder too, which is where `accounts::list_in` reads the windows of an account: the page of the accounts has a bar for each
+        // account that a Thread has run on, and not only for the one in use. A Thread on no account has no folder of its own to keep it in.
+        if let Some(folder) = self.account_folder() {
+            let _ = crate::limits::save_claude(&folder, &told, now);
+        }
         let Some(data) = crate::thread_usage::state_dir() else {
             return;
         };
