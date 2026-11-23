@@ -11,7 +11,7 @@ use super::*;
 const THE_FOUR: [&str; 4] = ["New tab opens", "Show app icon", "Open Cursio at login", "Keep the Mac awake"];
 
 /// The rows that General draws now: the four, and after them the row `Display language` (his A1062f, `language_row.rs`), the one row that is no part of the move from Appearance.
-const GENERAL: [&str; 5] = ["New tab opens", "Menu bar icon", "Open Cursio at login", "Keep the Mac awake", "Display language"];
+const GENERAL: [&str; 5] = ["New tab opens", "Show app icon", "Open Cursio at login", "Keep the Mac awake", "Display language"];
 
 /// What a script presses for each of them, and none is a name that Appearance still draws.
 const THEIR_CONTROLS: [&str; 4] = ["settings-new-tab", "app-icon-dock-and-menu-bar", "login-item", "keep-awake-off"];
