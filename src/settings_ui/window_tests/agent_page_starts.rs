@@ -143,8 +143,9 @@ fn codex_has_two_menus_in_its_mode_and_writes_its_own_file_with_an_undo_and_noth
     assert_eq!(text, before.replace("approval_policy = \"never\"", "approval_policy = \"on-request\""), "one value changed, the rest as it was");
     assert!(after.has("agent-page-approval-done") && after.has("agent-page-approval-undo"), "{:?}", names(&after));
     assert!(line_of(&said(cx, &view), "start approval:").starts_with("start approval: On request | saved in ~/.codex/config.toml"), "{}", said(cx, &view));
-    // Undo puts it back as it was spelled.
-    click(cx, handle, "agent-page-approval-undo");
+    // Undo puts it back as it was spelled. The line that holds it stands under the rows of the page, which is now taller than the body: the Undo is below its foot, and a press on the
+    // middle of a box that the body clips lands on nothing (a hitbox is cut to the body), so `touch` takes the page to the Undo first, as it does for the chip of a menu.
+    touch(cx, handle, &view, "agent-page-approval-undo");
     assert_eq!(read_in(&home, ".codex/config.toml"), before, "the file is as it was before the press");
     let back = drawn(cx, handle);
     assert!(back.has("agent-page-approval-done") && !back.has("agent-page-approval-undo"), "the line says it was put back and has no second Undo: {:?}", names(&back));

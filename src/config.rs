@@ -6119,7 +6119,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # started it. "mac" is the agent that the Mac itself runs for you. "custom" is the socket that ssh_agent_path names. Settings, Computers, SSH agent writes this.
 # ssh_agent = "system"
 
-# The socket of the agent that ssh_agent = "custom" names, as in "~/.ssh/agent.sock"; ~/ is the home folder. Left empty, "custom" leaves the environment as it is.
+# The socket of the agent that the choice "custom" of ssh_agent names, as in "~/.ssh/agent.sock"; ~/ is the home folder. Left empty, "custom" leaves the environment as it is.
 # ssh_agent_path = ""
 
 # The picture of each computer in the lists, one entry for each: its name as written in its [[machine]] table, =, and server, laptop, terminal, globe, bot or zap.
