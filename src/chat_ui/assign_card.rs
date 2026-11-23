@@ -83,7 +83,7 @@ struct Card {
 
 /// What the card is made of: a box `wide` points across, its parts one over the other, as a frame of step 1 (`design::POP`: a control's corner, 12 across and `HALF` above and
 /// below, the one ring and the tight shadow, its parts the step's `gap` apart). It was a tip's corner with the room of a card, 14 and 10 (build168, s8).
-fn frame(theme: &Theme, wide: f32) -> gpui_kit::Div {
+pub(super) fn frame(theme: &Theme, wide: f32) -> gpui_kit::Div {
     div().w(px(wide)).flex().flex_col().gap(px(crate::design::POP.gap)).elevated(theme, crate::design::POP)
 }
 

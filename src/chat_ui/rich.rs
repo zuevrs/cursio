@@ -60,8 +60,7 @@ struct Parts {
 /// A row for a tool of a kind that has a look of its own, or none (see `Item::Tool` in `row`). `at` is its place among the items, the row
 /// of the list that holds it, and how deep in the calls of child agents it is (0 for a row of the list).
 pub(super) fn row(tool: &Tool, (ix, root, depth): (usize, usize, usize), theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> Option<AnyElement> {
-    let server = tools::server_of(&tool.title).is_some() || (tool.args.is_some() && tool.kind == "other");
-    let known = matches!(tool.kind.as_str(), "execute" | "read" | "edit" | "write" | "delete" | "move" | "search" | "fetch" | tools::SUBAGENT | tools::WEB_SEARCH | tools::SLASH) || server;
+    let known = has_own_look(tool.kind.as_str()) || server_call(tool);
     if !known {
         return None;
     }
@@ -82,6 +81,21 @@ pub(super) fn row(tool: &Tool, (ix, root, depth): (usize, usize, usize), theme: 
         tools::WEB_SEARCH => web_search(&look, cx),
         _ => by_server(&look, cx),
     })
+}
+
+/// Whether a kind of call has a row of its own (`row` has an arm for it), and not the row of a tool of a server.
+fn has_own_look(kind: &str) -> bool {
+    matches!(kind, "execute" | "read" | "edit" | "write" | "delete" | "move" | "search" | "fetch" | tools::SUBAGENT | tools::WEB_SEARCH | tools::SLASH)
+}
+
+/// Whether a call is of a tool of a server: its title names one, or it was given words and is of no kind that the agent knows.
+fn server_call(tool: &Tool) -> bool {
+    tools::server_of(&tool.title).is_some() || (tool.args.is_some() && tool.kind == "other")
+}
+
+/// Whether the row of this call is the row of a tool of a server (`by_server`), the one that the others do not have: it has the names of the server and of the tool and the words of what it was given.
+pub(super) fn is_server_row(tool: &Tool) -> bool {
+    server_call(tool) && !has_own_look(tool.kind.as_str())
 }
 
 /// How a tool is going: its own state, and for a call that starts a child agent, what the calls of the child make of it (`Tree::state`).
@@ -603,6 +617,10 @@ fn frame_with(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyEl
     let stop = look.view.read_with(cx, |this, cx| this.stop_handle(&format!("tool-open-{ix}"), cx)).unwrap_or_else(|_| cx.focus_handle());
     // The row of a child agent has a card of what it was sent to do, which comes after the pointer has rested on the row (`assign_card`).
     let assign = assign_card::of(look.tool, look.view, theme, cx);
+    // The row of a search, a fetch or a search of the web that is shut has a card of what the call found, which comes the same way (`results_card`): a row that is open shows the places itself.
+    let assign = assign.or_else(|| if open || moving.is_some() { None } else { results_card::of(look.tool, ix, look.state, look.view, theme) });
+    // The row of a command and the row of a call of a tool of a server have a menu where the right button is let go on them (`row_menu`); the pane's own menu does not open over it.
+    let press = row_menu::of(look.tool, (ix, root), look.view);
     let (verb, state, object, under) = (parts.verb, look.state, parts.object, parts.line);
     // The row has no picture before its words, and nothing sets them in: they begin at the edge of the prose, as Cursor's do (b2486). Its chevron is in the line all
     // the time and is drawn only while the pointer is on the line or the row is open (b2487; `line_chevron`), and it stands right after the last word of the line,
@@ -622,6 +640,12 @@ fn frame_with(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyEl
             .py(px((TOOL_BOX - TOOL_LINE) / 2.0))
             .my(px(-1.0))
             .rounded(px(design::R_SMALL))
+            .when_some(press, |this, press| {
+                this.on_mouse_down(gpui_kit::MouseButton::Right, |_, _, cx| cx.stop_propagation()).on_mouse_up(gpui_kit::MouseButton::Right, move |event: &gpui_kit::MouseUpEvent, window, cx| {
+                    cx.stop_propagation();
+                    press(event.position, window, cx);
+                })
+            })
             .when(more, |this| {
                 let line = this.cursor_pointer().eased_hover_tone(&theme, Tone::Raised).on_click({
                     let key = key.clone();
@@ -1524,6 +1548,8 @@ fn by_server(look: &Look, cx: &App) -> AnyElement {
     // What it was given, after its names, in the size of the line (the quiet ink tells it from them, not a smaller size): the ink of what follows the verb,
     // which the line gives it (`frame_with`).
     let args = |args: String| named(div().min_w_0().truncate().text_size(px(THREAD_ROW)).child(SharedString::from(args)), move || format!("chat-line-args-{ix}"));
+    // The words of what it was given are off the row when the person took them off in the row's menu (`row_menu`: `Hide input`).
+    let given = if look.view.read_with(cx, |this, _| this.is_open(&row_menu::input_key(ix), false)).unwrap_or(false) { None } else { tool.args.clone() };
     let row = server_row(&tool.title, tool.args.as_deref(), look.state);
     let names = if let ServerRow::Question { names, .. } = &row { Some(names.clone()) } else { None };
     let (verb, object) = match row {
@@ -1540,7 +1566,7 @@ fn by_server(look: &Look, cx: &App) -> AnyElement {
                 .gap(px(S1))
                 .child(named(name_el(&server, true, look.mono), move || format!("chat-line-server-{ix}")))
                 .child(named(name_el(&name, false, look.mono), move || format!("chat-line-name-{ix}")))
-                .when_some(tool.args.clone(), |this, words| this.child(args(words)))
+                .when_some(given, |this, words| this.child(args(words)))
                 .into_any_element(),
         ),
         ServerRow::Title { verb } => (
@@ -1551,7 +1577,7 @@ fn by_server(look: &Look, cx: &App) -> AnyElement {
                 .items_center()
                 .gap(px(S1))
                 .child(div().flex_none().text_size(px(THREAD_ROW)).child(SharedString::from(tool.title.clone())))
-                .when_some(tool.args.clone(), |this, words| this.child(args(words)))
+                .when_some(given, |this, words| this.child(args(words)))
                 .into_any_element(),
         ),
     };

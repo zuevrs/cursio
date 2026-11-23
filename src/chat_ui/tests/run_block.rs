@@ -1,6 +1,6 @@
 //! The Run button of a block of shell (`chat_ui::run_block`): which fences have it, and the lines that a press types into a new Terminal tab.
 
-use crate::chat_ui::run_block::{is_shell, typed_lines, MOST_BYTES};
+use crate::chat_ui::run_block::{is_shell, typed_command, typed_lines, MOST_BYTES};
 
 #[test]
 fn only_the_fences_of_a_shell_have_run_and_a_session_or_another_language_has_not() {
@@ -56,4 +56,20 @@ fn a_block_that_holds_a_key_or_a_mark_that_hides_what_it_says_types_nothing() {
     for code in ["echo \u{202e}tset\u{202c}", "echo a\u{200b}b", "echo \u{2066}x\u{2069}", "\u{feff}ls"] {
         assert_eq!(typed_lines(code), None, "{code:?} hides what it says");
     }
+}
+
+#[test]
+fn a_command_that_is_opened_in_a_terminal_pane_is_typed_as_one_line_with_no_return() {
+    assert_eq!(typed_command("cargo test --lib").as_deref(), Some("cargo test --lib"));
+    assert_eq!(typed_command("  git status --short  \n").as_deref(), Some("git status --short"), "the spaces at its ends go");
+    assert_eq!(typed_command("$ npm test").as_deref(), Some("npm test"), "a prompt that every line has is taken off, as for a block");
+    assert_eq!(typed_command("echo $HOME").as_deref(), Some("echo $HOME"));
+}
+
+#[test]
+fn a_command_of_more_lines_than_one_or_with_nothing_to_run_or_a_hidden_key_is_not_typed() {
+    for command in ["ls\necho done", "cat <<EOF\nhi\nEOF", "", "   ", "# a comment", "ls \u{1b}[A", "echo a\u{4}", "echo \u{202e}hidden", "a\rb"] {
+        assert_eq!(typed_command(command), None, "{command:?}");
+    }
+    assert_eq!(typed_command(&format!("echo {}", "x".repeat(MOST_BYTES))), None, "too long for one press");
 }

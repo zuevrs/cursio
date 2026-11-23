@@ -757,3 +757,7 @@ mod link_ask;
 mod add_to_chat;
 // The two ways of setting the calls that Cursor has beside `Grouped` and `Every call`, as a window draws them (b3269).
 mod calls_density;
+// The card over a shut search, fetch or search of the web: what the call found, as a short list (b3270).
+mod results_card;
+// The menu of a call's row: the lines of a command (b3271) and of a call of a tool of a server (b3272).
+mod row_menu;
