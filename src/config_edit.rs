@@ -13,6 +13,11 @@ use crate::install::{self, Wrote};
 use std::path::Path;
 use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, Table, Value};
 
+// Calling a computer of the list by another name: its entry, and every place of the file that names it.
+mod rename;
+#[cfg(test)]
+mod rename_tests;
+
 /// What a key is set to.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Setting {
@@ -149,6 +154,10 @@ pub enum Change {
     /// Takes everything the file says of a plugin out: its id in `[plugins] enabled` and its `[plugin.<id>]` table, with the comment that stands over
     /// it (`[plugin]` goes when it has nothing else in it). What else the file says stays as it is, and a plugin that is not named is left as it is.
     ForgetPlugin(String),
+    /// Calls the `[[machine]]` named `from` by the name `to`, and every place that names it follows: its `[[forward]]` entries (their `machine`, and the `name` that begins with it),
+    /// the `machine` of a `[[schedule]]` and its place in `machine_order`. What else its entry says (the host, `watch`, a comment) stays. A computer that is not there, or a name that
+    /// another computer has, is no change and is told why.
+    RenameMachine { from: String, to: String },
 }
 
 /// What the id of an entry of `[keys]` that types a key begins with (`keymap::send`): it names a key and no command, so putting every command's keys
@@ -661,6 +670,15 @@ pub enum Pick {
     ShowIgnoredFiles(bool),
     /// Whether a merge leaves the lines that name an agent as a co-author out of the message of its commit (`merge_drop_agent_line`).
     MergeDropAgentLine(bool),
+    /// Whether closing a tab or a pane asks first where a program runs in front of its shell (`ask_before_close_running`): written both ways, as the other switches are.
+    AskBeforeCloseRunning(bool),
+    /// Whether taking the pin off a tab asks first (`ask_before_unpin`): written both ways.
+    AskBeforeUnpin(bool),
+    /// Whether Archive on a row of the Sessions panel asks first (`ask_before_archive`): written both ways.
+    AskBeforeArchive(bool),
+    /// A computer of the list is called by another name (Settings, Computers, `Rename`): the file follows (`Change::RenameMachine`), and the window that has the computer open
+    /// opens it again under the new name, with the layout it had.
+    RenameMachine { from: String, to: String },
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -1087,6 +1105,10 @@ impl Pick {
             Pick::LimitsLeft(on) => one("", "limits_left", Setting::Bool(*on)),
             Pick::LimitNear(on) => one("", "limit_near", Setting::Bool(*on)),
             Pick::AskBeforeColdResume(on) => one("", "ask_before_cold_resume", Setting::Bool(*on)),
+            Pick::AskBeforeCloseRunning(on) => one("", "ask_before_close_running", Setting::Bool(*on)),
+            Pick::AskBeforeUnpin(on) => one("", "ask_before_unpin", Setting::Bool(*on)),
+            Pick::AskBeforeArchive(on) => one("", "ask_before_archive", Setting::Bool(*on)),
+            Pick::RenameMachine { from, to } => vec![Change::RenameMachine { from: from.clone(), to: to.clone() }],
             Pick::MostWorking(Some(most)) => one("", "max_working_threads", Setting::Int(i64::from(*most))),
             Pick::MostWorking(None) => vec![Change::Unset { table: "", key: "max_working_threads" }],
             Pick::DrawVisuals(on) => one("", "draw_visuals", Setting::Bool(*on)),
@@ -1901,6 +1923,7 @@ fn apply_lf(text: &str, changes: &[Change]) -> Result<String, String> {
             }
             Change::SetInEntry { array, name, key, value } => set_in_entry(&mut doc, array, name, key, value.value())?,
             Change::AddForward { machine, local, remote, label } => add_forward(&mut doc, machine, *local, *remote, label.as_deref())?,
+            Change::RenameMachine { from, to } => rename::machine(&mut doc, from, to)?,
             Change::AddAcpAgent { name, command, args, env, cwd } => add_acp_agent(&mut doc, name, command, args, env, cwd.as_deref())?,
             Change::AddSchedule(fields) => {
                 add_schedule(&mut doc, fields)?;

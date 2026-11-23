@@ -141,6 +141,9 @@ mod settings_try_tests;
 mod app_icon;
 #[cfg(all(test, feature = "offscreen", target_os = "macos"))]
 mod app_icon_tests;
+// `Send a test` of the Notifications page tells a banner and plays a tone, as the switches say.
+#[cfg(all(test, feature = "offscreen"))]
+mod test_notification_tests;
 
 /// How often the config file is looked at, to take up what was changed in it
 /// by hand.
@@ -852,6 +855,22 @@ impl Shell {
         let was_front = self.active == ix;
         self.close_machine(ix, window, cx);
         self.open_machine(name, was_front, window, cx);
+    }
+
+    /// A computer is called by another name (Settings, Computers, Rename) and the file says so: one that is open is let go of and opened again under the new name (its chip comes back
+    /// after the ones that are open), and the layout it kept goes with the name, so that it comes back with its tabs. What runs there carries on, as it does when a computer is reconnected.
+    fn machine_renamed(&mut self, from: &str, to: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let open = self.list.iter().position(|machine| machine.name == from);
+        let was_front = open.is_some_and(|ix| self.active == ix);
+        if let Some(ix) = open {
+            self.close_machine(ix, window, cx);
+        }
+        if let Err(problem) = crate::config::rename_state_file(from, to) {
+            eprintln!("cursio: the layout of {from} could not be kept for {to}: {}", crate::io_words::why(&problem));
+        }
+        if open.is_some() {
+            self.open_machine(to, was_front, window, cx);
+        }
     }
 
     /// Files dropped on a tab of another computer are sent to the folder the tab is in, one after the other, and what
@@ -1699,6 +1718,7 @@ impl Shell {
                 self.quit_and_end(window, cx);
             }
             SettingsEvent::TryLook(choice) => self.try_looks(*choice, window, cx),
+            SettingsEvent::TestNotification => self.test_notification(cx),
         }
     }
 
@@ -1752,8 +1772,11 @@ impl Shell {
         let Some(config) = self.write_changes(&changes, cx) else { return false };
         // What was picked is what is: whatever the keyboard, or a click on the
         // rail, had made of it before.
+        let mut renamed: Vec<(String, String)> = Vec::new();
         for pick in picks {
             match pick {
+                // A computer called by another name: it is opened again under the new one once the file is taken up (below).
+                Pick::RenameMachine { from, to } => renamed.push((from.clone(), to.clone())),
                 Pick::Theme(choice) => {
                     for machine in &self.list {
                         if let Slot::Ready { workspace, .. } = &machine.slot {
@@ -1779,6 +1802,9 @@ impl Shell {
             }
         }
         self.apply_config(config, window, cx);
+        for (from, to) in renamed {
+            self.machine_renamed(&from, &to, window, cx);
+        }
         true
     }
 

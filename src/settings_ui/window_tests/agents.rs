@@ -54,7 +54,9 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("font-thicken-*", "a segment: the pill of a tab whose root is 24 high"),
     ("terminal-scrollbar-*", "a segment: the pill of a tab whose root is 24 high"),
     ("menubar-click-*", "a segment: the pill of a tab whose root is 24 high"),
-    ("voice-language-*", "a segment: the pill of a tab whose root is 24 high"),
+    // MENDED to the new fact (Automatic is the fourth word of the language of dictation): the row is a list under the chip `select-voice-language`, and `voice-language-*` are the words of that
+    // list while it is open (they were the pills of a segment).
+    ("voice-language-*", "a word of the open list under the chip `select-voice-language` (System, Automatic, English and Russian: what dictation listens in)"),
     ("voice-mode-*", "a segment: the pill of a tab whose root is 24 high"),
     ("keep-awake-*", "a segment: the pill of a tab whose root is 24 high"),
     ("app-icon-*", "a segment: the pill of a tab whose root is 24 high (b3176: the Dock, the menu bar or both)"),

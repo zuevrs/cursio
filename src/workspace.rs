@@ -51,6 +51,10 @@ mod sidebar_width;
 // The word `hidden` of `tabs_hide`: the tabs that no pointer brings (his A1046b).
 mod tabs_hidden;
 mod tab_ops;
+// What the switches of the card `Ask first` of Settings make a press ask: closing a program that runs, Unpin, Archive.
+mod ask_first;
+#[cfg(all(test, feature = "offscreen"))]
+mod ask_first_tests;
 mod tab_title;
 mod strip_hold;
 mod pane_place;
@@ -2072,6 +2076,8 @@ pub struct Workspace {
     closing_pinned: confirm::Confirm<u64>,
     /// The project whose tabs were asked to be closed all at once, and when: the same ask again closes them.
     closing_project: confirm::Confirm<PathBuf>,
+    /// The press of Unpin on a tab, or of Archive on a session, that asked first because the switch of `Ask first` is on (`ask_first.rs`), and when: the same press again answers it.
+    asking: confirm::Confirm<ask_first::Ask>,
     /// What was closed a moment ago and is drawn on its way out; only while motion is wanted (see `tab_ops::Leaving`).
     leaving: Vec<tab_ops::Leaving>,
     /// How wide the free space after the tabs was when last drawn: with the

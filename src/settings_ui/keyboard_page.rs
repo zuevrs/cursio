@@ -21,6 +21,36 @@ use std::time::Instant;
 /// The words that find a command on the page, besides its name.
 const KEY_WORDS: &str = "keyboard shortcut shortcuts key keys chord command bind rebind record";
 
+/// The row that narrows the list of commands under it: a box to type in, first under `In the window`. Nothing is written: what is typed is the page's own and goes with the window,
+/// and an empty box is the whole list, as it always was.
+const FILTER_TITLE: &str = tr_const!("Filter");
+const FILTER_ABOUT: &str = tr_const!("Narrows the commands below to those with these words in their name or keys");
+const FILTER_WORDS: &str = "keyboard shortcuts filter find narrow search list commands keys type";
+/// What the list says when the filter leaves no command.
+const FILTER_NONE: &str = tr_const!("No command has these words");
+/// How wide the box of the filter is, beside the words of its row.
+const FILTER_BOX: f32 = 220.0;
+
+/// The commands that the filter keeps when `typed` is in it: none of them narrowed (`None`) while nothing is typed, else the ids of those that have every word that was
+/// typed in their name, the name of their group, their id (`new-tab` is `new tab`) or the keys they have now, as the page says them; the prefix is one of them (`PREFIX_ID`).
+/// The words are matched as the search of the settings matches them (`settings_search::rank`), so that a filter and a search that are given the same words keep the same
+/// commands.
+pub(super) fn narrowed(typed: &str, keys: &crate::config::KeysConfig) -> Option<std::collections::HashSet<&'static str>> {
+    if typed.trim().is_empty() {
+        return None;
+    }
+    let said: Vec<String> = ROWS.iter().map(|row| edit::tokens_of(row, keys).iter().map(Token::glyphs).collect::<Vec<_>>().join(" ")).collect();
+    let ids: Vec<String> = ROWS.iter().map(|row| row.id.replace('-', " ")).collect();
+    let mut entries: Vec<settings_search::Entry> = ROWS
+        .iter()
+        .enumerate()
+        .map(|(at, row)| settings_search::Entry { page: row.group.words(), label: row.title(), detail: &said[at], keywords: &ids[at] })
+        .collect();
+    entries.push(settings_search::Entry { page: "", label: tr!(PREFIX_TITLE), detail: "", keywords: PREFIX_WORDS });
+    let hits = settings_search::rank(typed, &entries);
+    Some(hits.iter().map(|hit| ROWS.get(hit.index).map_or(PREFIX_ID, |row| row.id)).collect())
+}
+
 /// Key caps for a row that stands on a card of the page. The shared `controls::keys` fills a cap one step over what FLOATS (a tooltip, the footer of the
 /// palette); on a card of a Light scheme that is the card's own colour and the cap is no box (seen in the first pictures of the page, 2026-10-28). A cap here
 /// takes the step of the card's tone, as anything that stands on a card does.
@@ -37,7 +67,9 @@ pub(super) fn entries() -> Vec<(&'static str, String, &'static str, Option<&'sta
         .map(|row| (row.title(), if row.rebindable { String::new() } else { tr!(FIXED).to_string() }, KEY_WORDS, None))
         .collect();
     all.insert(0, (tr!(PRESET_TITLE), String::new(), PRESET_WORDS, None));
-    all.insert(1, (tr!(PREFIX_TITLE), tr!(PREFIX_OFF).to_string(), PREFIX_WORDS, None));
+    // The filter stands first under `In the window`, over the prefix and the commands it narrows.
+    all.insert(1, (tr!(FILTER_TITLE), tr!(FILTER_ABOUT).to_string(), FILTER_WORDS, None));
+    all.insert(2, (tr!(PREFIX_TITLE), tr!(PREFIX_OFF).to_string(), PREFIX_WORDS, None));
     all.push((tr!(RESTORE_TITLE), tr!("Every command has the keys Cursio gives it").to_string(), "keyboard shortcuts reset defaults restore undo all keys", None));
     all
 }
@@ -320,17 +352,46 @@ impl SettingsView {
         if shown { stop.into_any_element() } else { stop.opacity(0.0).into_any_element() }
     }
 
+    /// The row `Filter`: a box to type in, first under `In the window`, which narrows the commands below it (`narrowed`).
+    pub(super) fn keys_filter_row(&self, window: &Window, cx: &mut Context<Self>) -> Item {
+        let field = self.text_box("keys-filter", &self.keys_filter, false, window, cx).w(px(FILTER_BOX));
+        self.row(tr!(FILTER_TITLE), tr!(FILTER_ABOUT), FILTER_WORDS, field)
+    }
+
+    /// Types into the filter, in place of what was there. Only the window tests type into it: no script step names this field, so it is not built into the app (a method nobody calls
+    /// there is a fault of `clippy -D warnings`).
+    #[cfg(all(test, feature = "offscreen"))]
+    pub fn type_keys_filter(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.keys_filter.update(cx, |field, cx| {
+            field.clear(window, cx);
+            field.type_text(text, window, cx);
+        });
+    }
+
     /// What the page lists of the commands, after the presets and the head `In the window`: the prefix, the rows of each group under its heading, then
-    /// the line that puts every key back. With any key that the file says wrongly told first.
+    /// the line that puts every key back. With any key that the file says wrongly told first. What is typed in the filter keeps the commands that have its words (`narrowed`) and
+    /// the heading of a group none of whose commands stay is not drawn; where none stays the list says so.
     pub(super) fn keyboard_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
+        let kept = narrowed(self.keys_filter.read(cx).text(), &self.config.keys);
+        let stays = |id: &str| kept.as_ref().is_none_or(|ids| ids.contains(id));
         let mut items: Vec<Item> = Vec::new();
         items.extend(edit::problems(&self.config.keys).into_iter().map(|line| Item::Trouble(SharedString::from(line))));
-        items.push(self.key_prefix_row(cx));
+        let mut listed = 0;
+        if stays(PREFIX_ID) {
+            items.push(self.key_prefix_row(cx));
+            listed += 1;
+        }
         for group in Group::ALL {
-            items.push(Item::Heading(group.words()));
-            for row in ROWS.iter().filter(|row| row.group == group) {
-                items.push(self.key_row(row, cx));
+            let rows: Vec<&'static Row> = ROWS.iter().filter(|row| row.group == group && stays(row.id)).collect();
+            if rows.is_empty() {
+                continue;
             }
+            items.push(Item::Heading(group.words()));
+            listed += rows.len();
+            items.extend(rows.into_iter().map(|row| self.key_row(row, cx)));
+        }
+        if listed == 0 {
+            items.push(Item::About(tr!(FILTER_NONE)));
         }
         items.extend(self.key_extra_items());
         items.push(Item::Break);

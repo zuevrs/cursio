@@ -25,6 +25,29 @@ pub(super) fn sound_volume_about() -> &'static str {
 }
 pub(super) const SOUND_VOLUME_WORDS: &str = "sound volume loud louder quiet quieter softer tone tones chime beep signal level notifications";
 
+/// What the row `Test notification` says under its title: what the press will do, which is not the same while the banners are off. The page's row and the search's table share it.
+pub(super) fn test_notification_about(banners: bool) -> &'static str {
+    if banners {
+        tr!("Shows one banner and plays one tone, as set above")
+    } else {
+        tr!("Banners are off, so only the tone plays")
+    }
+}
+pub(super) const TEST_NOTIFICATION_WORDS: &str = "test notification banner tone sound try send preview check hear see alert chime permission volume";
+
+impl SettingsView {
+    /// The row `Test notification`: one button that asks the window for a notification of its own, so that the banner and the tone can be seen and heard as they are set. It stands
+    /// in the first card, under the volume that it tries, whether the banners are on or not (the tone plays with them off as well), and writes nothing.
+    pub(super) fn test_notification_row(&self, cx: &mut Context<Self>) -> Item {
+        let send = named(
+            widgets::button("notify-test", tr!("Send a test"), Kind::Secondary, self.theme)
+                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::TestNotification))),
+            || "notify-test".to_string(),
+        );
+        self.row(tr!("Test notification"), test_notification_about(self.config.notifications.enabled), TEST_NOTIFICATION_WORDS, send)
+    }
+}
+
 /// The two segments of the row `Dock badge counts`.
 pub(super) const DOCK_WAITING: &str = "Waiting";
 pub(super) const DOCK_WAITING_AND_DONE: &str = "Waiting and done";

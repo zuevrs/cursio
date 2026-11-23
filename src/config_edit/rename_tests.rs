@@ -1,0 +1,78 @@
+//! Calling a computer by another name in the file (`Change::RenameMachine`, `Pick::RenameMachine`): the entry, its forwards, the schedules that run on it and its place in the order follow the
+//! name, and what is not about the name stays as the person wrote it.
+
+use super::*;
+
+const FILE: &str = r#"machine_order = ["box", "studio"]
+
+[[machine]]
+name = "box"
+host = "me@box.example" # the build box
+watch = true
+
+[[machine]]
+name = "studio"
+host = "me@studio.local"
+
+[[forward]]
+name = "box:3000"
+machine = "box"
+local = 3000
+
+[[forward]]
+name = "studio:8080"
+machine = "studio"
+local = 8080
+
+[[schedule]]
+name = "nightly"
+when = "daily 03:00"
+command = "make"
+project = "~/app"
+machine = "box"
+"#;
+
+fn renamed(from: &str, to: &str) -> Result<String, String> {
+    apply(FILE, &Pick::RenameMachine { from: from.into(), to: to.into() }.changes())
+}
+
+#[test]
+fn a_rename_changes_the_name_of_the_computer_and_every_place_that_names_it_and_nothing_else() {
+    let text = renamed("box", "build box").expect("a computer of the list can be renamed");
+    let config = Config::parse(&text).expect("what is written reads back");
+    let names: Vec<&str> = config.machines.iter().map(|machine| machine.name.as_str()).collect();
+    assert_eq!(names, ["build box", "studio"], "the computer has its new name, and its place in the order is the one it had: {text}");
+    let first = &config.machines[0];
+    assert_eq!((first.host.as_str(), first.watch), ("me@box.example", true), "the host and the watch are the computer's, and a name is no reason to move them");
+    assert!(text.contains("# the build box"), "what is said beside a line stays: {text}");
+    let forwards: Vec<(&str, &str)> = config.forwards.iter().map(|forward| (forward.name.as_str(), forward.machine.as_str())).collect();
+    assert_eq!(forwards, [("build box:3000", "build box"), ("studio:8080", "studio")], "the port that led to the computer leads to it by its new name; the other is not touched");
+    assert!(text.contains("machine = \"build box\"") && !text.contains("machine = \"box\""), "the schedule that runs on it runs on it by its new name: {text}");
+    assert_eq!(text.matches("machine = \"build box\"").count(), 2, "the forward and the schedule, no more: {text}");
+    assert!(text.contains("name = \"studio\"") && text.contains("machine = \"studio\""), "the other computer is as it was");
+}
+
+#[test]
+fn a_name_that_another_computer_has_is_refused_in_any_case_and_a_computer_that_is_not_there_is_named() {
+    for taken in ["studio", "Studio", " STUDIO "] {
+        let refused = renamed("box", taken).expect_err("two computers do not share a name");
+        assert!(refused.to_lowercase().contains("studio"), "{taken:?}: the refusal names the name: {refused}");
+    }
+    let missing = renamed("nothing", "other").expect_err("a computer that is not on the list cannot be renamed");
+    assert!(missing.contains("nothing"), "{missing}");
+}
+
+#[test]
+fn the_same_name_changes_nothing_and_a_change_of_case_is_a_rename() {
+    assert_eq!(renamed("box", "box").expect("the same name is no change"), FILE);
+    let text = renamed("box", "BOX").expect("a computer may be called by its name in other letters");
+    assert!(text.contains("name = \"BOX\"") && !text.contains("name = \"box\""), "{text}");
+    assert_eq!(Config::parse(&text).unwrap().machines[0].name, "BOX");
+}
+
+#[test]
+fn a_rename_of_a_file_with_no_order_and_no_forward_is_the_entry_alone() {
+    let text = "[[machine]]\nname = \"box\"\nhost = \"me@box.example\"\n";
+    let after = apply(text, &Pick::RenameMachine { from: "box".into(), to: "tower".into() }.changes()).expect("renamed");
+    assert_eq!(after, "[[machine]]\nname = \"tower\"\nhost = \"me@box.example\"\n", "no key is added for a name: {after}");
+}

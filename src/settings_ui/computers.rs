@@ -32,7 +32,7 @@ pub(super) const ONLY_ONLINE_WORDS: &str =
     "only online computers computer connected not connected offline unreachable hide hidden leave out list tabs sidebar ssh machines hosts reachable show every all";
 
 /// Where the words under the line of a computer start: under its name, past the dot and the gap after it.
-const UNDER_NAME: f32 = controls::MD + 8.0 + controls::MD;
+pub(super) const UNDER_NAME: f32 = controls::MD + 8.0 + controls::MD;
 
 /// How wide the box for the name of a new computer is, behind `Name it`: a name is a word or two ("devbox", "mac-mini").
 const MACHINE_NAME_BOX: f32 = 200.0;
@@ -181,7 +181,7 @@ pub(super) fn address_taken(name: &str) -> String {
 /// tabs, and that heading cuts the name of this Mac at `sidebar::THIS_MAC_NAME_MOST` letters, so a typed name stops where it does. A longer one
 /// is cut between whole clusters (`graphemes::head`) and ends with an ellipsis, as a tab's name does (`tabs::clean_name`), so that the cut says it
 /// is one; the ellipsis is one of the letters. Where ssh goes is never cut.
-fn cut_name(name: &str) -> String {
+pub(super) fn cut_name(name: &str) -> String {
     let most = crate::sidebar::THIS_MAC_NAME_MOST;
     if crate::graphemes::head(name, most).len() == name.len() {
         return name.to_string();
@@ -345,6 +345,11 @@ pub(super) struct Extras {
     pub(super) menu: Option<(String, gpui_kit::Point<gpui_kit::Pixels>)>,
     /// The computer whose line is lit while another is carried over the list: the one that the carried line would take the place of.
     pub(super) over: Option<String>,
+    /// The computer whose name is being changed (`Rename` under its line), the box that holds the new name, and why the name that was typed is not taken
+    /// (`computer_rename`).
+    pub(super) renaming: Option<String>,
+    pub(super) rename: Entity<Field>,
+    pub(super) rename_note: Option<String>,
     _changes: Vec<Subscription>,
 }
 
@@ -356,6 +361,7 @@ impl Extras {
         let port_label = field(tr!("Label, if any"), window, cx);
         let path_here = field(&tr_f!("On {}: a file to send, or the folder to fetch into (Downloads)", crate::this_computer::in_a_sentence()), window, cx);
         let path_there = field(tr!("On that computer: where it goes, or the file to fetch"), window, cx);
+        let rename = field(tr!("New name"), window, cx);
         let changes = vec![cx.subscribe(&path_there, |this, _, _: &FieldEvent, cx| this.look_far(cx))];
         // Only a scripted picture touches them before the page is open (it shows one reading of this Mac that never changes).
         #[cfg_attr(not(feature = "offscreen"), allow(unused_mut))]
@@ -397,6 +403,9 @@ impl Extras {
             name_open: false,
             menu: None,
             over: None,
+            renaming: None,
+            rename,
+            rename_note: None,
             _changes: changes,
         }
     }
@@ -416,13 +425,14 @@ impl Extras {
         }
     }
 
-    pub(super) fn all_fields(&self) -> [&Entity<Field>; 5] {
-        [&self.port_here, &self.port_there, &self.port_label, &self.path_here, &self.path_there]
+    pub(super) fn all_fields(&self) -> [&Entity<Field>; 6] {
+        [&self.port_here, &self.port_there, &self.port_label, &self.path_here, &self.path_there, &self.rename]
     }
 
-    /// Whether the keyboard is in one of the fields of a block.
+    /// Whether the keyboard is in one of the fields of a block, or in the box that a computer is renamed in.
     pub(super) fn is_typing(&self, window: &Window, cx: &gpui_kit::App) -> bool {
-        [Block::Ports, Block::Files].iter().any(|block| self.fields(*block).iter().any(|field| field.read(cx).focus.is_focused(window)))
+        self.rename.read(cx).focus.is_focused(window)
+            || [Block::Ports, Block::Files].iter().any(|block| self.fields(*block).iter().any(|field| field.read(cx).focus.is_focused(window)))
     }
 
     /// What was learned about the builds of a computer when it answered.
@@ -451,6 +461,63 @@ impl Extras {
         if self.open.as_ref().is_some_and(|(open, _)| open == name) {
             self.open = None;
         }
+        if self.renaming.as_deref() == Some(name) {
+            self.renaming = None;
+            self.rename_note = None;
+        }
+    }
+
+    /// Whether something runs under a computer that is not done: an update that is on its way, or a file that is being asked about, answered or sent. What comes back from it
+    /// comes back to the name it was started under, so a computer that is busy keeps its name until it is done.
+    pub(super) fn is_busy(&self, name: &str) -> bool {
+        matches!(self.updates.get(name), Some(Updating::Busy(_)))
+            || matches!(&self.moving, Some(Moving::Preparing { machine } | Moving::Confirming { machine, .. } | Moving::Underway { machine, .. }) if machine == name)
+    }
+
+    /// A computer that was called `from` is called `to`: what is kept of it (its line pressed open, its readings, what an update said of it) stays with it.
+    pub(super) fn renamed(&mut self, from: &str, to: &str) {
+        fn moved<V>(map: &mut HashMap<String, V>, from: &str, to: &str) {
+            if let Some(kept) = map.remove(from) {
+                map.insert(to.to_string(), kept);
+            }
+        }
+        fn moved_in(set: &mut HashSet<String>, from: &str, to: &str) {
+            if set.remove(from) {
+                set.insert(to.to_string());
+            }
+        }
+        moved(&mut self.updates, from, to);
+        moved(&mut self.previous, from, to);
+        moved(&mut self.meters, from, to);
+        moved(&mut self.home, from, to);
+        moved_in(&mut self.unfolded, from, to);
+        moved_in(&mut self.details_open, from, to);
+        // A question that is on its way, and the connection that was made for it, are of the name that was asked: they are made again.
+        self.meters_in_flight.remove(from);
+        self.meter_fars.remove(from);
+        if self.over.as_deref() == Some(from) {
+            self.over = Some(to.to_string());
+        }
+        if let Some((open, _)) = self.menu.as_mut()
+            && open.as_str() == from
+        {
+            *open = to.to_string();
+        }
+        if let Some((open, _)) = self.open.as_mut()
+            && open.as_str() == from
+        {
+            *open = to.to_string();
+        }
+        if self.far.as_ref().is_some_and(|(name, _)| name == from) {
+            self.far = None;
+        }
+        if let Some(listing) = self.listing.as_mut()
+            && listing.machine == from
+        {
+            listing.machine = to.to_string();
+        }
+        self.renaming = None;
+        self.rename_note = None;
     }
 }
 
@@ -908,7 +975,7 @@ impl SettingsView {
     }
 
     /// Types into a field under a computer, as a script does: `port-here`, `port-there`, `port-label`, `path-here`,
-    /// `path-there`. What was in it is replaced.
+    /// `path-there`, and `rename` (the box of a computer's new name). What was in it is replaced.
     pub fn type_field(&mut self, which: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         let field = match which {
             "port-here" => &self.computers.port_here,
@@ -916,6 +983,7 @@ impl SettingsView {
             "port-label" => &self.computers.port_label,
             "path-here" => &self.computers.path_here,
             "path-there" => &self.computers.path_there,
+            "rename" => &self.computers.rename,
             _ => return,
         }
         .clone();
@@ -1016,6 +1084,20 @@ impl SettingsView {
         if event.keystroke.key.as_str() == "escape" && self.computers.menu.take().is_some() {
             cx.notify();
             return true;
+        }
+        // The box that a computer is renamed in: Return takes the name, Escape leaves it as it was.
+        if self.computers.renaming.is_some() && self.computers.rename.read(cx).focus.is_focused(window) {
+            match event.keystroke.key.as_str() {
+                "enter" => {
+                    self.rename_machine(window, cx);
+                    return true;
+                }
+                "escape" => {
+                    self.stop_renaming(window, cx);
+                    return true;
+                }
+                _ => return false,
+            }
         }
         let Some((name, block)) = self.computers.open.clone() else { return false };
         let fields: Vec<Entity<Field>> = self.computers.fields(block).into_iter().cloned().collect();
@@ -2140,8 +2222,8 @@ impl SettingsView {
         let details_open = self.computers.details_open.contains(name);
         let menu_at = self.computers.menu.as_ref().filter(|(open, _)| open == name).map(|(_, at)| *at);
         let menu_open = menu_at.is_some();
-        let (try_name, open_name, forget_name, more_name, details_name) =
-            (name.to_string(), name.to_string(), name.to_string(), name.to_string(), name.to_string());
+        let (try_name, open_name, forget_name, more_name, details_name, rename_name) =
+            (name.to_string(), name.to_string(), name.to_string(), name.to_string(), name.to_string(), name.to_string());
         let line_of = |text: SharedString, color: Hsla| div().text_size(px(12.0)).line_height(px(17.0)).text_color(color).child(text);
         div()
             .flex_none()
@@ -2231,6 +2313,11 @@ impl SettingsView {
                             move || format!("details-machine-{ix}"),
                         ))
                     })
+                    .child(named(
+                        widgets::button(("rename-machine", ix), tr!("Rename"), Kind::Secondary, theme)
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.toggle_renaming(&rename_name, window, cx))),
+                        move || format!("rename-machine-{ix}"),
+                    ))
                     .child(div().flex_1())
                     .child(named(
                         controls::icon_button(("forget-machine", ix), assets::CLOSE, theme)
@@ -2297,6 +2384,7 @@ impl SettingsView {
         // The line is the thing that is taken by hand to put the computers in another order (`computer_order.rs`); this Mac's line is not.
         let line = self.reorderable(&name, ix, line, cx);
         let unfolded = open.then(|| self.computer_unfolded(ix, &name, told.as_ref(), strip_tries, cx));
+        let renaming = (open && self.computers.renaming.as_deref() == Some(name.as_str())).then(|| self.rename_row(ix, window, cx));
         let strip = told.map(|told| self.computer_strip(ix, &name, told, asking, cx));
         let open_block = self.computers.open.as_ref().is_some_and(|(open, _)| open == &name);
         let has_update = self.computers.updates.contains_key(&name);
@@ -2308,6 +2396,7 @@ impl SettingsView {
             .child(line)
             .when_some(strip, |row, strip| row.child(strip))
             .when_some(unfolded, |row, unfolded| row.child(unfolded))
+            .when_some(renaming, |row, renaming| row.child(renaming))
             .when(open && (open_block || has_update), |row| {
                 row.child(div().flex_none().px(px(controls::MD)).pb(px(controls::MD)).child(self.computers_under(&name, ix, window, cx)))
             })

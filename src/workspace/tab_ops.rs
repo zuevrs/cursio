@@ -351,7 +351,8 @@ impl Workspace {
         let busy = self.busy_in(&[id], cx);
         let started_busy = self.busy_children_of(&[id], cx);
         let borrowed: Vec<(Busy, &str)> = busy.iter().map(|(state, who)| (*state, who.as_str())).collect();
-        if let Some(words) = closing_asks_with_children(held, panes, &borrowed, &started_busy) {
+        // A program that runs in front of the shell asks last, and only where the person turned that on (`ask_first.rs`).
+        if let Some(words) = closing_asks_with_children(held, panes, &borrowed, &started_busy).or_else(|| self.running_asks(&[id], cx)) {
             let key = if panes == 1 { tab_id } else { pane_confirm_key(id) };
             if !self.closing_pinned.press(key, Instant::now(), repeated) {
                 self.say_here(words, false, cx);
@@ -692,6 +693,10 @@ impl Workspace {
         if self.tabs[from].pinned == pinned {
             return;
         }
+        // Taking the pin off asks first where the person turned that on; putting one on never does.
+        if !pinned && !self.unpin_goes(id, cx) {
+            return;
+        }
         let flags: Vec<bool> = self.tabs.iter().map(|tab| tab.pinned).collect();
         let to = if pinned { tabs::place_pinned(&flags, from) } else { tabs::place_unpinned(&flags, from) };
         self.tabs[from].pinned = pinned;
@@ -805,7 +810,7 @@ impl Workspace {
         let busy = self.busy_in(&leaves, cx);
         let started_busy = self.busy_children_of(&leaves, cx);
         let borrowed: Vec<(Busy, &str)> = busy.iter().map(|(state, who)| (*state, who.as_str())).collect();
-        if let Some(words) = closing_asks_with_children(held, 1, &borrowed, &started_busy)
+        if let Some(words) = closing_asks_with_children(held, 1, &borrowed, &started_busy).or_else(|| self.running_asks(&leaves, cx))
             && !self.closing_pinned.press(id, Instant::now(), repeated)
         {
             self.say_here(words, false, cx);
@@ -838,7 +843,9 @@ impl Workspace {
         let borrowed: Vec<(Busy, &str)> = busy.iter().map(|(state, who)| (*state, who.as_str())).collect();
         // The tabs of a locked project that are among the doomed ask as a pinned tab does; an agent that is busy is said first.
         let locked = doomed.iter().filter(|id| self.tabs.iter().any(|tab| tab.id == **id && self.is_locked(tab))).count();
-        if let Some(words) = closing_asks(false, 1, &borrowed).or_else(|| project_lock::bulk_asks(locked, doomed.len())) {
+        if let Some(words) =
+            closing_asks(false, 1, &borrowed).or_else(|| project_lock::bulk_asks(locked, doomed.len())).or_else(|| self.running_asks(&panes, cx))
+        {
             let key = bulk_confirm_key(keep, after_only);
             if !self.closing_pinned.press(key, Instant::now(), false) {
                 self.say_here(words, false, cx);
@@ -910,7 +917,9 @@ impl Workspace {
             let busy = self.busy_in(&panes, cx);
             let started_busy = self.busy_children_of(&panes, cx);
             let borrowed: Vec<(Busy, &str)> = busy.iter().map(|(state, who)| (*state, who.as_str())).collect();
-            closing_asks_with_children(Held::Free, 1, &borrowed, &started_busy).or_else(|| tab_select::group_asks(held, ids.len()))
+            closing_asks_with_children(Held::Free, 1, &borrowed, &started_busy)
+                .or_else(|| tab_select::group_asks(held, ids.len()))
+                .or_else(|| self.running_asks(&panes, cx))
         };
         if let Some(words) = words
             && !self.closing_pinned.press(tab_select::group_confirm_key(&ids), Instant::now(), repeated)

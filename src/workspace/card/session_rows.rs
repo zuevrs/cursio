@@ -716,6 +716,10 @@ impl Workspace {
     /// press: how the session stood before it is kept in the button (`Edit::Archiving`), so that the next press has a line of its own.
     pub(super) fn toggle_session_archive(&mut self, item: &Item, cx: &mut Context<Self>) {
         let archive = !self.files.card.marks.standing(&item.key, item.at).in_the_fold();
+        // Putting a session away asks first where the person turned that on; taking it out of the fold never does.
+        if archive && !self.archive_goes(&item.key, cx) {
+            return;
+        }
         let before = self.files.card.marks.archiving(&item.key);
         self.mark_session(&item.key, Edit::Archive(archive), cx);
         if archive {
@@ -2631,6 +2635,11 @@ mod empty_sessions_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_archive_tests.rs"]
 mod session_archive_tests;
+
+// Archive asks first where the switch of `Ask first` (Settings, General) says so (`workspace/ask_first.rs`).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "ask_archive_tests.rs"]
+mod ask_archive_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "escape_layers_tests.rs"]

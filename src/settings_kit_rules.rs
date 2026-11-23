@@ -77,7 +77,6 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     // not with the switches of the banners and the badge), one more row of this card, 8 -> 9, and `Bell` is no longer its first.
     // Mended to the new fact (b2780): the row `Warn when a limit is near` (the earlier line of a limit in the Thread, key `limit_near`) is one more of the rows under the grid, 9 -> 10.
     ("Notifications", "no head, from Stay quiet in a Focus", 10, "the ten rows under the grid of states have no word over them: the Notifications page's own item"),
-    ("Shortcuts", "In the window", 1, "the prefix key stands alone under the word of the commands of the window, after the presets of keys: the Shortcuts page's own item"),
     ("Shortcuts", "Tabs", 23, KEYS_TO_SCAN),
     // Mended to the new fact (the keys of the two references): `Split pane best fit` (`keymap/table.rs`, `Group::Panes`, Command-Return in a terminal pane) is one more row of this list, 23 -> 24.
     ("Shortcuts", "Panes", 24, KEYS_TO_SCAN),

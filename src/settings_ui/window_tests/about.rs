@@ -156,10 +156,23 @@ fn a_search_for_update_finds_the_page_and_the_words_of_the_switch_are_those_of_t
     // The page has one row more at its end since `build132_rex_small_parity` (b649): `Settings file`, whose button copies the path of the file. Since
     // `build135_updates_download` it has two more, `Download updates` and `Update channel`, between the look and the file (`about_updates.rs`), and since
     // `build139_agent_update_follows` one more, the switch `Press Return for me when I update an agent`, after the channel. MENDED to the new fact (`build281_about_server_row`):
-    // the row `Server` stands under `Version` (`about_server_row.rs`).
+    // the row `Server` stands under `Version` (`about_server_row.rs`). MENDED again (`pack_wv_set_sound_keys_1122`): the card `Help and feedback` follows the file's row, four rows
+    // that each open one thing (`about_links.rs`).
     assert_eq!(
         titles,
-        ["Version", "Server", "Look for updates", "Download updates", "Update channel", "Press Return for me when I update an agent", "Settings file"],
+        [
+            "Version",
+            "Server",
+            "Look for updates",
+            "Download updates",
+            "Update channel",
+            "Press Return for me when I update an agent",
+            "Settings file",
+            "Guide",
+            "List of settings",
+            "Send feedback",
+            "Open source licenses"
+        ],
         "no row of a newer version while none is known"
     );
     let look = rows.iter().find(|(title, ..)| *title == "Look for updates").unwrap();
@@ -177,10 +190,15 @@ fn a_search_for_update_finds_the_page_and_the_words_of_the_switch_are_those_of_t
             "Download updates",
             "Update channel",
             "Press Return for me when I update an agent",
-            "Settings file"
+            "Settings file",
+            "Guide",
+            "List of settings",
+            "Send feedback",
+            "Open source licenses"
         ],
-        // MENDED to the new fact (`build281_about_server_row`): the row `Server` stands under `Version`, so the row of a newer version is third.
-        "the row of a newer version comes after the version and the server, and the row of the file stays the last"
+        // MENDED to the new fact (`build281_about_server_row`): the row `Server` stands under `Version`, so the row of a newer version is third. MENDED again
+        // (`pack_wv_set_sound_keys_1122`): the four rows of `Help and feedback` come after the file's.
+        "the row of a newer version comes after the version and the server, and the row of the file ends the card of the updates"
     );
 }
 

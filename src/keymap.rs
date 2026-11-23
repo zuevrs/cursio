@@ -35,6 +35,9 @@ pub use windows::bindings;
 pub(crate) mod layout_fixtures_tests;
 #[cfg(test)]
 mod layout_tests;
+// The language that a layout speaks for, which `Automatic` dictation goes by.
+#[cfg(test)]
+mod typing_language_tests;
 // The layouts of Windows (k3 of `build205`): what a key types there, and the twins of a chord on each.
 #[cfg(test)]
 pub(crate) mod win_layout_fixtures_tests;

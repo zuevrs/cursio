@@ -47,7 +47,13 @@ impl Drop for PretendWindows {
 const THEM: [(Page, MacOnly, &[&str]); 5] = [
     (Page::Shortcuts, MacOnly::MenuBarClick, &["menubar-click-quick-entry", "menubar-click-menu"]),
     (Page::Shortcuts, MacOnly::RegionKey, &["shortcut-3", "region-talk"]),
-    (Page::Dictation, MacOnly::Dictation, &["dictation", "voice-mode-hold", "voice-mode-toggle", "voice-send", "voice-device", "voice-language-system", "shortcut-1"]),
+    // MENDED to the new fact: the row `Language` has a fourth word, `Automatic`, so it is a list under the chip `select-voice-language` and not a segment (`voice-language-system`), and the
+    // row `Input device` is a button, `voice-input-open`, that only a Mac draws.
+    (
+        Page::Dictation,
+        MacOnly::Dictation,
+        &["dictation", "voice-mode-hold", "voice-mode-toggle", "voice-send", "voice-device", "select-voice-language", "voice-input-open", "shortcut-1"],
+    ),
     (Page::Terminal, MacOnly::SecureKeyboardEntry, &["secure-keyboard-entry"]),
     (Page::Terminal, MacOnly::PasswordPrompts, &["auto-secure-input"]),
 ];

@@ -146,6 +146,15 @@ impl Layout {
         !self.cell(0, PLAIN).is_ascii() && self.cell(0, CMD).is_ascii()
     }
 
+    /// The language that the letters of this layout are of, for the one language of another script that dictation has a word for: a layout whose key of `a` types a Cyrillic letter is Russian
+    /// (`ru-RU`). Every other layout says nothing, and that includes the ones of Latin letters, which are a US, a German and a French keyboard alike, and the ones of other scripts that the row
+    /// of the language has no word for. Read by `Automatic` dictation (`voice::language_for`), which only a Mac has.
+    #[cfg(any(target_os = "macos", test))]
+    pub fn typing_language(&self) -> Option<&'static str> {
+        let letter = self.cell(0, PLAIN).chars().next()?;
+        ('\u{400}'..='\u{52f}').contains(&letter).then_some(crate::config::VOICE_RUSSIAN)
+    }
+
     /// What a press of the key at `position` (an index into `POSITIONS`) arrives as with `held` modifiers, by GPUI's rule: the Command row is
     /// read when Command is held or the layout is one that types Latin under it; Shift is spent on turning a sign into its shifted sign and
     /// stays only on a small letter.

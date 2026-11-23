@@ -53,7 +53,7 @@ fn every_view_of_markdown_is_told_what_a_click_on_its_links_does() {
 /// Every place that hands an address or a file to the system, outside the tests, with how many times and where the address comes from.
 /// `links::open` shows a file of this Mac in Finder and never runs it, but it opens ANY other address, so what is given to it is checked at
 /// the door that gives it (the third column) or is a fixed address.
-const OPEN_DOORS: [(&str, usize, &str); 17] = [
+const OPEN_DOORS: [(&str, usize, &str); 18] = [
     // A deliberate change of `t4` (`build98_g2_threads_small_hands`): a press on the picture of an ask or of a tool's card looks at the picture in
     // the window's own sheet (`PictureViewer`) and no longer hands its address to `links::open`; the two rows that said so are gone.
     // Mended in r141 to the new fact: the twelve rows of main and the one row that `t3` of `build97` brought (`Open this page in your browser`), 13.
@@ -66,6 +66,9 @@ const OPEN_DOORS: [(&str, usize, &str); 17] = [
     // Mended to the new fact where the two batches met (b2608 over b2674): the page of macOS permissions adds its row and the two calls of `rich.rs` are gone, so 17.
     ("src/guide.rs", 2, "the guide: the repository's page and a file of the program's own"),
     ("src/links.rs", 1, "the one place that calls the library's `open_url`, after the file of this Mac is shown instead"),
+    // Mended to the new fact (the sound and keys settings pack): the card `Help and feedback` of About has a row whose `Open` hands `links::open` the page where a fault is told, `https://github.com/<repository>/issues/new/choose`;
+    // the repository is the program's own (`guide::REPO`, or the one that the build says), never a word that a person typed, and `links::open` is the door that lets only a web or mail address through. 18.
+    ("src/settings_ui/about_links.rs", 1, "`Send feedback`: the issue page of the project, built from the program's own repository name (`guide::REPO` or the build's)"),
     ("src/settings_ui/about_page.rs", 1, "the page of a newer version, from the update feed (s7 reads what the feed can say)"),
     // Mended to the new fact (agent_page_retire): the page of one agent has `Open homepage` in the block of how to get an agent that is not installed and at its foot, one button in both
     // places, and it is the only one: the open card of an agent, which had its own, is gone.

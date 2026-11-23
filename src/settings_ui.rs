@@ -71,12 +71,16 @@ pub(crate) mod agents_page;
 mod catalogue_page;
 mod rail_page;
 mod about_page;
+// The card `Help and feedback` that ends About: the guide, the list of settings, a way to tell what is wrong, and the licenses.
+mod about_links;
 // The page of what the agents' plans say, and what they used (`build280_subscriptions_place`).
 mod subscriptions_page;
 pub(crate) mod teach_page;
 pub(crate) mod presets;
 mod terminal_page;
 mod general_page;
+// The card `Ask first` that follows the rows of General: three switches that make a press that takes something away ask first.
+mod ask_first;
 mod command_row;
 mod editor_row;
 pub(crate) mod login_item;
@@ -124,6 +128,10 @@ mod scheme_editor_row;
 mod mac_only;
 // The lines of Settings, Computers taken by hand and let go on another, which puts the computers in the order a person likes (`machine_order`).
 mod computer_order;
+// Calling a computer of the list by another name: `Rename` under its line, once the line is pressed open (`Pick::RenameMachine`).
+mod computer_rename;
+#[cfg(test)]
+mod computer_rename_tests;
 // The page of what `cursio doctor` and `cursio plugin doctor` say, in the window, with the button that copies it for an issue (b2609).
 mod diagnostics_page;
 // The page `macOS permissions`: what Cursio asks macOS for, whether it has it, and the button that opens the pane where it is switched on (b2608).
@@ -228,6 +236,9 @@ pub enum SettingsEvent {
     /// A line of what an agent has was pressed on its page: the settings are put away and Customize opens on that kind, narrowed to that agent (`Shell::open_customize`
     /// with both named), so that the rows it shows are the ones that the line counted.
     OpenCustomizeFor(crate::vendors::customize::Kind, crate::vendors::VendorId),
+    /// `Send a test` of the Notifications page was pressed: the window tells one notification of its own now, with the tone, as the volume and the switches say it
+    /// (`Shell::test_notification`). Nothing is written.
+    TestNotification,
 }
 
 /// Where a door of the sheet of Customize leads in the settings themselves (`SettingsEvent::Show`).
@@ -253,8 +264,17 @@ const UNDO_STEP: f32 = 0.5;
 const QUIET_SECONDS: (u64, u64) = (0, 300);
 const QUIET_STEP: u64 = 5;
 /// The languages that dictation is offered in; any other is in the file. A language is named in its own letters in every language of the window (English, Russian),
-/// and their codes are the system's: only `System` is a word of the window's, asked for where the choices are made (`tr!(*label)`).
-const LANGUAGES: [(&str, &str); 3] = [(tr_const!("System"), ""), ("English", "en-US"), ("\u{420}\u{443}\u{441}\u{441}\u{43a}\u{438}\u{439}", "ru-RU")];
+/// and their codes are the system's: `System` and `Automatic` are words of the window's, asked for where the choices are made (`tr!(*label)`). `Automatic` is `auto`, which goes by the
+/// keyboard in use (`voice::language_for`), and it stands under `System`, before the languages that are named.
+const LANGUAGES: [(&str, &str); 4] =
+    [(tr_const!("System"), ""), (tr_const!("Automatic"), crate::voice::AUTO), ("English", "en-US"), ("\u{420}\u{443}\u{441}\u{441}\u{43a}\u{438}\u{439}", "ru-RU")];
+
+/// What the row `Language` of Dictation says under its title, and the words that find it (a person looks for `keyboard` and `detect` as for `auto`).
+const LANGUAGE_DETAIL: &str = tr_const!("Automatic goes by the keyboard; another language is set in config.toml");
+const LANGUAGE_WORDS: &str = "speech english russian auto automatic detect keyboard layout system language";
+/// The row `Input device`: the Mac chooses the microphone in its Sound settings, and the row is the way to that pane.
+const INPUT_DETAIL: &str = tr_const!("Dictation listens to the input that the Mac has chosen in Sound settings");
+const INPUT_WORDS: &str = "microphone input device sound audio headset speak order choose";
 
 /// How many lines a pane may keep to scroll back through: the steps of the
 /// setting (the file may say any number up to the most).
@@ -1118,6 +1138,10 @@ pub struct SettingsView {
     this_mac_name: Entity<Field>,
     /// The fields of the card `Commands of a Worktree` of the Projects page (`worktree_command_rows.rs`).
     worktree_commands: worktree_command_rows::WorktreeCommands,
+    /// The field of the Keyboard page's row `Filter` (`keyboard_page::narrowed`): what is typed narrows the list of commands, and none of it is written. The page is drawn again at each
+    /// letter.
+    keys_filter: Entity<Field>,
+    _keys_filter_changes: Subscription,
     /// The text area of the block `Custom instructions` of the fold `More` on the Agents page (`instructions_row.rs`, the key `custom_instructions`), and what listens to it.
     instructions: Entity<gpui_kit::component::input::TextareaState>,
     _instructions_listening: Subscription,
@@ -1158,6 +1182,8 @@ impl SettingsView {
             field
         });
         let worktree_commands = worktree_command_rows::WorktreeCommands::new(config, theme, window, cx);
+        let keys_filter = cx.new(|cx| Field::new(tr!("A command or a key"), theme, 13.0, window, cx));
+        let keys_filter_changes = cx.subscribe(&keys_filter, |_, _, _: &FieldEvent, cx| cx.notify());
         let (instructions, instructions_listening) = instructions_row::new_field(config, window, cx);
         let library = library_page::LibraryPage::new(theme, window, cx);
         let customize = customize::CustomizePage::new(theme, window, cx);
@@ -1282,6 +1308,8 @@ impl SettingsView {
             terminal_command,
             this_mac_name,
             worktree_commands,
+            keys_filter,
+            _keys_filter_changes: keys_filter_changes,
             instructions,
             _instructions_listening: instructions_listening,
             last_editor: None,
@@ -1611,6 +1639,7 @@ impl SettingsView {
                 &self.history_file,
                 &self.terminal_command,
                 &self.this_mac_name,
+                &self.keys_filter,
                 &self.fallback,
                 &self.root_field,
                 &self.search,
@@ -2505,6 +2534,7 @@ impl SettingsView {
         let in_terminal_command = self.terminal_command.read(cx).focus.is_focused(window);
         let in_this_mac_name = self.this_mac_name.read(cx).focus.is_focused(window);
         let in_worktree_commands = self.worktree_commands_has_keyboard(window, cx);
+        let in_keys_filter = self.keys_filter.read(cx).focus.is_focused(window);
         let in_instructions = self.in_custom_instructions(window, cx);
         let in_fallback = self.fallback.read(cx).focus.is_focused(window);
         let in_root = self.root_field.read(cx).focus.is_focused(window);
@@ -2515,6 +2545,7 @@ impl SettingsView {
         let in_catalogue = self.catalogue_has_keyboard(window, cx);
         let in_schedule = self.schedule_has_keyboard(window, cx);
         let in_field = in_program || in_name || in_command || in_machine || in_host || in_search || in_history || in_terminal_command || in_this_mac_name || in_worktree_commands || in_instructions || in_root || in_fallback
+            || in_keys_filter
             || in_selection
             || in_fields
             || in_library
@@ -2548,6 +2579,9 @@ impl SettingsView {
                 } else if in_root && !self.root_field.read(cx).text().is_empty() {
                     self.root_note = None;
                     self.root_field.update(cx, |field, cx| field.clear(window, cx));
+                } else if in_keys_filter && !self.keys_filter.read(cx).text().is_empty() {
+                    // The filter is emptied first: the whole list is back, and the keyboard stays in the box. An empty one is as the box of the search is: Escape is the settings' own.
+                    self.keys_filter.update(cx, |field, cx| field.clear(window, cx));
                 } else if escape_defocuses_field(in_history || in_terminal_command || in_this_mac_name || in_worktree_commands || in_instructions, in_fallback || in_selection || in_fields) {
                     window.focus(&self.focus, cx);
                 } else if in_library && self.library_escape(window, cx) {
@@ -3840,7 +3874,7 @@ impl SettingsView {
             Page::Appearance => self.appearance_items(cx),
             Page::Terminal => self.terminal_items(window, cx),
             Page::Projects => self.project_items(window, cx),
-            Page::Shortcuts => self.shortcut_items(cx),
+            Page::Shortcuts => self.shortcut_items(window, cx),
             Page::Dictation => self.dictation_items(cx),
             Page::Notifications => self.notification_items(cx),
             Page::Agents => self.agent_items(window, cx),
@@ -3967,7 +4001,7 @@ impl SettingsView {
         ))
     }
 
-    fn shortcut_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
+    fn shortcut_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let note = |words: &'static str| Some((SharedString::from(words), self.theme.text_dim));
         let mut items = vec![
             Item::Heading(keyboard_page::FIRST_CARD),
@@ -4035,6 +4069,8 @@ impl SettingsView {
         // The presets choose every key of the groups at once, so they stand before the groups and not among them (build170 p4).
         items.push(self.key_preset_item(cx));
         items.push(Item::Heading(tr!("In the window")));
+        // The filter is the first row under the head: it narrows the commands under it, and an empty box is the whole list.
+        items.push(self.keys_filter_row(window, cx));
         items.extend(self.keyboard_items(cx));
         items
     }
@@ -4066,6 +4102,12 @@ impl SettingsView {
                 }
                 self.choices("voice-language", options, voice.language.clone(), Pick::DictationLanguage, cx)
             };
+            // The Mac chooses the microphone, in its Sound settings: the row is the way there (nothing is written, and nothing is asked of the Mac).
+            let input_door = named(
+                widgets::button("voice-input-open", tr!("Open sound settings"), Kind::Secondary, self.theme)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.permissions_system.open(crate::screen::SOUND_PANE, cx))),
+                || "voice-input-open".to_string(),
+            );
             items.push(self.row_told(
                 shortcut_name(Shortcut::Dictation),
                 self.shortcut_detail(Shortcut::Dictation, ""),
@@ -4093,12 +4135,8 @@ impl SettingsView {
                     "offline privacy on device",
                     voice_device,
                 ),
-                self.row(
-                    tr!("Language"),
-                    tr!("Another language is set in config.toml by its code, like de-DE"),
-                    "speech english russian",
-                    languages,
-                ),
+                self.row(tr!("Language"), tr!(LANGUAGE_DETAIL), LANGUAGE_WORDS, languages),
+                self.row(tr!("Input device"), tr!(INPUT_DETAIL), INPUT_WORDS, input_door),
             ]);
         }
         items
@@ -4158,6 +4196,8 @@ impl SettingsView {
                 ),
             ),
             self.row(tr!("Sound volume"), notify_grid::sound_volume_about(), notify_grid::SOUND_VOLUME_WORDS, sound_volume),
+            // The button that tries the banner and the tone as they are set stands under the volume it tries: the last row of the card.
+            self.test_notification_row(cx),
         ];
         // The grid of states and ways stands under the two switches that are the masters of its banner and badge columns.
         items.extend(self.notify_grid_items(told, cx));
@@ -4252,22 +4292,27 @@ impl SettingsView {
             |which: Shortcut, does: &'static str| self.shortcut_detail(which, does).map(|(text, _)| text.to_string()).unwrap_or_default();
         match page {
             // The four rows that stood at the end of Appearance, in the order the page draws them (`general_page.rs`); their words are those of the rows.
-            Page::General => vec![
-                (tr!("New tab opens"), new_tab_row::other_key(self.config.new_tab()).to_string(), new_tab_row::NEW_TAB_WORDS, None),
-                {
-                    // The row of the icon, in the words of the system: `Show app icon` on a Mac, the `Tray icon` on a PC (`general_page::icon_row_words`).
-                    let (title, about, words) = general_page::icon_row_words();
-                    (title, about.to_string(), words, None)
-                },
-                (
-                    tr!("Open Cursio at login"),
-                    self.login_item_row().detail.to_string(),
-                    login_item::login_item_words(),
-                    None,
-                ),
-                (page_words::keep_awake(), page_words::keep_awake_about().to_string(), page_words::KEEP_AWAKE_WORDS, None),
-                (tr!(page_words::LANGUAGE), tr!(page_words::LANGUAGE_ABOUT).to_string(), page_words::LANGUAGE_WORDS, None),
-            ],
+            Page::General => {
+                let mut rows = vec![
+                    (tr!("New tab opens"), new_tab_row::other_key(self.config.new_tab()).to_string(), new_tab_row::NEW_TAB_WORDS, None),
+                    {
+                        // The row of the icon, in the words of the system: `Show app icon` on a Mac, the `Tray icon` on a PC (`general_page::icon_row_words`).
+                        let (title, about, words) = general_page::icon_row_words();
+                        (title, about.to_string(), words, None)
+                    },
+                    (
+                        tr!("Open Cursio at login"),
+                        self.login_item_row().detail.to_string(),
+                        login_item::login_item_words(),
+                        None,
+                    ),
+                    (page_words::keep_awake(), page_words::keep_awake_about().to_string(), page_words::KEEP_AWAKE_WORDS, None),
+                    (tr!(page_words::LANGUAGE), tr!(page_words::LANGUAGE_ABOUT).to_string(), page_words::LANGUAGE_WORDS, None),
+                ];
+                // The card that follows them (`ask_first.rs`).
+                rows.extend(ask_first::planned());
+                rows
+            }
             Page::Appearance => {
                 let mut rows = vec![
                 (tr!("Theme"), page_words::auto_follows().to_string(), "dark light colours appearance auto system mode follows when Cursio opens", None),
@@ -4372,6 +4417,12 @@ impl SettingsView {
                         None,
                     ),
                     (tr!("Sound volume"), notify_grid::sound_volume_about().to_string(), notify_grid::SOUND_VOLUME_WORDS, None),
+                    (
+                        tr!("Test notification"),
+                        notify_grid::test_notification_about(self.config.notifications.enabled).to_string(),
+                        notify_grid::TEST_NOTIFICATION_WORDS,
+                        None,
+                    ),
                     notify_grid::searchable(),
                     (tr!("Stay quiet in a Focus"), tr!(page_words::FOCUS_MUTE_ABOUT).to_string(), page_words::FOCUS_MUTE_WORDS, None),
                 ];
@@ -4486,7 +4537,8 @@ impl SettingsView {
                             "offline privacy on device",
                             None,
                         ),
-                        (tr!("Language"), tr!("Another language is set in config.toml by its code, like de-DE").to_string(), "speech english russian", None),
+                        (tr!("Language"), tr!(LANGUAGE_DETAIL).to_string(), LANGUAGE_WORDS, None),
+                        (tr!("Input device"), tr!(INPUT_DETAIL).to_string(), INPUT_WORDS, None),
                     ]);
                 }
                 entries
