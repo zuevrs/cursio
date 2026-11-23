@@ -371,7 +371,8 @@ use hidden_calls::{HideCalls, hides_call, hides_thoughts};
 mod limit_ahead;
 // The one value that the window sets and every thread reads, behind a lock: the registry of the scenes and the setting of the Thread's background keep it, in the program and in a test (b3012).
 mod process_slot;
-// The marks and the lists of the words in the field (`**bold**`, `- `, `1. `, a fence for code) as pure edits of the text; the commands that put them on the field and the keys that run them.
+// The marks and the lists of the words in the field (`**bold**`, `- `, `1. `, a fence for code) and the links as pure edits of the text; the commands that put them on the
+// field, the keys that run them, and the bar of ten buttons that stands over the selected words (`format_bar` names the buttons, `view_format` draws the bar).
 mod prompt_marks;
 mod format_bar;
 mod view_format;
@@ -1503,6 +1504,8 @@ pub struct ChatView {
     /// The message whose column the pointer is on, for the buttons under an answer that fade in with it (`cards::Pointed`, F14): told by the clear layer over the
     /// column (`cards::pointer_here`) and compared with the pointer at every frame, so a row that was rebuilt while the pointer was on it is never left lit.
     strip_hover: Option<usize>,
+    /// The bar over the selected words of the field, and what it follows from one frame to the next (`view_format.rs`).
+    format: view_format::FormatBar,
 }
 
 /// Cached conversation-wide summaries keyed by `ChatLog::told` so per-frame `render` does not scan all items.
@@ -1913,6 +1916,8 @@ impl ChatView {
                     }
                 })
             },
+            // The words that are selected in the field, and whether the keyboard is in it, are what the bar over them follows (`view_format.rs`).
+            cx.observe_in(&composer, window, |this, _, window, cx| this.format_follows(window, cx)),
         ];
         // The seconds that it has been at work are counted on the screen, and every third second how long each program it left running has been there
         // (the tray: a Thread that has none draws nothing for it).
@@ -2097,6 +2102,7 @@ impl ChatView {
             nested: Default::default(),
             list_fade: Default::default(),
             strip_hover: None,
+            format: Default::default(),
         };
         view.folder_forms_sync(cx);
         if let Some(log) = view.terminal.read(cx).chat() {

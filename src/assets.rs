@@ -199,6 +199,17 @@ pub const PALETTE: &str = "cursio/palette.svg";
 pub const KEYBOARD: &str = "cursio/keyboard.svg";
 /// A circle with an i in it: the About page in the list of the settings.
 pub const INFORMATION_CIRCLE: &str = "cursio/information-circle.svg";
+/// The bar over the selected words of the field (`chat_ui/format_bar.rs`): a bold B, a slanted I, a U on its line, a struck S, two angle brackets, a chain link, a numbered
+/// list, a pair of quotation marks and brackets in a box. Its bulleted list is `LIST`.
+pub const BOLD: &str = "cursio/bold.svg";
+pub const ITALIC: &str = "cursio/italic.svg";
+pub const UNDERLINE: &str = "cursio/underline.svg";
+pub const STRIKETHROUGH: &str = "cursio/strikethrough.svg";
+pub const CODE: &str = "cursio/code.svg";
+pub const LINK: &str = "cursio/link.svg";
+pub const LIST_ORDERED: &str = "cursio/list-ordered.svg";
+pub const QUOTE: &str = "cursio/quote.svg";
+pub const CODE_BLOCK: &str = "cursio/code-block.svg";
 
 /// Every file of `assets/icons/` that a constant above or a mark of `mark::GLYPHS` names, as (path, text). The twelve pictures of a program's
 /// tab are the table of `mark::programs`. A file here is framed (the size of the grid and `ICON_STROKE`) when it is loaded.
@@ -309,6 +320,15 @@ const ICONS: &[(&str, &str)] = &[
     icon_file!("mark-sparkles"),
     icon_file!("mark-star"),
     icon_file!("mark-zap"),
+    icon_file!("bold"),
+    icon_file!("italic"),
+    icon_file!("underline"),
+    icon_file!("strikethrough"),
+    icon_file!("code"),
+    icon_file!("link"),
+    icon_file!("list-ordered"),
+    icon_file!("quote"),
+    icon_file!("code-block"),
 ];
 
 /// A third of a ring, which turns round a circle of 36 points: an agent at work. It is a shape of code, not a drawing of the set (the

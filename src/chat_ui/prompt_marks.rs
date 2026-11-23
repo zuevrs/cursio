@@ -23,7 +23,6 @@ pub(crate) enum Mark {
 
 impl Mark {
     /// Every mark, in the order a bar lists them.
-    #[cfg(test)]
     pub(crate) const ALL: [Mark; 5] = [Mark::Bold, Mark::Italic, Mark::Underline, Mark::Strike, Mark::Code];
 
     /// What is written before the words.
@@ -73,6 +72,37 @@ impl Edit {
         out.push_str(&text[self.range.end..]);
         out
     }
+}
+
+/// What is on for a selection: a mark is on when every word of the selection is inside it, a block when every line that is not blank is in it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Active {
+    marks: Vec<Mark>,
+    blocks: Vec<Block>,
+    link: Option<Link>,
+}
+
+impl Active {
+    pub(crate) fn mark(&self, mark: Mark) -> bool {
+        self.marks.contains(&mark)
+    }
+
+    pub(crate) fn block(&self, block: Block) -> bool {
+        self.blocks.contains(&block)
+    }
+
+    /// The link that the whole selection is inside.
+    pub(crate) fn link(&self) -> Option<&Link> {
+        self.link.as_ref()
+    }
+}
+
+/// A link `[label](address)`: the bytes of the whole of it, of its label and of its address.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Link {
+    pub(crate) whole: Range<usize>,
+    pub(crate) label: Range<usize>,
+    pub(crate) url: Range<usize>,
 }
 
 // ---- lines ----------------------------------------------------------------------------------------------------------------
@@ -405,6 +435,77 @@ fn spans_in(text: &str, range: &Range<usize>) -> Vec<Span> {
     spans
 }
 
+/// The links of a line: `[label](address)`, not an image and not inside code.
+fn links_in(text: &str, range: &Range<usize>) -> Vec<Link> {
+    let code = code_spans(text, range);
+    let bytes = text.as_bytes();
+    let in_code = |at: usize| code.iter().any(|span| span.open.start <= at && at < span.close.end);
+    let mut out = Vec::new();
+    let mut at = range.start;
+    while at < range.end {
+        match bytes[at] {
+            b'\\' => at += 2,
+            b'[' if !in_code(at) && !(at > range.start && bytes[at - 1] == b'!') => match link_from(text, at, range.end) {
+                Some(link) => {
+                    at = link.whole.end;
+                    out.push(link);
+                }
+                None => at += 1,
+            },
+            _ => at += 1,
+        }
+    }
+    out
+}
+
+/// The link that begins at the bracket `open`, if the label closes and an address in parentheses follows it before `end`.
+fn link_from(text: &str, open: usize, end: usize) -> Option<Link> {
+    let bytes = text.as_bytes();
+    let mut depth = 0usize;
+    let mut at = open;
+    let close = loop {
+        if at >= end {
+            return None;
+        }
+        match bytes[at] {
+            b'\\' => at += 1,
+            b'[' => depth += 1,
+            b']' => {
+                depth -= 1;
+                if depth == 0 {
+                    break at;
+                }
+            }
+            _ => {}
+        }
+        at += 1;
+    };
+    if close + 1 >= end || bytes[close + 1] != b'(' {
+        return None;
+    }
+    let url = close + 2;
+    let mut depth = 1usize;
+    let mut at = url;
+    let url_end = loop {
+        if at >= end {
+            return None;
+        }
+        match bytes[at] {
+            b'\\' => at += 1,
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    break at;
+                }
+            }
+            _ => {}
+        }
+        at += 1;
+    };
+    Some(Link { whole: open..url_end + 1, label: open + 1..close, url: url..url_end })
+}
+
 // ---- the words of a selection -------------------------------------------------------------------------------------------------
 
 /// The words of one line that a selection covers, without the spaces at their ends, and the words of the line they are among.
@@ -464,7 +565,46 @@ fn block_is_on(text: &str, lines: &[Range<usize>], (first, last): (usize, usize)
         })
 }
 
+/// Whether the selection is inside a fenced block of code, where nothing is a mark.
+fn in_code_block(text: &str, sel: &Range<usize>) -> bool {
+    let lines = line_ranges(text);
+    let (first, last) = covered(&lines, sel);
+    let fences = fences_of(text, &lines);
+    (first..=last).any(|at| fence_of(&fences, at).is_some())
+}
+
 // ---- what the bar asks ------------------------------------------------------------------------------------------------------
+
+/// What is on for the selection `sel` of `text`: the marks, the blocks and the link that all of it is inside.
+pub(crate) fn active(text: &str, sel: Range<usize>) -> Active {
+    let sel = clean(text, &sel);
+    let lines = line_ranges(text);
+    let rows = covered(&lines, &sel);
+    let fences = fences_of(text, &lines);
+    let mut now = Active::default();
+    if (rows.0..=rows.1).any(|at| fence_of(&fences, at).is_some()) {
+        now.blocks.push(Block::Code);
+        return now;
+    }
+    for mark in Mark::ALL {
+        if mark_is_on(text, &lines, rows, &sel, mark) {
+            now.marks.push(mark);
+        }
+    }
+    for block in [Block::Bullet, Block::Ordered, Block::Quote] {
+        if block_is_on(text, &lines, rows, block) {
+            now.blocks.push(block);
+        }
+    }
+    now.link = link_at(text, &sel);
+    now
+}
+
+/// Whether there is something to format: words are selected, and they are not inside a block of code.
+pub(crate) fn allows(text: &str, sel: Range<usize>) -> bool {
+    let sel = clean(text, &sel);
+    !sel.is_empty() && text[sel.clone()].chars().any(|c| !c.is_whitespace()) && !in_code_block(text, &sel)
+}
 
 // ---- commands -------------------------------------------------------------------------------------------------------------------
 
@@ -731,3 +871,60 @@ fn toggle_code_block(text: &str, lines: &[Range<usize>], fences: &[Fence], rows:
 }
 
 // ---- links ----------------------------------------------------------------------------------------------------------------------
+
+/// The link that all of the selection is inside, when the selection is in one line.
+pub(crate) fn link_at(text: &str, sel: &Range<usize>) -> Option<Link> {
+    let sel = clean(text, sel);
+    let lines = line_ranges(text);
+    let line = &lines[line_of(&lines, sel.start)];
+    if sel.end > line.end {
+        return None;
+    }
+    links_in(text, line).into_iter().find(|link| link.whole.start <= sel.start && sel.end <= link.whole.end)
+}
+
+/// Puts `url` behind the words that are selected, as a link; a link that holds the selection gets the address instead, or is taken away for an address
+/// that is empty. A selection that is not words of one line, or that is inside a block of code, gets nothing. With no address the caret stands between
+/// the parentheses, ready for one.
+pub(crate) fn set_link(text: &str, sel: Range<usize>, url: &str) -> Option<Edit> {
+    let sel = clean(text, &sel);
+    let url = address(url);
+    if let Some(link) = link_at(text, &sel) {
+        if url.is_empty() {
+            return unlink(text, sel);
+        }
+        let label = link.label.clone();
+        return Some(Edit { range: link.url, insert: url, select: label });
+    }
+    if !allows(text, sel.clone()) || text[sel.clone()].contains('\n') {
+        return None;
+    }
+    let label = &text[sel.clone()];
+    let select = if url.is_empty() {
+        let at = sel.start + 1 + label.len() + 2;
+        at..at
+    } else {
+        sel.start + 1..sel.start + 1 + label.len()
+    };
+    Some(Edit { insert: format!("[{label}]({url})"), select, range: sel })
+}
+
+/// The link that holds the selection taken away, its label staying as plain words and selected.
+pub(crate) fn unlink(text: &str, sel: Range<usize>) -> Option<Edit> {
+    let link = link_at(text, &sel)?;
+    let label = text[link.label].to_string();
+    let select = link.whole.start..link.whole.start + label.len();
+    Some(Edit { range: link.whole, insert: label, select })
+}
+
+/// An address as it is written in a link: no spaces round it and none inside it.
+fn address(url: &str) -> String {
+    url.split_whitespace().collect::<Vec<_>>().join("%20")
+}
+
+/// The address that a copied text is, if it is only one: a web address or a mail address, ready to go behind some words.
+pub(crate) fn url_of(copied: &str) -> Option<String> {
+    let copied = copied.trim();
+    let known = ["http://", "https://", "mailto:"].iter().any(|scheme| copied.len() > scheme.len() && copied.to_ascii_lowercase().starts_with(scheme));
+    (known && !copied.contains(char::is_whitespace)).then(|| copied.to_string())
+}

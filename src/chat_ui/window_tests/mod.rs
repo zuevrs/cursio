@@ -700,3 +700,4 @@ mod sign_in_way;
 mod chip_room;
 // The keys that format the words of the field: one step of undo each, the words that were marked stay selected, and nothing happens inside a block of code.
 mod format_keys;
+mod format_bar_window;
