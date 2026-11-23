@@ -13,6 +13,7 @@ fn session(title: &str, at: u64) -> Item {
         cwd: PathBuf::from("/p"),
         at: Some(SystemTime::UNIX_EPOCH + Duration::from_secs(at)),
         untitled: false,
+        pr: None,
     }
 }
 

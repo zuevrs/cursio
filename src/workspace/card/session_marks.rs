@@ -23,6 +23,8 @@ pub(super) const FILE: &str = "session-marks.json";
 const MOST: usize = 2000;
 /// The longest a name is, in characters.
 const NAME: usize = 120;
+/// The most groups of the person's own: a list that needs more is not one that groups help to read.
+const MOST_GROUPS: usize = 100;
 /// The most of the file that is read: a bigger file is not one of Cursio's.
 const MOST_BYTES: u64 = 4 << 20;
 /// How many copies of files that were not read the folder may hold (see `keep_before_writing`).
@@ -39,7 +41,24 @@ pub(super) fn key_of(agent: &str, id: &str) -> String {
 
 /// Where the file is.
 pub(super) fn path() -> PathBuf {
+    #[cfg(test)]
+    if let Some(own) = TEST_FILE.with(|file| file.borrow().clone()) {
+        return own;
+    }
     crate::config::data_dir().join(FILE)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A file that the windows of this thread keep their marks in, in place of the one that every window of the process shares.
+    static TEST_FILE: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Puts the marks of the windows of the test thread in `file` (none: back in the shared one). The groups are one list for the whole file, not a mark for each
+/// session under a key of its own, so a test that makes groups in the shared file puts a head in the list of every window that the process draws after it.
+#[cfg(test)]
+pub(super) fn use_file_in_tests(file: Option<PathBuf>) {
+    TEST_FILE.with(|slot| *slot.borrow_mut() = file);
 }
 
 /// What was done to one session.
@@ -58,6 +77,10 @@ pub(super) struct Mark {
     /// kind, and a rename or a pin of an archived session must not move the moment from which its agent's later work brings it back.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub hidden_at: u64,
+    /// The group of the person's own that it is in (`Group::id`). The id of a group that is not there any more (another window took it away) is the same as none:
+    /// `Marks::group_of` asks the groups.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
     /// When it was last changed, in milliseconds since 1970: of two changes to one session the later one stands.
     #[serde(default)]
     pub at: u64,
@@ -70,8 +93,17 @@ fn is_zero(number: &u64) -> bool {
 impl Mark {
     /// Nothing is left of it: it is not kept.
     fn is_plain(&self) -> bool {
-        self.name.is_none() && !self.pinned && !self.hidden
+        self.name.is_none() && !self.pinned && !self.hidden && self.group.is_none()
     }
+}
+
+/// A group of the person's own in the list of sessions: what it is called. The sessions in it are the ones whose mark says its id (`Mark::group`); the groups stand in the
+/// order they were made, or moved to (`GroupEdit::Move`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Group {
+    /// What it is kept under: made from the moment it was made, so that two windows that each make one do not make the same.
+    pub id: String,
+    pub name: String,
 }
 
 /// How a session stood in the fold at some moment: whether it was archived, and the moment that was done at (0 for none). It is what a
@@ -95,6 +127,21 @@ pub(super) enum Edit {
     /// Its archiving as it was (`Marks::archiving`), flag and time. Unarchiving alone would make a plain row of a session that had come back
     /// (`Standing::Back`) and was archived once more, which takes the mark of its coming back away: this gives it back with it.
     Archiving(Archiving),
+    /// Put it in the group of this id, or in none. A group that is not there is none.
+    Group(Option<String>),
+}
+
+/// One change to the groups themselves, made before the changes to sessions of the same write, so that a session can be put in a group that the write makes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum GroupEdit {
+    /// A new group, after the others. Nothing is made of a name with nothing in it, of an id that is there, or of one more than `MOST_GROUPS`.
+    Make { id: String, name: String },
+    /// A new name; a name with nothing in it leaves the old one, for a group has to be called something.
+    Rename { id: String, name: String },
+    /// The group goes, and every session that was in it is in none.
+    Remove { id: String },
+    /// The group stands one place up (`step` is -1) or down (1) among the groups.
+    Move { id: String, step: isize },
 }
 
 /// Where a session stands in the list that the person keeps (`Marks::standing`).
@@ -122,6 +169,9 @@ impl Standing {
 pub(super) struct Marks {
     #[serde(default)]
     marks: BTreeMap<String, Mark>,
+    /// The groups of the person's own, in the order they stand. Not written while there are none: a file is as it was before groups.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    groups: Vec<Group>,
 }
 
 impl Marks {
@@ -135,6 +185,22 @@ impl Marks {
 
     pub fn pinned(&self, key: &str) -> bool {
         self.marks.get(key).is_some_and(|mark| mark.pinned)
+    }
+
+    /// The groups of the person's own, in the order they stand.
+    pub fn groups(&self) -> &[Group] {
+        &self.groups
+    }
+
+    /// Whether there are as many groups as there can be.
+    pub fn groups_full(&self) -> bool {
+        self.groups.len() >= MOST_GROUPS
+    }
+
+    /// The group that the session is in: none for a session in none, and for one whose group is not there any more.
+    pub fn group_of(&self, key: &str) -> Option<&Group> {
+        let id = self.marks.get(key)?.group.as_deref()?;
+        self.groups.iter().find(|group| group.id == id)
     }
 
     /// Whether the person archived it and has not unarchived it, whether or not it is back in the list since (`standing`): what
@@ -180,12 +246,47 @@ impl Marks {
                 mark.hidden = then.hidden;
                 mark.hidden_at = then.at;
             }
+            Edit::Group(id) => mark.group = id.clone().filter(|id| self.groups.iter().any(|group| group.id == *id)),
         }
         mark.at = now;
         if !mark.is_plain() {
             self.marks.insert(key.to_string(), mark);
         }
         self.bound();
+    }
+
+    /// Makes one change to the groups, as of `now`: a group that is taken away takes its mark from every session that was in it, and a session left with nothing is
+    /// forgotten.
+    pub fn apply_group(&mut self, edit: &GroupEdit, now: u64) {
+        match edit {
+            GroupEdit::Make { id, name } => {
+                let Some(name) = clean_name(name) else { return };
+                if id.trim().is_empty() || self.groups_full() || self.groups.iter().any(|group| group.id == *id) {
+                    return;
+                }
+                self.groups.push(Group { id: id.clone(), name });
+            }
+            GroupEdit::Rename { id, name } => {
+                if let (Some(name), Some(group)) = (clean_name(name), self.groups.iter_mut().find(|group| group.id == *id)) {
+                    group.name = name;
+                }
+            }
+            GroupEdit::Remove { id } => {
+                self.groups.retain(|group| group.id != *id);
+                for mark in self.marks.values_mut().filter(|mark| mark.group.as_deref() == Some(id.as_str())) {
+                    mark.group = None;
+                    mark.at = now;
+                }
+                self.marks.retain(|_, mark| !mark.is_plain());
+            }
+            GroupEdit::Move { id, step } => {
+                let Some(at) = self.groups.iter().position(|group| group.id == *id) else { return };
+                let to = at as isize + step;
+                if to >= 0 && (to as usize) < self.groups.len() {
+                    self.groups.swap(at, to as usize);
+                }
+            }
+        }
     }
 
     /// Gives `now` to each archived session that has no archived time: an entry that a build before this one wrote (it had the
@@ -220,13 +321,13 @@ impl Marks {
         taken
     }
 
-    /// Keeps to `MOST`: the pinned ones stay, and the ones changed longest ago go first.
+    /// Keeps to `MOST`: the pinned ones and the ones in a group stay, and the ones changed longest ago go first.
     fn bound(&mut self) {
         if self.marks.len() <= MOST {
             return;
         }
         let mut order: Vec<(bool, u64, String)> =
-            self.marks.iter().map(|(key, mark)| (mark.pinned, mark.at, key.clone())).collect();
+            self.marks.iter().map(|(key, mark)| (mark.pinned || mark.group.is_some(), mark.at, key.clone())).collect();
         order.sort();
         for (_, _, key) in order.into_iter().take(self.marks.len() - MOST) {
             self.marks.remove(&key);
@@ -279,7 +380,7 @@ fn read(path: &Path) -> Found {
 }
 
 /// What the file says now. A file that is missing, too big or not read is no marks at all: the list is as the agents have it.
-/// The window reads it through `edit` and `import`, which also know whether it was read; the tests read it through this.
+/// The window reads it through `edit_all` and `import`, which also know whether it was read; the tests read it through this.
 #[cfg(test)]
 pub(super) fn load(path: &Path) -> Marks {
     read(path).marks()
@@ -309,14 +410,23 @@ fn save(path: &Path, marks: &Marks) -> std::io::Result<()> {
 
 /// Makes one change to what the file says now, and writes it: the marks as they are after it. A file that was not read is
 /// copied first (see `keep_before_writing`); when it cannot be kept, nothing is written and `None` is returned so the caller keeps
-/// the marks it already has in memory.
+/// the marks it already has in memory. The window goes through `edit_all`; the tests that make one change take this.
+#[cfg(test)]
 pub(super) fn edit(path: &Path, key: &str, edit: &Edit, now: u64) -> (Option<Marks>, std::io::Result<()>) {
     edit_many(path, &[(key.to_string(), edit.clone())], now)
 }
 
-/// Makes several changes, to one session or to many, to what the file says now, and writes the file ONCE: a press that puts a run of the list away is one write of the marks, whole or
-/// not at all, and not one for each session. What `edit` says of one change goes for them all.
+/// Makes several changes, to one session or to many, to what the file says now, and writes the file ONCE: what `edit` says of one change goes for them all. The window goes
+/// through `edit_all`; the tests that touch no group take this.
+#[cfg(test)]
 pub(super) fn edit_many(path: &Path, edits: &[(String, Edit)], now: u64) -> (Option<Marks>, std::io::Result<()>) {
+    edit_all(path, &[], edits, now)
+}
+
+/// Makes changes to the groups of the person's own, first, and to the marks of sessions, to what the file says now, and writes the file ONCE: a press that puts a run of the list
+/// away is one write of the marks, whole or not at all, and not one for each session, and a group that is made with a session put in it is one write too. What `edit` says of
+/// one change goes for them all.
+pub(super) fn edit_all(path: &Path, groups: &[GroupEdit], edits: &[(String, Edit)], now: u64) -> (Option<Marks>, std::io::Result<()>) {
     // Each window reads the file whole and writes it whole: the turn is taken for the length of that, so that the one that writes
     // second does not write over what the first changed (`install::hold`).
     let _held = crate::install::hold(path);
@@ -327,6 +437,9 @@ pub(super) fn edit_many(path: &Path, edits: &[(String, Edit)], now: u64) -> (Opt
     let mut marks = found.marks();
     // What an older build left with no archived time is given one with this write: the file is not left to be stamped again.
     marks.stamp_unstamped(now);
+    for group in groups {
+        marks.apply_group(group, now);
+    }
     for (key, edit) in edits {
         marks.apply(key, edit, now);
     }
@@ -364,6 +477,8 @@ mod link_tests;
 mod sync_tests;
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod groups_tests;
 
 #[cfg(test)]
 mod tests {

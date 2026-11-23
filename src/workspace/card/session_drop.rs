@@ -15,6 +15,13 @@ pub(in crate::workspace) struct DraggedSession {
     label: SharedString,
 }
 
+impl DraggedSession {
+    /// What the carried session is kept under in the marks: the group a row is let go over puts this one in it.
+    pub(super) fn key(&self) -> String {
+        super::session_rows::Item::of(&self.seen).key
+    }
+}
+
 /// The word on the box that a pane shows while a row is carried over it: the pane takes the session, or it has something running.
 pub(super) fn drop_word(refusal: Option<&str>) -> &'static str {
     if refusal.is_some() { "In use" } else { "Resume here" }

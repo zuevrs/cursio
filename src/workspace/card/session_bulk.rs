@@ -146,6 +146,7 @@ mod tests {
             cwd: PathBuf::from("/work/api"),
             at: Some(UNIX_EPOCH + Duration::from_secs(secs)),
             untitled: false,
+            pr: None,
         }
     }
 

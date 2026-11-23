@@ -126,7 +126,7 @@ fn no_word_stands_over_any_part_of_the_list_which_is_one_run_of_rows_pinned_firs
 
 #[test]
 fn a_row_at_work_passes_when_its_agent_is_chosen_and_every_word_typed_is_in_what_it_says() {
-    let filter = |text: &str, agents: &[&str]| Filter { text: text.into(), agents: agents.iter().map(|agent| agent.to_string()).collect(), archived: false, untitled: false };
+    let filter = |text: &str, agents: &[&str]| Filter { text: text.into(), agents: agents.iter().map(|agent| agent.to_string()).collect(), archived: false, untitled: false, ..Filter::default() };
     let said = ["Fix the loader", "/work/alpha"];
     assert!(running_passes(&filter("", &[]), "Claude Code", &said), "nothing asked for lets every row through");
     assert!(running_passes(&filter("LOADER fix", &[]), "Claude Code", &said), "every word, in any case and in any order");

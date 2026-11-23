@@ -6,8 +6,11 @@
 //! makes of it: the pure part first (`arrange`: which rows, in which order, how many archived), and under it what is drawn.
 
 use super::session_buttons::{self, Button};
-use super::session_marks::{self, Archiving, Edit, Marks, Standing};
+use super::session_group_rows::{DUMP_GROUP, group_funnel, rows_before};
+use super::session_groups::{Entry, GroupBy, HEAD_HEIGHT};
+use super::session_marks::{self, Archiving, Edit, GroupEdit, Marks, Standing};
 use super::session_note_rows;
+use super::session_prs::{self, DUMP_PR, Pick, pick_counts, pr_funnel};
 use crate::session_notes::Notes;
 use super::session_tail::{only_in_archived, tail_of, Tail};
 use super::*;
@@ -59,6 +62,8 @@ pub(super) struct Item {
     /// The agent gave it no title (`title` is then the agent's own name): it waits behind the row `No title (N)` unless the person pinned or named it
     /// (`design26_sessions_door` s2).
     pub untitled: bool,
+    /// Where the pull request of the branch its folder is on stands, when it is known (`session_prs`): the list is made again when what is known changes.
+    pub pr: Option<crate::gitops::PullState>,
 }
 
 impl Item {
@@ -71,6 +76,7 @@ impl Item {
                 cwd: past.cwd.clone(),
                 at: Some(past.at),
                 untitled: false,
+                pr: None,
             },
             Seen::Said(said) => Item {
                 key: session_marks::key_of(&said.agent, &said.id),
@@ -79,6 +85,7 @@ impl Item {
                 cwd: PathBuf::from(&said.cwd),
                 at: said.when(),
                 untitled: said.is_untitled(),
+                pr: None,
             },
         }
     }
@@ -103,12 +110,14 @@ pub(super) struct Filter {
     pub archived: bool,
     /// The sessions with no title are listed too, among the others by time (the fold `No title (N)` at the foot of the list is open).
     pub untitled: bool,
+    /// The states of pull request that are shown (`Pick`): none is every session.
+    pub prs: BTreeSet<Pick>,
 }
 
 impl Filter {
     /// Whether it leaves some of the sessions out (the archived ones aside).
     pub(super) fn narrows(&self) -> bool {
-        !self.text.trim().is_empty() || !self.agents.is_empty()
+        !self.text.trim().is_empty() || !self.agents.is_empty() || !self.prs.is_empty()
     }
 }
 
@@ -135,6 +144,8 @@ pub(super) struct SessionsCache {
     pub(super) askers: Vec<String>,
     pub(super) at_work: Vec<String>,
     pub(super) marks_version: u64,
+    /// What was known of the pull requests when the items were made (`Prs::version`).
+    pub(super) prs_version: u64,
     pub(super) filter: Filter,
     pub(super) rows: std::rc::Rc<Vec<Seen>>,
     pub(super) items: std::rc::Rc<Vec<Item>>,
@@ -153,6 +164,9 @@ pub(super) fn arrange_noted(items: &[Item], marks: &Marks, notes: &Notes, machin
     let mut out = Arranged::default();
     for (at, item) in items.iter().enumerate() {
         if !filter.agents.is_empty() && !filter.agents.contains(&agent_key(&item.agent)) {
+            continue;
+        }
+        if !filter.prs.is_empty() && !filter.prs.contains(&Pick::of(item.pr)) {
             continue;
         }
         if !words.is_empty() {
@@ -388,13 +402,13 @@ pub(super) fn funnel_lines_in_list(place: Option<(&'static str, bool)>, chips: V
 }
 
 /// The small word of the funnel's menu over the agents' lines: a few words in the faintest ink, as the hand-off door has them.
-fn funnel_caption(words: &'static str, theme: Theme) -> gpui_kit::Div {
+pub(super) fn funnel_caption(words: &'static str, theme: Theme) -> gpui_kit::Div {
     div().w_full().h(px(24.0)).flex().items_center().text_size(px(11.0)).text_color(theme.text_faint).child(words)
 }
 
 /// A line of the agents' menu: a tick where the agent is chosen (its place is kept where it is not, so that the names line up), its
 /// name, and how many rows it has.
-fn filter_line(word: &str, count: usize, on: bool, theme: Theme) -> gpui_kit::Div {
+pub(super) fn filter_line(word: &str, count: usize, on: bool, theme: Theme) -> gpui_kit::Div {
     div()
         .w_full()
         .h(px(controls::MENU_ROW))
@@ -546,6 +560,12 @@ pub(super) enum SessionDo {
     ArchiveOlder,
     /// Put what the session said on the clipboard as a Markdown document, read from the file of its agent (`session_markdown`).
     CopyMarkdown,
+    /// Put it in the group of the person's own that stands at this place among them (the menu is made for the groups as they stand).
+    Move(usize),
+    /// Put it in a group that is made for it, to be named at once.
+    MoveNew,
+    /// Take it out of its group.
+    MoveOut,
 }
 
 /// The lines of the menu of a session, in order. What a session cannot do is not offered: a chat only where the agent can be
@@ -680,14 +700,19 @@ impl Workspace {
         }
     }
 
-    /// Changes one mark of one session, on what the file says now (see `session_marks::edit`).
+    /// Changes one mark of one session, on what the file says now (see `session_marks::edit_all`).
     pub(super) fn mark_session(&mut self, key: &str, edit: Edit, cx: &mut Context<Self>) {
         self.mark_sessions(vec![(key.to_string(), edit)], cx);
     }
 
-    /// Changes marks of several sessions in ONE write of the file (see `session_marks::edit_many`): what a press that takes a run of the list does.
+    /// Changes marks of several sessions in ONE write of the file (see `session_marks::edit_all`): what a press that takes a run of the list does.
     pub(super) fn mark_sessions(&mut self, edits: Vec<(String, Edit)>, cx: &mut Context<Self>) {
-        let (marks, saved) = session_marks::edit_many(&session_marks::path(), &edits, session_marks::now_ms());
+        self.mark_all(Vec::new(), edits, cx);
+    }
+
+    /// `mark_sessions` that changes the groups of the person's own as well, in the same write: a group is made and a session put in it, or a group goes, as one change.
+    pub(super) fn mark_all(&mut self, groups: Vec<GroupEdit>, edits: Vec<(String, Edit)>, cx: &mut Context<Self>) {
+        let (marks, saved) = session_marks::edit_all(&session_marks::path(), &groups, &edits, session_marks::now_ms());
         let card = &mut self.files.card;
         if let Some(marks) = marks {
             card.marks = marks;
@@ -885,7 +910,7 @@ impl Workspace {
     /// What the head of the list asks for: the words of its own field and the words typed in the foot of the tab list (`foot_narrow::joined`), both of which every session has to have.
     pub(super) fn session_filter(&self, cx: &gpui_kit::App) -> Filter {
         let card = &self.files.card;
-        Filter { text: self.with_foot_words(self.session_query(cx), cx), agents: card.chips.clone(), archived: card.show_archived, untitled: card.show_untitled }
+        Filter { text: self.with_foot_words(self.session_query(cx), cx), agents: card.chips.clone(), archived: card.show_archived, untitled: card.show_untitled, prs: card.pr_picks.clone() }
     }
 
     /// The place the filter is typed in, made the first time the panel is drawn; and the keyboard is given back from a menu
@@ -970,7 +995,7 @@ impl Workspace {
     /// this project and all folders and the agents (`open_filter_menu`). Where accounts are set up their chips stand under it. In the open group of the list of tabs the
     /// funnel's menu has the switch `Show archived` as well (`archived_for_funnel`), and the funnel is lit while it is on. The well is the part of the row that gives way
     /// when the column is narrow, the funnel is the last to be cut.
-    pub(super) fn sessions_head(&self, items: &[Item], window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    pub(super) fn sessions_head(&self, _items: &[Item], window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let card = &self.files.card;
         let archived = self.archived_for_funnel(cx);
@@ -1044,30 +1069,28 @@ impl Workspace {
             .into_any_element()
         };
         // One click on the funnel opens what narrows the list besides the words: the choice between this project and all folders, and the
-        // agents (`open_filter_menu`: the lines of the old chips, `shown_chips`, keep their names). It is lit while the list is not as it
-        // begins (an agent is chosen, or all folders are asked for), and it is there whenever its menu has a line: on another computer,
-        // where the list is of its project only, that is when there is a choice of agent.
+        // agents (`open_filter_menu`: the lines of the old chips, `shown_chips`, keep their names), and the ways to put the list in groups
+        // (`group_funnel`), which is why it is always there. The switch `Show archived` is there where some are archived, and where it is on so
+        // that it can be turned off (`funnel_lines_in_list`). It is lit while the list is not as it begins (an agent is chosen, all folders
+        // are asked for, or it is in groups).
         let all = self.session_all();
         let menu_open = self.files.card.has_menu();
-        let tip = if self.machine.is_none() { "Filter by project or agent" } else { "Filter by agent" };
-        // The switch `Show archived` is there where some are archived, and where it is on so that it can be turned off (`funnel_lines_in_list`).
-        let funnel = (!funnel_lines_in_list(self.funnel_place(), Vec::new(), filter_visible(items, &card.chips), archived, card.show_archived).is_empty()).then(|| {
-            self.card_stop(
-                "sessions-filter",
-                probe::named(
-                    controls::icon_button("sessions-filter", assets::FILTER, theme)
-                        .selected(!card.chips.is_empty() || all || (archived.is_some() && card.show_archived))
-                        .opens_list(menu_open)
-                        .when(!menu_open, |button| button.tooltip(widgets::tip_for_icon(tip, None, theme)))
-                        .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.open_filter_menu(event.position(), window, cx))),
-                    || "sessions-filter".to_string(),
-                ),
-                controls::RADIUS,
-                window,
-                cx,
-                |this, window, cx| this.open_filter_menu(window.mouse_position(), window, cx),
-            )
-        });
+        let tip = tr!("Filter or group sessions");
+        let funnel = self.card_stop(
+            "sessions-filter",
+            probe::named(
+                controls::icon_button("sessions-filter", assets::FILTER, theme)
+                    .selected(!card.chips.is_empty() || all || (archived.is_some() && card.show_archived) || card.groups.by != GroupBy::Off || !card.pr_picks.is_empty())
+                    .opens_list(menu_open)
+                    .when(!menu_open, |button| button.tooltip(widgets::tip_for_icon(tip, None, theme)))
+                    .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.open_filter_menu(event.position(), window, cx))),
+                || "sessions-filter".to_string(),
+            ),
+            controls::RADIUS,
+            window,
+            cx,
+            |this, window, cx| this.open_filter_menu(window.mouse_position(), window, cx),
+        );
         let accounts = (self.machine.is_none() && crate::accounts::any_configured())
             .then(|| {
                 let account_chips: Vec<_> = crate::accounts::PRODUCTS
@@ -1112,7 +1135,7 @@ impl Workspace {
             .items_center()
             .gap(px(design::XS))
             .child(search)
-            .children(funnel);
+            .child(funnel);
         let accounts = accounts.map(|chips| div().px(px(design::SM)).pb(px(design::SM)).child(chips));
         div().flex_none().w_full().flex().flex_col().child(row).children(accounts).into_any_element()
     }
@@ -1134,6 +1157,7 @@ impl Workspace {
         at_work.sort();
         let filter = self.session_filter(cx);
         let marks_version = card.marks_version;
+        let prs_version = card.prs.version;
 
         {
             let guard = card.sessions_cache.borrow();
@@ -1145,6 +1169,7 @@ impl Workspace {
                 && cached.askers == askers
                 && cached.at_work == at_work
                 && cached.marks_version == marks_version
+                && cached.prs_version == prs_version
             {
                 if cached.filter == filter {
                     return Some(cached.clone());
@@ -1167,6 +1192,7 @@ impl Workspace {
                     askers,
                     at_work,
                     marks_version,
+                    prs_version,
                     filter,
                     rows,
                     items,
@@ -1181,7 +1207,7 @@ impl Workspace {
         }
 
         let rows = std::rc::Rc::new(self.earlier_all(root, cx)?);
-        let items: std::rc::Rc<Vec<Item>> = std::rc::Rc::new(rows.iter().map(Item::of).collect());
+        let items: std::rc::Rc<Vec<Item>> = std::rc::Rc::new(rows.iter().map(Item::of).map(|item| Item { pr: self.session_pr(&item.cwd), ..item }).collect());
         card.sessions_rebuilds.set(card.sessions_rebuilds.get() + 1);
         let home = crate::procinfo::home();
         let arranged = std::rc::Rc::new(arrange_noted(&items, &card.marks, &card.notes, self.machine.as_deref(), &filter, home.as_deref()));
@@ -1195,6 +1221,7 @@ impl Workspace {
             askers,
             at_work,
             marks_version,
+            prs_version,
             filter,
             rows,
             items,
@@ -1234,11 +1261,13 @@ impl Workspace {
         let cached = root.and_then(|root| self.cached_sessions(&root, cx));
         let choice = cached.as_ref().map_or_else(|| !self.files.card.chips.is_empty(), |cached| filter_visible(&cached.items, &self.files.card.chips));
         let archived = self.archived_for_funnel(cx);
+        let (pr_counts, pr_known, pr_on) = (cached.as_ref().map_or([0; 5], |cached| pick_counts(&cached.items)), self.files.card.prs.known(), self.files.card.pr_picks.clone());
         let chips = cached.map(|cached| cached.shown_chips).unwrap_or_else(|| shown_chips(&[], &self.files.card.chips));
         let lines = funnel_lines_in_list(self.funnel_place(), chips, choice, archived, self.files.card.show_archived);
         // The two runs of the list: how many rows `Archive all` would put away and how many `Mark all as read` would take the mark from.
         let (archive_all, mark_read) = self.bulk_counts(cx);
         let had_lines = !lines.is_empty();
+        let (by, by_hand) = (self.files.card.groups.by, self.files.card.groups.by_hand);
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(176.0));
             for (n, line) in lines.into_iter().enumerate() {
@@ -1304,9 +1333,15 @@ impl Workspace {
                     }
                 }
             }
+            // The states of pull request, where GitHub has told some, and the ways to put the list in groups, each apart under what is above it (`session_prs`,
+            // `session_group_rows`).
+            if pr_known {
+                menu = pr_funnel(menu, this.clone(), theme, pr_counts, pr_on, had_lines);
+            }
+            menu = group_funnel(menu, this.clone(), theme, by, by_hand, had_lines || pr_known);
             // The two runs of the list, apart under the rest: the rows that are not pinned put away, and the mark `Active again` taken from the rows that came back. A line is there only
             // where it has something to do.
-            let mut apart = !had_lines;
+            let mut apart = false;
             for (name, word, count) in [("session-archive-all", tr!("Archive all"), archive_all), ("session-mark-all-read", tr!("Mark all as read"), mark_read)] {
                 if count == 0 {
                     continue;
@@ -1435,19 +1470,25 @@ impl Workspace {
             }
         };
         let overscan = 2.0 * row_h;
-        // The pinned ones first (a quiet pin stands before their title), then the others newest first, as one run of rows of one height: the
-        // rows out of sight are a space, not rows. Only the first of the others show until more are asked for, unless the filter is at
-        // work: it looks through all.
-        let most = rest_shown(card.more, filter, arranged.rest.len());
-        let listed: Vec<usize> = arranged.pinned.iter().chain(&arranged.rest[..most]).copied().collect();
-        let count = listed.len();
-        // A row that has a note, or whose note is being typed, is taller than the others by its line, so the rows are counted by their own
-        // heights; with no note in the list they are all one height and are counted as they always were.
+        // The pinned ones first (a quiet pin stands before their title), then the others newest first, as one run of rows of one height, or, where the list is in
+        // groups, a head over each group with its rows under it (`earlier_layout`): the rows out of sight are a space, not rows. Only the first of the others show until
+        // more are asked for, unless the filter is at work: it looks through all.
+        let layout = self.earlier_layout(&cached);
+        let entries = &layout.entries;
+        let count = entries.len();
+        let row_total = layout.rows.len();
+        // A row that has a note, or whose note is being typed, is taller than the others by its line, and the head of a group is not as tall as a row, so the entries are
+        // counted by their own heights; with none of that in the list they are all one height and are counted as they always were.
         let model_room = self.session_model_room();
-        let heights: Option<Vec<f32>> = listed
-            .iter()
-            .any(|&at| self.note_room(&items[at].key) > 0.0 || model_room > 0.0)
-            .then(|| listed.iter().map(|&at| row_h + model_room + self.note_room(&items[at].key)).collect());
+        let heights: Option<Vec<f32>> = (layout.grouped() || layout.rows.iter().any(|&at| self.note_room(&items[at].key) > 0.0 || model_room > 0.0)).then(|| {
+            entries
+                .iter()
+                .map(|entry| match *entry {
+                    Entry::Head(_) => HEAD_HEIGHT,
+                    Entry::Row(at) => row_h + model_room + self.note_room(&items[at].key),
+                })
+                .collect()
+        });
         let room_of = |from: usize, to: usize| match &heights {
             Some(heights) => session_note_rows::run_height(heights, from, to),
             None => (to - from) as f32 * row_h,
@@ -1457,9 +1498,10 @@ impl Workspace {
         // built are the ones of the place the list is turned to. The panel's own scroll area only: the list of tabs says its own (`Sight`).
         if let Some(pick) = card.bring_pick.take()
             && sight.is_none()
-            && let Some(row_ix) = pick.checked_sub(running_len).filter(|row_ix| *row_ix < count)
+            && let Some(row_ix) = pick.checked_sub(running_len).filter(|row_ix| *row_ix < row_total)
+            && let Some(entry_ix) = layout.entry_of_row(row_ix)
             && let Some(above) = above
-            && let Some(to) = scroll_to_show(scroll_top, viewport_h, above + room_of(0, row_ix), room_of(row_ix, row_ix + 1))
+            && let Some(to) = scroll_to_show(scroll_top, viewport_h, above + room_of(0, entry_ix), room_of(entry_ix, entry_ix + 1))
         {
             card.scroll_sessions.set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(-to * crate::scale::factor())));
             scroll_top = to;
@@ -1475,30 +1517,37 @@ impl Workspace {
             list = list.child(div().h(px(room_of(0, first))).flex_none());
         }
         let mut built_rows = 0usize;
-        for (local, &at) in listed[first..last].iter().enumerate() {
-            built_rows += 1;
-            let row_ix = first + local;
-            let row_focused = ringed && card.session_pick == running_len + row_ix;
-            list = list.child(self.session_row(row_ix, &items[at], &rows[at], now, rect, row_focused, window, cx));
+        let mut row_ix = rows_before(entries, first);
+        for entry in &entries[first..last] {
+            match *entry {
+                Entry::Head(place) => list = list.child(self.group_head(place, &layout.sections[place], cx)),
+                Entry::Row(at) => {
+                    built_rows += 1;
+                    let row_focused = ringed && card.session_pick == running_len + row_ix;
+                    list = list.child(self.session_row(row_ix, &items[at], &rows[at], now, rect, row_focused, window, cx));
+                    row_ix += 1;
+                }
+            }
         }
         if last < count {
             list = list.child(div().h(px(room_of(last, count))).flex_none());
         }
-        let ix = count;
+        let ix = row_total;
         card.sessions_rows_drawn.set(built_rows);
         // The rows under the last session that a key stops at, and the one that has the ring: they come after the sessions in the walk
         // (`sessions_list_key`), in the order that they are drawn here.
         let folds = folds_back(card.more, filter, arranged.rest.len());
         // The fold of the archived ones is the panel's: in the group of the list of tabs the funnel has the switch, and the row and its stop are not there (`sessions_tail`).
         let fold = arranged.archived > 0 && !card.in_list.get();
-        let tail = tail_of(arranged.rest.len() > most || folds, only_in_archived(filter, arranged), self.asked_stops(root), arranged.untitled > 0, fold);
+        let hidden = layout.hidden;
+        let tail = tail_of(hidden > 0 || folds, only_in_archived(filter, arranged), self.asked_stops(root), arranged.untitled > 0, fold);
         let ring_on = |stop: &Tail| ringed && tail.iter().position(|one| one == stop).is_some_and(|at| card.session_pick == running_len + ix + at);
         let ask_ring = tail.iter().find(|stop| matches!(stop, Tail::Ask(_)) && ring_on(stop)).and_then(|stop| match stop {
             Tail::Ask(name) => Some(name.clone()),
             _ => None,
         });
-        if arranged.rest.len() > most {
-            list = list.child(self.more_row(arranged.rest.len() - most, ring_on(&Tail::More), cx));
+        if hidden > 0 {
+            list = list.child(self.more_row(hidden, ring_on(&Tail::More), cx));
         } else if folds {
             list = list.child(self.fewer_row(ring_on(&Tail::More), cx));
         }
@@ -1669,6 +1718,12 @@ impl Workspace {
                 Some(copy) => format!("{copy} \u{b7} {when}"),
                 None => when,
             }
+        };
+        // The state of the pull request of the branch it ran on stands first, before the time: `Open · 3m`.
+        let meta = match item.pr.map(session_prs::state_word) {
+            Some(word) if meta.is_empty() => tr!(word).to_string(),
+            Some(word) => format!("{} \u{b7} {meta}", tr!(word)),
+            None => meta,
         };
         // What a click does: from the file, the agent's own screen; from an agent's answer, a Thread (or the agent's own screen, where it has
         // one here). Which of the two is asked when the click is made (`session_default_go`): a screen is a fact of the disk, and a row is drawn
@@ -1905,23 +1960,13 @@ impl Workspace {
         own_screen(product, id, |product| product.has_screen(local))
     }
 
-    /// The earlier session rows in the order the Sessions panel draws them (pinned first, then shown rest).
+    /// The earlier session rows in the order the Sessions panel draws them (pinned first, then shown rest; in groups, group by group, and none of a group that is folded).
     pub(super) fn shown_earlier_rows(&self, root: &Path, cx: &mut Context<Self>) -> Vec<(Item, Seen)> {
         let Some(cached) = self.cached_sessions(root, cx) else {
             return Vec::new();
         };
-        let card = &self.files.card;
-        let rows = &cached.rows;
-        let items = &cached.items;
-        let filter = &cached.filter;
-        let arranged = &cached.arranged;
-        let shown_rest = &arranged.rest[..rest_shown(card.more, filter, arranged.rest.len())];
-        arranged
-            .pinned
-            .iter()
-            .chain(shown_rest.iter())
-            .filter_map(|&at| Some((items.get(at)?.clone(), rows.get(at)?.clone())))
-            .collect()
+        let (rows, items) = (&cached.rows, &cached.items);
+        self.earlier_layout(&cached).rows.iter().filter_map(|&at| Some((items.get(at)?.clone(), rows.get(at)?.clone()))).collect()
     }
 
     /// Opens the Sessions panel if closed and puts keyboard focus on its session list, selecting the active pane's running row or the current pick. Where the sessions are
@@ -2136,6 +2181,9 @@ impl Workspace {
             let after_archive = lines.iter().position(|line| line.1 == "hide").map_or(lines.len(), |at| at + 1);
             lines.insert(after_archive, (tr!("Archive older sessions").to_string(), "archive-older".to_string(), SessionDo::ArchiveOlder));
         }
+        // The groups of the person's own stand under the pin: where the session goes is decided with how it is kept.
+        let after_pin = lines.iter().position(|line| line.1 == "pin").map_or(lines.len(), |at| at + 1);
+        lines.splice(after_pin..after_pin, self.session_group_lines(&item.key));
         // The words of the session as a document stand with the lines that copy: only for a session whose file is on this computer and of an agent whose files are read.
         if session_markdown::offered(&seen, local) {
             let after_copy = lines.iter().position(|line| line.1 == "copy-command").or_else(|| lines.iter().position(|line| line.1 == "copy-id")).map_or(lines.len(), |at| at + 1);
@@ -2257,6 +2305,9 @@ impl Workspace {
                 }
             }
             SessionDo::CopyMarkdown => self.copy_session_markdown(seen, cx),
+            SessionDo::Move(n) => self.move_session_to_group(&item.key, n, cx),
+            SessionDo::MoveNew => self.move_session_to_new_group(&item.key, window, cx),
+            SessionDo::MoveOut => self.mark_session(&item.key, Edit::Group(None), cx),
         }
         cx.notify();
     }
@@ -2287,6 +2338,9 @@ impl Workspace {
             .collect::<Vec<_>>()
             .join(", ");
         out.push_str(&format!("sessions chips: {chips}\n"));
+        if !filter.prs.is_empty() {
+            out.push_str(&format!("sessions pr filter: {}\n", filter.prs.iter().map(|pick| pick.key()).collect::<Vec<_>>().join(",")));
+        }
         let arranged = &cached.arranged;
         out.push_str(&format!(
             "sessions listed: {} ({} pinned, {} more archived)\n",
@@ -2307,10 +2361,19 @@ impl Workspace {
         if arranged.untitled > 0 {
             out.push_str(&format!("sessions no title: {}\n", untitled_foot_words(arranged.untitled, filter.untitled)));
         }
-        for (ix, &at) in arranged.pinned.iter().chain(arranged.rest.iter()).enumerate() {
+        // The groups, said only where the list is in groups, so that every other report is what it was. In groups the rows are told in the order they are drawn
+        // (so that a number is the number of the row's probe), and the ones that are not drawn (a folded group, the rest behind `More sessions`) after them.
+        let layout = self.earlier_layout(&cached);
+        self.describe_groups(out, &layout);
+        let flat = arranged.pinned.iter().chain(arranged.rest.iter()).copied();
+        let told: Vec<usize> = if layout.grouped() { layout.rows.iter().copied().chain(flat.filter(|at| !layout.rows.contains(at))).collect() } else { flat.collect() };
+        for (ix, &at) in told.iter().enumerate() {
             let item = &items[at];
             let mark = card.marks.get(&item.key);
             let noted = self.session_note(&item.key).map(|note| format!(" note \"{note}\"")).unwrap_or_default();
+            let group = card.marks.group_of(&item.key).map(|group| format!(" {DUMP_GROUP} \"{}\"", group.name)).unwrap_or_default();
+            let pr = Pick::of(item.pr);
+            let pr = if pr == Pick::Without { String::new() } else { format!(" {DUMP_PR} {}", pr.key()) };
             // The line under the title for `list_rows = "with_model"` (`model_rows.rs`), said only then so that every other report is what it was.
             let model_line = if self.config.list_rows.shows_model() {
                 let digest = match &cached.rows[at] {
@@ -2322,7 +2385,7 @@ impl Workspace {
                 String::new()
             };
             out.push_str(&format!(
-                "session {ix}: {}{}{} \"{}\" ({}, {}){noted}{model_line}\n",
+                "session {ix}: {}{}{} \"{}\" ({}, {}){group}{pr}{noted}{model_line}\n",
                 if mark.is_some_and(|mark| mark.pinned) { "pinned " } else { "" },
                 match card.marks.standing(&item.key, item.at) {
                     Standing::Archived => "archived ",
@@ -2351,6 +2414,7 @@ mod tests {
             cwd: PathBuf::from(cwd),
             at: Some(UNIX_EPOCH + Duration::from_secs(secs)),
             untitled: false,
+            pr: None,
         }
     }
 
@@ -2894,3 +2958,18 @@ mod session_bulk_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_markdown_tests.rs"]
 mod session_markdown_tests;
+
+// The list in groups (`Group by` in the funnel): a head over each group, a fold, and the order of the groups.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_grouping_tests.rs"]
+mod session_grouping_tests;
+
+// The groups that a person makes himself: from the menu of a row, in the head, by dragging a row onto a head.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_mine_tests.rs"]
+mod session_mine_tests;
+
+// The state of the pull request of a session's branch: the word on its row and the funnel's lines that list the sessions in a state.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_prs_tests.rs"]
+mod session_prs_tests;

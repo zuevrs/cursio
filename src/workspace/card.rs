@@ -29,6 +29,11 @@ mod session_note_rows;
 /// How a session was archived before a press of Archive: what the line at the foot keeps, to put it back (`notice::Action::UndoArchive`).
 pub(in crate::workspace) use session_marks::Archiving;
 mod session_rows;
+// The list in groups (`Group by` in its funnel): what a group is made of and in which order they stand (`session_groups`), and how the window draws, folds and keeps them (`session_group_rows`).
+mod session_group_rows;
+mod session_groups;
+// The state of the pull request of the branch each session ran on: a word on the row and lines of the funnel (`session_prs`).
+mod session_prs;
 // A run of the Sessions list put away, or marked read, with one press: `Archive older sessions`, `Archive all` and `Mark all as read` (b3703, b3704).
 mod session_bulk;
 // `Copy session as markdown`: what an earlier session said, read from the file of its agent, put on the clipboard as the document of a Thread (b3702).
@@ -202,6 +207,14 @@ pub(super) struct Card {
     chips: std::collections::BTreeSet<String>,
     /// The list is of all folders and not of the project that is shown. Kept with the layout.
     all_folders: bool,
+    /// How the list is put in groups: the way, the order of the groups and which are folded to their head (`session_groups`). Kept with the layout.
+    groups: session_groups::View,
+    /// Where the sessions ran (their project, and what kind of folder it is), read from the disk once for each folder (`session_group_rows`).
+    places: std::cell::RefCell<HashMap<PathBuf, session_groups::Where>>,
+    /// The state of the pull request of the branch each session ran on, asked of GitHub in the background (`session_prs`).
+    prs: session_prs::Prs,
+    /// The states of pull request that the list is cut to, chosen in the funnel: none is every session.
+    pr_picks: std::collections::BTreeSet<session_prs::Pick>,
     /// The sessions that were archived are listed too, dimmed (the fold at the foot of the list is open).
     show_archived: bool,
     /// The sessions with no title are listed too, among the others by time (the fold `No title (N)` is open; `design26_sessions_door` s2).
@@ -317,6 +330,8 @@ enum NameFor {
     Tab(u64),
     /// The note on a session (by `sessions::name_key`): the line under its title.
     Note(String),
+    /// A group of the person's own in the Sessions list (by its id in the marks): its name, typed in its head.
+    Group(String),
 }
 
 /// The name that is being typed, and what it is for.
@@ -356,6 +371,17 @@ impl Card {
     /// What the layout keeps of the list of sessions.
     pub(super) fn list_saved(&self) -> (bool, Vec<String>) {
         (self.all_folders, self.chips.iter().cloned().collect())
+    }
+
+    /// How the list of sessions was put in groups when the layout was kept.
+    pub(super) fn with_groups(mut self, saved: &crate::config::SessionGroups) -> Card {
+        self.groups = session_groups::View::from_saved(saved);
+        self
+    }
+
+    /// What the layout keeps of the groups of the list: nothing for a list that is as it begins.
+    pub(super) fn groups_saved(&self) -> crate::config::SessionGroups {
+        self.groups.saved()
     }
 
     /// For how long the Used block of the Subscriptions page was told when the layout was kept: the last 30 days (true), or the last 7.
@@ -1247,6 +1273,7 @@ impl Workspace {
             let sessions_root = self.sessions_root().unwrap_or_else(|| root.clone());
             self.card_read_marks(cx);
             self.card_read_earlier(&sessions_root, cx);
+            self.card_read_prs(&sessions_root, cx);
             self.card_hear_agents(&sessions_root, cx);
             // What runs is read for the body in the list of tabs too: it draws no group `Running` (his A904), but a session that runs and that no pane holds is no row of its
             // earlier ones while it runs (`earlier_all`), and the readers are what says which they are.
@@ -1857,6 +1884,7 @@ impl Workspace {
             // A name that is there shows what an empty one does once it is cleared; a note's hint is its own (an empty note takes the note away).
             let hint = match (&target_for_hint, current.is_empty()) {
                 (NameFor::Note(_), _) => session_note_rows::ADD_NOTE,
+                (NameFor::Group(_), _) => tr!("Name the group"),
                 (_, true) => "Name it",
                 (NameFor::Session(_), false) => crate::tabs::SESSION_NAME_CLEARED,
                 (_, false) => crate::tabs::TAB_NAME_CLEARED,
@@ -1888,6 +1916,8 @@ impl Workspace {
                 }
                 // A note with nothing in it takes the note away (`session_notes::clean`).
                 NameFor::Note(key) => self.write_session_note(&key, crate::session_notes::clean(&typed), cx),
+                // A name with nothing in it leaves the group's own name: a group has to be called something.
+                NameFor::Group(id) => self.rename_group(&id, &typed, cx),
             }
             self.touch(cx);
         }
@@ -1905,7 +1935,7 @@ impl Workspace {
         };
         let gone = match &naming.target {
             NameFor::Tab(id) => !self.tabs.iter().any(|tab| tab.id == *id),
-            NameFor::Session(_) | NameFor::Note(_) => false,
+            NameFor::Session(_) | NameFor::Note(_) | NameFor::Group(_) => false,
         };
         // The panel of the sessions is not open any more, or the keyboard is elsewhere.
         if gone || !self.files.sessions.open || !naming.field.read(cx).focus.is_focused(window) {

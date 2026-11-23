@@ -171,8 +171,8 @@ fn notes_with(agent_key: &str, text: &str) -> Notes {
 #[test]
 fn the_sessions_search_looks_through_the_notes_and_a_note_of_another_computer_is_not_looked_through() {
     let items = vec![
-        Item { key: "claude:a1".into(), agent: "Claude Code".into(), title: "Fix the loader".into(), cwd: PathBuf::from("/work/api"), at: None, untitled: false },
-        Item { key: "claude:a2".into(), agent: "Claude Code".into(), title: "Add the cache".into(), cwd: PathBuf::from("/work/api"), at: None, untitled: false },
+        Item { key: "claude:a1".into(), agent: "Claude Code".into(), title: "Fix the loader".into(), cwd: PathBuf::from("/work/api"), at: None, untitled: false, pr: None },
+        Item { key: "claude:a2".into(), agent: "Claude Code".into(), title: "Add the cache".into(), cwd: PathBuf::from("/work/api"), at: None, untitled: false, pr: None },
     ];
     let notes = notes_with("claude:a2", "waiting for the review of the migration");
     let search = |words: &str, machine: Option<&str>| {

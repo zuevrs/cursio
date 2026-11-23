@@ -7712,6 +7712,33 @@ pub struct ListTab {
     pub opened: Option<u64>,
 }
 
+/// How the list of sessions was put in groups: the way it is grouped by, whether the groups stand in the order the person gave them, that order for each way, and
+/// the groups that were folded to their head. What a group is made of is `workspace::card::session_groups`; here are only the words that are kept. A list that is
+/// as it begins keeps nothing.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct SessionGroups {
+    /// "project", "folder", "updated", "status", "environment" or "agent"; empty is no groups. A word that this build does not know is no groups.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub by: String,
+    /// The groups stand in the order the person gave them and not by what was written to last.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub by_hand: bool,
+    /// The order the person gave, for each way (by its word): the ids of the groups, the first at the top.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub order: std::collections::BTreeMap<String, Vec<String>>,
+    /// The ids of the groups that are folded to their head. Its word is not `folded`: the layout has a list of that name for the tabs of the strip.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub collapsed: Vec<String>,
+}
+
+impl SessionGroups {
+    /// Nothing of it is kept: the list is as it begins.
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct State {
@@ -7780,6 +7807,9 @@ pub struct State {
     /// The agents the list of sessions was narrowed to (by name, as the chips of the list say them).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub session_chips: Vec<String>,
+    /// How the list of sessions was put in groups, and which groups were folded or ordered by hand. Not said: no groups.
+    #[serde(skip_serializing_if = "SessionGroups::is_default")]
+    pub session_groups: SessionGroups,
     /// The projects whose tabs were folded into one chip in the strip (their root folders).
     #[serde(skip_serializing_if = "Vec::is_empty", serialize_with = "folders_as_text")]
     pub folded: Vec<std::path::PathBuf>,
@@ -9796,6 +9826,12 @@ mod tests {
             session_names: [("claude:5f2c".to_string(), "the parser rewrite".to_string())].into(),
             session_all: true,
             session_chips: vec!["claude".into(), "omp".into()],
+            session_groups: SessionGroups {
+                by: "agent".into(),
+                by_hand: true,
+                order: [("agent".to_string(), vec!["agent:omp".to_string(), "agent:claude".to_string()])].into(),
+                collapsed: vec!["agent:claude".into()],
+            },
             folded: vec!["/Users/me/code/other".into()],
             strip_scope: Some("/Users/me/code/app".into()),
             screen_first: true,
@@ -9982,6 +10018,12 @@ mod tests {
         assert!(text.contains(r#""session_chips":["claude","omp"]"#));
         let plain = serde_json::to_string(&State { session_all: false, session_chips: Vec::new(), ..state.clone() }).unwrap();
         assert!(!plain.contains("session_all") && !plain.contains("session_chips"));
+        // The groups of the list are written as the way, the order the person gave and the folded ones, and a list as it begins writes no key; a word of
+        // a newer build that this one does not know is read as it is and does no harm (`workspace/card/session_groups.rs` turns it into no groups).
+        assert!(text.contains(r#""session_groups":{"by":"agent","by_hand":true,"order":{"agent":["agent:omp","agent:claude"]},"collapsed":["agent:claude"]}"#), "{text}");
+        assert!(!serde_json::to_string(&State { session_groups: SessionGroups::default(), ..state.clone() }).unwrap().contains("session_groups"));
+        assert!(serde_json::from_str::<State>(r#"{"server_id":7,"active":0,"tabs":[]}"#).unwrap().session_groups.is_default());
+        assert_eq!(serde_json::from_str::<State>(r#"{"server_id":7,"active":0,"tabs":[],"session_groups":{"by":"colour","later":1}}"#).unwrap().session_groups.by, "colour");
         // The projects that were folded likewise.
         assert!(text.contains(r#""folded":["/Users/me/code/other"]"#));
         // (`sessions_folded` has the word in it too, so the key is looked for with its quotes.)

@@ -175,6 +175,7 @@ impl Workspace {
                     sessions,
                     card: card::Card::saved(state.files_view.as_deref(), state.session_names.clone())
                         .with_list(state.session_all, &state.session_chips)
+                        .with_groups(&state.session_groups)
                         .with_usage(state.usage_month),
                     ..FilesPanel::default()
                 }
