@@ -108,3 +108,43 @@ fn going_back_to_drawn_draws_the_programs_again_and_a_test_thread_has_its_own_se
     });
     assert_eq!(shell_icons(), ShellIcons::Drawn);
 }
+
+#[test]
+fn themed_draws_the_programs_as_drawn_does_and_changes_only_the_paint() {
+    let _back = Drawn;
+    set_shell_icons(ShellIcons::Themed);
+    assert_eq!(shell_icons(), ShellIcons::Themed);
+    let shell = badge(Face::Glyph(crate::assets::PROMPT), GREY, Look::Idle, false);
+    for (process, want) in PROGRAMS {
+        assert_eq!(picture_of(&head_tile(Some(&shell), process).face), want, "{process:?}: the picture is the program's");
+        assert_eq!(picture_of(&head_tile(None, process).face), want, "{process:?} with no badge");
+    }
+}
+
+/// `themed` (b3173): the picture of a program is drawn in the look's accent on the quiet tile, read on it as every colour of a mark is; the picture of the program that a person chose, an agent's own mark and the tile where the
+/// colour is taken away (`tab_icon_colour`) are what they are under `drawn`. A relation between the paint and the look's own numbers, not a number of a look.
+#[test]
+fn themed_paints_a_programs_picture_in_the_accent_of_the_look_and_leaves_what_was_chosen_and_the_agents_as_they_are() {
+    use crate::theme::{Theme, contrast, schemes};
+    use crate::widgets::{Place, READS, card_painted, quiet_tile};
+    let _back = Drawn;
+    let place = Place::square(24.0, 6.0);
+    let program = Face::Glyph(programs::CRATE);
+    let chosen = Tint { rgb: TINTS[0].1, chosen: true };
+    let claude = Face::Logo("cursio/logo-claude.svg");
+    for scheme in schemes::all() {
+        let theme = Theme::from_scheme(scheme);
+        let at = |icons: ShellIcons, tint: Tint, face: &Face, colour: bool| {
+            set_shell_icons(icons);
+            card_painted(place, tint, face, colour, theme)
+        };
+        let themed = at(ShellIcons::Themed, GREY, &program, true);
+        assert_eq!(themed.plate, quiet_tile(theme), "{}: the quiet tile of the look", scheme.name);
+        assert!(contrast(themed.on, themed.plate) >= READS, "{}: the picture is seen on its tile", scheme.name);
+        assert_eq!(themed, at(ShellIcons::Themed, GREY, &Face::Glyph(crate::assets::PROMPT), true), "{}: the prompt is a program's picture too", scheme.name);
+        assert_eq!(at(ShellIcons::Themed, GREY, &program, false), crate::widgets::Painted::muted(theme), "{}: where the colour is taken away it is the muted tile", scheme.name);
+        assert_eq!(at(ShellIcons::Themed, chosen, &program, true), at(ShellIcons::Drawn, chosen, &program, true), "{}: a picture a person chose is the same", scheme.name);
+        let agent = Tint { rgb: auto_rgb("Claude Code"), chosen: false };
+        assert_eq!(at(ShellIcons::Themed, agent, &claude, true), at(ShellIcons::Drawn, agent, &claude, true), "{}: an agent's own mark is the same", scheme.name);
+    }
+}

@@ -63,7 +63,7 @@ pub(super) const COLOUR_ROW: (&str, &str, &str) = (
 pub(super) const SHELL_ROW: (&str, &str, &str) = (
     "Shell icons",
     "Plain is one prompt for every tab with no agent",
-    "shell icons drawn plain program picture cargo node git editor tmux prompt quiet tab no agent strip list pane head",
+    "shell icons drawn plain themed program picture cargo node git editor tmux prompt quiet tab no agent strip list pane head",
 );
 
 impl SettingsView {

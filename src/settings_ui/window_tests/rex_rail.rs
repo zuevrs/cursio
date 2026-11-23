@@ -219,8 +219,13 @@ fn the_choice_of_shell_icons_stands_after_the_tab_icon_colour_says_what_plain_do
     let (colour, drawn_box, plain_box) = (boxes.at("select-tab-icon-colour"), boxes.at("shell-icons-drawn"), boxes.at("shell-icons-plain"));
     assert!(colour.bottom() <= drawn_box.y + 1.0 && drawn_box.x < plain_box.x, "the choice is under the colour's: {colour:?} {drawn_box:?} {plain_box:?}");
     click(cx, handle, "shell-icons-plain");
+    click(cx, handle, "shell-icons-themed");
     click(cx, handle, "shell-icons-drawn");
-    assert_eq!(*picked.borrow(), [Pick::ShellIcons(ShellIcons::Plain), Pick::ShellIcons(ShellIcons::Drawn)], "each press says only its own key");
+    assert_eq!(
+        *picked.borrow(),
+        [Pick::ShellIcons(ShellIcons::Plain), Pick::ShellIcons(ShellIcons::Themed), Pick::ShellIcons(ShellIcons::Drawn)],
+        "each press says only its own key"
+    );
 }
 
 #[gpui_kit::test]

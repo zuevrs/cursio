@@ -1915,13 +1915,15 @@ impl TabIconColour {
 
 /// How a pane with no agent in it is drawn on its tab and at the head of the pane (`shell_icons`, `build117` t5): `drawn` is the picture of
 /// the program in front of it (cargo, node, git, an editor ...; build101), as it was, and `plain` is the one quiet prompt of a shell for every
-/// pane that has no agent. What an agent or a person gave to a pane is left as it is by both.
+/// pane that has no agent. `themed` (b3173, Rex's `Use theme accent`) is the picture of `drawn` in the look's own accent, on the quiet tile of the look, where `drawn` is the grey of nobody's colour.
+/// What an agent or a person gave to a pane is left as it is by all three. New words go at the END, so that no number of a variant moves.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum ShellIcons {
     #[default]
     Drawn,
     Plain,
+    Themed,
 }
 
 impl ShellIcons {
@@ -1930,6 +1932,7 @@ impl ShellIcons {
         match self {
             ShellIcons::Drawn => "drawn",
             ShellIcons::Plain => "plain",
+            ShellIcons::Themed => "themed",
         }
     }
 }
@@ -5275,8 +5278,8 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # tabs_fill = false
 
 # How a tab, and the head of a pane, draws a pane that has no agent in it: "drawn" (the picture of the program that runs in
-# it: cargo, node, git, an editor ...) or "plain" (one quiet prompt for all of them). An agent's own icon, and a picture or a
-# colour that was chosen for a pane, are left as they are.
+# it: cargo, node, git, an editor ...), "plain" (one quiet prompt for all of them) or "themed" (the picture of the program,
+# in the accent of the look). An agent's own icon, and a picture or a colour that was chosen for a pane, are left as they are.
 # shell_icons = "drawn"
 
 # What stands behind the room of an empty Thread, before its first message: "glyphs" (a field of letters and digits in the

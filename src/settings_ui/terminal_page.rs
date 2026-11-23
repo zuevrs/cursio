@@ -369,10 +369,10 @@ impl SettingsView {
             Pick::TabIconColour,
             cx,
         );
-        // How a pane that has no agent in it is drawn on its tab: as its program, or as one quiet prompt.
+        // How a pane that has no agent in it is drawn on its tab: as its program, as one quiet prompt, or as its program in the accent of the look (b3173).
         let shell_icons = self.segments(
             "shell-icons",
-            &[(tr!("Drawn"), config::ShellIcons::Drawn), (tr!("Plain"), config::ShellIcons::Plain)],
+            &[(tr!("Drawn"), config::ShellIcons::Drawn), (tr!("Plain"), config::ShellIcons::Plain), (tr!("Themed"), config::ShellIcons::Themed)],
             config.shell_icons,
             Pick::ShellIcons,
             cx,
