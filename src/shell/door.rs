@@ -34,6 +34,23 @@ impl Shell {
         }
     }
 
+    /// A `cursio://` link that the system handed over (`deeplink`), read already. The window comes to the front, as it does for a folder, and the link is done in this Mac's window: a
+    /// server fills the form that adds one in Customize, which the person reads and presses; any other link opens a Thread of its own with the words on its line
+    /// (`Workspace::open_link`), and a link that was refused is said there in a sentence. Nothing is sent, run or saved by the link itself.
+    pub fn link_handed_over(&mut self, handed: crate::deeplink::Handed, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_this_mac(window, cx);
+        match handed {
+            Ok(crate::deeplink::Link::Server { name, first, second }) => {
+                // Asked on the servers' pill: the sheet that is open already stays open (asked with no pill, the key that opens it would put it away).
+                self.open_customize(Some(crate::vendors::customize::Kind::Servers), None, window, cx);
+                if let Some(settings) = self.settings_view() {
+                    settings.update(cx, |settings, cx| settings.fill_server_form(&name, &first, &second, window, cx));
+                }
+            }
+            handed => self.local().update(cx, |workspace, cx| workspace.open_link(handed, window, cx)),
+        }
+    }
+
     /// The tab that has the pane to the front, in this Mac's window.
     pub fn go_to_pane_asked(&mut self, pane: u32, window: &mut Window, cx: &mut Context<Self>) -> Said {
         let said = self.local().update(cx, |workspace, cx| workspace.go_to_pane(pane, window, cx));

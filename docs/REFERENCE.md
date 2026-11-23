@@ -71,6 +71,16 @@ The link is made only for a Cursio that stands in `/Applications` or `~/Applicat
 
 In Finder, a folder's Services menu has Open in Cursio, which opens the folder as a tab as Open Folder... does. A folder dropped on the Cursio icon in the Dock, and `open -a Cursio FOLDER`, do the same. If the entry is not in the menu, System Settings, Keyboard, Keyboard Shortcuts, Services lists it under Files and Folders, where it can be switched on.
 
+### Opening Cursio from a link
+
+On a Mac, a link that begins with `cursio://` (in a page, a message or a README) opens Cursio and does one of three things. None of them sends, runs or saves anything: the words are put where you read them and press the key yourself.
+
+- `cursio://prompt?text=WORDS` opens a new Thread with the words on its line.
+- `cursio://review?url=ADDRESS` opens a new Thread that asks for the review of a pull request; the address is the page of the pull request on GitHub, and no other site is taken.
+- `cursio://mcp?name=NAME&command=PROGRAM+WORDS` opens Customize on the form that adds an MCP server, filled in and not added. A server that is reached has `url=ADDRESS` (a web address) in the place of `command=`, and `env=NAME%3DVALUE+NAME2%3DVALUE2` is its environment or its headers. The name is the one the library keeps it under: lowercase letters, digits and hyphens.
+
+The words of a link are written as a web address writes them (`%20` or `+` for a space). A link that asks for anything else, is longer than 100,000 bytes, has words of more than 8,000 characters (2,000 for a line of a server), gives a field twice, or hides something in its words (a control character, a mark that turns a line round, an invisible letter) opens nothing, and a sentence in the corner of the pane in front says why. A `cursio://` address that is only written in a page or in the output of a program is not opened by a click in Cursio.
+
 ## Settings
 
 Every on and off switch of the Terminal and Notifications pages is also a command of the palette (`⌘P`): type `set`, a space and some words of the switch, and the list shows `Enable ...` or `Disable ...` for each switch that the words find, named by what the switch is now (`Enable done sound`, `Disable visual bell`). Return sets it, and a Settings window that is open shows the change at once. A switch that hangs under another that is off says so under its name and changes nothing.

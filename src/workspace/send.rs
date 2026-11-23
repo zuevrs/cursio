@@ -421,7 +421,7 @@ impl Workspace {
 
     /// Puts `text` on the line of the thread in `pane`, which was only just started: the pane has no field until the program in it begins to
     /// tell a conversation, so the words wait for it (a minute and a half at the most, then the foot line says the thread did not start).
-    fn put_on_line_when_up(&mut self, pane: PaneId, text: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn put_on_line_when_up(&mut self, pane: PaneId, text: String, window: &mut Window, cx: &mut Context<Self>) {
         let text = if text.ends_with('\n') { text } else { format!("{text} ") };
         cx.spawn_in(window, async move |this, cx| {
             let began = Instant::now();

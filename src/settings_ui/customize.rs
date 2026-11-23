@@ -269,6 +269,19 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// A `cursio://` link that carries an MCP server (`deeplink`): the form that adds one is drawn and holds what the link said, and nothing is added. The keyboard goes to the
+    /// search of the sheet and not to a line of the form, so that a Return that was already on its way does not add what the person has not read yet.
+    pub fn fill_server_form(&mut self, name: &str, first: &str, second: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.customize_door_pressed(Door::AddServer, window, cx);
+        for (field, text) in self.library.fields().into_iter().zip([name, first, second]) {
+            field.update(cx, |field, cx| {
+                field.clear(window, cx);
+                field.type_text(text, window, cx);
+            });
+        }
+        self.take_keyboard(window, cx);
+    }
+
     /// The Computer that the front tab runs on, which the window gives when it opens the page: the files drawn are this Mac's.
     pub fn customize_set_computer(&mut self, computer: Option<String>, cx: &mut Context<Self>) {
         self.customize.computer = computer;
@@ -1030,3 +1043,5 @@ mod tests;
 mod search_clear_tests;
 #[cfg(test)]
 mod text_folding_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod link_form_tests;

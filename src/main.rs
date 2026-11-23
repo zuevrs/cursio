@@ -1245,6 +1245,13 @@ mod window_capture;
 // What goes along with a capture of a window: the app, the title of the window and, where it was switched on, the words that it shows (b2604).
 #[cfg(feature = "gui")]
 mod glimpse;
+// The `cursio://` links that the system hands to the app (`b3637`): the words of a prompt for a new Thread, a pull request to review, and an MCP server for the form of Customize that adds one.
+#[cfg(feature = "gui")]
+mod deeplink;
+#[cfg(all(test, feature = "gui"))]
+mod deeplink_tests;
+#[cfg(all(test, feature = "gui"))]
+mod open_paths_links_tests;
 
 #[cfg(test)]
 mod tests {

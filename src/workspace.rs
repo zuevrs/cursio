@@ -1080,6 +1080,9 @@ mod head_at_rest_cards_tests;
 // Russian table, and no name that a machine reads put behind the language in the slice's 38 files.
 #[cfg(test)]
 mod language_a_tests;
+// What the window does for a `cursio://` link (`b3637`, `deeplink`): a Thread of its own opens with the words on its line, or the reason is said in the corner of the pane.
+#[cfg(all(test, feature = "offscreen"))]
+mod open_link_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
