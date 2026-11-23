@@ -16,6 +16,9 @@ pub(super) fn pieces_of(items: &[Item]) -> Vec<Piece> {
         pieces.extend(match item {
             Item::Heading(word) => Some(Piece::Head(word.to_string())),
             Item::About(_) if after_heading => None,
+            // MENDED to the new fact (b3327, found by the lane's tables on 2026-11-24): the small picture that stands right under a head, with no label of its own (the tab's marks under
+            // `Icons`), is part of the head, as the line about it is: it says what the rows under it are about, and it is no form or list that stands between cards.
+            Item::Block { label, .. } if after_heading && label.is_empty() => None,
             Item::Row(row) | Item::Pointer(row) => Some(Piece::Row(row.title.to_string())),
             Item::Break => Some(Piece::Break),
             // A fold of rows is a card of its own; a fold that holds only a block (the Terminal page's history file) has no rows to count.
