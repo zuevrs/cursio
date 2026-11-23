@@ -921,9 +921,26 @@ impl ChatView {
                     cx.stop_propagation();
                 }
             }))
-            // Backspace at the start of the field takes back the chip of an earlier Thread, before the field would do nothing with it.
+            // The key that writes a line, at the end of an item of a list, begins the next item before the field would write a bare line (`list_on_enter`).
+            .capture_action(cx.listener(|this, action: &Enter, window, cx| {
+                if this.list_on_enter(action, window, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            // Backspace at the start of the field takes back a chip of the row over it, before the field would do nothing with it; so do the keys that delete to the start of
+            // the line or of the word, which have nothing before the start either (`take_back_chip`).
             .capture_action(cx.listener(|this, _: &Backspace, _, cx| {
-                if this.take_back_thread(cx) {
+                if this.take_back_chip(cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|this, _: &DeleteToBeginningOfLine, _, cx| {
+                if this.take_back_chip(cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|this, _: &DeleteToPreviousWordStart, _, cx| {
+                if this.take_back_chip(cx) {
                     cx.stop_propagation();
                 }
             }))
@@ -945,7 +962,9 @@ impl ChatView {
                     .disabled(!usable)
                     .xsmall()
                     .text_size(px(PROSE))
-                    .line_height(px(field::LINE)),
+                    .line_height(px(field::LINE))
+                    // What was chosen from the list of an `@` is one piece of the words, drawn as a chip (`view_chips`).
+                    .token(view_chips::chip_drawer(self.theme, cx.entity().downgrade(), self.field_chips.tips())),
             )
             // The quiet `Tab` key at the end of the first line while a prediction of the agent stands in the empty field (`suggest.rs`).
             .relative()

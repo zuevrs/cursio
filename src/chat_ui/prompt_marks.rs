@@ -928,3 +928,72 @@ pub(crate) fn url_of(copied: &str) -> Option<String> {
     let known = ["http://", "https://", "mailto:"].iter().any(|scheme| copied.len() > scheme.len() && copied.to_ascii_lowercase().starts_with(scheme));
     (known && !copied.contains(char::is_whitespace)).then(|| copied.to_string())
 }
+
+// ---- the address typed for a link ----------------------------------------------------------------------------------------------
+
+/// The endings of a name that is a file and not a country's: `readme.md` typed in the box of a link is a path, and `example.com` is a web address.
+const FILE_ENDINGS: [&str; 24] =
+    ["md", "txt", "rs", "toml", "json", "yaml", "yml", "js", "ts", "tsx", "jsx", "py", "go", "sh", "html", "css", "csv", "pdf", "png", "jpg", "jpeg", "gif", "svg", "lock"];
+
+/// The address that what is typed in the box of a link is, ready to go behind some words: what was typed with the spaces at its ends taken off. A name of a site with no scheme
+/// before it (`example.com/docs`) is given `https://`, and anything else (a scheme that is there already, a mail address, a path, an anchor) goes as it was typed. Nothing for
+/// words that are blank.
+pub(crate) fn typed_address(typed: &str) -> Option<String> {
+    let typed = typed.trim();
+    if typed.is_empty() {
+        return None;
+    }
+    let host = typed.split(['/', '?', '#']).next().unwrap_or(typed);
+    let labels: Vec<&str> = host.split('.').collect();
+    let ending = labels.last().copied().unwrap_or("");
+    let site = labels.len() > 1
+        && labels.iter().all(|label| !label.is_empty() && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+        && ending.len() >= 2
+        && ending.chars().all(|c| c.is_ascii_alphabetic())
+        && !FILE_ENDINGS.contains(&ending.to_ascii_lowercase().as_str());
+    let bare = site && !typed.contains(char::is_whitespace) && !typed.contains("://");
+    Some(if bare { format!("https://{typed}") } else { typed.to_string() })
+}
+
+// ---- a list that goes on -------------------------------------------------------------------------------------------------------
+
+/// What the key that begins another line does at the end of an item of a list: the next item begins, with the lead of this one (its spaces and quote marks) and the next number
+/// of an ordered list; an item with no words in it ends the list instead, and its marker is taken away. The words that stand after the caret go with the new item, as they do where
+/// the key splits a line in the middle. Nothing for a selection, for a caret that is on the marker itself, for a line that is no item (a dash with no space after it is none), and
+/// for a line of a block of code: the key is a plain line break there. The numbers that follow are not counted again: a list in Markdown is read from its first number.
+pub(crate) fn continue_list(text: &str, sel: Range<usize>) -> Option<Edit> {
+    let sel = clean(text, &sel);
+    if !sel.is_empty() {
+        return None;
+    }
+    let caret = sel.start;
+    let lines = line_ranges(text);
+    let row = line_of(&lines, caret);
+    if fence_of(&fences_of(text, &lines), row).is_some() {
+        return None;
+    }
+    let line = &lines[row];
+    let lead = lead_of(text, line);
+    let (kind, marker) = lead.marker.clone()?;
+    if !text[marker.end..line.end].starts_with([' ', '\t']) || caret < lead.words {
+        return None;
+    }
+    if text[lead.words..line.end].trim().is_empty() {
+        // The quote marks that stand before the marker stay: the quote goes on after the list.
+        let from = if lead.quotes == 0 { line.start } else { lead.marker_at };
+        return Some(Edit { range: from..line.end, insert: String::new(), select: from..from });
+    }
+    let next = match kind {
+        Marker::Bullet => text[marker].to_string(),
+        Marker::Ordered => {
+            let number = text[marker.start..marker.end - 1].parse::<u64>().ok()?;
+            format!("{}{}", number + 1, &text[marker.end - 1..marker.end])
+        }
+    };
+    let after = &text[caret..line.end];
+    let spaces = after.len() - after.trim_start_matches(' ').len();
+    let insert = format!("\n{}{next} ", &text[line.start..lead.marker_at]);
+    let at = caret + insert.len();
+    Some(Edit { range: caret..caret + spaces, insert, select: at..at })
+}
+

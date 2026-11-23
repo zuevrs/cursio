@@ -12,6 +12,18 @@ use super::*;
 /// What a frame that wanted the bar measured: a number for the words of the field, the selection, and where the field said that those words stand.
 type Measured = (u64, Range<usize>, Option<Bounds<Pixels>>);
 
+/// How wide the box of a link is, in design points, and how big the words of its line are.
+const LINK_BOX: f32 = 280.0;
+const LINK_TEXT: f32 = 13.0;
+
+/// The box of a link that is open over the words, in the place of the bar: the words that it is for (where they stand in the field) and the line that the address is typed in.
+/// It holds the subscriptions that keep the button that applies it in step with the line, and put the box away when the keyboard leaves the line.
+pub(super) struct LinkEditor {
+    words: Range<usize>,
+    field: Entity<Field>,
+    _watch: Vec<Subscription>,
+}
+
 /// What the bar over the field keeps from one frame to the next.
 #[derive(Default)]
 pub(super) struct FormatBar {
@@ -26,6 +38,8 @@ pub(super) struct FormatBar {
     drawn: Vec<Action>,
     /// What the last frame that wanted the bar measured: a number for the words of the field, the selection, and where the field said that those words stand.
     measured: std::cell::RefCell<Option<Measured>>,
+    /// The box of a link that stands in the bar's place while an address is typed for the selected words (`open_link_editor`).
+    link: Option<LinkEditor>,
 }
 
 impl ChatView {
@@ -41,25 +55,176 @@ impl ChatView {
         let edit = match (action.mark(), action.block()) {
             (Some(mark), _) => prompt_marks::toggle_mark(&text, selection, mark),
             (_, Some(block)) => prompt_marks::toggle_block(&text, selection, block),
-            _ => self.format_link(&text, selection, cx),
+            _ => self.format_link(&text, selection, window, cx),
         };
         let Some(edit) = edit else { return false };
+        self.write_edit(&edit, window, cx);
+        true
+    }
+
+    /// Writes an edit of the words of the field as ONE step of undo: the range that it replaces is selected, the new words take its place, and the selection that it asks for is
+    /// made.
+    fn write_edit(&mut self, edit: &prompt_marks::Edit, window: &mut Window, cx: &mut Context<Self>) {
         self.composer.update(cx, |field, cx| {
             field.set_selected_range(edit.range.clone(), cx);
             field.replace(edit.insert.clone(), window, cx);
             field.set_selected_range(edit.select.clone(), cx);
         });
-        true
     }
 
     /// The link command: the words that are in a link are taken out of it, and any other are put in one whose address is the one that was copied, if it is only a web
-    /// address or a mail address; with no such address the link is written with its parentheses empty and the caret in them.
-    fn format_link(&self, text: &str, selection: Range<usize>, cx: &App) -> Option<prompt_marks::Edit> {
+    /// address or a mail address; with no such address a box opens over the words for one to be typed or pasted (`open_link_editor`) and nothing is written until it is applied.
+    fn format_link(&mut self, text: &str, selection: Range<usize>, window: &mut Window, cx: &mut Context<Self>) -> Option<prompt_marks::Edit> {
         if prompt_marks::link_at(text, &selection).is_some() {
             return prompt_marks::unlink(text, selection);
         }
-        let address = cx.read_from_clipboard().and_then(|item| item.text()).and_then(|copied| prompt_marks::url_of(&copied)).unwrap_or_default();
+        let copied = cx.read_from_clipboard().and_then(|item| item.text()).and_then(|copied| prompt_marks::url_of(&copied));
+        let Some(address) = copied else {
+            // Words that a link cannot be put on (blank ones, a block of code, more than a line) get no box either.
+            if prompt_marks::set_link(text, selection.clone(), "").is_some() {
+                self.open_link_editor(selection, window, cx);
+            }
+            return None;
+        };
         prompt_marks::set_link(text, selection, &address)
+    }
+
+    /// ⌘V with only a web address or a mail address on the clipboard, over words that are selected in the field: the words become a link to it, as Cursor's field does, as ONE
+    /// step of undo with the words selected afterwards. At a caret, over words that are an address themselves, or over words that a link cannot be put on, the paste is the
+    /// field's own. Whether the key was this one's.
+    pub(super) fn paste_link(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let (text, selection) = {
+            let field = self.composer.read(cx);
+            (field.value().to_string(), field.selected_range())
+        };
+        let Some(address) = cx.read_from_clipboard().and_then(|item| item.text()).and_then(|copied| prompt_marks::url_of(&copied)) else { return false };
+        if selection.is_empty() || text.get(selection.clone()).is_none_or(|words| prompt_marks::url_of(words).is_some()) {
+            return false;
+        }
+        let Some(edit) = prompt_marks::set_link(&text, selection, &address) else { return false };
+        self.write_edit(&edit, window, cx);
+        true
+    }
+
+    // ---- the box of a link
+
+    /// The box of a link opens over the selected words, in the bar's place, with the keyboard in its line. What it applies is the typed address (`link_editor_apply`).
+    fn open_link_editor(&mut self, words: Range<usize>, window: &mut Window, cx: &mut Context<Self>) {
+        let theme = self.theme;
+        let field = cx.new(|cx| Field::new(tr!("Paste or type a link\u{2026}"), theme, LINK_TEXT, window, cx));
+        let focus = field.read(cx).focus.clone();
+        // The button that applies is lit while the line holds an address; and the keyboard that goes anywhere else (a press in the field, another tab) puts the box away.
+        let watch = vec![cx.subscribe(&field, |_, _, _: &FieldEvent, cx| cx.notify()), cx.on_blur(&focus, window, |this, window, cx| _ = this.close_link_editor(false, window, cx))];
+        self.format.link = Some(LinkEditor { words, field, _watch: watch });
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    /// The box of a link is put away, with the words still selected, and the keyboard goes back to the field unless it has gone somewhere else already. Whether a box was open.
+    pub(super) fn close_link_editor(&mut self, refocus: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.format.link.take().is_none() {
+            return false;
+        }
+        crate::probe::forget_named("chat-link-");
+        if refocus {
+            window.focus(&self.focus, cx);
+        }
+        cx.notify();
+        true
+    }
+
+    /// Enter in the box, or its button: the typed address goes behind the words as a link, as ONE step of undo, and the box is put away. A line with no address in it
+    /// leaves the box as it is.
+    fn link_editor_apply(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(link) = self.format.link.as_ref() else { return };
+        let Some(address) = prompt_marks::typed_address(link.field.read(cx).text()) else { return };
+        let text = self.composer.read(cx).value().to_string();
+        let edit = prompt_marks::set_link(&text, link.words.clone(), &address);
+        self.close_link_editor(true, window, cx);
+        if let Some(edit) = edit {
+            self.write_edit(&edit, window, cx);
+        }
+    }
+
+    /// What is typed in the box of a link while it is open, for a test to read.
+    pub fn link_box(&self, cx: &App) -> Option<String> {
+        self.format.link.as_ref().map(|link| link.field.read(cx).text().to_string())
+    }
+
+    /// The box of a link: a line for the address and the button that applies it, in a card like the bar's, over the words that it is for (under them where there is no room above),
+    /// as wide as `LINK_BOX`. Enter applies and Escape puts it away. It takes the bar's place while it is open.
+    fn link_editor_card(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let theme = self.theme;
+        let (words, field) = self.format.link.as_ref().map(|link| (link.words.clone(), link.field.clone()))?;
+        // The words are where the field drew them; where it has not drawn them there is nothing for the box to stand over.
+        let Some(bounds) = self.composer.read(cx).range_to_bounds(&words) else {
+            self.close_link_editor(true, window, cx);
+            return None;
+        };
+        let (x, y) = (f32::from(bounds.origin.x), f32::from(bounds.origin.y));
+        let (wide, high) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+        let (left, right) = (x.min(x + wide), x.max(x + wide));
+        let (top, bottom) = (y.min(y + high), y.max(y + high));
+        let over = Words { centre: (left + right) / 2.0, top, bottom };
+        let pane = self.spans.borrow().sides();
+        let size = (crate::scale::lens(LINK_BOX), crate::scale::lens(format_bar::height()));
+        let place = format_bar::place(over, size, pane, crate::scale::lens(S2), crate::scale::lens(format_bar::GAP));
+        let address = prompt_marks::typed_address(field.read(cx).text());
+        let view = cx.entity().downgrade();
+        let apply = named(
+            crate::controls::icon_button("chat-link-apply", assets::CHECK, theme)
+                .on(Tone::Floating)
+                .disabled(address.is_none())
+                .tip(tr!("Apply link"), Some(tr!("Enter")))
+                // A press of the pointer does not move the keyboard: the line keeps it, and the address that is typed in it.
+                .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+                .on_click(move |_: &ClickEvent, window, cx| {
+                    view.update(cx, |this, cx| this.link_editor_apply(window, cx)).ok();
+                }),
+            || "chat-link-apply".to_string(),
+        );
+        let line = named(
+            div()
+                .id("chat-link-input")
+                .flex_1()
+                .min_w_0()
+                .px(px(S1))
+                .child(field)
+                .tooltip(widgets::tip_rows_of(vec![(SharedString::from(tr!("Link URL")), None)], None, theme)),
+            || "chat-link-input".to_string(),
+        );
+        let card = bar_frame(&theme)
+            .occlude()
+            .w(px(LINK_BOX))
+            .gap(px(S1))
+            // A press on the box's own room is not a press on the Thread: it moves neither the keyboard nor the pane.
+            .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                window.prevent_default();
+                cx.stop_propagation();
+            })
+            // Enter and Escape are left to whoever holds the line (`Field`), as the find bar's are.
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                match event.keystroke.key.as_str() {
+                    "enter" => this.link_editor_apply(window, cx),
+                    "escape" => _ = this.close_link_editor(true, window, cx),
+                    _ => return,
+                }
+                cx.stop_propagation();
+            }))
+            .child(line)
+            .child(apply);
+        let corner = if place.below { Anchor::TopLeft } else { Anchor::BottomLeft };
+        Some(
+            deferred(
+                anchored()
+                    .position(point(crate::scale::raw(place.left), crate::scale::raw(place.line)))
+                    .anchor(corner)
+                    .snap_to_window_with_margin(px(S2))
+                    .child(named(card, || "chat-link-editor".to_string())),
+            )
+            .with_priority(2)
+            .into_any_element(),
+        )
     }
 
     /// A press that is the key of a formatting command, while the keyboard is in the field and no list of offers is open over it. The keys are the ones
@@ -74,10 +239,30 @@ impl ChatView {
         true
     }
 
+    /// A key that begins another line (Shift and Return, and Return where the settings send with Command and Return), with the caret at the end of an item of a list in the
+    /// field: the next item begins, or an item with no words ends the list (`prompt_marks::continue_list`), as ONE step of undo. Whether the key was the list's; where it was
+    /// not, the field writes its plain line break as it always did, and the Return that sends is none of this.
+    pub(super) fn list_on_enter(&mut self, action: &Enter, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let makes_a_line = action.shift || (!action.secondary && self.send_choice.with == crate::config::SendWith::CommandReturn);
+        if !makes_a_line || self.offering.is_some() {
+            return false;
+        }
+        let (text, selection) = {
+            let field = self.composer.read(cx);
+            (field.value().to_string(), field.selected_range())
+        };
+        let Some(edit) = prompt_marks::continue_list(&text, selection) else { return false };
+        self.write_edit(&edit, window, cx);
+        true
+    }
+
     /// A button of the bar was used, by the pointer or by Enter or Space: the command is run, and the keyboard is the field's again where a key had put it on the button.
     fn format_pressed(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
         self.format_field(action, window, cx);
-        window.focus(&self.focus, cx);
+        // The box of a link has the keyboard when this press opened it: it is not taken back for the field.
+        if self.format.link.is_none() {
+            window.focus(&self.focus, cx);
+        }
         cx.notify();
     }
 
@@ -197,6 +382,12 @@ impl ChatView {
     /// each lit while it is on for all of the words. It is one list of step 1 like the bar over a selection of the Thread (`bar_frame`), over the words, and under them where
     /// there is no room above; it stays inside the pane that the field is in, and gives up its last groups where the pane is too narrow for all three (their keys stay).
     pub(super) fn format_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        // The box of a link takes the bar's place while it is open.
+        if self.format.link.is_some() {
+            self.format.drawn.clear();
+            crate::probe::forget_named("chat-format-");
+            return self.link_editor_card(window, cx);
+        }
         // Words that are no longer selected are forgotten by Escape too, as soon as a frame is drawn with a caret: the same words, selected again after it, have their bar.
         if self.composer.read(cx).selected_range().is_empty() {
             self.format.dismissed = None;

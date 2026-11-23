@@ -110,14 +110,16 @@ fn the_link_button_puts_the_copied_address_on_the_words_and_takes_the_link_away_
     .unwrap();
 }
 
+// Mended to the new fact by b3279: with no address copied the button wrote `[docs]()` with the caret in the parentheses; it now opens the box of a link and writes nothing
+// until an address is applied (`window_tests/link_editor.rs` has the box itself). A pin of what is written, not of a look.
 #[gpui_kit::test]
-fn the_link_button_has_empty_parentheses_for_words_when_what_was_copied_is_no_address(cx: &mut TestAppContext) {
+fn the_link_button_opens_the_box_for_the_address_when_what_was_copied_is_no_address(cx: &mut TestAppContext) {
     let (_guard, handle, view) = field_with(cx, "see docs now", 4..8);
     cx.update_window(handle, |_, window, cx| {
         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("just some words".to_string()));
         click_named(window, cx, "chat-format-link");
-        assert_eq!(view.read(cx).draft(cx), "see [docs]() now");
-        assert!(view.read(cx).composer.read(cx).selected_range().is_empty(), "the caret is in the parentheses, for the address");
+        assert_eq!(view.read(cx).draft(cx), "see docs now", "nothing is written until the address is applied");
+        assert_eq!(view.read(cx).link_box(cx).as_deref(), Some(""), "the box of a link is open, with its line empty");
     })
     .unwrap();
 }

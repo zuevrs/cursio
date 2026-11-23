@@ -210,3 +210,9 @@ mod port_watch;
 mod error_card_sentence;
 // Which pictures the gallery of a Thread lists: the ones it draws, newest first, each file once.
 mod gallery_pictures;
+// The address that is typed in the box of a link: a name of a site is given a scheme, a path or a name of a file is not (b3279).
+mod prompt_link_address;
+// The key that writes a line at the end of an item of a list: the next item, the next number, the lead of the line, and the end of the list at an empty item (b3280).
+mod prompt_lists_continue;
+// What a chip inside the words of the field is, apart from the window: which offers are chips, the name and the words of each, the token that tells it again, its tip (b3282).
+mod prompt_chips_model;

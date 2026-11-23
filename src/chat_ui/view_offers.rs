@@ -58,6 +58,9 @@ pub(super) fn list_frame(theme: &Theme, lift: f32) -> gpui_kit::Div {
         .elevated(theme, design::POP.list().popup())
 }
 
+/// How long the words of the field must have been left alone before a Backspace on the empty field is a press of its own and not the repeat of the held key that emptied it.
+const CHIPS_AFTER_TYPING: Duration = Duration::from_millis(300);
+
 impl ChatView {
     /// ⌘V with a picture on the clipboard (a screenshot) and no words: the picture goes along with the next message, as a
     /// file that is written for it, as a dropped picture does. Whether the key was the picture's; with words on the
@@ -67,10 +70,15 @@ impl ChatView {
     /// Files that were copied in the Finder (and folders) paste as their paths, where the person would otherwise get their names alone, except the pictures
     /// among them, which go along with the message as a dropped one does (`paste_files`): where the agent takes none, or the picture is too large, `attach` says
     /// so and the path is not pasted in its place. So are words that are the path of one picture and nothing else, with the picture's bytes beside them or not.
-    /// ⇧⌘V asks for the words as they are: the paths of all the files, and any words.
+    /// ⇧⌘V asks for the words as they are: the paths of all the files, and any words. A web address or a mail address that is all there is on the clipboard, pasted over
+    /// words that are selected, makes them a link to it (`paste_link`), unless ⇧⌘V asked for the words as they are.
     pub(super) fn paste_picture(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         // Read first and at once, so that the flag of ⇧⌘V never waits for a paste that is not this one.
         let as_text = paste_chip::taken_as_text();
+        // A pasted address over selected words is a link, here and on another computer alike.
+        if !as_text && self.paste_link(window, cx) {
+            return true;
+        }
         if !self.local {
             return false;
         }
@@ -498,14 +506,22 @@ impl ChatView {
         self.read_context(context::Want::Thread(Box::new(thread), tools), cx);
     }
 
-    /// Backspace at the very start of the field, with nothing selected, takes back the last chip of an earlier Thread: a chip is not a letter,
-    /// and this is the way to take it back with the keyboard. Anywhere else Backspace is the field's own. Whether the key was this one's.
-    pub(super) fn take_back_thread(&mut self, cx: &mut Context<Self>) -> bool {
+    /// Backspace at the very start of the field, with nothing selected, takes back a chip of the row over the field: with the field EMPTY the last one, whatever it is (a file, a
+    /// pill of what a mention read, a Thread), and with words in it the last chip of an earlier Thread, which is the one that stands before the words. A chip is not a letter,
+    /// and this is the way to take it back with the keyboard. Anywhere else Backspace is the field's own, and so is the key that empties the field when it is held: the repeat of
+    /// it, a moment after the last letter went, takes nothing (`CHIPS_AFTER_TYPING`). Whether the key was this one's.
+    pub(super) fn take_back_chip(&mut self, cx: &mut Context<Self>) -> bool {
         let composer = self.composer.read(cx);
         if composer.cursor() != 0 || !composer.selected_range().is_empty() {
             return false;
         }
-        let Some(at) = self.files.iter().rposition(|file| file.pill.as_ref().is_some_and(|pill| pill.kind == context::Kind::Thread)) else { return false };
+        let settled = self.last_typed.is_none_or(|at| widgets::now().saturating_duration_since(at) >= CHIPS_AFTER_TYPING);
+        let at = if composer.value().is_empty() && settled {
+            self.files.len().checked_sub(1)
+        } else {
+            self.files.iter().rposition(|file| file.pill.as_ref().is_some_and(|pill| pill.kind == context::Kind::Thread))
+        };
+        let Some(at) = at else { return false };
         self.detach(at, cx);
         true
     }
@@ -618,7 +634,10 @@ impl ChatView {
         // omp's settings are not put in the field: the word that was begun is taken away and the sheet opens (see `omp_settings`). An earlier
         // Thread is a chip and a block: no word of it stays in the field either.
         let said = if matches!(offer, Offer::Settings(_) | Offer::Thread(_)) { String::new() } else { offer.text() };
-        self.composer.update(cx, |composer, cx| composer.replace_text_in_range(Some(range), &said, window, cx));
+        // A mention that was chosen stands in the words as one chip that holds the same words (`write_chip`); what is no mention is written as it always was.
+        if !self.write_chip(&offer, word.range.clone(), window, cx) {
+            self.composer.update(cx, |composer, cx| composer.replace_text_in_range(Some(range), &said, window, cx));
+        }
         window.focus(&self.focus, cx);
         match &offer {
             Offer::File(path) => {
