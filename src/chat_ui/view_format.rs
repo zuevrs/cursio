@@ -9,6 +9,9 @@ use super::format_bar::{self, Action, Words};
 use super::prompt_marks;
 use super::*;
 
+/// What a frame that wanted the bar measured: a number for the words of the field, the selection, and where the field said that those words stand.
+type Measured = (u64, Range<usize>, Option<Bounds<Pixels>>);
+
 /// What the bar over the field keeps from one frame to the next.
 #[derive(Default)]
 pub(super) struct FormatBar {
@@ -22,7 +25,7 @@ pub(super) struct FormatBar {
     /// The buttons of the bar as the last frame drew them, which is what the arrows walk along; none where it was not drawn.
     drawn: Vec<Action>,
     /// What the last frame that wanted the bar measured: a number for the words of the field, the selection, and where the field said that those words stand.
-    measured: std::cell::RefCell<Option<(u64, Range<usize>, Option<Bounds<Pixels>>)>>,
+    measured: std::cell::RefCell<Option<Measured>>,
 }
 
 impl ChatView {
