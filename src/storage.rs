@@ -152,7 +152,7 @@ mod tests {
         put(&root, "images/deep/down/one.png", BIG);
         put(&root, "captures/one.png", BIG);
         put(&root, "browser/default/profile/cache", BIG);
-        put(&root, "person-web/webview2/cache", BIG);
+        put(&root, "person-web/engine/cache", BIG);
         put(&root, "state.json", BIG);
         put(&root, "logs/window.log", BIG);
         let usage = measure(&root);
