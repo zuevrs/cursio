@@ -4060,6 +4060,9 @@ impl Shell {
         self.set_over_fullscreen(on, window, cx);
         let words = if on {
             tr!("Over full-screen apps: on. The Dock icon is gone; Cursio is in the menu bar")
+        } else if cfg!(target_os = "macos") && !self.config.menubar.dock {
+            // The row `Show app icon` took the Dock icon away, and this switch does not give it back (`app_icon.rs`).
+            tr!("Over full-screen apps: off. Cursio stays in the menu bar")
         } else {
             tr!("Over full-screen apps: off. The Dock icon is back")
         };
