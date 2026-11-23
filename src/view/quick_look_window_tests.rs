@@ -56,8 +56,10 @@ fn what_is_scrolled_back_is_read_as_it_is_drawn(cx: &mut TestAppContext) {
     let (_scratch, root) = folder("ql-view-back");
     let pane = Pane::open(cx, 7303);
     pane.runs(cx, &root, None);
-    // A pane of the test keeps a hundred lines that went off the top, so sixty under the file's line leave it in what can be scrolled back to.
-    let filler: String = (0..60).map(|number| format!("line {number}\r\n")).collect();
+    // A pane of the test keeps a hundred lines that went off the top, so twenty more lines than the screen has rows under the file's line leave it in what can be scrolled back to. Mended to the new
+    // fact (the stack of the wave): the number of rows of the test window is what the window and the cell make of it, and sixty lines were no more than the rows once the cell was a little lower.
+    let rows = cx.update(|cx| pane.terminal.read(cx).term.lock().grid().screen_lines());
+    let filler: String = (0..rows + 20).map(|number| format!("line {number}\r\n")).collect();
     pane.show(cx, &format!("notes.md\r\n{filler}"));
     assert_eq!(seen(cx, &pane), Seen::Nothing { web: 0 }, "the file is far above the rows that are drawn");
 

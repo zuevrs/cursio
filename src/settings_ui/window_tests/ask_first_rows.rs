@@ -1,7 +1,8 @@
-//! The card `Ask first` of the General page (`ask_before_close_running`, `ask_before_unpin`, `ask_before_archive`): three switches under a word of their own, after the four rows that General had. Each is off
+//! The card `Ask first` of the General page (`ask_before_close_running`, `ask_before_unpin`, `ask_before_archive`): three switches under a word of their own, after the rows that General had. Each is off
 //! as the window comes, a press on it picks its key the other way from what the file says, and the page's search finds it. What a switch does to a press is the workspace's
 //! (`workspace/ask_first_tests.rs`, `workspace/card/ask_archive_tests.rs`).
 
+use super::cursor_rows::into_view;
 use super::*;
 
 /// The rows of the card, in the order the page draws them, with the name of each one's switch and the pick that it makes.
@@ -25,12 +26,14 @@ fn general_of(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Se
 }
 
 #[gpui_kit::test]
-fn the_card_stands_after_the_four_rows_of_general_under_its_own_word_and_its_switches_are_drawn(cx: &mut TestAppContext) {
+fn the_card_stands_after_the_rows_of_general_under_its_own_word_and_its_switches_are_drawn(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     let (heads, titles) = general_of(cx, handle, &view);
     assert_eq!(heads, ["Startup", "Ask first"], "a card of its own after the first, with a word over it");
-    assert_eq!(titles.len(), 7, "the four rows that General had, and the three of the card: {titles:?}");
-    assert_eq!(titles[4..], THE_THREE.map(|(title, _)| title), "the three, after the four, in the order of the card");
+    // Mended to the new fact (the stack of the wave): General has six rows before the card now (the language and `Hide emails and custom model names` came to the page while the pack was written),
+    // so the card is counted from the end of the page: the rows before it are four or more, and the last three are the card's.
+    assert!(titles.len() >= 7, "the rows that General had, and the three of the card: {titles:?}");
+    assert_eq!(titles[titles.len() - 3..], THE_THREE.map(|(title, _)| title), "the three, after the rows before them, in the order of the card");
     let boxes = drawn(cx, handle);
     for (title, probe) in THE_THREE {
         assert!(boxes.has(probe), "the switch of `{title}` is drawn: {:?}", boxes.0.keys().collect::<Vec<_>>());
@@ -46,6 +49,8 @@ fn a_press_on_each_switch_picks_its_key_the_other_way_from_what_the_file_says(cx
         for (text, press) in [("".to_string(), true), (format!("{} = true\n", keys[n]), false)] {
             let (_guard, handle, view) = settings_window(cx, Page::General, &Config::parse(&text).expect("the file is right"));
             let (picked, _listening) = listen(cx, &view);
+            // The page is longer than the window now (nine rows), so the switch is brought into view before it is pressed.
+            into_view(cx, handle, &view, probe);
             click(cx, handle, probe);
             assert_eq!(*picked.borrow(), [picks[n](press)], "`{title}` with {text:?}: a press picks the key {press}");
         }

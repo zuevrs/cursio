@@ -114,8 +114,10 @@ fn the_old_list_is_the_one_the_task_dumped() {
     // last line that was dumped before them is still the one that it always was, at the same place.
     // Mended again to the new fact in the split to the left: two lines more, `cmd-shift-left` for Split pane left in the Workspace and its quiet line in the Palette, each put where
     // the table binds it: 246 + 2 = 248 on its own, 275 + 2 = 277 on the stack, and the last line is still the one that it always was, two places later.
+    // Mended again to the new fact in the Undo of an archive: two lines more, `cmd-z` for Undo the last archive in the Workspace and its quiet line in the Palette, put after the gallery's
+    // where the table binds them: the stack of the wave had 275, so 275 + 2 = 277, and 277 + 2 = 279 with the split to the left that stands on it; the last line is still the one that it always was, two places later.
     let lines: Vec<&str> = OLD_KEYS.lines().collect();
-    assert_eq!(lines.len(), 277);
+    assert_eq!(lines.len(), 279);
     assert_eq!(lines[0], "cmd-q\tcursio::Quit\t");
-    assert_eq!(lines[269], "escape\tcursio::OfferClose\tOffering > Input");
+    assert_eq!(lines[271], "escape\tcursio::OfferClose\tOffering > Input");
 }

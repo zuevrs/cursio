@@ -16,7 +16,8 @@ fn a_script_that_says_cmd_presses_control_on_a_pc() {
         assert_eq!(host_keys_of("cmd--"), "ctrl--", "the minus key after the modifier is kept");
         // Mended to the new fact (fix452): `cmd-k` is Clear screen in a pane and the palette's key in a Thread, `ctrl-shift-k` on a PC, where `ctrl-k` is a shell's kill-line.
         assert_eq!(host_keys_of("CMD-k"), "ctrl-shift-k", "the spelling of the modifier's case does not matter, as the kit reads it");
-        assert_eq!(host_keys_of("CMD-z"), "ctrl-z", "the same for a chord that no command holds: it is a field's own, and the secondary key is Control");
+        // Mended to the new fact again: `cmd-z` is Undo the last archive on a Mac now, a command with no key on a PC, so it is one of the chords that a field reads by hand.
+        assert_eq!(host_keys_of("CMD-z"), "ctrl-z", "the same for a chord that a field reads by hand: it is the field's own, and the secondary key is Control");
         assert_eq!(host_keys_of("ctrl-c"), "ctrl-c", "a script that names Control means Control");
         assert_eq!(host_keys_of("escape"), "escape", "a key with no modifier is left alone");
         assert!(held_keys("400 300 cmd").control, "a click with the secondary key held is a Control click on a PC");
@@ -46,9 +47,10 @@ const PRESSED_BY_SCRIPTS: &[&str] = &[
 
 /// The chords that a command of the table has in a pane or in the main window and that something else reads by hand with the secondary key on a PC: a field (Select
 /// all, Copy, Paste), a pane's Control-C and Control-V (`keymap::windows::press`), the Settings page's search, and the palette's split and a Thread's send (Command-Return, which the table gave
-/// `Split pane best fit` in a terminal pane; mended to the new fact, it was four chords). A script says the same words for both places, and the by-hand reading is the one that a field,
+/// `Split pane best fit` in a terminal pane; mended to the new fact, it was four chords), and the Undo of a field (Command-Z, which the table gave `Undo the last archive` in the window;
+/// mended to the new fact again, it was five chords). A script says the same words for both places, and the by-hand reading is the one that a field,
 /// the Settings page, the palette and a Thread have, so these stay the plain swap.
-const READ_BY_HAND: [&str; 5] = ["cmd-a", "cmd-c", "cmd-enter", "cmd-f", "cmd-v"];
+const READ_BY_HAND: [&str; 6] = ["cmd-a", "cmd-c", "cmd-enter", "cmd-f", "cmd-v", "cmd-z"];
 
 /// What the swap of `cmd` for `ctrl`, word for word, makes of a chord: what a script's key was on a PC before it looked the command up.
 fn swapped(chord: &str) -> String {

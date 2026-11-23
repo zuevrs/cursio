@@ -6,20 +6,13 @@ fn the_switch_for_tabs_that_agents_bring_forward_is_under_the_caps_and_picks_its
     let (picked, _listening) = listen(cx, &view);
     // the calm Agents page (build6_settings_agents): the caps and the switch are behind More, which is opened first.
     super::agents_calm::open_more(cx, handle, &view);
-    // The row is under the caps and under the fold, with more of the page after it: the page is taken down to it, as a script would scroll.
+    // The row is under the caps and under the fold, with more of the page after it: the page is taken down to it, as a script would scroll. Mended to the new fact (the stack of the wave): opening
+    // `More` takes the page down already (the card of the agent is longer, so the fold's button is below the window), and the first look is at a page that is not at its top, so the way down is
+    // counted from where the page stands (`scrolled_to`) and not from its top.
     let first = drawn(cx, handle);
     let (body, caps, focus) = (first.at("settings-body"), first.at("agent-each-up"), first.at("agents-may-focus"));
     assert!(focus.y > caps.y, "under the caps, not above them: {caps:?} {focus:?}");
-    let down = |cx: &mut TestAppContext, view: &Entity<SettingsView>| {
-        cx.update_window(handle, |_, _, cx| {
-            view.update(cx, |view, cx| {
-                view.scroll.set_offset(gpui_kit::point(px(0.0), px(-(focus.y - body.y - 150.0).max(0.0))));
-                cx.notify();
-            });
-        })
-        .unwrap();
-        drawn(cx, handle)
-    };
+    let down = |cx: &mut TestAppContext, view: &Entity<SettingsView>| super::agent_list::scrolled_to(cx, handle, view, "agents-may-focus");
     let boxes = down(cx, &view);
     let shown = boxes.at("agents-may-focus");
     assert!(shown.y >= body.y && shown.bottom() <= body.bottom(), "the switch is in the page's window: {body:?} {shown:?}");
