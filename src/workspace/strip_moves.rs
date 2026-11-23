@@ -58,9 +58,11 @@ impl StripMoves {
     }
 }
 
-/// A canvas that takes no room: it gives the box of what it is in to `give` while the frame is laid out.
+/// A canvas that takes no room: it gives the box of what it is in to `give` while the frame is laid out. Its insets are said (`top_0`, `left_0`): an absolute box with none stands
+/// where its parent's alignment puts it, and a chip that centres what it holds with more room before than after it (the tab with no cell, `justify_center`) put the canvas a few
+/// points off the chip, and the plate that lay where the canvas said was off its chip by as much (found by the whole suite on 2026-11-24: two tests of `strip_plate_tests`).
 fn measuring(give: impl Fn(Bounds<Pixels>) + 'static) -> gpui_kit::AnyElement {
-    canvas(move |bounds, _, _| give(bounds), |_, _, _, _| {}).absolute().size_full().into_any_element()
+    canvas(move |bounds, _, _| give(bounds), |_, _, _, _| {}).absolute().top_0().left_0().size_full().into_any_element()
 }
 
 impl Workspace {

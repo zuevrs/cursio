@@ -480,6 +480,15 @@ const ROWS: &[Row] = &[
         rate: Rate::Refresh,
         reason: "`Plate::wants_frame` is false when the plate has come to its row and `shares` (`list_motion.rs`) is empty when no fold is on its way, with a stepped clock and where motion is not wanted; a list that stands asks nothing",
     },
+    // A NEW row (b3313), added where the pack met the whole suite (its own gate did not run this lint): the pill of the tab in front of the horizontal strip is one plate that glides to the chip picked.
+    Row {
+        file: "src/workspace/strip_moves.rs",
+        calls: 1,
+        what: "the plate under the tab in front of the horizontal strip glides to the chip of the tab picked (the list's spring, at rest in about a quarter of a second)",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "`Plate::wants_frame` is false when the plate has come to its chip, with a stepped clock and where motion is not wanted; a strip that stands asks nothing",
+    },
     Row {
         file: "src/workspace/foot_filter.rs",
         calls: 1,
