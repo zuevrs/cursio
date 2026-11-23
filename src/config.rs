@@ -2127,6 +2127,28 @@ impl TextContrast {
     }
 }
 
+/// How a Mac draws the strokes of pale text on a dark ground, as `font_smoothing` says it (b2899, his A1023: the text of a dark look is bolder here than in Cursor): `system` is what the Mac
+/// does and what every window had until now, the system's own smoothing, which draws pale text about a fifth wider than the font's stroke (a stem of 1.75 device pixels at 15 points where the font has
+/// 1.45), and `antialiased` turns that off for Cursio only, so that the text has the weight of its font (17 per cent thinner in a dark look, and the same in a light one, whose dark text has no
+/// widening). It is read once, when Cursio starts, and it is a Mac's: `font_smoothing::apply` is the one place that does it.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "lowercase")]
+pub enum FontSmoothing {
+    #[default]
+    System,
+    Antialiased,
+}
+
+impl FontSmoothing {
+    /// The word the file has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            FontSmoothing::System => "system",
+            FontSmoothing::Antialiased => "antialiased",
+        }
+    }
+}
+
 /// When a swipe of two fingers across the trackpad puts the list of the vertical tabs away and brings it back, as `sidebar_swipe` says it (build118,
 /// t4): never (what the window has always done), only while ⌥ is held from the first touch to the lift, or always. `WithOption` is `option` in the file:
 /// the name of the key on a Mac is a word of the file, and a variant that is called Option would be read as the standard library's. A list that is hidden at the edge
@@ -4299,6 +4321,8 @@ pub struct Config {
     /// as it always was. Off, the ground, the bar, the list at the side and what floats stay Cursio's own colours of the same light or dark, under panes that wear the look
     /// (`theme::neutral_chrome`; the window's side is `workspace::look`).
     pub tint_with_theme: bool,
+    /// `system` or `antialiased`: how a Mac draws pale text on a dark ground, from the next start (`font_smoothing::apply`; b2899). `system` is as it always was.
+    pub font_smoothing: FontSmoothing,
     /// Whether the panes of a tab are made even whenever one opens or closes (`autobalance_panes`: off unless the file says on). Off, only
     /// Equalize panes (⌃⌘=) does it. The window's side is `workspace/autobalance.rs`; Settings, Terminal has the switch.
     pub autobalance_panes: bool,
@@ -4594,6 +4618,7 @@ impl Default for Config {
             pane_style: PaneStyle::Comfortable,
             text_contrast: TextContrast::Normal,
             tint_with_theme: true,
+            font_smoothing: FontSmoothing::System,
             autobalance_panes: false,
             fade_inactive: FadeInactive::None,
             fade_amount: FADE_DEFAULT,
@@ -5253,6 +5278,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # floats. True is how it has always been. False keeps those in Cursio's own colours (the dark or the light ones) under
 # panes, terminals and Threads that wear the look. Cursio Dark and Cursio Light are Cursio's own either way.
 # tint_with_theme = true
+
+# "system" or "antialiased": how a Mac draws pale text on a dark look. System is what the Mac does, which makes the
+# strokes about a fifth wider than the font's own. Antialiased turns that off for Cursio only (the text of the other
+# programs is not touched), so that the text has the weight of its font. A light look is the same either way. It is
+# read when Cursio starts, and it is a Mac's key: another system ignores it.
+# font_smoothing = "system"
 
 # "off", "option" or "always": a swipe of two fingers across the trackpad puts the list of the vertical tabs
 # away (across the list, to the left) and brings it back (from the left edge of the window, to the right).
@@ -9958,6 +9989,9 @@ mod text_contrast_tests;
 // `tint_with_theme` (b3480): whether the colours of the look are on the surfaces of the window itself.
 #[cfg(test)]
 mod tint_with_theme_tests;
+// `font_smoothing` (b2899): how a Mac draws pale text on a dark ground.
+#[cfg(test)]
+mod font_smoothing_tests;
 
 // `notifications.sound_volume` (b2025): how loud the tones of the Sound cells are.
 #[cfg(test)]

@@ -320,6 +320,11 @@ pub(super) const TEXT_CONTRAST_WORDS: &str = "text contrast higher normal words 
 /// page's row and the search's table share them. What it says is what OFF does, since on is how the window always was.
 pub(super) const TINT_WITH_THEME_ABOUT: &str = tr_const!("Off keeps the list and bars neutral under a coloured pane");
 pub(super) const TINT_WITH_THEME_WORDS: &str = "tint with theme colour color colours colors look scheme neutral chrome window surfaces sidebar list bars ground background terminal only panes cursio own grey gray";
+/// What the row `Text smoothing` says under its title (`font_smoothing`, b2899), one sentence with no full stop, and what the search matches it against: the page's row and the search's table share
+/// them. It is a Mac's row, and the sentence says when it applies.
+pub(super) const TEXT_SMOOTHING_ABOUT: &str = tr_const!("Thinner draws pale text lighter on a dark look, from the next start");
+pub(super) const TEXT_SMOOTHING_WORDS: &str =
+    "text smoothing font smoothing antialiased antialiasing system thinner thin lighter weight bold bolder heavy thick stroke strokes dark look pale light text blurry crisp mac macos retina applefontsmoothing cursor";
 /// What the row `Empty Thread background` says under its title, and what the search matches it against (`design30_thread_glyph_field`, b2636): the page's row and the
 /// search's table share them. The line says what the row is for, in the page's one sentence: no full stop, no more than 72 letters. The words are those of the five choices (the
 /// field of glyphs, Plain, Aurora, Dot grid and Dusk) and those a person looks for a backdrop by, and the old title's own (`thread background`).
@@ -404,6 +409,14 @@ impl SettingsView {
         );
         // Whether the colours of the look go on the surfaces of the window itself or stay Cursio's own under the panes that wear it (`tint_with_theme`, b3480).
         let tint_with_theme = self.switch("tint-with-theme", config.tint_with_theme, Pick::TintWithTheme, cx);
+        // How a Mac draws pale text on a dark look (`font_smoothing`, b2899): the Mac's own smoothing, or the weight of the font. Read once, when Cursio starts.
+        let text_smoothing = self.segments(
+            "text-smoothing",
+            &[(tr!("System"), config::FontSmoothing::System), (tr!("Thinner"), config::FontSmoothing::Antialiased)],
+            config.font_smoothing,
+            Pick::FontSmoothing,
+            cx,
+        );
         let ui_scale = self.stepper(
             "ui-scale",
             format!("{}%", config.ui_scale.0),
@@ -580,6 +593,11 @@ impl SettingsView {
                 ),
             ),
         ];
+        // A Mac's row (`font_smoothing`, b2899), after `Text contrast`, which it is a neighbour of. Another system has no such setting, so it has no row.
+        if cfg!(target_os = "macos") {
+            let at = items.iter().position(|item| matches!(item, Item::Row(row) if row.title == tr!("Text contrast"))).map_or(items.len(), |row| row + 1);
+            items.insert(at, self.row(tr!("Text smoothing"), tr!(TEXT_SMOOTHING_ABOUT), TEXT_SMOOTHING_WORDS, text_smoothing));
+        }
         if !pair.is_empty() {
             let icons = tr!("Icons");
             let at = items.iter().position(|item| matches!(item, Item::Heading(heading) if *heading == icons)).unwrap_or(items.len());
