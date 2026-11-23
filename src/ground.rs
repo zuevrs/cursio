@@ -38,19 +38,48 @@ pub const RESCAN: Duration = Duration::from_millis(60);
 /// (a look whose quiet words are softer than this keeps what it has, and no less).
 const HEAD_LEAST: f32 = 3.0;
 
+/// What `padding_colour` asks of the band round a pane's cells (b3174: three words, as the Ghostty family says them).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Extend {
+    /// `background`: the band is the pane's own colour.
+    #[default]
+    Off,
+    /// `extend`: the colours of the edge cells run out into the band, except what is only a mark (`without_marks`).
+    Checked,
+    /// `extend-always`: every edge cell's colour does, with none of those checks.
+    Always,
+}
+
+impl Extend {
+    /// Whether anything is carried out into the band at all.
+    pub fn is_on(self) -> bool {
+        self != Extend::Off
+    }
+}
+
 /// The keys of `[terminal]` that are about the ground, as the window hands them to each pane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Keys {
     /// `match_program_background`.
     pub follow: bool,
-    /// `padding_colour = "extend"`.
-    pub extend: bool,
+    /// `match_program_head`: the head wears what the band wears (where its words can be read on it: `head_wears`).
+    pub head: bool,
+    /// `padding_colour`.
+    pub extend: Extend,
 }
 
 impl Keys {
     /// What the config says.
     pub fn of(config: &TerminalConfig) -> Keys {
-        Keys { follow: config.match_program_background, extend: config.padding_colour == PaddingColour::Extend }
+        Keys {
+            follow: config.match_program_background,
+            head: config.match_program_head,
+            extend: match config.padding_colour {
+                PaddingColour::Background => Extend::Off,
+                PaddingColour::Extend => Extend::Checked,
+                PaddingColour::ExtendAlways => Extend::Always,
+            },
+        }
     }
 }
 
@@ -111,7 +140,7 @@ impl Ground {
         self.keys = keys;
         self.pending = None;
         self.read = None;
-        if !keys.extend {
+        if !keys.extend.is_on() {
             self.painted.clear();
         }
         if keys.follow { false } else { self.worn.take().is_some() }
@@ -216,6 +245,30 @@ pub fn carried(cols: usize, rows: usize, bg: impl Fn(usize, usize) -> Option<Hsl
     out.right = strips(rows, |row| bg(row, cols - 1));
     out.bottom = strips(cols, |col| bg(rows - 1, col));
     out
+}
+
+/// What `extend` carries out of the same screen (`extend-always` carries what `carried` finds, with none of these checks): an edge cell that no
+/// neighbour shares its colour with (the cell to its left or right, the one above or under it) is a mark, a lone highlighted letter or a
+/// cursor's cell, and not part of a status line, a gutter or a panel, and a band that takes the colour of one cell looks like a fault, so there
+/// the band stays the pane's own colour. A cell that has a neighbour of its colour is carried as it is, so a status line of one row still runs on
+/// to the edge at both of its ends, and a gutter down the side still runs on to the edge of the pane.
+pub fn carried_checked(cols: usize, rows: usize, bg: impl Fn(usize, usize) -> Option<Hsla>) -> Carried {
+    let panel = |row: usize, col: usize| {
+        let own = bg(row, col)?;
+        let shares = |row: Option<usize>, col: Option<usize>| match (row, col) {
+            (Some(row), Some(col)) if row < rows && col < cols => bg(row, col) == Some(own),
+            _ => false,
+        };
+        (shares(Some(row), col.checked_sub(1)) || shares(Some(row), Some(col + 1)) || shares(row.checked_sub(1), Some(col)) || shares(Some(row + 1), Some(col)))
+            .then_some(own)
+    };
+    carried(cols, rows, panel)
+}
+
+/// Whether the head of a pane wears `ground`, the colour its program gave the card: when `match_program_head` is on and the words of the head can
+/// be read on it (`head_reads_on`). A head that does not wear it keeps the pane's own colour while the band under it wears the program's.
+pub fn head_wears(keys: &Keys, theme: &Theme, ground: Hsla) -> bool {
+    keys.head && head_reads_on(theme, ground)
 }
 
 /// The runs of one colour along a line of `len` cells, a cell with no colour ending a run.
@@ -509,13 +562,66 @@ mod tests {
     }
 
     #[test]
-    fn extend_is_read_from_the_config_and_background_is_what_a_file_that_says_nothing_has() {
-        assert!(!Keys::default().extend);
-        let config = crate::config::Config::parse("[terminal]\npadding_colour = \"extend\"\n").unwrap();
-        assert!(Keys::of(&config.terminal).extend);
-        let config = crate::config::Config::parse("[terminal]\npadding_colour = \"background\"\n").unwrap();
-        assert!(!Keys::of(&config.terminal).extend);
-        assert!(!Keys::of(&crate::config::Config::parse("").unwrap().terminal).extend);
+    fn extend_is_read_from_the_config_as_one_of_three_words_and_background_is_what_a_file_that_says_nothing_has() {
+        // Mended to the NEW fact (b3174): the key was a yes or a no (`extend` or not) and has a third word, `extend-always`.
+        assert_eq!(Keys::default().extend, Extend::Off);
+        for (word, want) in [("background", Extend::Off), ("extend", Extend::Checked), ("extend-always", Extend::Always)] {
+            let config = crate::config::Config::parse(&format!("[terminal]\npadding_colour = \"{word}\"\n")).unwrap();
+            assert_eq!(Keys::of(&config.terminal).extend, want, "{word}");
+        }
+        assert_eq!(Keys::of(&crate::config::Config::parse("").unwrap().terminal).extend, Extend::Off);
+        assert!(!Extend::Off.is_on() && Extend::Checked.is_on() && Extend::Always.is_on(), "both of the other two carry something out");
+    }
+
+    #[test]
+    fn the_head_has_its_own_switch_that_is_on_where_a_file_says_nothing_and_leaves_the_band_to_the_other_key() {
+        let theme = Theme::new(Appearance::Dark);
+        assert!(Keys::default().head, "the head wore what the band wore before it had a switch: on is what it always was");
+        let off = crate::config::Config::parse("[terminal]\nmatch_program_background = true\nmatch_program_head = false\n").unwrap();
+        let keys = Keys::of(&off.terminal);
+        assert_eq!((keys.follow, keys.head), (true, false), "the band follows and the head does not: two keys");
+        // A ground that the head's words read on is worn by a head that is to wear it, and by none that is not; a ground they do not read on is worn by neither.
+        let readable = colour(0x1e1e2e);
+        assert!(head_wears(&Keys::default(), &theme, readable));
+        assert!(!head_wears(&keys, &theme, readable), "the switch is off: the head keeps the pane's own colour on a ground that it could wear");
+        assert!(!head_wears(&Keys::default(), &theme, colour(0xffffff)), "and a switch that is on wears nothing its words are lost on");
+        // The head's switch changes nothing that the band's key reads, and the band's key nothing of the head's.
+        assert_ne!(Keys::of(&off.terminal), Keys::default());
+        let only_band = crate::config::Config::parse("[terminal]\nmatch_program_background = true\n").unwrap();
+        assert_eq!((Keys::of(&only_band.terminal).follow, Keys::of(&only_band.terminal).head), (true, true), "turning the band's key on leaves the head on");
+    }
+
+    #[test]
+    fn extend_leaves_out_a_cell_that_no_neighbour_shares_and_extend_always_carries_it() {
+        // One cell of the first column is painted, in a screen of the pane's own colour (a mark, not a panel).
+        let lone = |row: usize, col: usize| (row == 3 && col == 0).then(|| colour(0x112233));
+        let always = carried(40, 10, lone);
+        assert_eq!(always.left, vec![strip(3, 4, 0x112233)], "extend-always carries the one cell as the band has always carried a cell");
+        assert!(carried_checked(40, 10, lone).is_empty(), "extend leaves it out: nothing is carried");
+        // A neighbour of the colour makes it a panel, whichever side the neighbour is on: the next cell of its row, or the cell over or under it.
+        let beside = |row: usize, col: usize| (row == 3 && col <= 1).then(|| colour(0x112233));
+        assert_eq!(carried_checked(40, 10, beside).left, vec![strip(3, 4, 0x112233)], "a cell beside it of the same colour: a status line's end");
+        let below = |row: usize, col: usize| ((row == 3 || row == 4) && col == 0).then(|| colour(0x112233));
+        assert_eq!(carried_checked(40, 10, below).left, vec![strip(3, 5, 0x112233)], "a cell under it: a gutter");
+        let other = |row: usize, col: usize| match (row, col) {
+            (3, 0) => Some(colour(0x112233)),
+            (3, 1) | (2, 0) => Some(colour(0x445566)),
+            _ => None,
+        };
+        assert!(carried_checked(40, 10, other).left.iter().all(|strip| strip.from != 3 || strip.colour != colour(0x112233)), "neighbours of ANOTHER colour do not make it a panel");
+    }
+
+    #[test]
+    fn extend_still_runs_a_status_line_of_one_row_on_to_both_edges_and_leaves_the_corners_where_they_were() {
+        // The headline use of the word: the last row is one colour from end to end, the rest is the pane's own.
+        let status = |row: usize, _col: usize| (row == 9).then(|| colour(0x3c1414));
+        let checked = carried_checked(40, 10, status);
+        assert_eq!(checked, carried(40, 10, status), "every cell of a line has its neighbours, so nothing of a status line is a mark");
+        assert_eq!((checked.left.len(), checked.right.len(), checked.bottom.len()), (1, 1, 1));
+        // A screen of one cell has no neighbour at all, and only extend-always carries what is in it.
+        assert!(carried_checked(1, 1, |_, _| Some(colour(0x112233))).is_empty());
+        assert_eq!(carried(1, 1, |_, _| Some(colour(0x112233))).left.len(), 1);
+        assert!(carried_checked(0, 10, status).is_empty() && carried_checked(40, 0, status).is_empty());
     }
 
     #[test]

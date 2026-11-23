@@ -22,7 +22,10 @@ fn can_go(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> f32 {
 /// that fits and no page that goes down by a little; `a_page_that_is_longer_than_the_window_still_scrolls_by_what_does_not_fit` measures it with the pages that are.
 /// DELETED (`pack_wv_set_sound_keys_1122`, item 2): the entry `(Page::Dictation, 45.0)`. The row `Input device` is one more row of Dictation (a title, a line and a button), so the page goes
 /// down by a row more at 640, where the strip over it takes four lines, and a number read off each row that comes is no pin of anything. Dictation is not measured at that width any more
-/// (the test below); at 900 and 1000 it still is.
+/// (and not at 900 and 1000 either since b3379, below).
+/// DELETED for the Dictation page (b3379, and said here on purpose: a pin of the window's size): the block `Words that send` (a title and its sentence, a field with two buttons and a line under
+/// it) stands at the foot of that page now, so it is longer than any of the windows measured here (it goes down 222.5 points at 640 and 18.5 at 900 and 1000), and the row `(Page::Dictation, 45.0)`
+/// and the page's place in the list of the first test are gone. The Terminal page, which has a block at its foot too, is not in this test either.
 const GOES_DOWN_AT_640: &[(Page, f32)] = &[(Page::Computers, 46.5)];
 
 /// The points a page may go down at a window `width` wide: none, but for the pages of `GOES_DOWN_AT_640` at the narrowest.
@@ -46,13 +49,9 @@ fn a_page_whose_rows_all_fit_has_nothing_to_scroll_at_640_900_and_1000_points(cx
     // Every page at every width is measured before the test fails, so that one run says all that has moved when the strip over the page grows by a line.
     let mut faults = Vec::new();
     // Projects is not in this list since the pack of Settings rows (pack_wv_set_links, items 4, 5, 8 and 9) put the block of the branch prefix, the folder of Worktrees and two switches on
-    // its page: it is longer than the window now, and is measured in the last test of this file, with the pages that are.
-    for page in [Page::Computers, Page::Schedules, Page::Dictation, Page::Plugins] {
+    // its page: it is longer than the window now, and is measured in the last test of this file, with the pages that are. Dictation is not in it either (b3379, `GOES_DOWN_AT_640`).
+    for page in [Page::Computers, Page::Schedules, Page::Plugins] {
         for width in [640.0, 900.0, 1000.0] {
-            // DELETED (`pack_wv_set_sound_keys_1122`, item 2): Dictation at the narrowest width, where it went down by 45 and the row `Input device` makes it go down by a row more (see `GOES_DOWN_AT_640`).
-            if page == Page::Dictation && width < 700.0 {
-                continue;
-            }
             let (_guard, handle, view) = settings_window(cx, page, &Config::default());
             let boxes = narrow(cx, handle, width, 900.0);
             let body = boxes.at("settings-body");

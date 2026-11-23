@@ -496,11 +496,14 @@ impl Workspace {
             }
             cx.notify();
         }
-        if new.terminal.padding != old.terminal.padding {
+        if (new.terminal.room_x(), new.terminal.room_y()) != (old.terminal.room_x(), old.terminal.room_y()) {
             // The room round the text is laid out by the window at the next frame; the strip of a block lives in what there is of it.
-            let padding = crate::config::padding_of(new.terminal.padding);
+            let (padding, padding_y) = (new.terminal.room_x(), new.terminal.room_y());
             for pane in self.panes.values() {
-                pane.view.update(cx, |view, cx| view.set_padding(padding, cx));
+                pane.view.update(cx, |view, cx| {
+                    view.set_padding(padding, cx);
+                    view.set_padding_y(padding_y, cx);
+                });
             }
             cx.notify();
         }

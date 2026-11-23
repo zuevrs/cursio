@@ -99,9 +99,15 @@ pub(super) const MATCH_BACKGROUND: (&str, &str) = (
     tr_const!("The band round a program's screen and the head take its colour"),
     "match program background colour color editor vim neovim helix emacs band padding border edge pane head whole screen alternate screen paints one colour theme",
 );
+/// The head's own switch (b3174): it says under its title what it is for, and while the first switch is off it says that it does nothing.
+pub(super) const MATCH_HEAD: (&str, &str) = (
+    tr_const!("The head wears it too; off keeps the head's own colour"),
+    "match program head header title bar pane colour color editor vim neovim helix band padding follow own keep",
+);
+const MATCH_HEAD_IDLE: &str = tr_const!("Does nothing while Match the program's background is off");
 pub(super) const PADDING_COLOUR: (&str, &str) = (
-    tr_const!("The pane's own colour, or the colour of the cells at the edge"),
-    "padding colour color band border edge extend background carried cells status line panel pane terminal round screen",
+    tr_const!("Edge cells' colours run on into it; Extend always leaves none out"),
+    "padding colour color band border edge extend always background carried cells status line panel pane terminal round screen lone single cell mark checks ghostty",
 );
 /// The row of the extended palette (`extended_palette`, build118 t3): what it says under its title, and the words a search for it goes by.
 pub(super) const EXTENDED_PALETTE: (&str, &str) = (
@@ -150,10 +156,15 @@ const CODE_STEP: f32 = 10.0;
 /// How far a press on the cell width's arrows moves it, in per cent.
 const CELL_STEP: f32 = 5.0;
 
-/// What the row of the room round a pane's text says under its title, and the words a search for it goes by.
-pub(super) const PADDING: (&str, &str) = (
-    tr_const!("The room round the text of a pane; 12 is as it always was"),
-    "padding pane margin room space border gutter edge inset around the text terminal panes how close the text is to the edge",
+/// What the two rows of the room round a pane's text say under their titles (b3174: the sides and the bottom are two numbers), and the words a
+/// search for them goes by.
+pub(super) const PADDING_X: (&str, &str) = (
+    tr_const!("The room at the two sides of the text of a pane; 12 is as it always was"),
+    "padding horizontal pane margin room space border gutter edge inset around the text terminal panes sides left right x how close the text is to the edge",
+);
+pub(super) const PADDING_Y: (&str, &str) = (
+    tr_const!("The room under the last row of the text; 10 is as it always was"),
+    "padding vertical pane margin room space border gutter edge inset around the text terminal panes bottom under last row y how close the text is to the edge",
 );
 /// How far a press on the padding's arrows moves it, in points.
 const PADDING_STEP: f32 = 2.0;
@@ -937,18 +948,30 @@ impl SettingsView {
             SCROLLBACK_STEPS.iter().find(|steps| **steps > now).map(|steps| Pick::Scrollback(*steps)),
             cx,
         );
-        // The room round the text, in whole points: the arrows move it by two and stop at the ends of what a pane may have.
-        let room = config::padding_of(config.terminal.padding).round();
+        // The room round the text, in whole points, as two numbers: at the sides and under the last row. The arrows move each by two and stop at
+        // the ends of what a pane may have.
         let (room_least, room_most) = config::PADDING_RANGE;
-        let room_stepper = named(
+        let room_x = config.terminal.room_x().round();
+        let room_x_stepper = named(
             self.stepper(
-                "terminal-padding",
-                points_shown(room),
-                (room > room_least + 0.001).then(|| Pick::TerminalPadding((room - PADDING_STEP).max(room_least))),
-                (room < room_most - 0.001).then(|| Pick::TerminalPadding((room + PADDING_STEP).min(room_most))),
+                "terminal-padding-x",
+                points_shown(room_x),
+                (room_x > room_least + 0.001).then(|| Pick::TerminalPaddingX((room_x - PADDING_STEP).max(room_least))),
+                (room_x < room_most - 0.001).then(|| Pick::TerminalPaddingX((room_x + PADDING_STEP).min(room_most))),
                 cx,
             ),
-            || "terminal-padding".to_string(),
+            || "terminal-padding-x".to_string(),
+        );
+        let room_y = config.terminal.room_y().round();
+        let room_y_stepper = named(
+            self.stepper(
+                "terminal-padding-y",
+                points_shown(room_y),
+                (room_y > room_least + 0.001).then(|| Pick::TerminalPaddingY((room_y - PADDING_STEP).max(room_least))),
+                (room_y < room_most - 0.001).then(|| Pick::TerminalPaddingY((room_y + PADDING_STEP).min(room_most))),
+                cx,
+            ),
+            || "terminal-padding-y".to_string(),
         );
         vec![
             Item::Heading(tr!("Copy and paste")),
@@ -1006,7 +1029,8 @@ impl SettingsView {
             ),
             self.row(tr!("Force theme palette for text"), tr!(FORCE_PALETTE.0), FORCE_PALETTE.1, force_palette),
             self.row(tr!("Visual bell"), "", "flash beep sound the pane flashes when a program rings the bell", bell),
-            self.row(tr!("Padding"), tr!(PADDING.0), PADDING.1, room_stepper),
+            self.row(tr!("Horizontal padding"), tr!(PADDING_X.0), PADDING_X.1, room_x_stepper),
+            self.row(tr!("Vertical padding"), tr!(PADDING_Y.0), PADDING_Y.1, room_y_stepper),
             Item::Heading(tr!("Scrolling")),
             self.row(tr!("Smooth scrolling"), tr!(SMOOTH_SCROLL.0), SMOOTH_SCROLL.1, smooth),
             self.row(tr!("Overscroll"), self.overscroll_words(), OVERSCROLL.1, pulled),
@@ -1190,10 +1214,19 @@ impl SettingsView {
     /// a program that paints its whole screen in one.
     fn ground_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let matched = self.switch("match-program-background", self.config.terminal.match_program_background, Pick::MatchProgramBackground, cx);
+        // The head's own switch is the band's: while the pane does not follow its program at all it has nothing to wear, so its switch has the look of
+        // what does nothing and still turns, so that the choice can be made first and the other after it (the overscroll and the cursor's fade do the same).
+        let head = self.switch("match-program-head", self.config.terminal.match_program_head, Pick::MatchProgramHead, cx);
+        let head_matters = self.config.terminal.match_program_background;
+        let head = if head_matters { head } else { Switched { el: head.el.opacity(controls::DISABLED), flip: head.flip } };
         let extended = self.switch("extended-palette", self.config.terminal.extended_palette, Pick::ExtendedPalette, cx);
         let padding = self.segments(
             "padding-colour",
-            &[(tr!("Background"), config::PaddingColour::Background), (tr!("Extend"), config::PaddingColour::Extend)],
+            &[
+                (tr!("Background"), config::PaddingColour::Background),
+                (tr!("Extend"), config::PaddingColour::Extend),
+                (tr!("Extend always"), config::PaddingColour::ExtendAlways),
+            ],
             self.config.terminal.padding_colour,
             Pick::PaddingColour,
             cx,
@@ -1201,17 +1234,25 @@ impl SettingsView {
         vec![
             Item::Heading(tr!("Pane colours")),
             self.row(tr!("Match the program's background"), tr!(MATCH_BACKGROUND.0), MATCH_BACKGROUND.1, matched),
+            self.row(tr!("Match the head"), self.match_head_words(), MATCH_HEAD.1, head),
             self.row(tr!("Padding colour"), tr!(PADDING_COLOUR.0), PADDING_COLOUR.1, padding),
             self.row(tr!("Extended palette"), tr!(EXTENDED_PALETTE.0), EXTENDED_PALETTE.1, extended),
         ]
+    }
+
+    /// What the head's row says under its title: what it is for, or that it does nothing while the pane does not match its program (the search table
+    /// says the same).
+    pub(super) fn match_head_words(&self) -> &'static str {
+        if self.config.terminal.match_program_background { tr!(MATCH_HEAD.0) } else { tr!(MATCH_HEAD_IDLE) }
     }
 
     /// What the rows of the pane's ground say, for tests and scripts.
     pub(super) fn describe_ground(&self) -> String {
         let terminal = &self.config.terminal;
         format!(
-            "  pane ground: match the program's background {}, padding colour {}, extended palette {}\n",
+            "  pane ground: match the program's background {}, head {}, padding colour {}, extended palette {}\n",
             if terminal.match_program_background { "on" } else { "off" },
+            if terminal.match_program_head { "on" } else { "off" },
             terminal.padding_colour.word(),
             if terminal.extended_palette { "on" } else { "off" }
         )
@@ -1275,7 +1316,7 @@ impl SettingsView {
 
     /// What the rows about the room of a pane say, for tests and scripts.
     pub(super) fn describe_room(&self) -> String {
-        format!("  pane room: padding {:.0} pt\n", config::padding_of(self.config.terminal.padding).round())
+        format!("  pane room: padding {:.0} pt, vertical {:.0} pt\n", self.config.terminal.room_x().round(), self.config.terminal.room_y().round())
     }
 
     /// What the Scrollbar row says, for tests and scripts.

@@ -239,6 +239,7 @@ pub enum Pick {
     Dictation(bool),
     DictationMode(config::VoiceMode),
     DictationSend(bool),
+    DictationSendWords(Vec<String>),
     DictationOnDevice(bool),
     /// Dictation starts when the frame on the screen is drawn.
     RegionTalk(bool),
@@ -438,8 +439,11 @@ pub enum Pick {
     FontCellWidth(config::CellWidth),
     /// Whether the text of a pane is drawn with a second, fainter stroke beside each letter (`font.thicken`).
     FontThicken(config::Thicken),
-    /// The room round the text of a pane, in points: 0 to 24, 12 as it always was (`terminal.padding`).
-    TerminalPadding(f32),
+    /// The room at the two sides of the text of a pane, in points: 0 to 48, 12 as it always was (`terminal.padding_x`; the older `terminal.padding`
+    /// is left in the file as it is, and is read for what these two do not say).
+    TerminalPaddingX(f32),
+    /// The room under the last row of the text of a pane, in points: 0 to 48, 10 as it always was (`terminal.padding_y`).
+    TerminalPaddingY(f32),
     /// Whether a command block that printed JSON has the line that formats it (`terminal.lens_json`).
     LensJson(bool),
     /// Whether a command block that printed a stack trace has the line that folds its frames (`terminal.lens_stacktrace`).
@@ -451,6 +455,8 @@ pub enum Pick {
     /// Whether the padding and the head of a pane take the colour of a program that paints its whole screen in one
     /// (`terminal.match_program_background`: off unless the file says on).
     MatchProgramBackground(bool),
+    /// Whether the head of a pane takes that colour with the padding (`terminal.match_program_head`: on unless the file says off).
+    MatchProgramHead(bool),
     /// What the band round the cells of a pane is painted with: the pane's own colour or the colours of the edge cells carried out into it
     /// (`terminal.padding_colour`).
     PaddingColour(config::PaddingColour),
@@ -667,6 +673,8 @@ pub enum Pick {
     WindowFollowsList(bool),
     /// Whether the list names only the computers that are connected now (`computers_only_online`, `workspace/sidebar_computers.rs`).
     ComputersOnlyOnline(bool),
+    /// The computers over ssh that the list names, by name; none named is every computer (`computers_shown`, `workspace/sidebar_computers.rs`).
+    ComputersShown(Vec<String>),
     /// Which language the window's words are in (`language`): all three words are written, `auto` too, so that a press and the file say the same thing. It is read once, when
     /// Cursio starts (`i18n.rs`), so the window that is open keeps the words it has.
     Language(config::Language),
@@ -883,6 +891,7 @@ impl Pick {
                 ),
             ),
             Pick::DictationSend(on) => one("voice", "send", Setting::Bool(*on)),
+            Pick::DictationSendWords(words) => one("voice", "send_words", Setting::List(words.clone())),
             Pick::DictationOnDevice(on) => one("voice", "on_device", Setting::Bool(*on)),
             Pick::RegionTalk(on) => one("region", "talk", Setting::Bool(*on)),
             Pick::CaptureWindow(on) => one("capture", "enabled", Setting::Bool(*on)),
@@ -1040,13 +1049,16 @@ impl Pick {
             Pick::FontCellWidth(width) => one("font", "cell_width", Setting::Text(width.word())),
             Pick::FontThicken(how) => one("font", "thicken", Setting::Text(how.word().to_string())),
             // A whole number is written as one, as a person would.
-            Pick::TerminalPadding(room) if room.fract() == 0.0 => one("terminal", "padding", Setting::Int(*room as i64)),
-            Pick::TerminalPadding(room) => one("terminal", "padding", Setting::Float(tidy(*room))),
+            Pick::TerminalPaddingX(room) if room.fract() == 0.0 => one("terminal", "padding_x", Setting::Int(*room as i64)),
+            Pick::TerminalPaddingX(room) => one("terminal", "padding_x", Setting::Float(tidy(*room))),
+            Pick::TerminalPaddingY(room) if room.fract() == 0.0 => one("terminal", "padding_y", Setting::Int(*room as i64)),
+            Pick::TerminalPaddingY(room) => one("terminal", "padding_y", Setting::Float(tidy(*room))),
             Pick::LensJson(on) => one("terminal", "lens_json", Setting::Bool(*on)),
             Pick::LensStacktrace(on) => one("terminal", "lens_stacktrace", Setting::Bool(*on)),
             Pick::LensLong(on) => one("terminal", "lens_long", Setting::Bool(*on)),
             Pick::TerminalScrollbar(how) => one("terminal", "scrollbar", Setting::Text(how.word().to_string())),
             Pick::MatchProgramBackground(on) => one("terminal", "match_program_background", Setting::Bool(*on)),
+            Pick::MatchProgramHead(on) => one("terminal", "match_program_head", Setting::Bool(*on)),
             Pick::PaddingColour(colour) => one("terminal", "padding_colour", Setting::Text(colour.word().to_string())),
             Pick::SelectionRound(on) => one("terminal", "selection_round", Setting::Bool(*on)),
             Pick::SelectionBg(Some(colour)) => one("terminal", "selection_bg", Setting::Text(colour.hex())),
@@ -1191,6 +1203,7 @@ impl Pick {
             }
             Pick::WindowFollowsList(on) => one("", "window_follows_list", Setting::Bool(*on)),
             Pick::ComputersOnlyOnline(on) => one("", "computers_only_online", Setting::Bool(*on)),
+            Pick::ComputersShown(names) => one("", "computers_shown", Setting::List(names.clone())),
             Pick::Language(language) => one("", "language", Setting::Text(language.word().to_string())),
             Pick::WorktreeDir(text) if text.trim().is_empty() => vec![Change::Unset { table: "", key: "worktree_dir" }],
             Pick::WorktreeDir(text) => one("", "worktree_dir", Setting::Text(text.trim().to_string())),

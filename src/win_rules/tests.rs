@@ -174,6 +174,8 @@ const NOT_UNIX: Table = Table {
         ("src/running.rs", 1, "`is_gone` takes `NotFound` for the process that ended between the look and the press, as `os_process` says it: the same answer"),
         // b3514 (his A1065, a new row, the table is mended to the new fact): the line under the field of a custom agent says whether a file is a socket, and the agent of a Windows is a named pipe.
         ("src/ssh_agent/page.rs", 1, "`is_socket` has no socket file to ask about on Windows (its ssh agent is a named pipe, which a path cannot be asked about), so a path that was typed is taken as an agent's and no line says it is not one"),
+        // A new row (b3375, the table is mended to the new fact): the count of Cursio's folder in Settings, Diagnostics.
+        ("src/storage.rs", 1, "`disk_of` has no count of blocks on Windows, so a file there is its length and not the room it takes: a file of ten bytes shows as ten, a sparse or compressed one as more than it takes"),
     ],
 };
 

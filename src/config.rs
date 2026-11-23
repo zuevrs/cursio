@@ -825,13 +825,15 @@ impl<'de> Deserialize<'de> for CursorBlink {
 
 /// What the band round the cells of a pane is painted with, as `[terminal] padding_colour` says it (build108, t2). `background` (the usual) is
 /// the pane's own colour, as the band has always been; `extend` carries the colour of the cell at the edge of each row and each column out into
-/// it, so that a status line or a panel that a program paints to the edge of the screen runs on to the edge of the pane. No cell is changed:
-/// the colour is the one the cell has, and it is painted beside it (`ground`).
+/// it, so that a status line or a panel that a program paints to the edge of the screen runs on to the edge of the pane, where that suits (a
+/// lone cell of another colour at the edge is a mark, not a panel, and is left out: `ground::carried_checked`); `extend-always` carries every cell, with
+/// none of those checks (b3174). No cell is changed: the colour is the one the cell has, and it is painted beside it (`ground`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PaddingColour {
     #[default]
     Background,
     Extend,
+    ExtendAlways,
 }
 
 impl PaddingColour {
@@ -840,6 +842,7 @@ impl PaddingColour {
         match word.trim().to_ascii_lowercase().as_str() {
             "background" => Some(PaddingColour::Background),
             "extend" => Some(PaddingColour::Extend),
+            "extend-always" => Some(PaddingColour::ExtendAlways),
             _ => None,
         }
     }
@@ -849,18 +852,18 @@ impl PaddingColour {
         match self {
             PaddingColour::Background => "background",
             PaddingColour::Extend => "extend",
+            PaddingColour::ExtendAlways => "extend-always",
         }
     }
 }
 
 impl<'de> Deserialize<'de> for PaddingColour {
-    /// A word that is neither is a mistake of the file, with its line (the other keys of the file are read as they are, `Config::parse_keeping_the_good_keys`).
+    /// A word that is none of the three is a mistake of the file, with its line (the other keys of the file are read as they are, `Config::parse_keeping_the_good_keys`).
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let value = toml::Value::deserialize(deserializer)?;
-        value
-            .as_str()
-            .and_then(PaddingColour::from_word)
-            .ok_or_else(|| serde::de::Error::custom(format!("padding_colour {value} is not \"background\" or \"extend\"")))
+        value.as_str().and_then(PaddingColour::from_word).ok_or_else(|| {
+            serde::de::Error::custom(format!("padding_colour {value} is not \"background\", \"extend\" or \"extend-always\""))
+        })
     }
 }
 
@@ -1322,9 +1325,17 @@ pub struct TerminalConfig {
     /// echo takes its place, and nothing is ever shown for a key the program does not echo, for a password, for a control key or for
     /// a paste (`echo_ahead`). Never on this Mac.
     pub remote_echo: bool,
-    /// The room round the text of a pane, in points, 0 to 48 (`PADDING_RANGE`). 12 is what the panes have always had at the sides, and the
-    /// bottom has 2 less (`padding_of` and `bottom_room` say how a number is read). A Thread has the room it always had.
+    /// The older key, one number for both of the two below: the room round the text of a pane, in points, 0 to 48 (`PADDING_RANGE`). 12 is what the
+    /// panes have always had at the sides, and the bottom has 2 less (`padding_of` and `bottom_room` say how a number is read). It is read only for
+    /// the number that `padding_x` or `padding_y` does not say (`room_x`, `room_y`). A Thread has the room it always had.
     pub padding: f32,
+    /// The room at the two sides of the text of a pane, in points, 0 to 48 (b3174). Not said: what `padding` says, else the 12 the panes have always had.
+    #[serde(default)]
+    pub padding_x: Option<f32>,
+    /// The room under the last row of a pane's text, in points, 0 to 48 (b3174). Not said: 2 less than what `padding` says, else the 10 the panes
+    /// have always had under the last row. (Over the first row is the pane's head, which has its own room.)
+    #[serde(default)]
+    pub padding_y: Option<f32>,
     /// Whether a command block that printed JSON has the line that formats it in its More list (`lens_json`, on unless the file says not). Off hides only
     /// that door: a lens starts when it is asked for, and one that is at work on a block keeps its way back.
     pub lens_json: bool,
@@ -1338,6 +1349,9 @@ pub struct TerminalConfig {
     /// alternate screen (an editor, a file manager) and every cell of the edge of the screen has the same background, the band round it and
     /// the head are that colour, and the pane's own colour is back the moment the program leaves (`ground`). Off, they are the pane's own.
     pub match_program_background: bool,
+    /// Whether the head of a pane wears that colour with the band (b3174: the head's own switch, on as the head always was). Off, the head keeps
+    /// the pane's own colour while the band follows the program. It does nothing while `match_program_background` is off.
+    pub match_program_head: bool,
     /// What the band round the cells of a pane is painted with: the pane's own colour (`background`), or the colour of the cell at the edge of each
     /// row and each column (`extend`). The band's corners stay the pane's own colour.
     pub padding_colour: PaddingColour,
@@ -1391,6 +1405,20 @@ impl TerminalConfig {
     pub fn blink_half_ms(&self) -> u32 {
         self.cursor_blink_speed.half_ms(self.cursor_blink_interval)
     }
+
+    /// The room at the two sides of a pane's text, in points and held to its range: `padding_x`, else the older `padding`, else the usual 12.
+    pub fn room_x(&self) -> f32 {
+        padding_of(self.padding_x.unwrap_or(self.padding))
+    }
+
+    /// The room under the last row of a pane's text, in points and held to its range: `padding_y`, else what the older `padding` always gave
+    /// the bottom (2 less than the sides), else the usual 10.
+    pub fn room_y(&self) -> f32 {
+        match self.padding_y {
+            Some(asked) => padding_y_of(asked),
+            None => bottom_room(padding_of(self.padding)),
+        }
+    }
 }
 
 /// The least and the most that `scroll_speed` may be: a quarter of what the wheel scrolls, to five times as much (Tern's 25 to 500 per cent).
@@ -1426,6 +1454,15 @@ pub fn padding_of(asked: f32) -> f32 {
 /// The room under the last row of a pane for a padding at the sides: 2 points less than the sides, as it always was (12 and 10).
 pub fn bottom_room(padding: f32) -> f32 {
     (padding - 2.0).max(0.0)
+}
+
+/// What `terminal.padding_y` is when the file says nothing and the older `padding` does not either: the 10 points that the panes have always had
+/// under the last row (`bottom_room` of the usual 12).
+pub const PADDING_Y_USUAL: f32 = 10.0;
+
+/// `terminal.padding_y` as a pane can use it: held to `PADDING_RANGE`, and the usual 10 for what is not a number (`inf` and `nan` are numbers in TOML).
+pub fn padding_y_of(asked: f32) -> f32 {
+    if asked.is_finite() { asked.clamp(PADDING_RANGE.0, PADDING_RANGE.1) } else { PADDING_Y_USUAL }
 }
 
 /// Which of the lenses over a command block's output have their doors shown (`terminal.lens_*`). A lens never starts by itself, so a lens whose
@@ -1480,11 +1517,14 @@ impl Default for TerminalConfig {
             overscroll: false,
             remote_echo: true,
             padding: PADDING_USUAL,
+            padding_x: None,
+            padding_y: None,
             lens_json: true,
             lens_stacktrace: true,
             lens_long: true,
             scrollbar: ScrollbarSetting::Automatic,
             match_program_background: false,
+            match_program_head: true,
             padding_colour: PaddingColour::Background,
             selection_round: false,
             selection_bg: None,
@@ -1917,6 +1957,8 @@ pub struct VoiceConfig {
     /// Recognize on this Mac, when the language is installed for it, and
     /// not through Apple's servers.
     pub on_device: bool,
+    /// Words that, said last, press Return in place of being typed (`dictation::typing`); none by default, so that only `send` presses it.
+    pub send_words: Vec<String>,
 }
 
 /// The code of Russian, which `language = "auto"` hears a keyboard of Cyrillic letters in (`Layout::typing_language`): the code that the row `Language` of Dictation writes for its word `Russian`.
@@ -1933,6 +1975,7 @@ impl Default for VoiceConfig {
             language: String::new(),
             send: false,
             on_device: true,
+            send_words: Vec::new(),
         }
     }
 }
@@ -4856,6 +4899,10 @@ pub struct Config {
     pub computer_icons: Vec<String>,
     /// The computers that the list of the tabs leaves out (`computers_hidden`, `computer_looks.rs`), by the name in their `[[machine]]` table. One that has a tab in the window, or is in front, stays listed.
     pub computers_hidden: Vec<String>,
+    /// The names of the computers over ssh that the list of the tabs names (`workspace/sidebar_computers.rs`). Empty: every computer is listed. With names, a computer that is
+    /// not named is left out of the list, with its tabs, and the quiet line at the foot says how many are left out; This Mac is always listed. It holds together with
+    /// `computers_only_online`: both are asked of each computer. Read as `machine_order` is: no blanks round a name, none empty, none twice.
+    pub computers_shown: Vec<String>,
 }
 
 impl Config {
@@ -5119,6 +5166,7 @@ impl Default for Config {
             ssh_agent_path: String::new(),
             computer_icons: Vec::new(),
             computers_hidden: Vec::new(),
+            computers_shown: Vec::new(),
         }
     }
 }
@@ -5590,6 +5638,9 @@ impl Config {
         });
         // The computers stand in the order the person left them in; the ones that order does not name come after, as they were written.
         crate::machine_order::tidy(&mut config.machine_order);
+        // The computers that the list of the tabs names are kept as plain names, with the same care as the order.
+        crate::machine_order::tidy(&mut config.computers_shown);
+        crate::machine_order::tidy(&mut config.voice.send_words);
         config.machines = crate::machine_order::sorted(std::mem::take(&mut config.machines), &config.machine_order, |machine| machine.name.trim());
         // A forward needs a computer, two ports that are ports, and a port here that no other forward has.
         let mut ports = std::collections::HashSet::new();
@@ -6079,6 +6130,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Settings, Computers, the open part of a computer, "Show in the tab list", writes this.
 # computers_hidden = ["old-mac"]
 
+# The computers over ssh that the list of the tabs lists, by their names. Empty: every computer is listed. With some names, a computer
+# that is left off them is left out of the list with its tabs, and the quiet line at the foot says how many are left out; This Mac is
+# always listed. It holds together with computers_only_online. The funnel's menu, under "Computers", writes this.
+# computers_shown = []
+
 # [font]
 # The family of the panes. Left out, it is SF Mono where this Mac has it and Menlo where it has not; a family named here stays.
 # family = "Menlo"
@@ -6247,9 +6303,15 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # host's own echo takes its place; nothing is shown for a key the program does not
 # echo, for a password, for a control key or for a paste. Never on this Mac.
 # remote_echo = true
-# The room round the text of a pane, in points, from 0 to 48. 12 is as it always was
-# (the bottom has 2 less). Under 6 points the strip of a command block, which is
-# drawn in that room, is not drawn; a program is told the new size once.
+# The room round the text of a pane, in points, from 0 to 48: padding_x is the
+# room at the two sides (12 as it always was) and padding_y the room under the
+# last row (10 as it always was). With under 6 points at the sides there is no
+# room for the strip that a command block has, so it is not drawn; a program is
+# told the new size once.
+# padding_x = 12
+# padding_y = 10
+# The older key, one number for both: it sets the sides, and the bottom 2 less,
+# as it always did, for each of the two above that is not said.
 # padding = 12
 # The lenses over the output of a command block, which a block offers in its More list when its output is JSON, a stack trace or
 # longer than two screens. A lens starts only when you ask for it. Turning one off hides its line (and, for the long output, the
@@ -6267,11 +6329,18 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # colour is back the moment the program leaves. A screen that is a gradient, or
 # whose edge is not all one colour, changes nothing.
 # match_program_background = false
+# Whether the head of the pane wears that colour with the band. Off, the head
+# keeps the pane's own colour while the band follows the program. It does
+# nothing while match_program_background is off.
+# match_program_head = true
 # What the band round the cells of a pane is painted with: "background" is the
 # pane's own colour, as it has always been; "extend" carries the colour of the
 # cell at the edge of each row and each column out into the band, so that a
 # status line or a panel that a program paints to the edge of the screen runs
-# on to the edge of the pane. The band's four corners stay the pane's colour.
+# on to the edge of the pane, where that suits (a lone cell of another colour
+# at the edge is a mark, not a panel, and is left out); "extend-always" carries
+# every cell, with none of those checks. The band's four corners stay the
+# pane's colour.
 # padding_colour = "background"
 # Whether the corners of a selection are round. Where the outline of the whole
 # selection turns, the corner is round; where one line lies on another it
@@ -6395,6 +6464,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # language = ""
 # send = false
 # on_device = true
+# Words that, said last, press Return and are not typed (Voice Submit Keywords, in Settings, Dictation): "send" makes "run the tests send" type
+# "run the tests" and press Return. Case, spaces and punctuation do not count. Empty: none, and only send presses Return.
+# send_words = []
 
 # The rail: a slim pill of glass at the edge of the screen with a quiet rounded
 # mark and a dot for every coding agent that runs in Cursio, wherever it is. A
@@ -10530,6 +10602,9 @@ mod cell_tests;
 mod pane_room_tests;
 
 #[cfg(test)]
+mod padding_xy_tests;
+
+#[cfg(test)]
 mod lens_doors_tests;
 
 #[cfg(test)]
@@ -10663,6 +10738,14 @@ mod side_card_state_tests;
 // The order of the Computers (`machine_order`): read forgivingly, written as one key, and the tables of the file never moved.
 #[cfg(test)]
 mod machine_order_tests;
+
+// The computers over ssh that the list of the tabs names (`computers_shown`): read forgivingly, and written as the one key.
+#[cfg(test)]
+mod computers_shown_tests;
+
+// The words that send what was dictated (`voice.send_words`): read forgivingly, tidied, and written as the one key.
+#[cfg(test)]
+mod voice_send_words_tests;
 
 // A home with Cyrillic letters, an apostrophe, an ampersand and a space in its name: the settings, the layout, the log and the socket of the server in it (Windows).
 #[cfg(all(test, windows))]

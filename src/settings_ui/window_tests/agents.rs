@@ -56,7 +56,7 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("keep-awake-*", "a segment: the pill of a tab whose root is 24 high"),
     ("app-icon-*", "a segment: the pill of a tab whose root is 24 high (b3176: the Dock, the menu bar or both)"),
     ("editor-*", "a segment: the pill of a tab whose root is 24 high"),
-    ("padding-colour-*", "a segment: the pill of a tab whose root is 24 high (build108, t2: Background and Extend)"),
+    ("padding-colour-*", "a segment: the pill of a tab whose root is 24 high (build108, t2: Background and Extend; b3174: and Extend always)"),
     ("fade-inactive-*", "a segment: the pill of a tab whose root is 24 high (build107, t2: which part of a pane that is not in front fades)"),
     ("fade-amount-*", "a segment: the pill of a tab whose root is 24 high (build107, t2: how much of a faded pane is taken away)"),
     ("focus-border-colour-*", "a segment: the pill of a tab whose root is 24 high (build107, t3: the colour of the line round the pane in front)"),

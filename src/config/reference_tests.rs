@@ -21,6 +21,8 @@ const LINES: &[(&str, &str, &[&str])] = &[
     ("scrollbar", "| `[terminal]` |", &["`scrollbar`", "`automatic`", "`always`", "`never`", "there is history to scroll"]),
     // Mended to the NEW range (pack_zone_s04, S4-IF18): the row says 0 to 48 now, as the key does; it said 0 to 24.
     ("padding", "| `[terminal]` |", &["`padding`", "0 to 48", "12 as it always was", "6 points"]),
+    ("padding_x", "| `[terminal]` |", &["`padding_x`", "`padding_y`", "10 as it always was", "is still read"]),
+    ("match_program_head", "| `[terminal]` |", &["`match_program_head` (on unless turned off)", "does nothing while `match_program_background` is off"]),
     ("remote_echo", "| `[terminal]` |", &["`remote_echo` (on unless turned off)", "80 ms", "dim and underlined", "password", "never in a pane on this Mac"]),
     ("cell_width", "| `[font]` |", &["`cell_width`", "80 to 130 percent", "`\"100%\"` as it always was", "middle of its cell"]),
     ("thicken", "| `[font]` |", &["`thicken`", "`off`, `light` or `strong`", "a quarter or a half of a device pixel"]),
@@ -29,7 +31,7 @@ const LINES: &[(&str, &str, &[&str])] = &[
         "| `[terminal]` |",
         &["`match_program_background` (off unless asked for)", "alternate screen", "every cell of the edge", "gradient", "120 ms"],
     ),
-    ("padding_colour", "| `[terminal]` |", &["`padding_colour` (`\"background\"` as it always was", "`\"extend\"`", "edge of each row", "last row", "four corners"]),
+    ("padding_colour", "| `[terminal]` |", &["`padding_colour` (`\"background\"` as it always was", "`\"extend\"`", "`\"extend-always\"`", "edge of each row", "last row", "four corners"]),
     ("selection_round", "| `[terminal]` |", &["`selection_round` (off unless asked for)", "outline of the whole selection", "square where one line lies on another"]),
     ("selection_bg", "| `[terminal]` |", &["`selection_bg` and `selection_fg`", "`\"#rrggbb\"`", "1.5 to 1", "2.5 to 1", "beside its field"]),
 ];

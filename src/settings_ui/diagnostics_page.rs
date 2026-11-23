@@ -26,6 +26,19 @@ const LOGS_TITLE: &str = tr_const!("Logs");
 const PLUGINS_TITLE: &str = tr_const!("Plugin check");
 const AGAIN_TITLE: &str = tr_const!("Look again");
 const REPORT_TITLE: &str = tr_const!("Report for an issue");
+const KEPT_TITLE: &str = tr_const!("Kept by Cursio");
+const CHECKPOINTS_TITLE: &str = tr_const!("Checkpoints");
+const PICTURES_TITLE: &str = tr_const!("Pictures");
+const WEB_TITLE: &str = tr_const!("Web pages");
+const OTHER_TITLE: &str = tr_const!("Everything else");
+const COUNTING: &str = tr_const!("Calculating total size\u{2026}");
+const STORAGE_ABOUT: &str = tr_const!(
+    "What Cursio keeps on this computer between runs, counted by the disk it takes. The worktrees of your tasks stand next to their projects and are not counted here."
+);
+const CHECKPOINTS_ABOUT: &str = tr_const!("The copies of folders that Undo All goes back to");
+const PICTURES_ABOUT: &str = tr_const!("Pictures that were pasted into a Thread, that an agent gave, or that a capture took");
+const WEB_ABOUT: &str = tr_const!("What the browser pane keeps: its cookies, its sites and its cache");
+const OTHER_ABOUT: &str = tr_const!("The state of the window, the logs and the library");
 
 /// The words of the rows about the agents. The NAMES of the agents are not here: a row of an agent is found by its own name (its title, and its key in `agent_words`), so that three
 /// letters that are the name of one agent (`omp`) do not bring up the rows of every other (`search_ranking`).
@@ -35,6 +48,11 @@ const LOGS_WORDS: &str = "logs log folder window server file show finder explore
 const PLUGIN_WORDS: &str = "plugins plugin doctor status running off needs approval build failed diagnosis diagnostics";
 const AGAIN_WORDS: &str = "look again check refresh reload rescan scan diagnostics doctor";
 const REPORT_WORDS: &str = "report issue bug problem copy clipboard paste support diagnostics doctor";
+const STORAGE_WORDS: &str = "storage disk space size how much big full data folder kept state clear cleanup free gigabytes megabytes finder show reveal diagnostics";
+const CHECKPOINTS_WORDS: &str = "storage disk space checkpoints undo all shadow copies folders git size big diagnostics";
+const PICTURES_WORDS: &str = "storage disk space pictures images pasted captures screenshots size big diagnostics";
+const WEB_WORDS: &str = "storage disk space web pages browser cookies sites cache profile size big diagnostics";
+const OTHER_WORDS: &str = "storage disk space everything else state logs library settings size diagnostics";
 
 /// What the page keeps: the last look, the plugins as the plugin doctor tells them, and whether the report was copied since the page was opened.
 #[derive(Default)]
@@ -47,6 +65,17 @@ pub(super) struct Diagnostics {
     pub(super) plugins: Vec<PluginLine>,
     /// Whether the button copied the report since the page was opened: it says `Copied` then.
     pub(super) copied: bool,
+    /// What the count of the folder that Cursio keeps says (`storage`): none until the page asked for it.
+    pub(super) storage: Option<Kept>,
+    /// The count that is out now, which the page keeps so that a count that is not wanted any more is dropped.
+    counting: Option<Task<()>>,
+}
+
+/// How the count of the folder that Cursio keeps stands: out (it is made in the background), or in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Kept {
+    Counting,
+    Counted(crate::storage::Usage),
 }
 
 /// How a line is inked: quiet for what is as it is, good for what works, care for what the person may look at.
@@ -64,6 +93,8 @@ enum Control {
     Word { text: String, ink: Ink, probe: String },
     /// `Show folder` on the folder of the logs.
     ShowLogs,
+    /// `Show folder` on the folder that Cursio keeps.
+    ShowData,
     /// `Check again`: the computer is looked at again.
     Again,
     /// `Copy report`, once there is a look to copy.
@@ -84,6 +115,35 @@ enum Part {
     About(&'static str),
     Trouble(String),
     Row(Planned),
+}
+
+/// The group `Storage`: how much disk Cursio's own folder takes and where it is, then the kinds in it. Nothing here deletes anything: it tells, and `Show folder` is how a person
+/// goes to what they want to clear.
+fn storage_parts(kept: Kept) -> Vec<Part> {
+    let row = |title, detail: Option<(String, Ink)>, words, control| Part::Row(Planned { title, detail, words, control });
+    let mut parts = vec![Part::Heading(tr!("Storage")), Part::About(tr!(STORAGE_ABOUT))];
+    match kept {
+        Kept::Counting => parts.push(row(tr!(KEPT_TITLE), Some((tr!(COUNTING).to_string(), Ink::Quiet)), STORAGE_WORDS, Control::ShowData)),
+        Kept::Counted(usage) => {
+            let folder = crate::os_paths::shown(&crate::config::data_dir());
+            let whole = crate::storage::words(usage.total);
+            let said = if usage.more_than { tr_f!("At least {size} in {folder}", size = whole, folder = folder) } else { tr_f!("{size} in {folder}", size = whole, folder = folder) };
+            parts.push(row(tr!(KEPT_TITLE), Some((said, Ink::Quiet)), STORAGE_WORDS, Control::ShowData));
+            let size = |bytes: u64| {
+                let size = crate::storage::words(bytes);
+                if usage.more_than { tr_f!("At least {size}", size = size) } else { size }
+            };
+            for (title, about, words, bytes, probe) in [
+                (CHECKPOINTS_TITLE, CHECKPOINTS_ABOUT, CHECKPOINTS_WORDS, usage.checkpoints, "diagnostics-storage-checkpoints"),
+                (PICTURES_TITLE, PICTURES_ABOUT, PICTURES_WORDS, usage.pictures, "diagnostics-storage-pictures"),
+                (WEB_TITLE, WEB_ABOUT, WEB_WORDS, usage.web, "diagnostics-storage-web"),
+                (OTHER_TITLE, OTHER_ABOUT, OTHER_WORDS, usage.other(), "diagnostics-storage-other"),
+            ] {
+                parts.push(row(tr!(title), Some((tr!(about).to_string(), Ink::Quiet)), words, Control::Word { text: size(bytes), ink: Ink::Quiet, probe: probe.to_string() }));
+            }
+        }
+    }
+    parts
 }
 
 /// A text that depends on what was found, as the `&'static str` that the title of a row is: kept once for each text that was asked for (the plugins of a person are few, and a name
@@ -141,6 +201,18 @@ impl SettingsView {
                 cx.notify();
             });
         }));
+        // The folder that Cursio keeps is counted on a thread of its own too; a count that stood stays on the page until the new one is in.
+        if self.diagnostics.storage.is_none() {
+            self.diagnostics.storage = Some(Kept::Counting);
+        }
+        self.diagnostics.counting = Some(cx.spawn(async move |this, cx| {
+            let usage = cx.background_executor().spawn(async move { crate::storage::measure(&crate::config::data_dir()) }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.diagnostics.counting = None;
+                this.diagnostics.storage = Some(Kept::Counted(usage));
+                cx.notify();
+            });
+        }));
         cx.notify();
     }
 
@@ -153,6 +225,13 @@ impl SettingsView {
     #[cfg(test)]
     pub(super) fn diagnostics_found(&mut self, look: Look, cx: &mut Context<Self>) {
         self.diagnostics.seen = Some(look);
+        cx.notify();
+    }
+
+    /// The test says what the count of the folder that Cursio keeps found.
+    #[cfg(test)]
+    pub(super) fn diagnostics_counted(&mut self, kept: Kept, cx: &mut Context<Self>) {
+        self.diagnostics.storage = Some(kept);
         cx.notify();
     }
 
@@ -171,6 +250,11 @@ impl SettingsView {
         if let Some(look) = &self.diagnostics.seen {
             crate::files::open(&look.logs_dir, crate::files::Open::Show);
         }
+    }
+
+    /// `Show folder` on the folder that Cursio keeps: the folder is shown where the system shows folders.
+    fn diagnostics_show_data(&mut self) {
+        crate::files::open(&crate::config::data_dir(), crate::files::Open::Show);
     }
 
     /// The parts of the page, in their order, from what the last look found (or the line that says it is looking).
@@ -269,6 +353,10 @@ impl SettingsView {
                 plan.push(row(agent.name(), Some((agent.lines().join("\n"), ink)), agent_words(agent.spec().key), control));
             }
         }
+        // What Cursio keeps on this computer, once the count was asked for (the page asks when it is opened): the whole and each kind that a person may want to clear.
+        if let Some(kept) = self.diagnostics.storage {
+            plan.extend(storage_parts(kept));
+        }
         // The report: the look again, and the text for an issue (which waits for the first look: there is nothing to copy before it).
         plan.push(Part::Heading(tr!("Report")));
         plan.push(Part::About(tr!(REPORT_ABOUT)));
@@ -290,6 +378,12 @@ impl SettingsView {
                 widgets::button("diagnostics-show-logs", tr!("Show folder"), Kind::Secondary, theme)
                     .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.diagnostics_show_logs())),
                 || "diagnostics-show-logs".to_string(),
+            )
+            .into_any_element(),
+            Control::ShowData => named(
+                widgets::button("diagnostics-storage-show", tr!("Show folder"), Kind::Secondary, theme)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.diagnostics_show_data())),
+                || "diagnostics-storage-show".to_string(),
             )
             .into_any_element(),
             Control::Again => named(
@@ -349,7 +443,24 @@ impl SettingsView {
         if self.page != Page::Diagnostics {
             return String::new();
         }
-        let Some(look) = &self.diagnostics.seen else { return "  diagnostics: looking\n".to_string() };
+        let stored = match self.diagnostics.storage {
+            None => String::new(),
+            Some(Kept::Counting) => "  diagnostics storage: counting\n".to_string(),
+            Some(Kept::Counted(usage)) => format!(
+                "  diagnostics storage: total {}; checkpoints {}; pictures {}; web {}; everything else {}; at least: {}\n",
+                crate::storage::words(usage.total),
+                crate::storage::words(usage.checkpoints),
+                crate::storage::words(usage.pictures),
+                crate::storage::words(usage.web),
+                crate::storage::words(usage.other()),
+                usage.more_than
+            ),
+        };
+        let Some(look) = &self.diagnostics.seen else {
+            let mut out = "  diagnostics: looking\n".to_string();
+            out.push_str(&stored);
+            return out;
+        };
         let here = look.agents.iter().filter(|agent| agent.here()).count();
         let mut out = format!(
             "  diagnostics: {here} agents here, {} away; server {}; plugins {}\n",
@@ -365,6 +476,7 @@ impl SettingsView {
         for line in &self.diagnostics.plugins {
             out.push_str(&format!("  diagnostics plugin {}: {}; {}\n", line.id, line.status, line.diagnosis));
         }
+        out.push_str(&stored);
         out.push_str(&format!("  diagnostics report: {}\n", if self.diagnostics.copied { "copied" } else { "ready" }));
         out
     }

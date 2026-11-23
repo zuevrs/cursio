@@ -602,3 +602,13 @@ mod ssh_agent;
 mod computer_looks;
 // The row `Pane head` at the end of the look's rows of Appearance: Always, On hover or Hidden; a press on each picks it, and the search finds the row.
 mod pane_head;
+// The select `Tab position` in a window 600 wide and 640 high, its chip at every place the page can put it: the list is whole and inside the window, and inside the page where the page has the room (b3240).
+mod tabs_select_foot_640;
+// The flash of a refusal over the well of a field that is refused, which ends and which a window that wants no motion has not (b3414).
+mod refusal_flash;
+
+// Settings, Diagnostics: the group `Storage` (b3375).
+mod diagnostics_storage;
+
+// Settings, Dictation: the block `Words that send` (b3379).
+mod send_words_row;

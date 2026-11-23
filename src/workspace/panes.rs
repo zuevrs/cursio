@@ -775,7 +775,7 @@ impl Workspace {
         let tab_menu = self.config.terminal.tab_menu && (self.machine.is_none() || self.far.is_some());
         let far = self.far.clone();
         let history = self.history.clone();
-        let padding = crate::config::padding_of(self.config.terminal.padding);
+        let (padding, padding_y) = (self.config.terminal.room_x(), self.config.terminal.room_y());
         let lenses = crate::config::LensDoors::of(&self.config.terminal);
         let scrollbar = self.config.terminal.scrollbar;
         let app_links = self.config.terminal.app_links;
@@ -795,6 +795,7 @@ impl Workspace {
             view.paste_confirm = paste_confirm;
             view.set_scrolling(wheel_speed, smooth_scroll, overscroll);
             view.padding = padding;
+            view.padding_y = padding_y;
             view.lenses = lenses;
             view.scrollbar = scrollbar;
             view.app_links = app_links;
@@ -1071,11 +1072,13 @@ impl Workspace {
         };
         let terminal = pane.terminal.clone();
         terminal.update(cx, |terminal, cx| {
-            // A space after, so that the next words do not run into these.
+            // A space after, so that the next words do not run into these. A send word said alone leaves no words, and Return is all that goes.
             if send {
-                terminal.paste(words);
+                if !words.is_empty() {
+                    terminal.paste(words);
+                }
                 terminal.input(&b"\r"[..]);
-            } else {
+            } else if !words.is_empty() {
                 terminal.paste(&format!("{words} "));
             }
             // Dictating is answering whatever the program asked.

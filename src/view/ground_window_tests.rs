@@ -249,7 +249,35 @@ fn numbers(rect: &gpui_kit::Bounds<gpui_kit::Pixels>) -> [f32; 4] {
 }
 
 fn extend() -> Keys {
-    Keys { extend: true, ..Keys::default() }
+    // Mended to the NEW fact (b3174): `extend` is one of two words that carry (`extend` and `extend-always`), so the key is not a yes or a no.
+    Keys { extend: ground::Extend::Checked, ..Keys::default() }
+}
+
+fn extend_always() -> Keys {
+    Keys { extend: ground::Extend::Always, ..Keys::default() }
+}
+
+#[gpui_kit::test]
+fn a_lone_cell_at_the_edge_is_left_out_by_extend_and_carried_by_extend_always(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    // The program paints one cell of the first column and nothing else: a mark, not a panel.
+    let paint = "\x1b[?1049h\x1b[5;1H\x1b[48;2;60;20;20m \x1b[0m";
+    let checked = Pane::open_with(cx, 106, extend());
+    checked.print(cx, paint);
+    checked.draw(cx);
+    assert!(checked.band(cx).is_empty(), "extend carries nothing out of a cell that no neighbour shares its colour with: {:?}", checked.band(cx));
+    let always = Pane::open_with(cx, 107, extend_always());
+    always.print(cx, paint);
+    always.draw(cx);
+    let band = always.band(cx);
+    assert_eq!(band.len(), 1, "extend-always carries it, as the band always carried a cell: {band:?}");
+    assert_eq!(band[0].1, ink(60, 20, 20));
+    assert_eq!(numbers(&band[0].0)[2], ground::PAD_X, "a band as wide as the room at the side");
+    // The same cell with its neighbour of the colour is a panel to both words.
+    let pair = Pane::open_with(cx, 108, extend());
+    pair.print(cx, "\x1b[?1049h\x1b[5;1H\x1b[48;2;60;20;20m  \x1b[0m");
+    pair.draw(cx);
+    assert_eq!(pair.band(cx).len(), 1, "two cells in a row are a panel: {:?}", pair.band(cx));
 }
 
 #[gpui_kit::test]

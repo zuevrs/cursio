@@ -1283,6 +1283,9 @@ mod thread_scratch;
 // What the list of tabs at the side remembers of each tab for its sorts (`list_sort`).
 #[cfg(feature = "gui")]
 mod list_memory;
+// What Cursio keeps on disk between runs, counted by kind, for the Diagnostics page of the settings (b3375).
+#[cfg(feature = "gui")]
+mod storage;
 
 #[cfg(test)]
 mod tests {

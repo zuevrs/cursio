@@ -163,12 +163,13 @@ const FILE_DOORS: [(&str, &str, usize, &str); 18] = [
         "the Health page's fix `OpenFolder` (`agents_health`): an agent's own folder, its home when its settings file cannot be read or its folder of \
          sessions when they cannot be listed, shown in Finder (`Open::Show`, `-R`: the Mac selects it and runs nothing)",
     ),
+    // MENDED to the new fact (b3375): the group Storage has a second `Show folder`, on the folder of Cursio's state.
     (
         "files::open(",
         "src/settings_ui/diagnostics_page.rs",
-        1,
-        "Settings, Diagnostics: `Show folder` on the folder where Cursio keeps its logs, shown in Finder (`Open::Show`, `-R`: the Mac selects the folder and runs \
-         nothing; the folder is Cursio's own and the button opens no file in it)",
+        2,
+        "Settings, Diagnostics: `Show folder` on the folder where Cursio keeps its logs and, in the group Storage, on the folder of its state, shown in Finder \
+         (`Open::Show`, `-R`: the Mac selects the folder and runs nothing; both folders are Cursio's own and the buttons open no file in them)",
     ),
     ("files::open(", "src/workspace/firstrun.rs", 1, "the report that Report a Problem wrote, shown in Finder (`Open::Show`)"),
     (

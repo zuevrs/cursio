@@ -46,13 +46,17 @@ fn a_file_that_says_nothing_gives_the_band_the_panes_own_colour_as_it_always_was
 }
 
 #[test]
-fn padding_colour_is_background_or_extend_and_any_other_word_is_a_mistake_on_its_own_line() {
-    for (said, colour) in [("background", PaddingColour::Background), ("extend", PaddingColour::Extend)] {
+fn padding_colour_is_one_of_three_words_and_any_other_word_is_a_mistake_on_its_own_line() {
+    // Mended to the NEW fact (b3174): the key has a third word, `extend-always`; the two it had are read as they were.
+    for (said, colour) in [("background", PaddingColour::Background), ("extend", PaddingColour::Extend), ("extend-always", PaddingColour::ExtendAlways)] {
         let config = Config::parse(&format!("[terminal]\npadding_colour = \"{said}\"\n")).unwrap();
         assert_eq!(config.terminal.padding_colour, colour, "padding_colour = {said}");
         assert_eq!(colour.word(), said, "the word that Settings writes is the word that is read");
     }
     assert_eq!(Config::parse("[terminal]\npadding_colour = \" Extend \"\n").unwrap().terminal.padding_colour, PaddingColour::Extend, "a word is read in any case");
+    assert_eq!(Config::parse("[terminal]\npadding_colour = \"Extend-Always\"\n").unwrap().terminal.padding_colour, PaddingColour::ExtendAlways, "and so is the third");
+    assert!(Config::parse("[terminal]\npadding_colour = \"extend_always\"\n").is_err(), "the word is spelt with a dash, as the Ghostty family spells it");
+    assert!(Config::parse("[terminal]\npadding_colour = \"extendalways\"\n").is_err());
     assert!(Config::parse("[terminal]\npadding_colour = true\n").is_err(), "a yes is not a colour");
     assert!(Config::parse("[terminal]\npadding_colour = \"\"\n").is_err(), "and an empty word is no word");
     let text = "[terminal]\nscrollback = 777\npadding_colour = \"wide\"\ncopy_on_select = true\n";
@@ -62,6 +66,37 @@ fn padding_colour_is_background_or_extend_and_any_other_word_is_a_mistake_on_its
     assert_eq!(left_out[0].line, 3, "the line of the key that is left out: {left_out:?}");
     assert!(left_out[0].key.contains("padding_colour"), "{left_out:?}");
     assert!(left_out[0].said.contains("extend"), "the mistake says what the words are: {left_out:?}");
+    assert!(left_out[0].said.contains("extend-always"), "all three of them: {left_out:?}");
+}
+
+#[test]
+fn the_head_has_a_key_of_its_own_that_is_on_where_a_file_says_nothing_and_a_word_is_a_mistake_on_its_own_line() {
+    assert!(Config::default().terminal.match_program_head);
+    assert!(Config::parse("").unwrap().terminal.match_program_head);
+    assert!(Config::parse("[terminal]\nmatch_program_background = true\n").unwrap().terminal.match_program_head, "the band's key does not turn the head's off");
+    for (said, on) in [("true", true), ("false", false)] {
+        let config = Config::parse(&format!("[terminal]\nmatch_program_head = {said}\n")).unwrap();
+        assert_eq!(config.terminal.match_program_head, on, "match_program_head = {said}");
+        assert!(!config.terminal.match_program_background, "and the head's key does not turn the band's on");
+    }
+    assert!(Config::parse("[terminal]\nmatch_program_head = \"no\"\n").is_err(), "a word is not a yes or a no");
+    let text = "[terminal]\nscrollback = 777\nmatch_program_head = \"no\"\ncopy_on_select = true\n";
+    let (config, left_out) = Config::parse_keeping_the_good_keys(text).unwrap();
+    assert_eq!((config.terminal.scrollback, config.terminal.copy_on_select, config.terminal.match_program_head), (777, true, true));
+    assert_eq!(left_out.len(), 1, "{left_out:?}");
+    assert_eq!(left_out[0].line, 3, "the line of the key that is left out: {left_out:?}");
+    assert!(left_out[0].key.contains("match_program_head"), "{left_out:?}");
+}
+
+#[test]
+fn the_template_names_the_head_key_at_its_default_between_the_band_s_key_and_the_colour_and_it_reads_back() {
+    let line = "# match_program_head = true";
+    assert_eq!(TEMPLATE.lines().filter(|template| *template == line).count(), 1, "{line}");
+    let config = Config::parse(&format!("[terminal]\n{}\n", &line[2..])).unwrap();
+    assert!(config.terminal.match_program_head);
+    let at = |key: &str| TEMPLATE.lines().position(|line| line.starts_with(key)).unwrap();
+    assert!(at("# match_program_background") < at("# match_program_head") && at("# match_program_head") < at("# padding_colour"));
+    assert!(TEMPLATE.contains("\"extend-always\""), "the template names the third word of the padding colour");
 }
 
 #[test]

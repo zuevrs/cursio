@@ -4581,8 +4581,9 @@ impl Shell {
         let Some(workspace) = self.workspace() else {
             return;
         };
-        let send = self.voice.sends();
-        workspace.update(cx, |workspace, cx| workspace.dictate(words, send, cx));
+        // A send word that ends what was said is not typed, and Return follows in its place (`voice.send_words`).
+        let typing = self.voice.typing(words);
+        workspace.update(cx, |workspace, cx| workspace.dictate(&typing.text, typing.send, cx));
     }
 
     /// For tests: someone said these words, or the recognizer ended.

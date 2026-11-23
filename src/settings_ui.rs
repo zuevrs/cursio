@@ -111,6 +111,8 @@ mod worktree_command_rows;
 mod ssh_agent_block;
 // What the open part of a computer lets a person choose about it: the picture, whether the list of the tabs shows it, the field that narrows the list (A1065: b3510, b3511, b3512).
 mod computer_looks_rows;
+// The Dictation page's block `Words that send` (`voice.send_words`, b3379).
+mod send_words_row;
 // The block `Custom instructions` in the fold `More` of the Agents page: one text that every agent is told (`custom_instructions`, b2751).
 mod instructions_row;
 mod pane_rows;
@@ -1167,6 +1169,7 @@ pub struct SettingsView {
     /// letter.
     keys_filter: Entity<Field>,
     _keys_filter_changes: Subscription,
+    send_words: Entity<Field>,
     /// The text area of the block `Custom instructions` of the fold `More` on the Agents page (`instructions_row.rs`, the key `custom_instructions`), and what listens to it.
     instructions: Entity<gpui_kit::component::input::TextareaState>,
     _instructions_listening: Subscription,
@@ -1209,6 +1212,11 @@ impl SettingsView {
         let worktree_commands = worktree_command_rows::WorktreeCommands::new(config, theme, window, cx);
         let keys_filter = cx.new(|cx| Field::new(tr!("A command or a key"), theme, 13.0, window, cx));
         let keys_filter_changes = cx.subscribe(&keys_filter, |_, _, _: &FieldEvent, cx| cx.notify());
+        let send_words = cx.new(|cx| {
+            let mut field = Field::new(tr!("e.g., send, submit"), theme, 13.0, window, cx);
+            field.preset(&crate::dictation::words_line(&config.voice.send_words), window, cx);
+            field
+        });
         let (instructions, instructions_listening) = instructions_row::new_field(config, window, cx);
         let library = library_page::LibraryPage::new(theme, window, cx);
         let customize = customize::CustomizePage::new(theme, window, cx);
@@ -1337,6 +1345,7 @@ impl SettingsView {
             worktree_commands,
             keys_filter,
             _keys_filter_changes: keys_filter_changes,
+            send_words,
             instructions,
             _instructions_listening: instructions_listening,
             last_editor: None,
@@ -1684,6 +1693,7 @@ impl SettingsView {
                 &self.terminal_command,
                 &self.this_mac_name,
                 &self.keys_filter,
+                &self.send_words,
                 &self.fallback,
                 &self.root_field,
                 &self.search,
@@ -1990,6 +2000,7 @@ impl SettingsView {
         if let Some(line) = self.describe_ssh_agent(cx) {
             out.push_str(&line);
         }
+        out.push_str(&format!("  voice send words: {:?}\n", self.config.voice.send_words));
         // How long the person's instructions are in the file, never the words: a dump is read by scripts and pasted into reports.
         out.push_str(&format!("  custom instructions: {} letters\n", config::instructions_of(&self.config.custom_instructions).chars().count()));
         out.push_str(&format!("  pane style: {}\n", self.config.pane_style.word()));
@@ -2590,6 +2601,7 @@ impl SettingsView {
         let in_this_mac_name = self.this_mac_name.read(cx).focus.is_focused(window);
         let in_worktree_commands = self.worktree_commands_has_keyboard(window, cx);
         let in_keys_filter = self.keys_filter.read(cx).focus.is_focused(window);
+        let in_send_words = self.send_words.read(cx).focus.is_focused(window);
         let in_instructions = self.in_custom_instructions(window, cx);
         let in_fallback = self.fallback.read(cx).focus.is_focused(window);
         let in_root = self.root_field.read(cx).focus.is_focused(window);
@@ -2599,7 +2611,7 @@ impl SettingsView {
         let in_customize = self.customize_has_keyboard(window, cx);
         let in_catalogue = self.catalogue_has_keyboard(window, cx);
         let in_schedule = self.schedule_has_keyboard(window, cx);
-        let in_field = in_program || in_name || in_command || in_machine || in_host || in_search || in_history || in_terminal_command || in_this_mac_name || in_worktree_commands || in_instructions || in_root || in_fallback
+        let in_field = in_program || in_name || in_command || in_machine || in_host || in_search || in_history || in_terminal_command || in_this_mac_name || in_worktree_commands || in_send_words || in_instructions || in_root || in_fallback
             || in_keys_filter
             || in_selection
             || in_fields
@@ -2637,7 +2649,7 @@ impl SettingsView {
                 } else if in_keys_filter && !self.keys_filter.read(cx).text().is_empty() {
                     // The filter is emptied first: the whole list is back, and the keyboard stays in the box. An empty one is as the box of the search is: Escape is the settings' own.
                     self.keys_filter.update(cx, |field, cx| field.clear(window, cx));
-                } else if escape_defocuses_field(in_history || in_terminal_command || in_this_mac_name || in_worktree_commands || in_instructions, in_fallback || in_selection || in_fields) {
+                } else if escape_defocuses_field(in_history || in_terminal_command || in_this_mac_name || in_worktree_commands || in_send_words || in_instructions, in_fallback || in_selection || in_fields) {
                     window.focus(&self.focus, cx);
                 } else if in_library && self.library_escape(window, cx) {
                     // The field of the library's form was emptied.
@@ -2678,6 +2690,10 @@ impl SettingsView {
             }
             "enter" if in_worktree_commands => {
                 self.worktree_commands_submit(window, cx);
+                cx.stop_propagation();
+            }
+            "enter" if in_send_words => {
+                self.use_send_words(window, cx);
                 cx.stop_propagation();
             }
             "enter" if in_fallback => {
@@ -3506,7 +3522,9 @@ impl SettingsView {
                     cx.stop_propagation();
                 })
                 .child(div().flex_1().min_w_0().child(field.clone()))
-                .children(self.bring_mark(id)),
+                .children(self.bring_mark(id))
+                // The red that a refusal makes for a moment, over the well (`controls::refusal_flash`).
+                .children(refused.then(|| controls::refusal_flash(id, &theme)).flatten()),
             || id.to_string(),
         )
     }
@@ -3931,7 +3949,7 @@ impl SettingsView {
             Page::Terminal => self.terminal_items(window, cx),
             Page::Projects => self.project_items(window, cx),
             Page::Shortcuts => self.shortcut_items(window, cx),
-            Page::Dictation => self.dictation_items(cx),
+            Page::Dictation => self.dictation_items(window, cx),
             Page::Notifications => self.notification_items(cx),
             Page::Agents => self.agent_items(window, cx),
             Page::Tools => self.tool_items(cx),
@@ -4132,7 +4150,7 @@ impl SettingsView {
         items
     }
 
-    fn dictation_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
+    fn dictation_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let voice = &self.config.voice;
         // The words are heard by the Mac's own recogniser, so on Windows the page is the one row with its line in place of the switch, and no key, mode or language
         // that would do nothing under it (`mac_only`; the entries of the search say the same, `searchable_of`).
@@ -4195,6 +4213,12 @@ impl SettingsView {
                 self.row(tr!("Language"), tr!(LANGUAGE_DETAIL), LANGUAGE_WORDS, languages),
                 self.row(tr!("Input device"), tr!(INPUT_DETAIL), INPUT_WORDS, input_door),
             ]);
+            // Which spoken words send, at the foot so that the rows above stay one card and nothing above it moves; the block is its own group (`send_words_row.rs`).
+            items.push(Item::Block {
+                label: tr!("Words that send"),
+                words: send_words_row::SEND_WORDS_WORDS,
+                body: self.send_words_block(window, cx).into_any_element(),
+            });
         }
         items
     }
@@ -4614,6 +4638,7 @@ impl SettingsView {
                         ),
                         (tr!("Language"), tr!(LANGUAGE_DETAIL).to_string(), LANGUAGE_WORDS, None),
                         (tr!("Input device"), tr!(INPUT_DETAIL).to_string(), INPUT_WORDS, None),
+                        (tr!("Words that send"), String::new(), send_words_row::SEND_WORDS_WORDS, None),
                     ]);
                 }
                 entries
@@ -4664,7 +4689,8 @@ impl SettingsView {
                 ),
                 (tr!("Force theme palette for text"), tr!(terminal_page::FORCE_PALETTE.0).to_string(), terminal_page::FORCE_PALETTE.1, None),
                 (tr!("Visual bell"), String::new(), "flash beep sound the pane flashes when a program rings the bell", None),
-                (tr!("Padding"), tr!(terminal_page::PADDING.0).to_string(), terminal_page::PADDING.1, None),
+                (tr!("Horizontal padding"), tr!(terminal_page::PADDING_X.0).to_string(), terminal_page::PADDING_X.1, None),
+                (tr!("Vertical padding"), tr!(terminal_page::PADDING_Y.0).to_string(), terminal_page::PADDING_Y.1, None),
                 (tr!("Smooth scrolling"), tr!(terminal_page::SMOOTH_SCROLL.0).to_string(), terminal_page::SMOOTH_SCROLL.1, None),
                 (tr!("Overscroll"), self.overscroll_words().to_string(), terminal_page::OVERSCROLL.1, None),
                 (tr!("Scroll speed"), terminal_page::scroll_speed_words().0.to_string(), terminal_page::scroll_speed_words().1, None),
@@ -4764,6 +4790,7 @@ impl SettingsView {
                 (tr!("Cursor trail"), tr!(terminal_page::CURSOR_TRAIL.0).to_string(), terminal_page::CURSOR_TRAIL.1, None),
                 (tr!("Cursor glow"), tr!(terminal_page::CURSOR_GLOW.0).to_string(), terminal_page::CURSOR_GLOW.1, None),
                 (tr!("Match the program's background"), tr!(terminal_page::MATCH_BACKGROUND.0).to_string(), terminal_page::MATCH_BACKGROUND.1, None),
+                (tr!("Match the head"), self.match_head_words().to_string(), terminal_page::MATCH_HEAD.1, None),
                 (tr!("Padding colour"), tr!(terminal_page::PADDING_COLOUR.0).to_string(), terminal_page::PADDING_COLOUR.1, None),
                 (tr!("Extended palette"), tr!(terminal_page::EXTENDED_PALETTE.0).to_string(), terminal_page::EXTENDED_PALETTE.1, None),
                 (tr!("Round selection corners"), selection_rows::SELECTION_ROUND.0.to_string(), selection_rows::SELECTION_ROUND.1, None),
