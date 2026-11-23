@@ -171,8 +171,8 @@ fn the_list_put_away_by_its_button_in_the_row_hands_the_buttons_to_the_pill_wher
         names(cx, handle)
     };
     assert!(head_up(cx, &workspace) && seen.contains_key("side-hide"), "the pointer in the row has it up: {seen:?}");
-    // The button of the row is pressed (the pointer is in the row for it).
-    press_at(cx, handle, MouseButton::Left, middle_of(seen["side-hide"]), 1);
+    // The button of the row is pressed (the pointer is in the row for it). The row is a place that drags the window, which the test platform does not do, so the press is the one that the other tests give there.
+    press_at(cx, handle, MouseButton::Left, middle_of(seen["side-hide"]), ON_A_DRAG_PLACE);
     settle(cx);
     draw(cx, handle);
     assert!(read(cx, &workspace, |ws| ws.sidebar.away), "the button put the list away");
