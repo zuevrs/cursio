@@ -295,7 +295,7 @@ fn part_of(command: Command) -> Part {
         // The door to the archived sessions (`build201_tabs_calm` t4): left out so that the walk's draws, which are counted over the commands that are in, stay what they were.
         ArchivedSessions => Part::Out(THE_SAME_PANEL),
         OpenFolder => Part::Out(A_DIALOG),
-        ImportThread | ExportThread => Part::Out(A_FILE_DIALOG),
+        ImportThread | ExportThread | ExportThreadMarkdown => Part::Out(A_FILE_DIALOG),
         NewManager => Part::Out(A_NEW_MANAGER),
         ContinueAllStopped => Part::Out(NEEDS_TWO_STOPPED),
         ContinueAllCut => Part::Out(NEEDS_TWO_CUT),

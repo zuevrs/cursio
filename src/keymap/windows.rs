@@ -13,7 +13,7 @@
 //! 3. Arrows: Alt with an arrow moves the keyboard to the pane on that side, Alt and Shift resize it (both Windows Terminal's), and Control, Alt and Shift
 //!    move the pane. An arrow is no character, so a keyboard with an AltGr key cannot type one of these by mistake.
 //! 4. Control and Alt together with a letter or a digit is never used: on a keyboard with an AltGr key it is the same press, and it types a character.
-//! 5. A tab: `ctrl-tab` and `ctrl-shift-tab` as before, `ctrl-pagedown` and `ctrl-pageup` as a browser has them, and `ctrl-1` to `ctrl-9`, which no
+//! 5. A tab: `ctrl-pagedown` and `ctrl-pageup` as a browser has them (`ctrl-tab` and `ctrl-shift-tab` are the list of recent agents), and `ctrl-1` to `ctrl-9`, which no
 //!    program in a pane can be sent. The size of the text is Windows Terminal's too: `ctrl-=`, `ctrl--`, `ctrl-0`; the interface's are the same with Alt
 //!    and Shift in place of Control.
 //! 6. A key that has no Command in it (`shift-f10`, `f6`) is the same on both.
@@ -114,8 +114,10 @@ pub static ENTRIES: &[Entry] = &[
     keys("split-best-fit", &[at(TERMINAL, &["alt-shift-enter"])]),
     no_key("split-left", "its mac chord has command in it and a chord that cursio took by itself on windows could be one that a program in a pane wants"),
     no_key("split-up", "it has no chord on a mac either and a person who wants one gives it on the keyboard page"),
-    keys("next-tab", &[at(WORKSPACE, &["ctrl-tab", "ctrl-pagedown"])]),
-    keys("previous-tab", &[at(WORKSPACE, &["ctrl-shift-tab", "ctrl-pageup"])]),
+    keys("next-tab", &[at(WORKSPACE, &["ctrl-pagedown"])]),
+    keys("previous-tab", &[at(WORKSPACE, &["ctrl-pageup"])]),
+    keys("recent-agents", &[at(WORKSPACE, &["ctrl-tab"])]),
+    keys("least-recent-agents", &[at(WORKSPACE, &["ctrl-shift-tab"])]),
     keys("show-all-tabs", &[at(WORKSPACE, &["ctrl-shift-\\"])]),
     keys("next-pane", &[at(WORKSPACE, &["ctrl-shift-]"])]),
     keys("previous-pane", &[at(WORKSPACE, &["ctrl-shift-["])]),

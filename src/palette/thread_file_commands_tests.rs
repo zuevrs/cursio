@@ -41,3 +41,19 @@ fn export_thread_is_a_command_with_no_key_and_no_list() {
     assert!(!Command::ExportThread.opens_a_list(), "a dialog of the system is no list of the palette");
     assert!(Choice::Command(Command::ExportThread).key().is_some_and(|key| key.starts_with("cmd:")), "what a pick of it is kept by");
 }
+
+#[test]
+fn export_thread_as_markdown_is_found_by_the_words_of_a_document() {
+    for query in ["export thread as markdown", "markdown", "md", "document", "transcript", "export"] {
+        assert!(place(Command::ExportThreadMarkdown, query).is_some(), "found by {query:?}");
+    }
+}
+
+#[test]
+fn export_thread_as_markdown_is_a_command_with_no_key_and_no_list() {
+    assert_eq!(Command::ALL.iter().filter(|command| **command == Command::ExportThreadMarkdown).count(), 1, "listed once");
+    assert_eq!(Command::ExportThreadMarkdown.shortcut(), None);
+    assert_eq!(Command::ExportThreadMarkdown.key_id(), None);
+    assert!(!Command::ExportThreadMarkdown.opens_a_list(), "a dialog of the system is no list of the palette");
+    assert!(Choice::Command(Command::ExportThreadMarkdown).key().is_some_and(|key| key.starts_with("cmd:")), "what a pick of it is kept by");
+}

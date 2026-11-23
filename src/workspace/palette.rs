@@ -598,7 +598,7 @@ impl Workspace {
                     // The dialog is this Mac's, and so is the agent that goes on with the Thread that it opens: a window of another computer lists none.
                     Command::ImportThread => self.machine.is_none(),
                     // The Thread in front, once something has been said in it: the pane that has a document, as the line of its head menu has (`has_thread_document`).
-                    Command::ExportThread => front.is_some_and(|tab| self.has_thread_document(tab.focused, cx)),
+                    Command::ExportThread | Command::ExportThreadMarkdown => front.is_some_and(|tab| self.has_thread_document(tab.focused, cx)),
                     // A pane to put away is the one with the keyboard; the cards are fanned when there are some.
                     Command::ParkPane => front.is_some(),
                     // The head that is asked for is the one of the pane with the keyboard, and there is nothing to ask for while every head is drawn whole (`pane_head_shows.rs`).

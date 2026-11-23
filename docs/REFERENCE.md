@@ -458,8 +458,10 @@ Every key below can be changed in Settings, Keyboard (`⌘,`): press a key to re
 | Close tab | ⇧⌘W or ⌥⌘W |
 | Reopen closed tab | ⇧⌘T |
 | Pin tab | ⌥⌘P |
-| Next tab | ⇧⌘] or ⌃Tab |
-| Previous tab | ⇧⌘[ or ⌃⇧Tab |
+| Next tab | ⇧⌘] |
+| Previous tab | ⇧⌘[ |
+| Recent agents: the agents of the window, the one used before this one lit (keep ⌃ down and press Tab for the next, Return takes the lit one, so does letting go of ⌃, Esc closes it) | ⌃Tab |
+| Recent agents, from the one used longest ago | ⌃⇧Tab |
 | Move tab left | ⌃⇧, or ⌃⇧Page Up |
 | Move tab right | ⌃⇧. or ⌃⇧Page Down |
 | Show the board | ⇧⌘\\ |
@@ -552,7 +554,7 @@ The keys that work from anywhere (show the window, answer agents, dictation, poi
 
 **The ids of the commands** (the names that `[keys]` takes; `emoji-and-symbols`, `quote-selection`, `add-to-prompt` and `context-menu` are shown on the page and are not changed there)
 
-- Tabs: `new-tab`, `new-thread`, `new-terminal`, `close-tab`, `reopen-closed-tab`, `pin-tab`, `next-tab`, `previous-tab`, `show-all-tabs`, `rename-tab`, `move-tab-left`, `move-tab-right`, `move-tab-up`, `move-tab-down`, `tab-1` to `tab-9`
+- Tabs: `new-tab`, `new-thread`, `new-terminal`, `close-tab`, `reopen-closed-tab`, `pin-tab`, `next-tab`, `previous-tab`, `recent-agents`, `least-recent-agents`, `show-all-tabs`, `rename-tab`, `move-tab-left`, `move-tab-right`, `move-tab-up`, `move-tab-down`, `tab-1` to `tab-9`
 - Panes: `close-pane`, `split-right`, `split-down`, `split-best-fit`, `split-left`, `split-up`, `next-pane`, `previous-pane`, `focus-pane-left`, `focus-pane-right`, `focus-pane-up`, `focus-pane-down`, `equalize-panes`, `park-pane`, `parked-panes`, `resize-pane-left`, `resize-pane-right`, `resize-pane-up`, `resize-pane-down`, `move-pane-left`, `move-pane-right`, `move-pane-up`, `move-pane-down`, `zoom-pane`, `pop-out-pane`, `switch-form`
 - Terminal: `copy`, `paste`, `select-all`, `clear-screen`, `previous-prompt`, `next-prompt`, `select-last-output`, `copy-last-output`, `select-block-output`, `copy-mode`, `emoji-and-symbols`
 - Go to: `next-attention`, `next-computer`, `previous-computer`, `command-palette`, `command-history`, `insert-recent-path`, `toggle-files`, `go-to-project`, `go-to-tab`, `go-to-session`, `ask-agent`, `focus-sessions`, `focus-files`, `focus-changes`, `ask-on-the-side`, `thread-prev-prompt`, `thread-next-prompt`, `thread-page-up`, `thread-page-down`, `thread-start`, `thread-end`, `next-unviewed-file`, `go-back`, `go-forward`, `focus-next-area`, `focus-previous-area`, `quick-look`

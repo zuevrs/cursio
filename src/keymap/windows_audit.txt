@@ -32,8 +32,10 @@ split-down | Workspace: cmd-shift-d | Workspace: alt-shift-d
 split-best-fit | Terminal: cmd-enter | Terminal: alt-shift-enter
 split-left | Workspace: cmd-shift-left | no key: its mac chord has command in it and a chord that cursio took by itself on windows could be one that a program in a pane wants
 split-up | Workspace:  | no key: it has no chord on a mac either and a person who wants one gives it on the keyboard page
-next-tab | Workspace: cmd-shift-] ctrl-tab | Workspace: ctrl-tab ctrl-pagedown
-previous-tab | Workspace: cmd-shift-[ ctrl-shift-tab | Workspace: ctrl-shift-tab ctrl-pageup
+next-tab | Workspace: cmd-shift-] | Workspace: ctrl-pagedown
+previous-tab | Workspace: cmd-shift-[ | Workspace: ctrl-pageup
+recent-agents | Workspace: ctrl-tab | Workspace: ctrl-tab
+least-recent-agents | Workspace: ctrl-shift-tab | Workspace: ctrl-shift-tab
 show-all-tabs | Workspace: cmd-shift-\ | Workspace: ctrl-shift-\
 next-pane | Workspace: cmd-] | Workspace: ctrl-shift-]
 previous-pane | Workspace: cmd-[ | Workspace: ctrl-shift-[

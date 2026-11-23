@@ -37,6 +37,23 @@ enum Waited {
     Done,
 }
 
+/// How an agent stands in a list that a person picks one from: its name, where it works, its mark and how it is now. The list that something is sent to one of and the switcher of
+/// recent agents (`recent_agents.rs`) are made of these.
+pub(super) fn recipient_of(agent: &rail::Agent) -> Recipient {
+    Recipient {
+        pane: agent.key.1,
+        name: agent.title().to_string(),
+        place: agent.place.clone(),
+        tint: agent.tint(),
+        face: match (agent.mark.glyph_path(), agent.logo()) {
+            (Some(path), _) => widgets::Face::Glyph(path),
+            (None, Some(path)) => widgets::Face::Logo(path),
+            (None, None) => widgets::Face::Initials(agent.monogram()),
+        },
+        look: agent.look,
+    }
+}
+
 impl Workspace {
     // ---- asking an agent, and the menu of a pane ---------------------------
 
@@ -49,18 +66,7 @@ impl Workspace {
             return Vec::new();
         };
         let agents = self.agents(cx);
-        let choice = |agent: &rail::Agent| Recipient {
-            pane: agent.key.1,
-            name: agent.title().to_string(),
-            place: agent.place.clone(),
-            tint: agent.tint(),
-            face: match (agent.mark.glyph_path(), agent.logo()) {
-                (Some(path), _) => widgets::Face::Glyph(path),
-                (None, Some(path)) => widgets::Face::Logo(path),
-                (None, None) => widgets::Face::Initials(agent.monogram()),
-            },
-            look: agent.look,
-        };
+        let choice = recipient_of;
         let leaves = self.float.panes(tab);
         let at = leaves.iter().position(|id| *id == tab.focused).unwrap_or(0);
         let mut out: Vec<Recipient> = (0..leaves.len())

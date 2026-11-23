@@ -307,3 +307,109 @@ fn what_was_exported_opens_again_as_the_same_thread_with_the_agent_still_to_choo
     assert_eq!(&opened[..opened.len() - 1], first.as_slice());
     assert!(opened.last().is_some_and(|line| line.starts_with("Claude | note: true")), "{opened:?}");
 }
+
+// ---- `Export Thread as markdown...` (b3636) ---------------------------------------------------------------------------------------------------------------
+
+const MARKDOWN_FILE: &str = "export-thread-markdown";
+
+/// The line of the head menu that writes the Markdown document, found by its key as a hand finds it in the menu: its press goes where the menu's goes.
+fn press_markdown_file(cx: &mut TestAppContext, stage: &Stage, pane: PaneId) {
+    let line = rows(cx, stage, pane).into_iter().find(|(_, key, _, _)| key == MARKDOWN_FILE).expect("the Thread's head menu has the line that writes the document");
+    let (handle, workspace) = (stage.handle, stage.workspace.clone());
+    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.header_menu_do(line.2, pane, window, cx))).expect("the window is open");
+}
+
+/// The Markdown document that `Copy Thread as markdown` puts on the clipboard for the Thread of `pane` as it stands now.
+fn document_of(cx: &mut TestAppContext, stage: &Stage, pane: PaneId) -> String {
+    cx.update(|cx| {
+        let log = stage.workspace.read(cx).panes[&pane].terminal.read(cx).chat().expect("a Thread");
+        crate::chat::export::thread_markdown(&log.who, &log.items)
+    })
+}
+
+#[gpui_kit::test]
+fn the_head_menu_of_a_thread_that_has_said_something_has_the_markdown_file_line_after_the_json_one_and_no_other_pane_has_it(cx: &mut TestAppContext) {
+    let stage = stage(cx);
+    show(cx, &stage, 1);
+    assert!(!keys_of(cx, &stage, stage.thread).is_empty(), "the pane has a place, so its menu has lines to read");
+    assert!(!keys_of(cx, &stage, stage.thread).iter().any(|key| key == MARKDOWN_FILE), "a Thread with nothing said has no document to keep");
+    hears(cx, &stage, stage.thread, conversation());
+    show(cx, &stage, 1);
+    let keys = keys_of(cx, &stage, stage.thread);
+    let (json, markdown) = (keys.iter().position(|key| key == LINE), keys.iter().position(|key| key == MARKDOWN_FILE));
+    assert!(markdown.is_some() && json.is_some_and(|at| Some(at + 1) == markdown), "the line stands right after `Export Thread...`: {keys:?}");
+    let line = rows(cx, &stage, stage.thread).into_iter().find(|(_, key, _, _)| key == MARKDOWN_FILE).expect("the line is a row of the menu");
+    assert!(line.3, "and it is a line that can be pressed");
+    show(cx, &stage, 0);
+    assert!(!keys_of(cx, &stage, stage.terminal).is_empty(), "the Terminal has a place too, so its menu has lines to read");
+    assert!(!keys_of(cx, &stage, stage.terminal).iter().any(|key| key == MARKDOWN_FILE), "a Terminal has no Thread to keep");
+}
+
+#[gpui_kit::test]
+fn a_press_asks_for_a_place_and_writes_the_thread_there_as_the_markdown_document_whole_and_says_where(cx: &mut TestAppContext) {
+    let stage = stage(cx);
+    hears(cx, &stage, stage.thread, conversation());
+    show(cx, &stage, 1);
+    let folder = crate::testkit::scratch::fresh("thread-export-markdown-writes");
+    let target = folder.join("kept.md");
+    let document = document_of(cx, &stage, stage.thread);
+    assert!(document.starts_with("# ") && document.contains("how do I build it") && document.contains("Run `cargo build`."), "the Thread has a document: {document:?}");
+    assert!(!cx.did_prompt_for_new_path());
+    press_markdown_file(cx, &stage, stage.thread);
+    assert!(cx.did_prompt_for_new_path(), "the system's own dialog is asked");
+    assert!(names_in(&folder).is_empty(), "nothing is written before the person has chosen");
+    let opened_in = choose(cx, Some(target.clone()));
+    assert!(opened_in.as_ref().is_some_and(|dir| dir.is_dir()), "the dialog opens in a folder that is there: {opened_in:?}");
+    assert_eq!(std::fs::read_to_string(&target).expect("the file is there"), document, "the file is the document that `Copy Thread as markdown` gives, and nothing else");
+    let (line, bad) = note_of(cx, &stage, stage.thread).expect("the pane says where the file went");
+    assert!(!bad && line.contains("kept.md"), "{line:?}");
+    assert_eq!(stage.told.borrow().as_slice(), [line], "and the shell is told the same line");
+    assert_eq!(names_in(&folder), ["kept.md"], "no half-written file stays beside it");
+}
+
+#[gpui_kit::test]
+fn a_markdown_dialog_that_is_cancelled_writes_nothing_and_a_place_that_cannot_be_written_to_is_said_in_one_line(cx: &mut TestAppContext) {
+    let stage = stage(cx);
+    hears(cx, &stage, stage.thread, conversation());
+    show(cx, &stage, 1);
+    press_markdown_file(cx, &stage, stage.thread);
+    choose(cx, None);
+    assert_eq!(note_of(cx, &stage, stage.thread), None);
+    assert!(stage.told.borrow().is_empty(), "{:?}", stage.told.borrow());
+    // A folder where the file should be: one line of trouble, in the words of the window, and nothing left behind.
+    let folder = crate::testkit::scratch::fresh("thread-export-markdown-fails");
+    let target = folder.join("taken.md");
+    std::fs::create_dir(&target).expect("a folder where the file should be");
+    press_markdown_file(cx, &stage, stage.thread);
+    choose(cx, Some(target.clone()));
+    let (line, bad) = note_of(cx, &stage, stage.thread).expect("the pane says that it did not go");
+    assert!(bad && !line.is_empty() && !line.contains("os error"), "a line of trouble, in the words of the window: {line:?}");
+    assert_eq!(names_in(&folder), ["taken.md"], "nothing was made beside it");
+    assert!(names_in(&target).is_empty(), "and nothing in it: {:?}", names_in(&target));
+}
+
+#[gpui_kit::test]
+fn the_palette_lists_the_markdown_file_for_the_thread_in_front_and_it_asks_the_same_way(cx: &mut TestAppContext) {
+    let stage = stage(cx);
+    let (handle, workspace) = (stage.handle, stage.workspace.clone());
+    // The entry is told by its words, as a person finds it by typing them: the command is whatever the entry carries.
+    let entry = |cx: &mut TestAppContext| {
+        cx.update_window(handle, |_, _, cx| workspace.read(cx).palette_entries(cx)).expect("the window is open").into_iter().find(|entry| entry.title == "Export Thread as markdown...")
+    };
+    assert!(entry(cx).is_none(), "a Terminal is in front");
+    hears(cx, &stage, stage.thread, vec![Event::Reset, hello()]);
+    show(cx, &stage, 1);
+    assert!(entry(cx).is_none(), "a Thread with nothing said is in front");
+    hears(cx, &stage, stage.thread, conversation());
+    let found = entry(cx).expect("a Thread that has had something said in it is in front");
+    assert!(found.keywords.contains("markdown") && found.keywords.contains("transcript"), "a person finds it by the words of the document: {}", found.keywords);
+    let Choice::Command(command) = found.choice else { panic!("the entry is a command") };
+    run(cx, &stage, command);
+    assert!(cx.did_prompt_for_new_path(), "the system's own dialog is asked");
+    let folder = crate::testkit::scratch::fresh("thread-export-markdown-palette");
+    let target = folder.join("from-the-palette.md");
+    choose(cx, Some(target.clone()));
+    assert!(std::fs::read_to_string(&target).is_ok_and(|text| text.contains("Run `cargo build`.")), "the palette writes the same document");
+    show(cx, &stage, 0);
+    assert!(entry(cx).is_none(), "the Terminal is in front again");
+}

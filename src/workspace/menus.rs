@@ -243,7 +243,7 @@ pub(super) fn pane_menu_lines(kind: PaneMenuKind, facts: PaneFacts) -> PaneMenuL
         let mut pane_group: Vec<MenuLine> = break_out.into_iter().collect();
         let mut session_group: Vec<MenuLine> = Vec::new();
         for line in head.into_iter().filter(|line| !shown.contains(&line.key)).map(pictured) {
-            if matches!(line.what, LineDo::Head(HeaderMenuDo::CopySessionId(_) | HeaderMenuDo::CopyThreadMarkdown | HeaderMenuDo::ExportThread | HeaderMenuDo::OmpSettings)) {
+            if matches!(line.what, LineDo::Head(HeaderMenuDo::CopySessionId(_) | HeaderMenuDo::CopyThreadMarkdown | HeaderMenuDo::ExportThread | HeaderMenuDo::ExportThreadMarkdown | HeaderMenuDo::OmpSettings)) {
                 session_group.push(line);
             } else {
                 pane_group.push(line);
@@ -265,7 +265,7 @@ fn head_line_icon(key: &str) -> Option<&'static str> {
     Some(match key {
         "find-in-thread" => assets::SEARCH,
         "copy-session-id" | "copy-pane-number" | "copy-thread-markdown" => assets::COPY,
-        "export-thread" => assets::FILE_TEXT,
+        "export-thread" | "export-thread-markdown" => assets::FILE_TEXT,
         "notices" => assets::BELL,
         "services" => assets::PLUG,
         "agent-settings" | "omp-settings" => assets::SETTINGS,

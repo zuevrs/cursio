@@ -1195,6 +1195,10 @@ mod zen_tests;
 // The palette's `Copy mode`: the Terminal pane in front goes into the mode and out of it (`b3462`).
 #[cfg(all(test, feature = "offscreen"))]
 mod copy_mode_command_tests;
+// The switcher of recent agents on Control-Tab and Control-Shift-Tab (b3699): the agents used last, opened by the chord and taken when Control is let go of.
+mod recent_agents;
+#[cfg(all(test, feature = "offscreen"))]
+mod recent_agents_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -2227,6 +2231,9 @@ pub struct Workspace {
     /// The list of agents that something is to be sent to one of.
     pick: Option<AgentPick>,
     pick_focus: FocusHandle,
+    /// The list of the agents used last, while Control-Tab holds it open (`recent_agents.rs`), and the keyboard's place while it is.
+    recent: Option<recent_agents::RecentAgents>,
+    recent_focus: FocusHandle,
     /// The last pane the person asked to put under a manager, the manager, and when: what the server says of it (the pane has a
     /// parent, or the caps refused) is said once, where the person is looking, and not for what other windows or agents do.
     adopting: Option<(PaneId, PaneId, std::time::Instant)>,
@@ -2739,6 +2746,14 @@ impl Render for Workspace {
         if self.pick.is_none() && self.pick_focus.is_focused(window) {
             self.focus_current(window, cx);
         }
+        // The agents of the switcher may have gone away since it opened: its rows are the ones that are still panes, and the keyboard comes back when the list is gone.
+        if let Some(open) = self.recent.as_mut() {
+            open.rows.retain(|row| self.panes.contains_key(&row.who.pane));
+            open.at = open.at.min(open.rows.len().saturating_sub(1));
+        }
+        if self.recent.is_none() && self.recent_focus.is_focused(window) {
+            self.focus_current(window, cx);
+        }
         if !self.card_peeking() && !self.previewing() && self.peek_focus.contains_focused(window, cx) {
             self.focus_current(window, cx);
         }
@@ -2912,6 +2927,7 @@ impl Render for Workspace {
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| this.chosen_key(event, cx)))
             // Cmd held for a moment shows the numbers of the tabs (`tab_numbers.rs`); the root hears it wherever the keyboard is in the window.
             .on_modifiers_changed(cx.listener(Self::on_tab_numbers_modifiers))
+            .on_modifiers_changed(cx.listener(Self::on_recent_agents_modifiers))
             // Escape puts the drawer of a hidden list away, and is not sent on to the program of the pane when it did (`sidebar_hide.rs`).
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.hide_key(event, window, cx)))
             // The same for the strip that hides (`strip_hide.rs`).
@@ -2933,6 +2949,8 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_next_attention))
             .on_action(cx.listener(Self::on_next_tab))
             .on_action(cx.listener(Self::on_previous_tab))
+            .on_action(cx.listener(Self::on_open_recent_agents))
+            .on_action(cx.listener(Self::on_open_least_recent_agents))
             .on_action(cx.listener(Self::on_show_all_tabs))
             .on_action(cx.listener(Self::on_select_tab))
             .on_action(cx.listener(Self::on_next_pane))
@@ -3203,6 +3221,9 @@ impl Render for Workspace {
         }
         if let Some(pick) = &self.pick {
             root = root.child(self.render_pick(pick, (f32::from(viewport.width), f32::from(viewport.height)), cx));
+        }
+        if let Some(open) = &self.recent {
+            root = root.child(self.render_recent_agents(open, (f32::from(viewport.width), f32::from(viewport.height)), cx));
         }
         if let Some(menu) = &self.pane_menu {
             root = root.child(self.render_pane_menu(menu, cx));

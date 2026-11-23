@@ -1,6 +1,7 @@
-//! `Copy Thread as markdown` and `Export Thread...`, two lines of the head menu of a pane that shows a Thread (`chat::export` writes the Markdown document, `chat::thread_file` the file that
-//! `Import Thread...` opens again): the first puts the Thread of that pane on the clipboard and says so in the pane, and writes nothing to a disk; the second asks the system's dialog for a
-//! place and writes the file there, whole or not at all. The palette has the second one too, for the Thread in front.
+//! `Copy Thread as markdown`, `Export Thread...` and `Export Thread as markdown...`, three lines of the head menu of a pane that shows a Thread (`chat::export` writes the Markdown document,
+//! `chat::thread_file` the file that `Import Thread...` opens again): the first puts the Thread of that pane on the clipboard and says so in the pane, and writes nothing to a disk; the
+//! second asks the system's dialog for a place and writes the file there, whole or not at all; the third keeps the document of the first as a file, the same way. The palette has the
+//! second and the third too, for the Thread in front.
 
 use super::*;
 use crate::chat::thread_file;
@@ -43,6 +44,34 @@ impl Workspace {
     /// that asks before a file is replaced), and what it answers goes to `export_thread_chosen`. Nothing is asked where there is no document to keep.
     pub(super) fn export_thread(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         let Some((text, name)) = self.thread_file_of(id, cx) else { return };
+        self.keep_in_a_place(id, text, name, window, cx);
+    }
+
+    /// What `Export Thread as markdown...` writes for the Thread of `id` and the name that it offers for the file: the document that `Copy Thread as markdown` puts on the clipboard, and
+    /// none where the pane is gone, shows no Thread or has had nothing said in it. It is written as the Thread stands now, as the other file is.
+    fn thread_document_of(&self, id: PaneId, cx: &gpui_kit::App) -> Option<(String, String)> {
+        if !self.has_thread_document(id, cx) {
+            return None;
+        }
+        let terminal = self.panes.get(&id)?.terminal.read(cx);
+        let log = terminal.chat()?;
+        let document = crate::chat::export::thread_markdown(&log.who, &log.items);
+        if document.is_empty() {
+            return None;
+        }
+        let title = thread_file::title_of(log, terminal.title.as_deref().unwrap_or_default());
+        Some((document, thread_file::markdown_name(&title)))
+    }
+
+    /// `Export Thread as markdown...`: the same dialog as `Export Thread...`, for the document that `Copy Thread as markdown` makes, so that the Thread is kept as a file that any program
+    /// reads (Cursor's `Export Chat as Markdown`). Where the file went, or why it did not, is said as it is for the other file.
+    pub(super) fn export_thread_markdown(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((text, name)) = self.thread_document_of(id, cx) else { return };
+        self.keep_in_a_place(id, text, name, window, cx);
+    }
+
+    /// Asks the system's dialog where to keep `text` under `name`, and what it answers goes to `export_thread_chosen`.
+    fn keep_in_a_place(&mut self, id: PaneId, text: String, name: String, window: &mut Window, cx: &mut Context<Self>) {
         let asked = cx.prompt_for_new_path(&export_folder(), Some(&name));
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(path))) = asked.await {

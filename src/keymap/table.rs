@@ -165,8 +165,12 @@ pub static ROWS: &[Row] = &[
     // that can both be pressed may not share a chord (`edit::overlap`), so Split up is a place for a key and has none until a person gives it one.
     row("split-left", tr_const!("Split pane left"), Group::Panes, || Box::new(SplitLeft), &[at(WORKSPACE, &["cmd-shift-left"])]),
     row("split-up", tr_const!("Split pane up"), Group::Panes, || Box::new(SplitUp), &[at(WORKSPACE, &[])]),
-    row("next-tab", "Next tab", Group::Tabs, || Box::new(NextTab), &[at(WORKSPACE, &["cmd-shift-]", "ctrl-tab"])]),
-    row("previous-tab", "Previous tab", Group::Tabs, || Box::new(PreviousTab), &[at(WORKSPACE, &["cmd-shift-[", "ctrl-shift-tab"])]),
+    row("next-tab", "Next tab", Group::Tabs, || Box::new(NextTab), &[at(WORKSPACE, &["cmd-shift-]"])]),
+    row("previous-tab", "Previous tab", Group::Tabs, || Box::new(PreviousTab), &[at(WORKSPACE, &["cmd-shift-["])]),
+    // The agents used last, as a list that Control-Tab opens and goes along while Control is held and that takes the agent it is on when Control is let go of. Control-Tab was a second key of
+    // Next tab; the tabs keep `cmd-shift-]` and `cmd-shift-[` (and `ctrl-pagedown` and `ctrl-pageup` on a PC), and a person's file can give either row any key.
+    row("recent-agents", tr_const!("Recent agents"), Group::Tabs, || Box::new(OpenRecentAgents), &[at(WORKSPACE, &["ctrl-tab"])]),
+    row("least-recent-agents", tr_const!("Recent agents, from the one used longest ago"), Group::Tabs, || Box::new(OpenLeastRecentAgents), &[at(WORKSPACE, &["ctrl-shift-tab"])]),
     // The Board, on the key that a browser has for all its tabs at once; the id is what a person's keymap names, so it stays.
     row("show-all-tabs", "Show the board", Group::Tabs, || Box::new(ShowAllTabs), &[at(WORKSPACE, &["cmd-shift-\\"])]),
     row("next-pane", "Next pane", Group::Panes, || Box::new(FocusNextPane), &[at(WORKSPACE, &["cmd-]"])]),

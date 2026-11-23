@@ -181,6 +181,11 @@ impl Workspace {
             }
             // The head of the pane that has the keyboard is drawn whole, or put back (`pane_head_shows.rs`).
             Command::RevealPaneHead => self.reveal_pane_head(cx),
+            Command::ExportThreadMarkdown => {
+                if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {
+                    self.export_thread_markdown(id, window, cx);
+                }
+            }
             Command::Commit => self.ship_goto_message(window, cx),
             Command::Push => {
                 self.card_open(card::View::Changes, window, cx);
