@@ -468,7 +468,7 @@ fn a_merge_that_leaves_the_agents_line_out_gives_gh_the_message_on_its_input_and
     verbs(&place, &view_with_commits("It stopped at the first error.\n\nCo-Authored-By: Claude <noreply@anthropic.com>"), "", 0);
     // The key is off: the merge it always was, and gh is not asked what the commits are.
     assert_eq!(gh::pr_merge_with(&repo, 12, Some(SEEN), gh::MergeAs::default()), Ok(()));
-    assert_eq!(merges(&place), [always.clone()], "{:?}", calls(&place));
+    assert_eq!(merges(&place), std::slice::from_ref(&always), "{:?}", calls(&place));
     assert!(calls(&place).iter().all(|call| !call.ends_with("--json commits")), "{:?}", calls(&place));
     assert_eq!(merge_input(&place), "", "no message of ours");
     // The key is on and a commit has the line: gh is asked what the commits are and is given the message without it.

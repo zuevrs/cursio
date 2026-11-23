@@ -75,10 +75,10 @@ pub fn mac_socket() -> Option<String> {
         use std::time::{Duration, Instant};
         static KEPT: Mutex<Option<(Instant, Option<String>)>> = Mutex::new(None);
         let mut kept = KEPT.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some((when, socket)) = kept.as_ref() {
-            if when.elapsed() < Duration::from_secs(30) {
-                return socket.clone();
-            }
+        if let Some((when, socket)) = kept.as_ref()
+            && when.elapsed() < Duration::from_secs(30)
+        {
+            return socket.clone();
         }
         let said = crate::os_exec::command("/bin/launchctl").args(["getenv", "SSH_AUTH_SOCK"]).stdin(Stdio::null()).stderr(Stdio::null()).output().ok();
         let socket = said

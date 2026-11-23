@@ -7,9 +7,7 @@ use super::*;
 const PROGRAM_HERE: &str = if cfg!(windows) { "cmd" } else { "sh" };
 
 fn table(lines: &[(&str, &str)]) -> Config {
-    let mut config = Config::default();
-    config.agent_program = lines.iter().map(|(agent, line)| (agent.to_string(), line.to_string())).collect();
-    config
+    Config { agent_program: lines.iter().map(|(agent, line)| (agent.to_string(), line.to_string())).collect(), ..Config::default() }
 }
 
 /// The built-in entry of the agent whose card has this key.
