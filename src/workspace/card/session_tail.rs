@@ -68,11 +68,11 @@ impl Workspace {
     pub(super) fn sessions_tail(&self, root: &Path, cx: &mut Context<Self>) -> Vec<Tail> {
         let Some(cached) = self.cached_sessions(root, cx) else { return Vec::new() };
         let (filter, arranged) = (&cached.filter, &cached.arranged);
-        let most = session_rows::rest_shown(self.files.card.more, filter, arranged.rest.len());
+        let hidden = self.hidden_rest(&cached);
         let folds = session_rows::folds_back(self.files.card.more, filter, arranged.rest.len());
         // The group `Earlier` of the list of tabs has no fold of the archived ones at its foot: the switch is in its funnel (`funnel_lines_in_list`), so no stop is there.
         let fold = arranged.archived > 0 && !self.files.card.in_list.get();
-        tail_of(arranged.rest.len() > most || folds, only_in_archived(filter, arranged), self.asked_stops(root), arranged.untitled > 0, fold)
+        tail_of(hidden > 0 || folds, only_in_archived(filter, arranged), self.asked_stops(root), arranged.untitled > 0, fold)
     }
 
     /// What a press does on a stop (the click of its row, and Enter and Space on it).

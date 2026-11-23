@@ -30,6 +30,7 @@ fn sessions() -> Vec<Item> {
             cwd: PathBuf::from("/work/api"),
             at: Some(UNIX_EPOCH + Duration::from_secs(900 - 100 * at as u64)),
             untitled: false,
+            pr: None,
         })
         .collect()
 }

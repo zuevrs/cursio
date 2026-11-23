@@ -55,7 +55,7 @@ fn past_of(product: sessions::Product, id: &str, title: &str, minutes: u64) -> s
 #[test]
 fn the_funnel_holds_the_two_places_and_only_where_there_is_a_choice_of_agent_the_small_word_and_the_agents() {
     let items = |agents: &[&str]| -> Vec<Item> {
-        agents.iter().map(|agent| Item { key: format!("{agent}-1"), agent: agent.to_string(), title: "A title".into(), cwd: "/p".into(), at: None, untitled: false }).collect()
+        agents.iter().map(|agent| Item { key: format!("{agent}-1"), agent: agent.to_string(), title: "A title".into(), cwd: "/p".into(), at: None, untitled: false, pr: None }).collect()
     };
     let none = BTreeSet::new();
     let place = |every, word, on| Funnel::Place { every, word, on };
@@ -83,7 +83,7 @@ fn the_funnel_holds_the_two_places_and_only_where_there_is_a_choice_of_agent_the
 #[test]
 fn on_another_computer_the_funnel_has_no_places_and_is_empty_with_one_agent() {
     let none = BTreeSet::new();
-    let one = vec![Item { key: "claude-1".into(), agent: "Claude Code".into(), title: "A title".into(), cwd: "/p".into(), at: None, untitled: false }];
+    let one = vec![Item { key: "claude-1".into(), agent: "Claude Code".into(), title: "A title".into(), cwd: "/p".into(), at: None, untitled: false, pr: None }];
     // Its list is of its project: no question of other folders, and with nothing else to choose there is no funnel to draw.
     assert!(funnel_lines(None, shown_chips(&one, &none), filter_visible(&one, &none)).is_empty());
     // With a choice of agent, the agents' lines alone: no rule, no small word over a list that has nothing over it.

@@ -60,6 +60,11 @@ mod merge_tests;
 mod merged;
 #[cfg(feature = "gui")]
 pub use merged::{Merged, merged_of, merged_pulls};
+/// The state of the pull request of each branch of a project (open, draft, merged, closed), for the list of sessions. The window alone asks it.
+#[cfg(feature = "gui")]
+mod pulls;
+#[cfg(feature = "gui")]
+pub use pulls::{Pull, PullState, project_pulls, pull_of};
 /// What `gh` says when the network, GitHub's servers or its rate limit are the cause, told as the kind of trouble it is (fix132 r5).
 mod network;
 #[cfg(test)]
