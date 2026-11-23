@@ -109,6 +109,10 @@ fn the_x_of_a_chip_takes_it_out_and_the_keyboard_stays_in_the_field(cx: &mut Tes
     let (_guard, handle, view) = at_window(cx, "chip-x");
     type_all(cx, handle, &view, "see @REA");
     choose(cx, handle, &view, "README.md");
+    // The field eases in with the card of the file that went along: for the first part of a second of the motion clock the box that clips its words is a few points tall, and a
+    // press is heard only where that box already is, so a press at the middle of the x (which is drawn, though not yet clipped in) goes to nothing. A hand is slower than that: the
+    // clock is run out first, as every test that reads a box right after something eases in does.
+    crate::widgets::advance_clock(std::time::Duration::from_millis(800));
     cx.update_window(handle, |_, window, cx| click_named(window, cx, "chat-chip-4-x")).unwrap();
     assert_eq!(words_of(cx, &view), "see ");
     assert!(chips(cx, &view).is_empty());

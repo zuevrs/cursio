@@ -3,6 +3,7 @@
 //! a link at once. The read of the address is `prompt_marks::typed_address` (`tests/prompt_link_address.rs`).
 
 use super::edit_and_revert::click_named;
+use super::effort_card_frames::bring_to_front;
 use super::format_keys::{field_with, press, say, selected_words, undo, words};
 use super::*;
 use crate::testkit::chords;
@@ -101,7 +102,11 @@ fn enter_with_nothing_typed_leaves_the_box_open_and_writes_nothing(cx: &mut Test
 #[gpui_kit::test]
 fn the_keyboard_going_back_to_the_field_puts_the_box_away(cx: &mut TestAppContext) {
     let (_guard, handle, view) = opened(cx);
+    // A window of the test platform is not in front until something brings it, and a window that is not in front tells no one that a focus has left a line (the frame says where the focus
+    // stood only while the window is active): a person's window is in front, so this one is, and it draws once so that the frame has the focus where it is before it moves.
+    bring_to_front(cx, handle);
     cx.update_window(handle, |_, window, cx| {
+        let _ = frames_of(window, cx);
         let field = view.read(cx).focus.clone();
         window.focus(&field, cx);
         let _ = frames_of(window, cx);

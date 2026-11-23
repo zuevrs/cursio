@@ -97,7 +97,8 @@ fn the_computers_page_has_the_switch_only_online_once_there_is_a_computer_and_a_
     let boxes = into_view(cx, handle, &view, "computers-only-online");
     assert!(boxes.has("settings-row-only-online"), "the row is named for the scripts: {:?}", boxes.0.keys().filter(|name| name.starts_with("settings-row-")).collect::<Vec<_>>());
     let titles: Vec<&str> = cx.update(|cx| view.read(cx).searchable_of(Page::Computers)).into_iter().map(|(title, ..)| title).collect();
-    assert_eq!(titles.last(), Some(&"Only online"), "the search has the row, last, where the page has it: {titles:?}");
+    // Mended to the NEW fact (the pack settings a, second part: the card `SSH agent`): the page ends with the block `SSH agent` under the switch, so the search has `Only online` and then `SSH agent`.
+    assert_eq!(titles.iter().rev().take(2).copied().collect::<Vec<_>>(), ["SSH agent", "Only online"], "the search has the switch where the page has it, and the SSH agent card after it: {titles:?}");
     // The file says nothing: every computer is listed, so a press turns the switch on.
     click(cx, handle, "computers-only-online");
     assert_eq!(*picked.borrow(), [Pick::ComputersOnlyOnline(true)]);
