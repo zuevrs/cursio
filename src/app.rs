@@ -740,6 +740,7 @@ pub(crate) fn set_menus(cx: &mut gpui_kit::App) {
             MenuItem::separator(),
             MenuItem::action(tr!("Close Pane"), ClosePane),
             MenuItem::action(tr!("Close Tab"), CloseTab),
+            MenuItem::action(tr!("Close Window"), CloseWindow),
             MenuItem::action(tr!("Reopen Closed Tab"), ReopenClosedTab),
             MenuItem::separator(),
             MenuItem::action(tr!("Rename Tab…"), RenameTab),

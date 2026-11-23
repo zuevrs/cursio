@@ -74,11 +74,13 @@ In Finder, a folder's Services menu has Open in Cursio, which opens the folder a
 
 ### Opening Cursio from a link
 
-On a Mac, a link that begins with `cursio://` (in a page, a message or a README) opens Cursio and does one of three things. None of them sends, runs or saves anything: the words are put where you read them and press the key yourself.
+On a Mac, a link that begins with `cursio://` (in a page, a message or a README) opens Cursio and does one of four things. None of them sends, runs or saves anything: the words are put where you read them and press the key yourself.
 
 - `cursio://prompt?text=WORDS` opens a new Thread with the words on its line.
 - `cursio://review?url=ADDRESS` opens a new Thread that asks for the review of a pull request; the address is the page of the pull request on GitHub, and no other site is taken.
 - `cursio://mcp?name=NAME&command=PROGRAM+WORDS` opens Customize on the form that adds an MCP server, filled in and not added. A server that is reached has `url=ADDRESS` (a web address) in the place of `command=`, and `env=NAME%3DVALUE+NAME2%3DVALUE2` is its environment or its headers. The name is the one the library keeps it under: lowercase letters, digits and hyphens.
+
+- `cursio://thread?agent=KEY&session=ID` goes back to a Thread you already have, as a row of the Sessions panel does: the pane that holds the session comes to the front, and a session that is not open is gone back to in a tab of its folder. `KEY` is the name that the agent's program has (`claude`, `codex`, `cursor-agent`...). `&message=N` takes the Thread to your N-th message in it, from 1. `Copy link to this Thread` (Shift-Command-C in a Thread; the palette has it for an agent's own screen too) puts such a link on the clipboard.
 
 The words of a link are written as a web address writes them (`%20` or `+` for a space). A link that asks for anything else, is longer than 100,000 bytes, has words of more than 8,000 characters (2,000 for a line of a server), gives a field twice, or hides something in its words (a control character, a mark that turns a line round, an invisible letter) opens nothing, and a sentence in the corner of the pane in front says why. A `cursio://` address that is only written in a page or in the output of a program is not opened by a click in Cursio.
 
@@ -472,6 +474,7 @@ Every key below can be changed in Settings, Keyboard (`⌘,`): press a key to re
 | Show the board | ⇧⌘\\ |
 | Minimize | ⌘M |
 | Full screen | ⌃⌘F |
+| Close window, with all its tabs | ⌃⌘W |
 | Quit | ⌘Q |
 | Quit and end the sessions | ⌥⌘Q |
 
@@ -497,12 +500,14 @@ Every key below can be changed in Settings, Keyboard (`⌘,`): press a key to re
 | Tabs | ⇧⌘O |
 | Sessions | ⇧⌘S |
 | Files panel | ⌘B |
+| Files and changes fill the whole window, and back | ⇧⌘M |
 | Find a file | ⇧⌘B |
 | Search the text of the files of the project (the one search, at `%`; words selected in the pane are typed for you) | ⇧⌘F |
 | Next and previous line that the search found | F4, ⇧F4 |
 | The pictures of the Thread, side by side | ⇧⌘' |
 | Find in the pane, or in the change that is open over the panes | ⌘F |
 | Next and previous match | ⌘G, ⇧⌘G |
+| Go to folder (a shell at its prompt, no find open in the pane: the folders to `cd` into are listed) | ⇧⌘G |
 | History | ⌘R |
 | Quick Look the files that the screen names (the same key puts the panel away) | ⌘Y |
 | Ask Agent | ⇧⌘A |
@@ -522,6 +527,7 @@ Every key below can be changed in Settings, Keyboard (`⌘,`): press a key to re
 | Previous and next prompt | ⌘↑ and ⌘↓ |
 | Select the last output | ⇧⌘↑ |
 | Copy the last output | ⇧⌘C |
+| Copy the link of this Thread (in a Thread; in an agent's own screen the same key copies the last output) | ⇧⌘C |
 | Select the output of a block | ⇧⌘↓ |
 | Start of a Thread | Home or ⇧⌘↑ |
 | End of a Thread | End or ⇧⌘↓ |
@@ -564,10 +570,10 @@ The keys that work from anywhere (show the window, answer agents, dictation, poi
 - Tabs: `new-tab`, `new-thread`, `new-terminal`, `close-tab`, `reopen-closed-tab`, `pin-tab`, `next-tab`, `previous-tab`, `recent-agents`, `least-recent-agents`, `show-all-tabs`, `rename-tab`, `move-tab-left`, `move-tab-right`, `move-tab-up`, `move-tab-down`, `tab-1` to `tab-9`
 - Panes: `close-pane`, `split-right`, `split-down`, `split-best-fit`, `split-left`, `split-up`, `next-pane`, `previous-pane`, `focus-pane-left`, `focus-pane-right`, `focus-pane-up`, `focus-pane-down`, `equalize-panes`, `park-pane`, `parked-panes`, `resize-pane-left`, `resize-pane-right`, `resize-pane-up`, `resize-pane-down`, `move-pane-left`, `move-pane-right`, `move-pane-up`, `move-pane-down`, `zoom-pane`, `pop-out-pane`, `switch-form`
 - Terminal: `copy`, `paste`, `select-all`, `clear-screen`, `previous-prompt`, `next-prompt`, `select-last-output`, `copy-last-output`, `select-block-output`, `copy-mode`, `emoji-and-symbols`
-- Go to: `next-attention`, `next-computer`, `previous-computer`, `command-palette`, `command-history`, `insert-recent-path`, `toggle-files`, `go-to-project`, `go-to-tab`, `go-to-session`, `ask-agent`, `focus-sessions`, `focus-files`, `focus-changes`, `ask-on-the-side`, `thread-prev-prompt`, `thread-next-prompt`, `thread-page-up`, `thread-page-down`, `thread-start`, `thread-end`, `next-unviewed-file`, `go-back`, `go-forward`, `focus-next-area`, `focus-previous-area`, `quick-look`, `archive-session`
+- Go to: `next-attention`, `next-computer`, `previous-computer`, `command-palette`, `command-history`, `insert-recent-path`, `toggle-files`, `toggle-files-fill`, `go-to-project`, `go-to-tab`, `go-to-session`, `ask-agent`, `focus-sessions`, `focus-files`, `focus-changes`, `ask-on-the-side`, `thread-prev-prompt`, `thread-next-prompt`, `thread-page-up`, `thread-page-down`, `thread-start`, `thread-end`, `next-unviewed-file`, `go-back`, `go-forward`, `focus-next-area`, `focus-previous-area`, `quick-look`, `archive-session`, `copy-thread-link`
 - Find: `find`, `find-next`, `find-previous`, `find-file`, `search-in-files`, `next-search-result`, `previous-search-result`
 - Look: `bigger-text`, `smaller-text`, `actual-text-size`, `bigger-interface`, `smaller-interface`, `reset-interface`, `toggle-appearance`, `zen-mode`
-- Cursio: `quit`, `quit-and-end-sessions`, `hide`, `hide-others`, `minimize`, `toggle-full-screen`, `quote-selection`, `add-to-prompt`, `open-settings`, `open-diagnostics`, `context-menu`, `open-gallery`, `undo-archive`
+- Cursio: `quit`, `quit-and-end-sessions`, `hide`, `hide-others`, `minimize`, `toggle-full-screen`, `close-window`, `quote-selection`, `add-to-prompt`, `open-settings`, `open-diagnostics`, `context-menu`, `open-gallery`, `undo-archive`
 
 A key is written as GPUI writes it, the modifiers in the order `ctrl`, `alt`, `cmd`, `shift` and then the key: `cmd-shift-]`, `alt-cmd-left`, `ctrl-tab`, `f5`. A word that is no key, and an id that is no command, are told on the Keyboard page and left out; the rest of the table still works.
 

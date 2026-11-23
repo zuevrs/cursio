@@ -160,7 +160,9 @@ impl Workspace {
         // field of the files are drawn where there is a folder (`files.tree`), and a keyboard given to a stop that no element holds hears no key at
         // all, F6 among them. Such a panel is passed over as one that is shut.
         let folder = self.files.tree.is_some();
-        if sessions_width > 0.0 && folder {
+        // The panel that fills the window (`files_fill.rs`) has the Sessions and the panes under it: the keyboard is not taken to what is not seen.
+        let filling = files_width > 0.0 && self.files.fills;
+        if sessions_width > 0.0 && folder && !filling {
             shown.push(Area::Sessions);
         }
         // A plugin's page keeps its own keyboard. The changes hold the keyboard by the handle of the card's body in every state of it
@@ -171,7 +173,9 @@ impl Workspace {
         if files && files_first {
             shown.push(Area::Files);
         }
-        shown.push(Area::Panes);
+        if !filling {
+            shown.push(Area::Panes);
+        }
         if files && !files_first {
             shown.push(Area::Files);
         }

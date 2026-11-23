@@ -610,6 +610,19 @@ pub enum Command {
     ArchiveSession,
     /// The session of the pane that has the keyboard, taken out of the fold (Cursor's `unarchiveActiveAgent`). Offered where the pane's session is in it; it has no key.
     UnarchiveSession,
+    /// The whole window goes, with its tabs, as its red button does (b3536, Rex Beta's `client.window.close`): what is kept is written down first, and a window that is always at hand is
+    /// only sent away. Control-Command-W: Shift-Command-W stays Close tab, and Command-W is Close pane.
+    CloseWindow,
+    /// The folders that a shell may be taken to are listed, and the one that is picked is gone to by a `cd` that the shell is given and runs (b3545, Rex Beta's `pane.go_to_directory`): listed only
+    /// while a shell stands at its prompt in the pane that has the keyboard (`go_to_directory.rs`). Shift-Command-G opens the same list where no find is open, as it is Find previous's otherwise;
+    /// the row has no key of its own.
+    GoToDirectory,
+    /// The panel of the files and the changes fills the whole window, over the panes and the panel of the sessions (b3556, Cursor's `enterEditorPanelFullscreen`), and the same row puts it back
+    /// (`files_fill.rs`): the panes stay where they are laid out, so no program in a pane is told another size. Shift-Command-M, as in Rex Beta and Cursor.
+    FilesFill,
+    /// The link of the pane in front goes on the clipboard (b3588, Cursor's `copyAgentDeeplink`): `cursio://thread?agent=KEY&session=ID`, which goes back to the Thread (`deeplink.rs`). Listed
+    /// over a Thread that has said its session (the key is the Terminal's own for the last output in an agent's own screen); Shift-Command-C in a Thread.
+    CopyThreadLink,
 }
 
 impl Command {
@@ -835,6 +848,10 @@ impl Command {
         Command::ExportThreadMarkdown,
         Command::ArchiveSession,
         Command::UnarchiveSession,
+        Command::CloseWindow,
+        Command::GoToDirectory,
+        Command::FilesFill,
+        Command::CopyThreadLink,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1064,6 +1081,10 @@ impl Command {
             Command::ZenMode => tr_const!("Enter Zen mode"),
             Command::CopyMode => tr_const!("Copy mode"),
             Command::ExportThreadMarkdown => tr_const!("Export Thread as markdown..."),
+            Command::CloseWindow => tr_const!("Close window"),
+            Command::GoToDirectory => tr_const!("Go to folder..."),
+            Command::FilesFill => tr_const!("Fill the window with the files panel"),
+            Command::CopyThreadLink => tr_const!("Copy link to this Thread"),
         }
     }
 
@@ -1095,6 +1116,7 @@ impl Command {
             Command::ToggleSecureKeyboardEntry => tr!("Disable secure keyboard entry"),
             Command::ToggleFullScreen => tr!("Exit full screen"),
             Command::ZenMode => tr!("Leave Zen mode"),
+            Command::FilesFill => tr!("Put the files panel back beside the panes"),
             // The row that puts the floats away is the way back while none is drawn and its last press put some away (b2272).
             Command::MinimizeAllFloatingPanes => tr!("Show all floating panes"),
             _ => return None,
@@ -1339,10 +1361,14 @@ impl Command {
             | Command::ExportThread
             | Command::RevealPaneHead
             | Command::ExportThreadMarkdown
+            | Command::GoToDirectory
             | Command::RestartShell => return None,
             Command::ToggleFullScreen => "toggle-full-screen",
             Command::ZenMode => "zen-mode",
             Command::CopyMode => "copy-mode",
+            Command::CloseWindow => "close-window",
+            Command::FilesFill => "toggle-files-fill",
+            Command::CopyThreadLink => "copy-thread-link",
             Command::ZoomPane | Command::UnzoomPane => "zoom-pane",
             Command::PopOutPane | Command::ReturnPaneToSplit => "pop-out-pane",
             Command::Quit => "quit",
@@ -1424,6 +1450,7 @@ impl Command {
                 | Command::OpenFileAtRevision
                 | Command::ChangeKeybinding
                 | Command::JoinSession
+                | Command::GoToDirectory
         )
     }
 
@@ -1673,6 +1700,10 @@ impl Command {
             Command::ZenMode => tr_const!("zen mode focus distraction free hide chrome sidebar list panels bar one view only pane whole window calm quiet clean minimal exit leave"),
             Command::CopyMode => tr_const!("copy mode vim vi keyboard select selection visual yank mark cursor search find scrollback history tmux wezterm"),
             Command::ExportThreadMarkdown => tr_const!("export save keep write download markdown md document transcript file chat conversation session thread to disk share send"),
+            Command::CloseWindow => tr_const!("close window quit exit shut all tabs whole app red button"),
+            Command::GoToDirectory => tr_const!("go to folder directory cd change dir chdir shell recent project path navigate"),
+            Command::FilesFill => tr_const!("fill window whole screen expand maximize maximise full width wide panel files tree diff review zoom right enter exit leave restore"),
+            Command::CopyThreadLink => tr_const!("copy link thread deeplink deep url address share agent session clipboard cursio open conversation chat"),
         }
     }
 }
@@ -1797,6 +1828,9 @@ pub enum Choice {
     /// A folder or a file that the last commands of the panes were about (`Insert recent path...`, `recent_paths.rs`): the whole path, which Return types into the
     /// pane that has the keyboard. Never found by the one search and never kept among what was picked lately (`key` is none).
     RecentPath(PathBuf),
+    /// A folder of the list of `Go to folder...` (b3545): Return types `cd` into it on the line of the shell that stands at its prompt in the pane that has the keyboard, and runs it. Never found by
+    /// the one search and never kept among what was picked lately (`key` is none): the list is of the folders of now.
+    GoToFolder(PathBuf),
     /// A session that runs, in the list of `Join a session...` (`build273`): the agent's own screen is opened on it in a new pane, or one line says why it cannot be
     /// (`workspace/card/join.rs`). Never found by the one search and never kept among what was picked lately (`key` is none): the session is asked about again at the
     /// press, and what ended since the list was read is not one to go back to.
@@ -1845,6 +1879,7 @@ impl Choice {
             | Choice::Prompt(_)
             | Choice::Schedule(_)
             | Choice::RecentPath(_)
+            | Choice::GoToFolder(_)
             | Choice::Join(_)
             | Choice::Text { .. }
             | Choice::Revision { .. } => return None,
@@ -2580,6 +2615,12 @@ impl Entry {
         }
     }
 
+    /// A folder of the list of `Go to folder...`: made as a folder of the list of `Insert recent path...` is (its name with a slash, the folder that holds it beneath, the whole path in the words and
+    /// for Shift and Return to copy), and Return goes there.
+    pub fn folder_to_go_to(path: &Path, holder: &str) -> Entry {
+        Entry { choice: Choice::GoToFolder(path.to_path_buf()), ..Entry::recent_path(path, holder, true) }
+    }
+
     /// A folder or a file of the list of `Insert recent path...`: a folder is its name with a slash, a file its name, and the second line is the folder that
     /// holds it (`~` for the home folder), so that two folders of one name are told apart. The whole path is what Return types and what Shift and Return copy,
     /// and it is in the words too, so that a part of the way finds the row. The root has no name of its own and is called by the slash.
@@ -2884,6 +2925,12 @@ impl Palette {
     /// there are none, and why.
     pub fn recent_paths(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self::build(entries, tr!("Insert a recent path"), None, Some(nothing), theme, window, cx)
+    }
+
+    /// A palette of the folders that a shell may be taken to, newest first, to pick one to `cd` into in the pane that has the keyboard (`Go to folder...`). `nothing` is what is said when there are
+    /// none, and why.
+    pub fn folders_to_go_to(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::build(entries, tr!("Go to a folder"), None, Some(nothing), theme, window, cx)
     }
 
     /// The rows of these agents say something more when the pointer rests on them: how much of its plan an agent has left.
@@ -3847,6 +3894,7 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::Schedule(_) => "schedule",
         Choice::Revision { .. } => "revision",
         Choice::RecentPath(_) => "recent-path",
+        Choice::GoToFolder(_) => "go-to-folder",
         // `ctl palette-join-0`: the rows of `Join a session...`, in the order they are listed.
         Choice::Join(_) => "join",
         // `ctl palette-family-parent`: they are not counted among the commands, whose places stay as they were.
@@ -4131,6 +4179,7 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::Prompt(_) => assets::PROMPT,
         // A row says whether it is a folder or a file by its own logo (`Entry::recent_path`); this is what a row that has none would get.
         Choice::RecentPath(_) => assets::FILE,
+        Choice::GoToFolder(_) => assets::FOLDER,
     }
 }
 
@@ -4675,6 +4724,7 @@ impl Palette {
             Choice::More { .. } => vec![(ENTER, tr_const!("show all"))],
             Choice::Prefix(_) => vec![(ENTER, tr_const!("use it"))],
             Choice::Prompt(_) | Choice::RecentPath(_) => vec![(ENTER, tr_const!("insert"))],
+            Choice::GoToFolder(_) => vec![(ENTER, tr_const!("go there"))],
             Choice::Command(command) if command.has_rebindable_key() => vec![(ENTER, tr_const!("run")), (with_command, tr_const!("change key"))],
             _ => vec![(ENTER, tr_const!("run"))],
         };
@@ -5401,12 +5451,14 @@ mod tests {
         // share a pane, `keymap::edit::overlap`).
         // Mended again to the new fact where Archive session (b3700) met Copy mode (b3462): both have Shift-Command-E, Copy mode in the Terminal's context and Archive session in the
         // Thread's, so the key is one key for each kind of pane, as the two above are.
+        // Mended again to the new fact in b3588: Copy link to this Thread is the key of the Terminal's Copy the output of the last command, Shift-Command-C, in the Thread's own context, and its
+        // row is listed over a Thread only (`workspace/palette.rs`), so the key is again one key for each kind of pane.
         let mut keys: Vec<&str> = Command::ALL
             .iter()
             .filter(|command| {
                 !matches!(
                     command,
-                    Command::UnpinTab | Command::UnzoomPane | Command::ReturnPaneToSplit | Command::ThreadPreviousPrompt | Command::ThreadNextPrompt | Command::ArchiveSession
+                    Command::UnpinTab | Command::UnzoomPane | Command::ReturnPaneToSplit | Command::ThreadPreviousPrompt | Command::ThreadNextPrompt | Command::ArchiveSession | Command::CopyThreadLink
                 )
             })
             .filter_map(|command| command.shortcut())
@@ -5494,7 +5546,8 @@ mod tests {
         // Thirteen since build119, t1: `Change interface style...` shows the two styles, Glass and Classic, to pick from.
         // Fourteen since build186, l2: `Insert recent path...` shows the folders and files of the last commands, to pick one to type.
         // Fifteen since build273: `Join a session...` shows the sessions that run, to pick one to open the agent's own screen on.
-        assert_eq!(lists.len(), 15);
+        // Sixteen since b3545: `Go to folder...` shows the folders that a shell may be taken to, to pick one to `cd` into.
+        assert_eq!(lists.len(), 16);
         for command in [
             Command::GoToTab,
             Command::GoToSession,
@@ -5511,6 +5564,7 @@ mod tests {
             Command::ChangeInterfaceStyle,
             Command::InsertRecentPath,
             Command::JoinSession,
+            Command::GoToDirectory,
         ] {
             assert!(lists.contains(&command), "{command:?}");
         }

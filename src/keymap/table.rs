@@ -219,6 +219,8 @@ pub static ROWS: &[Row] = &[
     row("minimize", "Minimize", Group::App, || Box::new(Minimize), &[at(ANY, &["cmd-m"])]),
     // Control-Command-F takes the window to full screen and back, the chord that macOS gives its own Enter Full Screen; the palette row and the View menu line say which of the two a press does now.
     row("toggle-full-screen", tr_const!("Enter full screen"), Group::App, || Box::new(ToggleFullScreen), &[at(ANY, &["ctrl-cmd-f"])]),
+    // Close window (b3536): Rex Beta's `cmd+shift+w` is `client.window.close`, and here Shift-Command-W is Close tab, so the window's key is Control-Command-W, in no context as Minimize's is.
+    row("close-window", tr_const!("Close window"), Group::App, || Box::new(CloseWindow), &[at(ANY, &["ctrl-cmd-w"])]),
     Row {
         quiet: false,
         ..row(
@@ -241,6 +243,9 @@ pub static ROWS: &[Row] = &[
         rebindable: false,
         ..row("add-to-prompt", "Add to prompt", Group::App, || Box::new(AddToPrompt), &[at(PEEK_CONTEXT, &["cmd-l"])])
     },
+    // Cursor's key for the link of an agent (b3588): Shift-Command-C in a Thread, where nothing has it. In the agent's own screen the terminal's Copy the output of the last command keeps it, and the palette's
+    // row stands over a Thread only, so the key that it shows is always the one that does it.
+    row("copy-thread-link", tr_const!("Copy link to this Thread"), Group::App, || Box::new(CopyThreadLink), &[at(CHAT, &["cmd-shift-c"])]),
     // The same key in the Settings' own context: pressed again while they have the keyboard, it puts them away.
     row("open-settings", "Open settings", Group::App, || Box::new(OpenSettings), &[at(WORKSPACE, &["cmd-,"]), at("Settings", &["cmd-,"])]),
     // Rex Beta's Shift-Command-comma (`client.diagnostics`), the second command on the settings' key: the settings, open on the Diagnostics page. In the Settings' own context
@@ -254,6 +259,8 @@ pub static ROWS: &[Row] = &[
     // is open. A person may give it another key on the Keyboard page or with `Change keybinding...`, or none.
     Row { quiet: false, ..row("insert-recent-path", "Insert recent path", Group::GoTo, || Box::new(InsertRecentPath), &[at(WORKSPACE, &["ctrl-cmd-i"])]) },
     row("toggle-files", "Show or hide files", Group::GoTo, || Box::new(ToggleFiles), &[at(WORKSPACE, &["cmd-b"])]),
+    // Shift-Command-M (b3556): Rex Beta's and Cursor's key for the panel that fills the window; Command-M is Minimize, which has no Shift.
+    row("toggle-files-fill", tr_const!("Fill the window with the files panel"), Group::GoTo, || Box::new(ToggleFilesFill), &[at(WORKSPACE, &["cmd-shift-m"])]),
     row("find-file", "Find a file", Group::Find, || Box::new(FindFile), &[at(WORKSPACE, &["cmd-shift-b"])]),
     // Shift-Command-F looks for words in the lines of the files of the project, as the editors this key comes from do. It is the one search at its `%`, so it takes the place of the list
     // that is open, and a second press puts it away, as the keys of the sessions do.

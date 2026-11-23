@@ -64,6 +64,8 @@ pub(super) struct Goto {
     pub(super) text_hits: Option<super::text_hits::TextHits>,
     /// What was typed in the one search when it was put away last, for the palette that opens with it (`palette_keeps_text`, b3632). Only in the window's memory: nothing of it is written.
     pub(super) typed: String,
+    /// The Threads that a link opened at a message of the person, and have not begun yet: the number of the message to show in each, by its pane (`message_waits`).
+    waiting_messages: Vec<(PaneId, usize)>,
 }
 
 #[cfg(test)]
@@ -93,6 +95,7 @@ impl Goto {
             waiting_hits: Vec::new(),
             text_hits: None,
             typed: String::new(),
+            waiting_messages: Vec::new(),
         }
     }
 
@@ -103,6 +106,21 @@ impl Goto {
         if self.waiting_hits.len() > WAITING_HITS {
             self.waiting_hits.remove(0);
         }
+    }
+
+    /// A Thread that is about to begin in the pane `pane` is to be shown at the person's `number`-th message (from 1), which a link named (`open_thread_link`).
+    pub(super) fn message_waits(&mut self, pane: PaneId, number: usize) {
+        self.waiting_messages.retain(|(waiting, _)| *waiting != pane);
+        self.waiting_messages.push((pane, number));
+        if self.waiting_messages.len() > WAITING_HITS {
+            self.waiting_messages.remove(0);
+        }
+    }
+
+    /// Which message the Thread that began in `pane` is to be shown at, when a link opened it at one.
+    pub(super) fn take_message(&mut self, pane: PaneId) -> Option<usize> {
+        let at = self.waiting_messages.iter().position(|(waiting, _)| *waiting == pane)?;
+        Some(self.waiting_messages.remove(at).1)
     }
 
     /// What the Thread that began in `pane` is to be shown at, when it was opened from a message that was found.

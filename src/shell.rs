@@ -2231,6 +2231,14 @@ impl Shell {
         true
     }
 
+    /// Close window (b3536): the window goes with all its tabs, as its red button sends it away. What is kept is written down first (`closing`), and a window that is always at hand is
+    /// only hidden, as the button hides it.
+    pub fn close_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.closing(window, cx) {
+            window.remove_window();
+        }
+    }
+
     // ---- being summoned --------------------------------------------------------
 
     /// Registers the shortcut and puts the icon in the menu bar, as the config
@@ -4808,6 +4816,7 @@ impl Shell {
             .on_action(|_: &Minimize, window, _| window.minimize_window())
             .on_action(|_: &Zoom, window, _| window.zoom_window())
             .on_action(|_: &ToggleFullScreen, window, _| window.toggle_fullscreen())
+            .on_action(cx.listener(|this, _: &CloseWindow, window, cx| this.close_window(window, cx)))
             .on_action(cx.listener(|this, _: &OpenSettings, window, cx| this.open_settings(window, cx)))
             .on_action(cx.listener(|this, _: &OpenCustomize, window, cx| this.open_customize(None, None, window, cx)))
             .on_action(cx.listener(|this, _: &ToggleSecureKeyboardEntry, window, cx| this.toggle_secure_keyboard_entry(window, cx)))
@@ -4860,6 +4869,7 @@ impl Render for Shell {
             .on_action(|_: &Minimize, window, _| window.minimize_window())
             .on_action(|_: &Zoom, window, _| window.zoom_window())
             .on_action(|_: &ToggleFullScreen, window, _| window.toggle_fullscreen())
+            .on_action(cx.listener(|this, _: &CloseWindow, window, cx| this.close_window(window, cx)))
             .on_action(cx.listener(|this, _: &ClosePane, window, cx| {
                 if this.theme_editor.is_some() {
                     this.close_theme_editor(window, cx);

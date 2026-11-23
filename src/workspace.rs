@@ -1222,6 +1222,21 @@ mod files_ops_tests;
 mod files_ops_window_tests;
 // Copy remote URL in the menu of a file (`b3385`).
 mod files_remote_url;
+// The window closed whole by its own key and its row of the palette (b3536), and Close tab that stays the tab's.
+#[cfg(all(test, feature = "offscreen"))]
+mod close_window_key_tests;
+// Go to folder (b3545): the folders that a shell may be taken to, and the `cd` that the shell is given and runs.
+mod go_to_directory;
+#[cfg(all(test, feature = "offscreen"))]
+mod go_to_directory_tests;
+// The panel of the files and the changes that fills the window (b3556), over the panes that stay where they are laid out.
+mod files_fill;
+#[cfg(all(test, feature = "offscreen"))]
+mod files_fill_tests;
+// The link of a Thread (b3588, b3634): copied from the pane in front, and opened by going back to the session and showing the message.
+mod thread_link;
+#[cfg(all(test, feature = "offscreen"))]
+mod thread_link_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1964,6 +1979,11 @@ struct FilesPanel {
     /// How a file goes to the Trash, where a test puts a stand-in in place of the system's (`files_ops`).
     #[cfg(target_os = "macos")]
     trash_with: Option<files_ops::TrashCall>,
+    /// The panel at the right fills the whole window, over the panes and the panel of the sessions (`files_fill.rs`, b3556): asked by the key, ended by it, by putting the panel away and by a window with
+    /// no room for it. The panes are laid out as they were.
+    fills: bool,
+    /// The keyboard is being taken to the panel that fills the window: a call for the panes' keyboard that comes of it goes to the panes, and does not ask for the panel again.
+    fill_keeps: bool,
 }
 
 /// The files of a project, by their paths from its root.
@@ -3057,6 +3077,8 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_open_history))
             .on_action(cx.listener(Self::on_ask_agent))
             .on_action(cx.listener(Self::on_toggle_files))
+            .on_action(cx.listener(Self::on_toggle_files_fill))
+            .on_action(cx.listener(Self::on_copy_thread_link))
             .on_action(cx.listener(Self::on_focus_sessions))
             .on_action(cx.listener(Self::on_focus_files))
             .on_action(cx.listener(Self::on_focus_changes))
@@ -3145,9 +3167,10 @@ impl Render for Workspace {
             // A panel that is not drawn has no pointer on it (`hold_still`, b2855).
             self.files.card.hold.away();
         }
-        // The panel of the files and the changes: before the panes, or over them while it glides to the other edge (`render_files_layers`).
+        // The panel of the files and the changes: before the panes, or over them while it glides to the other edge (`render_files_layers`), or over the whole window while it fills it (`files_fill.rs`).
+        let fill = self.files_fill_rect(&cards, one_row);
         let mut files_over_panes = Vec::new();
-        if let Some(rect) = cards.files {
+        if let Some(rect) = cards.files.filter(|_| fill.is_none()) {
             let (files, over) = self.render_files_layers(rect, window, cx);
             if over { files_over_panes = files } else { layer.extend(files) }
         }
@@ -3162,6 +3185,9 @@ impl Render for Workspace {
         // The line round the pane that has the keyboard, when it is not the pane's own border of the one point it always was (`focus_border`).
         layer.extend(self.render_focus_line(&layout.panes, focused));
         layer.extend(files_over_panes);
+        if let Some(rect) = fill {
+            layer.extend(self.render_files_fill(rect, window, cx));
+        }
         // The bar's buttons over the heads of the cards: after the cards, which they stand on, and before what floats over the panes.
         if over {
             let rows = self.render_bar(edges, window, cx);
@@ -3222,13 +3248,14 @@ impl Render for Workspace {
             root = root.child(pill);
         }
         // A change that is looked at is over the panes.
+        // A panel that fills the window is looked at in all of it: a change or a file that is opened from it covers it, and no file stands beside a Thread under it.
         if self.card_peeking() {
-            root = root.child(self.render_peek(area, window, cx));
+            root = root.child(self.render_peek(fill.unwrap_or(area), window, cx));
         }
         if self.previewing() {
-            root = root.child(self.render_preview(beside.map_or(area, |beside| beside.file), window, cx));
+            root = root.child(self.render_preview(fill.unwrap_or_else(|| beside.map_or(area, |beside| beside.file)), window, cx));
         }
-        if let Some(beside) = &beside {
+        if let Some(beside) = beside.as_ref().filter(|_| fill.is_none()) {
             root = root.child(self.render_viewer_edge(beside, cx));
         }
         if self.overview.is_some() {

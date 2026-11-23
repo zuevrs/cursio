@@ -198,6 +198,12 @@ actions!(
         EnterCopyMode,
         // The session of the pane that has the keyboard goes into the fold at the foot of the Sessions list (`palette::Command::ArchiveSession`, b3700). Its key is Shift-Command-E in a Thread pane (`keymap/table.rs`; the Terminal's is Copy mode).
         ArchiveSession,
+        // Close window (b3536): the whole window goes, with its tabs, as its red button does (`shell.rs`: `close_window`). Its key is Control-Command-W (`keymap/table.rs`).
+        CloseWindow,
+        // The panel of the files and the changes fills the window, and back (b3556): Cursor's `enterEditorPanelFullscreen` and `exitEditorPanelFullscreen`. Its key is Shift-Command-M (`keymap/table.rs`).
+        ToggleFilesFill,
+        // Copy link to this Thread (b3588): the link of the agent and its session goes on the clipboard (`deeplink::thread_link`). Its key is Shift-Command-C in a Thread (`keymap/table.rs`).
+        CopyThreadLink,
     ]
 );
 

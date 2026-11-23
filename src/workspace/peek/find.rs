@@ -377,6 +377,17 @@ impl Workspace {
         self.files.card.peek.as_ref().is_some_and(|peek| peek.find.is_open())
     }
 
+    /// Whether the keys of the find belong to the change that is looked at over the panes: its bar is open, or it is drawn so that the key would open one (`peek_find_open` asks the same of it). What is
+    /// behind the change is not in front of the person, so a key that has another meaning for a shell leaves it to the bar.
+    pub(crate) fn peek_takes_find(&self) -> bool {
+        let Some(peek) = self.files.card.peek.as_ref() else { return false };
+        peek.find.is_open()
+            || match &peek.state {
+                Looked::Shown(shown) => peek.kit.is_none() && self.viewed_fold(peek, shown).is_none(),
+                _ => false,
+            }
+    }
+
     /// Whether the keyboard is in the field of the bar: what the keys of the change leave alone, as they do for the place of a comment.
     pub(super) fn peek_find_has_keyboard(&self, window: &Window, cx: &gpui_kit::App) -> bool {
         self.files.card.peek.as_ref().is_some_and(|peek| {

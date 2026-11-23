@@ -36,7 +36,7 @@ impl Shell {
 
     /// A `cursio://` link that the system handed over (`deeplink`), read already. The window comes to the front, as it does for a folder, and the link is done in this Mac's window: a
     /// server fills the form that adds one in Customize, which the person reads and presses; any other link opens a Thread of its own with the words on its line
-    /// (`Workspace::open_link`), and a link that was refused is said there in a sentence. Nothing is sent, run or saved by the link itself.
+    /// (`Workspace::open_link`), a link of a Thread goes back to it, and a link that was refused is said there in a sentence. Nothing is sent, run or saved by the link itself.
     pub fn link_handed_over(&mut self, handed: crate::deeplink::Handed, window: &mut Window, cx: &mut Context<Self>) {
         self.show_this_mac(window, cx);
         match handed {

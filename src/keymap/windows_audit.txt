@@ -73,9 +73,11 @@ toggle-appearance | Workspace: cmd-shift-l | Workspace: alt-shift-l
 zen-mode | Workspace: ctrl-cmd-z | Workspace: alt-shift-z
 minimize | any: cmd-m | any: ctrl-shift-m
 toggle-full-screen | any: ctrl-cmd-f | no key: f11 is a key that a program in a pane is given and alt-enter is windows terminal's own so the palette row is the way in
+close-window | any: ctrl-cmd-w | no key: alt-f4 is the key that windows gives every window and it closes this one the way the red button does so the palette row is the other way in
 command-palette | Workspace: cmd-shift-p cmd-p; Chat: cmd-k; Palette: cmd-k | Workspace: ctrl-shift-p; Chat: ctrl-shift-k; Palette: ctrl-shift-k
 quote-selection | SelectionBar: cmd-l | SelectionBar: ctrl-shift-l
 add-to-prompt | Peek: cmd-l | Peek: ctrl-shift-l
+copy-thread-link | Chat: cmd-shift-c | no key: ctrl-shift-c is the copy that windows terminal has and a person's hand expects it to copy so the palette row is the way in
 open-settings | Workspace: cmd-,; Settings: cmd-, | Workspace: ctrl-,; Settings: ctrl-,
 open-diagnostics | Workspace: cmd-shift-,; Settings: cmd-shift-, | Workspace: alt-shift-,; Settings: alt-shift-,
 find | Workspace: cmd-f | Workspace: ctrl-shift-f
@@ -84,6 +86,7 @@ find-previous | Workspace: cmd-shift-g | Workspace: alt-shift-g
 command-history | Workspace: cmd-r | Workspace: ctrl-shift-r
 insert-recent-path | Workspace: ctrl-cmd-i | no key: its Mac chord has Command in it, and a chord that Cursio took by itself on Windows could be one that a program in a pane wants
 toggle-files | Workspace: cmd-b | Workspace: ctrl-shift-b
+toggle-files-fill | Workspace: cmd-shift-m | Workspace: alt-shift-m
 find-file | Workspace: cmd-shift-b | Workspace: alt-shift-b
 search-in-files | Workspace: cmd-shift-f | no key: both chords that its letter would take are find's and the files panel's so the palette row and the prefix of the one search are the way in
 next-search-result | Workspace: f4 | Workspace: f4

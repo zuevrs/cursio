@@ -157,6 +157,8 @@ const A_PANE_MODE: &str = "puts the Terminal pane in front into copy mode, a sta
 const THE_OVERVIEW: &str = "opens the Board: the steps of Show the Board open it already, and the Board needs the Managers' own state";
 const THE_MENU_BAR: &str = "stands in for a line of the Mac's menu bar and is listed on Windows only: it moves the real window, asks the shell or starts an editor, and nothing of the model moves";
 const THE_WINDOW_ITSELF: &str = "asks the system to take the whole window to full screen and back: a window of the test platform only notes it, and nothing of the model moves";
+const OVER_THE_PANES: &str = "draws the panel of the files and the changes over the panes and the Sessions panel, which stay where they are laid out: the walk reads the layout, and nothing of it moves";
+const ENDS_THE_WINDOW: &str = "closes the window that the walk is made in, with the model that it is checking: the shell removes it and there is nothing left to look at";
 const NEEDS_TWO_STOPPED: &str = "needs two Threads that a limit stopped and whose limit has reset; the walk has none, so the command only says that nothing waits at a limit";
 const NEEDS_TWO_CUT: &str = "needs two Threads that a restart cut and that are offered to go on; the walk has none, so the command only says that none waits";
 const ONLY_WHILE_HIDDEN: &str = "is offered only while `tabs_hide` is `hidden`, which the walk's window never has, and brings a drawer or a strip over the panes: that is no part of the model";
@@ -252,6 +254,8 @@ fn part_of(command: Command) -> Part {
         ListingLens => Part::In(1),
         GoBack | GoForward | NextArea | PreviousArea => Part::In(1),
         CopySessionId => Part::In(1),
+        // Copy link to this Thread (b3588) puts the session's link on the clipboard, as Copy session ID puts its number.
+        CopyThreadLink => Part::In(1),
         TogglePromptBar => Part::In(1),
         // Only a word to the shell.
         AnswerAgents | PointAtScreen | QuickEntry | OpenSettings | OpenWelcome | AddComputer | ToolsForAgents | Quit | QuitAndEnd | NextWaiting
@@ -263,7 +267,7 @@ fn part_of(command: Command) -> Part {
         // The eye of the list is the window's own memory too (`SidebarState::activity`): the walk takes it in.
         ToggleActivity => Part::In(2),
         // Lists of the palette that read the disk.
-        GoToSession | History | FindFile | Projects | ChangeTheme | InsertPrompt | InsertRecentPath | NewChatWith | RunSchedule | ChangeKeybinding | JoinSession | SearchInFiles => Part::Out(PALETTE),
+        GoToSession | History | FindFile | Projects | ChangeTheme | InsertPrompt | InsertRecentPath | NewChatWith | RunSchedule | ChangeKeybinding | JoinSession | SearchInFiles | GoToDirectory => Part::Out(PALETTE),
         // The lines that a search of the files found.
         NextSearchResult | PreviousSearchResult => Part::Out(NEEDS_FOUND_LINES),
         // The pictures of a Thread, in a sheet.
@@ -288,6 +292,10 @@ fn part_of(command: Command) -> Part {
         ToggleFullScreen => Part::Out(THE_WINDOW_ITSELF),
         // Zen mode holds the zoom of the tab in front for as long as it is on (`zen_tests`): it is a mode of the window, as full screen is, and left out so that the walk's draws stay what they were.
         ZenMode => Part::Out(THE_WINDOW_ITSELF),
+        // Close window (b3536) takes the window itself away, the walk's own included.
+        CloseWindow => Part::Out(ENDS_THE_WINDOW),
+        // Fill the window with the files panel (b3556) is a way of drawing the panel (`files_fill.rs`): the panes are laid out where they were.
+        FilesFill => Part::Out(OVER_THE_PANES),
         Notices => Part::Out(A_LIST),
         // The pane in front takes a mode of its own keyboard (copy mode): that is the view's state and the screen's, and a stand-in pane keeps nothing to go over.
         CopyMode => Part::Out(A_PANE_MODE),

@@ -7,7 +7,7 @@
 
 use super::project_follow::folder_trouble;
 use super::*;
-use crate::deeplink::{Handed, Refusal};
+use crate::deeplink::{Handed, Link, Refusal};
 use crate::open_door::Said;
 
 impl Workspace {
@@ -54,12 +54,16 @@ impl Workspace {
 
     /// A `cursio://` link that the system handed over, read already (`deeplink`): a Thread of its own opens, in the agent that a new Thread takes, so that what the person was
     /// writing in another one is not touched, and the link's words go on its line when it is up. Nothing is sent: the person reads the words and sends them. A link that was
-    /// refused says why in the corner of the pane in front, and opens nothing. The shell asks only this Mac's window (`Shell::link_handed_over`).
+    /// refused says why in the corner of the pane in front, and opens nothing. The shell asks only this Mac's window (`Shell::link_handed_over`). A link of a Thread has no words: it goes back to
+    /// the Thread (`open_thread_link`).
     pub fn open_link(&mut self, handed: Handed, window: &mut Window, cx: &mut Context<Self>) {
         let link = match handed {
             Ok(link) => link,
             Err(refusal) => return self.say_here(refusal_words(refusal).to_string(), true, cx),
         };
+        if let Link::Thread { agent, session, message } = &link {
+            return self.open_thread_link(agent, session, *message, window, cx);
+        }
         let Some(line) = link.line() else { return };
         if let Some(pane) = self.open_thread_tab(false, window, cx) {
             self.put_on_line_when_up(pane, line, window, cx);
@@ -79,5 +83,6 @@ fn refusal_words(refusal: Refusal) -> &'static str {
         Refusal::NotAPullRequest => tr!("That link does not point at a pull request on GitHub."),
         Refusal::NoServer => tr!("That link does not say what the server is: one program to start, or one web address to reach."),
         Refusal::BadName => tr!("That link gives the server no name that the library can keep: lowercase letters, digits and hyphens."),
+        Refusal::NotAThread => tr!("That link does not name an agent and a session that Cursio can go back to, so nothing was opened."),
     }
 }

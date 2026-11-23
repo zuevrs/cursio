@@ -44,7 +44,7 @@ impl Workspace {
 
     /// The folders that the panes of the tab in front are in now, as the shells said (`OSC 7`): the pane with the keyboard first, then the others in
     /// the order of the tab. A pane that has said none is left out.
-    fn pane_folders(&self, cx: &gpui_kit::App) -> Vec<PathBuf> {
+    pub(super) fn pane_folders(&self, cx: &gpui_kit::App) -> Vec<PathBuf> {
         let Some(tab) = self.tabs.get(self.active) else {
             return Vec::new();
         };

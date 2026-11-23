@@ -102,6 +102,7 @@ pub(super) const NOT_HEARD: &[(&str, &str)] = &[
     ("InsertRecentPath", "the path that is picked is typed into the pane in front: there is none"),
     ("AskAgent", "it asks about what is selected in a pane: there is none"),
     ("ToggleFiles", "the panel of the files and the changes of a pane's folder is not drawn in this window"),
+    ("ToggleFilesFill", "the panel of the files and the changes is not drawn in this window"),
     ("FindFile", "it puts the keyboard in a search field of that panel, which is not drawn: Cmd-T would not be heard after it"),
     ("FocusFiles", "the panel of the files and the changes is not drawn in this window"),
     ("FocusChanges", "the panel of the files and the changes is not drawn in this window"),

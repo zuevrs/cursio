@@ -85,12 +85,14 @@ cmd-shift-l	cursio::ToggleAppearance	Workspace
 ctrl-cmd-z	cursio::ZenMode	Workspace
 cmd-m	cursio::Minimize	
 ctrl-cmd-f	cursio::ToggleFullScreen	
+ctrl-cmd-w	cursio::CloseWindow	
 cmd-shift-p	cursio::TogglePalette	Workspace
 cmd-p	cursio::TogglePalette	Workspace
 cmd-k	cursio::TogglePalette	Chat
 cmd-k	cursio::TogglePalette	Palette
 cmd-l	cursio::QuoteSelection	SelectionBar
 cmd-l	cursio::AddToPrompt	Peek
+cmd-shift-c	cursio::CopyThreadLink	Chat
 cmd-,	cursio::OpenSettings	Workspace
 cmd-,	cursio::OpenSettings	Settings
 cmd-shift-,	cursio::OpenDiagnostics	Workspace
@@ -101,6 +103,7 @@ cmd-shift-g	cursio::FindPrevious	Workspace
 cmd-r	cursio::OpenHistory	Workspace
 ctrl-cmd-i	cursio::InsertRecentPath	Workspace
 cmd-b	cursio::ToggleFiles	Workspace
+cmd-shift-m	cursio::ToggleFilesFill	Workspace
 cmd-shift-b	cursio::FindFile	Workspace
 cmd-shift-f	cursio::SearchInFiles	Workspace
 f4	cursio::NextSearchResult	Workspace
@@ -192,6 +195,7 @@ cmd-f	zed::NoAction	Palette
 cmd-g	zed::NoAction	Palette
 cmd-shift-g	zed::NoAction	Palette
 cmd-b	zed::NoAction	Palette
+cmd-shift-m	zed::NoAction	Palette
 cmd-shift-b	zed::NoAction	Palette
 cmd-shift-a	zed::NoAction	Palette
 cmd-shift-\	zed::NoAction	Palette

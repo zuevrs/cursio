@@ -1,5 +1,5 @@
 //! What `deeplink::parse` takes of an address and what it refuses. A link is written by a stranger, so most of these are hostile on purpose: the thing that
-//! is pinned is that nothing but the three known acts gets through, and that what gets through is plain words.
+//! is pinned is that nothing but the known acts gets through, and that what gets through is plain words.
 
 use crate::deeplink::{Link, MOST_LINE, MOST_TEXT, Refusal, SCHEME, parse};
 

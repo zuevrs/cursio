@@ -1286,6 +1286,9 @@ mod glimpse;
 mod deeplink;
 #[cfg(all(test, feature = "gui"))]
 mod deeplink_tests;
+// The link of a Thread (b3588, b3634): `cursio://thread?agent=KEY&session=ID`, and the N-th message of the person in it.
+#[cfg(all(test, feature = "gui"))]
+mod deeplink_thread_tests;
 #[cfg(all(test, feature = "gui"))]
 mod open_paths_links_tests;
 // The folder that a Thread with no project works in (`scratch_threads`): where it is, how it is named, made and taken away.
