@@ -31,12 +31,14 @@ fn the_row_stands_right_after_density_and_a_press_picks_that_style_and_nothing_e
     // and before the import, for the same reason: the pin is mended to that one new fact and the import is still the last row of the page.
     // Since b2025 the row `Text contrast` (Normal or Higher: how far the words of the window stand from what is behind them) stands after `Thread background`,
     // in the same card and before the import, for the same reason: the pin is mended to that one new fact and the import is still the last row of the page.
+    // Since b3480 the row `Tint with theme` (a switch: whether the colours of the look are on the window's own surfaces) stands after `Text contrast`, in the same card and before the
+    // import, for the same reason: the pin is mended to that one new fact and the import is still the last row of the page.
     // MENDED to the new fact (b2636, his tick): the row before it is called `Empty Thread background` now that it has five choices (the field of glyphs, Plain, Aurora, Dot grid
     // MENDED to the new fact (b2636): the same row is called `Empty Thread background` now that it has five choices (the field of glyphs, Plain, Aurora, Dot grid
     // and Dusk), and stands where it stood.
     assert_eq!(
-        rows[rows.len() - 6..],
-        ["Interface style", "Buttons", "Scheme editor", "Empty Thread background", "Text contrast", "Import from another terminal"],
+        rows[rows.len() - 7..],
+        ["Interface style", "Buttons", "Scheme editor", "Empty Thread background", "Text contrast", "Tint with theme", "Import from another terminal"],
         "{rows:?}"
     );
     let (picked, _listening) = listen(cx, &view);

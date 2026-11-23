@@ -480,6 +480,8 @@ mod web_links_row;
 mod sound_volume_row;
 // The row `Text contrast` at the end of the look's rows of Appearance (b2025): Normal or Higher.
 mod text_contrast_row;
+// The switch `Tint with theme` after it (b3480): whether the colours of the look are on the surfaces of the window itself.
+mod tint_with_theme_row;
 // The row `New Thread starts with` at the end of the card `Profiles` of the Agents page: a profile by its name, or the agent used last.
 mod default_profile_row;
 // `Rename` and `Remove` on the line of each account of an agent, on the panel of the Agents page.

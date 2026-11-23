@@ -1882,6 +1882,7 @@ impl SettingsView {
         out.push_str(&format!("  custom instructions: {} letters\n", config::instructions_of(&self.config.custom_instructions).chars().count()));
         out.push_str(&format!("  pane style: {}\n", self.config.pane_style.word()));
         out.push_str(&format!("  text contrast: {}\n", self.config.text_contrast.word()));
+        out.push_str(&format!("  tint with theme: {}\n", if self.config.tint_with_theme { "on" } else { "off" }));
         out.push_str(&format!("  sound volume: {}\n", self.config.notifications.sound_volume.word()));
         // The word that the file has, and where it is a scene's key that the list holds no entry for (its plugin is off) that the Thread draws the first entry instead.
         let setting = &self.config.thread_background;
@@ -4287,6 +4288,8 @@ impl SettingsView {
                 (tr!("Empty Thread background"), tr!(terminal_page::THREAD_BACKGROUND_ABOUT).to_string(), terminal_page::THREAD_BACKGROUND_WORDS, None),
                 // After `Thread background` and before the import (the page's order, `terminal_page.rs`).
                 (tr!("Text contrast"), terminal_page::text_contrast_about().to_string(), terminal_page::TEXT_CONTRAST_WORDS, None),
+                // After `Text contrast` and before the import (the page's order, `terminal_page.rs`).
+                (tr!("Tint with theme"), tr!(terminal_page::TINT_WITH_THEME_ABOUT).to_string(), terminal_page::TINT_WITH_THEME_WORDS, None),
                 (
                     tr!("Import from another terminal"),
                     String::new(),

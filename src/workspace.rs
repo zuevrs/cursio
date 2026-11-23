@@ -1023,6 +1023,9 @@ mod float_new_pane_tests;
 // The words of the window at the contrast of `text_contrast` (b2025): a window is made in it, takes it when the setting moves and puts it back.
 #[cfg(all(test, feature = "offscreen"))]
 mod text_contrast_window_tests;
+// The window's side of `tint_with_theme` (b3480): a window is made with the colours of its look on its surfaces or not, takes the setting when it moves and puts it back.
+#[cfg(all(test, feature = "offscreen"))]
+mod tint_with_theme_window_tests;
 // The shells of a PC as ways to open a new tab, the rows `New Tab: SHELL` of the palette and the lines of the menu of the `+` (`os_shell::list`, b2507): the window's side.
 mod shell_tab;
 #[cfg(all(test, feature = "offscreen"))]

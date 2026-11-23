@@ -316,6 +316,10 @@ pub(super) fn text_contrast_about() -> &'static str {
     tr!("Higher makes the window\u{2019}s words stand out")
 }
 pub(super) const TEXT_CONTRAST_WORDS: &str = "text contrast higher normal words ink brighter darker legible readable faint dim grey gray washed out low vision accessibility";
+/// What the row `Tint with theme` says under its title (`tint_with_theme`, b3480), one sentence with no full stop as the rows beside it have, and what the search matches it against: the
+/// page's row and the search's table share them. What it says is what OFF does, since on is how the window always was.
+pub(super) const TINT_WITH_THEME_ABOUT: &str = tr_const!("Off keeps the list and bars neutral under a coloured pane");
+pub(super) const TINT_WITH_THEME_WORDS: &str = "tint with theme colour color colours colors look scheme neutral chrome window surfaces sidebar list bars ground background terminal only panes cursio own grey gray";
 /// What the row `Empty Thread background` says under its title, and what the search matches it against (`design30_thread_glyph_field`, b2636): the page's row and the
 /// search's table share them. The line says what the row is for, in the page's one sentence: no full stop, no more than 72 letters. The words are those of the five choices (the
 /// field of glyphs, Plain, Aurora, Dot grid and Dusk) and those a person looks for a backdrop by, and the old title's own (`thread background`).
@@ -398,6 +402,8 @@ impl SettingsView {
             Pick::TextContrast,
             cx,
         );
+        // Whether the colours of the look go on the surfaces of the window itself or stay Cursio's own under the panes that wear it (`tint_with_theme`, b3480).
+        let tint_with_theme = self.switch("tint-with-theme", config.tint_with_theme, Pick::TintWithTheme, cx);
         let ui_scale = self.stepper(
             "ui-scale",
             format!("{}%", config.ui_scale.0),
@@ -559,6 +565,8 @@ impl SettingsView {
             // How far the words of the window stand from what is behind them (b2025): the last row of the look's own, after every row that a script clicks without scrolling (a row
             // above `Light` or `Interface style` would push them down) and before the import.
             self.row(tr!("Text contrast"), text_contrast_about(), TEXT_CONTRAST_WORDS, text_contrast),
+            // Beside the contrast of the words, which it is a neighbour of (what the look does to the window), and before the import.
+            self.row(tr!("Tint with theme"), tr!(TINT_WITH_THEME_ABOUT), TINT_WITH_THEME_WORDS, tint_with_theme),
             // An action more than a setting: a group of its own, last.
             Item::Break,
             self.row(
