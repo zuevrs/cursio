@@ -375,8 +375,22 @@ impl Section {
 }
 
 /// How well a name and what is said of it go with what was typed: 0 when it is just that name, 1 when it begins with it (or nothing was
-/// typed), 2 when it has it, 3 when what is said of it has it, none when it does not go with it at all.
+/// typed), 2 when it has it, 3 when what is said of it has it, 4 when the letters that were typed stand in the name in the order they were typed though not side by side
+/// (`cpt` in `compact`; the name alone, never what is said of it), none when it does not go with it at all. The fifth comes after the four, so that no row that was offered
+/// before moves: the rows that went with nothing are the ones that it adds, at the end.
 fn rank_of(typed: &str, name: &str, about: &str) -> Option<u8> {
+    four_ranks(typed, name, about).or_else(|| scattered(typed, &crate::fold::lower(name)).then_some(4))
+}
+
+/// Whether the letters of `typed` stand in `name` in the order they were typed, each after the one before it. Both are small letters already (`fold::lower`).
+fn scattered(typed: &str, name: &str) -> bool {
+    let mut rest = name.chars();
+    typed.chars().all(|letter| rest.any(|have| have == letter))
+}
+
+/// `rank_of` as it was before the letters apart were a rank: the lists of `@` (commits, branches, symbols) are cut by it still, for a few letters scattered through the subject of a
+/// commit would find nearly every one.
+fn four_ranks(typed: &str, name: &str, about: &str) -> Option<u8> {
     let name = crate::fold::lower(name);
     if !typed.is_empty() && name == typed {
         Some(0)
@@ -1438,8 +1452,8 @@ fn git_rows(history: &[GitRef], typed: &str, most: usize) -> Vec<Offer> {
     for (at, git) in history.iter().enumerate() {
         let rank = match git.kind {
             GitKind::Commit if crate::fold::lower(&git.rev).starts_with(&typed) => Some(1),
-            GitKind::Commit => rank_of(&typed, &git.subject, &git.about),
-            GitKind::Branch => rank_of(&typed, &git.name, &git.subject),
+            GitKind::Commit => four_ranks(&typed, &git.subject, &git.about),
+            GitKind::Branch => four_ranks(&typed, &git.name, &git.subject),
         };
         if let Some(rank) = rank {
             found.push((rank, at));
@@ -1465,7 +1479,7 @@ pub fn symbols(list: &[Symbol], typed: &str, most: usize) -> Vec<Offer> {
     let typed = crate::fold::lower(typed.trim());
     let mut found: Vec<(u8, usize, usize)> = Vec::new();
     for (at, symbol) in list.iter().enumerate() {
-        if let Some(rank) = rank_of(&typed, &symbol.name, "").or_else(|| crate::fold::lower(&symbol.path).contains(&typed).then_some(3)) {
+        if let Some(rank) = four_ranks(&typed, &symbol.name, "").or_else(|| crate::fold::lower(&symbol.path).contains(&typed).then_some(3)) {
             found.push((rank, symbol.name.len(), at));
         }
     }
@@ -1546,6 +1560,8 @@ mod opencode_agents_tests;
 mod side_door_tests;
 #[cfg(test)]
 mod origin_tests;
+#[cfg(test)]
+mod scattered_letters_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

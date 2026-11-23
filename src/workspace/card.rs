@@ -662,6 +662,82 @@ fn earlier_in(far: Option<&Arc<Far>>, root: &Path, all: bool) -> Result<Vec<sess
     }
 }
 
+/// How many sessions of dsh's workers are read from its logs for one answer, the newest first: a project that a superagent has worked in for a long while has a worktree for each ticket.
+const MOST_WORKER_SESSIONS: usize = 300;
+
+/// How many sessions with no title are asked of their log for one in one answer, the newest first: a log is read whole to find the head of it, and the rest wait behind `No title (N)` as they did.
+const MOST_TITLES_FROM_LOGS: usize = 60;
+
+/// The folders of the linked worktrees of a project, as a program that was started in one of them knows its folder: as it is written, and as the system says it (a link is not followed by what a
+/// program says of its own folder).
+fn copy_roots(root: &Path) -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    for copy in projects::copies_of(root) {
+        if let Ok(real) = crate::os_fs::canonical(&copy.root)
+            && real != copy.root
+            && !roots.contains(&real)
+        {
+            roots.push(real);
+        }
+        if !roots.contains(&copy.root) {
+            roots.push(copy.root);
+        }
+    }
+    roots
+}
+
+/// The sessions that dsh has in the linked worktrees of a project, read from its own logs (b2571). `session/list` answers for the folder it is asked in, and a superagent starts each of its workers in
+/// a worktree of its own, whose sessions dsh keeps under that folder's name: none of them was in any answer. A session is the folder of its log, and its id is the folder's name (the form that dsh
+/// writes an id in, and finds a log by); one with a name that dsh had to write out (`~` and four digits) is not guessed at, and one that nothing was said in is no row (`dsh_session_has_no_turn`).
+fn dsh_worker_rows(sessions: &Path, copies: &[PathBuf], agent: &str) -> Vec<asked::Said> {
+    let mut rows: Vec<asked::Said> = Vec::new();
+    for copy in copies {
+        let cwd = copy.to_string_lossy().into_owned();
+        let Ok(entries) = std::fs::read_dir(sessions.join(asked::dsh_project_key(&cwd))) else { continue };
+        for entry in entries.flatten() {
+            let Some(id) = entry.file_name().to_str().filter(|id| !id.contains('~')).map(str::to_string) else { continue };
+            if !entry.path().is_dir() || rows.iter().any(|row| row.id == id) || asked::dsh_session_has_no_turn(sessions, &cwd, &id) {
+                continue;
+            }
+            rows.push(asked::Said { agent: agent.to_string(), at: asked::dsh_time(sessions, &cwd, &id), id, cwd: cwd.clone(), title: None });
+        }
+    }
+    rows.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.id.cmp(&b.id)));
+    rows.truncate(MOST_WORKER_SESSIONS);
+    rows
+}
+
+/// What dsh answered about a project with what it does not say: the sessions of its workers in the project's linked worktrees (`dsh_worker_rows`), and the title of each session that has none, which is
+/// what the log of the session says it was named (`session/title`, where a superagent puts the ticket's title: `dsh_history::title_of`). A session that dsh listed keeps what dsh said of it. The rows
+/// are the list's own kind, so the fold, the order and the way back in are the ones that every other session has.
+fn with_workers_and_titles(mut cache: asked::Cache, sessions: &Path, copies: &[PathBuf]) -> asked::Cache {
+    for row in dsh_worker_rows(sessions, copies, &cache.agent) {
+        if !cache.sessions.iter().any(|kept| kept.id == row.id) {
+            cache.sessions.push(row);
+        }
+    }
+    let mut untitled: Vec<usize> = (0..cache.sessions.len()).filter(|&at| cache.sessions[at].is_untitled()).collect();
+    untitled.sort_by_key(|&at| std::cmp::Reverse(cache.sessions[at].at));
+    for at in untitled.into_iter().take(MOST_TITLES_FROM_LOGS) {
+        let said = &cache.sessions[at];
+        if let Some(title) = crate::acp::dsh_history::title_of(sessions, &said.id, Path::new(&said.cwd)) {
+            cache.sessions[at].title = Some(title);
+        }
+    }
+    cache
+}
+
+/// `with_workers_and_titles` for what dsh answered about `root` on this computer, kept as it is shown, so that the panel has the workers' rows the next time it is opened before anyone is asked. What
+/// any other agent answered is as it was.
+fn with_dsh_workers(dir: &Path, root: &Path, cache: asked::Cache) -> asked::Cache {
+    if sessions::Product::named(&cache.agent) != Some(sessions::Product::Dsh) {
+        return cache;
+    }
+    let cache = with_workers_and_titles(cache, &asked::dsh_sessions(), &copy_roots(root));
+    let _ = asked::save(dir, &cache);
+    cache
+}
+
 /// The plus and the minus of a count of lines, each in its colour, as one
 /// small text.
 pub(super) fn counts_text(count: Option<&diff::Count>, theme: Theme) -> Option<gpui_kit::Div> {
@@ -1504,7 +1580,8 @@ impl Workspace {
                         (Some(machine), Some(far), _) => asked::refresh_far(&dir, &machine, &far, &asked_of, &asker, within),
                         (_, _, Some(exe)) => {
                             let command = asked::command_for(&exe, &asked_of, &asker.argv);
-                            asked::refresh(&dir, command, &asked_of, &asker, within)
+                            // dsh says what it has in the folder it is asked about; its workers' sessions in the worktrees are added to the answer (b2571).
+                            asked::refresh(&dir, command, &asked_of, &asker, within).map(|cache| with_dsh_workers(&dir, &asked_of, cache))
                         }
                         _ => Err("it cannot be asked from here".to_string()),
                     }
@@ -3065,3 +3142,6 @@ mod panel_window_tests;
 #[path = "card/hover_fade_rows_tests.rs"]
 mod hover_fade_rows_tests;
 
+#[cfg(test)]
+#[path = "card/dsh_workers_tests.rs"]
+mod dsh_workers_tests;

@@ -15,11 +15,11 @@ body:
     validations:
       required: true
   - type: input
-    id: macos
+    id: system
     attributes:
-      label: macOS and Mac
-      description: The version of macOS, and whether the Mac has Apple silicon.
-      placeholder: macOS 15.4, Apple silicon
+      label: System and version
+      description: The operating system and its version, on a Mac whether it has Apple silicon, and on a PC which build of Windows.
+      placeholder: macOS 15.4, Apple silicon, or Windows 11 24H2
     validations:
       required: true
   - type: dropdown

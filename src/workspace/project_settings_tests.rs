@@ -297,6 +297,9 @@ fn a_command_that_ends_is_told_when_it_ran_as_long_as_the_project_of_its_folder_
     // The project turns it off for itself.
     reconfigure(cx, handle, &workspace, at.config("[notifications]\nfinished_after = 10", "notifications.finished_after = 0"));
     with(cx, handle, &workspace, |ws, window, cx| {
+        // MENDED TO THE NEW FACT of b2989: pane 62 still carries the finish of 70 s above, which nobody looked at, and the next finish of a pane in that state makes no banner. The
+        // person looks at the pane here, as a click on its row does, so that this step asks what it asked before: that the project's switch is its own and the rest is still told.
+        ws.reveal(62, window, cx);
         ws.finished(61, "make", took(60), window, cx);
         ws.finished(62, "make", took(60), window, cx);
     });

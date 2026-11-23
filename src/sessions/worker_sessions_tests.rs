@@ -6,7 +6,8 @@
 //! superagent's own source (`dsh-superagent`) and never with a person's (`src/app/delivery.ts`). dsh's `session/list` gives the sessions of EXACTLY the
 //! folder that it is asked about, and the panel asks about the project's folder only (`Workspace::card_hear`), so a session in a ticket's folder is
 //! listed when somebody has asked dsh about that folder and not otherwise. That is not run here (no agent runs): what is pinned is what Cursio does
-//! with such a session once dsh has said it, which is what a mend of the asking would stand on. The folders are made in a place of the test's own.
+//! with such a session once dsh has said it. Since b2571 the panel's own question adds the sessions of the project's linked worktrees from dsh's logs, and names each by its log
+//! (`workspace::card::with_workers_and_titles`, pinned in `card/dsh_workers_tests.rs`). The folders are made in a place of the test's own.
 
 use super::*;
 use crate::acp::dsh_history::load_from;
@@ -129,7 +130,7 @@ fn a_worker_session_is_a_row_of_the_project_only_where_dsh_was_asked_about_the_t
     assert_eq!(found.len(), 1, "{found:?}");
     let row = &found[0];
     assert_eq!((row.product, row.id.as_str(), row.cwd.as_path()), (Product::Dsh, ticket.id.as_str(), ticket.folder.as_path()));
-    assert_eq!(row.title, Product::Dsh.name(), "the title that the superagent gave it is a `session/title` line of the log; dsh lists none and the row does not read it");
+    assert_eq!(row.title, Product::Dsh.name(), "the title that the superagent gave it is a `session/title` line of the log; dsh lists none, and the answer that is kept has the log's only once the panel's own question has read it (`card::with_workers_and_titles`)");
     assert_eq!(row.at, said.when().unwrap());
     assert!(Product::Dsh.resume(&ticket.id).is_some(), "an id of the superagent's kind is one that a start line takes");
 
@@ -156,15 +157,18 @@ fn a_worker_log_that_holds_only_what_the_superagent_said_is_no_turn_and_the_work
     assert!(!dsh_session_has_no_turn(&sessions, &ticket.folder_text(), &ticket.id));
 }
 
+/// MENDED TO THE NEW FACT by b2571: the Thread of a worker session opens with the mandate. This pin said the opposite (the mandate was left out as any message that is not a person's is, and
+/// the first thing that a Thread of the session showed was the worker's reply, so what the worker was asked to do was nowhere in it); the superagent's own words after the mandate are still left
+/// out, and a person's message is still a message of the person's.
 #[test]
-fn what_a_thread_shows_of_a_worker_session_is_its_title_the_workers_words_and_a_persons_but_not_the_superagents() {
+fn what_a_thread_shows_of_a_worker_session_is_its_title_the_mandate_the_workers_words_and_a_persons() {
     let ticket = ticket("worker-history");
     write_log(&ticket, &[&header(&ticket), MANDATE, RENAMED, REPLY, PERSON]);
     let history = load_from(&ticket.sessions(), &ticket.id, &ticket.folder).expect("the log is read");
     let kinds: Vec<&str> = history.updates.iter().filter_map(|update| update.get("sessionUpdate").and_then(|kind| kind.as_str())).collect();
-    // The mandate, which the superagent marked with its own source, is left out as any message that is not a person's is (`dsh_history::parse_jsonl`): the first
-    // thing that a Thread of the session shows is the worker's reply, and what the worker was asked to do is not in it.
-    assert_eq!(kinds, ["session_info_update", "agent_message_chunk", "user_message_chunk"]);
+    assert_eq!(kinds, ["session_info_update", "user_message_chunk", "agent_message_chunk", "user_message_chunk"]);
     assert_eq!(history.updates[0]["title"], TITLE);
-    assert_eq!(history.updates[2]["content"]["text"], "Use the staging fixture");
+    assert_eq!(history.updates[1]["content"]["text"], "Make the login test stop flaking");
+    assert_eq!(history.updates[2]["content"]["text"], "Looking at the test now.");
+    assert_eq!(history.updates[3]["content"]["text"], "Use the staging fixture");
 }
