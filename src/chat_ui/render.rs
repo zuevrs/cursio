@@ -1125,7 +1125,9 @@ impl ChatView {
         // The words of an answer that a question took with it when it went, given back in one line with a way to put them in the field (`ask_dock/lost_answer.rs`, b2079).
         let lost = self.lost_strip(asking.is_some(), cx).map(clear);
         // The one line that says a Claude Thread's prompt cache has expired and the next message reads the context again, only while it has (`cache_hint.rs`): told, never acted on.
-        let cache = self.cache_strip(asking.is_some(), cx).map(clear);
+        // The offer to compact a quiet Thread that holds a lot (`compact_offer.rs`, b2837): where it stands the plain line of the cache is not drawn, the card says the same and more.
+        let compact = self.compact_offer_strip(asking.is_some(), cx).map(clear);
+        let cache = self.cache_strip(asking.is_some(), cx).map(clear).filter(|_| compact.is_none());
         // The question before a cold resume (`cold_ask.rs`, b2780): a Claude Thread that was quiet for hours was gone back to, and its first message reads it all again.
         let cold = self.cold_ask_strip(asking.is_some(), cx).map(clear);
         // The one line that says a NEW Thread's plan is full before the first message, with the button of the agent that is ready (`limit_ahead.rs`, b2853): told, and the press is the person's.
@@ -1142,6 +1144,7 @@ impl ChatView {
                 .children(notice)
                 .children(lost)
                 .children(cache)
+                .children(compact)
                 .children(ahead)
                 // What stands on the card: the strip of the working line and the chips, which hold what the strips held, on its top edge and out of the flow, and the
                 // list of offers, which is as wide as the card and ends 8 points over the top of what is highest over it. The glide of the field

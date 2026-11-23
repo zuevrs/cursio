@@ -637,6 +637,10 @@ pub enum Pick {
     LimitNear(bool),
     /// Whether a Claude Code Thread that is gone back to after an hour or more asks before its first message (`ask_before_cold_resume`, b2780): written both ways, as the other switches are.
     AskBeforeColdResume(bool),
+    /// Whether the foot of the tab list says how much of each plan is used (`limits_in_list`, b2837): written both ways, as the other switches are.
+    LimitsInList(bool),
+    /// Whether a Thread that has been quiet for a while offers to compact its context (`offer_compact`, b2837): written both ways, as the other switches are.
+    OfferCompact(bool),
     /// Whether the key takes a picture of the window in front (`[capture] enabled`, b2604): off until a person switches it on, and it writes that and nothing else, so
     /// that the key a person chose stays theirs.
     CaptureWindow(bool),
@@ -1122,6 +1126,8 @@ impl Pick {
             Pick::AskBeforeUnpin(on) => one("", "ask_before_unpin", Setting::Bool(*on)),
             Pick::AskBeforeArchive(on) => one("", "ask_before_archive", Setting::Bool(*on)),
             Pick::RenameMachine { from, to } => vec![Change::RenameMachine { from: from.clone(), to: to.clone() }],
+            Pick::LimitsInList(on) => one("", "limits_in_list", Setting::Bool(*on)),
+            Pick::OfferCompact(on) => one("", "offer_compact", Setting::Bool(*on)),
             Pick::MostWorking(Some(most)) => one("", "max_working_threads", Setting::Int(i64::from(*most))),
             Pick::MostWorking(None) => vec![Change::Unset { table: "", key: "max_working_threads" }],
             Pick::DrawVisuals(on) => one("", "draw_visuals", Setting::Bool(*on)),

@@ -140,6 +140,8 @@ mod diagnostics_page;
 mod permissions_page;
 // The page `Places`: the places of the window that a plugin may fill, written from the table that the host checks a plugin against (b2703).
 mod places_page;
+// The page `Accounts`: every account of each agent in the order the rotation tries them, with a bar for each window it was told and `Sign in again` (b2756).
+mod accounts_page;
 // The setup of the capture of the window in front, under the four rows of that page: the switch, the leave to record the screen and the key (b2604).
 mod permissions_capture;
 // What the scenes of a plugin add to the row `Empty Thread background`, a preview before each name, and the row of the steps under it (b2700).
@@ -426,11 +428,15 @@ pub enum Page {
     /// (`places_page.rs`, b2703). It is written from the table that the host checks a plugin against (`plugin_host::places::TABLE`), so a place that is added there has its block here.
     /// It is the last of the enum, after the page of macOS permissions, so that no page moved its place in it; the list has it right after the plugins, in the group of the automations.
     Places,
+    /// Every account of each agent that has one, in the order the rotation tries them, with a bar for each window it was told and a way to sign in to it again
+    /// (`accounts_page.rs`, b2756). A look at what the Agents page and the engine already do: nothing is moved here. It is the last of the enum, after the page of the places, so that
+    /// no page moved its place in it; the list has it right after the page of the plans, in the group of the agents.
+    Accounts,
 }
 
 impl Page {
     /// All of them, in the order the list shows them: the pages of a group are side by side (see `group`).
-    const ALL: [Page; 19] = [
+    const ALL: [Page; 20] = [
         Page::General,
         Page::Appearance,
         Page::Notifications,
@@ -441,6 +447,7 @@ impl Page {
         Page::Agents,
         Page::Rail,
         Page::Subscriptions,
+        Page::Accounts,
         Page::Customize,
         Page::Tools,
         Page::Computers,
@@ -478,7 +485,7 @@ impl Page {
         match self {
             Page::General | Page::Appearance | Page::Notifications | Page::Shortcuts | Page::Dictation => tr_const!("Personal"),
             Page::Projects | Page::Terminal => tr_const!("Work"),
-            Page::Agents | Page::Rail | Page::Customize | Page::Subscriptions => tr_const!("Agents"),
+            Page::Agents | Page::Rail | Page::Customize | Page::Subscriptions | Page::Accounts => tr_const!("Agents"),
             Page::Tools | Page::Computers | Page::Permissions => tr_const!("Integrations"),
             Page::Schedules | Page::Plugins | Page::Places => tr_const!("Automation"),
             // Diagnostics is listed with About (b2609): the two are the pages that say what this Cursio is and how it stands, and they are the group at the foot of the list.
@@ -521,6 +528,8 @@ impl Page {
             Page::Permissions => assets::LOCK,
             // The pin: a place is where something is put (the pin of a tab is a different line of the window, and no other page wears it).
             Page::Places => assets::PIN,
+            // The two arrows that change places: the account that is in use changes to the next one (the line `Move to` of a tab's menu wears the same, which is another list).
+            Page::Accounts => assets::SWAP,
         }
     }
 
@@ -547,6 +556,7 @@ impl Page {
             Page::Diagnostics => tr!("Diagnostics"),
             Page::Permissions => tr!("macOS permissions"),
             Page::Places => tr_const!("Places"),
+            Page::Accounts => tr_const!("Accounts"),
         }
     }
 
@@ -579,6 +589,7 @@ impl Page {
             Page::About => "about".to_string(),
             Page::Diagnostics => "diagnostics".to_string(),
             Page::Places => "places".to_string(),
+            Page::Accounts => "accounts".to_string(),
         }
     }
 }
@@ -1081,6 +1092,8 @@ pub struct SettingsView {
     counts: [usize; Page::ALL.len()],
     /// The Subscriptions page: the choices of its Used block, where it reads from and what it read (`subscriptions_page.rs`).
     subs: subscriptions_page::Subs,
+    /// The Accounts page: what was read of the accounts, the read in flight and the timer that reads again while the page is open (`accounts_page.rs`).
+    accounts_page: accounts_page::Seen,
     /// The row that was gone to, while it is lit, and the place it was laid out at (to scroll to it once).
     flash: Option<Flash>,
     flash_epoch: usize,
@@ -1284,6 +1297,7 @@ impl SettingsView {
             cursor: 0,
             counts: [0; Page::ALL.len()],
             subs: Default::default(),
+            accounts_page: Default::default(),
             flash: None,
             flash_epoch: 0,
             flash_at: std::cell::Cell::new(None),
@@ -1332,6 +1346,10 @@ impl SettingsView {
         }
         if view.page == Page::Computers {
             view.sync_meters_polling(cx);
+        }
+        // The page of the accounts may be the one that opens first: the accounts are read at once.
+        if view.page == Page::Accounts {
+            view.sync_accounts_polling(cx);
         }
         // The page of the diagnostics may be the one that opens first: the computer is looked at at once.
         if view.page == Page::Diagnostics {
@@ -1528,6 +1546,8 @@ impl SettingsView {
             self.customize_open(cx);
         }
         self.sync_meters_polling(cx);
+        // The page of the accounts reads them at once and again while it is open; any other page lets the timer go.
+        self.sync_accounts_polling(cx);
         self.open_what_is_set(page);
         self.search.update(cx, |field, cx| field.clear(window, cx));
         self.scroll.set_offset(point(px(0.0), px(0.0)));
@@ -1871,6 +1891,7 @@ impl SettingsView {
             + &self.subscriptions_describe()
             + &self.diagnostics_describe()
             + &self.places_describe()
+            + &self.accounts_page_describe()
     }
 
     /// What the font section says, for tests: what is chosen, and what that comes to.
@@ -3896,6 +3917,7 @@ impl SettingsView {
             Page::Diagnostics => self.diagnostics_items(cx),
             Page::Permissions => self.permissions_items(cx),
             Page::Places => self.places_items(cx),
+            Page::Accounts => self.accounts_items(cx),
         };
         mac_only::left_out(mac_only::hides_rows(), page, items)
     }
@@ -4814,6 +4836,7 @@ impl SettingsView {
                     (tr!(catalogue_page::more::WRAP_CODE), tr!(catalogue_page::more::WRAP_CODE_ABOUT).to_string(), catalogue_page::more::WRAP_CODE_WORDS, more),
                     (catalogue_page::more::RESUME_AGENTS, catalogue_page::more::RESUME_AGENTS_ABOUT.to_string(), catalogue_page::more::RESUME_AGENTS_WORDS, more),
                     (catalogue_page::more::ASK_COLD, catalogue_page::more::ASK_COLD_ABOUT.to_string(), catalogue_page::more::ASK_COLD_WORDS, more),
+                    (tr!(catalogue_page::more::OFFER_COMPACT), tr!(catalogue_page::more::OFFER_COMPACT_ABOUT).to_string(), catalogue_page::more::OFFER_COMPACT_WORDS, more),
                     (tr!(catalogue_page::more::DRAW_VISUALS), tr!(catalogue_page::more::DRAW_VISUALS_ABOUT).to_string(), catalogue_page::more::DRAW_VISUALS_WORDS, more),
                     (catalogue_page::more::ADD_AGENT, String::new(), catalogue_page::more::ADD_AGENT_WORDS, more),
                     (catalogue_page::more::PROGRAMS, String::new(), catalogue_page::more::PROGRAMS_WORDS, more),
@@ -4909,6 +4932,7 @@ impl SettingsView {
             Page::Diagnostics => self.diagnostics_searchable(),
             Page::Permissions => self.permissions_searchable(),
             Page::Places => self.places_searchable(),
+            Page::Accounts => self.accounts_searchable(),
         }
     }
 
@@ -5369,13 +5393,15 @@ fn over_each(listed: &[Page]) -> Vec<Option<Over>> {
 /// their gaps are as long as the fifteen of 30 were), and with both on a Mac the seventeen rows are 26 high (seventeen rows of 26 and their gaps are 474, under the 478 that the
 /// fifteen of 30 took, and a row is still a hand tall: `controls::HIT` is 24). The page of the places that a plugin may fill (b2703) is the eighteenth row on a Mac, and 18 rows of 26 and
 /// their gaps are 502, past the 478: the row is 24 now, which is the least that a hand needs (18 rows of 24 and their gaps are 466, 12 to spare: a nineteenth page would not
-/// fit, and the row cannot go below 24). The list still stands in the card (`group_names.rs` pins it).
+/// fit, and the row cannot go below 24). The Accounts page (b2756) is the nineteenth, and the room came from the names of the groups, as it did for the Subscriptions page
+/// (`GROUP_NAME_HEIGHT`). The list still stands in the card (`group_names.rs` pins it).
 const PAGE_ROW: f32 = 24.0;
 const PAGE_GAP: f32 = 2.0;
 /// How tall the name over a group is, how big its words are (in the faint ink), and the room over a group that has no name. The name was 20 high until
 /// the Subscriptions page (`build280_subscriptions_place`) made the list a row longer (32 points): each of the five names gave 4 back, so that the whole
-/// list still stands in the biggest card with nothing to scroll (`group_names.rs` pins it).
-const GROUP_NAME_HEIGHT: f32 = 16.0;
+/// list still stands in the biggest card with nothing to scroll (`group_names.rs` pins it). It is 14 since the Accounts page (b2756) made the list a nineteenth row (26 points with its gap, and
+/// the list was 8 longer than its place in the card): each of the five names gave 2 back, 10 in all, and a name is still a line of its small words.
+const GROUP_NAME_HEIGHT: f32 = 14.0;
 const GROUP_NAME_SIZE: f32 = 11.0;
 const GROUP_ROOM: f32 = 8.0;
 

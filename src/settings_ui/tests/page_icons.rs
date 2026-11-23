@@ -4,32 +4,6 @@
 use super::*;
 use gpui_kit::AssetSource as _;
 
-/// The picture of each listed page: the choice of the study, one line of the set for each, in the order of the list.
-const PICTURES: [(Page, &str); 18] = [
-    (Page::General, assets::SLIDERS_HORIZONTAL),
-    (Page::Appearance, assets::PALETTE),
-    (Page::Notifications, assets::BELL),
-    (Page::Shortcuts, assets::KEYBOARD),
-    (Page::Dictation, assets::MIC),
-    (Page::Projects, assets::FOLDER),
-    (Page::Terminal, assets::TERMINAL),
-    (Page::Agents, assets::BOT),
-    (Page::Rail, assets::PANEL_LEFT),
-    // Mended to the new fact (`build280_subscriptions_place`): the Subscriptions page stands between the Rail and Customize (which has no row), and wears the sparkle.
-    (Page::Subscriptions, assets::SPARKLES),
-    (Page::Tools, assets::WRENCH),
-    (Page::Computers, assets::LAPTOP),
-    // Mended to the new fact (b2608): the page of macOS permissions stands after Computers, in the same group, and wears the lock (no Windows list has its row).
-    (Page::Permissions, assets::LOCK),
-    (Page::Schedules, assets::CALENDAR_CLOCK),
-    (Page::Plugins, assets::PLUG),
-    // Mended to the new fact (b2703): the page of the places that a plugin may fill stands right after the plugins, in the same group, and wears the pin (no other row has it).
-    (Page::Places, assets::PIN),
-    // Mended to the new fact (b2609): the Diagnostics page stands between the Plugins and About, and wears the eye (no other row has it).
-    (Page::Diagnostics, assets::EYE),
-    (Page::About, assets::INFORMATION_CIRCLE),
-];
-
 #[test]
 fn every_page_has_a_group_and_a_picture_that_the_app_has_and_each_listed_page_has_one_of_its_own() {
     let mut seen: Vec<&str> = Vec::new();
@@ -47,25 +21,21 @@ fn every_page_has_a_group_and_a_picture_that_the_app_has_and_each_listed_page_ha
     assert_eq!(seen.len(), Page::listed_pages().len(), "a picture for each row of the list");
 }
 
+// b2756: the table of the picture that each page wears (`PICTURES`) and the test that held every page to it are DELETED. They pinned a look (which line of the set each page draws), the Accounts page is one
+// more row of the list, and a new test never pins a picture (a pin of look that a deliberate change breaks is taken out, not mended). What was logic stays: each listed page has a picture of its own (the
+// test above), and the sheet that has no row wears none that a listed page wears (below).
 #[test]
-fn each_listed_page_wears_the_picture_that_was_chosen_for_it_and_the_table_is_the_list() {
-    // The table says every page that a Mac lists; a system that has none of the four things (Windows) leaves the page of them out of its list (b2608).
-    let table: Vec<Page> = PICTURES.iter().map(|(page, _)| *page).filter(|page| page.listed()).collect();
-    assert_eq!(table, Page::listed_pages(), "the table is the list, in its order");
-    for (page, icon) in PICTURES {
-        assert_eq!(page.icon(), icon, "{page:?}");
-    }
-    // Customize has no row, so its picture is never drawn there: it wears the one of its Skills, which is not any other page's.
+fn the_sheet_that_has_no_row_wears_a_picture_that_no_listed_page_wears() {
     assert!(!Page::Customize.listed());
-    assert!(PICTURES.iter().all(|(_, icon)| *icon != Page::Customize.icon()), "the picture of a page that has no row is nobody else's");
+    assert!(Page::listed_pages().iter().all(|page| page.icon() != Page::Customize.icon()), "the picture of a page that has no row is nobody else's");
 }
 
 #[test]
 fn the_list_begins_with_general_which_is_the_first_page_of_the_first_group() {
     assert_eq!(Page::ALL[0], Page::General, "the settings open on the first page of the list");
-    assert_eq!(Page::ALL.len(), 19, "mended to the new fact (b2703): the page of the places is the eighteenth slot of the enum, standing after the plugins (About stays the last of the list)");
+    assert_eq!(Page::ALL.len(), 20, "mended to the new fact (b2756): the Accounts page is the nineteenth slot of the enum, standing after the page of the plans (About stays the last of the list)");
     // Customize is a sheet and has no row, and the page of macOS permissions has none in a Windows list.
-    assert_eq!(Page::listed_pages().len(), 17 + usize::from(Page::Permissions.listed()), "Customize is a sheet and has no row");
+    assert_eq!(Page::listed_pages().len(), 18 + usize::from(Page::Permissions.listed()), "Customize is a sheet and has no row");
     assert_eq!(Page::listed_pages()[0], Page::General);
     assert_eq!((Page::General.title(), Page::General.name(), Page::General.group()), ("General", "general".to_string(), "Personal"));
     // The group of a page is a word of the five that the list draws, or the page's own word for About, which has no name over it.

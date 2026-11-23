@@ -305,7 +305,8 @@ impl Workspace {
         // The list's first row is the bar's, as tall as the bar in the look now (`bar_row`, design22); the list in the layout has the chip's row under it (`sidebar::CHIP_ROW`), and the
         // ring is round the rows of the tabs that the keys walk, under both.
         let (top, chip) = (bar_row(), self.list_chip_row(width));
-        let column = (height - top - chip - sidebar::FOOT).max(0.0);
+        // The limits of the agents that have told stand over the foot (b2837, `list_limits.rs`): the ring ends over them as the rows do.
+        let column = (height - top - chip - sidebar::FOOT - list_limits::height(self.list_limit_lines().len())).max(0.0);
         let list = self.list_width(width);
         let rect = match ring.area {
             // The column of the tabs, or the drawer of a hidden list while it is up: at the edge the list stands at (`tabs_side`).

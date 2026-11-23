@@ -63,6 +63,8 @@ impl Workspace {
             let resume = workspace.clone();
             // Whether the question before a cold resume is asked (`ask_before_cold_resume`, `chat_ui/cold_ask.rs`).
             let cold = workspace.clone();
+            // Whether a quiet Thread that holds a lot offers to compact (`offer_compact`, `chat_ui/compact_offer.rs`).
+            let compact = workspace.clone();
             // How many Threads a restart cut and that are offered to go on: with two or more the strip of each says `Continue all 3` (`chat_ui::continue_where`).
             let cut = workspace.clone();
             chat.update(cx, |chat, cx| {
@@ -83,6 +85,7 @@ impl Workspace {
                 );
                 chat.set_age_source(std::rc::Rc::new(move |cx: &gpui_kit::App, session: &str| quiet_for.upgrade()?.read(cx).session_age_of(session)), cx);
                 chat.set_cold_source(std::rc::Rc::new(move |cx: &gpui_kit::App| cold.upgrade().is_some_and(|workspace| workspace.read(cx).config.ask_before_cold_resume)));
+                chat.set_compact_source(std::rc::Rc::new(move |cx: &gpui_kit::App| compact.upgrade().is_some_and(|workspace| workspace.read(cx).config.offer_compact)));
                 chat.set_door_source(std::rc::Rc::new(move |cx: &gpui_kit::App| door.upgrade().is_some_and(|workspace| workspace.read(cx).has_head_door(id, cx))));
                 chat.set_menu_source(std::rc::Rc::new(move |cx: &gpui_kit::App| open.upgrade().is_some_and(|workspace| workspace.read(cx).pane_menu_is_open(id))));
                 chat.set_agents_source(std::rc::Rc::new(move |cx: &gpui_kit::App| agents.upgrade()?.read(cx).agent_list_for(id, cx)));

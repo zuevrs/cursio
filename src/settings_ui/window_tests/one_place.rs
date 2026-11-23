@@ -110,7 +110,8 @@ const STILL_TWO: &[(&str, &str)] = &[];
 fn no_row_of_the_settings_has_the_title_of_a_row_on_another_page(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &nothing_hidden());
     let held = what_each_page_holds(cx, handle, &view);
-    assert!(held.iter().all(|(_, one)| !one.titles.is_empty()), "every page was built");
+    // Mended to the new fact (b2756): the Accounts page is made of what is read from the accounts of the computer, and holds one sentence while nothing is read or none is there; every other page has a titled row, block or card.
+    assert!(held.iter().all(|(page, one)| *page == Page::Accounts || !one.titles.is_empty()), "every page was built");
     let mut twice = Vec::new();
     for (at, (page, one)) in held.iter().enumerate() {
         for title in &one.titles {

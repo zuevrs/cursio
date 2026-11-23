@@ -93,6 +93,12 @@ pub(in crate::settings_ui) fn sign_in_for(form: &dyn crate::os_shell::Typed, pro
     Some(SignIn { line, runs, then })
 }
 
+/// What the window is asked for a sign-in: the line is run in a new tab where the agent has a command for it, and only typed there where it has none (omp asks on its screen).
+/// `Add account` and `Sign in again` on the Accounts page both say it so.
+pub(in crate::settings_ui) fn sign_in_event(sign_in: SignIn) -> SettingsEvent {
+    if sign_in.runs { SettingsEvent::StartChat(sign_in.line) } else { SettingsEvent::TypeInNewTab(sign_in.line) }
+}
+
 /// The line that says an account was made: that it is not the one in use, and what to do in the tab.
 pub(in crate::settings_ui) fn made_words(profile: &str, sign_in: &SignIn) -> String {
     format!("Account {profile} is made and not switched to. {}", sign_in.then)
@@ -128,6 +134,11 @@ impl SettingsView {
     #[cfg(all(test, feature = "offscreen"))]
     pub(in crate::settings_ui) fn accounts_stand_in(&mut self, base: std::path::PathBuf) {
         self.catalogue.accounts.base = base;
+    }
+
+    /// Where the accounts are: `accounts::accounts_dir()`, or the store of a test. The Accounts page reads from the same place as the rows of the Agents page do.
+    pub(in crate::settings_ui) fn accounts_base(&self) -> std::path::PathBuf {
+        self.catalogue.accounts.base.clone()
     }
 
     /// The accounts of `product`, as the store has them.
@@ -243,7 +254,7 @@ impl SettingsView {
         let made = made_words(&info.profile, &sign_in);
         MADE.with(|last| *last.borrow_mut() = Some((product, made.clone())));
         self.catalogue.accounts.said = Some((product, Said::Made(made)));
-        cx.emit(if sign_in.runs { SettingsEvent::StartChat(sign_in.line) } else { SettingsEvent::TypeInNewTab(sign_in.line) });
+        cx.emit(sign_in_event(sign_in));
     }
 
     /// One line for each account of the agent: its name, `in use` where it is the one, and `Rename` and `Remove`. `Remove` asks once: where it was pressed, the line under the

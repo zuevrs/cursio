@@ -4386,6 +4386,13 @@ pub struct Config {
     /// Whether Archive on a row of the Sessions panel asks first, the same press again putting the session away (the row `Ask before archiving a session` of Settings, General). Off
     /// unless the file says on: archiving says so afterwards, with an Undo.
     pub ask_before_archive: bool,
+    /// Whether the foot of the tab list holds one quiet line of limits for each agent whose plan Cursio reads and that has told how much of it is used (b2837; the row `Show limits in the tab list`
+    /// of Settings, Usage and limits): the agent's mark, a thin meter and the two windows that press most, as the line under the field of a Thread has them. Nothing stands there for an agent that
+    /// has told nothing. On unless the file says off.
+    pub limits_in_list: bool,
+    /// Whether a Thread that has been quiet for a while and holds a large part of what its agent can read offers to compact it, once for each time it goes quiet (b2837; the row `Offer to compact a
+    /// quiet Thread` of Settings, Agents, under More): one card over the field with `Compact` and `Not now`. Nothing is sent until `Compact` is pressed. On unless the file says off.
+    pub offer_compact: bool,
     /// Limits on subagent orchestration (`[orchestration]`).
     pub orchestration: OrchestrationConfig,
     /// What a plain click on the icon in the menu bar opens: `bar` (the default: the quick-entry bar, and the menu on the right
@@ -4796,6 +4803,8 @@ impl Default for Config {
             ask_before_close_running: false,
             ask_before_unpin: false,
             ask_before_archive: false,
+            limits_in_list: true,
+            offer_compact: true,
             orchestration: OrchestrationConfig::default(),
             menubar_click: MenubarClick::default(),
             quick_entry: QuickEntryConfig::default(),
@@ -5700,6 +5709,15 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Whether Archive on a row of the Sessions panel asks first: the same press again puts the session away. Off: it is put away at once,
 # and a line says so, with an Undo (Settings, General, "Ask before archiving a session").
 # ask_before_archive = false
+# Whether the foot of the tab list says, in one quiet line for each agent whose plan Cursio reads (Claude Code and Codex), how much
+# of the plan is used: a small meter and the two windows that press most. An agent that has told nothing has no line. Off: the foot
+# is the funnel and the buttons alone (Settings, Usage and limits, "Show limits in the tab list").
+# limits_in_list = true
+
+# Whether a Thread that has been quiet for a while and holds a large part of what its agent can read offers to compact it: one card
+# over the field with Compact and Not now, once each time the Thread goes quiet. Nothing is sent until you press Compact. Off: the
+# Thread never offers (Settings, Agents, More, "Offer to compact a quiet Thread").
+# offer_compact = true
 
 # The profile that New Thread starts (Settings, Agents, Profiles, "New Thread starts with"): the name of a [[profile]] below, and
 # with it that profile's agent, model, effort and mode. Left out, or a name that no profile has, a new Thread is the agent that was

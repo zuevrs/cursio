@@ -29,6 +29,10 @@ const PLAN_WORDS: &str = "subscription plan limits window five hour week month r
 pub(super) const SHOW_LEFT: &str = tr_const!("Show what is left");
 pub(super) const SHOW_LEFT_ABOUT: &str = tr_const!("Every bar says how much of a plan is left, not how much is used");
 pub(super) const SHOW_LEFT_WORDS: &str = "left remaining used percent bar bars plan limit limits usage quota flip invert show";
+/// The row that puts a line for each plan at the foot of the tab list (`limits_in_list`, b2837): its title, the line under it and the words that find it.
+pub(super) const IN_LIST: &str = tr_const!("Show limits in the tab list");
+pub(super) const IN_LIST_ABOUT: &str = tr_const!("One quiet line at the foot of the list for each agent that has told its plan");
+pub(super) const IN_LIST_WORDS: &str = "limits limit plan usage bars bar meter foot bottom tab list sidebar quota five hour week month agent show hide";
 /// Said under the cards where the window in front is a Computer that is not this one: the plans are read from this computer's agents only.
 pub(super) const HERE_ONLY: &str = "Plan limits are only read on this computer.";
 
@@ -157,6 +161,9 @@ impl SettingsView {
         // The one switch of the page: the bars of every place that says a plan follow it (`limits::showing_left`), so it stands under the cards it turns and before the Used block, which is tokens.
         let left = self.switch("settings-limits-left", self.config.limits_left, Pick::LimitsLeft, cx);
         items.push(self.row(SHOW_LEFT, SHOW_LEFT_ABOUT, SHOW_LEFT_WORDS, left));
+        // The second switch, under the first: the line at the foot of the tab list says the same bars (`workspace/list_limits.rs`), so the row that turns it on and off is on the page of the plans.
+        let in_list = self.switch("settings-limits-in-list", self.config.limits_in_list, Pick::LimitsInList, cx);
+        items.push(self.row(tr!(IN_LIST), tr!(IN_LIST_ABOUT), IN_LIST_WORDS, in_list));
         items.push(Item::Card { label: USED_LABEL, words: USED_WORDS, body: self.used_card(cx).into_any_element() });
         items
     }
@@ -207,6 +214,7 @@ impl SettingsView {
         let mut found: Vec<(&'static str, String, &'static str, Option<&'static str>)> =
             told_agents().into_iter().map(|(name, _)| (name, String::new(), PLAN_WORDS, None)).collect();
         found.push((SHOW_LEFT, SHOW_LEFT_ABOUT.to_string(), SHOW_LEFT_WORDS, None));
+        found.push((tr!(IN_LIST), tr!(IN_LIST_ABOUT).to_string(), IN_LIST_WORDS, None));
         found.push((USED_LABEL, String::new(), USED_WORDS, None));
         found
     }

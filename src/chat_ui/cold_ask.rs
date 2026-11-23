@@ -14,11 +14,11 @@ use std::time::Duration;
 /// Whether the window asks before a cold resume: the switch of the settings, read when the Thread comes to ask.
 pub type ColdSource = std::rc::Rc<dyn Fn(&App) -> bool>;
 
-/// How large the dot at the start of the title is: a dot of a state, under eight points (as the card of a switch of agent has it).
-const DOT: f32 = 6.0;
+/// How large the dot at the start of the title is: a dot of a state, under eight points (as the card of a switch of agent has it). The offer to compact (`compact_offer.rs`) is drawn the same way.
+pub(super) const DOT: f32 = 6.0;
 
 /// The card's own width of words before it gives its buttons the second line: under this the title would be cut to nothing.
-const WORDS_LEAST: f32 = 200.0;
+pub(super) const WORDS_LEAST: f32 = 200.0;
 
 /// What the card says under its title: what the first message of this Thread will do, and what that costs.
 pub(super) const BODY: &str = tr_const!("Your next message reads the whole Thread again, which costs more of your plan than a message does");

@@ -97,7 +97,7 @@ fn rereads(observation: &Observation) -> Option<u64> {
 }
 
 /// A count of tokens for a sentence that says `about`: a thousand is the least that is said from ten thousand up (`84k`, not `84.3k`).
-fn about_words(count: u64) -> String {
+pub(super) fn about_words(count: u64) -> String {
     if count >= 10_000 { chat::compact(count.saturating_add(500) / 1_000 * 1_000) } else { chat::compact(count) }
 }
 

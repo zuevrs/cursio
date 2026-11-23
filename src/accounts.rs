@@ -17,6 +17,10 @@ use std::path::{Path, PathBuf};
 // Limits that Claude words as a clock and a zone (`resets 6:20pm (Asia/Calcutta)`), read as the instant they mean.
 pub(crate) mod reset_clock;
 
+// Where each account of an agent stands in the order the rotation tries them, for the Accounts page (b2756): only the window has a page to say it on.
+#[cfg(feature = "gui")]
+pub(crate) mod standing;
+
 const STATE_FILE: &str = "accounts.json";
 
 /// The agents whose config and credential folders can be switched by an environment variable.
@@ -771,6 +775,12 @@ fn build_profile_info(
     profile: &str,
     now: i64,
 ) -> ProfileInfo {
+    build_profile(base, store, product, profile, now).0
+}
+
+/// The profile as `build_profile_info` says it, and the windows it was told as the plan's card needs them (`limits::said` makes the bars of them): none where it was told none. The
+/// long window is the account's `week`; one that resets further off than a week reaches is the month's, which a plan that has one keeps in the week's place (Codex on Free and Go).
+fn build_profile(base: &Path, store: &Store, product: Product, profile: &str, now: i64) -> (ProfileInfo, Option<Limits>) {
     let slug = product_slug(product);
     let ps = store.products.get(slug);
     let active = ps.and_then(|p| p.active.as_deref()) == Some(profile);
@@ -778,9 +788,9 @@ fn build_profile_info(
     let dir = profile_dir_in(base, product, profile);
     let probed = probe_profile_limits(&dir, product, now);
 
-    let (five_hour, week, status) = match (stored, probed) {
+    let (five_hour, week, status, seen_at) = match (stored, probed) {
         (Some(s), Some(p)) if s.updated_at.is_none_or(|u| p.seen_at >= u) => {
-            (p.five_hour, p.long(), QuotaStatus::from_limits(&p, now))
+            (p.five_hour, p.long(), QuotaStatus::from_limits(&p, now), p.seen_at)
         }
         (Some(s), _) => {
             let five = s.five_hour.map(Window::from);
@@ -796,10 +806,10 @@ fn build_profile_info(
             } else {
                 effective
             };
-            (five, seven, status)
+            (five, seven, status, s.updated_at.unwrap_or(now))
         }
-        (None, Some(p)) => (p.five_hour, p.long(), QuotaStatus::from_limits(&p, now)),
-        (None, None) => (None, None, probe_profile_error(&dir, now).unwrap_or(QuotaStatus::Ok)),
+        (None, Some(p)) => (p.five_hour, p.long(), QuotaStatus::from_limits(&p, now), p.seen_at),
+        (None, None) => (None, None, probe_profile_error(&dir, now).unwrap_or(QuotaStatus::Ok), now),
     };
 
     let pct_of = |w: Option<Window>| -> Option<u8> {
@@ -812,7 +822,15 @@ fn build_profile_info(
         None
     };
 
-    ProfileInfo {
+    let told = (five_hour.is_some() || week.is_some()).then(|| {
+        let (week, month) = match week {
+            Some(window) if window.resets_at - now > limits::WEEK => (None, Some(window)),
+            other => (other, None),
+        };
+        Limits { five_hour, week, month, seen_at, plan: None }
+    });
+
+    let info = ProfileInfo {
         product: slug.to_string(),
         agent: product.name().to_string(),
         profile: profile.to_string(),
@@ -823,7 +841,8 @@ fn build_profile_info(
         five_hour_pct: pct_of(five_hour),
         seven_day_pct: pct_of(week),
         exhausted_at,
-    }
+    };
+    (info, told)
 }
 
 /// Creates a named account profile under `<base>/<product>/<profile>/` and registers it.
@@ -1689,6 +1708,9 @@ mod rename_remove_tests;
 mod names_tests;
 #[cfg(test)]
 mod twins_tests;
+// The order of the Accounts page: the one in use, the one the rotation moves to next, and the windows each was told (b2756).
+#[cfg(all(test, feature = "gui"))]
+mod standing_tests;
 
 #[cfg(test)]
 mod tests {

@@ -800,8 +800,8 @@ impl Talk {
         self.commands.iter().any(|command| command.name.eq_ignore_ascii_case(name)) || skills.iter().any(|skill| skill.name.eq_ignore_ascii_case(name))
     }
 
-    /// The agent compacts its context when it is told `/compact`: it says so, or it is one of those that do.
-    fn compacts(&self) -> bool {
+    /// The agent compacts its context when it is told `/compact`: it says so, or it is one of those that do. The menu lists the command by it, and the offer to compact a quiet Thread (`chat_ui/compact_offer.rs`) asks it.
+    pub fn compacts(&self) -> bool {
         self.commands.iter().any(|command| command.name.eq_ignore_ascii_case("compact"))
             || matches!(self.terminal(), Some(Product::Claude | Product::Codex | Product::Omp | Product::Pi | Product::OpenCode))
     }

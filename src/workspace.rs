@@ -1109,6 +1109,10 @@ mod view_menu_tests;
 // A key that runs several commands one after another: the window's answer to its action, in the order of the file (b3659).
 #[cfg(all(test, feature = "offscreen"))]
 mod key_commands_tests;
+// The limits of the agents at the foot of the tab list (b2837): the rule of a line and the strip that draws it; its window test reads where the strip stands and what a press on it asks for.
+mod list_limits;
+#[cfg(all(test, feature = "offscreen"))]
+mod list_limits_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
