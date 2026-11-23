@@ -2457,8 +2457,9 @@ impl Drop for OwnWindow {
 /// Whether the window's top buttons stay drawn while the list of the vertical tabs is put away, as `chrome_when_list_away` says it (design40, the owner's A759:
 /// Rex shows its chrome only while the pointer is over it). `always` is the one row as it was: the head of the first pane wears the room of the window's buttons,
 /// the way back for the list and Sessions. `hover` draws none of those buttons at rest, keeps their place clear at the left of the first head, and they come as a pill over the
-/// top left corner while the pointer is there (`workspace/chrome_pill.rs`). A window that is full screen or under 700 points keeps `always`, and so does everything while the list is shown.
-/// On Windows the key means the three buttons of the window (minimize, maximize, close), whatever the tabs are: `hover` draws none of them at rest and they come as one pill over the top
+/// top left corner while the pointer is there (`workspace/chrome_pill.rs`). While the list is shown at the left edge, `hover` hides the list's own title row the same way (the window's own
+/// buttons, the button that puts the list away and the search: b3172), the row keeping its height. A window that is full screen or under 700 points keeps `always`, and so does a list at the
+/// right edge. On Windows the key means the three buttons of the window (minimize, maximize, close), whatever the tabs are: `hover` draws none of them at rest and they come as one pill over the top
 /// right corner while the pointer is there (`caption/pill.rs`), `always` draws them all the time, and a maximized window keeps them drawn as well.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "lowercase")]
@@ -5398,8 +5399,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 
 # "always" or "hover": what the window's top buttons do while the list of the vertical tabs is put away. "always" keeps the room of the window's
 # buttons, the way back for the list and Sessions in the head of the first pane. "hover" draws none of those buttons, keeps their place clear in the head of the first pane and
-# brings them, as a pill over the top left corner, while the pointer is in the top row of the window; the pill goes as soon as the pointer has left that row and the 12 points under it. A window in
-# full screen or under 700 points wide keeps "always", and so does every window while the list is shown. Settings, Appearance, "Bar when the list
+# brings them, as a pill over the top left corner, while the pointer is in the top row of the window; the pill goes as soon as the pointer has left that row and the 12 points under it. While the
+# list is shown at the left edge, "hover" hides the list's title row the same way (the window's own buttons, the button that puts the list away and the search; the row keeps its height). A window in
+# full screen or under 700 points wide keeps "always", and so does a list at the right edge. Settings, Appearance, "Bar when the list
 # is away" and the palette's "Show the top buttons only on hover while the tab list is away" write this.
 # chrome_when_list_away = "hover"
 

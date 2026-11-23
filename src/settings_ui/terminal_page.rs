@@ -271,7 +271,7 @@ pub(super) const CHROME_AWAY_WORDS: &str =
     "bar when the list is away top buttons chrome window lights traffic hover pointer mouse over hide show always quiet pill corner tab list put away hidden vertical tabs one row reveal appear rex";
 /// What the row says under its title: what the window does with its top buttons while the list is away, and why the choice does nothing where there is no list.
 pub(super) fn chrome_away_words(vertical: bool) -> &'static str {
-    if vertical { tr!("Whether the top buttons stay drawn while the list is away") } else { tr!("Does nothing while Tabs is Horizontal: there is no list") }
+    if vertical { tr!("Whether the top buttons stay drawn, or come with the pointer") } else { tr!("Does nothing while Tabs is Horizontal: there is no list") }
 }
 /// What the search is matched against for the row `Model under Threads` (`list_rows`, build138 t3), beside its title.
 pub(super) const MODEL_ROWS_WORDS: &str =

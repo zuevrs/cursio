@@ -2165,6 +2165,11 @@ impl Workspace {
         let door_button = (in_drawer && !at_right && self.list_put_away(f32::from(viewport.width))).then(|| self.show_toggle(false, cx).into_any_element());
         // The place at the far end of the head is the search's.
         let search = (doors.search == chrome_buttons::Home::Head).then(|| self.search_button("side-search", cx));
+        // Where the window hides the list's title row until the pointer reaches the top (`chrome_when_list_away = hover`, `chrome_pill.rs`), the row keeps its height and its buttons are drawn as
+        // far as the row has come in: none at rest, so that they take no press, and the window's own buttons in the row are as clear. The drawer's head and a list at the right edge are not that row.
+        let head_shown = (!in_drawer && !at_right).then(|| self.sidebar.chrome.head_shown()).flatten();
+        let hide_button = hide_button.and_then(|button| super::chrome_pill::in_the_list_head(head_shown, button.into_any_element()));
+        let search = search.and_then(|button| super::chrome_pill::in_the_list_head(head_shown, button.into_any_element()));
         // The list's first row is the window's top row, the bar's: as tall as the bar in the look now (`design::top_row`). In the Glass of a Mac, where the cards have no row over them
         // (`head_row.rs`), it is the one row that the window has left, and its buttons stand on the middle of the heads of the cards: the gutter and half a head below the window's
         // top. The padding above them is what puts the middle of a row `bar_row()` tall there (the middle of a row of height `h` with `p` of padding on top is `(h + p) / 2`).

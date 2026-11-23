@@ -392,7 +392,15 @@ fn walk(cx: &mut TestAppContext, way: ChromeWhenListAway, panel: bool) {
             assert!(motion(cx, true), "motion is on");
             let at = |move_: &str| format!("{label}, {width} points, by the {door_by:?}, the list {move_}");
             let (away, trace, numbers) = moved(cx, handle, &workspace, &at("goes"), |cx| match door_by {
-                Door::Button => press_named(cx, handle, "side-hide"),
+                Door::Button => {
+                    if hovers {
+                        // MENDED to the new fact (b3172, his A1065a, rule 8): the title row of a shown list is hidden at rest on hover too; it comes with the pointer in the strip, and its button
+                        // is pressed when the row is whole.
+                        point_at(cx, handle, IN_THE_STRIP);
+                        pass(cx, handle, 400);
+                    }
+                    press_named(cx, handle, "side-hide");
+                }
                 Door::Palette => run_line(cx, handle, &workspace, Command::HideTabList),
             });
             found.extend(away);
