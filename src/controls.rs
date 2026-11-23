@@ -13,7 +13,9 @@
 //! so that a control is told what it is on (`on`) where that is not a pane. One ring for where the keyboard is (`focus_ring`)
 //! and one look for what cannot be used (`DISABLED`). No control here has a stroke of its own.
 //!
-//! Where motion is wanted (`widgets::moves`) the fill of what is pointed at fades in and out over `FADE_HOVER` (`lit`), and
+//! Where motion is wanted (`widgets::moves`) the fill of what is pointed at fades in and out over `FADE_HOVER` (`lit`), or, for a row, a choice or a popover's
+//! row that is filled with a tone of the ladder, on the table's own spring for what only changes its strength (`fade_hover`, asked for as
+//! `Surface::eased_hover_tone`), and
 //! a sheet fades in over `FADE_SHEET` and rises `RISE_SHEET` points into its place (`arrive`), and a popover or a menu mounts in `MOUNT`
 //! from `MOUNT_RISE` points below (`mount`). Where it is not, the fill is the plain hover style of the element, and nothing here asks
 //! for a frame of its own.
@@ -1003,12 +1005,7 @@ pub fn segment(id: impl Into<ElementId>, label: impl Into<SharedString>, active:
         .text_size(px(12.5))
         .font_weight(FontWeight::MEDIUM)
         .when(active, |segment| segment.text_color(ink(State::Active, &theme)))
-        .when(!active, |segment| {
-            segment
-                .text_color(ink(State::Rest, &theme))
-                .hover_tone(&theme, Tone::Well)
-                .pressed_tone(&theme, Tone::Well)
-        })
+        .when(!active, |segment| segment.text_color(ink(State::Rest, &theme)).eased_hover_press_tone(&theme, Tone::Well))
         .children(active.then(|| segment_glide::chosen_mark(chosen, theme)))
         .child(label.into())
 }
@@ -1046,7 +1043,7 @@ pub fn picture_choice(id: impl Into<ElementId>, label: &'static str, active: boo
         .rounded(px(RADIUS_CARD))
         .cursor_pointer()
         .when(active, |choice| choice.tone(theme, Tone::Panel).bg(design::chosen(theme)).children(top_edge(theme, RADIUS_CARD)))
-        .when(!active, |choice| choice.hover_tone(theme, Tone::Well).pressed_tone(theme, Tone::Well))
+        .when(!active, |choice| choice.eased_hover_press_tone(theme, Tone::Well))
         .child(div().overflow_hidden().rounded(px(RADIUS)).child(picture))
         .child(
             div()
@@ -1949,6 +1946,9 @@ pub mod dropdown;
 pub use dropdown::DropdownFramed;
 // The raised fill of the chosen choice of a row, which slides to the next one that is chosen (`segmented`, `segment`).
 mod segment_glide;
+// The fill of what is pointed at, eased in and out over the pointer's coming and going (`Surface::eased_hover_tone`).
+mod hover_fade;
+pub use hover_fade::fade_hover;
 #[cfg(test)]
 #[path = "controls/segment_glide_tests.rs"]
 mod segment_glide_tests;
@@ -1991,6 +1991,10 @@ mod chosen_tests;
 #[cfg(test)]
 #[path = "controls/dropdown_tests.rs"]
 mod dropdown_tests;
+// The fill of what is pointed at comes and goes: the model of the level, and what a window draws of it.
+#[cfg(test)]
+#[path = "controls/hover_fade_tests.rs"]
+pub(crate) mod hover_fade_tests;
 
 /// What the tests of the hit areas ask of a frame: the controls it drew under their names for the scripts (`probe::all`) that are under
 /// `HIT` in a side, as `name: width x height` lines, but the ones that `excused` names, each with the reason that it is not hit with

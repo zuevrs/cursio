@@ -1518,8 +1518,7 @@ impl SettingsView {
                 .gap(px(controls::XL))
                 .rounded(px(controls::RADIUS_CARD))
                 .cursor_pointer()
-                .hover_tone(&theme, Tone::Card)
-                .pressed_tone(&theme, Tone::Card)
+                .eased_hover_press_tone(&theme, Tone::Card)
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.toggle_advanced(id, window, cx)))
                 .child(
                     div()
@@ -5123,7 +5122,7 @@ impl SettingsView {
                     .text_size(px(13.0))
                     .text_color(ink)
                     .when(active, |row| row.selected_tone(&theme, Tone::Ground))
-                    .when(!active, |row| row.hover_tone(&theme, Tone::Ground).pressed_tone(&theme, Tone::Ground))
+                    .when(!active, |row| row.eased_hover_press_tone(&theme, Tone::Ground))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         this.go(page, window, cx);
                         window.focus(&this.focus, cx);

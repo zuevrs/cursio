@@ -161,6 +161,16 @@ const ROWS: &[Row] = &[
                  a run under reduced motion, a scripted run and a stepped clock ask nothing",
     },
     Row {
+        file: "src/controls/hover_fade.rs",
+        calls: 1,
+        what: "the fill of a row, a choice or a popover's row comes up when the pointer arrives on it and goes down when the pointer leaves it (`fade_hover`)",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "one spring that looks done in about a tenth of a second and is at rest in about a sixth (`springs::FADE`), asked for from the frame in which the pointer comes or goes until \
+                 the fill is whole or clear; a row with the pointer at rest on it or away from it, a run under reduced motion, a scripted run and a stepped clock ask nothing, and where motion \
+                 is not wanted the row has the plain hover style and no such child at all",
+    },
+    Row {
         file: "src/rail_ui.rs",
         calls: 1,
         what: "the lit square of the rail goes from the tile whose card was open to the one whose card is open now",

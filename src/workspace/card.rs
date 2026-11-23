@@ -3051,4 +3051,8 @@ mod panel_table_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "card/panel_window_tests.rs"]
 mod panel_window_tests;
+// The rows and choices that are pointed at most come and go with the pointer (`controls::fade_hover`).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "card/hover_fade_rows_tests.rs"]
+mod hover_fade_rows_tests;
 

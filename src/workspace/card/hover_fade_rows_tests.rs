@@ -1,0 +1,52 @@
+//! The rows and the choices that people point at most come and go with the pointer: the fill of each comes up over its arrival and ends on the very colour that the one
+//! hover recipe gives for the tone it stands on (`controls::fade_hover`). Each of these is the one constructor that makes the thing in the app, so a place that is made by
+//! it is eased and a place that is not made by it is no part of this. The picture of the fade itself is read in `controls/hover_fade_tests.rs`.
+
+use super::calm;
+use crate::controls::hover_fade_tests::stage::Screen;
+use crate::design::{self, Tone};
+use crate::theme::{Appearance, Theme};
+use gpui_kit::{AnyElement, IntoElement as _, Styled as _, TestAppContext, div, px};
+
+const ON: (f32, f32) = (60.0, 30.0);
+
+/// The thing that `make` makes is lit by a fill that is not there at rest, is on its way a little after the pointer comes, and ends on the colour of the recipe for `tone`.
+fn eases(cx: &mut TestAppContext, tone: Tone, make: impl Fn(Theme) -> AnyElement + 'static) {
+    // The window lock first: a window test that holds it may have motion turned off for a while (`probe/motion_lock_order_tests.rs`).
+    let _guard = crate::probe::lock_window();
+    assert!(crate::widgets::moves(), "the test binary wants motion");
+    let theme = Theme::new(Appearance::Dark);
+    let mut screen = Screen::open(cx, move || vec![make(theme)]);
+    assert!(screen.frame().is_empty(), "nothing is laid while the pointer is away");
+    screen.pointer_to(ON.0, ON.1);
+    screen.frame();
+    let whole = design::hover(&theme, tone);
+    let early = screen.frame_after(20);
+    assert_eq!(early.len(), 1, "a fill is on its way up a little after the pointer came: {early:?}");
+    assert!(early[0].1.a > 0.0 && early[0].1.a < whole.a, "and it is not yet whole: {:?} of {whole:?}", early[0].1);
+    let end = screen.frame_after(600);
+    assert_eq!(end.len(), 1, "{end:?}");
+    assert_eq!(end[0].1, whole, "it ends on the colour that the recipe gives for the tone");
+}
+
+#[gpui_kit::test]
+fn a_row_of_the_lists_of_sessions_and_changes_is_eased(cx: &mut TestAppContext) {
+    eases(cx, Tone::Raised, |theme| calm::list_row(("fade-list-row", 0usize), calm::session_row_height(), theme).into_any_element());
+}
+
+#[gpui_kit::test]
+fn a_row_of_a_popover_is_eased(cx: &mut TestAppContext) {
+    eases(cx, Tone::Floating, |theme| crate::workspace::popover_kit::choice(("fade-popover-row", 0usize), false, theme).into_any_element());
+}
+
+#[gpui_kit::test]
+fn a_choice_that_is_not_chosen_in_a_row_of_choices_is_eased(cx: &mut TestAppContext) {
+    eases(cx, Tone::Well, |theme| crate::controls::segment(("fade-segment", 0usize), "Terminal pane", false, theme).into_any_element());
+}
+
+#[gpui_kit::test]
+fn a_picture_that_is_not_chosen_is_eased(cx: &mut TestAppContext) {
+    eases(cx, Tone::Well, |theme| {
+        crate::controls::picture_choice(("fade-picture", 0usize), "Dark", false, div().w(px(120.0)).h(px(60.0)), &theme).into_any_element()
+    });
+}
