@@ -20,6 +20,10 @@ mod family_rows;
 mod feed_rows;
 mod preview;
 mod session_buttons;
+// The archives of the last seconds, for the key that takes one back (b3724).
+pub(in crate::workspace) mod session_archive_history;
+// The lines of the card on a row of an earlier session: the folder, the computer, the worktree, the agent and where it was read from (b3371).
+mod session_facts;
 mod session_marks;
 mod session_note_rows;
 /// How a session was archived before a press of Archive: what the line at the foot keeps, to put it back (`notice::Action::UndoArchive`).
@@ -249,6 +253,8 @@ pub(super) struct Card {
     pub(super) changes_rows_drawn: std::cell::Cell<usize>,
     /// Revision counter of `marks`, bumped whenever `marks` changes.
     pub(super) marks_version: u64,
+    /// The presses of Archive of the last seven seconds, for the key that takes the newest back (`session_archive_history`, b3724).
+    pub(super) archived_lately: session_archive_history::History,
     /// Cached merged, sorted, and filtered sessions list (`earlier_all`, `Item`s, `Arranged`).
     sessions_cache: std::cell::RefCell<Option<session_rows::SessionsCache>>,
     /// How many times the merged and arranged sessions list was rebuilt.

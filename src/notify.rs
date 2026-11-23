@@ -374,26 +374,26 @@ fn system_dock_bounce() {
 
 fn noop_dock_bounce() {}
 
-/// Plays the tone of a state at a volume with the system's sound service: the Mac's, or the one of Windows (`os_sound::play`, the same tone). Tests and
+/// Plays a tone at a volume with the system's sound service: the Mac's, or the one of Windows (`os_sound::play`, the same tone). Tests and
 /// scripted runs never reach it (`Notifier::new`), and an offscreen build has no sound to play (`macos::play_tone`). On any other system there is nothing to
-/// play it with.
-fn system_tone(state: crate::config::grid::State, volume: crate::config::SoundVolume) {
+/// play it with. The tone is the one that a state was given (b3507: `notifications.working_tone` and the three like it), or the one that Play was pressed for.
+fn system_tone(tone: crate::config::SoundTone, volume: crate::config::SoundVolume) {
     #[cfg(target_os = "macos")]
-    crate::macos::play_tone(&tone::wav(state, volume));
+    crate::macos::play_tone(&tone::wav(tone, volume));
     #[cfg(windows)]
-    play_tone_with(state, volume, crate::os_sound::play);
+    play_tone_with(tone, volume, crate::os_sound::play);
     #[cfg(not(any(target_os = "macos", windows)))]
-    let _ = (state, volume);
+    let _ = (tone, volume);
 }
 
-/// Plays the tone of `state` at `volume` through `play`, which takes the bytes of a whole WAV file that stay for the run (`tone::kept`) and says whether the
+/// Plays `tone` at `volume` through `play`, which takes the bytes of a whole WAV file that stay for the run (`tone::kept`) and says whether the
 /// sound service took them. The service is the argument so that a test stands a fake in its place.
 #[cfg(any(windows, test))]
-fn play_tone_with(state: crate::config::grid::State, volume: crate::config::SoundVolume, play: impl FnOnce(&'static [u8]) -> bool) -> bool {
-    play(tone::kept(state, volume))
+fn play_tone_with(tone: crate::config::SoundTone, volume: crate::config::SoundVolume, play: impl FnOnce(&'static [u8]) -> bool) -> bool {
+    play(tone::kept(tone, volume))
 }
 
-fn noop_tone(_: crate::config::grid::State, _: crate::config::SoundVolume) {}
+fn noop_tone(_: crate::config::SoundTone, _: crate::config::SoundVolume) {}
 
 /// Whether a Focus of the Mac is on, as the Mac says it to an app that the person allowed to ask (`macos::focus_is_on`). Tests and scripted runs never
 /// reach it (`Notifier::new`), and a system with no Focus has no answer: the tone plays there.
@@ -669,10 +669,16 @@ pub struct Notifier {
     /// script: it cannot press a banner of the system, so it presses this one through the same function (`Shell::press_banner`) and
     /// reads what it offered (`Shell::report`).
     last_banner: Option<(String, Offer)>,
-    /// What plays a tone: the system's sound service, or nothing where nothing may be heard. It is given the state and the volume of the tone.
-    tone_seam: fn(crate::config::grid::State, crate::config::SoundVolume),
+    /// What plays a tone: the system's sound service, or nothing where nothing may be heard. It is given the tone and the volume of the tone.
+    tone_seam: fn(crate::config::SoundTone, crate::config::SoundVolume),
     /// How loud the tones are from now on (`notifications.sound_volume`): the caller tells it before it asks for a tone (`set_volume`), as the buttons are told.
     volume: crate::config::SoundVolume,
+    /// Which sound each state plays, in the order of `config::grid::STATES` (`notifications.working_tone` and the three like it, b3507): the caller tells it
+    /// before it asks for a tone (`set_tones`), as it tells the volume. Until it does, each state has the sound it always had.
+    picks: [crate::config::SoundTone; 4],
+    /// The last sound that was handed to the speaker, by a state's tone or by Play, and how many times Play was pressed: for the tests and the scripts.
+    last_played: Option<crate::config::SoundTone>,
+    previews: usize,
     /// When the last tone began, so that a burst of agents that stop together is one tone and not a chord.
     last_tone: Option<Instant>,
     /// How many tones were played, and the state of the last one, for the tests and the scripts.
@@ -708,6 +714,9 @@ impl Notifier {
             last_banner: None,
             tone_seam: if system && !cfg!(test) { system_tone } else { noop_tone },
             volume: crate::config::SoundVolume::Normal,
+            picks: crate::config::grid::STATES.map(crate::config::SoundTone::default_of),
+            last_played: None,
+            previews: 0,
             last_tone: None,
             tones: 0,
             last_tone_state: None,
@@ -738,6 +747,26 @@ impl Notifier {
     /// How loud the tones that are asked for from now on are (`notifications.sound_volume`). A tone that is playing keeps the volume it began with.
     pub fn set_volume(&mut self, volume: crate::config::SoundVolume) {
         self.volume = volume;
+    }
+
+    /// Which sound each state plays from now on, in the order of `config::grid::STATES` (`notifications.working_tone` and the three like it, b3507). A tone
+    /// that is playing keeps the sound it began with.
+    pub fn set_tones(&mut self, picks: [crate::config::SoundTone; 4]) {
+        self.picks = picks;
+    }
+
+    /// Plays `tone` once at the volume that was told last, for the Play button of Settings (b3507): what a person asks to hear is heard whatever the switches of the
+    /// grid say, the gaps between tones and a Focus, and it takes no place in them (the next tone of a state is held back by none of it). Nothing is recorded in
+    /// the log: no pane is told about.
+    pub fn preview(&mut self, tone: crate::config::SoundTone) {
+        (self.tone_seam)(tone, self.volume);
+        self.previews += 1;
+        self.last_played = Some(tone);
+    }
+
+    /// The last sound that was handed to the speaker (a state's tone or Play), and how many times Play was pressed.
+    pub fn played(&self) -> (Option<crate::config::SoundTone>, usize) {
+        (self.last_played, self.previews)
     }
 
     /// What a press on a banner asks of the window, for the banner of this name and the id that the system gave back (none for a click on
@@ -826,7 +855,9 @@ impl Notifier {
     fn play_tone(&mut self, state: crate::config::grid::State, note: &Note, now: Instant) {
         self.last_tone = Some(now);
         self.record_as(&format!("tone-{}", state.word()), note);
-        (self.tone_seam)(state, self.volume);
+        let pick = self.picks[crate::config::grid::STATES.iter().position(|each| *each == state).expect("a state is one of the four")];
+        (self.tone_seam)(pick, self.volume);
+        self.last_played = Some(pick);
         self.tones += 1;
         self.last_tone_state = Some(state);
     }
@@ -1476,3 +1507,6 @@ mod focus_mute_tests;
 // `Send a test` of the Notifications page: a banner and a tone that no gap holds back.
 #[cfg(test)]
 mod test_notification_tests;
+// The sound that each state plays is picked, and Play lets a person hear one (`notifications.working_tone` and the three like it, b3507).
+#[cfg(test)]
+mod tone_pick_tests;

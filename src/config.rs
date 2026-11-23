@@ -1692,6 +1692,12 @@ pub struct NotificationConfig {
     pub done_sound: bool,
     /// How loud the tones of the Sound cells are (`quiet`, `normal` or `loud`). Not a cell of the grid and not a key that a project may say: one volume for the window.
     pub sound_volume: SoundVolume,
+    /// Which sound each state plays when its Sound cell is on (b3507): one of eight words, and the one the state always had where the file says none. Not cells of the grid
+    /// and not keys that a project may say: one sound of each state for the window.
+    pub working_tone: SoundTone,
+    pub needs_tone: SoundTone,
+    pub error_tone: SoundTone,
+    pub done_tone: SoundTone,
 }
 
 impl Default for NotificationConfig {
@@ -1723,6 +1729,10 @@ impl Default for NotificationConfig {
             done_badge: None,
             done_sound: default_of(State::Done, Way::Sound),
             sound_volume: SoundVolume::Normal,
+            working_tone: SoundTone::default_of(State::Working),
+            needs_tone: SoundTone::default_of(State::Needs),
+            error_tone: SoundTone::default_of(State::Error),
+            done_tone: SoundTone::default_of(State::Done),
         }
     }
 }
@@ -1761,6 +1771,63 @@ impl SoundVolume {
             SoundVolume::Quiet => 0.5,
             SoundVolume::Normal => 1.0,
             SoundVolume::Loud => 2.0,
+        }
+    }
+}
+
+/// Which of Cursio's own sounds a state of the notification grid plays when its Sound cell is on, as `notifications.working_tone` and the three like it say it (b3507; Rex Beta
+/// lets a person choose a sound for each of its states from a list, with a button that plays it). The first four are the tones that the states always had (a tick for work that
+/// begins, a rise for what asks, a fall for an error, a bell for what is done) and the other four are more to pick from. `notify::tone` makes each of them, and the volume above
+/// rules all of them.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum SoundTone {
+    Tick,
+    Rise,
+    Fall,
+    Bell,
+    Chime,
+    Drop,
+    Knock,
+    Trill,
+}
+
+impl SoundTone {
+    /// The eight, in the order that the list of Settings shows them: the four that the states had, then the four more. Only what keeps one sound for each of them
+    /// (`notify::tone::kept`, for Windows), the list of Settings and the tests walk it, so a build with no window has no use for it.
+    #[cfg(any(feature = "gui", test))]
+    pub const ALL: [SoundTone; 8] = [
+        SoundTone::Tick,
+        SoundTone::Rise,
+        SoundTone::Fall,
+        SoundTone::Bell,
+        SoundTone::Chime,
+        SoundTone::Drop,
+        SoundTone::Knock,
+        SoundTone::Trill,
+    ];
+
+    /// The word the file has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            SoundTone::Tick => "tick",
+            SoundTone::Rise => "rise",
+            SoundTone::Fall => "fall",
+            SoundTone::Bell => "bell",
+            SoundTone::Chime => "chime",
+            SoundTone::Drop => "drop",
+            SoundTone::Knock => "knock",
+            SoundTone::Trill => "trill",
+        }
+    }
+
+    /// What a state plays where the file says none: the sound that it always had.
+    pub fn default_of(state: grid::State) -> SoundTone {
+        match state {
+            grid::State::Working => SoundTone::Tick,
+            grid::State::Needs => SoundTone::Rise,
+            grid::State::Error => SoundTone::Fall,
+            grid::State::Done => SoundTone::Bell,
         }
     }
 }
@@ -5960,6 +6027,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # done_sound = false
 # How loud the tones of the sound cells are: "quiet", "normal" or "loud". The volume of the system still rules them.
 # sound_volume = "normal"
+# Which sound each state plays when its sound cell above is on: "tick", "rise", "fall", "bell", "chime", "drop", "knock" or "trill".
+# What is written here is what each state always had. Settings, Notifications has a list and a Play button for each.
+# working_tone = "tick"
+# needs_tone = "rise"
+# error_tone = "fall"
+# done_tone = "bell"
 
 # Dictation. Hold the key, say what you want, let go: the words are typed
 # into the pane you were in, from any app, even with the window hidden. They
@@ -10324,3 +10397,6 @@ mod merge_line_tests;
 // A computer that is called by another name keeps the layout it had: the file that is named after it moves with the name.
 #[cfg(test)]
 mod rename_state_tests;
+// `notifications.working_tone` and the three like it: which of the eight sounds each state plays (b3507).
+#[cfg(test)]
+mod tone_picks_tests;

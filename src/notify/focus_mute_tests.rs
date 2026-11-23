@@ -20,8 +20,10 @@ fn focus_now() -> bool {
     FOCUS.with(Cell::get)
 }
 
-// The seam takes the volume too since `notifications.sound_volume` (b2025): these tests are about the Focus and do not read it.
-fn hear(state: State, _volume: crate::config::SoundVolume) {
+// The seam takes the volume too since `notifications.sound_volume` (b2025) and the sound and not the state since the sound of each state can be picked (b3507):
+// these tests are about the Focus and do not read the volume, and they pick no sound, so a state is read back from its own.
+fn hear(tone: crate::config::SoundTone, _volume: crate::config::SoundVolume) {
+    let state = crate::config::grid::STATES.into_iter().find(|state| crate::config::SoundTone::default_of(*state) == tone).expect("the sound of one of the four states");
     HEARD.with(|heard| heard.borrow_mut().push(state));
 }
 

@@ -476,30 +476,19 @@ fn back_slot(window: &Window) -> f32 {
     calm::SLOT.max(BACK_DOT + design::XS + calm::text_width(window, BACK_WORD, 11.5, gpui_kit::FontWeight::NORMAL))
 }
 
-/// What the tip of a row says when it has one: the line at the top and what stands under it. A session that came back says why; a title that
-/// was cut short is said whole; and in the list of every folder, where the folder is what stands at the end of a row until the buttons take
-/// its place, the tip is where the folder is still to be read, and it says it first (the third audit's S3-19). `more` is what else there is
-/// to tell (the recap, what it cost), `folder` the sentence of the folder.
-pub(super) fn row_tip(back: bool, cut: bool, all: bool, title: String, more: &str, folder: &str) -> Option<(String, String)> {
-    let with_folder = |rest: &str| -> String {
-        let parts = if all { [folder, rest] } else { [rest, folder] };
-        parts.iter().filter(|part| !part.is_empty()).copied().collect::<Vec<_>>().join(" ")
-    };
-    match (back, cut) {
-        (true, true) => Some((title, format!("{BACK_WORD}: {BACK_WHY} {}", with_folder(more)))),
-        (true, false) => Some((BACK_WORD.to_string(), format!("{BACK_WHY} {folder}"))),
-        (false, true) => Some((title, with_folder(more))),
-        (false, false) => all.then(|| (title, folder.to_string())),
-    }
+/// What the card of a row says besides its facts (`session_facts`, b3371): the title, whole (every row has a card now, so a title that fits says itself once more
+/// and one that was cut short is said in full), and under the facts a line: for a session that came back, why (the mark at the end of the row says only that it is
+/// active again), and what else there is to tell (`more`: the recap, what it cost). The folder is a line of the facts, no longer a sentence of this one.
+pub(super) fn row_tip(back: bool, title: String, more: &str) -> (String, String) {
+    let hint = if back { format!("{BACK_WORD}: {BACK_WHY} {more}") } else { more.to_string() };
+    (title, hint.trim().to_string())
 }
 
-/// The tip of a row as it is drawn: `row_tip`, and where the resume of the session reads the whole session again (`cold`, `chat_states::cold`) the one clause
-/// of that last, as the thing to know before pressing. A row that has no tip otherwise has this one for its title.
-pub(super) fn tip_of_row(back: bool, cut: bool, all: bool, title: String, more: &str, folder: &str, cold: bool) -> Option<(String, String)> {
-    match row_tip(back, cut, all, title.clone(), more, folder) {
-        Some((label, hint)) => Some((label, crate::chat_states::cold::with_clause(&hint, cold))),
-        None => cold.then(|| (title, crate::chat_states::cold::with_clause("", true))),
-    }
+/// The words of a card as it is drawn: `row_tip`, and where the resume of the session reads the whole session again (`cold`, `chat_states::cold`) the one clause
+/// of that last, as the thing to know before pressing.
+pub(super) fn tip_of_row(back: bool, title: String, more: &str, cold: bool) -> (String, String) {
+    let (label, hint) = row_tip(back, title, more);
+    (label, crate::chat_states::cold::with_clause(&hint, cold))
 }
 
 impl Workspace {
@@ -725,15 +714,36 @@ impl Workspace {
         if archive {
             let said = tr!(if self.files.card.in_list.get() { ARCHIVED_IN_THE_LIST } else { ARCHIVED });
             self.notice_offering(said, notice::Action::UndoArchive { key: item.key.clone(), before }, cx);
+            // The key that takes it back (Command-Z, `undo_last_archive`) has it for seven seconds, two more than the line.
+            self.files.card.archived_lately.pressed(session_archive_history::Pressed { key: &item.key, before }, widgets::now());
             cx.emit(WorkspaceEvent::Tell(said.to_string()));
         }
     }
 
     /// The Undo of the line that follows a press of Archive: the session stands as it did before that press, its row in the place that
     /// its agent's time and its pin give it, the fold counts one less, and what was done to its pin and its name since is left. It says
-    /// nothing more: the row coming back is the answer.
+    /// nothing more: the row coming back is the answer. The key has nothing to take back for that press afterwards.
     pub(in crate::workspace) fn undo_session_archive(&mut self, key: &str, before: Archiving, cx: &mut Context<Self>) {
+        self.files.card.archived_lately.taken_by_the_button(session_archive_history::Pressed { key, before });
         self.mark_session(key, Edit::Archiving(before), cx);
+    }
+
+    /// Command-Z within seven seconds of a press of Archive (b3724): the newest archive that is still in the fold is taken back as the Undo of its
+    /// line takes it back, and the seven seconds begin again for the ones before it. Whether it did anything is told, so that a key that has no
+    /// archive to take back goes on to whatever would have had it (a pane, the field of a Thread). A session that was taken out of the fold by
+    /// hand since is passed over: the key is not spent on a row that is in the list already.
+    pub(in crate::workspace) fn undo_last_archive(&mut self, cx: &mut Context<Self>) -> bool {
+        let now = widgets::now();
+        while let Some((key, before)) = self.files.card.archived_lately.take_back(now) {
+            if !self.files.card.marks.archived(&key) {
+                continue;
+            }
+            self.mark_session(&key, Edit::Archiving(before), cx);
+            // The line of that press is for the press that is gone: it goes with it, as it does when its own button is pressed.
+            self.notices.withdraw(&notice::Action::UndoArchive { key, before });
+            return true;
+        }
+        false
     }
 
     /// Whether the buttons of the rows are held back now (`session_buttons::held`): a press of Archive or Pin moved the rows a moment ago
@@ -1554,10 +1564,13 @@ impl Workspace {
         // The one thing besides the title: when, or in the list of all folders where (no word of a day stands over the rows any more: the
         // list is one run, newest first). A session that was in a copy of the project (a task's) says which copy, before when.
         let when = item.at.map(|at| crate::elapsed::ago_at(now, at)).unwrap_or_default();
+        // The copy it was in is asked for once for the row: its meta says it, and so does the card (`session_facts`). The list of every folder asks for none, for
+        // what finds it reads the project's folders from the disk and a row is drawn at every frame; there the row says the folder and the card has no line for a copy.
+        let copy = if self.session_all() { None } else { self.sessions_root().and_then(|root| projects::copy_name_in(&root, &item.cwd)) };
         let meta = if self.session_all() {
             projects::name_of(&item.cwd)
         } else {
-            match self.sessions_root().and_then(|root| projects::copy_name_in(&root, &item.cwd)) {
+            match copy.clone() {
                 Some(copy) if when.is_empty() => copy,
                 Some(copy) => format!("{copy} \u{b7} {when}"),
                 None => when,
@@ -1579,8 +1592,19 @@ impl Workspace {
                 (title.clone(), first)
             }
         };
-        // Where it was: the folder, which the tooltip says last, or first in the list of every folder (`row_tip`).
-        let folder = format!("In {}.", projects::shown(&item.cwd, home.as_deref()));
+        // What the card on the row lists besides the title (`session_facts`, b3371): where it was (the folder, the computer, the copy), which agent and model, and
+        // where it was read from.
+        let computer = self.machine.clone().unwrap_or_else(|| self.this_mac_label());
+        let facts = session_facts::rows(&session_facts::Facts {
+            folder: &projects::shown(&item.cwd, home.as_deref()),
+            computer: &computer,
+            worktree: copy.as_deref(),
+            agent: crate::model_line::line(&item.agent, digest.and_then(|digest| crate::model_line::used_model(&digest.models)).as_deref()).as_deref(),
+            kept: match seen {
+                Seen::File(_) => session_facts::Kept::Files,
+                Seen::Said(_) => session_facts::Kept::Asked,
+            },
+        });
         // What stands before the title (a pin), and what the slot at the end has at rest (the room of the time, or of the "Back" that
         // stands for it). A pointed row has the buttons that the panel has room for (`session_buttons`), which lie over the end of the
         // title: `room` is what stays in view of it before they begin, the room it has to fit in, and a title that is wider has its tooltip.
@@ -1731,15 +1755,18 @@ impl Workspace {
                 let row = self.session_carry(row, seen, SharedString::from(title.clone()), cx);
                 // A session that is back says why, whether or not its title was cut: the mark at the end of the row is a word and a dot
                 // (never while a menu of the panel is open: the menu and the tooltip are never up together).
-                // A Claude session that has been quiet for an hour or more is read whole when it is resumed: the tip says so, last and dim, and a row whose
-                // title is whole and that is not back has a tip for that alone (`tip_of_row`, `chat_states::cold`).
+                // A Claude session that has been quiet for an hour or more is read whole when it is resumed: the card says so, last and dim (`tip_of_row`,
+                // `chat_states::cold`). Every row has the card (b3371), the facts under its title; it is not up while a menu of the panel is.
                 let cold = match seen {
                     Seen::File(past) => crate::chat_states::cold::cold_resume(crate::chat_states::cold::age_of(now, past.at), past.product),
                     Seen::Said(_) => false,
                 };
-                match tip_of_row(back, cut, self.session_all(), tip, &hint, &folder, cold).filter(|_| !menu_open) {
-                    Some((label, hint)) => row.tooltip(calm::beside(rect.x + rect.w, widgets::tip_with(label, hint, theme))),
-                    None => row,
+                if menu_open {
+                    row
+                } else {
+                    let (label, hint) = tip_of_row(back, tip, &hint, cold);
+                    let card = widgets::tip_facts_of(label, facts, Some(hint).filter(|hint| !hint.is_empty()), cut, theme);
+                    row.tooltip(calm::beside(rect.x + rect.w, card))
                 }
             });
         let shown = probe::named(probe::named(row, move || format!("session-earlier-{ix}")), move || format!("session-row-{ix}"));
@@ -2727,3 +2754,13 @@ mod session_drop_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_hold_tests.rs"]
 mod session_hold_tests;
+
+// Command-Z within seven seconds of a press of Archive (b3724): the key takes the archive back, newest first, and a field that has the keyboard keeps its own.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_undo_keys_tests.rs"]
+mod session_undo_keys_tests;
+
+// The card on every row of an earlier session lists its facts (b3371): the folder, the computer, the worktree, the agent with its model and where it was read from.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_card_tests.rs"]
+mod session_card_tests;

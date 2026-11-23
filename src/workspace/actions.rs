@@ -610,6 +610,14 @@ impl Workspace {
         self.focus_files_panel(window, cx);
     }
 
+    /// Command-Z within seven seconds of a press of Archive (b3724): the newest archive that is still in the fold is taken back. A press that no
+    /// archive waits for is let go on to what has the keyboard (a pane, the field of a Thread), so that the key is theirs again after the seven seconds.
+    pub(super) fn on_undo_archive(&mut self, _: &UndoArchive, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.undo_last_archive(cx) {
+            cx.propagate();
+        }
+    }
+
     pub(super) fn on_focus_changes(&mut self, _: &FocusChanges, window: &mut Window, cx: &mut Context<Self>) {
         self.focus_changes_panel(window, cx);
     }

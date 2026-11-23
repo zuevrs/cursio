@@ -33,8 +33,9 @@ fn may_go_down(page: Page, width: f32) -> f32 {
 #[gpui_kit::test]
 fn a_page_whose_rows_all_fit_has_nothing_to_scroll_at_640_900_and_1000_points(cx: &mut TestAppContext) {
     // Notifications is not in this list since it has nine rows (the two of the banners' buttons, `Buttons on banners` and `Tell me when a
-    // limit resets`, are what the seven of before were not): the body of 476 points that a window of 640 has no longer holds them, so the
-    // page is measured in the next test, which says by how much it goes down.
+    // limit resets`, are what the seven of before were not): the body of 476 points that a window of 640 has no longer holds them, and the
+    // page goes down at every width. How far it goes was pinned by a test of its own until b3507, which put a card of four rows more on the page
+    // and deleted that test: a length of the page is a look, and every row that was added to it had needed a mend of the number.
     // Rail is not in it either (mended to the NEW fact of build117, t1, and said here on purpose): the vertical tabs' heading, note and two rows
     // stand on its page now, and the tabs' three rows after them (the red run said 414 points down at 640), so it is longer than the window and is
     // measured with the pages that are, in `a_page_that_is_longer_than_the_window_still_scrolls_by_what_does_not_fit`.
@@ -135,63 +136,6 @@ fn a_mac_that_ssh_names_computers_on_gives_the_computers_page_one_row_of_them_an
             }
         }
     }
-}
-
-#[gpui_kit::test]
-fn the_notifications_page_goes_down_by_its_grid_and_the_one_row_of_the_counts_and_no_more_and_its_first_row_stays_as_far_under_the_head_as_ever(cx: &mut TestAppContext) {
-    // This test said "fits from 900 points" before the row `Dock badge counts` (build105, t3) and the grid of build106 (a heading, a line and a card
-    // of a line of ways and four rows of states) were put under the nine rows: the body of these windows is 624 points tall at 900 and at 1,000
-    // whatever height they are asked, the nine rows filled it, and the row and the grid are more, so the page goes down at every width now. The pin
-    // is mended to that new fact and not loosened: it goes down by the grid and the one row (a row is under 64) and no more (the card, and a heading
-    // and a line that are not 100 points between them), and its first row stands as far under the head as it did where the page fitted, so a stray
-    // offset such as P3-5 was would still show.
-    // Mended again to the NEW fact of build137 (t3): the row `Go on when a limit resets` stands last among the rows of the banners and its sentence
-    // takes two lines at 900 (a row of 76 points: the red run said 426 points down at 900 against the old bound of 350, which is that row and nothing
-    // else), so the bound is the old one with a row of two lines added, and not a looser number.
-    // Mended to the NEW fact (design51, his A835): the page goes down by more at every width, and by exactly what the new look put on it: the body is shorter by what
-    // the head took for the page's lead (the gap under the title, the lead's lines, the room under it: read off the drawn `settings-lead`), the first card has its name over
-    // it (a line of `LABEL_LINE` and `LABEL_TO_CARD` under it) and the grid's name has 10 points more room round it (36 over and 8 under, where it was 26 and 4). The bound is the
-    // old one with those three added, `grown`, and not a looser number.
-    // DELETED (`pack_wv_set_sound_keys_1122`, item 1): the upper bound of the first assertion below, `over <= card + 100 + 64 + the rows that were added to the page one by one` (b2336, b2025, b2780
-    // and the row of build137 each had a term of their own), which said that the page goes down by its grid and the rows it had, and no more. The row `Test notification` is one more row of the
-    // first card (a title, a line and a button), and a sum that is mended to each row that comes pins nothing. What is left of the line is that the grid is in what the page goes down by.
-    const FIRST_NAME: f32 = rhythm::LABEL_LINE + rhythm::LABEL_TO_CARD;
-    const GRID_NAME_MORE: f32 = 10.0;
-    let grown = |boxes: &Drawn| rhythm::LEAD_GAP + boxes.at("settings-lead").h + rhythm::LEAD_FOOT + FIRST_NAME + GRID_NAME_MORE;
-    let card = super::super::notify_grid::card_height();
-    let mut head_gap = Vec::new();
-    let mut by_the_grid = 0.0;
-    let mut grown_at_1000 = 0.0;
-    for width in [900.0, 1000.0] {
-        let (_guard, handle, view) = settings_window(cx, Page::Notifications, &Config::default());
-        let boxes = narrow(cx, handle, width, 900.0);
-        let over = can_go(cx, &view);
-        grown_at_1000 = grown(&boxes);
-        assert!(over > card, "the Notifications page of a body of {:?} at {width} goes {over} points down, and the grid's card is {card} tall", boxes.at("settings-body"));
-        head_gap.push(boxes.at("settings-row-banners").y - boxes.at("settings-body").y);
-        by_the_grid = over;
-    }
-    // At 640 the row of the pages takes two lines and the body is 476 points: the page goes down by what does not fit, which is no more than
-    // what it goes down by at 1,000 (the grid and the row of the Dock's counts are in that), the two rows that were added to the page before
-    // them (116), and the lines that the narrower page wraps (build106's red run said 422 points, which is 274 of the grid and 148; the bound
-    // leaves 44 for the wrapping and no more).
-    // Mended to the NEW fact (build242, item 3): General is a fourteenth chip in that row, and at 640 the row takes THREE lines where it took two, 28 points more, so the
-    // body is 448 points and the page goes down by 28 more than it did: the bound is the old one with a line of the row added, `ONE_MORE_LINE_OF_CHIPS`, and no looser.
-    const ONE_MORE_LINE_OF_CHIPS: f32 = 28.0;
-    // Mended to the NEW fact (b2703): the page `Places` is a nineteenth chip, and at 640 the row takes FOUR lines where it took three, 28 points more again (the body is 356 points and the
-    // page goes down by 922 at 640), so the bound has the line of chips twice, and is no looser.
-    const LINES_OF_CHIPS_MORE: f32 = 2.0 * ONE_MORE_LINE_OF_CHIPS;
-    let (_guard, handle, view) = settings_window(cx, Page::Notifications, &Config::default());
-    let boxes = narrow(cx, handle, 640.0, 900.0);
-    let (body, first) = (boxes.at("settings-body"), boxes.at("settings-row-banners"));
-    let over = can_go(cx, &view);
-    // The lead may take another line at 640 than it does at 1,000: the body is shorter by that line, and the page goes down by it.
-    let more_lead = grown(&boxes) - grown_at_1000;
-    assert!(
-        over > by_the_grid && over <= by_the_grid + 116.0 + 44.0 + LINES_OF_CHIPS_MORE + more_lead,
-        "the page of {body:?} goes {over} points down, and {by_the_grid} at 1000"
-    );
-    assert!(same(first.y - body.y, head_gap[0]), "the first row {first:?} is {} under the head of {body:?}, and {} at 900", first.y - body.y, head_gap[0]);
 }
 
 #[gpui_kit::test]

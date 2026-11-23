@@ -7,10 +7,12 @@ use crate::workspace::notify_actions::{Command, Declined};
 
 impl Shell {
     /// Plays a tone through the notifier, with the person's switch for a Focus of the Mac as it stands now (`notifications.focus_mute`): where it is off the
-    /// Mac is not asked whether a Focus is on at all. The volume of the tones (`notifications.sound_volume`, b2025) is told here too, so that every way to a tone has it.
+    /// Mac is not asked whether a Focus is on at all. The volume of the tones (`notifications.sound_volume`, b2025) is told here too, so that every way to a tone has it,
+    /// and so is the sound that each state plays (`notifications.working_tone` and the three like it, b3507).
     pub(super) fn play_tone(&mut self, state: crate::config::grid::State, note: &notify::Note) -> bool {
         self.notifier.set_focus_mute(self.config.notifications.focus_mute);
         self.notifier.set_volume(self.config.notifications.sound_volume);
+        self.notifier.set_tones(self.config.notifications.tones());
         self.notifier.tone(state, note)
     }
 
@@ -21,6 +23,13 @@ impl Shell {
         self.notifier.set_focus_mute(self.config.notifications.focus_mute);
         self.notifier.set_volume(self.config.notifications.sound_volume);
         self.notifier.test(self.config.notifications.enabled, cx);
+    }
+
+    /// Plays one sound at once for the Play button beside a state's list in Settings, Notifications (`SettingsEvent::PlayTone`, b3507), at the volume that the window has now. A person
+    /// who asks to hear it hears it, whatever the Sound switches of the grid, the gaps between tones and a Focus say (`Notifier::preview`).
+    pub(super) fn preview_tone(&mut self, tone: crate::config::SoundTone) {
+        self.notifier.set_volume(self.config.notifications.sound_volume);
+        self.notifier.preview(tone);
     }
 
     /// What every agent that waits says it waits for, on every computer: the panes' (what the chat asks, what omp's dialog asks, what the

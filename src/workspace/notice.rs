@@ -29,6 +29,11 @@ const WIDTH_MOST: f32 = 640.0;
 /// How long a line stays that is a sentence or two and not a word (`Notices::tell_to_read`): about as long as it takes to read them.
 const READ: Duration = Duration::from_secs(8);
 
+/// How long the Undo line after an archive stays (`Notices::offer`, b3724): five seconds, which is the toast of the agents' list in Cursor and
+/// long enough for a hand to find a button, where the two and a half seconds of any other words were not. The key that takes the archive back
+/// outlives the line by two seconds (`session_archive_history::KEYS_FOR`).
+pub(super) const UNDO_LINE: Duration = Duration::from_secs(5);
+
 // ---- what the line is -----------------------------------------------------------------------------------------------------
 
 /// What the button on a line does when it is pressed.
@@ -231,12 +236,12 @@ impl Notices {
         self.put(text, false, Some(action), None);
     }
 
-    /// Words with a button that go by themselves, after `SETTLED` as words do: what the window did and the person may take back (the Undo
-    /// after Archive). They are held for as long as the pointer is on them (`pointed`), so that the button is not taken from under the
+    /// Words with a button that go by themselves, after `UNDO_LINE`: what the window did and the person may take back (the Undo after
+    /// Archive). They are held for as long as the pointer is on them (`pointed`), so that the button is not taken from under the
     /// hand, and they take no Esc (`waits`). They take the place of the line that was up, and the timer to start is returned.
     pub fn offer(&mut self, text: &str, action: Action) -> Option<Timer> {
-        let id = self.put(text, false, Some(action), Some(SETTLED))?;
-        Some(Timer { serial: id, wait: SETTLED })
+        let id = self.put(text, false, Some(action), Some(UNDO_LINE))?;
+        Some(Timer { serial: id, wait: UNDO_LINE })
     }
 
     /// `offer` for a line that is more than a word or two and has a button that matters (the Undo of a clean-up of branches): it stays for
@@ -792,8 +797,11 @@ mod tests {
     fn a_line_that_is_offered_has_a_button_and_goes_by_itself_and_keeps_esc_for_the_panes() {
         let mut notices = Notices::default();
         let timer = notices.offer("Archived, not deleted: it is under Archived at the foot of the list.", undo("claude:a")).expect("a timer");
-        assert_eq!(timer.wait, SETTLED, "the time of any words");
-        assert!(notices.shown().is_some_and(|notice| notice.action == Some(undo("claude:a")) && notice.lasts == Some(SETTLED) && notice.holds()));
+        // b3724 mends this pin to the new fact: the Undo line is five seconds (`UNDO_LINE`), where it was the two and a half of any words (`SETTLED`).
+        assert_eq!(timer.wait, UNDO_LINE, "five seconds, the time of an Undo");
+        assert_eq!(UNDO_LINE, Duration::from_secs(5), "and that is five seconds");
+        assert!(UNDO_LINE > SETTLED, "longer than the time of any words");
+        assert!(notices.shown().is_some_and(|notice| notice.action == Some(undo("claude:a")) && notice.lasts == Some(UNDO_LINE) && notice.holds()));
         assert!(!notices.waits(), "it does not wait for the person, so Esc is not taken from the pane that is waiting for it");
         // Its time up, it is gone, with its button.
         assert!(notices.expire(timer.serial));
@@ -952,8 +960,9 @@ mod tests {
         for (secs, left) in [(0.0, 1.0), (2.0, 0.75), (4.0, 0.5), (6.0, 0.25), (8.0, 0.0), (30.0, 0.0)] {
             assert!(near(ebb.left(after(start, secs)), left), "after {secs} s it is {}", ebb.left(after(start, secs)));
         }
-        let archive = Ebb::begin(start, SETTLED);
-        assert!(near(archive.left(start + SETTLED / 2), 0.5), "half of Archive's own time is half of it, and not an eighth");
+        // Archive's own time is `UNDO_LINE` since b3724 (it was `SETTLED`): the hairline is read against the time the line really has.
+        let archive = Ebb::begin(start, UNDO_LINE);
+        assert!(near(archive.left(start + UNDO_LINE / 2), 0.5), "half of Archive's own time is half of it, and not an eighth");
         assert_eq!(Ebb::begin(start, Duration::ZERO).left(start), 0.0, "a line with no time has none to show");
     }
 

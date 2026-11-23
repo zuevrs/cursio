@@ -278,6 +278,10 @@ pub static ROWS: &[Row] = &[
     // ones are released to the program (`F6_STAYS_IN`).
     row("focus-next-area", "Move focus to the next area", Group::GoTo, || Box::new(FocusNextArea), &[at(WORKSPACE, &["f6"]), at(TERMINAL, &["alt-f6"])]),
     row("focus-previous-area", "Move focus to the previous area", Group::GoTo, || Box::new(FocusPreviousArea), &[at(WORKSPACE, &["shift-f6"]), at(TERMINAL, &["alt-shift-f6"])]),
+    // Command-Z for seven seconds after a press of Archive in the Sessions list (b3724): the newest archive still in the fold is taken back, and a press that
+    // no archive waits for goes on to the pane or the field that has the keyboard (`Workspace::on_undo_archive`). The field of a Thread and every other field
+    // keep their own Command-Z, which is bound in a context deeper than the window's.
+    row("undo-archive", tr_const!("Undo the last archive"), Group::App, || Box::new(UndoArchive), &[at(WORKSPACE, &["cmd-z"])]),
 ];
 
 /// The contexts that keep Tab for themselves: the window root binds Tab and Shift-Tab to move the focus, and a terminal needs them as plain keys,

@@ -161,6 +161,9 @@ actions!(
         ThreadEnd,
         // The View menu's Enter Full Screen and Exit Full Screen: the window goes to full screen and back (`palette::Command::ToggleFullScreen`). Its key is Control-Command-F (`keymap/table.rs`).
         ToggleFullScreen,
+        // Command-Z within seven seconds of a press of Archive in the Sessions list: the newest archive that is still in the fold is taken back (`workspace/card/session_archive_history.rs`, b3724).
+        // Where no archive waits for it the key goes on to the pane or the field that has the keyboard.
+        UndoArchive,
     ]
 );
 

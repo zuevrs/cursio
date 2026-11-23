@@ -196,6 +196,9 @@ pub static ENTRIES: &[Entry] = &[
     // F6 is the same key on both, and a program in a terminal owns it there (`F6_STAYS_IN`).
     keys("focus-next-area", &[at(WORKSPACE, &["f6"]), at(TERMINAL, &["alt-f6"])]),
     keys("focus-previous-area", &[at(WORKSPACE, &["shift-f6"]), at(TERMINAL, &["alt-shift-f6"])]),
+    // The Mac's Command-Z would be Control-Z here, which a shell or an editor in a pane is given: the Undo on the line after Archive is the way back on Windows, and a person may give the row a key.
+    // The reason is said through `tr_const!` because the table of bare English texts (`words_test`) only goes down.
+    no_key("undo-archive", tr_const!("control and a letter alone is what a program in a pane is given, so the Undo on the line after Archive is the way back here")),
 ];
 
 /// What Windows does with the command that has this id.

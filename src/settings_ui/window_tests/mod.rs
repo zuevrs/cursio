@@ -566,3 +566,5 @@ mod renaming_rows;
 mod dictation_language_rows;
 // The row `Input device` of Dictation: the door to the Mac's Sound settings, where the microphone is chosen.
 mod dictation_input_row;
+// The four rows of what each state sounds like, with a Play button for each, under the grid of the Notifications page (b3507).
+mod sound_tone_rows;

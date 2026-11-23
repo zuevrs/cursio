@@ -144,6 +144,9 @@ mod app_icon_tests;
 // `Send a test` of the Notifications page tells a banner and plays a tone, as the switches say.
 #[cfg(all(test, feature = "offscreen"))]
 mod test_notification_tests;
+// The sound that each state is toned with and the Play button of Settings (b3507).
+#[cfg(all(test, feature = "offscreen"))]
+mod tone_pick_tests;
 
 /// How often the config file is looked at, to take up what was changed in it
 /// by hand.
@@ -1719,6 +1722,8 @@ impl Shell {
             }
             SettingsEvent::TryLook(choice) => self.try_looks(*choice, window, cx),
             SettingsEvent::TestNotification => self.test_notification(cx),
+            // The Play button beside the sound of a state (b3507): the sound is heard at once, whatever the cells of the grid say.
+            SettingsEvent::PlayTone(tone) => self.preview_tone(*tone),
         }
     }
 
@@ -4037,6 +4042,10 @@ impl Shell {
         // The tones that were asked for, once there is one (a scripted window plays none: this is what it would have played), and whose.
         if let (count @ 1.., Some(state)) = self.notifier.tones() {
             out.push_str(&format!("toned: {count} (last {})\n", state.word()));
+        }
+        // The sound that went to the player last, one of the eight (a state's, or the one that a press on Play asked for), and how many times Play was pressed.
+        if let (Some(tone), presses) = self.notifier.played() {
+            out.push_str(&format!("played: {} ({presses} on Play)\n", tone.word()));
         }
         // What the last banner with buttons offered (an ask's, or a limit's reset), which a script cannot read off the screen of the system.
         if let Some((buttons, allows)) = self.notifier.last_banner_offer() {

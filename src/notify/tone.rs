@@ -3,15 +3,14 @@
 //! sound service (`macos::play_tone` on a Mac, `os_sound::play` on Windows, the same bytes to both). The system's own sounds are left alone, so
 //! that a tone never wears the name of one of them and never changes when the system's sounds do.
 //!
-//! One tone each for what asks, what failed and what finished, and a quieter tick for work that has begun. None is longer than a third of a
-//! second, and none is louder than a fifth of the most a sound can be at the volume that the tones always had (`SoundVolume::Normal`); the
-//! setting `notifications.sound_volume` takes the whole of them one step down (half) or one step up (twice, two fifths of the most, which
-//! never clips), and the system's own volume rules the sound after that. A tone starts and ends at silence, so that it never clicks.
+//! Eight tones (`SoundTone`), and each state of the grid is given one by `notifications.working_tone` and the three like it (b3507): the four
+//! that the states always had (a tone each for what asks, what failed and what finished, and a quieter tick for work that has begun) and four more to
+//! pick from in Settings, Notifications. None is longer than a third of a second, and none is louder than a fifth of the most a sound can be at the
+//! volume that the tones always had (`SoundVolume::Normal`); the setting `notifications.sound_volume` takes the whole of them one step down (half) or
+//! one step up (twice, two fifths of the most, which never clips), and the system's own volume rules the sound after that. A tone starts and ends at
+//! silence, so that it never clicks.
 
-use crate::config::grid::State;
-use crate::config::SoundVolume;
-#[cfg(any(windows, test))]
-use crate::config::grid::STATES;
+use crate::config::{SoundTone, SoundVolume};
 #[cfg(any(windows, test))]
 use std::sync::OnceLock;
 
@@ -36,28 +35,48 @@ struct Note {
     weight: f32,
 }
 
-/// The notes of a state's tone. Blocked rises (a question), an error falls (a lower, longer fall), done is one bell and work that begins is a tick.
-fn notes(state: State) -> &'static [Note] {
-    match state {
-        State::Needs => &[
+/// The notes of a tone. A rise (a question: what asks has it), a fall (a lower, longer fall: an error has it), one bell (done) and a tick (work that begins) are the four of the
+/// states; a chime is three notes that climb, a drop two high ones that fall quickly, a knock two low ones of one pitch and a trill four that alternate.
+fn notes(tone: SoundTone) -> &'static [Note] {
+    match tone {
+        SoundTone::Rise => &[
             Note { at: 0, lasts: 150, hertz: 659.25, weight: 0.8 },
             Note { at: 120, lasts: 200, hertz: 880.0, weight: 1.0 },
         ],
-        State::Error => &[
+        SoundTone::Fall => &[
             Note { at: 0, lasts: 170, hertz: 392.0, weight: 1.0 },
             Note { at: 150, lasts: 190, hertz: 311.13, weight: 0.9 },
         ],
-        State::Done => &[Note { at: 0, lasts: 330, hertz: 783.99, weight: 1.0 }],
-        State::Working => &[Note { at: 0, lasts: 60, hertz: 1318.5, weight: 0.5 }],
+        SoundTone::Bell => &[Note { at: 0, lasts: 330, hertz: 783.99, weight: 1.0 }],
+        SoundTone::Tick => &[Note { at: 0, lasts: 60, hertz: 1318.5, weight: 0.5 }],
+        SoundTone::Chime => &[
+            Note { at: 0, lasts: 140, hertz: 523.25, weight: 0.7 },
+            Note { at: 80, lasts: 150, hertz: 659.25, weight: 0.85 },
+            Note { at: 160, lasts: 180, hertz: 783.99, weight: 1.0 },
+        ],
+        SoundTone::Drop => &[
+            Note { at: 0, lasts: 90, hertz: 1396.9, weight: 0.8 },
+            Note { at: 70, lasts: 150, hertz: 880.0, weight: 1.0 },
+        ],
+        SoundTone::Knock => &[
+            Note { at: 0, lasts: 80, hertz: 220.0, weight: 1.0 },
+            Note { at: 110, lasts: 100, hertz: 220.0, weight: 0.9 },
+        ],
+        SoundTone::Trill => &[
+            Note { at: 0, lasts: 70, hertz: 1046.5, weight: 0.8 },
+            Note { at: 60, lasts: 70, hertz: 1318.5, weight: 0.9 },
+            Note { at: 120, lasts: 70, hertz: 1046.5, weight: 0.8 },
+            Note { at: 180, lasts: 90, hertz: 1318.5, weight: 1.0 },
+        ],
     }
 }
 
 /// How long the soft start of a note is, in milliseconds: long enough that the sound does not click, short enough to be a sound at once.
 const ATTACK_MS: f32 = 8.0;
 
-/// The samples of a state's tone at a volume, mono, 16 bits, at `RATE`.
-pub fn samples(state: State, volume: SoundVolume) -> Vec<i16> {
-    render(notes(state), loudness(state), volume)
+/// The samples of a tone at a volume, mono, 16 bits, at `RATE`.
+pub fn samples(tone: SoundTone, volume: SoundVolume) -> Vec<i16> {
+    render(notes(tone), loudness(tone), volume)
 }
 
 /// The samples of a tone made of `notes`, mono, 16 bits, at `RATE`, as loud as `loudness` of `PEAK` and at a volume (the volume of Cursio's own sounds: `notifications.sound_volume`).
@@ -87,11 +106,11 @@ fn render(notes: &[Note], loudness: f32, volume: SoundVolume) -> Vec<i16> {
     wave.iter().map(|sample| (sample * gain).round() as i16).collect()
 }
 
-/// How much of `PEAK` a tone reaches: the three that tell of something are at it, and the tick of work that begins is quieter still.
-fn loudness(state: State) -> f32 {
-    match state {
-        State::Working => 0.55,
-        State::Needs | State::Error | State::Done => 1.0,
+/// How much of `PEAK` a tone reaches: all but the tick are at it, and the tick, the tone of work that begins, is quieter still.
+fn loudness(tone: SoundTone) -> f32 {
+    match tone {
+        SoundTone::Tick => 0.55,
+        SoundTone::Rise | SoundTone::Fall | SoundTone::Bell | SoundTone::Chime | SoundTone::Drop | SoundTone::Knock | SoundTone::Trill => 1.0,
     }
 }
 
@@ -111,9 +130,9 @@ pub fn capture_wav(volume: SoundVolume) -> Vec<u8> {
     wav_of(capture_samples(volume))
 }
 
-/// A state's tone at a volume as the bytes of a WAV file (a 44-byte header and the samples as little-endian 16-bit numbers).
-pub fn wav(state: State, volume: SoundVolume) -> Vec<u8> {
-    wav_of(samples(state, volume))
+/// A tone at a volume as the bytes of a WAV file (a 44-byte header and the samples as little-endian 16-bit numbers).
+pub fn wav(tone: SoundTone, volume: SoundVolume) -> Vec<u8> {
+    wav_of(samples(tone, volume))
 }
 
 /// The bytes of a WAV file of these samples.
@@ -139,15 +158,15 @@ fn wav_of(samples: Vec<i16>) -> Vec<u8> {
     bytes
 }
 
-/// The bytes of a state's tone at a volume as a sound service may go on reading them while the sound plays: `PlaySoundW` of Windows takes the memory of a
+/// The bytes of a tone at a volume as a sound service may go on reading them while the sound plays: `PlaySoundW` of Windows takes the memory of a
 /// sound and plays it by itself after the call has returned, so the memory must be there for the rest of the run. Each tone is made once for each volume, the
 /// first time it is wanted, and is the same bytes as `wav` makes for the Mac.
 #[cfg(any(windows, test))]
-pub fn kept(state: State, volume: SoundVolume) -> &'static [u8] {
-    static KEPT: [[OnceLock<Vec<u8>>; 3]; 4] = [const { [const { OnceLock::new() }; 3] }; 4];
-    let at = STATES.iter().position(|one| *one == state).expect("a state is one of the four");
+pub fn kept(tone: SoundTone, volume: SoundVolume) -> &'static [u8] {
+    static KEPT: [[OnceLock<Vec<u8>>; 3]; 8] = [const { [const { OnceLock::new() }; 3] }; 8];
+    let at = SoundTone::ALL.iter().position(|one| *one == tone).expect("a tone is one of the eight");
     let step = SoundVolume::ALL.iter().position(|one| *one == volume).expect("a volume is one of the three");
-    KEPT[at][step].get_or_init(|| wav(state, volume))
+    KEPT[at][step].get_or_init(|| wav(tone, volume))
 }
 
 #[cfg(test)]
@@ -155,50 +174,50 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_state_has_a_short_quiet_tone_that_starts_and_ends_at_silence() {
-        for state in STATES {
-            let wave = samples(state, SoundVolume::Normal);
-            assert!(!wave.is_empty(), "{state:?}");
+    fn every_tone_is_short_and_quiet_and_starts_and_ends_at_silence() {
+        for tone in SoundTone::ALL {
+            let wave = samples(tone, SoundVolume::Normal);
+            assert!(!wave.is_empty(), "{tone:?}");
             let ms = wave.len() as u64 * 1000 / u64::from(RATE);
-            assert!(ms <= u64::from(LONGEST_MS), "{state:?} lasts {ms} ms");
+            assert!(ms <= u64::from(LONGEST_MS), "{tone:?} lasts {ms} ms");
             let peak = wave.iter().map(|sample| i32::from(*sample).abs()).max().unwrap();
             // Quiet: never louder than the fifth of what a sample can hold (plus the rounding), and loud enough to be a sound.
-            assert!(peak <= (PEAK * f32::from(i16::MAX)).round() as i32 + 1, "{state:?} peaks at {peak}");
-            assert!(peak >= 1_000, "{state:?} peaks at {peak}: that is not heard");
+            assert!(peak <= (PEAK * f32::from(i16::MAX)).round() as i32 + 1, "{tone:?} peaks at {peak}");
+            assert!(peak >= 1_000, "{tone:?} peaks at {peak}: that is not heard");
             // No click: the first and the last sample are near nothing.
-            assert!(i32::from(wave[0]).abs() <= 50, "{state:?} starts at {}", wave[0]);
-            assert!(i32::from(*wave.last().unwrap()).abs() <= 120, "{state:?} ends at {}", wave.last().unwrap());
+            assert!(i32::from(wave[0]).abs() <= 50, "{tone:?} starts at {}", wave[0]);
+            assert!(i32::from(*wave.last().unwrap()).abs() <= 120, "{tone:?} ends at {}", wave.last().unwrap());
         }
     }
 
     #[test]
     fn the_volume_takes_the_whole_tone_a_step_down_or_up_and_normal_is_what_the_tones_always_were() {
-        for state in STATES {
-            let (quiet, normal, loud) = (samples(state, SoundVolume::Quiet), samples(state, SoundVolume::Normal), samples(state, SoundVolume::Loud));
-            assert!(quiet.len() == normal.len() && normal.len() == loud.len(), "{state:?}: the same notes at every volume, only the size changes");
+        for tone in SoundTone::ALL {
+            let (quiet, normal, loud) = (samples(tone, SoundVolume::Quiet), samples(tone, SoundVolume::Normal), samples(tone, SoundVolume::Loud));
+            assert!(quiet.len() == normal.len() && normal.len() == loud.len(), "{tone:?}: the same notes at every volume, only the size changes");
             // Half the tone and twice it, sample by sample, to the rounding of a sample.
             for (at, ((q, n), l)) in quiet.iter().zip(&normal).zip(&loud).enumerate() {
-                assert!((i32::from(*q) * 2 - i32::from(*n)).abs() <= 2, "{state:?} sample {at}: quiet {q} is not half of normal {n}");
-                assert!((i32::from(*n) * 2 - i32::from(*l)).abs() <= 2, "{state:?} sample {at}: loud {l} is not twice normal {n}");
+                assert!((i32::from(*q) * 2 - i32::from(*n)).abs() <= 2, "{tone:?} sample {at}: quiet {q} is not half of normal {n}");
+                assert!((i32::from(*n) * 2 - i32::from(*l)).abs() <= 2, "{tone:?} sample {at}: loud {l} is not twice normal {n}");
             }
             let peak = |wave: &[i16]| wave.iter().map(|sample| i32::from(*sample).abs()).max().unwrap();
             // Loud is two fifths of what a sample can hold at most: louder than a tone was, and never clipped. Quiet is still a sound that is heard.
-            assert!(peak(&loud) <= (2.0 * PEAK * f32::from(i16::MAX)).round() as i32 + 1, "{state:?} loud peaks at {}", peak(&loud));
-            assert!(peak(&loud) > peak(&normal) && peak(&normal) > peak(&quiet), "{state:?}: three steps");
-            assert!(peak(&quiet) >= 500, "{state:?} quiet peaks at {}: that is not heard", peak(&quiet));
+            assert!(peak(&loud) <= (2.0 * PEAK * f32::from(i16::MAX)).round() as i32 + 1, "{tone:?} loud peaks at {}", peak(&loud));
+            assert!(peak(&loud) > peak(&normal) && peak(&normal) > peak(&quiet), "{tone:?}: three steps");
+            assert!(peak(&quiet) >= 500, "{tone:?} quiet peaks at {}: that is not heard", peak(&quiet));
             // The start and the end of a tone at every volume are near silence.
             for wave in [&quiet, &loud] {
-                assert!(i32::from(wave[0]).abs() <= 100 && i32::from(*wave.last().unwrap()).abs() <= 240, "{state:?}: a tone starts and ends at silence at every volume");
+                assert!(i32::from(wave[0]).abs() <= 100 && i32::from(*wave.last().unwrap()).abs() <= 240, "{tone:?}: a tone starts and ends at silence at every volume");
             }
         }
     }
 
     #[test]
     fn the_tones_are_not_one_tone() {
-        let tones: Vec<Vec<i16>> = STATES.into_iter().map(|state| samples(state, SoundVolume::Normal)).collect();
+        let tones: Vec<Vec<i16>> = SoundTone::ALL.into_iter().map(|tone| samples(tone, SoundVolume::Normal)).collect();
         for first in 0..tones.len() {
             for second in first + 1..tones.len() {
-                assert_ne!(tones[first], tones[second], "{:?} and {:?} sound the same", STATES[first], STATES[second]);
+                assert_ne!(tones[first], tones[second], "{:?} and {:?} sound the same", SoundTone::ALL[first], SoundTone::ALL[second]);
             }
         }
         // What asks and what failed are told apart by more than the pitch: one rises and one falls, which is the second half against the first.
@@ -207,8 +226,8 @@ mod tests {
             crossings as f32 * RATE as f32 / 2.0 / (to - from) as f32
         };
         let rate = RATE as usize;
-        let needs = samples(State::Needs, SoundVolume::Normal);
-        let error = samples(State::Error, SoundVolume::Normal);
+        let needs = samples(SoundTone::Rise, SoundVolume::Normal);
+        let error = samples(SoundTone::Fall, SoundVolume::Normal);
         let (n_a, n_b) = (pitch_of(&needs, rate * 20 / 1000, rate * 100 / 1000), pitch_of(&needs, rate * 160 / 1000, rate * 240 / 1000));
         let (e_a, e_b) = (pitch_of(&error, rate * 20 / 1000, rate * 120 / 1000), pitch_of(&error, rate * 200 / 1000, rate * 290 / 1000));
         assert!(n_b > n_a * 1.2, "blocked rises: {n_a} then {n_b}");
@@ -217,9 +236,9 @@ mod tests {
 
     #[test]
     fn the_wav_is_a_whole_file_of_one_channel_of_sixteen_bits() {
-        for state in STATES {
-            let bytes = wav(state, SoundVolume::Normal);
-            let count = samples(state, SoundVolume::Normal).len();
+        for tone in SoundTone::ALL {
+            let bytes = wav(tone, SoundVolume::Normal);
+            let count = samples(tone, SoundVolume::Normal).len();
             assert_eq!(&bytes[0..4], b"RIFF");
             assert_eq!(&bytes[8..16], b"WAVEfmt ");
             assert_eq!(u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize, bytes.len() - 8, "the size of the file");
@@ -234,15 +253,15 @@ mod tests {
     }
 
     #[test]
-    fn the_tone_of_a_capture_is_short_and_quiet_starts_and_ends_at_silence_and_is_none_of_the_four() {
+    fn the_tone_of_a_capture_is_short_and_quiet_starts_and_ends_at_silence_and_is_none_of_the_eight() {
         let wave = capture_samples(SoundVolume::Normal);
         let ms = wave.len() as u64 * 1000 / u64::from(RATE);
         assert!(ms > 0 && ms <= u64::from(LONGEST_MS), "it lasts {ms} ms");
         let peak = wave.iter().map(|sample| i32::from(*sample).abs()).max().unwrap();
         assert!(peak <= (PEAK * f32::from(i16::MAX)).round() as i32 + 1 && peak >= 1_000, "it peaks at {peak}");
         assert!(i32::from(wave[0]).abs() <= 50 && i32::from(*wave.last().unwrap()).abs() <= 120, "it starts at {} and ends at {}", wave[0], wave.last().unwrap());
-        for state in STATES {
-            assert_ne!(wave, samples(state, SoundVolume::Normal), "it sounds as {state:?} does");
+        for tone in SoundTone::ALL {
+            assert_ne!(wave, samples(tone, SoundVolume::Normal), "it sounds as {tone:?} does");
         }
         let bytes = capture_wav(SoundVolume::Normal);
         assert_eq!((&bytes[0..4], &bytes[8..16], &bytes[36..40]), (&b"RIFF"[..], &b"WAVEfmt "[..], &b"data"[..]));

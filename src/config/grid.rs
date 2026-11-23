@@ -129,6 +129,16 @@ pub fn key(state: State, way: Way) -> &'static str {
     }
 }
 
+/// The key in `[notifications]` that says which sound a state plays when its Sound cell is on (b3507). Not a cell of the grid, and spelled out as `key` is.
+pub fn tone_key(state: State) -> &'static str {
+    match state {
+        State::Working => "working_tone",
+        State::Needs => "needs_tone",
+        State::Error => "error_tone",
+        State::Done => "done_tone",
+    }
+}
+
 /// What a cell is when the file says nothing: what Cursio did before the grid. Every state had its mark; a banner came for what asks, what
 /// failed and what finished, and never for work going on; the number on the Dock counted what asks and nothing else; and no tone
 /// was ever made.
@@ -164,6 +174,23 @@ impl NotificationConfig {
             (State::Done, Way::Badge) => self.done_badge.unwrap_or_else(|| counts.ended_too()),
             (State::Done, Way::Sound) => self.done_sound,
         }
+    }
+
+    /// The sound a state plays when its Sound cell is on, as the file has it: the one the state always had where the file says none (b3507).
+    #[cfg(any(feature = "gui", test))]
+    pub fn tone_of(&self, state: State) -> super::SoundTone {
+        match state {
+            State::Working => self.working_tone,
+            State::Needs => self.needs_tone,
+            State::Error => self.error_tone,
+            State::Done => self.done_tone,
+        }
+    }
+
+    /// The four sounds, in the order of `STATES`: what the notifier is told once a tone is asked for (`Notifier::set_tones`).
+    #[cfg(any(feature = "gui", test))]
+    pub fn tones(&self) -> [super::SoundTone; 4] {
+        STATES.map(|state| self.tone_of(state))
     }
 }
 
