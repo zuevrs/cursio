@@ -16,6 +16,9 @@ pub const USAGE: &str = "\
 usage: cursio git [--root DIR | --pane PANE] [--json] [--machine NAME] VERB ...
 
   status                      the branch and the files that changed
+  branch-status [--against BRANCH]
+                              the files that differ from where this branch and its base parted, and how many lines went in and
+                              out in all (the base is the one `base` tells, unless --against names another branch)
   stage PATH... | --all       put files in the next commit (a name that begins with a dash is written ./name)
   unstage PATH... | --all     take them out again
   stage-hunk PATH --head H    one hunk of a file, by its head line (`@@ -1,3 +1,4 @@`); unstage-hunk is the other way
@@ -69,6 +72,10 @@ usage: cursio git [--root DIR | --pane PANE] [--json] [--machine NAME] VERB ...
                               a review is waited for; the branch and the worktree stay). With --head SHA, the commit you
                               looked at (7 to 64 hex digits), it is refused, and GitHub is told so too, when the pull request
                               has a newer commit by then
+  pr ready [--undo] NUMBER    take the pull request of the branch out of draft, so that it is ready for review (with --undo, put
+                              it back in draft). Only the branch's own pull request, and only while it is open; one that is in
+                              that state already is said so and nothing is asked of GitHub; no reviewer is asked and no branch
+                              moves
   checks [--wait [--timeout SECONDS]]
                               what the checks of the pull request say. With --wait it waits first, asking again every
                               15 s while a check is pending (SECONDS at most: 120 if not said, from 1 to 1800), and ends
@@ -94,6 +101,9 @@ usage: cursio git [--root DIR | --pane PANE] [--json] [--machine NAME] VERB ...
                               --context, N unchanged lines around each change in place of three (0 to 100000: with
                               as many as the file has, the whole file); with --max, cut after the last whole line
                               that fits (a file that git does not track yet is in `status`, not in a diff)
+  diff --commit HASH [--stat] [--max BYTES] [PATH]
+                              what one commit changed against its first parent (HASH is 7 to 64 hex digits): with --stat the
+                              files of it and the lines of each, else the diff of the one path, or of every file
   graph [--base BRANCH]       the commits of this branch and of its base since they parted, the newest first on two lanes: six
                               at most, with how many are after them (the base is the one `base` tells, unless --base names one)
   probe [--base BRANCH]       whether this branch would merge into its base, asked before anyone merges: clean, or the files
@@ -428,6 +438,69 @@ fn short(oid: &str) -> String {
     oid.chars().take(7).collect()
 }
 
+/// A diff as the verb says it: the text, cut after the last whole line that fits in `most` bytes, and where it was cut the answer says so
+/// (`truncated`, `bytes`).
+fn diff_said(text: String, most: usize) -> Said {
+    let (text, whole) = cut_at(text, most);
+    let mut told = said(text.clone(), "diff", text);
+    if whole > 0 {
+        told.json["truncated"] = Value::Bool(true);
+        told.json["bytes"] = Value::from(whole);
+        told.text.push_str(&format!("[cut here: the whole diff is {whole} bytes. Ask for one path to see the rest.]\n"));
+    }
+    told
+}
+
+/// `diff --commit HASH`: what one commit changed against its first parent. With `--stat` the files of it and the lines of each, else the diff of the one
+/// path, or of every file; `--max` cuts a diff as it does for the project's own.
+fn commit_said(root: &Path, commit: &str, mut line: Line) -> Result<Said, Told> {
+    let stat = line.flag("--stat");
+    let most = match line.value("--max")? {
+        Some(most) => most.parse().map_err(|_| Told::Usage(format!("diff: --max is a number of bytes, not {most}")))?,
+        None => usize::MAX,
+    };
+    let paths = line.rest()?;
+    if stat {
+        if !paths.is_empty() {
+            return Err(Told::Usage("diff: --stat lists the files of the commit and names no path".to_string()));
+        }
+        let changes = commit_changes(root, commit)?;
+        let mut text = format!(
+            "{} {}: {}{}\n",
+            changes.commit.short,
+            one_line(&changes.commit.subject),
+            plural(changes.files.len() + changes.more, "file"),
+            if changes.merge { ", what the merge brought in" } else { "" }
+        );
+        for file in &changes.files {
+            let letter = match file.kind {
+                Kind::Added => 'A',
+                Kind::Deleted => 'D',
+                Kind::TypeChanged => 'T',
+                Kind::Renamed => 'R',
+                Kind::Copied => 'C',
+                Kind::Modified => 'M',
+            };
+            let lines = match file.count {
+                Some(count) if count.binary => " binary".to_string(),
+                Some(count) => format!(" +{} -{}", count.added, count.removed),
+                None => String::new(),
+            };
+            text.push_str(&format!("{letter} {}{lines}\n", one_line(&file.path)));
+        }
+        if changes.more > 0 {
+            text.push_str(&format!("and {} more\n", changes.more));
+        }
+        return Ok(said(text, "commit_changes", changes));
+    }
+    let path = match paths.as_slice() {
+        [] => None,
+        [one] => Some(one.as_str()),
+        _ => return Err(Told::Usage("diff: name one path, or none for the whole commit".to_string())),
+    };
+    Ok(diff_said(commit_patch(root, commit, path)?, most))
+}
+
 /// A text of at most `most` bytes, cut after the last whole line that fits (at a character where there is no line to
 /// cut at), and how long the text was in all when it had to be cut (0 when it did not).
 fn cut_at(text: String, most: usize) -> (String, usize) {
@@ -471,8 +544,12 @@ fn execute(args: &[String]) -> Result<Said, Told> {
             Ok(said(status_text(&status), "status", status))
         }
         "branch-status" => {
+            let against = line.value("--against")?;
             line.rest()?;
-            let changes = branch_changes(root)?;
+            let changes = match against {
+                Some(base) => branch_changes_against(root, &base)?,
+                None => branch_changes(root)?,
+            };
             let text = format!("against {} ({}): {}\n", changes.base, short(&changes.merge_base), plural(changes.files.len(), "file"));
             Ok(said(text, "branch_changes", changes))
         }
@@ -736,8 +813,23 @@ fn execute(args: &[String]) -> Result<Said, Told> {
         "pr" => {
             let create = line.words.first().is_some_and(|word| word == "create");
             let merge = line.words.first().is_some_and(|word| word == "merge");
-            if create || merge || line.words.first().is_some_and(|word| word == "view") {
+            let ready = line.words.first().is_some_and(|word| word == "ready");
+            if create || merge || ready || line.words.first().is_some_and(|word| word == "view") {
                 line.words.remove(0);
+            }
+            if ready {
+                let undo = line.flag("--undo");
+                let words = line.rest()?;
+                let [target] = words.as_slice() else {
+                    return Err(Told::Usage("pr ready: say which pull request, by its number".to_string()));
+                };
+                let wanted = named(target).map_err(Told::Usage)?;
+                if wanted.kind == Some(ItemKind::Issue) {
+                    return Err(Told::Usage("pr ready: that is an issue, not a pull request".to_string()));
+                }
+                let after = pr_ready(root, wanted.number, undo)?;
+                let text = format!("#{} is {}\n", after.number, if after.draft { "a draft" } else { "ready for review" });
+                return Ok(said(text, "pr", after));
             }
             if merge {
                 let yes = line.flag("--yes");
@@ -835,6 +927,9 @@ fn execute(args: &[String]) -> Result<Said, Told> {
             Ok(said(format!("{text}\n"), "message", text))
         }
         "diff" => {
+            if let Some(commit) = line.value("--commit")? {
+                return commit_said(root, &commit, line);
+            }
             let (staged, base, head) = (line.flag("--staged"), line.flag("--base"), line.flag("--head"));
             if staged && base {
                 return Err(Told::Usage("diff: ask for --staged or --base, not both".to_string()));
@@ -869,14 +964,7 @@ fn execute(args: &[String]) -> Result<Said, Told> {
             } else {
                 Scope::Unstaged
             };
-            let (text, whole) = cut_at(diff_in(root, path, scope, context)?, most);
-            let mut said = said(text.clone(), "diff", text);
-            if whole > 0 {
-                said.json["truncated"] = Value::Bool(true);
-                said.json["bytes"] = Value::from(whole);
-                said.text.push_str(&format!("[cut here: the whole diff is {whole} bytes. Ask for one path to see the rest.]\n"));
-            }
-            Ok(said)
+            Ok(diff_said(diff_in(root, path, scope, context)?, most))
         }
         verb @ ("graph" | "probe") => {
             let named = line.value("--base")?;

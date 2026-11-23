@@ -1,6 +1,7 @@
 //! What the Branch view says of a branch, as data: the chip over the field in a few words, and the block that the panel shows in its Branch
 //! scope (and a popover shows over the field where the panel has no room): the head, one verdict, at most six commits of the graph, one line
-//! about the checks when something is not green, and ONE line with ONE button at the foot. It is made from what GitHub said of the pull
+//! about the checks when something is not green, one quiet line that says whether the pull request is a draft (`DraftRow`, with its one button),
+//! and ONE line with ONE button at the foot. It is made from what GitHub said of the pull
 //! request (`Pr::holds` is the one list of what keeps it back), the graph beside the base and the probe of the merge, and it asks nothing
 //! and knows no window: `branch_block` draws it, `ship::branch` keeps what it is made from.
 //!
@@ -36,6 +37,10 @@ pub(in crate::workspace) enum Button {
     ResolveConflicts,
     /// Opens the sheet that asks once more, and merges by squash and in no other way.
     Merge,
+    /// Takes the pull request out of draft (`gh pr ready`): it is up for review. The one button that is of the quiet line `DraftRow`, not of the foot.
+    MarkReady,
+    /// Puts the pull request back in draft (`gh pr ready --undo`).
+    BackToDraft,
 }
 
 impl Button {
@@ -44,6 +49,8 @@ impl Button {
             Button::CreatePullRequest => "Create pull request",
             Button::ResolveConflicts => "Resolve conflicts",
             Button::Merge => "Merge",
+            Button::MarkReady => tr!("Mark ready"),
+            Button::BackToDraft => tr!("Back to draft"),
         }
     }
 
@@ -53,8 +60,22 @@ impl Button {
             Button::CreatePullRequest => "branch-create",
             Button::ResolveConflicts => "branch-resolve",
             Button::Merge => "branch-merge",
+            Button::MarkReady => "branch-ready",
+            Button::BackToDraft => "branch-draft",
         }
     }
+}
+
+/// The one quiet line that says whether the pull request is a draft, with the button that turns it the other way: `Draft` and `Mark ready`, or
+/// `Ready for review` and `Back to draft`. It stands while the pull request is open (GitHub changes neither a merged nor a closed one), above the
+/// foot and apart from it, because the foot has the one thing to do with what the pull request holds and a pull request can be sent back to draft
+/// whatever that is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::workspace) struct DraftRow {
+    pub words: &'static str,
+    pub button: Button,
+    /// The change is under way, and the button says so and answers nothing. The window puts it in (`branch_plan_of`): the plan is made from what GitHub said.
+    pub busy: bool,
 }
 
 /// The head: what the branch is and its state in a word.
@@ -111,6 +132,8 @@ pub(in crate::workspace) fn mark(verdict: &Verdict, base: &str) -> Mark {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::workspace) struct Line {
     pub lane: Lane,
+    /// The whole hash: what a press on the row opens the page of (`commit_view`).
+    pub oid: String,
     pub short: String,
     pub subject: String,
     /// It is where the branch left the base.
@@ -152,6 +175,11 @@ pub(in crate::workspace) struct Plan {
     pub looking: Option<LoopSection>,
     /// What the whole state comes to: the colour of the chip in the head of the panel.
     pub tone: Tone,
+    /// Whether the open pull request is a draft, and the button that turns it the other way: none where there is no pull request or it is over.
+    pub draft: Option<DraftRow>,
+    /// Whether the base can be changed here: a branch with no pull request can be compared with another branch (the `Into main` of the verdict row opens the menu of them), and a
+    /// pull request goes into the base that GitHub has for it, so there it cannot.
+    pub pick: bool,
 }
 
 // ---- the pull request -----------------------------------------------------------------------
@@ -298,6 +326,7 @@ fn lines(graph: &Graph, probe: Option<&Result<Probe, gitops::Error>>, base: &str
         .iter()
         .map(|row| Line {
             lane: row.lane,
+            oid: row.commit.oid.clone(),
             short: row.commit.short.clone(),
             subject: row.commit.subject.clone(),
             fork: row.fork,
@@ -395,7 +424,21 @@ fn with_pull_request(pr: &Pr, graph: Option<&Graph>, probe: Option<&Result<Probe
         foot,
         looking: None,
         tone: pr_tone(pr),
+        draft: draft_row(pr),
+        pick: false,
     }
+}
+
+/// The line of the draft: for an open pull request, what it is now and the button that makes it the other; none for a merged or a closed one.
+fn draft_row(pr: &Pr) -> Option<DraftRow> {
+    if pr.state != PrState::Open {
+        return None;
+    }
+    Some(if pr.draft {
+        DraftRow { words: tr!("Draft"), button: Button::MarkReady, busy: false }
+    } else {
+        DraftRow { words: tr!("Ready for review"), button: Button::BackToDraft, busy: false }
+    })
 }
 
 /// The block for a branch that has no pull request: its commits beside the base, what the merge would be, and the one button that makes
@@ -428,6 +471,8 @@ fn without_pull_request(graph: &Graph, probe: Option<&Result<Probe, gitops::Erro
         foot,
         looking: None,
         tone: Tone::Quiet,
+        draft: None,
+        pick: true,
     }
 }
 
@@ -526,7 +571,7 @@ pub(in crate::workspace) fn loop_section(view: &LoopView, open: bool) -> LoopSec
 mod loop_tests;
 
 /// The room the panel's block keeps below its last part.
-const GAP: f32 = 8.0;
+pub(in crate::workspace) const GAP: f32 = 8.0;
 
 /// How tall the block's parts are, in points, without the room below them: every part has one fixed height and every line is cut with an
 /// ellipsis, so this is a sum and not a measure.
@@ -535,6 +580,7 @@ fn parts(plan: &Plan, in_card: bool) -> f32 {
     const VERDICT: f32 = 24.0;
     const ROW: f32 = 24.0;
     const LINE: f32 = 22.0;
+    const DRAFT: f32 = 28.0;
     const FOOT: f32 = 36.0;
     HEAD + VERDICT
         + plan.rows.len() as f32 * ROW
@@ -543,6 +589,7 @@ fn parts(plan: &Plan, in_card: bool) -> f32 {
         + plan.looking.as_ref().map_or(0.0, |section| {
             2.0 * LOOP_ROW + section.line.as_ref().map_or(0.0, |line| loop_line_height(&line.words, in_card))
         })
+        + if plan.draft.is_some() { DRAFT } else { 0.0 }
         + if plan.foot.is_some() { FOOT } else { 0.0 }
 }
 
@@ -654,3 +701,7 @@ mod tests;
 #[cfg(test)]
 #[path = "pr_tone_tests.rs"]
 mod pr_tone_tests;
+
+#[cfg(test)]
+#[path = "branch_draft_tests.rs"]
+mod draft_tests;

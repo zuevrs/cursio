@@ -4571,9 +4571,9 @@ impl Config {
 
     /// The facts the LIST of tabs says under a name (`build130_tab_list_one_list`): none, so that every row is one line, unless the file names `tab_facts`
     /// (a person who set it keeps their line). The card that opens when a row is rested on has every fact, whatever this says (`tab_facts` itself is what
-    /// the card and the overview's captions read).
+    /// the card and the overview's captions read). Never the pull request: a row says it after the name, for everyone, and not again in the line under it.
     pub fn list_facts(&self) -> crate::facts::Shown {
-        if self.tab_facts_named { self.tab_facts } else { crate::facts::Shown::none() }
+        if self.tab_facts_named { self.tab_facts.with(crate::facts::Fact::Pr, false) } else { crate::facts::Shown::none() }
     }
 }
 

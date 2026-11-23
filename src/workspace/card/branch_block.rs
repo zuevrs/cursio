@@ -15,11 +15,13 @@ use crate::chat_ui::branch_dot;
 use crate::design::card as anatomy;
 use gpui_kit::component::{Disableable as _, Sizable as _, switch::Switch};
 use crate::workspace::card::branch_view::{self, Mark, Plan, Tone};
+use crate::workspace::card::commit_page;
 
 const HEAD: f32 = 28.0;
 const VERDICT: f32 = 24.0;
 const ROW: f32 = 24.0;
 const LINE: f32 = 22.0;
+const DRAFT: f32 = 28.0;
 const FOOT: f32 = 36.0;
 /// The tag of the fork row: 16 points high and at most 88 across.
 const TAG_HIGH: f32 = 16.0;
@@ -184,6 +186,10 @@ impl Workspace {
         if has_pr && let Some(view) = self.loop_view_of(root).filter(|view| open || view.line.is_some()) {
             plan.looking = Some(branch_view::loop_section(&view, open));
         }
+        // A change of the draft that GitHub has not answered yet: its button says so and answers nothing (`branch_draft`).
+        if let Some(row) = plan.draft.as_mut() {
+            row.busy = self.files.card.ship.folders.get(root).is_some_and(|folder| folder.changing());
+        }
         Some(plan)
     }
 
@@ -325,6 +331,33 @@ impl Workspace {
         };
         // The mark has the colour the dot had: the token of the verdict's tone.
         let mark = branch_view::mark(&plan.verdict, &plan.base);
+        // `Into main` is the door of the menu of the branches that the view can be compared with, for a branch that has no pull request (a pull request goes into GitHub's base).
+        let into_words = SharedString::from(format!("Into {}", plan.base));
+        let into = if plan.pick {
+            let at = root.to_path_buf();
+            probe::named(
+                div()
+                    .id("branch-base")
+                    .min_w_0()
+                    .h(px(20.0))
+                    .px(px(design::XS))
+                    .ml(px(-design::XS))
+                    .flex()
+                    .items_center()
+                    .gap(px(2.0))
+                    .rounded(px(design::R_SMALL))
+                    .cursor_pointer()
+                    .hover_tone(&theme, if in_popover { design::Tone::Floating } else { design::Tone::Raised })
+                    .tooltip(widgets::tip(tr!("Compare with another branch"), None, None, theme))
+                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| this.branch_base_pick_menu(&at, event.position(), window, cx)))
+                    .child(div().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_dim).child(into_words))
+                    .child(glyph(assets::CHEVRON_DOWN, controls::ICON_SMALL, theme.text_faint)),
+                || "branch-base".to_string(),
+            )
+            .into_any_element()
+        } else {
+            div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_dim).child(into_words).into_any_element()
+        };
         let verdict = div()
             .flex_none()
             .h(px(VERDICT))
@@ -334,7 +367,8 @@ impl Workspace {
             .items_center()
             .gap(px(design::SM))
             .child(mark_gutter(plan, mark, branch_dot(plan.verdict.tone, theme)))
-            .child(div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(format!("Into {}", plan.base))))
+            .child(into)
+            .when(plan.pick, |row| row.child(div().flex_1()))
             .child(words);
         // The panel's block keeps a gap below its last part; the card's room is there in the card.
         let below = if in_popover { 0.0 } else { 8.0 };
@@ -353,6 +387,7 @@ impl Workspace {
             } else {
                 theme.text_faint
             };
+            let (opened_root, opened_oid) = (root.to_path_buf(), line.oid.clone());
             let row = div()
                 .id(("branch-row", ix))
                 .flex_none()
@@ -364,6 +399,9 @@ impl Workspace {
                 .items_center()
                 .gap(px(design::SM))
                 .rounded(px(design::R_SMALL))
+                .cursor_pointer()
+                .hover_tone(&theme, if in_popover { design::Tone::Floating } else { design::Tone::Raised })
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.branch_commit_open(&opened_root, &opened_oid, cx)))
                 .when(clash.is_some(), |row| row.bg(clash_tint(ground, theme)))
                 .child(gutter(plan, ix, (his_lane, theme.text_faint), dot))
                 .child(div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(if line.fork { theme.text_faint } else { ink }).child(SharedString::from(line.subject.clone())))
@@ -401,6 +439,25 @@ impl Workspace {
         if let Some(section) = plan.looking.as_ref() {
             block = block.child(self.loop_block(section, root, room.edge, in_popover, cx));
         }
+        if let Some(draft) = plan.draft.as_ref() {
+            // What it is at the left and, quiet (words and a tone under the pointer, no fill: the foot's button is the one fill), what to make it at the right.
+            let (button, busy) = (draft.button, draft.busy);
+            let at = root.to_path_buf();
+            let control = small_button(button.probe(), if busy { tr!("Working\u{2026}") } else { button.label() }, false, theme)
+                .when(!busy, |control| control.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.branch_do(button, &at, in_popover, window, cx))));
+            block = block.child(probe::named(
+                div()
+                    .flex_none()
+                    .h(px(DRAFT))
+                    .px(px(room.edge))
+                    .flex()
+                    .items_center()
+                    .gap(px(design::SM))
+                    .child(div().flex_1().min_w_0().truncate().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(draft.words)))
+                    .child(probe::named(control, move || button.probe().to_string())),
+                || "branch-draft-row".to_string(),
+            ));
+        }
         if let Some(foot) = plan.foot.as_ref() {
             let button = foot.button.map(|button| {
                 let root = root.to_path_buf();
@@ -430,6 +487,10 @@ impl Workspace {
     /// laid out by that).
     pub(in crate::workspace) fn branch_panel_block(&self, root: &Path, cx: &mut Context<Self>) -> Option<(gpui_kit::AnyElement, f32)> {
         let plan = self.branch_plan_of(root, cx)?;
+        // A commit that a person opened stands in place of the view, as one page that lists every file it changed (`commit_block`).
+        if let Some(page) = self.commit_page_of(root, &plan, None) {
+            return Some((self.commit_block(&page, root, false, cx), commit_page::height(&page)));
+        }
         let tip = self.branch_conflict_tip(root);
         Some((self.branch_block(&plan, root, false, tip, cx), branch_view::height(&plan)))
     }
@@ -518,7 +579,11 @@ impl Workspace {
         let left = crate::scale::design(f32::from(pop.from.left())).min(size.0 - width - 8.0).max(8.0);
         let bottom = (size.1 - crate::scale::design(f32::from(pop.from.top())) + 6.0).max(8.0);
         let tip = self.branch_conflict_tip(&root);
-        let block = self.branch_block(&plan, &root, true, tip, cx);
+        // The card has the page of a commit too, with the first files of it and how many it leaves out (`commit_page::MOST_IN_CARD`).
+        let (block, high) = match self.commit_page_of(&root, &plan, Some(commit_page::MOST_IN_CARD)) {
+            Some(page) => (self.commit_block(&page, &root, true, cx), commit_page::card_height(&page)),
+            None => (self.branch_block(&plan, &root, true, tip, cx), branch_view::card_height(&plan)),
+        };
         // A card of the anatomy (`design::card`): the corner of a panel, the floating tone and the edge, and 12 points of room all round. A
         // click on it is its own: it does not reach the layer that puts the popover away.
         let card = anatomy::frame(&theme, design::Tone::Floating)
@@ -527,7 +592,7 @@ impl Workspace {
             .bottom(px(bottom))
             .w(px(width))
             // Every part of the block has one fixed height, so the card is as tall as the plan says and the same on every frame.
-            .h(px(branch_view::card_height(&plan)))
+            .h(px(high))
             .p(px(anatomy::PAD))
             .occlude()
             .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation())

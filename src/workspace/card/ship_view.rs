@@ -432,8 +432,10 @@ impl Workspace {
             Some((block, height)) => (Some(block), height),
             None => (None, 0.0),
         };
+        // A commit that was opened stands in place of the view (`branch_panel_block`), and nothing is under its page: not the line, not the list.
+        let commit_open = branch_block.is_some() && review_scope == ReviewScope::BranchVsBase && self.branch_commit_shown(tree.root());
         // The Branch scope under its view is that view and ONE line (`branch_line_of`), and not the list of the files again.
-        let branch_line = self.branch_line_of().map(|words| self.branch_line_block(words, cx));
+        let branch_line = if commit_open { None } else { self.branch_line_of().map(|words| self.branch_line_block(words, cx)) };
         let mut list = div()
             .id("card-changes-list")
             .key_context(controls::stop_context("changes-list"))
@@ -455,6 +457,7 @@ impl Workspace {
         let one_line = branch_line.is_some();
         list = match branch_line {
             Some(line) => list.child(line),
+            None if commit_open => list,
             None => list.child(head),
         };
         // A Task's folder says under that line how much room its Worktree takes (`tasks/clear_build.rs`); none for a folder that is not a Task's.
@@ -467,7 +470,7 @@ impl Workspace {
         } else {
             false
         };
-        if one_line {
+        if one_line || commit_open {
             self.files.card.changes_rows_drawn.set(0);
             return widgets::scrolling(list.children(end), &self.files.card.scroll_changes).into_any_element();
         }
@@ -1912,8 +1915,9 @@ impl Workspace {
 
     /// The listed change rows in the visual order drawn by `ship_list` (in the sections of `turn_group::sections`, up to `MOST_LISTED`).
     pub(in crate::workspace) fn ship_visual_rows(&self) -> Vec<Row> {
-        // Nothing is listed where the Branch scope is the view and its one line, and the keys have no row to walk.
-        if self.files.card.changes_folded || self.branch_line_of().is_some() {
+        // Nothing is listed where the Branch scope is the view and its one line, or the page of a commit, and the keys have no row to walk.
+        let paged = self.files.card.changes_scope == ReviewScope::BranchVsBase && self.files.tree.as_ref().is_some_and(|tree| self.branch_commit_shown(tree.root()));
+        if self.files.card.changes_folded || self.branch_line_of().is_some() || paged {
             return Vec::new();
         }
         let ship = &self.files.card.ship;

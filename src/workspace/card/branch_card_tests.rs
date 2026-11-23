@@ -1,7 +1,7 @@
 //! What the card of the popover adds to the plan (b123, the first point): every commit says how long ago it was written, in the one form the
 //! window has for a length of time (`elapsed::span`, against a `now` that the plan is given, never the wall clock), the commit where the
-//! branch left its base wears the base's name as a tag, and the card is as tall as the block's parts with the card's own room above and
-//! below them. The panel draws the same plan without the ages; that is the window's to show (`branch_card_window_tests`).
+//! branch left its base wears the base's name as a tag, and the card is the block with the card's own room above and below it. The panel
+//! draws the same plan without the ages; that is the window's to show (`branch_card_window_tests`).
 
 use super::*;
 
@@ -73,15 +73,10 @@ fn the_fork_row_alone_wears_the_name_of_the_base_as_a_tag_whatever_the_base_is_c
 }
 
 #[test]
-fn the_card_is_as_tall_as_the_blocks_parts_and_twelve_points_above_and_below_them_in_place_of_the_blocks_own_gap() {
-    let (running, graph) = (ok_pr(pr(13, five(CheckState::Pending, 2))), Ok(graph()));
-    let with_checks = plan(&facts(&running, &graph, None, true), None).unwrap();
-    // The card's room, the head, the verdict, five rows, the checks line, the card's room.
-    assert_eq!(card_height(&with_checks), 12.0 + 28.0 + 24.0 + 5.0 * 24.0 + 22.0 + 12.0);
-    let ready = ok_pr(pr(12, five(CheckState::Passed, 0)));
-    let with_foot = plan(&facts(&ready, &graph, None, true), None).unwrap();
-    assert_eq!(card_height(&with_foot), 12.0 + 28.0 + 24.0 + 5.0 * 24.0 + 36.0 + 12.0);
-    // The panel's block is as it was: its gap at the foot is the only room it keeps below.
-    assert_eq!(height(&with_foot), 28.0 + 24.0 + 5.0 * 24.0 + 36.0 + 8.0);
-    assert_eq!(card_height(&with_foot), height(&with_foot) - 8.0 + 2.0 * crate::design::card::PAD);
+fn the_card_is_the_block_with_the_cards_own_room_above_and_below_it_in_place_of_the_blocks_own_gap() {
+    let (running, ready, graph) = (ok_pr(pr(13, five(CheckState::Pending, 2))), ok_pr(pr(12, five(CheckState::Passed, 0))), Ok(graph()));
+    for found in [&running, &ready] {
+        let plan = plan(&facts(found, &graph, None, true), None).unwrap();
+        assert_eq!(card_height(&plan), height(&plan) - GAP + 2.0 * crate::design::card::PAD);
+    }
 }

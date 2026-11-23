@@ -620,6 +620,43 @@ pub fn pr_merge_with(root: &Path, number: u64, seen_head: Option<&str>, how: Mer
     Err(failure(&ran))
 }
 
+/// Takes the pull request of this folder's branch out of draft (`draft` false, `gh pr ready`) or puts it back in draft (`draft` true, `gh pr
+/// ready --undo`), and gives the pull request as it stands after. It is made only of the branch's OWN pull request and only while that is open
+/// (GitHub changes neither a merged nor a closed one), and GitHub is asked first: a pull request that is in the state asked for already is given
+/// back as it is and `gh` is not run, so a second press, or a change that was made on the web a moment ago, is no error. Nothing else of the pull
+/// request is touched: no reviewer is asked, no branch moves.
+pub fn pr_ready(root: &Path, number: u64, draft: bool) -> Result<Pr, Error> {
+    // Like a merge, this changes a pull request on GitHub: a test names its own `gh` and is never run against the first one on the path.
+    #[cfg(test)]
+    if super::tests::gh().is_none() {
+        return Err(Error::GhMissing);
+    }
+    let own = pr_for_branch(root)?.ok_or(Error::NoSuchItem { number })?;
+    if own.number != number {
+        return Err(Error::NotChanged { why: format!("#{number} is not the pull request of this branch.") });
+    }
+    match own.state {
+        PrState::Merged => return Err(Error::NotChanged { why: Hold::Merged.says(&own.base) }),
+        PrState::Closed => return Err(Error::NotChanged { why: Hold::Closed.says(&own.base) }),
+        PrState::Open => {}
+    }
+    if own.draft == draft {
+        return Ok(own);
+    }
+    let named = number.to_string();
+    let mut args = vec!["pr", "ready", named.as_str()];
+    if draft {
+        args.push("--undo");
+    }
+    let ran = gh(root, &args, None, CREATE)?;
+    if !ran.ok() {
+        return Err(failure(&ran));
+    }
+    // What GitHub says it is now; where that cannot be read just then, what was asked is what it is.
+    let now = pr_for_branch(root).ok().flatten().filter(|now| now.number == number);
+    Ok(now.unwrap_or(Pr { draft, ..own }))
+}
+
 /// Whether `text` can be the name of a commit, or the start of one: 7 to 64 hex digits and nothing else.
 pub(super) fn is_commit_id(text: &str) -> bool {
     (7..=64).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_hexdigit())
