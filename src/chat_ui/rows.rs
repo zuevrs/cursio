@@ -303,6 +303,10 @@ pub(super) fn signature_at(
     // The card of what a turn changed is part of the row that ends the turn.
     if matches!(item, Item::Footer { .. }) {
         turn_counts(&log.items, at, &super::govern::folder_of(&log.cwd)).hash(&mut hasher);
+        // So is the picture of a page that the turn took, when the row of its call is behind a shut line; a turn with none hashes what it always did.
+        if let Some(address) = super::page_picture::of_turn(&log.items, slots, at) {
+            address.hash(&mut hasher);
+        }
         cursor::finished_children(&log.items, at).hash(&mut hasher);
         // The one line of a turn that said nothing (`empty_turn_line`) is part of the row too.
         turn::empty_turn_words(log, at).hash(&mut hasher);
@@ -853,7 +857,8 @@ impl gpui_kit::RenderOnce for PointedLine {
 /// copy what the agent said in the turn and the time it was said (`clock_words`: the day too, when it is not today's). Those two show when the pointer is on the line, on the
 /// last answer too (his A933g: they stood there all the time). A turn that ended well and is not to be tried again has neither: the buttons under its
 /// last answer have the copy and the time (`message_strip`), and a second pair here would only say it twice. What is left of it is the
-/// card of what it changed, or a row with no height when it changed nothing. A script knows the row as `chat-footer-N`.
+/// card of what it changed, or a row with no height when it changed nothing. Over the card stands the last picture that the turn took of a page, when its
+/// call is behind a shut line (`page_picture`). A script knows the row as `chat-footer-N`.
 ///
 /// The end of a turn that failed and was tried again has no error of its own: the last of them is one line that says how many tries failed
 /// (`Failed 2 times`, `chat-error-count-N`), and the newest try, under it, has its error in full (`fold`: see `chat::Fold`). What each of
@@ -886,6 +891,12 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
     // What the turn changed is a card above the line, when it changed files; and what its background tasks came to is a line of words.
     let card = (!edits.is_empty()).then(|| edits_card(ix, &edits, theme, mono, view, cx));
     let tasks = cursor::finished_words(finished).map(|words| cursor::finished_line(ix, words, theme));
+    // The last picture that the turn took of a page stands first, under the answer, where the row of its call is behind a shut line (`page_picture`).
+    let page = view
+        .read_with(cx, |this, cx| this.terminal.read(cx).chat().and_then(|log| super::page_picture::of_turn(&log.items, &this.slots, ix).map(str::to_string)))
+        .ok()
+        .flatten()
+        .map(|address| super::page_picture::row(ix, &address, theme, view));
     // Files that it changed which its plan does not speak of are a banner over the card, on the last turn only (see `govern`).
     let drift = if edits.is_empty() {
         None
@@ -904,10 +915,10 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
             .then(|| view.read_with(cx, |this, cx| this.terminal.read(cx).chat().and_then(|log| helper_intro::delivered_to(&log.items, ix))).ok().flatten())
             .flatten()
             .map(|name| helper_intro::delivered_line(ix, &name, stamp.as_deref(), theme));
-        let row = if card.is_none() && tasks.is_none() && drift.is_none() && nothing.is_none() && delivered.is_none() {
+        let row = if page.is_none() && card.is_none() && tasks.is_none() && drift.is_none() && nothing.is_none() && delivered.is_none() {
             div().w_full().h(px(0.0))
         } else {
-            div().w_full().flex().flex_col().gap(px(S2)).pb(px(if kept { STRIP_HANG } else { 0.0 })).children(drift).children(card).children(tasks).children(nothing).children(delivered)
+            div().w_full().flex().flex_col().gap(px(S2)).pb(px(if kept { STRIP_HANG } else { 0.0 })).children(page).children(drift).children(card).children(tasks).children(nothing).children(delivered)
         };
         return named(row, move || format!("chat-footer-{ix}")).into_any_element();
     }
@@ -1006,7 +1017,7 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
     };
     // A clear layer over the line tells the Thread whether the pointer is on it (`cards::pointer_here`), where the hover of the line's group did: the copy and the time fade with it.
     let line = div().relative().w_full().flex().flex_col().child(pointer_here(ix, view)).child(line);
-    named(div().w_full().flex().flex_col().gap(px(S2)).children(drift).children(card).children(tasks).child(line), move || format!("chat-footer-{ix}")).into_any_element()
+    named(div().w_full().flex().flex_col().gap(px(S2)).children(page).children(drift).children(card).children(tasks).child(line), move || format!("chat-footer-{ix}")).into_any_element()
 }
 
 /// The one quiet line of a turn that the agent ended with nothing said (`turn::said_nothing`): the agent's name and what did not happen, in the small

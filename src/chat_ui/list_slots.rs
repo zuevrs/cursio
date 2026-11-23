@@ -164,6 +164,8 @@ fn end_is_bare(items: &[Item], slots: &[Slot], at: usize) -> bool {
             (*how == chat::How::Fine || slots[at].fold == chat::Fold::Earlier)
                 && cards::turn_counts(items, at, "").is_empty()
                 && cursor::finished_children(items, at) == 0
+                // The picture of a page that the turn took, whose row is behind a shut line, is shown at the end of the turn (`page_picture`).
+                && super::page_picture::of_turn(items, slots, at).is_none()
                 // The line that says where a helper's answer went is a line of its own: the answer keeps its room above it.
                 && (slots[at].fold == chat::Fold::Earlier || super::helper_intro::delivered_to(items, at).is_none())
         }

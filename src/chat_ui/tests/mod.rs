@@ -202,3 +202,5 @@ mod table_cells;
 mod prompt_marks_edits;
 mod prompt_marks_links;
 mod format_bar_tests;
+// Which picture ends a turn: the last one that a call of a browser tool gave back, where the row of the call is behind a shut line.
+mod page_picture;

@@ -376,6 +376,8 @@ mod process_slot;
 mod prompt_marks;
 mod format_bar;
 mod view_format;
+// The picture of a page that the agent took, shown again under the answer where the call that took it is behind a shut line (`page_picture`).
+mod page_picture;
 
 // Where a gap or an edge of the Thread may stand is written down once, with the reason of each number, in `tests/thread_set.rs`, and two lints read the drawing
 // of 24 states at 410, 700 and 1100 points against it (`window_tests/thread_gaps_lint.rs`, `thread_edges_lint.rs`): a number that moves in the table below or in

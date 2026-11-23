@@ -701,3 +701,5 @@ mod chip_room;
 // The keys that format the words of the field: one step of undo each, the words that were marked stay selected, and nothing happens inside a block of code.
 mod format_keys;
 mod format_bar_window;
+// The picture of a page that the agent took, under its answer when the row that took it is in a shut run, and nowhere else.
+mod page_picture;
