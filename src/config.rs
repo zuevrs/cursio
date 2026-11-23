@@ -2099,7 +2099,7 @@ impl TabsLayout {
 /// the same for every agent, and is what a file that says nothing gets («у нас по дефолту это плейн»); `colour` is the same tile with the logo in the agent's own colours, as the original
 /// has them. A mark that a person chose in the mark menu (a colour or a picture) is a disc filled with it in either look: it was chosen to be seen. The older words `brand`, `tile` and `cards`
 /// are read as `colour`, the nearest look that shows the agent's colour, so a person who chose one of them keeps colour and is never moved to plain; the app never writes a word in a person's
-/// file in their place. A tab of several panes is a stack of up to three cards in both looks (`mark::stack`).
+/// file in their place. A tab of several panes is a stack of cards in both looks, up to three unless `tab_icon_count` says another number (`mark::stack`).
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum AgentIcons {
@@ -2169,8 +2169,9 @@ impl TabIconColour {
 
 /// How a pane with no agent in it is drawn on its tab and at the head of the pane (`shell_icons`, `build117` t5): `drawn` is the picture of
 /// the program in front of it (cargo, node, git, an editor ...; build101), as it was, and `plain` is the one quiet prompt of a shell for every
-/// pane that has no agent. `themed` (b3173, Rex's `Use theme accent`) is the picture of `drawn` in the look's own accent, on the quiet tile of the look, where `drawn` is the grey of nobody's colour.
-/// What an agent or a person gave to a pane is left as it is by all three. New words go at the END, so that no number of a variant moves.
+/// pane that has no agent. `themed` (b3173, Rex's `Use theme accent`) is the picture of `drawn` in the look's own accent, on the quiet tile of the look, where `drawn` is the grey of nobody's colour. `ink` (b3482, Rex's
+/// `Use theme`, the fourth word of his `Shell icon theme`) is the same picture in the text colour of the Terminal, on the same tile. Where `tab_icon_colour` takes the colour away, both are the muted tile.
+/// What an agent or a person gave to a pane is left as it is by all four. New words go at the END, so that no number of a variant moves.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum ShellIcons {
@@ -2178,6 +2179,7 @@ pub enum ShellIcons {
     Drawn,
     Plain,
     Themed,
+    Ink,
 }
 
 impl ShellIcons {
@@ -2187,7 +2189,71 @@ impl ShellIcons {
             ShellIcons::Drawn => "drawn",
             ShellIcons::Plain => "plain",
             ShellIcons::Themed => "themed",
+            ShellIcons::Ink => "ink",
         }
+    }
+}
+
+/// Which colour the picture on a tab icon is drawn in (`tab_icon_tint`, b3324; Rex Beta's tint source for the mark of a tab): `off` is what a tab icon always was (the agent's own colours, or the quiet ink of the look),
+/// `accent` is the look's own accent and `terminal` the text colour of the Terminal, each moved towards the text only as far as it takes to be seen on the quiet tile (`widgets::brand_ink`). It tints the picture of the cards of
+/// the tab icons (the strip, the list, the pinned chip and the overview's corner), and nothing else: the head of a pane is no tab icon, a colour or a picture that was chosen for a pane stays, and where `tab_icon_colour` takes the
+/// colour away the tile is the muted one whatever this says. A program's picture that `shell_icons` gives its own colour (`themed` or `ink`) is that colour, the more particular of the two.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum TabIconTint {
+    #[default]
+    Off,
+    Accent,
+    Terminal,
+}
+
+impl TabIconTint {
+    /// The word the file has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            TabIconTint::Off => "off",
+            TabIconTint::Accent => "accent",
+            TabIconTint::Terminal => "terminal",
+        }
+    }
+}
+
+/// How many pane icons a tab shows at the most (`tab_icon_count`, b3483; Rex Beta's `Tab Icon Count`, up to five pane icons along the top and three in a vertical tab): a whole number of cards from `1` to `5`, and
+/// `3`, which a file that says nothing has, is the stack that a tab has always had. The strip, the pinned chip and the corner of an overview card have room for all five; the list of tabs at the side has room for three (the
+/// mark's column is as wide as it is) and shows no more than that whatever this says. A tab of more panes than cards says `+N` for the rest. A number outside the range is read as the nearest end of it.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(transparent)]
+pub struct TabIconCount(pub i32);
+
+impl Default for TabIconCount {
+    fn default() -> TabIconCount {
+        TabIconCount(3)
+    }
+}
+
+impl TabIconCount {
+    pub const LEAST: i32 = 1;
+    /// The most that any place has room for (`mark::stack::WIDEST` is the same number, and says so at its end).
+    pub const MOST: i32 = 5;
+
+    /// The count a number of cards is: as far as the least and the most go.
+    pub fn snapped(cards: i64) -> TabIconCount {
+        TabIconCount(cards.clamp(i64::from(TabIconCount::LEAST), i64::from(TabIconCount::MOST)) as i32)
+    }
+
+    /// The next count up or down; the same at the end of the range.
+    pub fn stepped(self, up: bool) -> TabIconCount {
+        TabIconCount::snapped(i64::from(self.0) + if up { 1 } else { -1 })
+    }
+
+    /// What the stepper of the row says: the number.
+    pub fn shown(self) -> String {
+        self.0.to_string()
+    }
+
+    /// The number of cards, as the stack of the tabs counts them (`mark::stack::set_count`).
+    pub fn cards(self) -> usize {
+        TabIconCount::snapped(i64::from(self.0)).0 as usize
     }
 }
 
@@ -2611,6 +2677,7 @@ impl GlassAmount {
 /// or the right edge (`workspace/sidebar_hide.rs`); with the strip of the horizontal tabs the strip comes back at the top, in the bar's row, or
 /// at the bottom, over the panes (`workspace/strip_hide.rs`). It never changes `tabs`: a person who turns it off finds the tabs where they were. `hidden` is the third
 /// word: the tabs are hidden as with `auto`, but the pointer at their edge brings nothing; only a hand does: a command, F6 for the list or a swipe (`workspace/tabs_hidden.rs`).
+/// The palette's `Reveal the tabs` is a peek: the tabs are up for `sidebar::hide::PEEK` (about three seconds) and go by themselves, unless the pointer has come into them (b3171).
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum TabsHide {
@@ -4938,6 +5005,11 @@ pub struct Config {
     /// When the icon of a tab shows its colour (`build117`, t3; `mark::colour_shows`): `always` unless the file says another word. `agent_icons`
     /// is how colourful an icon is when it shows, and this is when it does, in the strip, the list of tabs and the overview alike.
     pub tab_icon_colour: TabIconColour,
+    /// Which colour the picture on a tab icon is drawn in (`tab_icon_tint`, b3324; `widgets::card_painted`): `off` unless the file says `accent` (the look's accent) or `terminal` (the text colour of the Terminal). It is the
+    /// picture of the cards of the tab icons only, and `tab_icon_colour` still says when an icon shows its colour at all.
+    pub tab_icon_tint: TabIconTint,
+    /// How many pane icons a tab shows at the most (`TabIconCount`, b3483): `3`, the stack a tab has always had, until the file says a number from `1` to `5`. The list of tabs at the side has room for three and shows no more.
+    pub tab_icon_count: TabIconCount,
     /// Whether the tabs of the strip stretch to share the room between its left end and the buttons, all of one width from the least a tab has to
     /// its most (`build117`, t4; `tabs::fill_width`). Off unless the file says on: a tab is as wide as its name needs, as it always was. The list of
     /// tabs at the side has no strip and is not changed by it.
@@ -4960,13 +5032,16 @@ pub struct Config {
     /// Whether the icon of a tab that is not in front hops once when its agent ends its turn or asks (`build117`, t7; `workspace/tab_bounce.rs`): a rise
     /// of 3 points over 0.3 s, at most once in ten seconds for a tab, never where motion is not wanted. Off unless the file says on.
     pub tab_bounce: bool,
+    /// Whether a tab draws the mark of how its agent stands, the dot at the corner of its card and the turning dots of a tab at work (`tab_status`, b3179, Rex Beta's `Show activity in tabs`;
+    /// `notify::marks::keep_on_tab`). On unless the file says `false`, as a tab has always drawn it. The head of a pane and the rail are no tabs and keep their marks.
+    pub tab_status: bool,
     /// `classic` or `glass`: which of the two looks of the window is worn. A file that does not say it is read from `glass`; `glass` is kept
     /// equal to it, so the older key still works in both directions. A file with neither key: `InterfaceStyle::UNTIL_SAID` (`glass`) in a person's own window and `classic` in a window that
     /// a script drives and in a unit test (`persons_own_window`).
     pub interface_style: InterfaceStyle,
     /// How much of the desktop shows through the Glass, in steps from `-4` to `4` (`GlassAmount`): `0`, the Glass as it always was, until the file says otherwise. It does nothing in the Classic style.
     pub glass_amount: GlassAmount,
-    /// `never` or `auto`: whether the tabs hide until the pointer is at the edge where they stand: the list of the vertical tabs at the left or the right edge
+    /// `never`, `auto` or `hidden`: whether the tabs hide until the pointer is at the edge where they stand (`auto`), or until a hand asks for them (`hidden`): the list of the vertical tabs at the left or the right edge
     /// (`workspace/sidebar_hide.rs`), the strip of the horizontal tabs at the top or the bottom (`workspace/strip_hide.rs`). `never` until the file says otherwise.
     pub tabs_hide: TabsHide,
     /// `left` or `right`: which side of the window the list of the vertical tabs stands on (`workspace/tabs_side.rs`, `sidebar::edges`). `left` until the
@@ -5282,6 +5357,8 @@ impl Default for Config {
             activity_idle: false,
             activity_each_process: false,
             tab_icon_colour: TabIconColour::default(),
+            tab_icon_tint: TabIconTint::default(),
+            tab_icon_count: TabIconCount::default(),
             tabs_fill: false,
             shell_icons: ShellIcons::default(),
             thread_background: ThreadBackground::default(),
@@ -5289,6 +5366,7 @@ impl Default for Config {
             show_ignored_files: false,
             tab_numbers: false,
             tab_bounce: false,
+            tab_status: true,
             interface_style: InterfaceStyle::unsaid(),
             glass_amount: GlassAmount::default(),
             tabs_hide: TabsHide::Never,
@@ -5696,6 +5774,7 @@ impl Config {
         }
         config.ui_scale = UiScale::snapped(i64::from(config.ui_scale.0));
         config.glass_amount = GlassAmount::snapped(i64::from(config.glass_amount.0));
+        config.tab_icon_count = TabIconCount::snapped(i64::from(config.tab_icon_count.0));
         config.terminal.scrollback = config.terminal.scrollback.min(100_000);
         config.terminal.scrollback_saved = config.terminal.scrollback_saved.min(crate::scrollsave::MOST_LINES);
         config.terminal.scroll_speed = scroll_speed_of(config.terminal.scroll_speed);
@@ -6052,14 +6131,29 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # and "plain" has no colour to take away.
 # tab_icon_colour = "always"
 
+# Which colour the picture on a tab icon is drawn in, where the icon shows its colour: "off" (the icon as it always was: the
+# agent's own colours, or the quiet ink of the look), "accent" (the accent of the look) or "terminal" (the text colour of the
+# Terminal). The colour is moved towards the text only as far as it takes to be seen on the tile. It tints the pictures on the
+# tab icons of the strip, the list and the overview, and nothing else: the head of a pane is not one, a colour or a picture
+# that was chosen for a pane stays, and where tab_icon_colour takes the colour away the icon is the quiet tile with a muted
+# picture. Settings, Appearance, "Tab icon tint" writes it.
+# tab_icon_tint = "off"
+
+# How many pane icons a tab shows at the most, from 1 to 5: a tab of more panes draws this many cards, the pane in front and the
+# rest behind it, and says "+N" for the panes that have no card. 3 is the stack that a tab has always had. The strip, the
+# pinned tabs and the cards of the overview have room for all five; the list of tabs at the side has room for three and shows
+# no more, whatever this says. Settings, Appearance, "Tab icon count" writes it.
+# tab_icon_count = 3
+
 # Whether the tabs of the strip along the top stretch to share the room between its left end and the buttons, all of one
 # width, from the least a tab has to its most. Off: a tab is as wide as its name needs. The list of tabs at the side has no
 # strip, and this changes nothing there.
 # tabs_fill = false
 
 # How a tab, and the head of a pane, draws a pane that has no agent in it: "drawn" (the picture of the program that runs in
-# it: cargo, node, git, an editor ...), "plain" (one quiet prompt for all of them) or "themed" (the picture of the program,
-# in the accent of the look). An agent's own icon, and a picture or a colour that was chosen for a pane, are left as they are.
+# it: cargo, node, git, an editor ...), "plain" (one quiet prompt for all of them), "themed" (the picture of the program,
+# in the accent of the look) or "ink" (the picture of the program, in the text colour of the Terminal). An agent's own icon,
+# and a picture or a colour that was chosen for a pane, are left as they are.
 # shell_icons = "drawn"
 
 # What stands behind the room of an empty Thread, before its first message: "glyphs" (a field of letters and digits in the
@@ -6090,6 +6184,13 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # at most once in ten seconds for a tab. Nothing hops where motion is not wanted. Off: the icons stay where they are.
 # tab_bounce = false
 
+# Whether a tab draws the mark of how its agent stands: the dot at the corner of its card (at work, asks, failed, finished
+# and not looked at) and the turning dots of a tab at work. true (the default) is how a tab has always been; false takes the
+# marks off every tab, in the strip and in the list at the side, and off the chip of a project that is folded. The head of a
+# pane keeps its own mark. The palette's "Hide Activity in Tabs" and "Show Activity in Tabs" and Settings, Appearance,
+# "Show activity in tabs" write this.
+# tab_status = true
+
 # "vertical" or "horizontal": where the tabs are. "vertical" is the list down the left side of the window, where each tab
 # says how its agent is; "horizontal" is a strip of tabs along the top. Without this key a window of your own has the list.
 # Settings, Appearance and the palette write it.
@@ -6101,8 +6202,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # away; with "auto" the swipe is on by itself. The strip of the horizontal tabs is not drawn: it comes when the pointer is at
 # the top edge of the window (in the bar's row, where it stands) or at the bottom edge (over the panes, when the strip stands
 # at the bottom), and goes when the pointer has left it; the key of the tab button brings it by hand. It does not change `tabs`.
-# "hidden" hides them the same way but the pointer at the edge brings nothing: the palette's "Reveal the tabs", the View menu's "Show or
-# Hide Tab List", F6 for the list and a swipe bring them, and Escape, a press in a pane or the same line of the View menu put them away.
+# "hidden" hides them the same way but the pointer at the edge brings nothing: the palette's "Reveal the tabs" shows them for about three
+# seconds and they go by themselves (a pointer that comes into them keeps them until it has left); the View menu's "Show or Hide Tab List",
+# F6 for the list and a swipe bring them and keep them, and Escape, a press in a pane or the same line of the View menu put them away.
 # Settings, Appearance, `Tab list` writes it ("Always" is "never", "On hover" is "auto", "Hidden" is "hidden").
 # tabs_hide = "never"
 
@@ -11184,3 +11286,16 @@ mod sidebar_text_tests;
 // `tabs_wheel`: the switch that makes the wheel over the list of the tabs walk them (b1850, B3).
 #[cfg(test)]
 mod tabs_wheel_tests;
+
+// `tab_status` (b3179): whether a tab draws the mark of how its agent stands, on unless the file says `false`.
+#[cfg(test)]
+mod tab_status_tests;
+// `tab_icon_tint` (b3324): which colour the pictures on the tab icons are drawn in, off unless the file says `accent` or `terminal`.
+#[cfg(test)]
+mod tab_icon_tint_tests;
+// `shell_icons = "ink"` (b3482): the fourth word of the shell icons, the picture of a program in the text colour of the Terminal.
+#[cfg(test)]
+mod shell_icon_theme_tests;
+// `tab_icon_count` (b3483): how many pane icons a tab shows at the most, three unless the file says a number from one to five.
+#[cfg(test)]
+mod tab_icon_count_tests;

@@ -5,8 +5,10 @@
 //! The hands that bring the tabs back are the palette's `Reveal the tabs` (`reveal_the_tabs`, below), the View menu's `Show or Hide Tab List` (`on_toggle_tab_list`: it brings the strip or the drawer, and puts it
 //! away when it is up), F6 for the list's drawer (`go_to_area`, where the list is an area of its own while it hides) and a swipe of two fingers for the list (`swipe_mode`: on whatever `sidebar_swipe` says,
 //! as with `auto`). A person who chose `hidden` is never locked out: the palette is on the bar, which the setting leaves alone, and its row says the way back in a line (`terminal_page::hidden_words`).
-//! What a hand brought stays until Escape, a press in a pane or the same door puts it away (`sidebar::hide::Cause::Hand`); how Rex Beta puts its own revealed bar away again is not known (the data marks
-//! it `?`), so this is the rule of `auto`'s by-hand drawer and nothing is made up.
+//! What the View menu's line, F6 and the swipe brought stays until Escape, a press in a pane or the same door puts it away (`sidebar::hide::Cause::Hand`). What `Reveal the tabs` brought is a PEEK (b3171, Rex's
+//! `Reveal Toolbar`): it goes by itself after three seconds (`sidebar::hide::PEEK`), unless the pointer is in it (then it is the pointer's, as with `auto`); Escape and a press in a pane put it away at once.
+//! Both are the rule of `auto`'s drawer and nothing is made up: the three seconds are what his survey says of Rex's `Reveal Toolbar` (A1065b). The edge itself is the rule's with a depth of nothing (`Reach::edge`),
+//! so the pointer at the edge of the window brings nothing, but the pointer in a drawer that a hand or a peek brought is read as it is with `auto`.
 
 use super::*;
 use crate::config::TabsHide;
@@ -17,14 +19,19 @@ impl Workspace {
         self.config.tabs_hide == TabsHide::Hidden && !self.sidebar.hiding.drawer.is_up() && !self.strip_is_up()
     }
 
-    /// `Reveal the tabs`: the list's drawer comes where the tabs are in the list, and the strip where they are along the top or the foot. It is a hand's door, so what it brings stays until it is put away.
-    /// It only brings: the one that comes and goes is the View menu's line.
+    /// `Reveal the tabs`: the list's drawer comes where the tabs are in the list, and the strip where they are along the top or the foot, for a PEEK (b3171, Rex's `Reveal Toolbar`): they go by themselves
+    /// `sidebar::hide::PEEK` (three seconds) after they came. A pointer that comes into them keeps them, as it does with `auto` (it goes 400 ms after the pointer has left the drawer, at once when the pointer is past the
+    /// margin of the strip), and Escape and a press in a pane put them away at once. It only looks: the doors that bring the tabs and keep them are the View menu's line, F6 and the swipe (`Cause::Hand`).
     pub(super) fn reveal_the_tabs(&mut self, cx: &mut Context<Self>) {
+        let now = widgets::now();
         if self.strip_hides() {
-            self.sidebar.hiding.strip.drawer.bring();
+            self.sidebar.hiding.strip.drawer.peek(now);
+            self.arm_the_strip_timer(cx);
             cx.notify();
         } else if self.tabs_hide_on() {
-            self.bring_the_drawer(cx);
+            self.sidebar.hiding.drawer.peek(now);
+            self.arm_the_drawer_timer(cx);
+            cx.notify();
         }
     }
 }

@@ -296,11 +296,11 @@ pub fn is_pile(panes: usize) -> bool {
     panes >= 2
 }
 
-/// How many cards stand behind the tile of a row that is a pile: one for a tab of two panes, two for three or more. Two are the most that are
-/// drawn, as Rex draws them: a third sliver is no room that a row has above its tile, and the count is on the card that the row opens (`build133`, t1:
-/// the one square that stood behind the tile touched it and read as a smear, and a pile of one card cannot tell two panes from nine).
+/// How many cards stand behind the tile of a row that is a pile: one for a tab of two panes, two for three or more, with the count that `tab_icon_count` says (b3483): fewer where it says fewer than three.
+/// Two are the most that are drawn, as Rex draws them: a third sliver is no room that a row has above its tile (the list's shape has room for three cards), and the count is on the card that the row opens
+/// (`build133`, t1: the one square that stood behind the tile touched it and read as a smear, and a pile of one card cannot tell two panes from nine).
 pub fn cards_behind(panes: usize) -> usize {
-    panes.saturating_sub(1).min(2)
+    crate::mark::stack::behind(crate::mark::stack::LIST, panes)
 }
 
 /// How the pane that speaks for a row stands, as the one mark of its tile: what `mark::Status::of` says, with a limit told from a failure.

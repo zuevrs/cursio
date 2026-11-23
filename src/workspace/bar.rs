@@ -291,7 +291,7 @@ impl Workspace {
             (asking > 0).then_some(mark::Status::Needs),
             (failed > 0).then_some(mark::Status::Failed),
             (working > 0).then_some(mark::Status::Working),
-        ].map(crate::notify::marks::keep));
+        ].map(crate::notify::marks::keep_on_tab));
         let root = root.to_path_buf();
         let join = root.clone();
         let height = self.chip_height();
@@ -519,9 +519,9 @@ impl Workspace {
                     label: SharedString::from(name.clone()),
                 };
                 let leaves = self.float.panes(tab);
-                // Each pane has a card, which says what it is. The strip draws a stack of them for the tab, the card of the pane in front first and up to
-                // two behind it (one card for a tab of one pane), and says how many panes more than three the tab holds as a quiet `+N` after it
-                // (`mark::stack::more_words`). The panes are the rows of the card that comes when the chip is rested on, and a press on a row brings its
+                // Each pane has a card, which says what it is. The strip draws a stack of them for the tab, the card of the pane in front first and as many
+                // behind it as `tab_icon_count` says less one (three cards unless the file says another number, one card for a tab of one pane), and says how many panes
+                // more than the cards the tab holds as a quiet `+N` after it (`mark::stack::more_words`). The panes are the rows of the card that comes when the chip is rested on, and a press on a row brings its
                 // pane in front (`facts_card`); the chip of a pinned tab is as wide as its stack (`tabs::pinned_width`), so the pin does not spill out of the fill.
                 let mut badges = self.badges_told_by_program(&leaves, &agents, cx);
                 // The card in front is the pane that names the tab (`naming_pane`, as it is for the row of the vertical list and the Go-to row, b1373): the pane that has the keyboard,
@@ -532,10 +532,10 @@ impl Workspace {
                 let status = mark::Status::most_pressing(badges.iter().map(|badge| badge.status()));
                 let group = SharedString::from(format!("tab-{}", tab.id));
                 let discs = !badges.is_empty();
-                // A compact chip (a pinned tab) is the mark and nothing else: the card says the rest. Every look draws up to three cards for the panes
-                // (`tab_stack.rs`, one card for a tab of one pane) and says `+N` for the panes more than three.
+                // A compact chip (a pinned tab) is the mark and nothing else: the card says the rest. Every look draws up to as many cards for the panes as
+                // `tab_icon_count` says (`tab_stack.rs`, one card for a tab of one pane) and says `+N` for the panes that have no card.
                 let panes_in_tab = badges.len();
-                let more = mark::stack::more_words(panes_in_tab).filter(|_| !compact);
+                let more = mark::stack::more_words(mark::stack::STRIP, panes_in_tab).filter(|_| !compact);
                 // The width that a pinned tab's chip needs for its marks.
                 let pinned_width = tabs::pinned_width(mark::stack::width(mark::stack::STRIP, panes_in_tab));
                 // The icon of a tab behind whose agent just ended its turn or asked is up a little while it hops (`tab_bounce`).

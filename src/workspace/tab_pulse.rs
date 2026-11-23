@@ -45,8 +45,8 @@ pub(super) fn tile_at(
     in_front: bool,
 ) -> gpui_kit::Div {
     use crate::work_motion::{self, Place};
-    // The grid's Mark column: a state whose mark is turned off has no dot on the tile (`notify::marks`).
-    let status = crate::notify::marks::keep(status);
+    // The grid's Mark column: a state whose mark is turned off has no dot on the tile, and with `tab_status` off no tab has one (`notify::marks`).
+    let status = crate::notify::marks::keep_on_tab(status);
     let id = id.into();
     let breathes = status == Some(Status::Working) && widgets::moves() && !widgets::step_mode() && work_motion::moves_for(Place::Tab, in_front);
     if !breathes {

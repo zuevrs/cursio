@@ -547,6 +547,10 @@ pub enum Pick {
     ActivityEachProcess(bool),
     /// When the icon of a tab shows its colour (`tab_icon_colour`: `always` unless the file says another word).
     TabIconColour(config::TabIconColour),
+    /// Which colour the picture on a tab icon is drawn in (`tab_icon_tint`, b3324: `off` unless the file says `accent` or `terminal`).
+    TabIconTint(config::TabIconTint),
+    /// How many pane icons a tab shows at the most (`tab_icon_count`, b3483): the number of the stepper (`TabIconCount::snapped` keeps a number that the file would not read in range).
+    TabIconCount(i32),
     /// Whether the tabs of the strip stretch to share its room (`tabs_fill`: off unless the file says on).
     TabsFill(bool),
     /// How a pane with no agent is drawn on its tab and at its head (`shell_icons`: the program's picture, or one quiet prompt).
@@ -555,6 +559,8 @@ pub enum Pick {
     TabNumbers(bool),
     /// Whether the icon of a tab that is not in front hops when its agent ends its turn or asks (`tab_bounce`: off unless the file says on).
     TabBounce(bool),
+    /// Whether a tab draws the mark of how its agent stands (`tab_status`, b3179: on unless the file says `false`).
+    TabStatus(bool),
     /// One cell of the notification grid: whether a state of an agent is told the way the column says (`notifications.STATE_WAY`,
     /// `config::grid`).
     NotifyCell(config::grid::State, config::grid::Way, bool),
@@ -1141,10 +1147,13 @@ impl Pick {
             Pick::ActivityIdle(on) => one("", "activity_idle", Setting::Bool(*on)),
             Pick::ActivityEachProcess(on) => one("", "activity_each_process", Setting::Bool(*on)),
             Pick::TabIconColour(colour) => one("", "tab_icon_colour", Setting::Text(colour.word().to_string())),
+            Pick::TabIconTint(source) => one("", "tab_icon_tint", Setting::Text(source.word().to_string())),
+            Pick::TabIconCount(cards) => one("", "tab_icon_count", Setting::Int(i64::from(config::TabIconCount::snapped(i64::from(*cards)).0))),
             Pick::TabsFill(on) => one("", "tabs_fill", Setting::Bool(*on)),
             Pick::ShellIcons(icons) => one("", "shell_icons", Setting::Text(icons.word().to_string())),
             Pick::TabNumbers(on) => one("", "tab_numbers", Setting::Bool(*on)),
             Pick::TabBounce(on) => one("", "tab_bounce", Setting::Bool(*on)),
+            Pick::TabStatus(on) => one("", "tab_status", Setting::Bool(*on)),
             Pick::NotifyCell(state, way, on) => one("notifications", config::grid::key(*state, *way), Setting::Bool(*on)),
             Pick::TabsHide(mode) => one("", "tabs_hide", Setting::Text(mode.word().to_string())),
             Pick::EyeGroup(group) => one("", "eye_group", Setting::Text(group.word().to_string())),

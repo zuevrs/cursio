@@ -59,11 +59,11 @@ fn a_tab_that_is_very_wide_or_very_tall_makes_a_picture_that_is_neither_a_hair_n
     let flat = picture(&wide, 1).expect("a picture").size;
     assert_eq!(flat.0, WIDTH);
     assert_eq!(flat.1, LOWEST, "a tab far wider than it is high is a picture as low as the least, which is still one: {flat:?}");
-    assert!(LOWEST < WIDTH, "and the least is lower than the picture is wide");
+    const { assert!(LOWEST < WIDTH, "and the least is lower than the picture is wide") };
     let tall = [place(1, 0.0, 0.0, 100.0, 3000.0), place(2, 108.0, 0.0, 100.0, 3000.0)];
     let thin = picture(&tall, 1).expect("a picture").size;
     assert_eq!(thin.1, HIGHEST, "a tab far higher than it is wide is a picture as high as the most: {thin:?}");
-    assert!(HIGHEST > WIDTH, "and the most is higher than the picture is wide");
+    const { assert!(HIGHEST > WIDTH, "and the most is higher than the picture is wide") };
 }
 
 #[test]

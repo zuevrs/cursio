@@ -81,7 +81,7 @@ fn a_tab_draws_one_card_for_each_pane_up_to_three_and_a_quiet_count_for_the_rest
             let scene = open(cx, width, panes, false);
             let all = strip(cx, &scene);
             let drawn: Vec<usize> = cards(&all, 0).into_iter().map(|(n, _)| n).collect();
-            let expected: Vec<usize> = (0..stack::shown(panes)).collect();
+            let expected: Vec<usize> = (0..stack::shown(stack::STRIP, panes)).collect();
             assert_eq!(drawn, expected, "at {width} points a tab of {panes} panes has a card for each pane up to three: {:?}", all.keys().collect::<Vec<_>>());
             assert_eq!(all.contains_key("tab-more-0"), panes > stack::MOST, "at {width} points {panes} panes: `+N` only for the panes more than three");
             // The tab of one pane beside it draws the same one card, whatever the other has.
@@ -176,7 +176,7 @@ fn the_compact_chip_of_a_pinned_tab_grows_to_hold_its_whole_stack_and_cuts_no_ca
             for (depth, at) in cards(&all, 0) {
                 assert!(inside(at, chip), "at {width} with {panes} panes the card {depth} lies whole inside the compact chip: chip {chip:?}, card {at:?}");
             }
-            assert_eq!(cards(&all, 0).len(), stack::shown(panes), "at {width} every card of the stack is drawn, none cut away for the chip");
+            assert_eq!(cards(&all, 0).len(), stack::shown(stack::STRIP, panes), "at {width} every card of the stack is drawn, none cut away for the chip");
             assert!(!all.contains_key("tab-more-0"), "at {width} the compact chip says no `+N`: the card of panes says it");
             let pin = all["tab-pin-0"];
             let last = cards(&all, 0).into_iter().map(|(_, at)| at[0] + at[2]).fold(0.0, f32::max);

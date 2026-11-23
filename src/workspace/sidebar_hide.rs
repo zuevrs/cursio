@@ -262,13 +262,19 @@ impl Workspace {
             || cx.has_active_drag()
     }
 
+    /// How the pointer reaches the list's drawer: `Reach::LIST`, and with `hidden` an edge of no depth, so that the pointer at the edge brings nothing (`tabs_hidden.rs`) while the pointer in a drawer that
+    /// a hand or a peek brought is still the rule's to read (it keeps the drawer, and a press outside it puts it away).
+    fn list_reach(&self) -> hide::Reach {
+        if self.config.tabs_hide == TabsHide::Hidden { hide::Reach { edge: 0.0, ..hide::Reach::LIST } } else { hide::Reach::LIST }
+    }
+
     /// The question of the rule, with what the window knows now.
     fn hide_moment(&self, cx: &gpui_kit::App) -> Moment {
         let hiding = &self.sidebar.hiding;
         Moment {
             width: self.list_room(hiding.view.width),
             top: self.edge_top(),
-            reach: hide::Reach::LIST,
+            reach: self.list_reach(),
             free: hiding.free && hiding.view.active,
             pressed: hiding.pressed,
             held: self.drawer_is_held(cx),
@@ -329,12 +335,11 @@ impl Workspace {
         // The rule is written for a list at the left: a list at the right is fed the pointer as a mirror shows it (`sidebar::from_edge`).
         let side = self.tabs_side();
         let place = at.map(|at| (model::from_edge(side, view.width, crate::scale::design(f32::from(at.x))), crate::scale::design(f32::from(at.y))));
-        // With `hidden` the pointer is never at the edge: nothing it does brings the drawer (`tabs_hidden.rs`).
-        let place = place.filter(|_| self.config.tabs_hide != TabsHide::Hidden);
+        // With `hidden` the edge has no depth (`list_reach`): the pointer is known to the rule all the same, for a drawer that a peek brought is the pointer's once it is in it, but nothing it does at the edge brings one.
         // The edge is the window's own margin (the gutter of 8 on a Mac, the rim of `INSET` on Windows; both are wider than `hide::EDGE`), which no pane covers; a program that has the mouse is asked all the same, for a
         // layout in which a pane would reach it.
         let free = match at {
-            Some(at) if hide::at_edge(place, self.edge_top()) => !self.program_has_the_mouse(at, cx),
+            Some(at) if self.config.tabs_hide != TabsHide::Hidden && hide::at_edge(place, self.edge_top()) => !self.program_has_the_mouse(at, cx),
             _ => true,
         };
         let hiding = &mut self.sidebar.hiding;
@@ -377,7 +382,7 @@ impl Workspace {
     /// The timer of the 400 ms: set while a clock runs (the pointer is away from a drawer it brought and nothing holds it), put down when
     /// none does. A timer that is set is not set again at each move of the pointer: when it ends the rule is asked, and a time that is not
     /// yet over sets it again for what is left.
-    fn arm_the_drawer_timer(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn arm_the_drawer_timer(&mut self, cx: &mut Context<Self>) {
         let hiding = &mut self.sidebar.hiding;
         let Some(left) = hiding.drawer.leaves_in(widgets::now()) else {
             hiding.timer = None;
@@ -624,6 +629,8 @@ impl Workspace {
         match hiding.drawer.cause() {
             Some(hide::Cause::Pointer) => "hides: drawer up (pointer)".to_string(),
             Some(hide::Cause::Hand) => "hides: drawer up (hand)".to_string(),
+            // A line of the dump for the scripts ends with a newline, as the strip's do (`describe_strip_hiding`); here it is put in the middle of the list's own line.
+            Some(hide::Cause::Peek) => "hides: drawer up (peek)\n".trim_end().to_string(),
             None => "hides: drawer down".to_string(),
         }
     }

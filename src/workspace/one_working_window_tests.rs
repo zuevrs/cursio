@@ -16,7 +16,7 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 /// The pane of the Thread that is in front, and the pane of the one behind it.
-const FRONT: PaneId = 96;
+pub(super) const FRONT: PaneId = 96;
 const BEHIND: PaneId = 97;
 
 /// A folder that need not exist: nothing here goes back to a session.
@@ -33,7 +33,7 @@ impl Drop for Quiet {
 
 /// What a test holds while its window is open: the lock on the registry of controls (first, so that it goes before the clock's pin does), the pin of the
 /// motion clock, the window, the workspace and the number of each tab.
-struct Scene {
+pub(super) struct Scene {
     _guard: probe::WindowGuard,
     _clock: crate::widgets::TestStepClockGuard,
     handle: AnyWindowHandle,
@@ -61,7 +61,7 @@ fn waits_to_try_again() -> Event {
 
 /// A window with the Thread of `FRONT` at work in the tab in front, and, with `behind`, the Thread of `BEHIND` at work in a second tab. The motion is wanted, as for a
 /// person who has not asked the system for less, and the window is drawn until it is at rest.
-fn open(cx: &mut TestAppContext, behind: bool) -> Scene {
+pub(super) fn open(cx: &mut TestAppContext, behind: bool) -> Scene {
     let clock = crate::widgets::step_clock_in_test();
     let (guard, handle, ws) = window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
@@ -104,14 +104,14 @@ fn hear(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, events: &[Event]) 
 /// What a frame draws: the names of the controls in it, how many times a word shimmered in it and the places where words did (each to the point, once: a word
 /// can be painted more than once in a frame, and then stands in the same place each time). The window is drawn once first, so that what the Thread
 /// lays out as it comes is laid; the names are forgotten and the shimmers counted from the frame after.
-struct Frame {
-    names: String,
+pub(super) struct Frame {
+    pub(super) names: String,
     shimmers: usize,
     words: Vec<(i32, i32)>,
 }
 
 impl Frame {
-    fn draws(&self, name: &str) -> bool {
+    pub(super) fn draws(&self, name: &str) -> bool {
         self.names.lines().any(|line| line.starts_with(&format!("{name}:")))
     }
 
@@ -123,7 +123,7 @@ impl Frame {
     }
 }
 
-fn frame(cx: &mut TestAppContext, scene: &Scene) -> Frame {
+pub(super) fn frame(cx: &mut TestAppContext, scene: &Scene) -> Frame {
     let draw = |cx: &mut TestAppContext| {
         cx.update(|cx| {
             scene.ws.update(cx, |ws, cx| {
@@ -149,11 +149,11 @@ fn frame(cx: &mut TestAppContext, scene: &Scene) -> Frame {
 }
 
 /// The name that `work_motion::dots` gives the mark of the tab at `ix`, the head of `pane`, and the pill, in the way it is drawn.
-fn tab_mark(scene: &Scene, ix: usize, way: &str) -> String {
+pub(super) fn tab_mark(scene: &Scene, ix: usize, way: &str) -> String {
     format!("work-{way}-tab-mark-{}", scene.tabs[ix])
 }
 
-fn head_mark(pane: PaneId, way: &str) -> String {
+pub(super) fn head_mark(pane: PaneId, way: &str) -> String {
     format!("work-{way}-pane-head-mark-{pane}")
 }
 

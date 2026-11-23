@@ -9,6 +9,9 @@
 //! carried, the card a tab shows). What ends it: 400 ms (`LEAVE`) after the pointer has left, Escape, or a press in a pane. A drawer that a
 //! hand asked for is not ended by the pointer going away, since a key does not need the pointer to be near, but it is by Escape and by a
 //! press in a pane.
+//!
+//! A third way up is a PEEK (`tabs_hide = "hidden"`, b3171): the palette's `Reveal the tabs` shows the drawer for `PEEK` and it goes by itself, with nobody's hand on it. A pointer that comes into a
+//! peek, or something of the drawer's that holds it, makes it the pointer's, which ends as the pointer's does; Escape and a press in a pane put it away at once, as with the others.
 
 use std::time::{Duration, Instant};
 
@@ -19,6 +22,10 @@ pub const EDGE: f32 = 6.0;
 /// How long the drawer waits after the pointer has left it before it goes. Short enough that it does not linger over the panes, long enough
 /// that a pointer which grazes the drawer's border on the way to a pane does not lose it.
 pub const LEAVE: Duration = Duration::from_millis(400);
+
+/// How long a peek stays up when nobody's pointer or hand is on it (b3171; Rex's `Reveal Toolbar` shows the bar for a moment and takes it away again): three seconds, long enough to read the tabs and
+/// reach one, short enough that the tabs do not lie over the panes once they have been seen.
+pub const PEEK: Duration = Duration::from_secs(3);
 
 /// How far the pointer reaches: how deep from the edge it brings the drawer, how much past the drawer it still keeps it, and how long the drawer waits once it has gone further. The list's drawer has the
 /// edge of six points, no margin and the 400 ms (`Reach::LIST`); the strip of the horizontal tabs has its own (`workspace/strip_hide.rs`: as deep as its row, a margin of twelve, no wait).
@@ -44,6 +51,9 @@ pub enum Cause {
     Pointer,
     /// A hand did, with the list button of the bar, a key, the swipe or a command: it stays until it is put away.
     Hand,
+    /// The palette's `Reveal the tabs` did (`tabs_hide = "hidden"`, b3171): it goes by itself `PEEK` after it came. A pointer in it, or something of the drawer's that holds it, makes it the
+    /// pointer's (`Cause::Pointer`), which goes as the pointer's does; Escape and a press in a pane put it away at once.
+    Peek,
 }
 
 /// What the window knows when it asks. All of it is read now and none of it is kept here.
@@ -80,6 +90,8 @@ pub struct Drawer {
     latched: bool,
     /// Where the pointer is in the window, in points; none outside it.
     at: Option<(f32, f32)>,
+    /// When a peek ends: set with the peek, none for every other cause.
+    peek_until: Option<Instant>,
 }
 
 /// Whether a pointer at `at` is on the edge that brings the drawer.
@@ -121,6 +133,7 @@ impl Drawer {
         if !moment.width.is_finite() || moment.width <= 0.0 || moment.covered {
             self.up = None;
             self.off_since = None;
+            self.peek_until = None;
             self.latched = false;
             return false;
         }
@@ -136,6 +149,17 @@ impl Drawer {
                 }
             }
             Some(Cause::Hand) => self.off_since = None,
+            Some(Cause::Peek) => {
+                if in_drawer(self.at, moment.width) || moment.held {
+                    // What the pointer has come into, or what something of the drawer's holds, is the pointer's from now on: it goes as the pointer's does.
+                    self.up = Some(Cause::Pointer);
+                    self.peek_until = None;
+                    self.off_since = None;
+                } else if self.peek_until.is_none_or(|end| now >= end) {
+                    self.up = None;
+                    self.peek_until = None;
+                }
+            }
             Some(Cause::Pointer) => {
                 // The drawer is kept by the pointer in it or within the margin past it, and by what holds it; past the margin it waits `leave` (nothing, for the strip).
                 if in_drawer(self.at, moment.width + moment.reach.margin) || moment.held {
@@ -157,7 +181,20 @@ impl Drawer {
     pub fn bring(&mut self) {
         self.latched = false;
         self.off_since = None;
+        self.peek_until = None;
         self.up = Some(Cause::Hand);
+    }
+
+    /// The palette's `Reveal the tabs` asked for a look at the drawer (b3171): it comes and goes by itself `PEEK` after `now`. A drawer that is up already, whether a hand's or the pointer's, is left as it is
+    /// (a look is never taken for a hold); one that is a peek already has its time begin again.
+    pub fn peek(&mut self, now: Instant) {
+        if matches!(self.up, Some(Cause::Hand | Cause::Pointer)) {
+            return;
+        }
+        self.latched = false;
+        self.off_since = None;
+        self.peek_until = Some(now + PEEK);
+        self.up = Some(Cause::Peek);
     }
 
     /// The same ask as a switch: up when it is down, and put away when it is up.
@@ -176,6 +213,7 @@ impl Drawer {
             return;
         }
         self.off_since = None;
+        self.peek_until = None;
         self.latched = within(self.at, moment.reach.edge, moment.top);
     }
 
@@ -189,8 +227,11 @@ impl Drawer {
     }
 
     /// How long until the drawer would go if nothing changed: what the timer is set to. None when no clock is running (it is not up, the
-    /// pointer is in it, something holds it, or it is a hand's).
+    /// pointer is in it, something holds it, or it is a hand's). A peek's clock is the rest of its `PEEK`.
     pub fn leaves_in(&self, now: Instant) -> Option<Duration> {
+        if let (Some(Cause::Peek), Some(end)) = (self.up, self.peek_until) {
+            return Some(end.saturating_duration_since(now));
+        }
         let since = self.off_since?;
         Some(LEAVE.saturating_sub(now.saturating_duration_since(since)))
     }

@@ -116,6 +116,7 @@ pub(super) mod tests {
         PIDS.with(|pids| pids.borrow().get(&pane).copied())
     }
 
+    #[cfg(unix)]
     pub(crate) fn says_pane_runs(pane: PaneId, pid: u32) {
         PIDS.with(|pids| pids.borrow_mut().insert(pane, pid));
     }

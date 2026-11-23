@@ -104,7 +104,7 @@ impl SettingsView {
             move |on| Pick::ComputersHidden(computer_looks::with_hidden(&list, &who, !on)),
             cx,
         );
-        let column = column
+        column
             .child(
                 div()
                     .flex()
@@ -118,7 +118,6 @@ impl SettingsView {
                     line_of(SharedString::from(tr!("It stays listed while one of its tabs is open")), theme.text_dim),
                     move || format!("machine-shown-note-{ix}"),
                 ))
-            });
-        column
+            })
     }
 }

@@ -9,12 +9,16 @@ fn right_edge(slot: &super::stack::Slot) -> f32 {
 
 #[test]
 fn a_tab_draws_one_card_for_each_pane_up_to_three_and_counts_the_rest() {
-    let drawn: Vec<(usize, usize, usize)> = (0..9).map(|panes| (shown(panes), behind(panes), more(panes))).collect();
-    assert_eq!(drawn, [(0, 0, 0), (1, 0, 0), (2, 1, 0), (3, 2, 0), (3, 2, 1), (3, 2, 2), (3, 2, 3), (3, 2, 4), (3, 2, 5)]);
+    // MENDED to the new fact (b3483): how many cards a place holds is the room of its shape (`Shape::room`) and the count that `tab_icon_count` says, so the functions are asked of a shape; the count is three, as
+    // it was, until it is told otherwise, and both shapes draw what they drew.
+    for shape in [STRIP, LIST] {
+        let drawn: Vec<(usize, usize, usize)> = (0..9).map(|panes| (shown(shape, panes), behind(shape, panes), more(shape, panes))).collect();
+        assert_eq!(drawn, [(0, 0, 0), (1, 0, 0), (2, 1, 0), (3, 2, 0), (3, 2, 1), (3, 2, 2), (3, 2, 3), (3, 2, 4), (3, 2, 5)], "{shape:?}");
+        // `+N` is the panes more than THREE (the strip used to say the panes more than one, for the one tile it drew).
+        let words: Vec<Option<String>> = [0, 1, 2, 3, 4, 6, 12].into_iter().map(|panes| more_words(shape, panes)).collect();
+        assert_eq!(words, [None, None, None, None, Some("+1".to_string()), Some("+3".to_string()), Some("+9".to_string())], "{shape:?}");
+    }
     assert_eq!(MOST, 3, "Rex and MonoCode both draw three");
-    // `+N` is the panes more than THREE (the strip used to say the panes more than one, for the one tile it drew).
-    let words: Vec<Option<String>> = [0, 1, 2, 3, 4, 6, 12].into_iter().map(more_words).collect();
-    assert_eq!(words, [None, None, None, None, Some("+1".to_string()), Some("+3".to_string()), Some("+9".to_string())]);
 }
 
 #[test]
@@ -22,7 +26,7 @@ fn the_box_of_a_stack_is_the_front_card_and_the_peek_of_each_card_behind() {
     for shape in [STRIP, LIST] {
         assert_eq!(width(shape, 0), 0.0, "no panes, no box");
         for panes in 1..=8 {
-            let expected = shape.w + shape.peek * (shown(panes) - 1) as f32;
+            let expected = shape.w + shape.peek * (shown(shape, panes) - 1) as f32;
             assert_eq!(width(shape, panes), expected, "{shape:?} with {panes} panes");
         }
     }
@@ -34,9 +38,9 @@ fn the_cards_are_painted_from_the_farthest_to_the_front_and_each_peeks_out_to_th
     for shape in [STRIP, LIST] {
         for panes in 1..=6 {
             let all = slots(shape, panes);
-            assert_eq!(all.len(), shown(panes));
+            assert_eq!(all.len(), shown(shape, panes));
             let depths: Vec<usize> = all.iter().map(|slot| slot.depth).collect();
-            let expected: Vec<usize> = (0..shown(panes)).rev().collect();
+            let expected: Vec<usize> = (0..shown(shape, panes)).rev().collect();
             assert_eq!(depths, expected, "the farthest first, the front last, so that the front lies over the rest");
             let box_w = width(shape, panes);
             for slot in &all {
@@ -94,7 +98,8 @@ fn the_front_place_is_the_place_of_the_card_in_front_of_any_stack() {
         assert_eq!(front(shape), slots(shape, 1)[0].place);
         assert_eq!(front(shape), slots(shape, 5).last().expect("a card").place, "the front card does not depend on how many are behind it");
     }
-    let odd = Shape { w: 30.0, h: 12.0, peek: 3.0 };
+    // MENDED to the new fact (b3483): a shape says the most cards its place has room for.
+    let odd = Shape { w: 30.0, h: 12.0, peek: 3.0, room: 3 };
     assert!(front(odd).radius <= 6.0 + 1e-4);
 }
 
@@ -156,7 +161,7 @@ fn the_rim_of_a_flat_card_is_told_from_its_plate_and_from_its_chip_in_every_sche
     let mut note = |ratio: f32, what: String| if ratio < worst.0 { worst = (ratio, what) };
     for scheme in schemes::all() {
         for (glass, theme) in [("", Theme::from_scheme(scheme)), (" (glass)", Theme::from_scheme(scheme).glassy())] {
-            for depth in 0..shown(3) {
+            for depth in 0..shown(STRIP, 3) {
                 let paint = crate::widgets::stack_card::flat_card(Painted::muted(theme), depth, theme);
                 let card = paint.card.expect("a card");
                 let ratio = contrast(card.rim, paint.plate);

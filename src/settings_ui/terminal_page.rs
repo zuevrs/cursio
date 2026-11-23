@@ -409,6 +409,19 @@ pub(super) const THREAD_BACKGROUND_WORDS: &str = "empty thread background thread
 /// What the row `File icons` says under its title, and what the search matches it against (`build148`): the page's row and the search's table share them.
 pub(super) const FILE_ICONS_ABOUT: &str = tr_const!("Colour tints the icon of a file by its type and puts one before each name in Changes");
 pub(super) const FILE_ICONS_WORDS: &str = "file icons calm colour color tint type language extension rust python markdown json folder files tree changes list glyph quiet grey gray";
+/// What the row `Show activity in tabs` says under its title, and what the search matches it against (b3179, Rex Beta's `Show activity in tabs`): the page's row and the search's table share them. The line says
+/// what the switch takes away, in the page's one sentence (no full stop, no more than 72 letters); the words are what a person looks for the dot on a tab by.
+pub(super) const TAB_STATUS_ABOUT: &str = tr_const!("The dot and the turning dots on a tab that say how its agent is");
+pub(super) const TAB_STATUS_WORDS: &str = "show activity in tabs tab status dot dots working turning loader spinner mark marks hide asks failed finished agent state strip list sidebar";
+/// What the row `Tab icon tint` says under its title, and what the search matches it against (b3324, Rex Beta's tint source): the page's row and the search's table share them. The line says what the choice is about, in the
+/// page's one sentence (no full stop, no more than 72 letters); the words are what a person looks for the colour of a tab's picture by.
+pub(super) const TAB_ICON_TINT_ABOUT: &str = tr_const!("Which colour the pictures on the tab icons are drawn in");
+pub(super) const TAB_ICON_TINT_WORDS: &str = "tab icon tint source colour color accent terminal text off picture glyph logo strip list overview pinned chip look theme";
+/// What the row `Tab icon count` says under its title, and what the search matches it against (b3483, Rex Beta's `Tab Icon Count`): the page's row and the search's table share them. The line says what the number
+/// counts, in the page's one sentence (no full stop, no more than 72 letters); the words are what a person looks for the pile of cards on a tab by.
+pub(super) const TAB_ICON_COUNT_ABOUT: &str = tr_const!("How many pane icons a tab shows at the most");
+pub(super) const TAB_ICON_COUNT_WORDS: &str =
+    "tab icon count how many icons pane icons panes in a tab stack pile cards card show shows most least one two three four five strip list sidebar vertical horizontal pinned chip overview plus more rest";
 /// What the row `Agent icons` says under its title, and what the search matches it against (`build201_tabs_calm` t2, A667: he looked for the stack of cards and found no setting; A681 of 2026-11-09 made
 /// it two looks, Plain and Colour, and the stack is in both, so there is no switch for it and the line says what each look is, in the page's one sentence: no full stop, no more than 72 letters). The
 /// page's row and the search's table share both, and the words are the ones a person looks for the stack by (`stack`, `stacked`, `pile`, `cards`, `tabs`, `more`) as well as what the row has always
@@ -454,10 +467,16 @@ impl SettingsView {
             Pick::TabIconColour,
             cx,
         );
-        // How a pane that has no agent in it is drawn on its tab: as its program, as one quiet prompt, or as its program in the accent of the look (b3173).
+        // How a pane that has no agent in it is drawn on its tab: as its program, as one quiet prompt, as its program in the accent of the look (b3173), or in the text colour of the Terminal (b3482).
+        // Four words are a chip and a list under it (`controls::SELECT_FROM`), as `Tab icon colour` is.
         let shell_icons = self.segments(
             "shell-icons",
-            &[(tr!("Drawn"), config::ShellIcons::Drawn), (tr!("Plain"), config::ShellIcons::Plain), (tr!("Themed"), config::ShellIcons::Themed)],
+            &[
+                (tr!("Drawn"), config::ShellIcons::Drawn),
+                (tr!("Plain"), config::ShellIcons::Plain),
+                (tr!("Themed"), config::ShellIcons::Themed),
+                (tr!("Ink"), config::ShellIcons::Ink),
+            ],
             config.shell_icons,
             Pick::ShellIcons,
             cx,
@@ -468,6 +487,24 @@ impl SettingsView {
             &[(tr!("Calm"), config::FileIcons::Calm), (tr!("Colour"), config::FileIcons::Colour)],
             config.file_icons,
             Pick::FileIcons,
+            cx,
+        );
+        // Whether a tab draws the mark of how its agent stands (`tab_status`, b3179): on until the file says otherwise.
+        let tab_status = self.switch("tab-status", config.tab_status, Pick::TabStatus, cx);
+        // Which colour the pictures on the tab icons are drawn in, where an icon shows its colour (`tab_icon_tint`, b3324): as they were, the accent of the look, or the text colour of the Terminal.
+        let tab_icon_tint = self.segments(
+            "tab-icon-tint",
+            &[(tr!("Off"), config::TabIconTint::Off), (tr!("Accent"), config::TabIconTint::Accent), (tr!("Terminal"), config::TabIconTint::Terminal)],
+            config.tab_icon_tint,
+            Pick::TabIconTint,
+            cx,
+        );
+        // How many pane icons a tab shows at the most (`tab_icon_count`, b3483): a step down and a step up, with `3`, the stack a tab has always had, to begin with.
+        let tab_icon_count = self.stepper(
+            "tab-icon-count",
+            config.tab_icon_count.shown(),
+            (config.tab_icon_count.0 > config::TabIconCount::LEAST).then(|| Pick::TabIconCount(config.tab_icon_count.stepped(false).0)),
+            (config.tab_icon_count.0 < config::TabIconCount::MOST).then(|| Pick::TabIconCount(config.tab_icon_count.stepped(true).0)),
             cx,
         );
         // What stands behind the room of an empty Thread: the field of letters that moves while the person is there, the plain ground, or a picture of code (`backdrops::all` is the one
@@ -685,6 +722,12 @@ impl SettingsView {
             self.row(super::rail_page::SHELL_ROW.0, super::rail_page::SHELL_ROW.1, super::rail_page::SHELL_ROW.2, shell_icons),
             // The icons of the other two lists stand beside the icons of the tabs: Calm is what they always were (build148).
             self.row(tr!("File icons"), tr!(FILE_ICONS_ABOUT), FILE_ICONS_WORDS, file_icons),
+            // The marks on the tabs go after the icons they are drawn at the corner of (b3179).
+            self.row(tr!("Show activity in tabs"), tr!(TAB_STATUS_ABOUT), TAB_STATUS_WORDS, tab_status),
+            // The colour of the pictures on the tab icons, after the marks on them (b3324).
+            self.row(tr!("Tab icon tint"), tr!(TAB_ICON_TINT_ABOUT), TAB_ICON_TINT_WORDS, tab_icon_tint),
+            // How many pane icons a tab shows, the last row of the card of the icons: what the pile of cards is made of, after the colour of the pictures on them (b3483).
+            self.row(tr!("Tab icon count"), tr!(TAB_ICON_COUNT_ABOUT), TAB_ICON_COUNT_WORDS, tab_icon_count),
             Item::Heading(tr!("Tab list")),
             self.row(
                 tr!("Tab details"),

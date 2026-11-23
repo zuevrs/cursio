@@ -439,6 +439,7 @@ impl Workspace {
             Command::ToggleListModel if self.config.list_rows.shows_model() => while_on(command, entry).showing(Show::On),
             Command::ToggleFileIcons if self.config.file_icons == crate::config::FileIcons::Colour => while_on(command, entry).showing(Show::On),
             Command::ToggleOnlyOnline if self.config.computers_only_online => while_on(command, entry).showing(Show::On),
+            Command::ToggleTabStatus if self.config.tab_status => while_on(command, entry).showing(Show::On),
             Command::ToggleActivity if self.sidebar.activity => while_on(command, entry).showing(Show::On),
             // The row that puts the floats away brings them back while none is drawn and a press of it put some away: the title says which a press does (b2272).
             Command::MinimizeAllFloatingPanes if self.tabs.get(self.active).is_some_and(|tab| self.float.all_can_come_back(tab.id)) => while_on(command, entry),

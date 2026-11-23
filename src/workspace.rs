@@ -1315,6 +1315,12 @@ mod sidebar_pull_tests;
 // The look of the window keeps the caps on the Worktrees of Tasks (`b3715`, `auto_clean.rs`; the rule is `worktree/cap.rs`): a cap that is set takes the Worktree used longest ago, in one line.
 #[cfg(all(test, feature = "offscreen"))]
 mod auto_cap_tests;
+// `tab_status` (b3179) in a window: with it off no tab draws the mark of how its agent stands, the head of a pane still does.
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_status_tests;
+// `tab_icon_count` (b3483) in a window: the strip, the list, the pinned chip and the overview's corner draw as many cards as it says, and `+N` for the rest.
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_icon_count_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

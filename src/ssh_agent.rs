@@ -125,6 +125,7 @@ thread_local! {
 
 /// Makes `apply` use this choice and this custom path until the guard is dropped (a pass or a panic alike).
 #[cfg(test)]
+#[cfg_attr(not(unix), allow(dead_code))] // its one user is the test of the ssh that a computer starts, which is for a Unix
 pub(crate) fn choice_in_test(choice: Choice, custom: &str) -> ChoiceInTest {
     CHOICE_IN_TEST.with(|said| *said.borrow_mut() = Some((choice, custom.to_string())));
     ChoiceInTest
@@ -142,6 +143,7 @@ impl Drop for ChoiceInTest {
 
 /// Makes `mac_socket` say this on the thread of the test.
 #[cfg(test)]
+#[cfg_attr(not(unix), allow(dead_code))] // as `choice_in_test`
 pub fn say_mac_in_test(socket: Option<&str>) {
     MAC_IN_TEST.with(|said| *said.borrow_mut() = socket.map(str::to_string));
 }

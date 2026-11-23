@@ -76,9 +76,38 @@ fn put(marks: u8) {
     SHOWN.with(|shown| shown.set(marks));
 }
 
-/// The marks that the grid says are shown, as the settings of a window have them: what `fires` says of the Mark cell of each state.
+/// Whether a tab draws its mark at all (`tab_status`, b3179): on until the config says `false`, as a tab has always drawn it. Kept as the grid's number is, for the whole program and a number of its own
+/// for each test thread, because the places that draw a tab are many.
+#[cfg(not(test))]
+static ON_TABS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+#[cfg(test)]
+thread_local! {
+    static ON_TABS: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+fn on_tabs() -> bool {
+    #[cfg(not(test))]
+    {
+        ON_TABS.load(std::sync::atomic::Ordering::Relaxed)
+    }
+    #[cfg(test)]
+    {
+        ON_TABS.with(|on| on.get())
+    }
+}
+
+fn put_on_tabs(on: bool) {
+    #[cfg(not(test))]
+    ON_TABS.store(on, std::sync::atomic::Ordering::Relaxed);
+    #[cfg(test)]
+    ON_TABS.with(|kept| kept.set(on));
+}
+
+/// The marks that the grid says are shown, and whether the tabs draw theirs, as the settings of a window have them: what `fires` says of the Mark cell of each state, and `tab_status`.
 pub fn set(config: &Config) {
     put(STATES.iter().filter(|state| fires(**state, Way::Mark, config)).fold(0, |marks, state| marks | bit(*state)));
+    put_on_tabs(config.tab_status);
 }
 
 /// Whether the mark of this state is drawn.
@@ -89,6 +118,12 @@ pub fn shows(status: Status) -> bool {
 /// The mark as it is drawn: none where the grid turned that state's mark off.
 pub fn keep(status: Option<Status>) -> Option<Status> {
     status.filter(|status| shows(*status))
+}
+
+/// The mark as a TAB draws it (the strip, the list at the side and the chip of a folded project): `keep`, and none at all where `tab_status` is off. The head of a pane, the rail, the park and the ring of a pane
+/// are no tabs: they ask `keep` and keep their marks.
+pub fn keep_on_tab(status: Option<Status>) -> Option<Status> {
+    keep(status).filter(|_| on_tabs())
 }
 
 /// `Status::of`, as it is drawn.

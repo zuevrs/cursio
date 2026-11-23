@@ -61,7 +61,7 @@ fn blank(query: &str) -> bool {
 /// made small into more than one), the whole line.
 fn places_in(matcher: &Matcher, text: &str) -> Vec<Range<usize>> {
     let spans = matcher.spans(text);
-    if spans.is_empty() && matcher.says(text) { vec![0..text.len()] } else { spans }
+    if spans.is_empty() && matcher.says(text) { std::iter::once(0..text.len()).collect() } else { spans }
 }
 
 /// A byte place of the text as it is stored, as the row that draws it has it: each tab before it became four spaces.

@@ -30,7 +30,9 @@ fn the_choice_stands_after_the_shell_icons_says_what_colour_does_and_a_press_pic
     assert!(detail.contains("Colour") && detail.contains("type") && detail.contains("Changes"), "{detail}");
     let (picked, _listening) = listen(cx, &view);
     let boxes = scrolled_to(cx, handle, &view, "settings-file-icons-colour");
-    let (shell, calm, colour) = (boxes.at("shell-icons-plain"), boxes.at("settings-file-icons-calm"), boxes.at("settings-file-icons-colour"));
+    // MENDED to the new fact (b3482): the choice of the shell icons has four words and is a chip and a list under it, so what the choice of the file icons stands under is the chip (it was the box of the word `Plain`
+    // of three segments side by side).
+    let (shell, calm, colour) = (boxes.at("select-shell-icons"), boxes.at("settings-file-icons-calm"), boxes.at("settings-file-icons-colour"));
     assert!(shell.bottom() <= calm.y + 1.0 && calm.x < colour.x, "the choice is under the shell icons': {shell:?} {calm:?} {colour:?}");
     assert!(calm.h >= crate::controls::HIT - 1.0, "the control is as tall to press as the others of its kind: {calm:?}");
     click(cx, handle, "settings-file-icons-colour");

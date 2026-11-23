@@ -397,6 +397,14 @@ impl Workspace {
             // The icons of the tabs show their colour as the rule says (`mark::colour_shows`).
             cx.notify();
         }
+        if new.tab_icon_tint != old.tab_icon_tint {
+            // The pictures on the tab icons are drawn in the colour the tint says, or in their own, from the next frame (`widgets::card_painted`; the shell has set it).
+            cx.notify();
+        }
+        if new.tab_icon_count != old.tab_icon_count {
+            // Every tab draws as many cards as the count says, from the next frame (`mark::stack::count`; the shell has set it), and the chip of a pinned tab is as wide as its stack.
+            cx.notify();
+        }
         if new.tabs_fill != old.tabs_fill {
             // The tabs of the strip stretch to share its room, or are as wide as their names need (`tabs::fill_width`).
             cx.notify();
@@ -409,6 +417,10 @@ impl Workspace {
         if new.tab_bounce != old.tab_bounce {
             // Turned off, a hop that is in the air ends at once; turned on, the next turn that ends in a tab behind begins one.
             self.sidebar.bounces.clear();
+            cx.notify();
+        }
+        if new.tab_status != old.tab_status {
+            // The tabs are drawn with the mark of how their agent stands, or with none, from the next frame (`notify::marks::keep_on_tab`; the shell has set it).
             cx.notify();
         }
         if new.thread_background != old.thread_background {

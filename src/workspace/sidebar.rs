@@ -1350,9 +1350,9 @@ impl Workspace {
                 move || format!("side-close-{ix}"),
             )))
         });
-        // The `+N` for the agents that the pile has no card for (a tab of more than three), quiet at the end of the title's line as the strip says it after its stack
-        // (`tab_stack::more_label`, b992); a tab of three or fewer says nothing here.
-        let more = mark::stack::more_words(row.panes)
+        // The `+N` for the agents that the pile has no card for (a tab of more than the list holds: three at the most, fewer where `tab_icon_count` says so), quiet at the end of the title's line as the
+        // strip says it after its stack (`tab_stack::more_label`, b992); a tab that has a card for each agent says nothing here.
+        let more = mark::stack::more_words(mark::stack::LIST, row.panes)
             .map(|words| probe::named(super::tab_stack::more_label(words, theme), move || format!("side-more-{ix}")));
         // The pull request of the branch the tab's Thread works on, as its number and what its checks come to (`#42 ✓`), quiet at the end of the title's line:
         // it is how a row says that the work has gone to review, and whether it is green, without the card being opened (`tab_facts::pane_pr`).

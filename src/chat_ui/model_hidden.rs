@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 /// row has leaves out nothing.
 pub(super) fn leave_out(control: &mut chat_options::ModelControl, hidden: &[String]) {
     if !hidden.is_empty() {
-        control.rows.retain(|row| row.current || !hidden.iter().any(|value| *value == row.value));
+        control.rows.retain(|row| row.current || !hidden.contains(&row.value));
     }
 }
 

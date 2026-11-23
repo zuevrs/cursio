@@ -1,7 +1,8 @@
 //! The stack of cards that stands for the panes of a tab (`build147`, t3: ONE component for the strip, the pinned chip, the vertical list and the corner of
 //! an overview card, as Rex Beta and MonoCode draw it). The tab's front card is the pane that has the keyboard; the cards behind it are the other panes, each
 //! one `peek` further to the right and `SHRINK` smaller on each axis, whole and opaque, with a rim of their own and a ground a shade deeper (`stack_card::DEEPER`).
-//! A tab of more than three panes draws three cards and a quiet `+N` for the rest (`more_words`).
+//! A tab of more panes than the count (`count`, `tab_icon_count`, b3483: three until the file says another number, up to five) draws that many cards and a quiet `+N` for the rest
+//! (`more_words`); a place that has not the room for so many (the list at the side has room for three, `Shape::room`) draws what it has room for and says `+N` for the rest.
 //!
 //! This file is the GEOMETRY of a stack and the box that holds it. What a card is made of is `widgets::stack_card`; how one card is drawn is
 //! `widgets::tile_card`; what a press on a card does is the caller's (the strip's front card and its slivers, `workspace/bar.rs`; the list and the overview
@@ -11,53 +12,95 @@ use crate::scale::px;
 use crate::widgets::{self, Place};
 use gpui_kit::{Div, Styled, div};
 
-/// How many cards are drawn for a tab: Rex and MonoCode both draw three, and a fourth would be a card that nobody can tell from the third.
+/// How many cards are drawn for a tab until the file says otherwise (`tab_icon_count`): Rex and MonoCode both draw three, and the stack has always had three. It is also
+/// all that a row of the list at the side has room for.
 pub const MOST: usize = 3;
+
+/// The most cards that any place has room for (b3483; Rex Beta's strip shows up to five pane icons): what the strip, the pinned chip and the overview's corner can hold, and the
+/// largest number that `tab_icon_count` says.
+pub const WIDEST: usize = 5;
+const _: () = assert!(WIDEST as i32 == crate::config::TabIconCount::MOST, "the widest stack is the most that `tab_icon_count` says");
+const _: () = assert!(MOST as i32 == 3 && MOST <= WIDEST, "the stack that every tab has always had is three, and it fits where five do");
 
 /// How much smaller each card behind is, on each axis: Rex's heights fall about 2 and then 1, MonoCode's by 2 each; the card shrinks about its middle.
 pub const SHRINK: f32 = 2.0;
 
-/// How a stack is shaped in one place: the front card's width and height, and how far each card behind peeks out to the right of the one before it.
+/// How a stack is shaped in one place: the front card's width and height, how far each card behind peeks out to the right of the one before it, and the most cards the place has room for.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shape {
     pub w: f32,
     pub h: f32,
     pub peek: f32,
+    /// The most cards this place can hold, whatever `count` says (b3483): along the top a card is `peek` more, and five fit; in the list the mark's column holds three.
+    pub room: usize,
 }
 
 /// The strip, the pinned chip, the list of all tabs and the overview's corner mark: a card a touch wider than tall (24 x 20, MonoCode's own; Rex's is 1.3), and
 /// a peek of 5 (Rex's right edges stand 5 and 6 apart; MonoCode's is 4). Three cards are 34 wide.
-pub const STRIP: Shape = Shape { w: 24.0, h: 20.0, peek: 5.0 };
+pub const STRIP: Shape = Shape { w: 24.0, h: 20.0, peek: 5.0, room: WIDEST };
 
 /// The vertical list: the row's mark column is 20 wide and the title stands at 42 whatever the mark is (`sidebar::MARK_COLUMN`), so the front card is 20 x 20
 /// and the pile peeks 3: 12 + 20 + 2 x 3 = 38, four points before the title, and no row grows or moves its text for a stack. It peeked 4 and stood two points before
 /// the title, where the last card touched the title's first letter (b991: at 3 and 5 agents); the room is taken from the peek and not from the row's gap, so that
 /// no other row's mark or title moves.
-pub const LIST: Shape = Shape { w: 20.0, h: 20.0, peek: 3.0 };
+pub const LIST: Shape = Shape { w: 20.0, h: 20.0, peek: 3.0, room: MOST };
 
-/// How many cards are drawn for a tab of `panes` panes.
-pub fn shown(panes: usize) -> usize {
-    panes.min(MOST)
+/// How many cards a tab shows at the most, as `tab_icon_count` says it (b3483): kept as `mark::set_shell_icons` is, so that the strip, the list, the pinned chip and the overview's corner follow it without
+/// being handed it, and a test has one for each thread. Three until the window says otherwise.
+#[cfg(not(test))]
+static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(MOST);
+
+#[cfg(test)]
+std::thread_local! {
+    static COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(MOST) };
+}
+
+/// The window says what the file says, when it starts and whenever the file changes: a number from one to `WIDEST`, and the nearest end of them for another.
+pub fn set_count(cards: usize) {
+    let cards = cards.clamp(1, WIDEST);
+    #[cfg(not(test))]
+    COUNT.store(cards, std::sync::atomic::Ordering::Relaxed);
+    #[cfg(test)]
+    COUNT.with(|slot| slot.set(cards));
+}
+
+/// How many cards a tab shows at the most, before the room of a place is asked.
+pub fn count() -> usize {
+    #[cfg(not(test))]
+    let cards = COUNT.load(std::sync::atomic::Ordering::Relaxed);
+    #[cfg(test)]
+    let cards = COUNT.with(std::cell::Cell::get);
+    cards.clamp(1, WIDEST)
+}
+
+/// How many cards a place of this `shape` holds at the most: what the person chose, and no more than the place has room for.
+fn room(shape: Shape) -> usize {
+    count().min(shape.room)
+}
+
+/// How many cards are drawn for a tab of `panes` panes in a place of this `shape`.
+pub fn shown(shape: Shape, panes: usize) -> usize {
+    panes.min(room(shape))
 }
 
 /// How many cards stand behind the front one.
-pub fn behind(panes: usize) -> usize {
-    shown(panes).saturating_sub(1)
+pub fn behind(shape: Shape, panes: usize) -> usize {
+    shown(shape, panes).saturating_sub(1)
 }
 
 /// How many panes the cards do not stand for: what the quiet `+N` says.
-pub fn more(panes: usize) -> usize {
-    panes.saturating_sub(MOST)
+pub fn more(shape: Shape, panes: usize) -> usize {
+    panes.saturating_sub(room(shape))
 }
 
-/// What a tab says after its stack when it has more panes than cards: `+N` for N panes more than three, nothing otherwise.
-pub fn more_words(panes: usize) -> Option<String> {
-    (more(panes) > 0).then(|| format!("+{}", more(panes)))
+/// What a tab says after its stack when it has more panes than cards: `+N` for N panes more than the place holds, nothing otherwise.
+pub fn more_words(shape: Shape, panes: usize) -> Option<String> {
+    (more(shape, panes) > 0).then(|| format!("+{}", more(shape, panes)))
 }
 
 /// How wide the box of a stack of `panes` panes is: the front card and the peek of each card behind. A tab of no panes has no box.
 pub fn width(shape: Shape, panes: usize) -> f32 {
-    if panes == 0 { 0.0 } else { shape.w + shape.peek * behind(panes) as f32 }
+    if panes == 0 { 0.0 } else { shape.w + shape.peek * behind(shape, panes) as f32 }
 }
 
 /// One card of a stack: how many cards are in front of it (`depth`, 0 is the front), where its box stands in the stack's box, and the `Place` that
@@ -81,7 +124,7 @@ impl Slot {
 /// The cards of a stack of `panes` panes in the order they are painted: the one farthest behind first, the front one last (so that it lies over the rest).
 pub fn slots(shape: Shape, panes: usize) -> Vec<Slot> {
     let radius = widgets::tile_corner(shape.h);
-    (0..shown(panes))
+    (0..shown(shape, panes))
         .rev()
         .map(|depth| {
             let k = depth as f32;

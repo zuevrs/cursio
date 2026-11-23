@@ -336,3 +336,166 @@ fn a_hostile_width_cannot_break_the_rule() {
     drawer.point(Some((f32::NAN, f32::NAN)));
     assert!(!drawer.settle(&plain(), t0), "a pointer with no place is nowhere");
 }
+
+// ---- the peek (b3171): `Reveal the tabs` of `tabs_hide = "hidden"` ----------------------------------------------------------------------------------
+
+/// A drawer that a peek brought at `t0`, with the pointer nowhere.
+fn peeked(t0: Instant) -> Drawer {
+    let mut drawer = Drawer::default();
+    drawer.peek(t0);
+    assert!(drawer.settle(&plain(), t0), "the peek brings it");
+    drawer
+}
+
+#[test]
+fn a_peek_is_up_for_its_time_and_goes_by_itself() {
+    let t0 = Instant::now();
+    let mut drawer = peeked(t0);
+    assert_eq!(drawer.cause(), Some(Cause::Peek));
+    assert!(PEEK >= ms(2000) && PEEK <= ms(5000), "a few seconds: long enough to read the tabs and reach one, short enough not to lie over the panes");
+    assert!(drawer.settle(&plain(), t0 + PEEK - ms(1)), "up until its time is over");
+    assert!(!drawer.settle(&plain(), t0 + PEEK), "and gone when it is");
+    assert!(!drawer.is_up());
+    assert_eq!(drawer.cause(), None);
+    assert!(!drawer.settle(&plain(), t0 + PEEK * 3), "it does not come back by itself");
+}
+
+#[test]
+fn the_clock_of_a_peek_is_what_is_left_of_its_time() {
+    let t0 = Instant::now();
+    let mut drawer = peeked(t0);
+    assert_eq!(drawer.leaves_in(t0), Some(PEEK));
+    assert_eq!(drawer.leaves_in(t0 + ms(1000)), Some(PEEK - ms(1000)));
+    assert_eq!(drawer.leaves_in(t0 + PEEK * 2), Some(Duration::ZERO), "a time that is over is no time left");
+    assert!(!drawer.settle(&plain(), t0 + PEEK));
+    assert_eq!(drawer.leaves_in(t0 + PEEK), None, "no clock runs for a drawer that is down");
+}
+
+#[test]
+fn a_pointer_that_comes_into_a_peek_makes_it_the_pointers_and_it_goes_400_ms_after_the_pointer_has_left() {
+    let t0 = Instant::now();
+    let mut drawer = peeked(t0);
+    drawer.point(Some((100.0, 300.0)));
+    assert!(drawer.settle(&plain(), t0 + ms(1)));
+    assert_eq!(drawer.cause(), Some(Cause::Pointer), "what the pointer is in is the pointer's");
+    assert!(drawer.settle(&plain(), t0 + PEEK * 10), "the pointer is in it: the time of the peek is not counted any more");
+    assert_eq!(drawer.leaves_in(t0 + PEEK * 10), None, "and no clock runs while it is in");
+    let later = t0 + PEEK * 10;
+    drawer.point(Some((600.0, 300.0)));
+    assert!(drawer.settle(&plain(), later), "the moment it leaves it is still there");
+    assert!(drawer.settle(&plain(), later + LEAVE - ms(1)));
+    assert!(!drawer.settle(&plain(), later + LEAVE), "and it goes 400 ms after, as the drawer of `auto` does");
+}
+
+#[test]
+fn a_pointer_in_the_margin_or_outside_a_peek_leaves_it_to_its_time() {
+    let t0 = Instant::now();
+    let mut drawer = peeked(t0);
+    // The strip's reach has a margin past the row; a peek only turns into the pointer's drawer for a pointer that is IN it.
+    let strip = Moment { reach: Reach { edge: 0.0, margin: 12.0, leave: Duration::ZERO }, ..plain() };
+    drawer.point(Some((WIDTH + 6.0, 300.0)));
+    assert!(drawer.settle(&strip, t0 + ms(1)));
+    assert_eq!(drawer.cause(), Some(Cause::Peek), "the margin keeps what the pointer brought and is not the drawer");
+    drawer.point(None);
+    assert!(drawer.settle(&strip, t0 + PEEK - ms(1)), "a pointer that is not in the window does not end it");
+    assert!(!drawer.settle(&strip, t0 + PEEK));
+}
+
+#[test]
+fn something_that_holds_the_drawer_makes_a_peek_the_pointers_and_it_goes_when_the_hold_is_let_go() {
+    let t0 = Instant::now();
+    let mut drawer = peeked(t0);
+    let held = Moment { held: true, ..plain() };
+    drawer.point(Some((600.0, 300.0)));
+    assert!(drawer.settle(&held, t0 + PEEK * 2), "a menu of a tab is open: the time of the peek does not take the drawer from under it");
+    assert_eq!(drawer.cause(), Some(Cause::Pointer));
+    let later = t0 + PEEK * 3;
+    assert!(drawer.settle(&held, later));
+    assert!(drawer.settle(&plain(), later), "the menu is closed and the pointer is away: the 400 ms begin");
+    assert!(!drawer.settle(&plain(), later + LEAVE));
+}
+
+#[test]
+fn escape_and_a_press_in_a_pane_put_a_peek_away_at_once_and_a_press_in_it_does_not() {
+    let t0 = Instant::now();
+    let mut drawer = peeked(t0);
+    drawer.put_away(&plain());
+    assert!(!drawer.settle(&plain(), t0 + ms(1)), "Escape");
+    assert_eq!(drawer.leaves_in(t0 + ms(1)), None, "and no time of the peek is left to run");
+    let mut drawer = peeked(t0);
+    drawer.point(Some((600.0, 300.0)));
+    drawer.press(&plain());
+    assert!(!drawer.settle(&plain(), t0 + ms(1)), "a press in a pane");
+    // A press on the drawer itself is its own, and it was the pointer that was in it already.
+    let mut drawer = peeked(t0);
+    drawer.point(Some((100.0, 300.0)));
+    drawer.press(&plain());
+    assert!(drawer.settle(&plain(), t0 + ms(1)));
+}
+
+#[test]
+fn a_hand_is_not_taken_by_the_time_of_a_peek_and_a_peek_does_not_take_a_hands_drawer() {
+    let t0 = Instant::now();
+    // A peek that a hand then asks for stays: the hand's drawer has no time.
+    let mut drawer = peeked(t0);
+    drawer.bring();
+    assert_eq!(drawer.cause(), Some(Cause::Hand));
+    assert!(drawer.settle(&plain(), t0 + PEEK * 5));
+    assert_eq!(drawer.leaves_in(t0 + PEEK * 5), None);
+    // A peek asked for while a hand's drawer is up is a look at what is on show already.
+    let mut drawer = Drawer::default();
+    drawer.bring();
+    drawer.peek(t0);
+    assert_eq!(drawer.cause(), Some(Cause::Hand));
+    assert!(drawer.settle(&plain(), t0 + PEEK * 5));
+    // And the one the pointer brought is left as it is.
+    let mut drawer = brought(t0);
+    drawer.peek(t0);
+    assert_eq!(drawer.cause(), Some(Cause::Pointer));
+}
+
+#[test]
+fn a_peek_asked_for_again_while_it_is_up_begins_again() {
+    let t0 = Instant::now();
+    let mut drawer = peeked(t0);
+    drawer.peek(t0 + ms(2000));
+    assert!(drawer.settle(&plain(), t0 + ms(2000) + PEEK - ms(1)));
+    assert!(!drawer.settle(&plain(), t0 + ms(2000) + PEEK));
+}
+
+#[test]
+fn a_peek_has_nothing_to_show_in_a_window_with_no_room_or_one_that_something_covers() {
+    let t0 = Instant::now();
+    for moment in [Moment { width: 0.0, ..plain() }, Moment { covered: true, ..plain() }] {
+        let mut drawer = Drawer::default();
+        drawer.peek(t0);
+        assert!(!drawer.settle(&moment, t0), "{moment:?}");
+        assert!(!drawer.settle(&plain(), t0 + ms(1)), "a peek that was let go of is not waiting to come back");
+    }
+}
+
+#[test]
+fn an_edge_of_no_depth_brings_nothing_and_leaves_the_rest_of_the_rule_as_it_is() {
+    let t0 = Instant::now();
+    // `tabs_hide = "hidden"`: the edge that brings the drawer has no depth, so a pointer at it (or anywhere) brings nothing.
+    let hidden = Moment { reach: Reach { edge: 0.0, ..Reach::LIST }, ..plain() };
+    for (x, y) in [(0.0, 300.0), (2.0, 300.0), (5.9, 900.0)] {
+        let mut drawer = Drawer::default();
+        drawer.point(Some((x, y)));
+        assert!(!drawer.settle(&hidden, t0), "the pointer at ({x}, {y}) brings nothing");
+    }
+    // A put-away at such a place does not latch the edge: there is none to latch.
+    let mut drawer = Drawer::default();
+    drawer.point(Some((2.0, 300.0)));
+    drawer.bring();
+    drawer.put_away(&hidden);
+    drawer.point(Some((300.0, 300.0)));
+    drawer.point(Some((2.0, 300.0)));
+    assert!(!drawer.settle(&hidden, t0 + ms(1)));
+    // What a hand brought is read as it is with `auto`: a press outside it puts it away.
+    let mut drawer = Drawer::default();
+    drawer.bring();
+    drawer.point(Some((600.0, 300.0)));
+    drawer.press(&hidden);
+    assert!(!drawer.settle(&hidden, t0 + ms(2)));
+}
