@@ -1,0 +1,130 @@
+//! What the strip of tabs keeps from one frame to the next for the two things that follow a chip: the rubber band that holds a carried chip with the strip
+//! (b3337, `tabs::band`) and the plate that glides to the tab picked (b3313, `model::plate`). The strip is drawn through `&self`, so what it keeps is in
+//! cells that the chips' closures and canvases share.
+
+use super::*;
+use crate::design;
+use crate::sidebar::plate::Spot;
+use crate::tabs::band::Reach;
+use gpui_kit::{Bounds, ContentMask, Corners, Pixels, fill, linear_color_stop, linear_gradient, size};
+
+#[derive(Default)]
+pub(super) struct StripMoves {
+    /// The box that the pinned chips take, in the window's own points, as the last frame that drew them found it: none while no tab is pinned.
+    pins: Cell<Option<Bounds<Pixels>>>,
+    /// Where the chip of the tab in front stands in this frame, found while the frame is laid out (the plate's canvas forgets the last one first, and is drawn after
+    /// every chip is placed).
+    picked: Cell<Option<Bounds<Pixels>>>,
+    /// The tab whose chip wears the plate in this frame, if one does: told by the chips as they are made. A pinned chip and a chip that was chosen with others keep a
+    /// pill of their own, and so does the chip of a tab that is carried out of the row.
+    front: Cell<Option<u64>>,
+    /// The plate as the frames before left it.
+    plate: super::sidebar::PlateMemory,
+}
+
+impl StripMoves {
+    /// The window is drawn once more (`PlateMemory::pass`).
+    pub(super) fn pass(&self) {
+        self.plate.pass();
+    }
+
+    /// The frame is about to make the chips: no chip wears the plate yet.
+    pub(super) fn begin(&self) {
+        self.front.set(None);
+    }
+
+    /// The tab whose chip wears the plate is told, and where the plate is on its way the chip keeps the look of one that is pointed at until it has come (`still`).
+    pub(super) fn wear(&self, tab: u64) {
+        self.front.set(Some(tab));
+    }
+
+    /// No tab is pinned in this frame: there is no row of pinned chips to be held with.
+    pub(super) fn no_pins(&self) {
+        self.pins.set(None);
+    }
+
+    /// Whether the plate is still on its way to the chip that it will wear.
+    pub(super) fn flying(&self) -> bool {
+        self.plate.flying()
+    }
+
+    /// Where a chip that is carried from the strip is held with (`tabs::band`): the strip's box, taken back to the first pinned chip where there are some (the pinned tabs
+    /// are one row with the others, and a tab carried from either is carried among both). The box reaches the room that the strip's shadows have past its tabs
+    /// (`SHADOW_ROOM`) at each end, which is as far as the strip's own clip goes.
+    pub(super) fn reach(&self, strip: &ScrollHandle) -> Option<Reach> {
+        let view = strip.bounds();
+        let left = self.pins.get().map_or(view.origin.x, |pins| pins.origin.x.min(view.origin.x));
+        Reach::of_row(f32::from(left), f32::from(view.origin.y), f32::from(view.origin.x + view.size.width - left), f32::from(view.size.height))
+    }
+}
+
+/// A canvas that takes no room: it gives the box of what it is in to `give` while the frame is laid out.
+fn measuring(give: impl Fn(Bounds<Pixels>) + 'static) -> gpui_kit::AnyElement {
+    canvas(move |bounds, _, _| give(bounds), |_, _, _, _| {}).absolute().size_full().into_any_element()
+}
+
+impl Workspace {
+    /// The row of the pinned chips measures itself, for `StripMoves::reach`.
+    pub(super) fn measure_pins(&self) -> gpui_kit::AnyElement {
+        let moves = self.strip_moves.clone();
+        measuring(move |bounds| moves.pins.set(Some(bounds)))
+    }
+
+    /// The chip of the tab in front, which wears the plate, measures itself: the plate lies where this frame has put it.
+    pub(super) fn measure_picked(&self) -> gpui_kit::AnyElement {
+        let moves = self.strip_moves.clone();
+        measuring(move |bounds| moves.picked.set(Some(bounds)))
+    }
+
+    /// The plate under the chips (b3313): the pill of the picked tab is ONE piece, painted under the chips as the list's plate is, which glides to the chip of the tab
+    /// picked (`model::plate`) and not a pill that each chip draws, which jumped from chip to chip. It is the first child of the strip's box, so every chip is drawn over it,
+    /// and it takes no press. It is painted, not laid out: where a chip stands is only known once the chips are placed, and a plate that was put where the frame before
+    /// found it would trail the chips by a frame while the strip moves. The canvas forgets the last chip in its own prepaint, which comes before the chips'.
+    pub(super) fn strip_plate(&self) -> gpui_kit::AnyElement {
+        let moves = &self.strip_moves;
+        let (front, theme, scroll) = (moves.front.get(), self.theme, self.tab_scroll.clone());
+        let (forget, draw) = (moves.clone(), moves.clone());
+        canvas(
+            move |_, _, _| forget.picked.set(None),
+            move |_, (), window, _| draw.paint_plate(front, &scroll, &theme, window),
+        )
+        .absolute()
+        .size_full()
+        .into_any_element()
+    }
+}
+
+impl StripMoves {
+    /// The plate of this frame: told where the chip in front stands, it follows (`Plate::follow`), and is painted as the pill of a picked chip is (`design::picked_look`).
+    fn paint_plate(&self, front: Option<u64>, scroll: &ScrollHandle, theme: &Theme, window: &mut Window) {
+        let (view, slid) = (scroll.bounds(), scroll.offset().x);
+        let chip = self.picked.get();
+        // The chip's place in points from where the strip's row begins: what a scroll does not change, so that a strip that is scrolled moves the plate with its chips and
+        // only a different tab glides. `Spot` is a place on a line, its `top` the near end and its `height` the length, here along the row.
+        let chosen = front.zip(chip).map(|(tab, chip)| {
+            let at = crate::scale::design(f32::from(chip.origin.x - view.origin.x - slid));
+            (tab, Spot::new(at, crate::scale::design(f32::from(chip.size.width))))
+        });
+        let now = widgets::now();
+        let plate = self.plate.step(chosen, now);
+        if plate.is_some_and(|plate| plate.wants_frame(now)) {
+            window.request_animation_frame();
+        }
+        let (Some(plate), Some(chip)) = (plate, chip) else {
+            return;
+        };
+        let spot = plate.drawn(now);
+        let left = view.origin.x + slid + gpui_kit::px(crate::scale::lens(spot.top));
+        let bounds = Bounds::new(point(left, chip.origin.y), size(gpui_kit::px(crate::scale::lens(spot.height)), chip.size.height));
+        let look = design::picked_look(theme);
+        let corner = gpui_kit::px(crate::scale::lens(design::capsule_corner(crate::scale::design(f32::from(chip.size.height)))));
+        let corners = Corners::all(corner);
+        let shade = linear_gradient(180.0, linear_color_stop(look.top, 0.0), linear_color_stop(look.bottom, 1.0));
+        // Inside what the strip clips to, as the pill of a chip was: the strip's edge cuts it where it cuts the chips.
+        window.with_content_mask(Some(ContentMask { bounds: view }), |window| {
+            window.paint_drop_shadows(bounds, corners, &[look.shadow]);
+            window.paint_quad(gpui_kit::PaintQuad { corner_radii: corners, ..fill(bounds, shade) });
+        });
+        crate::probe::note("tab-plate", bounds);
+    }
+}

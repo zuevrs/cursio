@@ -26,6 +26,19 @@ impl Workspace {
         badges.iter().map(|badge| self.tab_in_colour(ix, Some(badge.pane) == focused)).collect()
     }
 
+    /// What the program of each pane of a stack says of how far it has got (`progress.rs`), in the order of `badges`: none for a pane whose program says nothing. The working mark of the
+    /// notification grid is the switch of this whole family, the ring and the dots alike: both stand for work that nothing else on the tab tells, so a person who turned that mark off has neither.
+    fn stack_progress(&self, badges: &[Badge], cx: &gpui_kit::App) -> Vec<Option<crate::progress::Shown>> {
+        let drawn = crate::notify::marks::shows(mark::Status::Working);
+        badges
+            .iter()
+            .map(|badge| {
+                let view = self.panes.get(&badge.pane).filter(|_| drawn)?;
+                view.terminal.read(cx).progress().map(|(shown, _)| shown)
+            })
+            .collect()
+    }
+
     /// The stack of cards for the tab at `ix` (`badges`, the pane in front first; at least one). `status` is the one mark of how the tab stands, `lift` how far
     /// the whole stack is up while the tab hops (`tab_bounce`), `number` the key's number that hangs out of the front card's corner while Cmd is held.
     #[allow(clippy::too_many_arguments)]
@@ -45,8 +58,14 @@ impl Workspace {
         let shape = stack::STRIP;
         // Each card says whether its colour shows by the rule for its own pane: the one that has the keyboard, which is the card in front unless a page or a float has it (`stack_colours`).
         let colours = self.stack_colours(ix, badges);
-        // The tab in front whose Thread has its live line up tells its work by that line, so the loader on its card stands still (A829).
-        let in_front = self.line_up_in_front(ix, cx);
+        // What the program of each pane says of how far it has got (`progress.rs`): a ring on the card of a pane that says a number, and the working dots on the tab's mark for a program that works
+        // and cannot say how far, where nothing else tells that it works (Rex Beta's mark of a pane in a tab).
+        let progress = self.stack_progress(badges, cx);
+        let going = status.is_none() && progress.iter().flatten().any(|shown| shown.state == crate::progress::State::Indeterminate);
+        let status = if going { Some(mark::Status::Working) } else { status };
+        // The tab in front whose Thread has its live line up tells its work by that line, so the loader on its card stands still (A829); a program that only reports its progress has no such line.
+        let in_front = self.line_up_in_front(ix, cx) && !going;
+        let ring_at = |depth: usize| crate::progress_ring::ring(progress.get(depth).copied().flatten()?, badges.get(depth)?.pane, &theme);
         // The doors of a card take the pane and its words by value and borrow the context from here: a closure that is given a reference to hand back a listener
         // made from it cannot say how long the listener lives.
         let focus_on = |pane: PaneId, said: String| {
@@ -88,11 +107,14 @@ impl Workspace {
         let cards = stack::stack(shape, panes, |slot| match badges.get(slot.depth) {
             Some(badge) if slot.depth == 0 => {
                 let tile = tab_pulse::tile_at(slot.place, badge.tint, badge.face.clone(), status, theme, ("tab-mark", tab_id), ix, colours[0], in_front)
-                    .when_some(number, |tile, number| tile.child(tab_numbers::chip(ix, number, press, theme)));
+                    .when_some(number, |tile, number| tile.child(tab_numbers::chip(ix, number, press, theme)))
+                    .when_some(ring_at(0), |tile, ring| tile.child(ring));
                 front_door(slot.place, badge, tile.into_any_element())
             }
             // A card behind is only the picture of its pane: the strip at its right is what is pressed (below).
-            Some(badge) => widgets::brand_card_in(slot.place, badge.tint, badge.face.clone(), None, colours[slot.depth], theme).into_any_element(),
+            Some(badge) => widgets::brand_card_in(slot.place, badge.tint, badge.face.clone(), None, colours[slot.depth], theme)
+                .when_some(ring_at(slot.depth), |card, ring| card.child(ring))
+                .into_any_element(),
             None => div().into_any_element(),
         });
         let slivers = stack::slots(shape, panes).into_iter().filter_map(|slot| {

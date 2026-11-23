@@ -878,11 +878,29 @@ pub struct TabGhost {
     label: SharedString,
     theme: Theme,
     height: f32,
+    /// What holds it with the row it was taken from, when it is held (`held_in`).
+    hold: Option<Hold>,
+}
+
+/// How a ghost is held with its row (`band`): the row's box, where in the chip the pointer took it, and how big the ghost was drawn in the frame before, which its far edge is held by.
+struct Hold {
+    reach: band::Reach,
+    grab: (f32, f32),
+    size: std::rc::Rc<std::cell::Cell<(f32, f32)>>,
+}
+
+impl Hold {
+    /// How far the band moves the ghost from where the pointer has it, across and down, in design points: the ghost is put at the pointer less where the chip was taken.
+    fn shift(&self, pointer: gpui_kit::Point<gpui_kit::Pixels>) -> (f32, f32) {
+        let want = (f32::from(pointer.x) - self.grab.0, f32::from(pointer.y) - self.grab.1);
+        let at = self.reach.hold(want, self.size.get());
+        (crate::scale::design(at.0 - want.0), crate::scale::design(at.1 - want.1))
+    }
 }
 
 impl TabGhost {
     pub fn new(label: SharedString, theme: Theme) -> Self {
-        TabGhost { label, theme, height: HEIGHT }
+        TabGhost { label, theme, height: HEIGHT, hold: None }
     }
 
     /// The picture of a chip that is `height` high, as the strip's chips are where the strip stands (`Workspace::chip_height`): what is carried is as tall as what was picked up.
@@ -890,16 +908,26 @@ impl TabGhost {
         self.height = height;
         self
     }
+
+    /// The picture of a chip that stays with the strip it was taken from (`band`, b3337): `reach` is the strip's box and `grab` where in the chip the pointer took it, both in the window's own points.
+    /// With no box (a strip that has not been drawn) the ghost is free, as it always was.
+    pub fn held_in(mut self, reach: Option<band::Reach>, grab: gpui_kit::Point<gpui_kit::Pixels>) -> Self {
+        self.hold = reach.map(|reach| Hold { reach, grab: (f32::from(grab.x), f32::from(grab.y)), size: Default::default() });
+        self
+    }
 }
 
 impl Render for TabGhost {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
+        // Where the band puts the chip is where it stands, and the pointer may be a long way from it.
+        let (across, down) = self.hold.as_ref().map_or((0.0, 0.0), |hold| hold.shift(window.mouse_position()));
         // Lifted: a tone above the bar, 2 points of rise and a shadow under it, and no line round it. It is the chip, so it has the
         // chip's corner.
-        div()
+        let ghost = div()
             .relative()
-            .top(px(-2.0))
+            .top(px(-2.0 + down))
+            .left(px(across))
             .h(px(self.height))
             .px(px(12.0))
             .max_w(px(200.0))
@@ -911,9 +939,24 @@ impl Render for TabGhost {
             .text_color(theme.text)
             .overflow_hidden()
             .whitespace_nowrap()
-            .child(self.label.clone())
+            .child(self.label.clone());
+        // A held ghost is told its own size by the frame before (the box that its canvas has), which is what its far edge is held by; a free one has no use for it.
+        let ghost = match &self.hold {
+            Some(hold) => {
+                let size = hold.size.clone();
+                ghost.child(
+                    gpui_kit::canvas(move |bounds, _, _| size.set((f32::from(bounds.size.width), f32::from(bounds.size.height))), |_, _, _, _| {}).absolute().size_full(),
+                )
+            }
+            None => ghost,
+        };
+        // What a script reads of the carried chip: where it is drawn, which is where the band holds it.
+        crate::probe::named(ghost, || "tab-ghost".to_string())
     }
 }
+
+/// The rubber band that holds a carried chip with its row (b3337).
+pub mod band;
 
 #[cfg(test)]
 mod hostile_tests;

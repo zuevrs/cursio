@@ -165,6 +165,7 @@ impl Workspace {
             view_ticked: Default::default(),
             bar_away: Default::default(),
             chip_width: Rc::default(),
+            strip_moves: Rc::default(),
             files: {
                 let (sessions, files) = files_panel::docks_saved(&state);
                 FilesPanel {

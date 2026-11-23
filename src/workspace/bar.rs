@@ -439,6 +439,8 @@ impl Workspace {
         // The chip at the left of the strip: the project whose tabs the strip shows, or `All projects` (`strip_scope.rs`). A bar with no strip has none, and keeps the project's chip at the right.
         let scope_chip = draw_strip.then(|| self.scope_chip(window_width, &agents, cx));
         let (host, pinned_row, strip_row, has_pins, no_room, hidden, more_before, more_after) = if build_strip {
+            // No chip wears the plate of the picked tab until one says so as it is made (`strip_moves.rs`).
+            self.strip_moves.begin();
             // The machines are told apart only when there is more than one: with this Mac alone a chip would say its name to nobody.
             let host = (self.machines.read(cx).chips.len() > 1)
                 .then(|| machines::chips_in(&self.machines, theme, window_width >= machines::WORDS_FROM, &self.this_mac_label(), cx));
@@ -554,6 +556,12 @@ impl Workspace {
                 });
                 // A tab that was chosen with others wears the fill of the one in front (`tab_select.rs`).
                 let selected = self.is_chosen(tab.id);
+                // The pill of the tab in front is the plate that lies under the chips and glides from tab to tab (`strip_moves.rs`, b3313): the chip in the scrolling row that is
+                // picked alone wears it. A pinned chip is in a row that does not move, and a chip that was chosen with others each has a pill of its own.
+                let plated = active && !tab.pinned && !selected;
+                if plated {
+                    self.strip_moves.wear(tab.id);
+                }
                 // The line in the gap before the chip (`tab_divider`): none before the first chip of a row (the pinned tabs and the others are two rows), and a little firmer where the chip
                 // before it or this one is picked. A chip of folded tabs is never picked.
                 let divider = at
@@ -621,9 +629,21 @@ impl Workspace {
                     // A pill, half the chip's height (17 on the row's 34, 16 on the compact look's 32, 13 on the foot's 26): the reference window's tab surface is a pill too, 16.5 on its 34.
                     .rounded(px(design::capsule_corner(chip_h)))
                     .cursor_pointer()
-                    .when(active || selected, |this| this.picked_pill(&theme));
-                // What is pointed at is lit, and fades where motion is wanted: the one fill of the frame.
-                let chip = controls::lit_on(chip, ElementId::from(("tab", tab.id)), active || selected, design::capsule_corner(chip_h), Tone::Ground, &theme, window, cx);
+                    .when(selected || (active && !plated), |this| this.picked_pill(&theme));
+                // What is pointed at is lit, and fades where motion is wanted: the one fill of the frame. The chip that the plate is still on its way to keeps the look of one
+                // that is pointed at until the plate has come (as a row of the list does).
+                let chip = controls::lit_on(
+                    chip,
+                    ElementId::from(("tab", tab.id)),
+                    selected || (active && !(plated && self.strip_moves.flying())),
+                    design::capsule_corner(chip_h),
+                    Tone::Ground,
+                    &theme,
+                    window,
+                    cx,
+                );
+                // It says where it stands while the frame is laid out, for the plate to lie there.
+                let chip = chip.when(plated, |this| this.child(self.measure_picked()));
                 // What the tab says of itself is on a card that comes when the chip is rested on, and stays for a link to be clicked (never
                 // while a menu of the tabs is open: the menu and the card are never up together).
                 let card = (!renaming && !menu_open).then(|| self.facts_card(ix, label.clone(), folder.clone(), cx)).flatten();
@@ -638,8 +658,12 @@ impl Workspace {
                         this.on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                             this.click_tab(ix, event.modifiers(), event.click_count() >= 2, window, cx);
                         }))
-                        .on_drag(carried, move |carried, _, _, cx| {
-                            cx.new(|_| TabGhost::new(carried.label.clone(), theme).of_chip(chip_h))
+                        .on_drag(carried, {
+                            // What the chip is held with is read when it is picked up: the strip's box as the last frame drew it (`tabs::band`, b3337).
+                            let (moves, strip) = (self.strip_moves.clone(), self.tab_scroll.clone());
+                            move |carried, grab, _, cx| {
+                                cx.new(|_| TabGhost::new(carried.label.clone(), theme).of_chip(chip_h).held_in(moves.reach(&strip), grab))
+                            }
                         })
                     })
                     // Where a carried tab would land is the gap that the row opens (`tab_gap`), and the chips are not tinted for it. Every chip
@@ -883,6 +907,10 @@ impl Workspace {
             }
             self.pane_place.note_chips(strip_chips);
             let has_pins = !pinned_row.is_empty();
+            // The row of the pinned chips measures itself where it is drawn, and a frame with none has no box to be held with (`strip_moves.rs`).
+            if !has_pins {
+                self.strip_moves.no_pins();
+            }
 
             // A strip with no room for a tab that keeps about nine letters of its name draws none: what it could show is a pill that says
             // `Clau...` (a lone tab at 520 points) or a piece of the picked tab's pill, cut off at its edge (a half disc and a seam of
@@ -1063,6 +1091,7 @@ impl Workspace {
                                     this.drop_paths_on_strip(dropped.paths(), window, cx);
                                 }))
                                 .children(pinned_row)
+                                .child(self.measure_pins())
                         }))
                         // The strip, over the whole height of the bar so that what a raised tab casts is not cut, with a fade at each end that
                         // has more beyond it.
@@ -1075,6 +1104,8 @@ impl Workspace {
                                 // A strip of no width is still a child of the bar and has a gap on each side of it: one of them is taken back, so that the
                                 // list of tabs stands one gap from the sessions' toggle, as it stands from the plus.
                                 .when(no_room, |this| this.invisible().w(px(0.0)).ml(px(-controls::SM)).overflow_hidden())
+                                // The plate of the tab in front lies under the chips: the first child, so every chip is drawn over it.
+                                .child(self.strip_plate())
                                 .child(
                                     div()
                                         .id("tab-strip")

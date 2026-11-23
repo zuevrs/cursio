@@ -641,3 +641,5 @@ mod page_badges;
 
 // The rows `Log level` and `Window log` of the Diagnostics page (b3638).
 mod log_level_row;
+// The picture of a tab's marks under the heading `Icons` of the Appearance page (b3327): drawn, with three cards, over the rows that choose the marks.
+mod tab_icons_preview;

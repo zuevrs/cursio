@@ -325,11 +325,26 @@ pub(super) struct HookGhost {
     /// Where in its row the tab was taken: the pill is put at the lower right of the pointer from there.
     grab: (f32, f32),
     says: Said,
+    /// The list's box, when the pill is held with it (`held_in`).
+    held: Option<crate::tabs::band::Reach>,
 }
 
 impl HookGhost {
     pub(super) fn new(label: SharedString, theme: Theme, grab: (f32, f32), says: Said) -> Self {
-        HookGhost { label, theme, grab, says }
+        HookGhost { label, theme, grab, says, held: None }
+    }
+
+    /// The pill stays with the list it was taken from (`tabs::band`, b3337): its near corner is never farther from the list's box than the band lets it be, however far the pointer goes.
+    /// With no box (a list that has not been drawn) it is free, as it always was.
+    pub(super) fn held_in(self, list: &ScrollHandle) -> Self {
+        let view = list.bounds();
+        self.held(crate::tabs::band::Reach::of_row(f32::from(view.origin.x), f32::from(view.origin.y), f32::from(view.size.width), f32::from(view.size.height)))
+    }
+
+    /// The same, with the box given.
+    pub(super) fn held(mut self, reach: Option<crate::tabs::band::Reach>) -> Self {
+        self.held = reach;
+        self
     }
 }
 
@@ -346,15 +361,26 @@ fn ghost_frame(theme: &Theme) -> gpui_kit::Div {
 }
 
 impl Render for HookGhost {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let Says { words, refuses } = self.says.borrow().clone();
+        // The pill's near corner is where the pointer puts it (the drag's root is at the pointer less where the tab was taken, and the pill is a little down and across from there);
+        // the band holds that corner, and the pill is moved by the difference.
+        let (across, down) = self.held.map_or((0.0, 0.0), |reach| {
+            let at = window.mouse_position();
+            let want = (
+                f32::from(at.x) - self.grab.0 + crate::scale::lens(self.grab.0 + 16.0),
+                f32::from(at.y) - self.grab.1 + crate::scale::lens(self.grab.1 + 14.0),
+            );
+            let held = reach.hold(want, (0.0, 0.0));
+            (crate::scale::design(held.0 - want.0), crate::scale::design(held.1 - want.1))
+        });
         // What a script reads of the pill is its words, in its name.
         let name = format!("side-ghost-{}", probe::slug(words.as_deref().unwrap_or(""), || "plain".to_string()));
         let pill = ghost_frame(&theme)
             .relative()
-            .left(px(self.grab.0 + 16.0))
-            .top(px(self.grab.1 + 14.0))
+            .left(px(self.grab.0 + 16.0 + across))
+            .top(px(self.grab.1 + 14.0 + down))
             .overflow_hidden()
             .whitespace_nowrap()
             .child(div().truncate().text_size(px(GHOST_LABEL)).text_color(theme.text).child(self.label.clone()))

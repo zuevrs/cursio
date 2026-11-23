@@ -180,9 +180,12 @@ impl Workspace {
                     this.open_section_menu(menu_name.clone(), event.position, window, cx);
                 }),
             )
-            .on_drag(carried, move |carried, grab, _, cx| {
-                let (label, grab) = (carried.label.clone(), (f32::from(grab.x), f32::from(grab.y)));
-                cx.new(|_| tab_hook::HookGhost::new(label, theme, grab, Default::default()))
+            .on_drag(carried, {
+                let list = self.sidebar.scroll.clone();
+                move |carried, grab, _, cx| {
+                    let (label, grab) = (carried.label.clone(), (f32::from(grab.x), f32::from(grab.y)));
+                    cx.new(|_| tab_hook::HookGhost::new(label, theme, grab, Default::default()).held_in(&list))
+                }
             })
             .on_drop(cx.listener(move |this, carried: &DraggedSection, _, cx| {
                 cx.stop_propagation();
