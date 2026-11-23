@@ -3,7 +3,7 @@
 //! on Windows once the cells are the ones that system gives: `keymap/win_layout_fixtures_tests.rs`), sent through GPUI's own keymap and, in the last tests, through
 //! the input path of a window.
 //!
-//! The claim is the one of `layout_keys_tests` for a Mac: on that keyboard there is a key to press for every command of the window. The Windows table has eleven chords
+//! The claim is the one of `layout_keys_tests` for a Mac: on that keyboard there is a key to press for every command of the window. The Windows table has twelve chords
 //! with Shift and a sign (`ctrl-shift-]` for the next pane, `alt-shift--` for the interface's zoom out), and on EVERY layout a press with Shift on a sign arrives as the sign,
 //! so before the twins no key made any of them: that is pinned first. A Russian keyboard has more: `ctrl-,` for Settings is a press of the key that types `б`.
 
@@ -33,8 +33,10 @@ fn bound(cx: &mut TestAppContext) -> usize {
 }
 
 /// The chords of the Windows table with Shift and a sign: no press arrives as one of them, whatever the layout.
-const SHIFT_SIGNS: [&str; 11] =
-    ["alt-shift-+", "alt-shift--", "alt-shift-0", "alt-shift-=", "alt-shift-[", "alt-shift-]", "ctrl-shift-,", "ctrl-shift-.", "ctrl-shift-[", "ctrl-shift-\\", "ctrl-shift-]"];
+/// Mended to the new fact (b3537): `alt-shift-,` of Open diagnostics is the twelfth, and the checks below hold it to the rest.
+const SHIFT_SIGNS: [&str; 12] = [
+    "alt-shift-+", "alt-shift--", "alt-shift-,", "alt-shift-0", "alt-shift-=", "alt-shift-[", "alt-shift-]", "ctrl-shift-,", "ctrl-shift-.", "ctrl-shift-[", "ctrl-shift-\\", "ctrl-shift-]",
+];
 
 #[gpui_kit::test]
 fn without_the_twins_a_chord_with_shift_and_a_sign_has_no_key_on_any_layout(cx: &mut TestAppContext) {

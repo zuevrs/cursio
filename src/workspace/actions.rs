@@ -98,6 +98,7 @@ impl Workspace {
                 self.apply_theme(appearance, window, cx);
             }
             Command::ChangeTheme => self.open_themes(window, cx),
+            Command::ImportThemeFile => cx.emit(WorkspaceEvent::ImportThemeFile),
             Command::ToggleGlass => self.toggle_glass(window, cx),
             Command::ToggleActivityIdle => self.toggle_activity_idle(cx),
             Command::ToggleEachProcess => self.toggle_each_process(cx),
@@ -285,6 +286,7 @@ impl Workspace {
             Command::AddChatAgent => cx.emit(WorkspaceEvent::ChatAgents),
             Command::TeachAgents => cx.emit(WorkspaceEvent::TeachAgents),
             Command::OpenPlugins => cx.emit(WorkspaceEvent::OpenPlugins),
+            Command::OpenDiagnostics => cx.emit(WorkspaceEvent::OpenDiagnostics),
             Command::OpenSubscriptions => cx.emit(WorkspaceEvent::Subscriptions),
             Command::OpenCustomize => cx.emit(WorkspaceEvent::Customize(None, None)),
             Command::CustomizeSkills => cx.emit(WorkspaceEvent::Customize(Some(crate::vendors::customize::Kind::Skills), None)),

@@ -1149,6 +1149,13 @@ mod list_buttons_window_tests;
 // The line of keys at the foot of a menu, laid under its rows across the card (`b3307`).
 #[cfg(all(test, feature = "offscreen"))]
 mod pick_foot_tests;
+// Cmd-W with nothing left to close closes the window; the key and the palette's row that open the Diagnostics page; the palette's row that opens the import dialog.
+#[cfg(all(test, feature = "offscreen"))]
+mod close_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod diagnostics_door_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod import_door_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1733,6 +1740,10 @@ pub enum WorkspaceEvent {
     AgentSettings(crate::vendors::VendorId),
     /// The settings are to be opened at the row of the cursor's shape (the palette's `Change cursor style`).
     CursorStyle,
+    /// The settings are to be opened at the Diagnostics page, with the keyboard in them (the palette's row; its key is `OpenDiagnostics`, which the shell hears itself).
+    OpenDiagnostics,
+    /// The dialog that brings another terminal's settings and colours along is to be opened (the palette's `Import theme file...`).
+    ImportThemeFile,
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}

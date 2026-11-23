@@ -1075,6 +1075,8 @@ impl Shell {
             WorkspaceEvent::QuickEntry => self.toggle_quick_entry(window, cx),
             WorkspaceEvent::Settings => self.open_settings(window, cx),
             WorkspaceEvent::Welcome => self.open_welcome(window, cx),
+            // The palette's `Import theme file...`: the dialog that brings another terminal's settings and colours along, the same one that the Terminal page opens.
+            WorkspaceEvent::ImportThemeFile => self.open_import(None, window, cx),
             WorkspaceEvent::RailPick(pick) | WorkspaceEvent::Setting(pick) => self.pick(pick, window, cx),
             WorkspaceEvent::AddComputer => {
                 self.open_settings(window, cx);
@@ -1184,6 +1186,7 @@ impl Shell {
                     settings.update(cx, |settings, cx| settings.show_plugins(window, cx));
                 }
             }
+            WorkspaceEvent::OpenDiagnostics => self.open_diagnostics(window, cx),
             WorkspaceEvent::BoardAnswer { pane, option, label } => self.answer_from_board(source, *pane, *option, label, window, cx),
             WorkspaceEvent::LimitReset { note, thread, all } => {
                 self.notifier.set_buttons(self.config.notifications.banner_buttons);
@@ -1447,6 +1450,24 @@ impl Shell {
             self.close_settings(window, cx);
         }
         self.open_the_settings(None, window, cx);
+    }
+
+    /// Opens the settings on the Diagnostics page, with the keyboard in them (Rex Beta's `cmd+shift+,`, `client.diagnostics`). Where `open_settings` puts the settings away when its key is
+    /// pressed again, this key says where to go: settings that are open are taken to the page, and asked again it asks again. The sheet of Customize, which stands in the same place, is
+    /// put away for them (never both).
+    pub fn open_diagnostics(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.settings.as_ref().is_some_and(|settings| settings.read(cx).is_sheet()) {
+            self.close_settings(window, cx);
+        }
+        if self.settings.is_none() {
+            self.open_the_settings(None, window, cx);
+        }
+        if let Some(settings) = &self.settings {
+            settings.update(cx, |settings, cx| {
+                settings.show_diagnostics(window, cx);
+                settings.take_keyboard(window, cx);
+            });
+        }
     }
 
     /// Opens Customize, the sheet of what the agents on this Mac can use (`build172_customize_one_place`): on the pill that is asked for and
@@ -4839,6 +4860,10 @@ impl Render for Shell {
                     this.close_welcome(window, cx);
                 } else if this.settings.is_some() {
                     this.close_settings(window, cx);
+                } else if this.workspace().is_some_and(|workspace| workspace.read(cx).is_empty_window()) && this.closing(window, cx) {
+                    // Nothing is open and nothing stands over the window: the key that closed the pane and then its tab closes the window, as the red button does
+                    // (Rex Beta's `client.close` and Cursor's Cmd-W do). A window that is kept at hand is hidden by `closing` and stays.
+                    window.remove_window();
                 }
             }))
             .on_action(cx.listener(|this, _: &Quit, window, cx| this.quit(window, cx)))
@@ -4855,6 +4880,7 @@ impl Render for Shell {
             // in front, and from any machine's page: the pane that would
             // answer is not where the keyboard is then.
             .on_action(cx.listener(|this, _: &OpenSettings, window, cx| this.open_settings(window, cx)))
+            .on_action(cx.listener(|this, _: &OpenDiagnostics, window, cx| this.open_diagnostics(window, cx)))
             .on_action(cx.listener(|this, _: &OpenCustomize, window, cx| this.open_customize(None, None, window, cx)))
             .on_action(cx.listener(|this, _: &ToggleSecureKeyboardEntry, window, cx| this.toggle_secure_keyboard_entry(window, cx)))
             .on_action(cx.listener(|this, _: &ReleaseNotes, _, cx| this.release_notes(cx)))

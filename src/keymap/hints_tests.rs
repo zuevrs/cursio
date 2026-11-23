@@ -12,7 +12,9 @@ use crate::palette::Command;
 /// own context. The last two of all, Enter full screen and Insert recent path, had no key when this list was written and the table has given each one since: mended to the new fact,
 /// they were in the list of the commands with none (`a_command_that_had_no_keys_still_has_none` reads this list). The one more of b3544, Quick Look the links on the screen, is
 /// the same: it had no key and the table gives it Command-Y, so the pin is mended to that new fact and the command stands in this list now.
-const OLD: [(Command, &str); 64] = [
+/// The very last, Open diagnostics, was no command at all then and has a key
+/// from the day it was added (Shift-Command-comma): mended to the new fact in the same way, since the list of the commands with none must not name it.
+const OLD: [(Command, &str); 65] = [
     (Command::NewTab, "⌘T"),
     (Command::SplitRight, "⌘D"),
     (Command::SplitDown, "⇧⌘D"),
@@ -77,6 +79,7 @@ const OLD: [(Command, &str); 64] = [
     (Command::ToggleFullScreen, "⌃⌘F"),
     (Command::InsertRecentPath, "⌃⌘I"),
     (Command::QuickLook, "⌘Y"),
+    (Command::OpenDiagnostics, "⇧⌘,"),
 ];
 
 #[test]

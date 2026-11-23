@@ -1450,6 +1450,12 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// The Diagnostics page: what `cursio doctor` says of the agents, the session server, the logs and the plugins (the key `cmd-shift-,` and the palette's row).
+    pub fn show_diagnostics(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.go(Page::Diagnostics, window, cx);
+        cx.notify();
+    }
+
     /// The Terminal page, taken to the row of the Option key and lit for a moment as a search lights the row it found (the palette's `Change
     /// option key behavior`).
     pub fn show_option_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {

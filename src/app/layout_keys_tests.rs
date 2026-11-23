@@ -109,13 +109,16 @@ pub(super) fn some_press_runs(cx: &mut TestAppContext, layout: &Layout, chord: &
     false
 }
 
-/// The commands that have no key on a layout, as `every_command_has_a_key_on` words them: none, but one on a Turkish Q keyboard. The key of the comma
-/// arrives there as `cmd-;` under Command and Shift, which was the twin of `cmd-shift-\` (Show the Board); Ask on the side was given `cmd-;` as it is
+/// The commands that have no key on a layout, as `every_command_has_a_key_on` words them: none, but two on a Turkish Q keyboard and one on a German one
+/// (the second of the Turkish Q and the German one are the note below). The key of the comma arrives on a Turkish Q keyboard as `cmd-;` under Command and Shift, which was the twin of `cmd-shift-\` (Show the Board); Ask on the side was given `cmd-;` as it is
 /// written after the audit, and a twin never takes a chord that another binding of the context has (`keymap/layout_tests.rs`, `TAKEN`). Show the Board
 /// is still in the menu and in the palette. The list is exact: a row that is no longer true fails the test, as a new one does.
+/// Mended to the new fact (b3537): Open diagnostics (`cmd-shift-,`) is the same case on a Turkish Q and on a German keyboard, where the comma with Shift arrives as `cmd-;`
+/// as well; it keeps its key in the Settings' own context, where nothing else has `cmd-;`, and the palette's row runs it everywhere.
 fn stranded_on(who: &str) -> Vec<&'static str> {
     match who {
-        "Turkish Q" => vec![r#"cmd-shift-\ -> cursio::ShowAllTabs in "Workspace""#],
+        "Turkish Q" => vec![r#"cmd-shift-\ -> cursio::ShowAllTabs in "Workspace""#, r#"cmd-shift-, -> cursio::OpenDiagnostics in "Workspace""#],
+        "German QWERTZ" => vec![r#"cmd-shift-, -> cursio::OpenDiagnostics in "Workspace""#],
         _ => Vec::new(),
     }
 }

@@ -153,6 +153,9 @@ pub enum Command {
     ShowAllTabs,
     /// The schemes of colour the window can wear, to try on and choose from.
     ChangeTheme,
+    /// The dialog that brings the settings and the colours of another terminal along (the one the Terminal page's Import button opens): Rex Beta's `Import Theme File…`. It reads each
+    /// terminal's own file where that terminal keeps it, so it has no file to pick by hand.
+    ImportThemeFile,
     /// The desktop shows through the window, or stops.
     ToggleGlass,
     /// The tabs down the side of the window that the list stands at (the left, or the right where `tabs_side` put it), in a list that says how each agent is.
@@ -276,6 +279,8 @@ pub enum Command {
     BriefManager,
     /// The settings, at the Plugins page: where plugins are turned on and off, and what each of them is doing.
     OpenPlugins,
+    /// The settings, at the Diagnostics page: what the computer, the session server, the agents and the plugins say of themselves. Rex Beta's `cmd+shift+,` (`client.diagnostics`).
+    OpenDiagnostics,
     /// The sheet of Customize: what the agents on this Mac can use (skills, MCP servers, rules, commands, hooks, subagents and plugins), in one place.
     OpenCustomize,
     /// The sheet of Customize, on its Skills pill.
@@ -617,6 +622,7 @@ impl Command {
         Command::ClearScreen,
         Command::ToggleAppearance,
         Command::ChangeTheme,
+        Command::ImportThemeFile,
         Command::ToggleGlass,
         Command::ChangeInterfaceStyle,
         Command::Bigger,
@@ -775,6 +781,7 @@ impl Command {
         Command::ChangeCursorStyle,
         Command::QuickLook,
         Command::OpenSshConfig,
+        Command::OpenDiagnostics,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -815,6 +822,7 @@ impl Command {
             Command::EqualizePanes => tr_const!("Equalize panes"),
             Command::ToggleAppearance => tr_const!("Switch light or dark"),
             Command::ChangeTheme => tr_const!("Change theme..."),
+            Command::ImportThemeFile => tr_const!("Import theme file..."),
             Command::ToggleGlass => tr_const!("Enable translucent window"),
             Command::Bigger => tr_const!("Bigger text"),
             Command::Smaller => tr_const!("Smaller text"),
@@ -892,6 +900,7 @@ impl Command {
             Command::UnmakeManager => tr_const!("Unmark this manager"),
             Command::BriefManager => tr_const!("Brief this manager"),
             Command::OpenPlugins => tr_const!("Settings: open plugins page"),
+            Command::OpenDiagnostics => tr_const!("Open diagnostics"),
             Command::OpenCustomize => tr_const!("Customize agents..."),
             Command::CustomizeSkills => tr_const!("Customize: skills"),
             Command::CustomizeServers => tr_const!("Customize: MCP"),
@@ -1114,6 +1123,7 @@ impl Command {
             Command::GoForward => "go-forward",
             Command::NextArea => "focus-next-area",
             Command::PreviousArea => "focus-previous-area",
+            Command::OpenDiagnostics => "open-diagnostics",
             Command::RenameTab
             | Command::GroupTabs
             | Command::FoldProject
@@ -1147,6 +1157,7 @@ impl Command {
             | Command::Notices
             | Command::MarkAgent
             | Command::ChangeTheme
+            | Command::ImportThemeFile
             | Command::ToggleGlass
             | Command::ChangeInterfaceStyle
             | Command::OpenSettings
@@ -1371,6 +1382,7 @@ impl Command {
             // the look it goes to (`Switch to light`) while a person may still type the pair.
             Command::ToggleAppearance => tr_const!("lightordark switch theme dark mode light mode appearance"),
             Command::ChangeTheme => tr_const!("theme colour color scheme dark light palette solarized gruvbox nord dracula tokyo catppuccin one rose pine everforest kanagawa ayu monokai github slate dawn day lotus"),
+            Command::ImportThemeFile => tr_const!("import theme file colours colors palette settings ghostty iterm iterm2 wezterm alacritty terminal windows bring another terminal"),
             Command::ToggleGlass => tr_const!("toggle enable disable turn on off translucent transparent glass blur frosted see through desktop vibrancy window background"),
             Command::Bigger => tr_const!("zoom in font larger increase"),
             Command::Smaller => tr_const!("zoom out font decrease"),
@@ -1460,6 +1472,7 @@ impl Command {
             Command::ContinueAllStopped => tr_const!("continue all stopped threads thread limit limits reset rate usage quota resume go on again every each agents banner waiting"),
             Command::ContinueAllCut => tr_const!("continue all threads thread restart restarted update updated cut stopped resume go on again every each agents strip waiting"),
             Command::OpenPlugins => tr_const!("plugins plugin extensions add-ons commands chips tabs turn on off enable disable reload logs write one settings page"),
+            Command::OpenDiagnostics => tr_const!("diagnostics diagnose doctor health status check logs agents versions hooks session server plugins settings page"),
             Command::OpenCustomize => tr_const!("customize agents skills mcp servers rules commands hooks subagents plugins one place configure setup sheet claude codex cursor omp opencode"),
             Command::CustomizeSkills => tr_const!("customize skills skill agents teach folder library give take claude codex cursor omp opencode"),
             Command::CustomizeServers => tr_const!("customize mcp servers server tools agents model context protocol library give take"),
@@ -6158,3 +6171,9 @@ mod rebind_foot_tests;
 // `Change cursor style`, the neighbour of `Change cursor blink interval`: its title, the words that find it, and that it has no key and opens no list.
 #[cfg(test)]
 mod cursor_style_tests;
+// `Import theme file...`, the row that opens the import dialog: its words, and that it has no key and opens no list.
+#[cfg(test)]
+mod import_theme_file_tests;
+// `Open diagnostics`, the row of the key Shift-Command-comma: its words, its key and that it opens no list.
+#[cfg(test)]
+mod open_diagnostics_tests;
