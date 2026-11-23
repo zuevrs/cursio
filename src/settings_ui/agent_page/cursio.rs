@@ -48,6 +48,13 @@ impl SettingsView {
 
     /// One line of the frame with a control at its right and quiet lines of words under its title.
     fn cursio_line(&self, name: &str, title: &'static str, says: Vec<(String, Hsla)>, control: Option<AnyElement>) -> AnyElement {
+        self.cursio_line_in(name, title, says, control, false)
+    }
+
+    /// `cursio_line`, and with `stacked` the control stands in a line of its own under the words and not at their right: for a control that is too wide to leave the words a room to be read in.
+    /// The three buttons of `Place in the + menu` (`Move up`, `Move down` and `Usual order`, 80 and 94 and 93 points) left the sentence beside them less than a letter of the frame's 360 once
+    /// the buttons were a little wider, and the line was two thousand points tall, one letter to a row, with its buttons in the middle of it.
+    fn cursio_line_in(&self, name: &str, title: &'static str, says: Vec<(String, Hsla)>, control: Option<AnyElement>, stacked: bool) -> AnyElement {
         let theme = self.theme;
         let lines: Vec<AnyElement> = says
             .into_iter()
@@ -58,16 +65,16 @@ impl SettingsView {
             })
             .collect();
         let own = name.to_string();
+        let row = div()
+            .flex_none()
+            .min_h(px(crate::scale::row_height(crate::scale::Row::Listed)))
+            .px(px(controls::MD))
+            .py(px(crate::scale::row_pad(crate::scale::Row::Listed)))
+            .flex()
+            .gap(px(controls::MD));
+        let row = if stacked { row.flex_col().items_start() } else { row.items_center() };
         named(
-            div()
-                .flex_none()
-                .min_h(px(crate::scale::row_height(crate::scale::Row::Listed)))
-                .px(px(controls::MD))
-                .py(px(crate::scale::row_pad(crate::scale::Row::Listed)))
-                .flex()
-                .items_center()
-                .gap(px(controls::MD))
-                .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.0)).child(div().text_size(px(13.0)).text_color(theme.text).child(title)).children(lines))
+            row.child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.0)).child(div().text_size(px(13.0)).text_color(theme.text).child(title)).children(lines))
                 .children(control.map(|control| div().flex_none().child(control))),
             move || own,
         )
@@ -280,7 +287,8 @@ impl SettingsView {
             .collect();
         let control = div().flex().items_center().gap(px(controls::SM)).children(buttons).into_any_element();
         let says = vec![(tr_f!("Place {place} of {count} among the agents that are here. The agent in use and the default come first.", place = place + 1, count = ids.len()), theme.text_dim)];
-        Some(self.cursio_line("agent-page-place-line", tr!("Place in the + menu"), says, Some(control)))
+        // The buttons stand under the sentence: three of them beside it left it no room (see `cursio_line_in`).
+        Some(self.cursio_line_in("agent-page-place-line", tr!("Place in the + menu"), says, Some(control), true))
     }
 
     /// Model for small jobs: the model that writes the words for the window when this agent is the one. The row of the old card, drawn by its own function.

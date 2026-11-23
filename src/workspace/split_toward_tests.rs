@@ -6,7 +6,6 @@
 
 use super::split_best_fit_tests::{after_a_split, give_the_keyboard, menu_action, open, pane_rect, settle, tab_now};
 use super::*;
-use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 /// The two stand-in panes of the tests that need a pane among others. A stand-in numbered 2 shares its number with the first pane that a split makes in these windows, and the

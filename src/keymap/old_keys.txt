@@ -109,6 +109,8 @@ f4	zed::NoAction	Terminal
 shift-f4	zed::NoAction	Terminal
 cmd-shift-'	cursio::OpenGallery	Workspace
 cmd-shift-'	zed::NoAction	Palette
+cmd-z	cursio::UndoArchive	Workspace
+cmd-z	zed::NoAction	Palette
 cmd-o	cursio::OpenProjects	Workspace
 cmd-shift-o	cursio::OpenTabs	Workspace
 cmd-shift-s	cursio::OpenSessions	Workspace
