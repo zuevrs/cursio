@@ -110,6 +110,26 @@ fn a_failure_is_said_in_russian_with_what_the_system_said_as_it_said_it() {
     assert_eq!(why_not(Agent::Claude, &[]), format!("Не удалось настроить {title}: не удалось записать его настройки."));
 }
 
+/// A window that keeps its data in a folder of its own (a trial) writes nothing in the folders of the agents and says so (`agents_page::left_alone`), and Continue shows that as a
+/// failure line: in a Russian window the reason is Russian too, so the sentence has no English in it but the agent's name (b3188).
+#[test]
+fn the_reason_that_a_trial_window_gives_for_writing_nothing_is_russian_in_a_russian_window() {
+    use crate::testkit::scratch::Scratch;
+    let (data, home) = (Scratch::new("welcome-trial-data"), Scratch::new("welcome-trial-home"));
+    data.create();
+    home.create();
+    let trial = agents_page::Places::trial_under(data.path(), home.path());
+    let title = Agent::Claude.title();
+    let _speaking = i18n::forced::speak(Lang::Ru);
+    // The line is made while the window speaks Russian, as it is when Continue is pressed.
+    let lines = agents_page::change(&trial, Agent::Claude, false);
+    assert_eq!(lines.len(), 1, "the window says once that it leaves the folders as they are: {lines:?}");
+    let said = why_not(Agent::Claude, &lines);
+    assert!(said.starts_with(&format!("Не удалось настроить {title}: ")), "{said}");
+    let without_the_name = said.replace(title, "");
+    assert!(!without_the_name.chars().any(|letter| letter.is_ascii_alphabetic()), "English is left in the line: {said}");
+}
+
 #[test]
 fn a_count_of_agents_takes_the_russian_form_of_its_count_and_a_short_list_is_named() {
     let five = [Agent::Claude, Agent::Codex, Agent::Gemini, Agent::Cursor, Agent::Grok];

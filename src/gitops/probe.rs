@@ -292,7 +292,8 @@ thread_local! {
     static LAST_SWEEP: std::cell::RefCell<Option<Instant>> = const { std::cell::RefCell::new(None) };
 }
 
-#[cfg(test)]
+// Only the tests that run a script of `sh` ask for it, and only a Unix runs those.
+#[cfg(all(test, unix))]
 fn as_a_new_process() {
     LAST_SWEEP.with(|last| *last.borrow_mut() = None);
 }

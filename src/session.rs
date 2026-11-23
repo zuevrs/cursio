@@ -1622,8 +1622,8 @@ impl Session {
         false
     }
 
-    /// What the panes that the manager in `pane` started did lately, newest first, as the server told it (the last 50, from the moment
-    /// the pane began to start others, not from the moment it was marked). Nothing for a pane that is no manager.
+    /// What the panes that the manager in `pane` started did lately, newest first, as the server told it (the last `manager::FEED_KEPT`, from
+    /// the moment the pane began to start others, not from the moment it was marked). Nothing for a pane that is no manager.
     pub fn feed_of(&self, pane: u32) -> Vec<crate::manager::Told> {
         lock(&self.shared.feeds).get(&pane).cloned().unwrap_or_default()
     }

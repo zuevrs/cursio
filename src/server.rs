@@ -1841,7 +1841,7 @@ pub struct Server {
     live_waits: Mutex<HashMap<u64, LiveWait>>,
     /// `(parent_pane, child_pane)` pairs where a settled `SubagentWake` was sent with `waited: false`.
     unwaited_wakes: Mutex<std::collections::HashSet<(u32, u32)>>,
-    /// What the panes that each pane started did lately (`manager::Ring`: the last 50), for every pane that started any, so that a
+    /// What the panes that each pane started did lately (`manager::Ring`: the last `manager::FEED_KEPT`), for every pane that started any, so that a
     /// pane that the person marks as a manager later has its past. In memory only; a pane's goes with it.
     feeds: Mutex<HashMap<u32, manager::Ring>>,
     /// Supervised plugin host for this session server.

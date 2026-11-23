@@ -430,6 +430,13 @@ const CLAUDE_EXECUTABLE: &str = "CLAUDE_CODE_EXECUTABLE";
 /// card's terminal program is found in `dirs` as `agent start` finds it (`agents::find`) and is a program that the adapter can start (`spawns_without_shell`:
 /// an npm install on Windows leaves `claude.cmd`, which Node refuses to start with no shell, and the Thread never began for it, fix325). Where none is found,
 /// or the one found is such a script, nothing is added and the adapter runs the one it carries, as it did.
+///
+/// What it costs (b2982): `claude-agent-acp` 0.108.2-preview.6 (#1669) sends the MCP servers of a session and its settings (the model configuration, the route of a provider or a gateway) to Claude
+/// Code over stdin only to the CLI that the adapter ships; to a program that `CLAUDE_CODE_EXECUTABLE` names it gives both as flags, for the version of that program is not known (2.1.323 refuses
+/// `--initialize-fields=settings`). A Thread that this gives the person's `claude` therefore always takes the flag way: the env of an enabled Library server and a gateway's settings stay on `claude`'s
+/// command line, as they do with the adapter pinned at 0.102.0 (`vendors::claude`), and a frame of a Cursio Thread is no proof of the stdin way. A client's own `_meta.claudeCode.options.mcpServersDelivery`
+/// and `settingsDelivery` win over the adapter's rule, so stdin may be asked for once a version of `claude` that takes it is known (`claude --version`, read on one real check, and a gate on it): never
+/// blind, for an older `claude` fails the session at its start. Only `options.tools` is sent today (`one_off_session_meta`).
 pub(super) fn own_program_env(command: &[String], omp_rpc: bool, own: &dyn Fn(&str) -> bool, dirs: &[PathBuf]) -> Option<(&'static str, PathBuf)> {
     own_program_env_with(command, omp_rpc, own, |binary| crate::agents::find(binary, dirs))
 }

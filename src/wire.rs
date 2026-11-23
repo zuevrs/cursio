@@ -587,8 +587,8 @@ pub enum Request {
     /// started. The mark changes nothing about the pane but what is shown of it (a badge, and the feed of what its children do).
     /// Answered with `Ok`, and told to every window as `Manager`.
     Manager { pane: u32, on: bool },
-    /// Asks for the feed of `pane`: what the panes it started did lately, newest first (the last 50 the server remembers, in memory
-    /// only). Answered with `Feed`. A window that asks is also told each new line as it happens, for as long as it stays connected
+    /// Asks for the feed of `pane`: what the panes it started did lately, newest first (the last `manager::FEED_KEPT` the server
+    /// remembers, in memory only). Answered with `Feed`. A window that asks is also told each new line as it happens, for as long as it stays connected
     /// and `pane` is marked as a manager.
     Feed { pane: u32 },
     /// Puts `pane` under `parent` after the fact, as if `parent` had started it: the person dragged it onto a manager, or picked
@@ -987,8 +987,8 @@ pub enum FeedKind {
     Ended,
 }
 
-/// One line of a manager's feed: what a pane that it started did, and when. The server keeps the last 50 for each pane that started
-/// others, in memory (`manager::Ring`).
+/// One line of a manager's feed: what a pane that it started did, and when. The server keeps the last `manager::FEED_KEPT` for each
+/// pane that started others, in memory (`manager::Ring`).
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct FeedEvent {
     /// Which line of the ring it is: a window that is told the same line twice (as news, and again in the ring it asked for) keeps it
