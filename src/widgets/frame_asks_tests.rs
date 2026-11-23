@@ -474,11 +474,19 @@ const ROWS: &[Row] = &[
     // A NEW row (`build289_vertical_list_glide`): the fill of the tab in front of the vertical list is one plate that glides to the row picked, on the rail's spring.
     Row {
         file: "src/workspace/sidebar.rs",
-        calls: 1,
-        what: "the plate under the tab in front of the vertical list glides to the row of the tab picked (the rail's spring, at rest in about a quarter of a second)",
+        calls: 2,
+        what: "the plate under the tab in front of the vertical list glides to the row of the tab picked (the rail's spring, at rest in about a quarter of a second), and the rows of a heading that is folded or unfolded glide away or back",
         when: When::Moving,
         rate: Rate::Refresh,
-        reason: "`Plate::wants_frame` is false when the plate has come to its row, with a stepped clock and where motion is not wanted; a list whose plate stands asks nothing",
+        reason: "`Plate::wants_frame` is false when the plate has come to its row and `shares` (`list_motion.rs`) is empty when no fold is on its way, with a stepped clock and where motion is not wanted; a list that stands asks nothing",
+    },
+    Row {
+        file: "src/workspace/foot_filter.rs",
+        calls: 1,
+        what: "the filter pill in the foot of the vertical list widens as it takes the keyboard or has words, and narrows as it lets them go",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "asked only while `foot_pill.wants_frame` says that the pill is on its way, which it is not at rest, with a stepped clock or where motion is not wanted; a pill that stands asks nothing",
     },
     Row {
         file: "src/workspace/split_motion.rs",

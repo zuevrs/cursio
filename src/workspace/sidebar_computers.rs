@@ -307,7 +307,7 @@ impl Workspace {
     }
 
     /// Whether the heading of this window's own computer is folded: only with more than one computer open is there a heading to fold.
-    pub(super) fn computer_folded(&self, cx: &gpui_kit::App) -> bool {
+    pub(in crate::workspace) fn computer_folded(&self, cx: &gpui_kit::App) -> bool {
         let machines = self.machines.read(cx);
         if machines.chips.len() < 2 {
             return false;
@@ -349,14 +349,20 @@ impl Workspace {
         } else {
             sections
         };
-        let (sections, away) = if folded { model::put_away(&rows, sections) } else { (sections, 0) };
+        // The words typed in the filter of the foot (`foot_filter.rs`) keep only the rows that have every one of them, the name of the computer being a place for them to be found in;
+        // and no fold puts a row away while they are typed.
+        let typed = self.foot_text(cx);
+        let filtering = !typed.is_empty();
+        let sections = if filtering { crate::workspace::foot_narrow::narrowed_by(&rows, sections, &typed, chip.name.as_ref()) } else { sections };
+        let (sections, away) = if folded && !filtering { model::put_away(&rows, sections) } else { (sections, 0) };
         let with_model = self.config.list_rows.shows_model() && !activity;
         // This is asked only for a computer that is not in front: the one in front has no entry and is never left out. A computer over ssh that the file's list of the ticked computers does
         // not name is left out as well, whatever its link says and whether or not it has tabs here (`is_unticked`).
         // This Mac is not one of the computers that a person leaves out: it is where the window is.
+        // While words are typed in the foot, a computer that has no row they ask for is left out as the switch `Only online` leaves one out: no heading and no rows, and the quiet line that counts them.
         let chosen = chip.is_remote() && crate::computer_looks::is_hidden(&self.config.computers_hidden, chip.name.as_ref());
         let unticked = chip.is_remote() && is_unticked(&self.config.computers_shown, chip.name.as_ref());
-        let left_out = unticked || is_left_out(self.config.computers_only_online, chip.status, false, !rows.is_empty()) || is_chosen_out(chosen, false, !rows.is_empty());
+        let left_out = unticked || is_left_out(self.config.computers_only_online, chip.status, false, !rows.is_empty()) || is_chosen_out(chosen, false, !rows.is_empty()) || (filtering && sections.is_empty());
         Far { afters: Self::sidebar_after_words(&rows), rows, sections, folded, away, veiled, reached, left_out, activity, with_model }
     }
 

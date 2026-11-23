@@ -267,7 +267,8 @@ impl Workspace {
             .chain(self.files.card.new_entry.iter().map(|entry| &entry.field))
             .chain(ship.sheet.iter().map(|sheet| &sheet.title))
             .chain(ship.branch_menu.iter().map(|menu| &menu.query))
-            .chain(self.files.card.peek.iter().filter_map(|peek| peek.find_field()));
+            .chain(self.files.card.peek.iter().filter_map(|peek| peek.find_field()))
+            .chain(self.sidebar.foot.iter());
         for field in fields {
             field.update(cx, |field, cx| field.set_theme(theme, cx));
         }

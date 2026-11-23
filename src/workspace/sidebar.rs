@@ -72,6 +72,10 @@ pub(super) fn row_in_view(top: f32, height: f32, view_top: f32, view_height: f32
     top + height >= view_top - SIDE_OVERSCAN && top <= view_top + view_height + SIDE_OVERSCAN
 }
 
+/// What says of a project, by its root, that the list draws it folded (`Some(true)`), whole (`Some(false)`) or as the press of its heading left it (`None`): the `force` of
+/// `Workspace::sections_counted_with`, which the move of a fold draws its two ends from (`list_motion.rs`).
+pub(super) type FoldSaid<'a> = &'a dyn Fn(&Path) -> Option<bool>;
+
 /// The ink of the second line of a tab. What asks for the person or failed says so in its own colour; the rest is quiet. The line is WORDS (11.5 points,
 /// read at 4.5 to 1), so it takes the colour of the state's words (`Status::word_colour`) and not the colour of its dot, which is made to be seen at 3 to 1.
 pub(super) fn second_line_ink(status: Option<mark::Status>, theme: Theme) -> gpui_kit::Hsla {
@@ -231,6 +235,15 @@ pub(super) struct SidebarState {
     plate: PlateMemory,
     /// What the list keeps of the order of its rows while the pointer is on it, by the computer's place and the number of each tab (`hold_still`, b2855): in memory, never saved.
     pub(super) hold: super::hold_still::Hold<(usize, u64)>,
+    /// The tabs whose panes are unfurled under their rows, a line for each pane (`each_rows.rs`): in memory, never saved.
+    pub(super) unfurled: std::collections::BTreeSet<u64>,
+    /// The headings that were pressed lately, whose quiet rows are still on their way away or back (`list_motion.rs`): in memory, never saved.
+    pub(super) folds: Vec<list_motion::FoldMove>,
+    /// How many times the funnel turned the list to the other view: the rows of the new view come in over `list_motion::SWAP`, one move for each (in memory, never saved).
+    pub(super) swaps: u64,
+    /// The field of the foot's filter pill, made at the first frame the list is drawn, and how wide the pill is (`foot_filter.rs`): in memory, never saved.
+    pub(super) foot: Option<Entity<Field>>,
+    pub(super) foot_pill: foot_filter::Pill,
 }
 
 /// What the list keeps of its plate from one frame to the next. The list is drawn through `&self`, so it is kept in cells.
@@ -335,6 +348,11 @@ impl SidebarState {
             chrome: super::chrome_pill::Chrome::new(),
             plate: PlateMemory::default(),
             hold: Default::default(),
+            unfurled: Default::default(),
+            folds: Vec::new(),
+            swaps: 0,
+            foot: None,
+            foot_pill: Default::default(),
         }
     }
 
@@ -830,6 +848,18 @@ impl Workspace {
     /// The same, and how many rows the fold of this computer's heading put away (`computers.rs`): none unless more than one computer is open and
     /// this one's heading is folded.
     pub(super) fn sidebar_sections_counted(&self, rows: &[Row], narrowed: bool, cx: &gpui_kit::App) -> (Vec<model::Section>, usize) {
+        self.sections_counted_with(rows, narrowed, cx, None)
+    }
+
+    /// The same, with the folds of some projects said by `force` instead of by the press that made them (`Some(true)` is a project drawn folded, `Some(false)` one drawn whole, `None`
+    /// the press's own): what the move of a fold is drawn from (`list_motion.rs`).
+    pub(super) fn sections_counted_with(
+        &self,
+        rows: &[Row],
+        narrowed: bool,
+        cx: &gpui_kit::App,
+        force: Option<FoldSaid<'_>>,
+    ) -> (Vec<model::Section>, usize) {
         // With the strip's scope on, the list that has its chip shows the tabs of that project only (`model::sections_in`): `narrowed` says this list has it.
         let sections = model::sections_in(self.strip_scope.as_deref().filter(|_| narrowed), rows, self.sidebar.activity, &[]);
         let sort = self.list_sort_now();
@@ -847,10 +877,19 @@ impl Workspace {
         };
         // The sections of the person stand after the pinned group in the order that they gave; the list of what goes on has only the ones that have a tab in it (`list_sections.rs`).
         let sections = model::in_section_order(sections, self.list.names(), !self.sidebar.activity);
-        // A project whose heading was pressed (`Workspace.folded`, the strip's own memory of it) keeps in the list only the tab in front and what waits.
-        let sections = if self.folded.is_empty() { sections } else { model::folded(rows, sections, |root| self.folded.contains(root)) };
+        // The words typed in the filter of the foot (`foot_filter.rs`) keep only the rows that have every one of them, before any fold counts what it puts away.
+        let typed = self.foot_text(cx);
+        let filtering = !typed.is_empty();
+        let sections = if filtering { foot_narrow::narrowed_by(rows, sections, &typed, &self.foot_computer(cx)) } else { sections };
+        // A project whose heading was pressed (`Workspace.folded`, the strip's own memory of it) keeps in the list only the tab in front and what waits. While words are typed
+        // no fold puts a row away: a tab that the words ask for is never behind a heading.
+        let sections = if filtering || (force.is_none() && self.folded.is_empty()) {
+            sections
+        } else {
+            model::folded(rows, sections, |root| force.and_then(|force| force(root)).unwrap_or_else(|| self.folded.contains(root)))
+        };
         // The heading of this computer, pressed: what is quiet goes from under it too, the project headings with it.
-        let (sections, away) = if self.computer_folded(cx) { model::put_away(rows, sections) } else { (sections, 0) };
+        let (sections, away) = if self.computer_folded(cx) && !filtering { model::put_away(rows, sections) } else { (sections, 0) };
         // The helpers of a Manager stand under its row, once every fold has said what is listed (a Manager's count is of all its helpers in the group, drawn or not).
         // The fold of a line of helpers is the Sessions panel's own (`family_open`).
         (crate::sidebar_nest::nested(rows, sections, |key| self.files.card.family_open.get(key).copied()), away)
@@ -866,9 +905,12 @@ impl Workspace {
     /// A press on a project's heading: its tabs are put away but the one in front and the ones that wait (`model::folded`), or, pressed again, are all
     /// listed. It is the strip's own fold (`Workspace.folded`, kept in the layout), but it moves no tab: the one in front stays where it is, listed.
     pub(super) fn toggle_list_fold(&mut self, root: &Path, cx: &mut Context<Self>) {
+        let was_folded = self.folded.contains(root);
         if !self.folded.remove(root) {
             self.folded.insert(root.to_path_buf());
         }
+        // The press is made at once; the rows that it puts away or brings back go and come over `list_motion::FOLD`.
+        self.begin_fold_move(root, was_folded);
         self.touch(cx);
         cx.notify();
     }
@@ -894,6 +936,10 @@ impl Workspace {
     pub(super) fn follow_sidebar(&mut self, width: f32, panes_left: f32, cx: &mut Context<Self>) {
         // The plate of the list is told that the window is drawn once more (`PlateMemory::passes`).
         self.sidebar.plate.pass();
+        // A tab that has no panes to list any more has no well open for the next time it has.
+        self.forget_gone_wells();
+        // The folds that have come to their end are let go: the frame after them is the list that the presses made.
+        self.forget_fold_moves();
         let edge_before = std::mem::replace(&mut self.sidebar.laid_edge, panes_left);
         let Some(before) = self.sidebar.laid.replace(width) else {
             return;
@@ -939,6 +985,10 @@ impl Workspace {
     /// The filter's funnel was clicked: only what the agents do, or every tab.
     pub(super) fn toggle_activity(&mut self, cx: &mut Context<Self>) {
         self.sidebar.activity = !self.sidebar.activity;
+        // The rows of the other view come in over `list_motion::SWAP` (one move for each press, told apart by the number).
+        if widgets::moves() {
+            self.sidebar.swaps += 1;
+        }
         self.touch(cx);
         cx.notify();
     }
@@ -1047,8 +1097,9 @@ impl Workspace {
                 // What a tab with no agent in it has going on, for the list of what goes on (`activity_idle`, `idle_tabs.rs`): nothing unless the
                 // switch and the eye are both on.
                 let (idle, idle_held) = if agent_count == 0 { self.tab_idle(&leaves) } else { Default::default() };
-                // One line for each busy pane under the name, where the switch asks for them and more than one is busy (`each_rows.rs`).
-                let each = self.tab_each(tab.focused, &leaves, &badges, &agents);
+                // One line for each busy pane under the name, where the switch asks for them and more than one is busy, and one for each pane of a tab that was unfurled
+                // (`each_rows.rs`).
+                let each = self.tab_each(tab.focused, self.sidebar.unfurled.contains(&tab.id), &leaves, &badges, &agents, cx);
                 // Why the pane that speaks for the tab waits for the person, where the window knows: the bare `Needs you` says it (`reason.rs`).
                 let reason = lead.and_then(|badge| self.reason_of_pane(badge.pane)).filter(|_| look == rail::Look::Waiting);
                 let second = match agent {
@@ -1266,6 +1317,8 @@ impl Workspace {
         // The age is the end of the eye's second line, always: how long the agent has been as it is (`model::age`). It is not drawn at the end of a row
         // that a carried tab would go under, where the crown is.
         let age = row.held.filter(|_| two && !renaming && look.crown == tab_hook::Crown::None).map(model::age);
+        // The chevron before the close, for a tab of several panes: it unfurls them under the row (`each_rows.rs`).
+        let unfurl = if renaming { None } else { self.side_unfurl(row, under_pointer, cx) };
         // The close, built only under the pointer (and never while the name is being typed): the one thing at the right of a row, and its box is the
         // 32 points that the old slot was, so the name gives way by that much while the pointer is on the row.
         let close = (under_pointer && !renaming).then(|| {
@@ -1444,6 +1497,7 @@ impl Workspace {
             .child(mark)
             .child(words)
             .children(family)
+            .children(unfurl)
             .children(close);
         let body = probe::named(body, move || format!("side-tab-{ix}"));
         // The row of the tab in front is the one stop of the Tab key that the list has, and the arrow keys are heard at it (`focus_areas.rs`).
@@ -1890,7 +1944,13 @@ impl Workspace {
                 let machines = self.machines.read(cx);
                 (machines.chips.len(), machines.active)
             };
-            let (sections, front_away) = self.sidebar_sections_counted(&rows, with_chip, cx);
+            let (sections, front_away, shares) = self.sidebar_sections_drawn(&rows, with_chip, cx);
+            // Words are typed in the foot: what the list says when no tab has them is its own (`foot_filter.rs`).
+            let filtering = !self.foot_text(cx).is_empty();
+            // A fold that is on its way asks for the frame after this one: the rows that it puts away or brings back are drawn at the share they have now (`list_motion.rs`).
+            if !shares.is_empty() {
+                window.request_animation_frame();
+            }
             // What the list draws for each computer that is not in front: its own rows under its heading (`computers.rs`).
             let fars: Vec<Option<computers::Far>> = (0..count).map(|ix| (count > 1 && ix != front).then(|| self.far_of(ix, cx))).collect();
             // While Cmd is held the rows that a key goes to wear its number: the keys count down the list as it stands (`listed_tabs`), and with another
@@ -1978,7 +2038,8 @@ impl Workspace {
                             if Some(rows[*at].tab) == picked_tab {
                                 pick_at = Some((want - LIST_END, height));
                             }
-                            want += height;
+                            // A row that a fold is putting away or bringing back is as tall as the share of it that is listed now.
+                            want += height * shares.get(at).copied().unwrap_or(1.0);
                             want += narrowing(Some(rows[*at].tab));
                         }
                     }
@@ -2064,17 +2125,13 @@ impl Workspace {
                 }
                 if sections.is_empty() && front_away == 0 {
                     flush_spacer(&mut list, &mut spacer);
-                    list.push(
-                        div()
-                            .mx(px(SIDE))
-                            .child(
-                                controls::state_block(controls::Phase::Empty, controls::Room::Panel, "No agent is running here", &theme)
-                                    .icon(assets::BOT)
-                                    .hint(NO_AGENT_FILLS)
-                                    .named("side-empty"),
-                            )
-                            .into_any_element(),
-                    );
+                    // Words typed in the foot that no tab has say so, and what to do (`foot_filter.rs`); with none typed it is the block of the list of what goes on.
+                    let block = if filtering {
+                        controls::state_block(controls::Phase::Empty, controls::Room::Panel, tr!("No tab matches"), &theme).icon(assets::SEARCH).hint(tr!("Try fewer words"))
+                    } else {
+                        controls::state_block(controls::Phase::Empty, controls::Room::Panel, "No agent is running here", &theme).icon(assets::BOT).hint(NO_AGENT_FILLS)
+                    };
+                    list.push(div().mx(px(SIDE)).child(block.named("side-empty")).into_any_element());
                     y += NO_ROWS;
                 }
                 block.0 = y;
@@ -2118,27 +2175,46 @@ impl Workspace {
                             let top = y;
                             let height = self.side_row_height(&rows[*at], cx);
                             let renaming = self.renaming.as_ref().is_some_and(|r| r.tab == rows[*at].tab);
-                            if renaming || row_in_view(y, height, view_top, view_height) {
-                                flush_spacer(&mut list, &mut spacer);
-                                let look = looks.get(rows[*at].place).copied().unwrap_or_default();
-                                // A tab that lists its busy panes has its name on one line: the second line is what the lines under it say.
-                                let two = activity && model::each_of(&rows[*at]).is_empty();
-                                let number = numbers.get(&model::Stop::Own(rows[*at].place)).copied();
-                                list.push(self.side_row(&rows[*at], two, afters[*at].as_deref(), look, number, crate::sidebar_nest::nest_of(group, n), window, cx));
-                            } else {
-                                spacer += height;
-                            }
-                            y += height;
-                            // The lines of its busy panes, as one group under it.
-                            let under = self.side_each_height(&rows[*at]);
-                            if under > 0.0 {
-                                if row_in_view(y, under, view_top, view_height) {
+                            if let Some(share) = shares.get(at).copied() {
+                                // A row that a fold is putting away or bringing back: the row and the lines of its panes under it, whole, in a box that is `share` of their height
+                                // (`list_motion.rs`), so that the rows under it come up as it is cut and go down as it grows.
+                                let under = self.side_each_height(&rows[*at]);
+                                let (whole, shown) = (height + under, (height + under) * share);
+                                if row_in_view(y, shown, view_top, view_height) {
                                     flush_spacer(&mut list, &mut spacer);
-                                    list.push(self.side_each(&rows[*at], window, cx));
+                                    let look = looks.get(rows[*at].place).copied().unwrap_or_default();
+                                    let two = activity && model::each_of(&rows[*at]).is_empty();
+                                    let number = numbers.get(&model::Stop::Own(rows[*at].place)).copied();
+                                    let row = self.side_row(&rows[*at], two, afters[*at].as_deref(), look, number, crate::sidebar_nest::nest_of(group, n), window, cx);
+                                    let lines = (under > 0.0).then(|| self.side_each(&rows[*at], window, cx));
+                                    list.push(Self::side_folding(row, lines, whole, share));
                                 } else {
-                                    spacer += under;
+                                    spacer += shown;
                                 }
-                                y += under;
+                                y += shown;
+                            } else {
+                                if renaming || row_in_view(y, height, view_top, view_height) {
+                                    flush_spacer(&mut list, &mut spacer);
+                                    let look = looks.get(rows[*at].place).copied().unwrap_or_default();
+                                    // A tab that lists its busy panes has its name on one line: the second line is what the lines under it say.
+                                    let two = activity && model::each_of(&rows[*at]).is_empty();
+                                    let number = numbers.get(&model::Stop::Own(rows[*at].place)).copied();
+                                    list.push(self.side_row(&rows[*at], two, afters[*at].as_deref(), look, number, crate::sidebar_nest::nest_of(group, n), window, cx));
+                                } else {
+                                    spacer += height;
+                                }
+                                y += height;
+                                // The lines of its busy panes, as one group under it.
+                                let under = self.side_each_height(&rows[*at]);
+                                if under > 0.0 {
+                                    if row_in_view(y, under, view_top, view_height) {
+                                        flush_spacer(&mut list, &mut spacer);
+                                        list.push(self.side_each(&rows[*at], window, cx));
+                                    } else {
+                                        spacer += under;
+                                    }
+                                    y += under;
+                                }
                             }
                             spans.push((rows[*at].place, top, y));
                             for ghost in ghosts(Some(rows[*at].tab)) {
@@ -2340,17 +2416,10 @@ impl Workspace {
             .when(reversed, |this| this.flex_row_reverse())
             .items_center()
             .justify_between()
-            .child(div().flex().when(reversed, |this| this.flex_row_reverse()).items_center().gap(px(FUNNEL_COUNT_GAP)).child(funnel).children(count))
-            .child(
-                div()
-                    .flex()
-                    .when(reversed, |this| this.flex_row_reverse())
-                    .items_center()
-                    .gap(px(crate::design::rhythm::BETWEEN_BUTTONS))
-                    .children(update)
-                    .children(more)
-                    .children(plus),
-            );
+            .gap(px(crate::design::rhythm::BETWEEN_BUTTONS))
+            // The funnel and the number are the left end of the filter pill (`foot_filter.rs`), a pill 30 high that takes the room the buttons at the right leave while it is used.
+            .child(self.foot_pill(funnel, count, window, cx))
+            .child(div().flex().flex_none().when(reversed, |this| this.flex_row_reverse()).items_center().gap(px(crate::design::rhythm::BETWEEN_BUTTONS)).children(update).children(more).children(plus));
         let scrolling = probe::named(
             div()
                 .id("side-list")
@@ -2376,7 +2445,8 @@ impl Workspace {
                 .on_drop(cx.listener(|this, carried: &DraggedPane, window, cx| this.drop_pane_between(carried.id, window, cx)))
                 // It has all that the first row and the foot leave.
                 .flex_1()
-                .children(list),
+                // The rows are one thing that comes in when the funnel turns the list to the other view (`list_motion.rs`).
+                .child(self.side_swapped(list)),
             || "side-list".to_string(),
         );
         let edge_group = SharedString::from("side-edge");
