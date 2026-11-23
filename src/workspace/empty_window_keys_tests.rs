@@ -263,6 +263,10 @@ const LEFT_OUT_KEYS: &[(&str, &str)] = &[
     ("SelectTab", "cmd-1"),
     ("PopOutPane", "ctrl-cmd-p"),
     ("SwitchForm", "ctrl-cmd-t"),
+    ("SearchInFiles", "cmd-shift-f"),
+    ("NextSearchResult", "f4"),
+    ("PreviousSearchResult", "shift-f4"),
+    ("OpenGallery", "cmd-shift-'"),
 ];
 
 #[gpui_kit::test]

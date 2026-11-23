@@ -60,6 +60,8 @@ pub(super) struct Goto {
     /// The Threads that were opened from a message that was found, and have not begun yet: what to look for in each, by its pane. A Thread
     /// is told when it begins (`chat_changed`), and the list is kept short, the oldest let go of.
     waiting_hits: Vec<(PaneId, session_index::Words, usize)>,
+    /// The lines of the files that the search listed when one of them was picked, and which of them that was (`text_hits.rs`).
+    pub(super) text_hits: Option<super::text_hits::TextHits>,
 }
 
 #[cfg(test)]
@@ -87,6 +89,7 @@ impl Goto {
             words_at: None,
             reading_words: None,
             waiting_hits: Vec::new(),
+            text_hits: None,
         }
     }
 

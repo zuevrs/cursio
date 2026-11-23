@@ -103,8 +103,15 @@ fn the_old_list_is_the_one_the_task_dumped() {
     // Mended again to the new fact in b3531: one line more, `cmd-shift-down` for the end of the Thread in the context of the Thread, put beside End's where the table binds it: 255 + 1 = 256, and the last line is still the one that it always was, one place later.
     // Mended again to the new fact in the key that opens Diagnostics: three lines more, `cmd-shift-,` for Open diagnostics in the Workspace and in the Settings' own context (put
     // beside Open settings' two) and its quiet line in the Palette (put beside Open settings' too): 256 + 3 = 259, and the last line is still the one that it always was, three places later.
+    // Mended again to the new fact in the search of the text of the files: one line more, `cmd-shift-f` for Search in files in the Workspace (not quiet: the key takes the place of the list
+    // that is open), put beside Find a file's where the table binds it: 246 + 1 = 247, and the last line is still the one that it always was, one place later.
+    // Mended again to the new fact in the walk through the lines that the search of the files found: six lines more, `f4` and `shift-f4` for Next and Previous search result in the
+    // Workspace, the quiet line of each in the Palette, and the line of each in the Terminal that lets the plain key through to a program (as F6's do), put beside Search in files'
+    // where the table binds them: 247 + 6 = 253, and the last line is still the one that it always was, six places later.
+    // Mended again to the new fact in the gallery of the pictures of a Thread: two lines more, `cmd-shift-'` for Show the pictures of this Thread in the Workspace and its quiet line in the
+    // Palette, put after the lines of the results of the search where the table binds them: 253 + 2 = 255, and the last line is still the one that it always was, two places later.
     let lines: Vec<&str> = OLD_KEYS.lines().collect();
-    assert_eq!(lines.len(), 259);
+    assert_eq!(lines.len(), 268);
     assert_eq!(lines[0], "cmd-q\tcursio::Quit\t");
-    assert_eq!(lines[258], "escape\tcursio::OfferClose\tOffering > Input");
+    assert_eq!(lines[267], "escape\tcursio::OfferClose\tOffering > Input");
 }

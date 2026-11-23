@@ -169,6 +169,13 @@ actions!(
         // The settings, open on the Diagnostics page whichever page they were on: Rex Beta's `cmd+shift+,` (`client.diagnostics`, "opens Diagnostics"). The shell's root hears it
         // (`Shell::open_diagnostics`), so it works in the window with no tab too.
         OpenDiagnostics,
+        // Search the text of the files of the project: the one search, narrowed to the lines that the files say.
+        SearchInFiles,
+        // The Edit menu's Next Search Result and Previous Search Result: one line after another of what the search of the files found (`workspace/text_hits.rs`). Their keys are F4 and Shift-F4.
+        NextSearchResult,
+        PreviousSearchResult,
+        // The View menu's Show Thread Pictures: the pictures of the Thread in front, side by side in one sheet (`chat_ui/gallery.rs`). Its key is Shift-Command-'.
+        OpenGallery,
     ]
 );
 

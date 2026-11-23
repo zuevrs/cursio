@@ -488,6 +488,9 @@ Every key below can be changed in Settings, Keyboard (`⌘,`): press a key to re
 | Sessions | ⇧⌘S |
 | Files panel | ⌘B |
 | Find a file | ⇧⌘B |
+| Search the text of the files of the project (the one search, at `%`; words selected in the pane are typed for you) | ⇧⌘F |
+| Next and previous line that the search found | F4, ⇧F4 |
+| The pictures of the Thread, side by side | ⇧⌘' |
 | Find in the pane, or in the change that is open over the panes | ⌘F |
 | Next and previous match | ⌘G, ⇧⌘G |
 | History | ⌘R |
@@ -550,9 +553,9 @@ The keys that work from anywhere (show the window, answer agents, dictation, poi
 - Panes: `close-pane`, `split-right`, `split-down`, `split-best-fit`, `next-pane`, `previous-pane`, `focus-pane-left`, `focus-pane-right`, `focus-pane-up`, `focus-pane-down`, `equalize-panes`, `park-pane`, `parked-panes`, `resize-pane-left`, `resize-pane-right`, `resize-pane-up`, `resize-pane-down`, `move-pane-left`, `move-pane-right`, `move-pane-up`, `move-pane-down`, `zoom-pane`, `pop-out-pane`, `switch-form`
 - Terminal: `copy`, `paste`, `select-all`, `clear-screen`, `previous-prompt`, `next-prompt`, `select-last-output`, `copy-last-output`, `select-block-output`, `emoji-and-symbols`
 - Go to: `next-attention`, `next-computer`, `previous-computer`, `command-palette`, `command-history`, `insert-recent-path`, `toggle-files`, `go-to-project`, `go-to-tab`, `go-to-session`, `ask-agent`, `focus-sessions`, `focus-files`, `focus-changes`, `ask-on-the-side`, `thread-prev-prompt`, `thread-next-prompt`, `thread-page-up`, `thread-page-down`, `thread-start`, `thread-end`, `next-unviewed-file`, `go-back`, `go-forward`, `focus-next-area`, `focus-previous-area`, `quick-look`
-- Find: `find`, `find-next`, `find-previous`, `find-file`
+- Find: `find`, `find-next`, `find-previous`, `find-file`, `search-in-files`, `next-search-result`, `previous-search-result`
 - Look: `bigger-text`, `smaller-text`, `actual-text-size`, `bigger-interface`, `smaller-interface`, `reset-interface`, `toggle-appearance`
-- Cursio: `quit`, `quit-and-end-sessions`, `hide`, `hide-others`, `minimize`, `toggle-full-screen`, `quote-selection`, `add-to-prompt`, `open-settings`, `open-diagnostics`, `context-menu`, `undo-archive`
+- Cursio: `quit`, `quit-and-end-sessions`, `hide`, `hide-others`, `minimize`, `toggle-full-screen`, `quote-selection`, `add-to-prompt`, `open-settings`, `open-diagnostics`, `context-menu`, `open-gallery`, `undo-archive`
 
 A key is written as GPUI writes it, the modifiers in the order `ctrl`, `alt`, `cmd`, `shift` and then the key: `cmd-shift-]`, `alt-cmd-left`, `ctrl-tab`, `f5`. A word that is no key, and an id that is no command, are told on the Keyboard page and left out; the rest of the table still works.
 

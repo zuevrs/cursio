@@ -14,7 +14,9 @@ use crate::palette::Command;
 /// the same: it had no key and the table gives it Command-Y, so the pin is mended to that new fact and the command stands in this list now.
 /// The very last, Open diagnostics, was no command at all then and has a key
 /// from the day it was added (Shift-Command-comma): mended to the new fact in the same way, since the list of the commands with none must not name it.
-const OLD: [(Command, &str); 65] = [
+/// The last four, Search in files, the next and the previous line that it found, and the pictures of a Thread, are commands that came
+/// with their keys (the search of the text of the files and Shift-Command-apostrophe), put here for the same reason: they are no commands that had none.
+const OLD: [(Command, &str); 69] = [
     (Command::NewTab, "⌘T"),
     (Command::SplitRight, "⌘D"),
     (Command::SplitDown, "⇧⌘D"),
@@ -80,6 +82,10 @@ const OLD: [(Command, &str); 65] = [
     (Command::InsertRecentPath, "⌃⌘I"),
     (Command::QuickLook, "⌘Y"),
     (Command::OpenDiagnostics, "⇧⌘,"),
+    (Command::SearchInFiles, "⇧⌘F"),
+    (Command::NextSearchResult, "F4"),
+    (Command::PreviousSearchResult, "⇧F4"),
+    (Command::OpenGallery, "⇧⌘'"),
 ];
 
 #[test]

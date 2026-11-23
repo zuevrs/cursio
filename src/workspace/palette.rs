@@ -4,6 +4,17 @@ use crate::controls::{AgentKind, Host, no_agent_found_line};
 use crate::palette::RowTip;
 use crate::palette::goto::Narrow;
 
+/// The most of a selection that the search of the files is opened with: a line of code or a sentence, never a page.
+const SEED_MOST: usize = 120;
+
+/// What the words that are selected put after the `%` when the search of the text of the files is opened: the first line that has something on it, with the space at both ends taken
+/// off and cut whole at `SEED_MOST` characters. Nothing where that is too thin to look for (the search wants two letters), so that a stray letter that a drag took never starts a look.
+pub(super) fn seed_of(selected: &str) -> String {
+    let line = selected.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default();
+    let line = crate::graphemes::head(line, SEED_MOST).trim_end();
+    if crate::text_find::Needle::new(line).is_some() { line.to_string() } else { String::new() }
+}
+
 impl Workspace {
     // ---- the palette -------------------------------------------------------
 
@@ -38,6 +49,12 @@ impl Workspace {
     /// The one search, narrowed to what a prefix says: what the keys for the sessions do. The key that opened it narrowed closes
     /// it, and while it is open on another narrowing the key changes it.
     pub(super) fn open_narrowed(&mut self, narrow: Narrow, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_narrowed_with(narrow, "", window, cx);
+    }
+
+    /// `open_narrowed`, and where the search is opened afresh the words `seed` are already typed after the prefix. One that is open on another narrowing is only changed to this list, and one
+    /// that is put away is put away: what a person typed there is theirs, and words from elsewhere do not replace them.
+    pub(super) fn open_narrowed_with(&mut self, narrow: Narrow, seed: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(palette) = self.palette.clone() {
             let (one, narrowed) = {
                 let palette = palette.read(cx);
@@ -53,7 +70,14 @@ impl Workspace {
             }
         }
         let prefix = narrow.prefix().map(String::from).unwrap_or_default();
-        self.open_one(&prefix, window, cx);
+        self.open_one(&format!("{prefix}{seed}"), window, cx);
+    }
+
+    /// Search in files, from the key or the row of the palette: the words that are selected in the pane that has the keyboard (a Thread's, or a Terminal's screen) are already typed.
+    pub(super) fn search_in_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let selected = self.tabs.get(self.active).and_then(|tab| self.selected_in(tab.focused, cx));
+        let seed = selected.map(|words| seed_of(&words)).unwrap_or_default();
+        self.open_narrowed_with(Narrow::Text, &seed, window, cx);
     }
 
     /// Puts a palette in front, and hears what is picked in it.
@@ -80,6 +104,8 @@ impl Workspace {
                     if let Choice::Style(style) = choice {
                         this.keep_style(style, window, cx);
                     }
+                    // A line of the files that the search found is picked: the lines that its list showed are kept, so that the keys of the next and the previous result go on from it.
+                    this.keep_text_hits(palette, &choice, cx);
                     this.close_palette(window, cx);
                     this.run_choice(choice, alternate, other, window, cx);
                 }
@@ -602,6 +628,10 @@ impl Workspace {
                     Command::Commit | Command::Push | Command::CreatePullRequest | Command::StageAll | Command::CleanUpBranches => self.files.tree.is_some(),
                     // A note goes on a session that the pane in front has: its agent has said which (a Thread's, or one that was gone back to).
                     Command::SessionNote => self.focused_session_key(cx).is_some(),
+                    // The walk through the lines that a search found is offered while it has lines to go through (`text_hits.rs`).
+                    Command::NextSearchResult | Command::PreviousSearchResult => self.goto.text_hits.is_some(),
+                    // The gallery lists the pictures of a Thread: the pane in front has to be one.
+                    Command::OpenGallery => front.is_some_and(|tab| self.panes.get(&tab.focused).is_some_and(Pane::shows_chat)),
                     // More lines are opened in a change that is open over the panes and has some to open.
                     Command::ShowMoreLines => self.peek_can_show_more(),
                     // The file that is open in the viewer, on this Mac, is the one that is shown at a revision.

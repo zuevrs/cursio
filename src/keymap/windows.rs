@@ -169,6 +169,11 @@ pub static ENTRIES: &[Entry] = &[
     no_key("insert-recent-path", "its Mac chord has Command in it, and a chord that Cursio took by itself on Windows could be one that a program in a pane wants"),
     keys("toggle-files", &[at(WORKSPACE, &["ctrl-shift-b"])]),
     keys("find-file", &[at(WORKSPACE, &["alt-shift-b"])]),
+    // The letter F has both of the chords that the rules above would give this command (Control and Shift is Find's, Alt and Shift is the Files panel's), so the row is a place for a key
+    // and no key: the palette's row and the prefix of the one search are the way in, and a person may give it a chord in the file.
+    no_key("search-in-files", "both chords that its letter would take are find's and the files panel's so the palette row and the prefix of the one search are the way in"),
+    keys("next-search-result", &[at(WORKSPACE, &["f4"])]),
+    keys("previous-search-result", &[at(WORKSPACE, &["shift-f4"])]),
     keys("go-to-project", &[at(WORKSPACE, &["ctrl-shift-o"])]),
     keys("go-to-tab", &[at(WORKSPACE, &["alt-shift-o"])]),
     keys("go-to-session", &[at(WORKSPACE, &["ctrl-shift-s"])]),
@@ -179,6 +184,9 @@ pub static ENTRIES: &[Entry] = &[
     keys("focus-changes", &[at(WORKSPACE, &["alt-shift-c"])]),
     // The menu key and Shift-F10 are Windows' own keys for it.
     keys("context-menu", &[at(WORKSPACE, &["shift-f10", "menu"])]),
+    // The Windows table keeps only chords that every layout it knows can type, and a Hebrew keyboard has no key that types an apostrophe (the key of the US apostrophe types the comma), so the
+    // Mac chord has no twin here: the palette's row and the View menu are the way in, and a person may give it a chord in the file.
+    no_key("open-gallery", "a hebrew keyboard has no key that types an apostrophe so the palette row and the view menu are the way in"),
     keys("pop-out-pane", &[at(WORKSPACE, &["alt-shift-x"])]),
     keys("switch-form", &[at(WORKSPACE, &["ctrl-shift-x"])]),
     keys("ask-on-the-side", &[at(WORKSPACE, &["ctrl-;"])]),

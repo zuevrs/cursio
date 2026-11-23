@@ -99,6 +99,15 @@ cmd-r	cursio::OpenHistory	Workspace
 ctrl-cmd-i	cursio::InsertRecentPath	Workspace
 cmd-b	cursio::ToggleFiles	Workspace
 cmd-shift-b	cursio::FindFile	Workspace
+cmd-shift-f	cursio::SearchInFiles	Workspace
+f4	cursio::NextSearchResult	Workspace
+shift-f4	cursio::PreviousSearchResult	Workspace
+f4	zed::NoAction	Palette
+shift-f4	zed::NoAction	Palette
+f4	zed::NoAction	Terminal
+shift-f4	zed::NoAction	Terminal
+cmd-shift-'	cursio::OpenGallery	Workspace
+cmd-shift-'	zed::NoAction	Palette
 cmd-o	cursio::OpenProjects	Workspace
 cmd-shift-o	cursio::OpenTabs	Workspace
 cmd-shift-s	cursio::OpenSessions	Workspace

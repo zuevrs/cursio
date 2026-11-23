@@ -242,6 +242,13 @@ pub static ROWS: &[Row] = &[
     Row { quiet: false, ..row("insert-recent-path", "Insert recent path", Group::GoTo, || Box::new(InsertRecentPath), &[at(WORKSPACE, &["ctrl-cmd-i"])]) },
     row("toggle-files", "Show or hide files", Group::GoTo, || Box::new(ToggleFiles), &[at(WORKSPACE, &["cmd-b"])]),
     row("find-file", "Find a file", Group::Find, || Box::new(FindFile), &[at(WORKSPACE, &["cmd-shift-b"])]),
+    // Shift-Command-F looks for words in the lines of the files of the project, as the editors this key comes from do. It is the one search at its `%`, so it takes the place of the list
+    // that is open, and a second press puts it away, as the keys of the sessions do.
+    Row { quiet: false, ..row("search-in-files", tr_const!("Search in files"), Group::Find, || Box::new(SearchInFiles), &[at(WORKSPACE, &["cmd-shift-f"])]) },
+    // F4 and Shift-F4 go to the next and the previous of the lines that the search of the files found, once one of them was picked (`workspace/text_hits.rs`). A program in a terminal owns F4 (mc,
+    // htop), so there the keys are the program's (`F4_STAYS_IN`) and the rows of the palette are the way to them.
+    row("next-search-result", tr_const!("Next search result"), Group::Find, || Box::new(NextSearchResult), &[at(WORKSPACE, &["f4"])]),
+    row("previous-search-result", tr_const!("Previous search result"), Group::Find, || Box::new(PreviousSearchResult), &[at(WORKSPACE, &["shift-f4"])]),
     Row { quiet: false, ..row("go-to-project", "Go to a project", Group::GoTo, || Box::new(OpenProjects), &[at(WORKSPACE, &["cmd-o"])]) },
     Row { quiet: false, ..row("go-to-tab", "Go to a tab", Group::GoTo, || Box::new(OpenTabs), &[at(WORKSPACE, &["cmd-shift-o"])]) },
     Row { quiet: false, ..row("go-to-session", "Go to a session", Group::GoTo, || Box::new(OpenSessions), &[at(WORKSPACE, &["cmd-shift-s"])]) },
@@ -254,6 +261,8 @@ pub static ROWS: &[Row] = &[
     // Command-E shows what changed as well, the key that agent apps give a review of the changes; Option-Command-C stays the first chord.
     row("focus-changes", "Show what changed", Group::GoTo, || Box::new(FocusChanges), &[at(WORKSPACE, &["alt-cmd-c", "cmd-e"])]),
     Row { rebindable: false, ..row("context-menu", "Open the context menu", Group::App, || Box::new(ContextMenu), &[at(WORKSPACE, &["shift-f10", "menu"])]) },
+    // Shift-Command-' shows the pictures of the Thread in front side by side in one sheet, the newest first (`chat_ui/gallery.rs`): a picture that scrolled out of sight is a press from view.
+    row("open-gallery", tr_const!("Show the pictures of this Thread"), Group::App, || Box::new(OpenGallery), &[at(WORKSPACE, &["cmd-shift-'"])]),
     // Picture in picture (Tern's key): the pane pops out of the split as a float, and the same key puts a float back.
     // Option-Command-Return floats a pane as well, the key that a terminal app gives a pane over the layout; Control-Command-P stays the first chord.
     row("pop-out-pane", "Pop out pane", Group::Panes, || Box::new(PopOutPane), &[at(WORKSPACE, &["ctrl-cmd-p", "alt-cmd-enter"])]),
@@ -301,6 +310,10 @@ pub const TAB_STAYS_IN: [&str; 6] = [TERMINAL, "Palette", "QuickEntry", "Permit"
 /// The contexts that keep F6 for the program in them: a terminal's program owns it (htop, mc), so the keys of the areas that are plain F6 are
 /// released there and the ones with Option are its keys of the areas. Like `TAB_STAYS_IN`, a rule and not a command.
 pub const F6_STAYS_IN: [&str; 1] = [TERMINAL];
+
+/// The contexts that keep F4 for the program in them, as they keep F6: a program in a terminal owns it (mc edits a file with it, htop filters with it), so the plain keys of the
+/// results of the search are released there. Like `TAB_STAYS_IN`, a rule and not a command.
+pub const F4_STAYS_IN: [&str; 1] = [TERMINAL];
 
 /// The contexts that keep Control-C on a PC for the pane: the component library binds it to Copy in the window root, and the pane's own listener of Copy takes the action and ends
 /// the key, so the pane never reads it (it copies what is selected and is the interrupt when nothing is, `windows::press`). Like `TAB_STAYS_IN`, a rule and not a command.

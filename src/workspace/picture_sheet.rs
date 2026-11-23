@@ -4,7 +4,7 @@
 //! away, and the keyboard goes back to where it was.
 
 use super::*;
-use crate::chat_ui::{PictureViewer, ThreadPicture};
+use crate::chat_ui::{GalleryEvent, PictureGallery, PictureViewer, ThreadPicture};
 
 impl Workspace {
     /// Opens the sheet over the window for this picture. One sheet at a time: the one that is open covers the rest of the window, so a second
@@ -26,6 +26,43 @@ impl Workspace {
         .detach();
         viewer.update(cx, |viewer, cx| viewer.take_keyboard(window, cx));
         self.viewer = Some(viewer);
+        cx.notify();
+    }
+
+    /// Opens the gallery of the Thread that has the keyboard (Shift-Command-'): its pictures side by side over the window, under the viewer that a press on one of them opens. The key that
+    /// opened it puts it away. Where the pane in front is no Thread there are no pictures to list, and the corner of the pane says so. One sheet at a time: while the viewer is open the key
+    /// does nothing, as a second ask for the viewer does nothing.
+    pub(super) fn open_gallery(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.viewer.is_some() {
+            return;
+        }
+        if let Some(open) = self.picture_gallery.clone() {
+            open.update(cx, |gallery, cx| gallery.close(window, cx));
+            return;
+        }
+        let chat = self.tabs.get(self.active).and_then(|tab| self.panes.get(&tab.focused)).filter(|pane| pane.shows_chat()).and_then(|pane| pane.chat.clone());
+        let Some(chat) = chat else {
+            self.say_here(tr!("This pane is not a Thread, so it has no pictures to show").to_string(), false, cx);
+            return;
+        };
+        let pictures = chat.read(cx).gallery_pictures(cx);
+        let (theme, back_to) = (self.theme, window.focused(cx));
+        let gallery = cx.new(|cx| PictureGallery::new(pictures, theme, back_to, cx));
+        let id = gallery.entity_id();
+        cx.subscribe_in(&gallery, window, move |this, _, _: &gpui_kit::DismissEvent, _, cx| {
+            // A sheet that was put away is not the one that is held now, if another was opened in the meantime.
+            if this.picture_gallery.as_ref().is_some_and(|open| open.entity_id() == id) {
+                this.picture_gallery = None;
+                cx.notify();
+            }
+        })
+        .detach();
+        cx.subscribe_in(&gallery, window, |this, _, event: &GalleryEvent, window, cx| match event {
+            GalleryEvent::View(picture) => this.open_viewer(picture.clone(), window, cx),
+        })
+        .detach();
+        gallery.update(cx, |gallery, cx| gallery.take_keyboard(window, cx));
+        self.picture_gallery = Some(gallery);
         cx.notify();
     }
 }

@@ -209,6 +209,9 @@ impl Workspace {
         if let Some(viewer) = &self.viewer {
             viewer.update(cx, |viewer, cx| viewer.set_theme(theme, cx));
         }
+        if let Some(gallery) = &self.picture_gallery {
+            gallery.update(cx, |gallery, cx| gallery.set_theme(theme, cx));
+        }
         if let Some(field) = &self.files.search {
             field.update(cx, |field, cx| field.set_theme(theme, cx));
         }

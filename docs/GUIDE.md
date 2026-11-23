@@ -163,8 +163,8 @@ A Worktree that cannot be made says why in the Thread and leaves your words in t
 You get to any tab, command, file, session or word you said with a few letters, from one place.
 
 1. Press ⌘P (or ⇧⌘P). Type a word. Return goes to the first row. The groups are Tabs, Sessions, Agents, Commands, Computers, Setup, Projects, Files, History and *In Threads*, the words that were said in your Threads.
-2. Start with a character to narrow the list. `>` is for commands, `@` for agents and sessions, `#` for tabs and projects, `/` for the files of the project, `!` for commands you ran in the shell, and `"` for words said in Threads. `%` looks inside the files of the project for the words you type, and lists each file that has them with the lines that say them. `?` alone lists them.
-3. Or go straight to one kind: ⇧⌘O tabs, ⌘O projects, ⇧⌘S sessions, ⇧⌘B a file, ⌘R the history of your commands.
+2. Start with a character to narrow the list. `>` is for commands, `@` for agents and sessions, `#` for tabs and projects, `/` for the files of the project, `!` for commands you ran in the shell, and `"` for words said in Threads. `%` looks inside the files of the project for the words you type, and lists each file that has them with the lines that say them; once you pick one, F4 and ⇧F4 go to the next and the previous of those lines. `?` alone lists them.
+3. Or go straight to one kind: ⇧⌘O tabs, ⌘O projects, ⇧⌘S sessions, ⇧⌘B a file, ⇧⌘F the words in the files (with words selected in a pane, they are typed for you), ⌘R the history of your commands.
 4. The Sessions panel (⌥⌘S) lists the sessions that agents had in the project. A row goes back to its session, and the menu of a row has *Open as Thread*.
 
 <img alt="The one search with the word notes finds a tab, commands that were run and commands of Cursio, and Return goes to the notes tab. The Sessions panel lists the sessions that agents had in the project; the menu of the first row has Open as Thread, and the session opens in a tab of its own with what was said in it." src="img/gif/find-anything.gif">
@@ -234,6 +234,8 @@ When the agent asks, the question is a card over the field: Allow, Reject or Alw
 </picture>
 
 At the end of a turn that changed files, the Thread lists them with Review, Undo all and Keep all ([Take a turn back](#take-a-turn-back)).
+
+⇧⌘' shows every picture that the Thread holds side by side in one sheet, the newest first, so that one that scrolled out of sight is a press from view. Return or a click shows a picture as large as the window goes, Escape comes back to the sheet, and a second Escape puts it away.
 
 A program that the agent started and did not wait for (a dev server, a watcher, a build left in the background) is listed in one quiet block over the message field for as long as it runs. Each has a row with its name, how long it has run and a *Stop* that shows when the pointer or the keyboard is on the row. Five rows show at most, and a line says how many more. *Stop* tells that one program to end, as the program's own end signal, and never the agent or the program that started it. The row says that it was asked until the program is gone, and offers *Stop* again if it did not end. With nothing left running the block is not there and takes no room.
 

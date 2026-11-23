@@ -5,7 +5,7 @@
 //! context of the row; a row it names with no chord has none.
 
 use super::chord::Chord;
-use super::table::{Row, CONTROL_C_STAYS_IN, F6_STAYS_IN, ROWS, TAB_STAYS_IN};
+use super::table::{Row, CONTROL_C_STAYS_IN, F4_STAYS_IN, F6_STAYS_IN, ROWS, TAB_STAYS_IN};
 use crate::config::KeysConfig;
 use gpui_kit::{Action, App, KeyBinding, KeyBindingContextPredicate, NoAction};
 use std::rc::Rc;
@@ -68,6 +68,12 @@ pub fn assemble(keys: &KeysConfig, chords_in: impl Fn(&Row, &str, &KeysConfig) -
     // A program in a terminal owns F6: the plain keys of the areas are let through to it, and the keys of the areas there carry Option.
     for chord in ["f6", "shift-f6"] {
         for context in F6_STAYS_IN {
+            all.extend(bind(chord, Box::new(NoAction), context, cx));
+        }
+    }
+    // And F4: the keys of the search's results are the window's where no program reads the keys itself.
+    for chord in ["f4", "shift-f4"] {
+        for context in F4_STAYS_IN {
             all.extend(bind(chord, Box::new(NoAction), context, cx));
         }
     }

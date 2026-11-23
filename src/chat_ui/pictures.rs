@@ -267,7 +267,7 @@ fn data_parts(url: &str) -> Option<(ImageFormat, &str)> {
 
 /// The picture that a base64 body holds, decoded once and kept for a while: the Thread asks for a picture in every frame that shows it,
 /// and GPUI draws what it has already decoded for the same bytes.
-fn data_image(format: ImageFormat, base64: &str) -> Option<Arc<Image>> {
+pub(super) fn data_image(format: ImageFormat, base64: &str) -> Option<Arc<Image>> {
     static KEPT: std::sync::Mutex<Vec<(u64, Arc<Image>)>> = std::sync::Mutex::new(Vec::new());
     let key = {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -321,7 +321,7 @@ pub(super) fn pixels_of(bytes: &[u8]) -> Option<(u32, u32)> {
 /// How big the picture in a file is, in pixels, read from the head of the file and kept with what the file was then (its length and
 /// when it was written), so that a file written over is read again and one that was not is not read in every frame. A file that is no
 /// picture is kept as none.
-fn file_pixels(path: &Path) -> Option<(u32, u32)> {
+pub(super) fn file_pixels(path: &Path) -> Option<(u32, u32)> {
     use std::io::Read as _;
     type Kept = (PathBuf, u64, Option<std::time::SystemTime>, Option<(u32, u32)>);
     static KEPT: std::sync::Mutex<Vec<Kept>> = std::sync::Mutex::new(Vec::new());

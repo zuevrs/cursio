@@ -577,6 +577,14 @@ pub enum Command {
     /// Writes the Thread in front, where it has had something said in it, to a file whose place the dialog of the system asks for, as the line `Export Thread...` of the pane's head menu
     /// does for its own pane; `ImportThread` opens the file again. It has no key of its own.
     ExportThread,
+    /// The words that a person types, looked for in the lines of the files of the project: the one search narrowed to the text of the files (its prefix is `%`). Its key is Shift-Command-F.
+    SearchInFiles,
+    /// The line after the one that was opened last of what the search of the files found, opened where it stands; after the last line it begins again. Its key is F4.
+    NextSearchResult,
+    /// The line before the one that was opened last of what the search of the files found; before the first line it goes to the last. Its key is Shift-F4.
+    PreviousSearchResult,
+    /// The pictures that the Thread in front holds, side by side in one sheet over the window, the newest first: one that scrolled out of sight long ago is a press from view. Its key is Shift-Command-'.
+    OpenGallery,
 }
 
 impl Command {
@@ -790,6 +798,10 @@ impl Command {
         Command::OpenDiagnostics,
         Command::ImportThread,
         Command::ExportThread,
+        Command::SearchInFiles,
+        Command::NextSearchResult,
+        Command::PreviousSearchResult,
+        Command::OpenGallery,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1007,6 +1019,10 @@ impl Command {
             Command::ChangeCursorStyle => tr_const!("Change cursor style"),
             Command::ImportThread => tr_const!("Import Thread..."),
             Command::ExportThread => tr_const!("Export Thread..."),
+            Command::SearchInFiles => tr_const!("Search in files"),
+            Command::NextSearchResult => tr_const!("Next search result"),
+            Command::PreviousSearchResult => tr_const!("Previous search result"),
+            Command::OpenGallery => tr_const!("Show the pictures of this Thread"),
         }
     }
 
@@ -1290,6 +1306,10 @@ impl Command {
             Command::ThreadPreviousPrompt => "thread-prev-prompt",
             Command::ThreadNextPrompt => "thread-next-prompt",
             Command::QuickLook => "quick-look",
+            Command::SearchInFiles => "search-in-files",
+            Command::NextSearchResult => "next-search-result",
+            Command::PreviousSearchResult => "previous-search-result",
+            Command::OpenGallery => "open-gallery",
             Command::ToggleDensity => return None,
         })
     }
@@ -1591,6 +1611,10 @@ impl Command {
             Command::ChangeCursorStyle => tr_const!("cursor style shape block bar underline beam line box rounded auto program caret terminal"),
             Command::ImportThread => tr_const!("import open load restore bring in file json saved chat conversation session thread from disk"),
             Command::ExportThread => tr_const!("export save keep write download backup transcript file json chat conversation session thread to disk share send"),
+            Command::SearchInFiles => tr_const!("search text in files find grep ripgrep project contents words lines code string look through every file across"),
+            Command::NextSearchResult => tr_const!("next search result hit match line found go to following forward after f4 files text"),
+            Command::PreviousSearchResult => tr_const!("previous search result hit match line found go back before earlier backward shift f4 files text"),
+            Command::OpenGallery => tr_const!("pictures gallery images image photos screenshots screenshot thumbnails grid sheet show this thread all the pictures"),
         }
     }
 }
@@ -2932,6 +2956,16 @@ impl Palette {
     /// What the one search is narrowed to by what is typed.
     pub fn narrowed(&self) -> Narrow {
         self.narrow
+    }
+
+    /// The lines of the files that the list shows under `%`, in the order they stand: the file and the number of the line. The head row of a file is left out, because the first of
+    /// its lines is a row of its own.
+    pub fn text_places(&self) -> Vec<(PathBuf, usize)> {
+        let lines = self.rows.iter().filter_map(|row| match &row.entry.choice {
+            Choice::Text { path, line, head: false } => Some((path.clone(), *line)),
+            _ => None,
+        });
+        lines.collect()
     }
 
     /// The search is narrowed to this: what was typed is replaced by its prefix.

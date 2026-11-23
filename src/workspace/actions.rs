@@ -70,6 +70,10 @@ impl Workspace {
             Command::GoToTab => self.open_tabs(window, cx),
             Command::GoToRecentTab => self.go_to_recent_tab(window, cx),
             Command::GoToSession => self.open_narrowed(crate::palette::goto::Narrow::Agents, window, cx),
+            Command::SearchInFiles => self.search_in_files(window, cx),
+            Command::NextSearchResult => self.step_search_result(true, window, cx),
+            Command::PreviousSearchResult => self.step_search_result(false, window, cx),
+            Command::OpenGallery => self.open_gallery(window, cx),
             Command::AskAgent => self.ask_agent(window, cx),
             Command::MarkAgent => {
                 if let Some(tab) = self.tabs.get(self.active) {
@@ -669,6 +673,22 @@ impl Workspace {
 
     pub(super) fn on_find_file(&mut self, _: &FindFile, window: &mut Window, cx: &mut Context<Self>) {
         self.run_command(Command::FindFile, window, cx);
+    }
+
+    pub(super) fn on_search_in_files(&mut self, _: &SearchInFiles, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::SearchInFiles, window, cx);
+    }
+
+    pub(super) fn on_next_search_result(&mut self, _: &NextSearchResult, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::NextSearchResult, window, cx);
+    }
+
+    pub(super) fn on_previous_search_result(&mut self, _: &PreviousSearchResult, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::PreviousSearchResult, window, cx);
+    }
+
+    pub(super) fn on_open_gallery(&mut self, _: &OpenGallery, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::OpenGallery, window, cx);
     }
 
     /// Opens the bar for finding text in the focused pane. A pane that shows a Thread is searched by the Thread's own bar: the terminal
