@@ -117,4 +117,13 @@ fn timings() {
             timed(|| tick.call::<String>(&ctx).expect("tick runs"))
         }));
     }
+    // The same loop is run by the host with its deadline watching (`natives_tests::what_a_start_and_a_call_cost`): the difference is what the watch costs.
+    let lua = new_vm();
+    lua.sandbox(true).expect("the sandbox");
+    lua.load(SPIN).exec().expect("the loop loads");
+    let spin: Function = lua.globals().get("spin").expect("spin");
+    println!("  a loop of 1,000,000 turns, sandboxed         {}", measured(20, || timed(|| spin.call::<i64>(()).expect("the loop runs"))));
 }
+
+/// A million turns of a loop that does a little arithmetic in each.
+pub(super) const SPIN: &str = "function spin() local n = 0 for i = 1, 1000000 do n = n + i % 7 end return n end";
