@@ -86,7 +86,8 @@ fn set_theme_updates_fallback_font_and_computer_fields(cx: &mut TestAppContext) 
     cx.run_until_parked();
     drop(subs);
     // MENDED: the box that a computer is renamed in is a sixth field of the computers (`Rename`, `computer_rename.rs`), and it is dressed again with the others.
-    assert_eq!(*updates.borrow(), 7, "fallback font + 6 computer fields should all be notified on set_theme");
+    // Mended to the new fact (b3511, b3513): two fields joined the six of the page, the path of the SSH agent and the filter over the list, and each is told of a theme as the others are.
+    assert_eq!(*updates.borrow(), 9, "fallback font + 8 computer fields should all be notified on set_theme");
 }
 
 #[gpui_kit::test]
@@ -302,7 +303,10 @@ fn computer_rows_hold_still_when_a_computer_answers_and_offer_row_menu_and_unfol
     assert!(with_raw.has("machine-raw-1"), "what ssh said is under the press");
 
     // Opening the menu on the reached computer reveals Watch, Agents, Update there, Ports and Files without moving add-machine.
-    let y_add_open = with_raw.at("add-machine").y;
+    // The two open lines are taller by the row of the picture and the switch for the tab list (b3510, b3512), so the button of the menu may be under the
+    // window's edge: the page is taken to it before the place of add-machine is read, and the press lands on the button and not on what is on top of it.
+    super::keyboard_page::point_at(cx, handle, &view, "more-machine-2");
+    let y_add_open = drawn(cx, handle).at("add-machine").y;
     click(cx, handle, "more-machine-2");
     let with_menu = drawn(cx, handle);
     for in_menu in [

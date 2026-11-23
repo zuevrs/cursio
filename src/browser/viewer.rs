@@ -937,6 +937,11 @@ impl Host {
                 self.cdp.call(Some(&session), "Page.reload", json!({}))?;
                 lock(&self.state).refs.clear();
             }
+            Cmd::HardReload => {
+                // `ignoreCache` is the whole of the difference: the page is asked of the server again, and what the cache holds of it and of its files is not used.
+                self.cdp.call(Some(&session), "Page.reload", json!({"ignoreCache": true}))?;
+                lock(&self.state).refs.clear();
+            }
             Cmd::Back | Cmd::Forward => {
                 let step = if matches!(cmd, Cmd::Back) { -1 } else { 1 };
                 let history = self.cdp.call(Some(&session), "Page.getNavigationHistory", json!({}))?;
@@ -1223,6 +1228,7 @@ impl Host {
                 | Cmd::Back
                 | Cmd::Forward
                 | Cmd::Reload
+                | Cmd::HardReload
                 | Cmd::Tab { .. }
                 | Cmd::NewTab { .. }
                 | Cmd::CloseTab { .. }
@@ -1343,7 +1349,7 @@ impl Host {
                 let rects = self.annotate_boxes(&nodes);
                 let _ = tell(out, &Header::AnnotateBoxes { rects });
             }
-            Cmd::Back | Cmd::Forward | Cmd::Reload => {
+            Cmd::Back | Cmd::Forward | Cmd::Reload | Cmd::HardReload => {
                 lock(&self.log).renew_lease(view_id, now);
                 if let Err(error) = self.input(cmd) {
                     let _ = tell(out, &Header::Said { ok: false, text: error });

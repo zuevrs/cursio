@@ -521,7 +521,7 @@ impl Workspace {
         let editing = holds && self.browser_address_has_keyboard(window, cx);
         let bar = Bar {
             arrows: self.browser_arrows(live, cx),
-            address: self.browser_address(editing, cx).into_any_element(),
+            address: self.browser_address(editing, live && self.browser.at.loading, cx).into_any_element(),
             // A single tab has no strip under the head (`strip_wanted`): the plus that opens another is the first of the right group, before the tools of the page.
             newtab: (live && !self.browser_strip_drawn()).then(|| {
                 if self.native_person() {

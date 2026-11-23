@@ -60,7 +60,7 @@ const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     ("src/checkpoint.rs", 1, "git", "`Git::command` runs the `disk::git()` that the checkpoint store was given"),
     ("src/codex_bridge.rs", 3, "named+find", "`proxy_command` runs `codex_program()` (what `CURSIO_CODEX` or `CODEX_PATH` says, else `codex` in the PATH's folders named from the root), `command` the adapter that follows `--`, and `relay` the same `codex_program()` as the way that `agents::way_to` finds in `agents::search_dirs` (a name that no place has is not run)"),
     ("src/complete.rs", 3, "shell+find", "the three askers run the zsh or fish that `$SHELL` is, else one at a way from the root or in a PATH folder named from the root, and the aliases asker the shell that its caller found"),
-    ("src/config.rs", 1, "root+find", "`open_settings` runs `/usr/bin/open` on a Mac and `agents::on_path(\"xdg-open\")` elsewhere"),
+    ("src/config.rs", 1, "root+find", "`open_text` (the one place that opens a text file, for `open_settings` and for the ssh configuration) runs `/usr/bin/open` on a Mac and `agents::on_path(\"xdg-open\")` elsewhere"),
     // build145 t7 (a new row, the table is mended to the new fact): `cursio machine list --probe` asks each Computer once, over the same ssh.
     ("src/control/machine_list.rs", 1, "remote", "`probe_with` runs the `remote::program()` that `probe_all` passes, with the options of every connection of Cursio's and `cursio --build` for the far end, to ask a Computer once whether it answers and has Cursio (`cursio machine list --probe`)"),
     // Mended to the new fact: on a PC a bare `cursio` or `cursio .` that finds no window runs the launcher that stands in the folder above this program's own folder.
@@ -114,6 +114,10 @@ const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     // its own list asks, `tmux list-sessions` of its server (a listing starts no server, attaches to nothing and writes nothing). `persistent_in` hands `ask` the
     // `tmux` that `agents::find` found, and only when Cursor Agent is found too; the program is ended after five seconds and gets no environment but the socket's folder.
     ("src/sessions/persistent.rs", 1, "find", "`ask` runs the `tmux` that `persistent_in` found with `agents::find` in the folders searched, with `list-sessions` of Cursor Agent's own server and nothing else"),
+    // b3513 and b3514 (his A1065, new rows, the table is mended to the new fact): the choice `On this Mac` of the agent that ssh is given asks the system once which agent it runs for the person, and the page of the
+    // computers asks that agent which keys it holds and asks ssh which computers have an agent of their own in its configuration.
+    ("src/ssh_agent.rs", 1, "root", "`mac_socket` runs `/bin/launchctl getenv SSH_AUTH_SOCK`, a way from the root, to ask a Mac which agent it runs for the person who is logged in, and keeps the answer for half a minute"),
+    ("src/ssh_agent/page.rs", 2, "root+find+remote", "`check` runs `/usr/bin/ssh-add -l` on a Mac and the `ssh-add` that `agents::on_path` finds elsewhere, to ask the agent which keys it holds, and `computers_with_an_agent` runs the `remote::program()` with `-G` and no connection to read what ssh would use for a computer"),
     ("src/tailscale.rs", 1, "find+root", "`run_status_json` runs the tailscale that `find_tailscale_binary` found in a PATH folder named from the root, else the app's own binary"),
     ("src/update_check.rs", 1, "find", "`ask` runs the `curl` that its caller passes, which is `agents::on_path(\"curl\")`"),
     ("src/update_check/agents.rs", 1, "find", "`fetch` runs the `curl` that its caller passes, which is `agents::on_path(\"curl\")`"),

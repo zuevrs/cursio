@@ -162,6 +162,17 @@ pub(super) fn capital(words: &str) -> String {
     chars.next().map(|first| first.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }
 
+/// What goes to the prompt when the person asks an agent about an address that did not load, in the person's own voice: the address (cleared of what a sign-in leaves, as every address that goes
+/// to an agent is) and the reason in the words of the system's failures, and the question. There is no page in it: there is none.
+pub(super) fn failure_for_agent(url: &str, why: &str) -> String {
+    let address = crate::browser::annotate::safe_url(url);
+    let place = if host_of(&address).is_empty() { tr!("this page").to_string() } else { address };
+    match why.trim() {
+        "" => tr_f!("I can't open {place}. What is wrong, and how do I fix it?", place = place),
+        why => tr_f!("I can't open {place}: {why}. What is wrong, and how do I fix it?", place = place, why = why),
+    }
+}
+
 /// The cursor over the card of the page, said to the window in the card's paint: the page's own where the pointer is over the page in front and the page asks for one that the window can draw (`Host::cursor`),
 /// and nothing otherwise, which leaves the window's own cursor.
 #[cfg(all(windows, feature = "native-browser"))]
@@ -630,6 +641,9 @@ impl Workspace {
             // A page that did not load is asked for again by its address: a reload of the error page would show the error.
             Cmd::Reload if tab.page.failed.is_some() => native.host.go(tab.id, Go::Url(tab.page.url.clone())),
             Cmd::Reload => native.host.go(tab.id, Go::Reload),
+            // The same for a hard reload; a page that did load is asked of the server again, and one that did not has nothing in the cache to leave out.
+            Cmd::HardReload if tab.page.failed.is_some() => native.host.go(tab.id, Go::Url(tab.page.url.clone())),
+            Cmd::HardReload => native.host.go(tab.id, Go::HardReload),
             Cmd::InputStop => native.host.go(tab.id, Go::Stop),
             Cmd::Navigate { url } => native.host.go(tab.id, Go::Url(url.clone())),
             _ => {}
@@ -835,6 +849,7 @@ impl Workspace {
         match act {
             Act::Address => self.browser_edit_address(window, cx),
             Act::Reload => self.browser_send(Cmd::Reload),
+            Act::HardReload => self.browser_send(Cmd::HardReload),
             Act::Back => self.browser_send(Cmd::Back),
             Act::Forward => self.browser_send(Cmd::Forward),
             Act::ToTerminal => self.browser_hands_back(window, cx),
@@ -1384,18 +1399,24 @@ impl Workspace {
     }
 
     /// The page's place when its address did not load: `Can't reach 127.0.0.1:8939`, the reason in the words of the system's failures (`io_words`: the connection was refused, it took too
-    /// long, no such host) as one line under it, and `Try again`, which asks for the same address (a reload of a page that never was would do nothing: `native_send`).
+    /// long, no such host) as one line under it, `Try again`, which asks for the same address (a reload of a page that never was would do nothing: `native_send`), and `Ask agent`, which puts the
+    /// question of what is wrong on the prompt of an agent.
     fn native_failure(&self, url: &str, why: &str, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let again = Way::retry("native-try-again", cx.listener(|this, _: &ClickEvent, _, cx| {
             this.browser_send(Cmd::Reload);
             cx.notify();
         }));
+        // The second way out: the question is made now, from what the page says, and goes to the prompt of an agent as the other things the browser adds to it do (nothing is sent).
+        let question = failure_for_agent(url, why);
+        let ask = cx.listener(move |this, _: &ClickEvent, window, cx| {
+            this.browser_deliver_to_agent(question.clone(), tr!(annotating::FAILURE_ADDED), Some(window), cx);
+        });
         div()
             .size_full()
             .flex()
             .flex_col()
-            .child(StateBlock::failed(Room::Page, unreachable_title(url), Why::plain(capital(why)), again, &theme).named("state-native-failed"))
+            .child(StateBlock::failed(Room::Page, unreachable_title(url), Why::plain(capital(why)), again, &theme).also("native-ask-agent", tr!("Ask agent"), ask).named("state-native-failed"))
             .into_any_element()
     }
 

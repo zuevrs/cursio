@@ -160,6 +160,14 @@ fn the_browsers_own_keys_are_the_browsers_where_command_is_held() {
 }
 
 #[test]
+fn shift_with_the_reload_key_is_the_hard_reload_on_a_mac_and_on_a_pc() {
+    assert_eq!(route(&chord("r", true, true), false), Route::Browser(Act::HardReload));
+    assert_eq!(route(&chord("r", true, true), true), Route::Browser(Act::HardReload));
+    assert_eq!(route(&chord("r", true, false), false), Route::Browser(Act::Reload), "the plain key is the reload it was");
+    assert_eq!(route(&chord("r", false, true), false), Route::Page, "Shift alone is typed in the page");
+}
+
+#[test]
 fn a_chord_with_option_or_control_on_top_of_command_is_not_the_browsers() {
     for key in ["l", "r", "f", "=", "-", "0", "[", "."] {
         let held = |ctrl: bool, alt: bool| Chord { key, secondary: true, ctrl, alt, shift: false };

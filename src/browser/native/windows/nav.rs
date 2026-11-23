@@ -95,6 +95,8 @@ pub(super) fn go(page: &dyn Browse, to: &Go) -> Result<(), String> {
         Go::Back => page.back(),
         Go::Forward => page.forward(),
         Go::Reload => page.reload(),
+        // The web view of Windows has no call that skips the cache, so the page is loaded again as a plain reload loads it: the nearest thing that it offers.
+        Go::HardReload => page.reload(),
         Go::Stop => page.stop(),
     }
 }
@@ -344,6 +346,7 @@ mod tests {
             (Go::Back, "back"),
             (Go::Forward, "forward"),
             (Go::Reload, "reload"),
+            (Go::HardReload, "reload"),
             (Go::Stop, "stop"),
         ] {
             assert_eq!(go(&page, &to), Ok(()), "{to:?}");
@@ -371,7 +374,7 @@ mod tests {
     fn a_call_that_the_page_refuses_is_its_words_and_no_other_call_is_made() {
         let page = Calls::default();
         page.refuses.set(true);
-        for to in [Go::Url("https://example.com/".to_string()), Go::Back, Go::Forward, Go::Reload, Go::Stop] {
+        for to in [Go::Url("https://example.com/".to_string()), Go::Back, Go::Forward, Go::Reload, Go::HardReload, Go::Stop] {
             assert_eq!(go(&page, &to), Err("the web view is closing".to_string()), "{to:?}");
             assert_eq!(page.lines().len(), 1, "{to:?}: one call");
         }

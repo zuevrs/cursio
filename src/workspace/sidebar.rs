@@ -1510,9 +1510,7 @@ impl Workspace {
                 move || format!("side-machine-sign-{ix}"),
             )
             .into_any_element(),
-            Lead::Own => {
-                glyph(if chip.is_remote() { assets::SERVER } else { assets::LAPTOP }, controls::ICON, theme.text_dim).into_any_element()
-            }
+            Lead::Own => glyph(self.heading_picture(chip.name.as_ref(), chip.is_remote()), controls::ICON, theme.text_dim).into_any_element(),
         };
         let chevron = if folded { assets::CHEVRON_RIGHT } else { assets::CHEVRON_DOWN };
         probe::named(
@@ -3066,6 +3064,10 @@ impl Workspace {
                 folded.map(|away| if away > 0 { format!(" [folded, {away} away]") } else { " [folded]".to_string() }).unwrap_or_default(),
                 if far.as_ref().is_some_and(|far| far.veiled()) { " [veiled]" } else { "" },
             ));
+            // Only a picture that was chosen is said, in a line of its own under the computer's (a line that ends in a newline is no text of the window): a computer with none is as it was.
+            if chip.is_remote() && crate::computer_looks::icon_of(&self.config.computer_icons, chip.name.as_ref()).is_some() {
+                out.push_str(&format!("    picture {}\n", self.heading_picture(chip.name.as_ref(), true)));
+            }
             if let Some(far) = &far {
                 out.push_str(&far.describe());
             }

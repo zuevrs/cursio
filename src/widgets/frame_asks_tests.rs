@@ -396,6 +396,15 @@ const ROWS: &[Row] = &[
         reason: "`ArrowsFade::going` is false once the fade is over, so a head at rest asks nothing; where motion is not wanted the arrows are at the end of their move in the frame, and a stepped clock asks nothing",
     },
     Row {
+        file: "src/workspace/browser_view/loading_bar.rs",
+        calls: 2,
+        what: "the line along the foot of a Browser's address, whose lit part crosses it in two seconds, again and again, while a page loads",
+        when: When::Seen,
+        rate: Rate::Timer(Motion::PULSE_FPS),
+        reason: "b3420: the part crosses a line as wide as the address in two seconds, so 24 a second is a step of a few points; it asks only while the line is drawn (a page is loading), where motion is wanted \
+                 (`widgets::moves`) and the clock is not stepped by hand, and a page at rest has no line",
+    },
+    Row {
         file: "src/workspace/chrome_pill.rs",
         calls: 1,
         what: "the pill over the top left corner (design40), and the buttons of the list's title row where that is hidden at rest (b3172), come in or go out while the pointer reaches the strip or leaves it: a glide of a few tenths of a second",

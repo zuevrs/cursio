@@ -1130,6 +1130,9 @@ impl Host for Page {
                 Go::Reload => {
                     let _: Option<Retained<AnyObject>> = msg_send![&*web, reload];
                 }
+                Go::HardReload => {
+                    let _: Option<Retained<AnyObject>> = msg_send![&*web, reloadFromOrigin];
+                }
                 Go::Stop => {
                     let _: () = msg_send![&*web, stopLoading];
                 }

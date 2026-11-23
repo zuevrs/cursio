@@ -147,6 +147,8 @@ pub enum Go {
     Forward,
     Reload,
     Stop,
+    /// The page again from the server, with nothing of it taken from the cache.
+    HardReload,
 }
 
 /// Who has the window's keyboard, as far as the pages are concerned. A letter is typed through the window's own view (GPUI's) and reaches nothing when that view is not the first

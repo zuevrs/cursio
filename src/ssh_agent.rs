@@ -1,0 +1,194 @@
+//! Which agent ssh asks for keys when Cursio opens a connection to a computer: the choice that Settings, Computers keeps in `ssh_agent` and `ssh_agent_path`.
+//!
+//! The choice is applied to every ssh that Cursio starts for a computer (`apply`, from `remote.rs` and `forward.rs`): `System` leaves the environment as it came, so ssh finds the agent
+//! that whoever started Cursio gave it; `Mac` gives it the agent that the Mac itself runs for the person who is logged in; `Custom` gives it the socket that `ssh_agent_path` names.
+
+use serde::Deserialize;
+
+/// Where ssh finds the keys that it offers to a computer.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Choice {
+    /// What the environment of Cursio says (`SSH_AUTH_SOCK`), as it would for an ssh typed in the shell that started it.
+    #[default]
+    System,
+    /// The agent that the Mac itself runs for the person who is logged in: the one that a key added with `ssh-add --apple-use-keychain` is kept in.
+    Mac,
+    /// The socket that the person names (`ssh_agent_path`).
+    Custom,
+}
+
+impl Choice {
+    /// The word that the file says.
+    pub fn word(self) -> &'static str {
+        match self {
+            Choice::System => "system",
+            Choice::Mac => "mac",
+            Choice::Custom => "custom",
+        }
+    }
+
+    /// The choices that this computer has: the agent that a Mac runs is a thing of macOS.
+    #[cfg(feature = "gui")]
+    pub fn offered() -> &'static [Choice] {
+        if cfg!(target_os = "macos") {
+            &[Choice::System, Choice::Mac, Choice::Custom]
+        } else {
+            &[Choice::System, Choice::Custom]
+        }
+    }
+}
+
+/// The socket that ssh is to be given in `SSH_AUTH_SOCK`, or none where ssh is left to find its own way: the environment stays as it came for `System`, for the Mac's agent when it cannot be
+/// found, and for a custom one with no path typed yet.
+pub fn socket_for(choice: Choice, custom: &str, mac: Option<&str>) -> Option<String> {
+    match choice {
+        Choice::System => None,
+        Choice::Mac => mac.map(str::to_string),
+        Choice::Custom => Some(expand(custom)).filter(|path| !path.is_empty()),
+    }
+}
+
+/// A path as it is typed, with `~/` meaning the home folder.
+pub fn expand(typed: &str) -> String {
+    let typed = typed.trim();
+    match (crate::os_paths::tilde_below(typed), crate::procinfo::home()) {
+        (Some(rest), Some(home)) => crate::os_paths::below(&home, rest).display().to_string(),
+        _ => typed.to_string(),
+    }
+}
+
+/// The agent that the Mac runs for the person who is logged in, as the system's launch service knows it, or none where there is none (or this is not a Mac). It is asked of a program, so
+/// what it said is kept for half a minute: a window starts a few ssh in a second. A test is told what it says (`say_mac_in_test`) and never starts the program.
+pub fn mac_socket() -> Option<String> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    #[cfg(test)]
+    {
+        MAC_IN_TEST.with(|said| said.borrow().clone())
+    }
+    #[cfg(not(test))]
+    {
+        use std::process::Stdio;
+        use std::sync::Mutex;
+        use std::time::{Duration, Instant};
+        static KEPT: Mutex<Option<(Instant, Option<String>)>> = Mutex::new(None);
+        let mut kept = KEPT.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((when, socket)) = kept.as_ref() {
+            if when.elapsed() < Duration::from_secs(30) {
+                return socket.clone();
+            }
+        }
+        let said = crate::os_exec::command("/bin/launchctl").args(["getenv", "SSH_AUTH_SOCK"]).stdin(Stdio::null()).stderr(Stdio::null()).output().ok();
+        let socket = said
+            .filter(|said| said.status.success())
+            .map(|said| String::from_utf8_lossy(&said.stdout).trim().to_string())
+            .filter(|path| !path.is_empty());
+        *kept = Some((Instant::now(), socket.clone()));
+        socket
+    }
+}
+
+/// Puts the socket that the choice in the config means into the environment of an ssh that is about to start. Nothing is changed for `System`, which is what a file that says nothing gives.
+pub fn apply(command: &mut std::process::Command) {
+    #[cfg(test)]
+    if let Some((choice, custom)) = CHOICE_IN_TEST.with(|said| said.borrow().clone()) {
+        apply_choice(command, choice, &custom, mac_socket().as_deref());
+        return;
+    }
+    let (config, _) = crate::config::Config::load();
+    if config.ssh_agent == Choice::System {
+        return;
+    }
+    apply_choice(command, config.ssh_agent, &config.ssh_agent_path, mac_socket().as_deref());
+}
+
+/// `apply` for a choice that is given.
+pub fn apply_choice(command: &mut std::process::Command, choice: Choice, custom: &str, mac: Option<&str>) {
+    if let Some(socket) = socket_for(choice, custom, mac) {
+        command.env("SSH_AUTH_SOCK", socket);
+    }
+}
+
+#[cfg(feature = "gui")]
+mod page;
+#[cfg(feature = "gui")]
+pub use page::*;
+
+#[cfg(test)]
+thread_local! {
+    static MAC_IN_TEST: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    /// The choice that a test gives `apply` in place of the config's, on the thread of the test: the environment is the whole process's and tests run side by side, so `CURSIO_CONFIG` cannot be set by one.
+    static CHOICE_IN_TEST: std::cell::RefCell<Option<(Choice, String)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Makes `apply` use this choice and this custom path until the guard is dropped (a pass or a panic alike).
+#[cfg(test)]
+pub(crate) fn choice_in_test(choice: Choice, custom: &str) -> ChoiceInTest {
+    CHOICE_IN_TEST.with(|said| *said.borrow_mut() = Some((choice, custom.to_string())));
+    ChoiceInTest
+}
+
+#[cfg(test)]
+pub(crate) struct ChoiceInTest;
+
+#[cfg(test)]
+impl Drop for ChoiceInTest {
+    fn drop(&mut self) {
+        CHOICE_IN_TEST.with(|said| *said.borrow_mut() = None);
+    }
+}
+
+/// Makes `mac_socket` say this on the thread of the test.
+#[cfg(test)]
+pub fn say_mac_in_test(socket: Option<&str>) {
+    MAC_IN_TEST.with(|said| *said.borrow_mut() = socket.map(str::to_string));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::OsStr;
+
+    fn socket_of(command: &std::process::Command) -> Option<String> {
+        command.get_envs().find(|(name, _)| *name == OsStr::new("SSH_AUTH_SOCK")).and_then(|(_, value)| value).map(|value| value.to_string_lossy().into_owned())
+    }
+
+    #[test]
+    fn the_system_choice_gives_ssh_nothing_and_leaves_the_environment_as_it_came() {
+        assert_eq!(socket_for(Choice::System, "/tmp/x.sock", Some("/tmp/mac.sock")), None);
+        let mut command = crate::os_exec::command("ssh");
+        apply_choice(&mut command, Choice::System, "/tmp/x.sock", Some("/tmp/mac.sock"));
+        assert_eq!(socket_of(&command), None);
+    }
+
+    #[test]
+    fn the_mac_choice_gives_the_agent_that_the_mac_runs_and_nothing_where_there_is_none() {
+        let mut command = crate::os_exec::command("ssh");
+        apply_choice(&mut command, Choice::Mac, "/tmp/x.sock", Some("/private/tmp/launch/Listeners"));
+        assert_eq!(socket_of(&command).as_deref(), Some("/private/tmp/launch/Listeners"));
+        let mut none = crate::os_exec::command("ssh");
+        apply_choice(&mut none, Choice::Mac, "/tmp/x.sock", None);
+        assert_eq!(socket_of(&none), None, "ssh keeps what it had when the Mac has no agent to give");
+    }
+
+    #[test]
+    fn the_custom_choice_gives_the_typed_socket_with_the_home_folder_put_in_and_nothing_for_a_blank() {
+        assert_eq!(socket_for(Choice::Custom, "  /run/agent.sock ", None).as_deref(), Some("/run/agent.sock"));
+        assert_eq!(socket_for(Choice::Custom, "   ", None), None);
+        let home = crate::procinfo::home().expect("a home folder");
+        assert_eq!(socket_for(Choice::Custom, "~/agent.sock", None), Some(crate::os_paths::below(&home, "agent.sock").display().to_string()));
+        assert_eq!(expand("~agent"), "~agent", "only `~/` is the home folder");
+    }
+
+    #[test]
+    fn the_words_of_the_file_are_the_choices_and_a_file_that_says_nothing_is_the_system() {
+        for choice in [Choice::System, Choice::Mac, Choice::Custom] {
+            let read: Choice = toml::from_str::<std::collections::BTreeMap<String, Choice>>(&format!("ssh_agent = \"{}\"", choice.word())).expect("a table")["ssh_agent"];
+            assert_eq!(read, choice);
+        }
+        assert_eq!(Choice::default(), Choice::System);
+        assert_eq!(crate::config::Config::default().ssh_agent, Choice::System);
+    }
+}

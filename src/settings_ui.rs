@@ -107,6 +107,10 @@ mod trusted_links;
 mod this_mac_name_row;
 // The card `Commands of a Worktree` at the end of the Worktrees rows of the Projects page (`worktree_made_command`, `worktree_removed_command`).
 mod worktree_command_rows;
+// The block of the Computers page about the agent that ssh asks for keys (A1065, his Rex Beta survey of 2026-11-22: b3513 to b3516, b3581).
+mod ssh_agent_block;
+// What the open part of a computer lets a person choose about it: the picture, whether the list of the tabs shows it, the field that narrows the list (A1065: b3510, b3511, b3512).
+mod computer_looks_rows;
 // The block `Custom instructions` in the fold `More` of the Agents page: one text that every agent is told (`custom_instructions`, b2751).
 mod instructions_row;
 mod pane_rows;
@@ -1215,6 +1219,7 @@ impl SettingsView {
             cx.notify();
         });
         let computers = computers::Extras::new(theme, window, cx);
+        computers.agent.preset(&config.ssh_agent_path, window, cx);
         let schedules = schedules::Extras::new(theme, window, cx);
         // A person who last had the Library open (the slot of Customize) is taken to the Agents page, which has the door to Customize.
         let initial_page = match Page::ALL[last_page_idx().min(Page::ALL.len() - 1)] {
@@ -1393,6 +1398,8 @@ impl SettingsView {
     /// The file says this now.
     pub fn show(&mut self, config: &Config, chosen: ThemeChoice, cx: &mut Context<Self>) {
         let roots_changed = self.config.project_roots != config.project_roots;
+        // What the agent answers depends on which one ssh is given and on the computers (their ssh arguments): either changing asks again.
+        let agent_changed = (self.config.ssh_agent, &self.config.ssh_agent_path, &self.config.machines) != (config.ssh_agent, &config.ssh_agent_path, &config.machines);
         let before = self.groups_set(self.page);
         self.config = config.clone();
         for group in self.groups_set(self.page) {
@@ -1405,6 +1412,9 @@ impl SettingsView {
         self.chosen = chosen;
         self.problem = None;
         self.look_at_ssh_hosts(cx);
+        if agent_changed {
+            self.the_agent_may_have_changed(cx);
+        }
         if roots_changed {
             self.look_in_roots(cx);
         }
@@ -1971,6 +1981,9 @@ impl SettingsView {
         out.push_str(&self.visits.told());
         out.push_str(&format!("  terminal command: {:?}\n", self.config.terminal_command));
         out.push_str(&format!("  this mac name: {:?} (shown as {})\n", self.config.this_mac_name, self.this_mac_shown()));
+        if let Some(line) = self.describe_ssh_agent(cx) {
+            out.push_str(&line);
+        }
         // How long the person's instructions are in the file, never the words: a dump is read by scripts and pasted into reports.
         out.push_str(&format!("  custom instructions: {} letters\n", config::instructions_of(&self.config.custom_instructions).chars().count()));
         out.push_str(&format!("  pane style: {}\n", self.config.pane_style.word()));
@@ -4912,6 +4925,8 @@ impl SettingsView {
                 // The row `Only online` stands once the list has a computer (`computers_items`): the table has it under the same condition.
                 if !self.config.machines.is_empty() {
                     rows.push((tr!("Only online"), computers::only_online_about().to_string(), computers::ONLY_ONLINE_WORDS, None));
+                    // The block of the agent stands under the same condition, after that row (`computers_items`).
+                    rows.push((tr!("SSH agent"), String::new(), ssh_agent_block::SSH_AGENT_WORDS, None));
                 }
                 rows
             }

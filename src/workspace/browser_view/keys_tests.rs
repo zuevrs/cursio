@@ -13,7 +13,7 @@ use std::time::Duration;
 type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, mpsc::Receiver<Cmd>, crate::os_socket::Stream);
 
 /// A window with a pane of the Browser on a live page and one tab of two panes: a shell (7500, in front) and the Browser (7501, beside it).
-fn open_page(cx: &mut TestAppContext) -> Opened {
+pub(super) fn open_page(cx: &mut TestAppContext) -> Opened {
     let (out_stream, in_stream) = crate::os_socket::Stream::pair().expect("a socket pair");
     let _ = in_stream.set_nonblocking(true);
     let (tx, rx) = mpsc::channel();
@@ -36,7 +36,7 @@ fn open_page(cx: &mut TestAppContext) -> Opened {
     (guard, handle, view, rx, in_stream)
 }
 
-fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+pub(super) fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     let time = Duration::from_millis(600);
     cx.executor().advance_clock(time);
     crate::widgets::advance_clock(time);

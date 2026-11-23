@@ -596,3 +596,7 @@ mod code_font_row;
 mod interface_font_row;
 // The row `Button order`, the last of the card `Tab list` on the Appearance page: a press on one of its two words picks `list_buttons`, the readout says it, and the search finds the row.
 mod list_buttons_row;
+// The block `SSH agent` of the Computers page: the choice (b3513) and the rows that the items after it add to the block.
+mod ssh_agent;
+// What the open part of a computer lets a person choose: the picture (b3510), the field over the list (b3511), the switch for the list of the tabs (b3512).
+mod computer_looks;

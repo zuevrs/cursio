@@ -810,6 +810,7 @@ pub fn own_platform() -> String {
 fn ssh_command(program: &str, args: Vec<String>) -> Command {
     let mut command = crate::os_exec::command(program);
     command.args(args);
+    crate::ssh_agent::apply(&mut command);
     // This may be a thread of the system's pool, which blocks signals; ssh
     // must be one that can be asked to end.
     // SAFETY: the closure only makes async-signal-safe calls, as it must
@@ -1216,6 +1217,7 @@ pub(crate) fn exec_with(program: &str, machine: &MachineConfig, args: &[String],
         .stdin(if inherit { Stdio::inherit() } else { Stdio::null() })
         .stdout(if inherit { Stdio::inherit() } else { Stdio::piped() })
         .stderr(Stdio::piped());
+    crate::ssh_agent::apply(&mut command);
     // With `inherit` ssh shares the console of the person who ran this (`cursio ssh`), which a window flag would cut it off from; a helper that is piped has none.
     if !inherit {
         crate::os_exec::quiet(&mut command);
@@ -1450,6 +1452,7 @@ pub(crate) fn connect_with(program: &str, machine: &MachineConfig, timeout: Dura
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    crate::ssh_agent::apply(&mut command);
     // This may be a thread of the system's pool, which blocks signals; ssh
     // must be one that can be asked to end.
     // SAFETY: the closure only makes async-signal-safe calls, as it must
