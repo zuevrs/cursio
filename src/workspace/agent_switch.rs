@@ -14,7 +14,7 @@ use crate::chat;
 use crate::chat_states::continue_with::{self, Candidate, Next, Ready};
 use crate::chat_ui::agent_list::{self, AgentList, AgentRow, PickAgent};
 use crate::chat_ui::carried::CONTINUED;
-use crate::config::NewTabOpens;
+use crate::config::{AgentMenu, NewTabOpens};
 use crate::controls::{no_agent_found_line, AgentKind, Host};
 use crate::handoff::{self, Brief, HandoffMode, Origin, Where};
 use crate::sessions::Product;
@@ -254,6 +254,8 @@ fn word_of(state: &catalogue::State) -> &'static str {
 /// list at all (the last line of it, `Add an agent…`, is the way to them). The agent in use is ticked, and stays a row where it is not a row (the person
 /// uninstalled it under an open Thread); one that is not in the catalogue (`who` names a program of its own) stands first, ticked.
 /// `left_of` is how much of its plan an agent has told it has left, where it has, and `open_of` how many panes of the window run it now.
+/// What the person said of the list (`[agent_menu]`, `config::AgentMenu`) is the plain list below: see `agent_rows_arranged`.
+#[cfg(test)]
 pub(super) fn agent_rows(
     entries: &[catalogue::Entry],
     named: Option<&str>,
@@ -263,17 +265,34 @@ pub(super) fn agent_rows(
     left_of: &dyn Fn(&catalogue::Entry) -> Option<String>,
     open_of: &dyn Fn(&catalogue::Entry) -> usize,
 ) -> AgentList {
+    agent_rows_arranged(entries, named, last, who, state_of, left_of, open_of, &AgentMenu::default())
+}
+
+/// `agent_rows` with what the person said of the list: the order of `[agent_menu] order` stands after the agent in use and the default (those two lead where they can be started)
+/// and before the one used last and the state of an agent, and an agent of `hidden` is left out of the list unless a Thread is with it (it is a row, ticked, as an agent that was
+/// uninstalled under an open Thread is). With nothing said it is `agent_rows` as it was: no agent is named, so every agent stands in its usual place.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn agent_rows_arranged(
+    entries: &[catalogue::Entry],
+    named: Option<&str>,
+    last: Option<&str>,
+    who: &str,
+    state_of: &dyn Fn(&catalogue::Entry) -> catalogue::State,
+    left_of: &dyn Fn(&catalogue::Entry) -> Option<String>,
+    open_of: &dyn Fn(&catalogue::Entry) -> usize,
+    menu: &AgentMenu,
+) -> AgentList {
     let mut listed: Vec<(&catalogue::Entry, catalogue::State, bool)> =
         entries.iter().filter(|entry| entry.kind == EntryKind::Acp).map(|entry| (entry, state_of(entry), catalogue::is_default(entry, named))).collect();
     let last = last.map(str::trim).filter(|id| !id.is_empty());
     // The default leads only where it can be started: one that is not installed has no place at the head of what can be chosen.
-    listed.sort_by_key(|(entry, state, default)| (!same_agent(entry, who), !(*default && state.can_start()), last.is_none_or(|id| entry.id != id), state.rank()));
+    listed.sort_by_key(|(entry, state, default)| (!same_agent(entry, who), !(*default && state.can_start()), menu.place_of(&entry.id), last.is_none_or(|id| entry.id != id), state.rank()));
     let mut in_use_found = false;
     let mut rows: Vec<AgentRow> = Vec::new();
     for (entry, state, default) in listed {
         let in_use = same_agent(entry, who);
         in_use_found |= in_use;
-        if !in_use && !is_a_row(entry, &state) {
+        if !in_use && (menu.is_hidden(&entry.id) || !is_a_row(entry, &state)) {
             continue;
         }
         // What the row's tip says under the command: that it is the default, how much of its plan it has told it has left, why its check failed.
@@ -532,7 +551,7 @@ impl Workspace {
         // The panes of this window that run an agent now, by the names they tell (`agents`: a Thread's agent, a program's own name).
         let here = self.agents(cx);
         let open_of = |entry: &catalogue::Entry| here.iter().filter(|agent| agent.outside.is_none() && agent.gone.is_none() && same_agent(entry, &agent.name)).count();
-        let mut list = agent_rows(&merged.entries, named.as_deref(), last.as_deref(), &log.who, &state_of, &left_of, &open_of);
+        let mut list = agent_rows_arranged(&merged.entries, named.as_deref(), last.as_deref(), &log.who, &state_of, &left_of, &open_of, &self.config.agent_menu);
         list.carries = said_something(log);
         list.level = self.handoff_choice(id, cx).0;
         // A Thread that has said nothing can be a shell: the row `Terminal` heads its list (`pick_terminal`).
@@ -584,7 +603,7 @@ impl Workspace {
         };
         let left_of = |entry: &catalogue::Entry| crate::limits::said_for(&entry.name).as_ref().and_then(crate::limits::left_words);
         // No agent is in use and none was used last for the order of the list: it is the order of the page and does not move with a press.
-        let mut list = agent_rows(&kept.merged.entries, named, None, "", &state_of, &left_of, &|_| 0);
+        let mut list = agent_rows_arranged(&kept.merged.entries, named, None, "", &state_of, &left_of, &|_| 0, &self.config.agent_menu);
         let chosen = match lit {
             Lit::Thread(_) | Lit::Shell => None,
             Lit::NewTab { last } => agent_for_new_thread(&kept.merged.entries, named, last, self.projects.agents.latest(), &state_of).map(|entry| entry.id.clone()),

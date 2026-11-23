@@ -112,6 +112,8 @@ pub(crate) mod agent_tabs;
 mod model_menu;
 mod model_search;
 mod model_stars;
+// The models that the person left out of an agent's list of models (`[model_hidden]`).
+mod model_hidden;
 mod motion;
 mod nested_scroll;
 mod newroom;
@@ -1470,6 +1472,9 @@ pub struct ChatView {
     /// The models that were starred for each agent the Thread has met (`model_stars`): what the config says when the Thread is made, and what the
     /// window says after that (`set_model_stars`).
     stars: model_stars::Book,
+    /// The models that the lists of models leave out for each agent (`model_hidden`, `[model_hidden]`): what the config says when the Thread is made, and what the window says after that
+    /// (`set_model_hidden`).
+    hidden: std::collections::BTreeMap<String, Vec<String>>,
     /// The field of glyphs behind the room of the empty Thread: what it has heard, when it came on the screen, the task that wakes it and what its
     /// layer keeps from one frame to the next (see `glyph_field`).
     glyphs: glyph_field::rhythm::Glyphs,
@@ -2089,6 +2094,7 @@ impl ChatView {
             new_page: config_of_the_thread().new_page(),
             draws_visuals: config_of_the_thread().draw_visuals,
             stars: model_stars::Book::of(&config_of_the_thread().model_stars),
+            hidden: config_of_the_thread().model_hidden.clone(),
             glyphs: Default::default(),
             live: Default::default(),
             seek: Default::default(),

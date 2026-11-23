@@ -147,7 +147,15 @@ impl AgentTabs {
     /// What the lit tab lists now, for the query as it stands.
     fn plan(&self, cx: &App) -> Vec<Entry> {
         let chat = self.view.upgrade();
-        let seen = |key: &str| crate::small_jobs::listed(key);
+        // What another agent listed, less the models that the person left out of its list (`[model_hidden]`).
+        let seen = |key: &str| {
+            let mut listed = crate::small_jobs::listed(key);
+            if let Some(chat) = chat.as_ref() {
+                let hidden = chat.read(cx).hidden_of(key);
+                listed.retain(|(value, _)| !hidden.contains(value));
+            }
+            listed
+        };
         // An agent's tab orders its rows by the stars that stood when the menu was first drawn, so that a press on a star moves no row under the pointer; the star tab lists what is starred now.
         let opened_with = self.opened_with.get_or_init(|| {
             let stars_of = |key: &'static str| chat.as_ref().map(|chat| chat.read(cx).stars.list(key).values()).unwrap_or_default();

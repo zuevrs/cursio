@@ -370,3 +370,4 @@ fn a_task_says_where_it_will_work(cx: &mut TestAppContext) {
 
 mod doors;
 mod said;
+mod made_command;

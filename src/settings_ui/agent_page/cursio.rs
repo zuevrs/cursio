@@ -38,6 +38,8 @@ impl SettingsView {
         lines.extend(self.cursio_helper_line(row));
         lines.extend(self.cursio_opens_line(row, cx));
         lines.extend(self.cursio_default_line(row, cx));
+        lines.extend(self.cursio_menu_line(row, cx));
+        lines.extend(self.cursio_place_line(row, cx));
         lines.extend(self.cursio_small_jobs_line(row, cx));
         lines.extend(self.agent_accounts(row.entry, &row.state, window, cx).map(|accounts| div().flex_none().px(px(controls::MD)).py(px(controls::SM)).child(accounts).into_any_element()));
         let heading = tr_f!("Cursio in {name}", name = row.agent.title());
@@ -218,6 +220,69 @@ impl SettingsView {
         Some(self.cursio_line("agent-page-default-line", tr!("Default agent"), says, Some(button)))
     }
 
+    /// The ids of the agents that the `+` menu lists here when the person has hidden none (`workspace::agent_switch::is_a_row`: the ones that can be started and that Cursio has a card for,
+    /// or that the person added), in the order of the catalogue: the agents that `Place in the + menu` counts.
+    fn menu_agent_ids(&self) -> Vec<String> {
+        let here = |entry: &catalogue::Entry| entry.kind == catalogue::Kind::Acp && self.catalogue_state(&entry.id).can_start() && (entry.own || crate::vendors::by_name(&entry.name).is_some());
+        self.catalogue_entries().iter().filter(|entry| here(entry)).map(|entry| entry.id.clone()).collect()
+    }
+
+    /// `In the + menu`: whether the `+` menu, the page of a new tab and the list of agents of a Thread list this agent. The button hides it or shows it again; the agent stays in this list of Settings.
+    fn cursio_menu_line(&self, row: &Listed<'_>, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let theme = self.theme;
+        let entry = row.entry;
+        if entry.kind != catalogue::Kind::Acp || row.state == State::NotFound {
+            return None;
+        }
+        let menu = &self.config.agent_menu;
+        let hidden = menu.is_hidden(&entry.id);
+        let next = menu.with_hidden(&entry.id, !hidden);
+        let button = named(
+            widgets::button("agent-page-menu-shown", if hidden { tr!("Show") } else { tr!("Hide") }, Kind::Quiet, theme)
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(Pick::AgentMenuHidden(next.clone()), cx))),
+            || "agent-page-menu-shown".to_string(),
+        )
+        .into_any_element();
+        let words = if hidden { tr!("Left out of the + menu and of the list of agents in a Thread.") } else { tr!("Listed in the + menu and in the list of agents in a Thread.") };
+        Some(self.cursio_line("agent-page-menu-line", tr!("In the + menu"), vec![(words.to_string(), theme.text_dim)], Some(button)))
+    }
+
+    /// `Place in the + menu`: where the agent stands among the agents that are here in the list that the `+` menu makes. `Move up` and `Move down` put it one place before or after; `Usual order` takes the
+    /// person's order off for every agent. The agent in use and the default lead the list whatever this says.
+    fn cursio_place_line(&self, row: &Listed<'_>, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let theme = self.theme;
+        let entry = row.entry;
+        if entry.kind != catalogue::Kind::Acp || row.state == State::NotFound {
+            return None;
+        }
+        let ids = self.menu_agent_ids();
+        let menu = &self.config.agent_menu;
+        let place = menu.arranged(&ids).iter().position(|id| *id == entry.id)?;
+        let mut picks: Vec<(&'static str, &'static str, Vec<String>)> = Vec::new();
+        if place > 0 {
+            picks.push(("agent-page-place-up", tr!("Move up"), menu.moved(&ids, &entry.id, place - 1)));
+        }
+        if place + 1 < ids.len() {
+            picks.push(("agent-page-place-down", tr!("Move down"), menu.moved(&ids, &entry.id, place + 1)));
+        }
+        if !menu.order.is_empty() {
+            picks.push(("agent-page-place-reset", tr!("Usual order"), Vec::new()));
+        }
+        let buttons: Vec<AnyElement> = picks
+            .into_iter()
+            .map(|(name, label, order)| {
+                named(
+                    widgets::button(name, label, Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(Pick::AgentMenuOrder(order.clone()), cx))),
+                    move || name.to_string(),
+                )
+                .into_any_element()
+            })
+            .collect();
+        let control = div().flex().items_center().gap(px(controls::SM)).children(buttons).into_any_element();
+        let says = vec![(tr_f!("Place {place} of {count} among the agents that are here. The agent in use and the default come first.", place = place + 1, count = ids.len()), theme.text_dim)];
+        Some(self.cursio_line("agent-page-place-line", tr!("Place in the + menu"), says, Some(control)))
+    }
+
     /// Model for small jobs: the model that writes the words for the window when this agent is the one. The row of the old card, drawn by its own function.
     fn cursio_small_jobs_line(&self, row: &Listed<'_>, cx: &mut Context<Self>) -> Option<AnyElement> {
         if row.entry.kind != catalogue::Kind::Acp || row.state == State::NotFound {
@@ -270,6 +335,14 @@ impl SettingsView {
         out.push_str(&format!("    cursio tools: {} | {}\n", tools.entries[tools.lit].shown, tools.says.join(" | ")));
         if let Some((short, _)) = self.cursio_helper_facts(row) {
             out.push_str(&format!("    cursio helper: {short}\n"));
+        }
+        if row.entry.kind == catalogue::Kind::Acp && row.state != State::NotFound {
+            let menu = &self.config.agent_menu;
+            out.push_str(&format!("    cursio menu: {}\n", if menu.is_hidden(&row.entry.id) { "hidden" } else { "shown" }));
+            let ids = self.menu_agent_ids();
+            if let Some(place) = menu.arranged(&ids).iter().position(|id| *id == row.entry.id) {
+                out.push_str(&format!("    cursio place: {} of {}{}\n", place + 1, ids.len(), if menu.order.is_empty() { " (usual)" } else { "" }));
+            }
         }
         out
     }

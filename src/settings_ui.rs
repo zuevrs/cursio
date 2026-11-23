@@ -88,6 +88,8 @@ mod terminal_command_row;
 mod trusted_links;
 // The Computers page's block `Name this Mac` (`this_mac_name`, `build132_rex_small_parity` t2, b649).
 mod this_mac_name_row;
+// The card `Commands of a Worktree` at the end of the Worktrees rows of the Projects page (`worktree_made_command`, `worktree_removed_command`).
+mod worktree_command_rows;
 // The block `Custom instructions` in the fold `More` of the Agents page: one text that every agent is told (`custom_instructions`, b2751).
 mod instructions_row;
 mod pane_rows;
@@ -1099,6 +1101,8 @@ pub struct SettingsView {
     terminal_command: Entity<Field>,
     /// The field of the Computers page's block `Name this Mac` (`this_mac_name_row.rs`, the key `this_mac_name`).
     this_mac_name: Entity<Field>,
+    /// The fields of the card `Commands of a Worktree` of the Projects page (`worktree_command_rows.rs`).
+    worktree_commands: worktree_command_rows::WorktreeCommands,
     /// The text area of the block `Custom instructions` of the fold `More` on the Agents page (`instructions_row.rs`, the key `custom_instructions`), and what listens to it.
     instructions: Entity<gpui_kit::component::input::TextareaState>,
     _instructions_listening: Subscription,
@@ -1138,6 +1142,7 @@ impl SettingsView {
             field.preset(&config.this_mac_name, window, cx);
             field
         });
+        let worktree_commands = worktree_command_rows::WorktreeCommands::new(config, theme, window, cx);
         let (instructions, instructions_listening) = instructions_row::new_field(config, window, cx);
         let library = library_page::LibraryPage::new(theme, window, cx);
         let customize = customize::CustomizePage::new(theme, window, cx);
@@ -1259,6 +1264,7 @@ impl SettingsView {
             visits: visits::Visits::new(initial_page),
             terminal_command,
             this_mac_name,
+            worktree_commands,
             instructions,
             _instructions_listening: instructions_listening,
             last_editor: None,
@@ -1605,6 +1611,13 @@ impl SettingsView {
             }
             self.customize.field().update(cx, |field, cx| field.set_theme(theme, cx));
             for field in self.catalogue.themed_fields() {
+                field.update(cx, |field, cx| field.set_theme(theme, cx));
+            }
+            // The fields of the page of an agent: the model id and the program.
+            for field in self.catalogue.texts.fields() {
+                field.update(cx, |field, cx| field.set_theme(theme, cx));
+            }
+            for field in self.worktree_commands.fields() {
                 field.update(cx, |field, cx| field.set_theme(theme, cx));
             }
             for field in self.schedules.form.fields() {
@@ -2465,6 +2478,7 @@ impl SettingsView {
         let in_history = self.history_file.read(cx).focus.is_focused(window);
         let in_terminal_command = self.terminal_command.read(cx).focus.is_focused(window);
         let in_this_mac_name = self.this_mac_name.read(cx).focus.is_focused(window);
+        let in_worktree_commands = self.worktree_commands_has_keyboard(window, cx);
         let in_instructions = self.in_custom_instructions(window, cx);
         let in_fallback = self.fallback.read(cx).focus.is_focused(window);
         let in_root = self.root_field.read(cx).focus.is_focused(window);
@@ -2473,7 +2487,7 @@ impl SettingsView {
         let in_customize = self.customize_has_keyboard(window, cx);
         let in_catalogue = self.catalogue_has_keyboard(window, cx);
         let in_schedule = self.schedule_has_keyboard(window, cx);
-        let in_field = in_program || in_name || in_command || in_machine || in_host || in_search || in_history || in_terminal_command || in_this_mac_name || in_instructions || in_root || in_fallback
+        let in_field = in_program || in_name || in_command || in_machine || in_host || in_search || in_history || in_terminal_command || in_this_mac_name || in_worktree_commands || in_instructions || in_root || in_fallback
             || in_selection
             || in_library
             || in_customize
@@ -2506,7 +2520,7 @@ impl SettingsView {
                 } else if in_root && !self.root_field.read(cx).text().is_empty() {
                     self.root_note = None;
                     self.root_field.update(cx, |field, cx| field.clear(window, cx));
-                } else if escape_defocuses_field(in_history || in_terminal_command || in_this_mac_name || in_instructions, in_fallback || in_selection) {
+                } else if escape_defocuses_field(in_history || in_terminal_command || in_this_mac_name || in_worktree_commands || in_instructions, in_fallback || in_selection) {
                     window.focus(&self.focus, cx);
                 } else if in_library && self.library_escape(window, cx) {
                     // The field of the library's form was emptied.
@@ -2543,6 +2557,10 @@ impl SettingsView {
             }
             "enter" if in_this_mac_name => {
                 self.use_this_mac_name(window, cx);
+                cx.stop_propagation();
+            }
+            "enter" if in_worktree_commands => {
+                self.worktree_commands_submit(window, cx);
                 cx.stop_propagation();
             }
             "enter" if in_fallback => {

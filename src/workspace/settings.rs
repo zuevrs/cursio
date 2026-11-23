@@ -637,6 +637,10 @@ impl Workspace {
             // A file that was edited by hand (or by another Cursio) is what the lists of models star from the next time they open.
             self.model_stars_pushed(cx);
         }
+        if new.model_hidden != old.model_hidden {
+            // What the settings leave out of the lists of models is what every Thread leaves out from now on, with no restart.
+            self.model_hidden_pushed(cx);
+        }
         if new.terminal.suggest != old.terminal.suggest {
             let suggest = new.terminal.suggest;
             for pane in self.panes.values() {

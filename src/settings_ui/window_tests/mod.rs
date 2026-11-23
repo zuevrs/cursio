@@ -532,3 +532,11 @@ mod cursor_style_door;
 mod app_icon_row;
 // The card that asks to turn on a plugin of kind `luau` says it runs in the window and has no sentence about a program (b2707).
 mod plugin_luau_card;
+// The lines `In the + menu` and `Place in the + menu` of the frame of an agent: what the file says of the menu, and the list that a press of each picks.
+mod agent_menu;
+// The lines `Model id` and `Models in the list` under the Model row of the frame of an agent: a typed id written to the agent's table, and the chips that leave a model out of the lists of models.
+mod agent_model_rows;
+// The line `Program and flags` at the foot of the page of an agent: the field, `Use` and `Reset`, and what the dump says of the line that is saved.
+mod agent_program_row;
+// The card `Commands of a Worktree` of the Projects page: two fields (one for a new Worktree, one before one is taken away), each with `Use` and `Reset` and a line, and what a press picks.
+mod worktree_commands;

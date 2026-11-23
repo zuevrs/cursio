@@ -32,6 +32,10 @@ mod cursio;
 #[path = "agent_page/has.rs"]
 mod has;
 
+// The lines under the Model row (`Model id`, `Models in the list`) and the fields of the page that take a typed word.
+#[path = "agent_page/texts.rs"]
+pub(in crate::settings_ui) mod texts;
+
 /// How wide the list of agents is, in points.
 pub(in crate::settings_ui) const LIST_WIDTH: f32 = 176.0;
 /// How tall the head of the agent is.
@@ -44,7 +48,7 @@ pub(in crate::settings_ui) const FRAME_STARTS: (&str, &str) = (tr_const!("How it
 pub(in crate::settings_ui) const FRAME_CURSIO: (&str, &str) = (CURSIO_IN, "cursio status hooks skill tools helper opens default small jobs account");
 pub(in crate::settings_ui) const FRAME_HAS: (&str, &str) = (tr_const!("What it has"), "has skills servers rules commands hooks subagents plugins add");
 pub(in crate::settings_ui) const FRAME_SESSIONS: (&str, &str) = (tr_const!("Sessions"), "sessions earlier history project resume");
-pub(in crate::settings_ui) const FOOT: (&str, &str) = (tr_const!("Homepage and command"), "homepage command run runs show hide about computers another computer");
+pub(in crate::settings_ui) const FOOT: (&str, &str) = (tr_const!("Homepage and command"), "homepage command run runs show hide about computers another computer program flags");
 
 /// The mark of an agent in the list, in the strip and in the head.
 const LIST_MARK: f32 = 24.0;
@@ -183,11 +187,12 @@ impl SettingsView {
     }
 
     /// A press on a row of the list, or on a mark of the strip: the page is the agent's, from its top.
-    fn agent_page_pick(&mut self, agent: welcome::Agent, cx: &mut Context<Self>) {
+    fn agent_page_pick(&mut self, agent: welcome::Agent, window: &mut Window, cx: &mut Context<Self>) {
         if self.catalogue.agent_page.picked == Some(agent.id()) {
             return;
         }
         self.catalogue.agent_page.picked = Some(agent.id());
+        self.clear_agent_texts(window, cx);
         self.catalogue.agent_page.said.clear();
         self.catalogue.copied = None;
         self.scroll.set_offset(gpui_kit::point(px(0.0), px(0.0)));
@@ -203,6 +208,7 @@ impl SettingsView {
     pub fn show_agent(&mut self, vendor: VendorId, window: &mut Window, cx: &mut Context<Self>) {
         self.go(Page::Agents, window, cx);
         self.catalogue.agent_page.picked = Some(vendor);
+        self.clear_agent_texts(window, cx);
         self.catalogue.agent_page.said.clear();
         self.catalogue.copied = None;
         self.scroll.set_offset(gpui_kit::point(px(0.0), px(0.0)));
@@ -308,7 +314,7 @@ impl SettingsView {
                 .text_color(if picked { theme.text } else { theme.text_dim })
                 .when(picked, |line| line.selected_tone(&theme, Tone::Raised))
                 .when(!picked, |line| line.hover_tone(&theme, Tone::Raised).pressed_tone(&theme, Tone::Raised))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.agent_page_pick(agent, cx)))
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.agent_page_pick(agent, window, cx)))
                 .child(crate::welcome_ui::agent_tile(theme, agent.title(), LIST_MARK, Some(stand)))
                 .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(SharedString::from(agent.title()))),
             move || name,
@@ -337,7 +343,7 @@ impl SettingsView {
                         .cursor_pointer()
                         .when(picked, |mark| mark.selected_tone(&theme, Tone::Raised))
                         .when(!picked, |mark| mark.hover_tone(&theme, Tone::Raised).pressed_tone(&theme, Tone::Raised))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.agent_page_pick(agent, cx)))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.agent_page_pick(agent, window, cx)))
                         .child(crate::welcome_ui::agent_tile(theme, agent.title(), STRIP_MARK, Some(stand))),
                     move || name,
                 )
@@ -493,7 +499,7 @@ impl SettingsView {
                 items.extend((stand == Stand::SignIn).then(|| self.agent_page_sign_in_says(row.agent)));
                 items.extend(self.agent_page_update_says(row, stand, cx));
                 if let Some(data) = data {
-                    items.push(self.frame_starts(row, data, cx));
+                    items.push(self.frame_starts(row, data, window, cx));
                     items.push(self.frame_cursio(row, data, window, cx));
                     items.extend(self.frame_has(data, cx));
                     items.extend(self.frame_sessions(data));
@@ -502,7 +508,7 @@ impl SettingsView {
                 }
             }
         }
-        items.push(self.agent_page_foot(row, cx));
+        items.push(self.agent_page_foot(row, window, cx));
         items.push(Item::Card { label: profiles_card::PROFILES, words: profiles_card::PROFILES_WORDS, body: self.profiles_card(window, cx).into_any_element() });
         items.push(Item::Card { label: find::FIND_AGENT, words: find::FIND_AGENT_WORDS, body: self.find_card(window, cx).into_any_element() });
         // Where there is a strip and no list, the door to Customize is at the foot.
@@ -573,7 +579,7 @@ impl SettingsView {
     }
 
     /// The frame of how it starts: its own settings file, and the rows of what a Thread of it is started with.
-    fn frame_starts(&self, row: &Listed<'_>, data: &Data, cx: &mut Context<Self>) -> Item {
+    fn frame_starts(&self, row: &Listed<'_>, data: &Data, window: &Window, cx: &mut Context<Self>) -> Item {
         let theme = self.theme;
         let mut lines: Vec<AnyElement> = Vec::new();
         if let Some(file) = &data.file {
@@ -594,7 +600,7 @@ impl SettingsView {
             let line = self.agent_page_line_div("agent-page-file", tr!("Settings file"), Some(value.to_string()), Some((says, ink))).children(open.map(|button| div().flex_none().child(button)));
             lines.push(named(line, || "agent-page-file".to_string()).into_any_element());
         }
-        lines.extend(self.agent_page_start_lines(row, data, cx));
+        lines.extend(self.agent_page_start_lines(row, data, window, cx));
         self.agent_page_frame(tr!(FRAME_STARTS.0), FRAME_STARTS.1, "starts", lines)
     }
 
@@ -756,8 +762,9 @@ impl SettingsView {
     }
 
     /// The foot of the page of an agent, the same for each: what the card under its old row had at its end. Its homepage (the address is the tip of the button), `Show the command`
-    /// with what runs the agent in a quiet block behind it, and, where the config names a computer, where the agents on it are set up.
-    fn agent_page_foot(&self, row: &Listed<'_>, cx: &mut Context<Self>) -> Item {
+    /// with what runs the agent in a quiet block behind it, the line `Program and flags` that says another program for it, and, where the config names a computer, where the agents on
+    /// it are set up.
+    fn agent_page_foot(&self, row: &Listed<'_>, window: &Window, cx: &mut Context<Self>) -> Item {
         let (theme, entry) = (self.theme, row.entry);
         let mut buttons: Vec<AnyElement> = Vec::new();
         if !entry.homepage.is_empty() {
@@ -814,6 +821,7 @@ impl SettingsView {
             .flex_col()
             .gap(px(controls::SM))
             .child(div().flex().flex_wrap().items_center().gap_x(px(controls::MD)).gap_y(px(controls::SM)).children(buttons))
+            .child(self.agent_page_program_line(row, window, cx))
             .children(block)
             .children(computers);
         Item::Block { label: tr!(FOOT.0), words: FOOT.1, body: body.into_any_element() }
@@ -832,6 +840,7 @@ impl SettingsView {
         let working = self.row_working(row.entry, &row.line);
         let step = self.row_step(row.entry, &row.line, stand, working.is_some()).filter(|step| !matches!(step, Step::SetUp(_))).map_or("none", Step::label);
         out.push_str(&format!("    picked: {} | {} | {}\n", row.agent.spec().key, rows::word_of(stand, working), step));
+        out.push_str(&self.agent_page_program_describe(row));
         if stand == Stand::SignIn {
             out.push_str(&format!("    says: {}\n", Self::agent_page_sign_in_text(row.agent)));
         }

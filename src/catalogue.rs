@@ -784,6 +784,22 @@ pub fn from_form(name: &str, line: &str, env: &str, existing: &[Entry]) -> Resul
     Ok(AcpAgentConfig { name, command: command.clone(), args: args.to_vec(), env: env_names(env)?, cwd: None })
 }
 
+/// What a line that the person typed for the program of a built-in agent and its flags comes to (`[agent_program]`): its words, the first of them the program, or what is wrong with the
+/// line. The rules are the ones of the form of an agent of your own (`from_form`): a program that is a name or a path, words that are anything but a control character, a line that is
+/// not for a shell.
+pub fn program_words(line: &str) -> Result<Vec<String>, String> {
+    let words = split_command_line(line)?;
+    let Some((program, args)) = words.split_first() else {
+        return Err(tr!("It needs the program that runs the agent, like my-agent --acp").to_string());
+    };
+    check_program(program)?;
+    args.iter().try_for_each(|word| check_word(word))?;
+    if args.len() > MOST_ARGS {
+        return Err(tr_f!("At most {MOST_ARGS} words after the program", MOST_ARGS = MOST_ARGS));
+    }
+    Ok(words)
+}
+
 /// The entry that an `[[acp_agent]]` is, or what is wrong with it.
 pub fn from_config(own: &AcpAgentConfig) -> Result<Entry, String> {
     let name = check_name(&own.name)?;
@@ -833,6 +849,21 @@ pub struct Merged {
 pub fn merged(config: &Config) -> Merged {
     let mut entries = if config.builtin_agents == Some(false) { Vec::new() } else { builtin() };
     let mut problems: Vec<String> = Vec::new();
+    // A built-in agent whose program the person says (`[agent_program]`, by the key of its card): the line is the whole command that starts it, and its program is what has to be here. A line that
+    // is not a program and its words is told, and the agent starts as it did.
+    if !config.agent_program.is_empty() {
+        for entry in entries.iter_mut().filter(|entry| !entry.own) {
+            let Some(key) = crate::vendors::by_name(&entry.name).map(|card| card.spec().key) else { continue };
+            let Some(line) = config.program_of(key) else { continue };
+            match program_words(line) {
+                Ok(words) => {
+                    entry.needs = words[0].clone();
+                    entry.command = words;
+                }
+                Err(why) => problems.push(format!("agent_program \"{key}\": {why}")),
+            }
+        }
+    }
     let mut mine: HashSet<String> = HashSet::new();
     for (n, own) in config.own_acp.iter().enumerate() {
         let label = if own.name.trim().is_empty() { tr_f!("acp_agent number {number}", number = n + 1) } else { format!("acp_agent \"{}\"", own.name.trim()) };
@@ -1916,6 +1947,11 @@ mod status_tests;
 
 #[cfg(test)]
 mod hostile_tests;
+
+// A built-in agent whose program the person says (`[agent_program]`): the line is the command that starts it, and a line that is not a program is told.
+#[cfg(test)]
+#[path = "catalogue_program_tests.rs"]
+mod program_tests;
 
 #[cfg(test)]
 mod tests {

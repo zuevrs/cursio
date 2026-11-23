@@ -129,6 +129,8 @@ impl SettingsView {
         items.extend(self.editor_items(cx));
         // The last part of the page: whether a merged Task's Worktree is cleaned away by itself (b872).
         items.extend(self.clean_items(cx));
+        // The two commands of a Worktree stand after the rows of the Worktrees: they are what a person who has those wants next, and nothing above them moves.
+        items.push(self.worktree_commands_card(window, cx));
         items
     }
 
@@ -140,6 +142,7 @@ impl SettingsView {
             ("Editor", self.editor_detail(), editor_row::EDITOR_WORDS, None),
         ];
         rows.extend(self.clean_searchable());
+        rows.push((super::worktree_command_rows::COMMANDS_TITLE, String::new(), super::worktree_command_rows::COMMANDS_WORDS, None));
         rows
     }
 
@@ -147,11 +150,12 @@ impl SettingsView {
     /// of the Worktrees rows (`clean_describe`).
     pub(super) fn projects_describe(&self) -> String {
         format!(
-            "  projects: {} [field: {}] [ssh line: {}]\n{}",
+            "  projects: {} [field: {}] [ssh line: {}]\n{}{}",
             what_it_is(),
             if self.roots_field_shown() { "shown" } else { "behind Type a path" },
             if self.config.machines.is_empty() { "none" } else { "shown" },
             self.clean_describe(),
+            self.worktree_commands_describe(),
         )
     }
 

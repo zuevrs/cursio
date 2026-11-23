@@ -84,6 +84,8 @@ pub(super) struct CataloguePage {
     _health: Option<Task<()>>,
     /// The page of one agent: which agent is picked and what was read for it.
     pub(in crate::settings_ui) agent_page: agent_page::AgentPage,
+    /// The fields of the page of an agent that take a typed word (`agent_page::texts`).
+    pub(in crate::settings_ui) texts: agent_page::texts::AgentTexts,
     /// A test's own place to look at (a home that it made): the look is then made at once, on the window's thread, at that place, so that what a step does to the files
     /// and the look after it can be tested end to end (`catalogue_look_in`).
     #[cfg(all(test, feature = "offscreen"))]
@@ -137,6 +139,7 @@ impl CataloguePage {
             health: HashMap::new(),
             _health: None,
             agent_page: agent_page::AgentPage::default(),
+            texts: agent_page::texts::AgentTexts::new(theme, window, cx),
             #[cfg(all(test, feature = "offscreen"))]
             health_place: None,
         };
@@ -448,6 +451,10 @@ impl SettingsView {
 
     /// Add: what was typed is checked word by word, and only what is right is written to the config, as an `[[acp_agent]]`.
     pub(super) fn catalogue_submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.agent_texts_has_keyboard(window, cx) {
+            self.agent_texts_submit(window, cx);
+            return;
+        }
         if self.account_has_keyboard(window, cx) {
             self.account_submit(window, cx);
             return;
@@ -477,7 +484,8 @@ impl SettingsView {
 
     /// Whether the keyboard is in a field of the form.
     pub(super) fn catalogue_has_keyboard(&self, window: &Window, cx: &App) -> bool {
-        self.account_has_keyboard(window, cx)
+        self.agent_texts_has_keyboard(window, cx)
+            || self.account_has_keyboard(window, cx)
             || self.find_has_keyboard(window, cx)
             || self.profile_has_keyboard(window, cx)
             || self.catalogue.adding && self.catalogue.fields().into_iter().any(|field| field.read(cx).focus.is_focused(window))
@@ -485,6 +493,9 @@ impl SettingsView {
 
     /// Escape in a field of the form empties it; with nothing in it, it is for the settings.
     pub(super) fn catalogue_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.agent_texts_has_keyboard(window, cx) {
+            return self.agent_texts_escape(window, cx);
+        }
         if self.account_has_keyboard(window, cx) {
             return self.account_escape(window, cx);
         }
@@ -503,8 +514,8 @@ impl SettingsView {
 
     /// Tab goes to the next field of the form, and Shift-Tab to the one before it.
     pub(super) fn catalogue_tab(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
-        // The name of a new account is the one field of its form, and the search of `Find an agent` is one field alone: Tab stays in them.
-        if self.account_has_keyboard(window, cx) || self.find_has_keyboard(window, cx) {
+        // The name of a new account is the one field of its form, and the search of `Find an agent` is one field alone, as the field of a page of an agent is: Tab stays in them.
+        if self.account_has_keyboard(window, cx) || self.find_has_keyboard(window, cx) || self.agent_texts_has_keyboard(window, cx) {
             return;
         }
         if self.profile_has_keyboard(window, cx) {
@@ -525,6 +536,12 @@ impl SettingsView {
         // not in the fold.
         if let Some(field) = which.strip_prefix("profile-") {
             self.type_profile(field, text, window, cx);
+            return;
+        }
+        // `agent-model`: the field of the page of an agent, under its Model row (`agent_page::texts`).
+        if let Some(field) = which.strip_prefix("agent-") {
+            self.type_agent_text(field, text, window, cx);
+            cx.notify();
             return;
         }
         // A field is typed in where it is seen: its fold is open (the search of `Find an agent` is under the list and not in the fold).

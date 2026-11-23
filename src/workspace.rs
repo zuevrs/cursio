@@ -1086,6 +1086,11 @@ mod language_a_tests;
 // What the window does for a `cursio://` link (`b3637`, `deeplink`): a Thread of its own opens with the words on its line, or the reason is said in the corner of the pane.
 #[cfg(all(test, feature = "offscreen"))]
 mod open_link_window_tests;
+// What the person said of the + menu (`[agent_menu]`): the order of the agents in its list and the ones that are left out of it.
+#[cfg(all(test, feature = "offscreen"))]
+mod agent_menu_tests;
+// The models that the person left out of an agent's list of models (`[model_hidden]`): the Threads that are open are told when the file changes.
+mod model_hidden;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

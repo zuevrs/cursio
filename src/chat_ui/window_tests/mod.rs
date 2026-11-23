@@ -703,3 +703,5 @@ mod format_keys;
 mod format_bar_window;
 // The picture of a page that the agent took, under its answer when the row that took it is in a shut run, and nowhere else.
 mod page_picture;
+// The models that the person left out of an agent's list of models (`[model_hidden]`): no row for a hidden model, and the model in use keeps its row.
+mod model_hidden;

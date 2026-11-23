@@ -27,6 +27,23 @@ fn usable_model_value(value: &str) -> bool {
     !value.is_empty() && value.chars().count() <= MOST_MODEL_CHARS && !value.contains(char::is_control)
 }
 
+/// How long the line of a program and its flags may be (`[agent_program]`).
+const MOST_PROGRAM_CHARS: usize = 400;
+
+/// Whether a line can be the program of an agent and its flags: not empty, short, one line. Whether it is a program and words is for `catalogue::program_words`, which the page says.
+fn usable_program_line(line: &str) -> bool {
+    !line.is_empty() && line.chars().count() <= MOST_PROGRAM_CHARS && !line.contains(char::is_control)
+}
+
+/// How long the command that runs when a Worktree is made or removed may be (`worktree_made_command`, `worktree_removed_command`): what a project's own setup may be.
+const MOST_HOOK_BYTES: usize = 4096;
+
+/// Whether a text can be the command of a Worktree that is made or removed: not empty, not longer than a project's setup may be, and with no NUL, which no shell
+/// is given. What it does is the person's own.
+fn usable_hook_command(command: &str) -> bool {
+    !command.is_empty() && command.len() <= MOST_HOOK_BYTES && !command.contains('\0')
+}
+
 /// The stars of a file as the window works with them: each value trimmed and kept once, in the order it was starred, those that cannot be a model's
 /// left out, at most `MOST_STARS` for an agent (the first ones), and an agent that is left with none has no key.
 fn tidy_stars(stars: std::collections::BTreeMap<String, Vec<String>>) -> std::collections::BTreeMap<String, Vec<String>> {
@@ -4063,6 +4080,12 @@ pub struct Config {
     /// `.next`) from the main worktree using APFS Copy-on-Write (`clonefile(2)` / `cp -cR`), falling back cleanly when
     /// across volumes or on another filesystem. Default `true` on macOS.
     pub worktree_cow: bool,
+    /// A command that runs in a new Worktree once it is made (`worktree_made_command`), after the project's own setup when it has one: in the window's New worktree and in
+    /// `cursio worktree new --setup`. None (the default) runs nothing; it is the person's own, and a file of a project can never say it. Settings, Projects has the same row.
+    pub worktree_made_command: Option<String>,
+    /// A command that runs in a Worktree just before it is taken away (`worktree_removed_command`), once the checks that could keep it have passed: in Archive task and in
+    /// Remove worktree. None (the default) runs nothing. The Worktree goes whether it ends well or not. Settings, Projects has the same row.
+    pub worktree_removed_command: Option<String>,
     /// How many days after its pull request is merged a Task's Worktree is cleaned away (`worktree_clean_days`, b872): `0` (the default) is
     /// off, and nothing is ever cleaned by itself. It cleans only what Archive Task calls safe (`worktree::clean`), only while a window of
     /// this Mac is open, and keeps the branch with its commits. Settings, Projects has the same switch and number.
@@ -4132,6 +4155,16 @@ pub struct Config {
     /// has none has no key (the last star taken off takes it out), and a value that the agent no longer lists marks nothing (`stars_of`).
     #[serde(default)]
     pub model_stars: std::collections::BTreeMap<String, Vec<String>>,
+    /// The models that a Thread's list of models leaves out, for each agent (`[model_hidden]`, by the agent's key: `claude`, `codex` ...), as the values that the agent gave the
+    /// models. The model in use is always in the list. An agent that has none has no key, and a value that the agent does not list hides nothing (`hidden_of`).
+    #[serde(default)]
+    pub model_hidden: std::collections::BTreeMap<String, Vec<String>>,
+    /// The program, with its flags, that starts each built-in agent where it is not the one that Cursio would find (`[agent_program]`, by the agent's key: `claude`, `gemini` ...): one line,
+    /// as it is typed in a shell with nothing of a shell in it, `/opt/tools/gemini --experimental-acp`. The whole line is what starts the agent, in place of the card's own, so a
+    /// program off the `PATH` starts. An agent with no key starts as it always did (`program_of`), and a line that is not a program and its words is not used, which the page of the agent says
+    /// (`catalogue::program_words`).
+    #[serde(default)]
+    pub agent_program: std::collections::BTreeMap<String, String>,
     /// The model that writes the small jobs of each agent (`[small_job_model]`, by the agent's key): the words of a commit and of a pull request that
     /// `Write it for me` asks for. An agent with no key keeps the way it was, which is the model that the Thread started with (`small_job_model_of`).
     #[serde(default)]
@@ -4420,6 +4453,9 @@ pub struct Config {
     /// given in place of the general one). A word that is left out is the agent's own choice. The page of one agent writes it (`settings_ui/agent_page.rs`); the template does not show it
     /// (`config/agent_start.rs`).
     pub agent_start: std::collections::BTreeMap<String, AgentStart>,
+    /// Which agents the `+` menu lists and in what order (`[agent_menu]`: `order` and `hidden`, each agent by its id in the catalogue). Left out, the list is the usual one
+    /// (`config/agent_menu.rs`).
+    pub agent_menu: AgentMenu,
     /// Whether the window's width follows the tab list's: with the switch on, a list that is put away takes its width off the window (the panes keep theirs) and a list
     /// that comes back gives it again, and the window is never asked for less than 480 points, nor for less than 720 points less the list's width (`workspace/sidebar_width.rs`).
     /// Off unless the file says on: the window is never resized for the list, and the panes take the room the list leaves. A full-screen or maximised window is never resized.
@@ -4543,6 +4579,8 @@ impl Default for Config {
             clipboard_osc52: ClipboardOsc52::default(),
             worktree_dir: None,
             worktree_cow: cfg!(target_os = "macos"),
+            worktree_made_command: None,
+            worktree_removed_command: None,
             worktree_clean_days: 0,
             task_worktree: TaskWorktree::default(),
             editor: None,
@@ -4562,6 +4600,8 @@ impl Default for Config {
             thread_width: None,
             wrap_code: None,
             model_stars: std::collections::BTreeMap::new(),
+            model_hidden: std::collections::BTreeMap::new(),
+            agent_program: std::collections::BTreeMap::new(),
             small_job_model: std::collections::BTreeMap::new(),
             retry_failed_turns: None,
             warm_adapters: None,
@@ -4649,6 +4689,7 @@ impl Default for Config {
             chrome_when_list_away: None,
             browser_view: None,
             agent_start: std::collections::BTreeMap::new(),
+            agent_menu: AgentMenu::default(),
             window_follows_list: false,
             computers_only_online: false,
         }
@@ -4863,6 +4904,17 @@ impl Config {
         self.model_stars.get(agent).map_or(&[], Vec::as_slice)
     }
 
+    /// The models that the list of models of the agent whose key is `agent` leaves out, as the values that the agent gives them: none where the file has none, which is every list
+    /// as it was.
+    pub fn hidden_of(&self, agent: &str) -> &[String] {
+        self.model_hidden.get(agent).map_or(&[], Vec::as_slice)
+    }
+
+    /// The line that starts the built-in agent whose key is `agent`, in place of the card's own: none where the file has none, which is every agent started as it was.
+    pub fn program_of(&self, agent: &str) -> Option<&str> {
+        self.agent_program.get(agent).map(String::as_str)
+    }
+
     /// The model that writes the small jobs of the agent whose key is `agent`. None where the person has not chosen one, and then the small jobs
     /// are written as they always were, by the model that the Thread started with.
     pub fn small_job_model_of(&self, agent: &str) -> Option<&str> {
@@ -5050,6 +5102,11 @@ impl Config {
         });
         config.acp_agents.truncate(MOST_ACP);
         config.model_stars = tidy_stars(std::mem::take(&mut config.model_stars));
+        config.model_hidden = tidy_stars(std::mem::take(&mut config.model_hidden));
+        config.agent_program.retain(|agent, line| {
+            *line = line.trim().to_string();
+            !agent.trim().is_empty() && usable_program_line(line)
+        });
         config.small_job_model.retain(|agent, model| {
             *model = model.trim().to_string();
             !agent.trim().is_empty() && usable_model_value(model)
@@ -5075,6 +5132,10 @@ impl Config {
         config.project_roots.truncate(MOST_ROOTS);
         // A folder for tasks that is only blanks is none (a path that is no good is told when a task is made).
         config.worktree_dir = config.worktree_dir.take().map(|dir| dir.trim().to_string()).filter(|dir| !dir.is_empty());
+        // The commands of a Worktree that is made or removed: trimmed, and none where the text is empty or cannot be a command.
+        for command in [&mut config.worktree_made_command, &mut config.worktree_removed_command] {
+            *command = command.take().map(|text| text.trim().to_string()).filter(|text| usable_hook_command(text));
+        }
         // A year is the most that a clean-up waits (a number that is a typing mistake is not a Worktree kept for a lifetime).
         config.worktree_clean_days = config.worktree_clean_days.min(MOST_CLEAN_DAYS);
         config.next_waiting = config.next_waiting.trim().to_string();
@@ -5109,6 +5170,7 @@ impl Config {
         config.services.settle();
         profile::settle(&mut config.profiles);
         agent_start::settle(&mut config.agent_start);
+        agent_menu::settle(&mut config.agent_menu);
         let mut enabled_plugins = std::collections::HashSet::new();
         config.plugins.enabled.retain_mut(|id| {
             *id = id.trim().to_string();
@@ -6077,6 +6139,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # (what to run in the new folder, once, before the agent starts).
 # worktree_dir = "~/Projects/tasks"
 # worktree_cow = true
+# Your own command for a Worktree: one that runs in the new folder once it is made (after the project's own setup, if it
+# has one), and one that runs in it just before Archive task or Remove worktree takes it away. Nothing runs by default. The
+# Worktree is made and is taken away whether the command ends well or not; what it said is kept in a log that the window names.
+# CURSIO_WORKTREE, CURSIO_ROOT and CURSIO_TASK say where it is. Settings, Projects has the same rows.
+# worktree_made_command = "npm install"
+# worktree_removed_command = "docker compose down"
 # A Task whose pull request was merged has its Worktree cleaned away this many days after the merge, while
 # a Cursio window is open: only what Archive Task calls safe (nothing uncommitted, no commits after the merge,
 # not locked, no tab open in it), and the branch stays with its commits. 0 (the default) cleans nothing by
@@ -6340,11 +6408,33 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # [model_stars]
 # claude = ["sonnet", "haiku"]
 
+# The models that an agent's list of models leaves out, for each agent by its key, as the values that
+# the agent gives them. The model in use stays in the list. What is left out is the list as it was.
+# (The settings, Agents, the page of an agent, under Model.)
+# [model_hidden]
+# claude = ["haiku"]
+
+# The program, with its flags, that starts a built-in agent that is not on the PATH, by its key. One line,
+# as you would type it, with nothing of a shell in it. It is the whole line that starts the agent, in
+# place of the one that Cursio has for it, so it has the flags that the agent needs to speak to Cursio
+# (the settings, Agents, the page of the agent, Show the command, say the line that it replaces).
+# What is left out is how it was. (The settings, Agents, the page of an agent, at its foot.)
+# [agent_program]
+# gemini = "/opt/tools/gemini --experimental-acp"
+
 # The model that writes the small jobs of an agent, by its key: the words of a commit and of a pull
 # request that "Write it for me" asks for. What is left out is how it was: the model that the Thread
 # started with. (The settings, Agents, choose it, among the models that you starred.)
 # [small_job_model]
 # claude = "haiku"
+
+# Which agents the + menu lists, and in what order, each by its id as the list of agents spells it
+# (claude-code, codex, gemini-cli ...). `order` puts the agents it names first, in that order (the agent
+# in use and the default still lead); `hidden` leaves an agent out of the menu, unless a Thread is with it.
+# What is left out is the menu as it was. (The settings, Agents, the page of an agent.)
+# [agent_menu]
+# order = ["codex", "claude-code"]
+# hidden = ["gemini-cli"]
 
 # Plugins: extensions in ~/.config/cursio/plugins/<id>/plugin.toml. Each plugin
 # runs in its own supervised process and stays off until you enable and approve
@@ -10051,3 +10141,17 @@ mod app_icon_tests;
 // `language`: English unless the file asks for Russian or `auto` (his A1062).
 #[cfg(test)]
 mod language_default_tests;
+// `[agent_menu]`: which agents the + menu lists, and in what order (the page of one agent writes it).
+mod agent_menu;
+pub use agent_menu::AgentMenu;
+#[cfg(test)]
+mod agent_menu_tests;
+// What the list of models leaves out (`[model_hidden]`): read by the agent's key, tidied as the stars are, written by one pick, and told in the template and the reference.
+#[cfg(test)]
+mod model_hidden_tests;
+// The program of a built-in agent and its flags (`[agent_program]`): read by the agent's key, tidied as the file is read, written by one pick, and told in the template and the reference.
+#[cfg(test)]
+mod agent_program_tests;
+// The commands of a Worktree that is made or taken away (`worktree_made_command`, `worktree_removed_command`): read, tidied, written by one pick, and told in the template and the reference.
+#[cfg(test)]
+mod worktree_commands_tests;

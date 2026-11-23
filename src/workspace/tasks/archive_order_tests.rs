@@ -148,3 +148,5 @@ fn a_removal_that_git_refuses_leaves_the_question_with_its_words_and_its_button_
     assert!(report.contains("button: Archive and remove Worktree\n"), "and its button is there, not the one of a removal that is running: {report}");
     assert!(window.told.borrow().is_empty(), "nothing is said to have been archived: {:?}", window.told.borrow());
 }
+
+mod removed_command;
