@@ -280,6 +280,8 @@ pub enum Pick {
     TabFacts(crate::facts::Shown),
     /// How big the interface is, in per cent (85 to 140 in steps of 5).
     UiScale(u32),
+    /// How big the text of the sidebar's rows is, in points (`sidebar_text_size`, 11 to 15); none is the system's size, which takes the key out of the file.
+    SidebarTextSize(Option<u32>),
     /// How tall the rows of the lists are.
     Density(config::Density),
     /// A command that ran for a while in a pane is told when it is over, with the status the shell gave it.
@@ -954,6 +956,11 @@ impl Pick {
             Pick::AgentIcons(icons) => one("", "agent_icons", Setting::Text(icons.word().to_string())),
             Pick::TabFacts(shown) => one("", "tab_facts", Setting::List(shown.words().into_iter().map(String::from).collect())),
             Pick::UiScale(percent) => one("", "ui_scale", Setting::Int(i64::from(config::UiScale::snapped(i64::from(*percent)).0))),
+            // The system's size is what a file that says nothing has, so it takes the key out and leaves no line of its own.
+            Pick::SidebarTextSize(None) => vec![Change::Unset { table: "", key: "sidebar_text_size" }],
+            Pick::SidebarTextSize(Some(points)) => {
+                one("", "sidebar_text_size", Setting::Int(i64::from((*points).clamp(config::SIDEBAR_TEXT_LEAST, config::SIDEBAR_TEXT_MOST))))
+            }
             Pick::Density(density) => one("", "density", Setting::Text(density.word().to_string())),
             Pick::NotifyCommands(on) => one("terminal", "notify_commands", Setting::Bool(*on)),
             Pick::Tabs(layout) => one(

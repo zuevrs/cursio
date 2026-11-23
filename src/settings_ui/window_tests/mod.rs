@@ -643,3 +643,5 @@ mod page_badges;
 mod log_level_row;
 // The picture of a tab's marks under the heading `Icons` of the Appearance page (b3327): drawn, with three cards, over the rows that choose the marks.
 mod tab_icons_preview;
+// The row `Sidebar text size`, the last of the card `Tab list` on the Appearance page: a press on an arrow picks the size one point away, none is the system's size, and the search finds the row (b3485).
+mod sidebar_text_row;

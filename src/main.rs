@@ -441,6 +441,9 @@ mod this_computer;
 // Which way the system turns a two-finger scroll (natural scrolling on or off): the swipe of the tab list is about the fingers and asks it once for each gesture.
 #[cfg(feature = "gui")]
 mod scroll_direction;
+// How big the text of the sidebar's rows is: the file's number, or the system's sidebar size where the file says none (`sidebar_text_size`).
+#[cfg(feature = "gui")]
+mod sidebar_text;
 #[cfg(feature = "gui")]
 mod sidebar;
 #[cfg(feature = "gui")]

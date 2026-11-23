@@ -1,4 +1,4 @@
-//! Settings, Appearance, `Button order`: the last row of the card `Tab list` (`list_buttons`). Two words, Standard (the buttons of the list's head and foot as they always stood) and Reversed (both rows turned
+//! Settings, Appearance, `Button order`: the row of the card `Tab list` after the rows about the list (`list_buttons`; `Sidebar text size` follows it). Two words, Standard (the buttons of the list's head and foot as they always stood) and Reversed (both rows turned
 //! round). A press picks that word and writes nothing else, the file it writes says the same word back, the readout says it, and the search finds the row by what a person who wants the buttons the other
 //! way round would type.
 
@@ -11,7 +11,7 @@ fn the_row_is_the_one_after_the_rows_about_the_list_and_has_a_probe_name_and_its
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(Page::Appearance, window, cx))).expect("the window is open");
     let at = |title: &str| items.iter().position(|item| matches!(item, Item::Row(row) if row.title == title)).unwrap_or_else(|| panic!("{title} is a row of the page"));
-    assert_eq!(at("Button order"), at("Model under Threads") + 1, "the row is the one after the rows about the list, the last of its card");
+    assert_eq!(at("Button order"), at("Model under Threads") + 1, "the row is the one after the rows about the list");
     assert!(at("Button order") > at("Tab list"), "and it is not one of the first rows of the page");
     let boxes = drawn(cx, handle);
     for name in ["settings-row-button-order", "list-buttons-standard", "list-buttons-reversed"] {
