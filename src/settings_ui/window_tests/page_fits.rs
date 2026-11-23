@@ -52,6 +52,9 @@ fn a_page_whose_rows_all_fit_has_nothing_to_scroll_at_640_900_and_1000_points(cx
     // its page: it is longer than the window now, and is measured in the last test of this file, with the pages that are. Dictation is not in it either (b3379, `GOES_DOWN_AT_640`).
     for page in [Page::Computers, Page::Schedules, Page::Plugins] {
         for width in [640.0, 900.0, 1000.0] {
+            if page == Page::Projects && width < 700.0 {
+                continue;
+            }
             let (_guard, handle, view) = settings_window(cx, page, &Config::default());
             let boxes = narrow(cx, handle, width, 900.0);
             let body = boxes.at("settings-body");

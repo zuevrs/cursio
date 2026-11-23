@@ -190,6 +190,8 @@ pub(super) struct Card {
     recount: bool,
     /// The change that is looked at over the panes.
     pub(super) peek: Option<Peek>,
+    /// The differences of whitespace at the edges of a line are not shown in a change (the key `W`, b3641): kept with the window, so the files that follow have it too.
+    pub(super) ignore_trim: bool,
     /// The file that is read over the panes (see `preview`): not at the same time as a change.
     preview: Option<preview::Preview>,
     /// What was written about the lines of the changes of a project, to go to the agent in one message.

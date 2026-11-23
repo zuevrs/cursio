@@ -6,8 +6,12 @@
 //!
 //! What it did is told in ONE line at the foot of the window, and written to the history file, with the reason (`worktree::clean::History`); a
 //! Worktree that stays is said once for the same reason, so a Task that is kept for a week is not told at every look.
+//!
+//! The same look keeps the caps (b3715: `worktree_max_count`, `worktree_max_gb`, both OFF at `0`; the rule is `worktree::cap`): after the merged Tasks it takes the Worktree that was
+//! used longest ago where a Project has more than the cap allows or all of them take more room than it allows, and only where Archive Task would take it without asking.
 
 use super::*;
+use crate::worktree::cap::{self, Caps, Taken};
 use crate::worktree::clean::{self, Ask, History, Outcome};
 use std::time::Duration;
 
@@ -75,42 +79,48 @@ impl Workspace {
         }));
     }
 
-    /// One pass, at `now` (the clock is handed in), when the setting is on and no pass is out: the projects that the window knows are asked what
-    /// GitHub merged, and what is safe and due is cleaned away.
+    /// One pass, at `now` (the clock is handed in), when a setting is on and no pass is out: the projects that the window knows are asked what
+    /// GitHub merged, and what is safe and due is cleaned away; then what is over a cap is, by the same rule of what is safe.
     pub(super) fn clean_merged_now(&mut self, now: i64, cx: &mut Context<Self>) {
         let days = self.config.worktree_clean_days;
-        if days == 0 || self.machine.is_some() || self.auto_clean.pass.is_some() {
+        let caps = Caps { count: self.config.worktree_max_count, gb: self.config.worktree_max_gb };
+        if (days == 0 && !caps.any()) || self.machine.is_some() || self.auto_clean.pass.is_some() {
             return;
         }
         let file = self.auto_clean.file.clone().unwrap_or_else(history_file);
         let projects = projects::listed(self.projects.recents.list(), &self.projects.scanned);
         // The folders that the panes of this window are in: a Worktree that one is in stays (its tab is open).
         let open: Vec<PathBuf> = self.panes.values().filter_map(|pane| pane.terminal.read(cx).cwd.clone()).collect();
+        let held = cap::Ask { now, caps, open: open.clone() };
         let ask = Ask { now, days, open };
         self.auto_clean.pass = Some(cx.spawn(async move |this, cx| {
             let done = cx
                 .background_executor()
                 .spawn(async move {
                     let history = History::at(file);
-                    let report = clean::pass(&projects, &ask);
+                    // The Tasks that GitHub merged go first (when that setting is on), and what is over a cap is looked at after them.
+                    let report = if ask.days > 0 { clean::pass(&projects, &ask) } else { clean::Report::default() };
                     // What the person was told of already, for the same reason, is not said again; what is new is written, and is the line.
                     let new = clean::new_to_tell(&report.outcomes, &history.told());
-                    let written = history.record(ask.now, &new).err().map(|error| crate::io_words::why(&error));
-                    (new, written)
+                    let taken = if held.caps.any() { cap::pass(&projects, &held).taken } else { Vec::new() };
+                    let wrote = [history.record(ask.now, &new), history.record_capped(ask.now, &taken, held.caps)];
+                    let written = wrote.into_iter().find_map(|result| result.err()).map(|error| crate::io_words::why(&error));
+                    (new, taken, written)
                 })
                 .await;
-            let _ = this.update(cx, |this, cx| this.clean_merged_done(done.0, done.1, cx));
+            let _ = this.update(cx, |this, cx| this.clean_merged_done(done.0, done.1, caps, done.2, cx));
         }));
     }
 
-    /// The pass ended: the line at the foot of the window says what was cleaned and what stays, and nothing when there is nothing new.
-    fn clean_merged_done(&mut self, new: Vec<Outcome>, not_written: Option<String>, cx: &mut Context<Self>) {
+    /// The pass ended: the line at the foot of the window says what was cleaned and what stays, and what a cap took away, and nothing when there is nothing new.
+    fn clean_merged_done(&mut self, new: Vec<Outcome>, taken: Vec<Taken>, caps: Caps, not_written: Option<String>, cx: &mut Context<Self>) {
         self.auto_clean.pass = None;
         if let Some(why) = not_written {
             eprintln!("cursio: the history of cleaned Worktrees was not written: {why}");
         }
-        if let Some(line) = clean::line_for(&new) {
-            self.tell_to_read(line, cx);
+        let lines: Vec<String> = [clean::line_for(&new), cap::line_for(&taken, caps)].into_iter().flatten().collect();
+        if !lines.is_empty() {
+            self.tell_to_read(lines.join(" "), cx);
         }
     }
 }

@@ -395,6 +395,15 @@ const ROWS: &[Row] = &[
         rate: Rate::Refresh,
         reason: "`ArrowsFade::going` is false once the fade is over, so a head at rest asks nothing; where motion is not wanted the arrows are at the end of their move in the frame, and a stepped clock asks nothing",
     },
+    // Added with the list of headings beside a long Markdown page (b3389): one call, in the frame that draws a page whose height has not been measured yet.
+    Row {
+        file: "src/workspace/card/preview.rs",
+        calls: 1,
+        what: "a Markdown page with headings that is drawn before it has a height: one more frame, because the list of its headings is asked of the height that the page was given, and the first frame has none",
+        when: When::Change,
+        rate: Rate::Once,
+        reason: "a state kept for the page says that the frame was asked and is let go once the page has a height, so the frame after finds the height and asks nothing; a page that is never given one asks once, and a page of fewer than three headings, or in a card too narrow for a list, asks nothing",
+    },
     Row {
         file: "src/workspace/browser_view/loading_bar.rs",
         calls: 2,

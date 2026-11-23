@@ -15,6 +15,10 @@ const MOST_ACP: usize = 64;
 /// The most days that `worktree_clean_days` waits, and what the switch of Settings asks for when it is turned on (a week).
 pub(crate) const MOST_CLEAN_DAYS: u32 = 365;
 pub(crate) const CLEAN_DAYS_ON: u32 = 7;
+/// The most that `worktree_max_count` (Worktrees of Tasks for each Project) and `worktree_max_gb` (the room they take together, in gigabytes) are held to: a typing
+/// mistake is a number that a disk can hold, not a cap that is never met.
+pub(crate) const MOST_WORKTREE_COUNT: u32 = 1_000;
+pub(crate) const MOST_WORKTREE_GB: u32 = 100_000;
 /// How many models may be starred for one agent, and how long the value of a model may be (a hand-made file is held to what a list can hold).
 pub(crate) const MOST_STARS: usize = 64;
 const MOST_MODEL_CHARS: usize = 200;
@@ -4567,6 +4571,13 @@ pub struct Config {
     /// (`merge_drop_agent_line`, `Co-Authored-By: Claude <noreply@anthropic.com>`): `false` (the default) is the message as GitHub makes it of the commits. A line that names a person stays.
     /// Settings, Projects has the switch `Remove agent Co-Authored-By line`; `cursio git pr merge` has no config and keeps the message as it is (`gitops::MergeAs`).
     pub merge_drop_agent_line: bool,
+    /// The most Worktrees of Tasks that one Project keeps (`worktree_max_count`, b3715): `0` (the default) is no cap, and nothing is ever taken away by itself. Over it, the look that a
+    /// window of this Mac makes every half hour takes away the Worktree that was used longest ago, and only where Archive Task would take it without asking (`worktree::cap`). Settings,
+    /// Projects has a number for it, Off first.
+    pub worktree_max_count: u32,
+    /// The most room that all the Worktrees of Tasks take together, in gigabytes (`worktree_max_gb`, b3715): `0` (the default) is no cap; over it, the same look takes the same. Settings,
+    /// Projects has a number for it, Off first.
+    pub worktree_max_gb: u32,
     /// Whether a new Task starts with a Worktree (`task_worktree`: `ask` unless the file says otherwise, `always`, `never`; see `TaskWorktree`). Settings, Projects
     /// has the same row, beside the folder, the cloning and the clean-up that belong to it.
     pub task_worktree: TaskWorktree,
@@ -5162,6 +5173,8 @@ impl Default for Config {
             worktree_removed_command: None,
             worktree_clean_days: 0,
             merge_drop_agent_line: false,
+            worktree_max_count: 0,
+            worktree_max_gb: 0,
             task_worktree: TaskWorktree::default(),
             editor: None,
             schedules: Schedules::default(),
@@ -5757,6 +5770,8 @@ impl Config {
         config.browser_zoom = config.browser_zoom.clamp(BROWSER_ZOOM_LEAST, BROWSER_ZOOM_MOST);
         // A year is the most that a clean-up waits (a number that is a typing mistake is not a Worktree kept for a lifetime).
         config.worktree_clean_days = config.worktree_clean_days.min(MOST_CLEAN_DAYS);
+        config.worktree_max_count = config.worktree_max_count.min(MOST_WORKTREE_COUNT);
+        config.worktree_max_gb = config.worktree_max_gb.min(MOST_WORKTREE_GB);
         config.next_waiting = config.next_waiting.trim().to_string();
         config.editor = config.editor.take().map(|name| name.trim().to_string()).filter(|name| !name.is_empty());
         // The blanks round the path of a chosen browser are not part of it, and one of only blanks is none.
@@ -6955,6 +6970,13 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # message as GitHub makes it. Settings, Projects has the switch Remove agent Co-Authored-By line. `cursio git pr
 # merge` keeps the message as it is.
 # merge_drop_agent_line = false
+# Caps on the Worktrees of Tasks, with a clean-up that a Cursio window makes by itself every half hour while it is open. `worktree_max_count` is the most Worktrees of Tasks that
+# one project keeps, and `worktree_max_gb` the most room that all of them take together, in gigabytes. Over a cap, the Worktree that was used longest ago is taken away, and only
+# one that Archive Task would take without asking (nothing uncommitted, no commit that no remote has, not locked, no tab open in it, not used in the last day); one that stays
+# keeps the cap unmet. The branch stays with its commits. 0 (the default) is no cap and takes nothing away. What was taken is in worktree-clean.jsonl in Cursio's data folder.
+# Settings, Projects has a number for each.
+# worktree_max_count = 0
+# worktree_max_gb = 0
 # Whether a new Task starts with a Worktree: "ask" (the default) starts it with the chip over the field on "New worktree",
 # which says where the copy of the project will be made, and a press on the chip keeps the Task in the folder; "always" keeps
 # the Worktree on and draws no chip; "never" starts the Task in the folder, with the chip off (a press turns it on for that

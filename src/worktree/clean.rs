@@ -167,7 +167,7 @@ fn after_the_merge(project: &Path, branch: &str, sha: &str) -> Option<usize> {
 
 /// Whether a pane of the window is in `folder` or in a folder of it (both read through the links of the disk, as `/var` is `/private/var`). A pane's folder that is gone
 /// stays as its shell spelled it, and the spellings that Windows reads alike are one place (`os_fs::is_within`).
-fn open_in(folder: &Path, open: &[PathBuf]) -> bool {
+pub(super) fn open_in(folder: &Path, open: &[PathBuf]) -> bool {
     let folder = crate::os_fs::canonical(folder).unwrap_or_else(|_| folder.to_path_buf());
     open.iter().any(|at| crate::os_fs::is_within(&crate::os_fs::canonical(at).unwrap_or_else(|_| at.clone()), &folder))
 }
@@ -359,6 +359,35 @@ impl History {
                 merged_days_ago: outcome.days_ago,
                 why,
                 words: words_of(outcome),
+            };
+            if let Ok(mut text) = serde_json::to_string(&line) {
+                text.push('\n');
+                file.write_all(text.as_bytes())?;
+            }
+        }
+        drop(file);
+        self.cut_back();
+        Ok(())
+    }
+
+    /// Adds a line for each Worktree that a cap took away (`cap.rs`), to the same file and with the same cut-back: the event is `capped` and `why` is which cap (`count` or
+    /// `size`). A Worktree is no pull request, so those two fields are left at none, and the words of each line are `cap::words_of`.
+    pub fn record_capped(&self, now: i64, took: &[super::cap::Taken], caps: super::cap::Caps) -> std::io::Result<()> {
+        if took.is_empty() {
+            return Ok(());
+        }
+        let mut file = crate::atomic_file::append_private(&self.file)?;
+        for one in took {
+            let line = Line {
+                at: now,
+                event: "capped".to_string(),
+                task: one.name.clone(),
+                branch: one.branch.clone(),
+                folder: one.folder.display().to_string(),
+                pull_request: 0,
+                merged_days_ago: 0,
+                why: one.cap.key().to_string(),
+                words: super::cap::words_of(one, caps),
             };
             if let Ok(mut text) = serde_json::to_string(&line) {
                 text.push('\n');

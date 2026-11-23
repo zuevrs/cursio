@@ -538,6 +538,17 @@ impl ChatView {
         cx.notify();
     }
 
+    /// Opens what each of these rows has to show, or shuts them all when every one is open: the press on the head of the card of a turn's changes, which opens the
+    /// diff of each file listed on it, or puts them all away (b3598). Each row is opened or shut as a press on it does it (`toggle`).
+    pub(super) fn toggle_all(&mut self, keys: &[String], row: usize, cx: &mut Context<Self>) {
+        let shut = keys.iter().all(|key| self.is_open(key, false));
+        for key in keys {
+            if self.is_open(key, false) == shut {
+                self.toggle(key, row, cx);
+            }
+        }
+    }
+
     pub(crate) fn hunk_state(&self, tool_id: &str, h: usize) -> chat_tools::HunkState {
         self.hunk_states.get(&(tool_id.to_string(), h)).copied().unwrap_or_default()
     }

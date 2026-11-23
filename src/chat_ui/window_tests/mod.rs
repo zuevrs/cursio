@@ -763,3 +763,5 @@ mod results_card;
 mod row_menu;
 // The click that only brings the window to the front puts no caret in the field and lets go of no selection there.
 mod first_click;
+// A press on the head of the card of a turn's changes opens what changed in every file that it lists, and the next press, with each open, puts them all away.
+mod fold_all;

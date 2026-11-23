@@ -1312,6 +1312,9 @@ mod run_command_key_tests;
 // A tab carried to either end of the list of the vertical tabs scrolls the list by itself: how fast, for how long, and with one timer (b1850, D8).
 #[cfg(all(test, feature = "offscreen"))]
 mod sidebar_pull_tests;
+// The look of the window keeps the caps on the Worktrees of Tasks (`b3715`, `auto_clean.rs`; the rule is `worktree/cap.rs`): a cap that is set takes the Worktree used longest ago, in one line.
+#[cfg(all(test, feature = "offscreen"))]
+mod auto_cap_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
