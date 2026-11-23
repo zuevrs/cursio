@@ -9,6 +9,7 @@ use crate::session::Session;
 use crate::settings_ui::customize::tests::Stand;
 use crate::settings_ui::window_tests::{drawn, said, settings_window};
 use crate::shell::Shell;
+use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::time::Duration;
 
