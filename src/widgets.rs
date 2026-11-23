@@ -1754,11 +1754,21 @@ pub fn card_painted(place: Place, tint: Tint, face: &Face, colour: bool, theme: 
     let look = agent_icons();
     let is_shell = matches!(face, Face::Glyph(path) if *path == crate::assets::PROMPT);
     let ink = crate::mark::ink_of(face, tint);
+    // The cards of the tab icons are the cards of a stack (`Place::in_stack`); the head of a pane and the other marks are not, and the tint says nothing of them.
+    let tab_tint = if place.in_stack { tint_source(crate::mark::tab_icon_tint(), theme) } else { None };
+    // What `shell_icons` says of a program's picture (the picture of a pane that has no agent), and nothing for a face that is not one.
+    let program_look = matches!(face, Face::Glyph(path) if crate::mark::is_program_picture(path)).then(crate::mark::shell_icons);
     let paint = if tint.chosen {
         painted_chosen(ink, theme, colour)
-    } else if matches!(face, Face::Glyph(path) if crate::mark::is_program_picture(path)) && crate::mark::shell_icons() == crate::config::ShellIcons::Themed {
+    } else if program_look == Some(crate::config::ShellIcons::Themed) {
         // `shell_icons = themed` (b3173): the program's picture of a pane that has no agent is drawn in the accent of the look, where `drawn` has the grey of nobody's colour.
         themed_shell(theme, colour)
+    } else if program_look == Some(crate::config::ShellIcons::Ink) {
+        // `shell_icons = ink` (b3482; Rex's `Use theme`): the same picture in the text colour of the Terminal, on the same quiet tile.
+        quiet_in(crate::theme::to_hsla(theme.term.fg), theme, colour)
+    } else if let Some(source) = tab_tint {
+        // `tab_icon_tint` (b3324): the picture on a tab icon is drawn in the colour of the tint, whatever the look of the agents' icons is.
+        quiet_in(source, theme, colour)
     } else if is_shell && look == AgentIcons::Colour {
         // The prompt of a shell is nobody's colour, however the grey it is handed is told.
         Painted::muted(theme)
@@ -1775,8 +1785,33 @@ fn themed_shell(theme: Theme, colour: bool) -> Painted {
         return Painted::muted(theme);
     }
     let plate = quiet_tile(theme);
-    // accent: own-colour — the picture of a program on a pane with no agent is drawn in the look's own accent where the person asked for it (`shell_icons = themed`)
-    Painted { plate, shaded: false, on: read_on(theme.accent, plate, theme), bands: None, card: None }
+    Painted { plate, shaded: false, on: read_on(look_accent(theme), plate, theme), bands: None, card: None }
+}
+
+/// The accent of the look, for the pictures that a setting asks to be drawn in it (`shell_icons = themed`, `tab_icon_tint = accent`): the one place that names it for them, so that a picture never has a colour of its own making.
+fn look_accent(theme: Theme) -> gpui_kit::Hsla {
+    // accent: own-colour — a picture is drawn in the look's own accent where the person asked for it (`shell_icons = themed`, `tab_icon_tint = accent`)
+    theme.accent
+}
+
+/// The colour that `tab_icon_tint` says the picture on a tab icon is drawn in: the look's accent, or the text colour of the Terminal; none for `off`, which leaves the icon as it always was.
+fn tint_source(source: crate::config::TabIconTint, theme: Theme) -> Option<gpui_kit::Hsla> {
+    use crate::config::TabIconTint;
+    match source {
+        TabIconTint::Off => None,
+        TabIconTint::Accent => Some(look_accent(theme)),
+        TabIconTint::Terminal => Some(crate::theme::to_hsla(theme.term.fg)),
+    }
+}
+
+/// The quiet tile of the look with the picture in `source` (`tab_icon_tint`, b3324; Rex Beta's tint source for the picture of a tab icon; `shell_icons = ink`, b3482), moved towards the text only as far as it takes to be seen on the tile
+/// (`read_on`, as every colour of a mark is). Where the rule of `tab_icon_colour` takes the colour away (`colour` is false) it is the quiet tile with the muted ink, as every other colour is.
+fn quiet_in(source: gpui_kit::Hsla, theme: Theme, colour: bool) -> Painted {
+    if !colour {
+        return Painted::muted(theme);
+    }
+    let plate = quiet_tile(theme);
+    Painted { plate, shaded: false, on: read_on(source, plate, theme), bands: None, card: None }
 }
 
 /// A tile that is drawn in the paint it is given, and not in the one its look would make (`brand_tile` is this with the paint of

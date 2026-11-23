@@ -566,6 +566,9 @@ pub enum Command {
     /// The computers that are not connected are left out of the list of the tabs, or every computer is listed again: the switch `Only online` of Settings, Computers, saved the same way
     /// (`computers_only_online`, his A1046c). It has no key of its own.
     ToggleOnlyOnline,
+    /// The marks on the tabs, the dot at the corner of a tab's card and the turning dots of a tab at work, are taken off or put on again: the switch `Show activity in tabs` of Settings, Appearance, saved the
+    /// same way (`tab_status`, b3179, Rex Beta's `Show Activity in Tabs` and `Hide Activity in Tabs`). It has no key of its own.
+    ToggleTabStatus,
     /// The settings, at the row of what the cursor looks like (`terminal.cursor_shape`: Auto, Block, Rounded, Bar or Underline), the page taken to the row and the row lit, as
     /// `ChangeCursorBlinkInterval` does for the time between the blinks.
     ChangeCursorStyle,
@@ -843,6 +846,7 @@ impl Command {
         Command::OpenSubscriptions,
         Command::RevealTabs,
         Command::ToggleOnlyOnline,
+        Command::ToggleTabStatus,
         Command::ChangeCursorStyle,
         Command::QuickLook,
         Command::OpenSshConfig,
@@ -1060,6 +1064,7 @@ impl Command {
             Command::ShowTabList => tr_const!("Show the tab list"),
             Command::RevealTabs => tr_const!("Reveal the tabs"),
             Command::ToggleOnlyOnline => tr_const!("Show only online computers"),
+            Command::ToggleTabStatus => tr_const!("Show activity in tabs"),
             Command::QuickLook => tr_const!("Quick Look the links on the screen"),
             Command::OpenSshConfig => tr_const!("Open SSH config file"),
             Command::ArchiveSession => tr_const!("Archive session"),
@@ -1125,6 +1130,7 @@ impl Command {
             Command::ToggleListModel => tr!("Hide model under Threads"),
             Command::ToggleFileIcons => tr!("Use calm file icons"),
             Command::ToggleOnlyOnline => tr!("Show every computer"),
+            Command::ToggleTabStatus => tr!("Hide activity in tabs"),
             Command::ToggleActivity => tr!("Show every tab in the tab list"),
             Command::TabsSide => tr!("Put the tab list on the left"),
             Command::TabsStripAt => tr!("Put the tabs at the top"),
@@ -1384,6 +1390,7 @@ impl Command {
             | Command::OpenSubscriptions
             | Command::RevealTabs
             | Command::ToggleOnlyOnline
+            | Command::ToggleTabStatus
             | Command::ChangeCursorStyle
             | Command::OpenSshConfig
             | Command::ImportThread
@@ -1697,6 +1704,7 @@ impl Command {
             Command::ShowTabList => tr_const!("show tab tabs list sidebar side column vertical away bring back open expand reveal button panel left whole"),
             Command::RevealTabs => tr_const!("reveal tabs tab list strip sidebar side column vertical horizontal hidden hide bring back show drawer edge toolbar bar open"),
             Command::ToggleOnlyOnline => tr_const!("show only online computers computer machines machine hosts host ssh connected connection offline reachable list tabs hide leave out every all"),
+            Command::ToggleTabStatus => tr_const!("show hide activity in tabs tab status dots dot marks mark loader spinner working turning agent state asks failed finished strip list sidebar appearance settings"),
             Command::QuickLook => tr_const!("quick look preview peek file files image picture pdf link links path paths screen output finder space"),
             Command::ArchiveSession => tr_const!("archive session thread agent chat put away hide fold tidy done finished close finish clear list sessions panel current open pane"),
             Command::UnarchiveSession => tr_const!("unarchive session thread agent chat bring back restore show fold undo archived archive list sessions panel current open pane"),
@@ -6502,3 +6510,6 @@ mod filter_cycle_tests;
 // The rows of the settings pages as doors of the palette (b3180): the line of a row, its key, that it is quiet at rest and listed by `set `.
 #[cfg(test)]
 mod setting_door_tests;
+// The palette's one line for `tab_status` (`Show Activity in Tabs` and `Hide Activity in Tabs`): its words, that it has no key of its own and that it is in the list once.
+#[cfg(test)]
+mod tab_status_tests;

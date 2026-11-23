@@ -649,3 +649,11 @@ mod sidebar_text_row;
 mod keyboard_more;
 // The two caps on the Worktrees of Tasks in Settings, Projects (b3715): two steppers that are off until the file says a number, and the words that the search finds them by.
 mod worktree_caps;
+// The row `Show activity in tabs` of the card `Icons` on the Appearance page: a switch, on until the file says otherwise.
+mod tab_status_row;
+// The row `Tab icon tint` of the card `Icons`: Off, Accent or Terminal.
+mod tab_icon_tint_row;
+// The row `Shell icons` with its fourth word, Ink: a chip and a list under it.
+mod shell_ink_row;
+// The row `Tab icon count` of the card `Icons`: a number between two arrows, from one to five.
+mod tab_icon_count_row;

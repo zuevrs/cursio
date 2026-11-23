@@ -462,6 +462,8 @@ impl Shell {
         crate::macos::set_rail_everywhere(config.rail_everywhere());
         widgets::set_agent_icons(config.agent_icons);
         crate::mark::set_shell_icons(config.shell_icons);
+        crate::mark::set_tab_icon_tint(config.tab_icon_tint);
+        crate::mark::stack::set_count(config.tab_icon_count.cards());
         // The scenes that THIS computer's plugins give the ground behind an empty Thread are read before the setting, so that the key of one finds its entry (b2698).
         crate::chat_ui::backdrops::set_scenes(crate::plugin_scenes::here(&config));
         crate::chat_ui::set_thread_background(&config.thread_background);
@@ -1888,6 +1890,8 @@ impl Shell {
         crate::mark::set_shell_icons(new.shell_icons);
         // What the libraries say is kept in the window's log from the level that the file names now (`log_level`, b3638).
         crate::logging::keep(new.log_level);
+        crate::mark::set_tab_icon_tint(new.tab_icon_tint);
+        crate::mark::stack::set_count(new.tab_icon_count.cards());
         // The plugins that are on were changed in the file, or a plugin's own table (the step of its `parallax`, b2700): their scenes are read again, before the setting (b2698).
         if crate::plugin_scenes::scenes_may_differ(&old, &new) {
             crate::chat_ui::backdrops::set_scenes(crate::plugin_scenes::here(&new));

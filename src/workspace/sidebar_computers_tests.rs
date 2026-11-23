@@ -527,6 +527,7 @@ fn a_row_of_another_computer_says_how_many_agents_more_than_three_its_tab_holds_
         assert!((more[1] + more[3] / 2.0 - (row[1] + row[3] / 2.0)).abs() <= 2.0, "and on the line of the title, in the middle of a row of one line: {more:?}, row {row:?}");
         assert_eq!(row[3], row_height(false, false), "the row keeps its pitch: {row:?}");
     }
-    assert_eq!(mark::stack::more_words(4).as_deref(), Some("+1"));
-    assert_eq!(mark::stack::more_words(7).as_deref(), Some("+4"));
+    // MENDED to the new fact (b3483): the words are asked of the place that says them, here the list at the side.
+    assert_eq!(mark::stack::more_words(mark::stack::LIST, 4).as_deref(), Some("+1"));
+    assert_eq!(mark::stack::more_words(mark::stack::LIST, 7).as_deref(), Some("+4"));
 }

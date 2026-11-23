@@ -67,15 +67,18 @@ pub(super) struct StripHiding {
     free: bool,
     /// Whether the last frame drew the strip as up.
     was_up: bool,
-    /// The fade that is on its way, if one is: the strip has no timer, because it waits for nothing.
+    /// The fade that is on its way, if one is.
     fade: Option<Fade>,
     /// How much of the strip is there in this frame, 0 to 1 (its opacity): `strip_frame` says it before the bar is made and the bar reads it.
     out: f32,
+    /// The timer of a peek (`Reveal the tabs`, b3171): the strip waits for nothing when the pointer leaves it, so no clock runs for that, but a peek goes by itself, and this is what asks the rule again when
+    /// its time is over. None while no peek runs.
+    timer: Option<Task<()>>,
 }
 
 impl StripHiding {
     pub(super) fn new() -> Self {
-        StripHiding { drawer: Drawer::default(), view: StripView::default(), pressed: false, free: true, was_up: false, fade: None, out: 0.0 }
+        StripHiding { drawer: Drawer::default(), view: StripView::default(), pressed: false, free: true, was_up: false, fade: None, out: 0.0, timer: None }
     }
 
     /// Everything the setting being off, or the strip going to the other edge, leaves behind.
@@ -84,6 +87,7 @@ impl StripHiding {
         self.was_up = false;
         self.fade = None;
         self.out = 0.0;
+        self.timer = None;
     }
 }
 
@@ -129,9 +133,11 @@ impl Workspace {
     }
 
     /// How the pointer reaches the strip, in one place: it brings the strip from anywhere in its own row (as deep as the row), twelve points past the row keep it (`design::STRIP_MARGIN`) and it goes at once,
-    /// with the move of the pointer that goes beyond: no wait, so no timer. The list's drawer has its own (`Reach::LIST`).
+    /// with the move of the pointer that goes beyond: no wait, so no timer. The list's drawer has its own (`Reach::LIST`). With `hidden` the row brings nothing (an edge of no depth, `tabs_hidden.rs`): the pointer
+    /// in a strip that a hand or a peek brought is still the rule's to read, for it keeps the strip while it is in its row or within the margin.
     fn strip_reach(&self) -> Reach {
-        Reach { edge: self.strip_own_row(), margin: design::STRIP_MARGIN, leave: Duration::ZERO }
+        let edge = if self.config.tabs_hide == TabsHide::Hidden { 0.0 } else { self.strip_own_row() };
+        Reach { edge, margin: design::STRIP_MARGIN, leave: Duration::ZERO }
     }
 
     /// The question of the rule, with what the window knows now. The strip is as high as its own row where it comes (`strip_own_row`), and its edge runs the whole width of the window.
@@ -199,12 +205,11 @@ impl Workspace {
             return;
         }
         let place = at.map(|at| self.strip_place(at, view));
-        // With `hidden` the pointer is never at the edge: nothing it does brings the strip (`tabs_hidden.rs`).
-        let place = place.filter(|_| self.config.tabs_hide != TabsHide::Hidden);
+        // With `hidden` the row brings nothing (`strip_reach`): the pointer is known to the rule all the same, for a strip that a peek brought is the pointer's once it is in it.
         // The band that brings the strip is its own row: at the top the bar's, which no pane covers, and at the foot the last row over the panes, where a program that has the mouse (a pane that asked for it) keeps the strip
         // from coming over it.
         let free = match at {
-            Some(at) if hide::within(place, self.strip_own_row(), 0.0) => !self.program_has_the_mouse(at, cx),
+            Some(at) if self.config.tabs_hide != TabsHide::Hidden && hide::within(place, self.strip_own_row(), 0.0) => !self.program_has_the_mouse(at, cx),
             _ => true,
         };
         let hiding = &mut self.sidebar.hiding.strip;
@@ -232,8 +237,8 @@ impl Workspace {
         }
     }
 
-    /// The rule asked again, after a pointer event: the window is drawn again when what is on show changes. Nothing here waits, so nothing sets a clock: a strip that the pointer has left past the
-    /// margin is gone with the very answer that finds it so, and one that a menu or a rename held goes with the first frame after it is let go (`strip_frame` asks the rule at every frame).
+    /// The rule asked again, after a pointer event or when the timer of a peek ends: the window is drawn again when what is on show changes. Nothing here waits for the pointer, so no clock is set for it: a strip
+    /// that the pointer has left past the margin is gone with the very answer that finds it so, and one that a menu or a rename held goes with the first frame after it is let go (`strip_frame` asks the rule at every frame).
     fn settle_the_strip(&mut self, cx: &mut Context<Self>) {
         let moment = self.strip_moment(cx);
         let was = self.strip_is_up();
@@ -241,6 +246,27 @@ impl Workspace {
         if up != was {
             cx.notify();
         }
+        self.arm_the_strip_timer(cx);
+    }
+
+    /// The timer of a peek (`Reveal the tabs`): set while one runs, put down when none does. A timer that is set is not set again at each move of the pointer: when it ends the rule is asked, and a time that is
+    /// not yet over sets it again for what is left (`Drawer::leaves_in`).
+    pub(super) fn arm_the_strip_timer(&mut self, cx: &mut Context<Self>) {
+        let hiding = &mut self.sidebar.hiding.strip;
+        let Some(left) = hiding.drawer.leaves_in(widgets::now()) else {
+            hiding.timer = None;
+            return;
+        };
+        if hiding.timer.is_some() {
+            return;
+        }
+        hiding.timer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(left + Duration::from_millis(20)).await;
+            let _ = this.update(cx, |this, cx| {
+                this.sidebar.hiding.strip.timer = None;
+                this.settle_the_strip(cx);
+            });
+        }));
     }
 
     /// Escape, before it goes to whoever has the keyboard: it puts the strip away, unless a menu or a rename of the strip's is open, which Escape is for. It is the strip's then and goes no further, so a program
@@ -330,6 +356,7 @@ impl Workspace {
         match self.sidebar.hiding.strip.drawer.cause() {
             Some(hide::Cause::Pointer) => "strip up (pointer)\n",
             Some(hide::Cause::Hand) => "strip up (hand)\n",
+            Some(hide::Cause::Peek) => "strip up (peek)\n",
             None => "strip down\n",
         }
     }

@@ -80,10 +80,11 @@ fn no_card_of_the_appearance_page_has_more_than_eight_rows_and_every_card_but_th
         assert!(card.head.is_some() || card.first == "Import from another terminal", "a card with no head: {}", named(card));
     }
     // What was one card of twelve rows is two, each under the word that says what its rows are for: the third, `Startup`, is a card of General since build242.
-    // How many rows the `Tab list` card holds is not pinned: it was mended to each row that came (`Bar when the list is away`, `Resize the window with the tab list`, and now `Switch tabs with the
-    // wheel`, b1850 B3) and what a card holds is what the window looks like; the cap of eight above and the head that every card has are the rule.
+    // How many rows the `Tab list` card and the `Icons` card hold is not pinned: each was mended to the row that came (`Bar when the list is away`, `Resize the window with the tab list`,
+    // `Switch tabs with the wheel`, b1850 B3; and for `Icons`: `Show activity in tabs`, `Tab icon tint`, `Tab icon count`, b3179, b3324, b3483) and what a card holds is what the window looks like;
+    // the cap of eight above and the head that every card has are the rule. MENDED to the new fact, as a presence and not a count (rule 8, his A1051a): the `Icons` card had its count asserted as four.
     let rows_of = |head: &str| cards.iter().find(|card| card.head.as_deref() == Some(head)).map(|card| card.rows);
-    assert_eq!((rows_of("Startup"), rows_of("Icons")), (None, Some(4)), "{:?}", cards.iter().map(named).collect::<Vec<_>>());
+    assert!(rows_of("Startup").is_none() && rows_of("Icons").is_some(), "{:?}", cards.iter().map(named).collect::<Vec<_>>());
     assert!(rows_of("Tab list").is_some(), "the card of the tab list is there: {:?}", cards.iter().map(named).collect::<Vec<_>>());
     assert_eq!(rows_of("Tabs and menu bar"), None, "the card of twelve is gone");
 }

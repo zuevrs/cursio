@@ -1,11 +1,12 @@
 //! The third word of `tabs_hide`, `hidden` (`tabs_hidden.rs`, his A1046b), in windows of GPUI's test platform with stand-in panes. The tabs hide as they do with `auto` (the list is not in the layout, the strip is not
 //! drawn) and the pointer is taken out of it: a pointer at the edge does nothing, so the palette's `Reveal the tabs`, the View menu's `Show or Hide Tab List`, F6 (for the list) and the swipe (for the list) are the hands
-//! that bring the tabs, and what a hand brings stays until Escape or a press in a pane puts it away. The words `never` and `auto` are pinned where they were (`sidebar_hide_tests.rs`, `strip_hide_tests.rs`); time in
-//! these tests is the test's (`sidebar_hide_tests::pass`, `settle`), never the wall's.
+//! that bring the tabs, and what the View menu, F6 and the swipe bring stays until Escape or a press in a pane puts it away, while what `Reveal the tabs` brings is a peek of three seconds (b3171, the last tests of this
+//! file). The words `never` and `auto` are pinned where they were (`sidebar_hide_tests.rs`, `strip_hide_tests.rs`); time in these tests is the test's (`sidebar_hide_tests::pass`, `settle`), never the wall's.
 
 use super::popover_kit::spots;
 use super::sidebar_hide_tests::{
-    AT_THE_EDGE, GUTTER, MIDDLE, OVER_THE_PANES, cause, draw, edit, listen, names, offered, open, open_with, pass, point_at, read, run, set_config, settle, type_key, up,
+    AT_THE_EDGE, GUTTER, IN_THE_DRAWER, MIDDLE, OVER_THE_PANES, cause, draw, edit, listen, names, offered, open, open_with, pass, point_at, press_at, read, run, set_config, settle, type_key,
+    up,
 };
 use super::strip_bottom_tests::{WINDOW_HEIGHT, all_boxes, frames, set_place, strip_scene};
 use super::*;
@@ -109,19 +110,20 @@ fn the_pointer_at_the_edge_of_a_list_that_is_hidden_brings_nothing_at_the_left_o
 }
 
 #[gpui_kit::test]
-fn reveal_the_tabs_brings_the_drawer_by_hand_and_it_stays_until_escape_puts_it_away(cx: &mut TestAppContext) {
+fn reveal_the_tabs_brings_the_drawer_as_a_peek_that_the_pointer_going_elsewhere_does_not_take_and_escape_puts_away(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 860.0, TabsLayout::Vertical, TabsHide::Hidden);
     assert!(offered(cx, &workspace, Command::RevealTabs), "the tabs are hidden and not on show: the palette offers the way back");
     run(cx, handle, &workspace, Command::RevealTabs);
     draw(cx, handle);
     assert!(up(cx, &workspace), "the command brings the drawer");
-    assert_eq!(cause(cx, &workspace), Some(Cause::Hand), "a hand asked, so the pointer going elsewhere does not take it");
+    // MENDED to the new fact (b3171, the peek): what the command brings is a peek and not a hand's drawer (`Cause::Peek`); the pointer going elsewhere does not take it, and it is the time of the peek that does (the tests below).
+    assert_eq!(cause(cx, &workspace), Some(Cause::Peek), "the command asked for a look, so the pointer going elsewhere does not take it");
     let seen = spots(cx, handle, "");
     assert!(seen.contains_key("tabs-drawer") && seen.contains_key("side-list"), "the column of the list is in it: {:?}", names(&seen));
     assert!(!offered(cx, &workspace, Command::RevealTabs), "while they are on show there is nothing to reveal");
     point_at(cx, handle, OVER_THE_PANES, MIDDLE);
     pass(cx, handle, 2000);
-    assert!(up(cx, &workspace), "a drawer that a hand asked for does not go with the pointer");
+    assert!(up(cx, &workspace), "a peek does not go with the pointer, nor before its three seconds are over");
     type_key(cx, handle, "escape");
     assert!(!up(cx, &workspace), "Escape puts it away");
     assert!(offered(cx, &workspace, Command::RevealTabs), "and the command is offered again");
@@ -209,13 +211,14 @@ fn a_strip_that_is_hidden_is_not_drawn_and_the_pointer_at_its_edge_brings_nothin
 }
 
 #[gpui_kit::test]
-fn reveal_the_tabs_brings_the_strip_by_hand_and_the_view_menu_brings_it_and_puts_it_away(cx: &mut TestAppContext) {
+fn reveal_the_tabs_brings_the_strip_as_a_peek_and_the_view_menu_brings_it_by_hand_and_puts_it_away(cx: &mut TestAppContext) {
     let (_held, handle, workspace) = strip_scene(cx, 1000.0, 3, TabsLayout::Horizontal, StripAt::Bottom, TabsHide::Hidden);
     assert!(offered(cx, &workspace, Command::RevealTabs));
     run(cx, handle, &workspace, Command::RevealTabs);
     frames(cx, handle);
     assert!(strip_up(cx, &workspace), "the command brings the strip");
-    assert_eq!(strip_cause(cx, &workspace), Some(Cause::Hand), "a hand asked");
+    // MENDED to the new fact (b3171, the peek): the command asks for a look (`Cause::Peek`) and the View menu's line below is the hand's (`Cause::Hand`).
+    assert_eq!(strip_cause(cx, &workspace), Some(Cause::Peek), "a look was asked for");
     let seen = all_boxes(cx, handle);
     for name in ["tab-strip", "strip-foot", "tab-0", "new-tab"] {
         assert!(seen.contains_key(name), "{name} is drawn with the strip: {:?}", names(&seen));
@@ -223,11 +226,98 @@ fn reveal_the_tabs_brings_the_strip_by_hand_and_the_view_menu_brings_it_and_puts
     assert!(!offered(cx, &workspace, Command::RevealTabs), "while the strip is on show there is nothing to reveal");
     point_at(cx, handle, ALONG, MIDDLE);
     pass(cx, handle, 2000);
-    assert!(strip_up(cx, &workspace), "a strip that a hand asked for does not go with the pointer");
+    assert!(strip_up(cx, &workspace), "a peek of the strip does not go with the pointer, nor before its three seconds are over");
     type_key(cx, handle, "escape");
     assert!(!strip_up(cx, &workspace), "Escape puts it away");
     view_menu(cx, handle, &workspace);
     assert!(strip_up(cx, &workspace), "the View menu's line brings it");
+    assert_eq!(strip_cause(cx, &workspace), Some(Cause::Hand), "by hand, so that it stays until it is put away");
+    pass(cx, handle, 4000);
+    assert!(strip_up(cx, &workspace), "what a hand brought is not taken by the time of a peek");
     view_menu(cx, handle, &workspace);
     assert!(!strip_up(cx, &workspace), "and puts it away");
+}
+
+// ---- the peek (b3171): `Reveal the tabs` shows the tabs for a few seconds, as Rex's `Reveal Toolbar` does, and they go by themselves ----
+
+#[gpui_kit::test]
+fn reveal_the_tabs_shows_the_list_for_about_three_seconds_and_it_goes_by_itself(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 860.0, TabsLayout::Vertical, TabsHide::Hidden);
+    // `run` lets 600 ms pass after the command, as the palette's own close does.
+    run(cx, handle, &workspace, Command::RevealTabs);
+    draw(cx, handle);
+    assert!(up(cx, &workspace), "the command brings the drawer");
+    pass(cx, handle, 2000);
+    assert!(up(cx, &workspace), "two and a half seconds on it is still there");
+    assert!(spots(cx, handle, "").contains_key("tabs-drawer"), "and drawn");
+    pass(cx, handle, 600);
+    assert!(!up(cx, &workspace), "after three seconds with nobody's hand on it the peek is over");
+    assert!(!spots(cx, handle, "").contains_key("tabs-drawer"), "and nothing is drawn");
+    assert!(offered(cx, &workspace, Command::RevealTabs), "the way back is offered again");
+}
+
+#[gpui_kit::test]
+fn a_peek_of_the_list_that_the_pointer_is_in_is_the_pointers_and_goes_four_hundred_ms_after_it_has_left(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 860.0, TabsLayout::Vertical, TabsHide::Hidden);
+    run(cx, handle, &workspace, Command::RevealTabs);
+    point_at(cx, handle, IN_THE_DRAWER, MIDDLE);
+    pass(cx, handle, 10_000);
+    assert!(up(cx, &workspace), "the pointer is in the drawer, so ten seconds on it has not gone");
+    assert_eq!(cause(cx, &workspace), Some(Cause::Pointer), "what the pointer is in is the pointer's, as with `On hover`");
+    point_at(cx, handle, OVER_THE_PANES, MIDDLE);
+    pass(cx, handle, 300);
+    assert!(up(cx, &workspace), "the pointer has just left it");
+    pass(cx, handle, 200);
+    assert!(!up(cx, &workspace), "and 400 ms after it has left it goes, as the drawer of `On hover` does");
+    // With `Hidden` the edge brings nothing, before the peek and after it.
+    point_at(cx, handle, AT_THE_EDGE, MIDDLE);
+    pass(cx, handle, 500);
+    assert!(!up(cx, &workspace), "the pointer at the edge does not bring what the peek has left");
+}
+
+#[gpui_kit::test]
+fn escape_and_a_press_in_a_pane_put_a_peek_away_at_once(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 860.0, TabsLayout::Vertical, TabsHide::Hidden);
+    run(cx, handle, &workspace, Command::RevealTabs);
+    assert!(up(cx, &workspace));
+    type_key(cx, handle, "escape");
+    assert!(!up(cx, &workspace), "Escape puts it away before the three seconds are over");
+    run(cx, handle, &workspace, Command::RevealTabs);
+    assert!(up(cx, &workspace), "and the command shows it again");
+    press_at(cx, handle, OVER_THE_PANES, MIDDLE, 1);
+    assert!(!up(cx, &workspace), "a press in a pane puts it away too");
+}
+
+#[gpui_kit::test]
+fn reveal_the_tabs_shows_the_strip_for_about_three_seconds_at_the_foot_and_at_the_top(cx: &mut TestAppContext) {
+    for place in [StripAt::Bottom, StripAt::Top] {
+        let (_held, handle, workspace) = strip_scene(cx, 1000.0, 3, TabsLayout::Horizontal, place, TabsHide::Hidden);
+        run(cx, handle, &workspace, Command::RevealTabs);
+        frames(cx, handle);
+        assert!(strip_up(cx, &workspace), "{place:?}: the command brings the strip");
+        pass(cx, handle, 2000);
+        assert!(strip_up(cx, &workspace), "{place:?}: two and a half seconds on it is still there");
+        pass(cx, handle, 600);
+        assert!(!strip_up(cx, &workspace), "{place:?}: after three seconds the peek is over");
+        let seen = all_boxes(cx, handle);
+        assert!(!seen.contains_key("tab-strip"), "{place:?}: and the strip is not drawn: {:?}", names(&seen));
+        assert!(offered(cx, &workspace, Command::RevealTabs), "{place:?}: the way back is offered again");
+    }
+}
+
+#[gpui_kit::test]
+fn a_peek_of_the_strip_that_the_pointer_is_in_stays_until_the_pointer_is_past_its_margin(cx: &mut TestAppContext) {
+    let (_held, handle, workspace) = strip_scene(cx, 1000.0, 3, TabsLayout::Horizontal, StripAt::Bottom, TabsHide::Hidden);
+    run(cx, handle, &workspace, Command::RevealTabs);
+    frames(cx, handle);
+    point_at(cx, handle, ALONG, AT_THE_FOOT);
+    pass(cx, handle, 10_000);
+    assert!(strip_up(cx, &workspace), "the pointer is in the strip's row, so ten seconds on it has not gone");
+    assert_eq!(strip_cause(cx, &workspace), Some(Cause::Pointer), "what the pointer is in is the pointer's");
+    point_at(cx, handle, ALONG, MIDDLE);
+    pass(cx, handle, 100);
+    assert!(!strip_up(cx, &workspace), "the strip goes with the event that takes the pointer past its margin, as it does with `On hover`");
+    point_at(cx, handle, ALONG, AT_THE_FOOT);
+    pass(cx, handle, 500);
+    assert!(!strip_up(cx, &workspace), "and with `Hidden` the pointer at the foot brings nothing");
 }

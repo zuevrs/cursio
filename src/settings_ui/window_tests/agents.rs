@@ -35,7 +35,10 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     // pill that the root draws in its middle, 18 high. `a_press_just_over_or_under_a_choice_picks_it` presses the points that only the root has.
     ("agent-icons-*", "a segment: the pill of a tab whose root is 24 high"),
     ("tab-icon-colour-*", "a segment: the pill of a tab whose root is 24 high (build117, t3: when the icon of a tab shows its colour)"),
-    ("shell-icons-*", "a segment: the pill of a tab whose root is 24 high (build117, t5: how a pane with no agent is drawn on its tab)"),
+    ("tab-icon-tint-*", "a segment: the pill of a tab whose root is 24 high (b3324: Off, Accent and Terminal, which colour the pictures on the tab icons are drawn in)"),
+    // MENDED to the new fact (b3482): the choice of the shell icons has a fourth word, Ink, so it is a list under the chip `select-shell-icons`, and `shell-icons-*` are the words of that list while it is open (they were
+    // the pills of a segment, build117, t5: how a pane with no agent is drawn on its tab).
+    ("shell-icons-*", "a word of the open list under the chip `select-shell-icons` (Drawn, Plain, Themed and Ink: how a pane with no agent is drawn on its tab)"),
     ("density-*", "a segment: the pill of a tab whose root is 24 high"),
     // build104 t7: the row `Pane style` stands beside Density and is the same kind of control (two segments, 18 high in a root of 24); the rule is not loosened.
     ("pane-style-*", "a segment: the pill of a tab whose root is 24 high"),

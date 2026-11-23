@@ -4501,6 +4501,12 @@ impl SettingsView {
                 (rail_page::COLOUR_ROW.0, rail_page::COLOUR_ROW.1.to_string(), rail_page::COLOUR_ROW.2, None),
                 (rail_page::SHELL_ROW.0, rail_page::SHELL_ROW.1.to_string(), rail_page::SHELL_ROW.2, None),
                 (tr!("File icons"), tr!(terminal_page::FILE_ICONS_ABOUT).to_string(), terminal_page::FILE_ICONS_WORDS, None),
+                // The marks on the tabs, right after the icons (the page's order, `terminal_page.rs`; b3179).
+                (tr!("Show activity in tabs"), tr!(terminal_page::TAB_STATUS_ABOUT).to_string(), terminal_page::TAB_STATUS_WORDS, None),
+                // The colour of the pictures on the tab icons, right after them (b3324).
+                (tr!("Tab icon tint"), tr!(terminal_page::TAB_ICON_TINT_ABOUT).to_string(), terminal_page::TAB_ICON_TINT_WORDS, None),
+                // How many pane icons a tab shows, the last row of the card (b3483).
+                (tr!("Tab icon count"), tr!(terminal_page::TAB_ICON_COUNT_ABOUT).to_string(), terminal_page::TAB_ICON_COUNT_WORDS, None),
                 (
                     tr!("Tab details"),
                     String::new(),

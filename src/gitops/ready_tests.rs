@@ -2,7 +2,9 @@
 //! answers by what it is asked and keeps every call it gets. Nothing here runs the real `gh` or reaches GitHub: `Place::fake_gh` puts the
 //! stand-in where `program()` would find one, and the folder is a throwaway repository.
 
+#[cfg(unix)]
 use super::gh;
+#[cfg(unix)]
 use super::*;
 #[cfg(unix)]
 use super::tests::Place;

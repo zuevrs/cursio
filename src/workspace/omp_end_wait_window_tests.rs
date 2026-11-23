@@ -2,10 +2,13 @@
 //! that are stand-ins (a closed session: nothing is spawned in them); the program that "was in the pane" is a `sleep` of the test's own, which is no agent, and
 //! the start that follows is written down and not made (`keep_starts`: a test of this Mac starts no shell on a pseudo-terminal).
 
-use super::tests::{keep_starts, says_pane_runs};
+use super::tests::keep_starts;
+#[cfg(unix)]
+use super::tests::says_pane_runs;
 use super::*;
 use crate::agents::Form;
 use crate::chat;
+#[cfg(unix)]
 use crate::sessions::Product;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
 use crate::workspace::popover_kit::window;
@@ -60,6 +63,7 @@ fn held(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId) ->
 
 /// A program of the test's own that lasts `seconds`, which the pane is said to run, and the thread that takes its end as the system does when the parent asks after it
 /// (an ended program that nobody has asked after is still a number that is there).
+#[cfg(unix)]
 fn program_in(pane: PaneId, seconds: &str) -> std::thread::JoinHandle<()> {
     let mut child = std::process::Command::new("sleep").arg(seconds).spawn().expect("sleep starts");
     says_pane_runs(pane, child.id());

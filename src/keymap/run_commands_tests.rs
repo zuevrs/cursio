@@ -198,7 +198,7 @@ mod one_after_another {
     /// A window with the pair in it, drawn once, the keyboard in the first place; the second is drawn at once, or only once the first has made it.
     fn open(cx: &mut TestAppContext, shown: bool) -> (crate::probe::WindowGuard, AnyWindowHandle, Rc<RefCell<Vec<&'static str>>>) {
         let guard = crate::probe::lock_window();
-        cx.update(|cx| gpui_kit::init(cx));
+        cx.update(gpui_kit::init);
         let heard: Rc<RefCell<Vec<&'static str>>> = Default::default();
         let log = heard.clone();
         let (handle, _pair) = cx.update(|cx| {

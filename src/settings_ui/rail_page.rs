@@ -63,7 +63,7 @@ pub(super) const COLOUR_ROW: (&str, &str, &str) = (
 pub(super) const SHELL_ROW: (&str, &str, &str) = (
     "Shell icons",
     "Plain is one prompt for every tab with no agent",
-    "shell icons drawn plain themed program picture cargo node git editor tmux prompt quiet tab no agent strip list pane head",
+    "shell icons drawn plain themed ink use theme accent text colour terminal program picture cargo node git editor tmux prompt quiet tab no agent strip list pane head",
 );
 
 impl SettingsView {
@@ -80,10 +80,13 @@ impl SettingsView {
         said += &format!("  activity idle: {}\n", word(config.activity_idle));
         said += &format!("  activity each process: {}\n", word(config.activity_each_process));
         said += &format!("  tab icon colour: {}\n", config.tab_icon_colour.word());
+        said += &format!("  tab icon tint: {}\n", config.tab_icon_tint.word());
+        said += &format!("  tab icon count: {}\n", config.tab_icon_count.shown());
         said += &format!("  tabs fill: {}\n", word(config.tabs_fill));
         said += &format!("  shell icons: {}\n", config.shell_icons.word());
         said += &format!("  tab numbers: {}\n", word(config.tab_numbers));
         said += &format!("  tab bounce: {}\n", word(config.tab_bounce));
+        said += &format!("  tab status: {}\n", word(config.tab_status));
         said
     }
 

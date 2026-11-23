@@ -535,7 +535,38 @@ pub fn shell_icons() -> crate::config::ShellIcons {
     match raw {
         raw if raw == crate::config::ShellIcons::Plain as u8 => crate::config::ShellIcons::Plain,
         raw if raw == crate::config::ShellIcons::Themed as u8 => crate::config::ShellIcons::Themed,
+        raw if raw == crate::config::ShellIcons::Ink as u8 => crate::config::ShellIcons::Ink,
         _ => crate::config::ShellIcons::Drawn,
+    }
+}
+
+/// Which colour the picture on a tab icon is drawn in (`tab_icon_tint`, b3324), kept as `shell_icons` is: the strip, the list of tabs, the pinned chip and the overview's corner follow it without being handed it
+/// (`widgets::card_painted`), and a test has one for each thread.
+#[cfg(not(test))]
+static TAB_ICON_TINT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+#[cfg(test)]
+std::thread_local! {
+    static TAB_ICON_TINT: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+}
+
+/// The window says what the file says, when it starts and whenever the file changes.
+pub fn set_tab_icon_tint(source: crate::config::TabIconTint) {
+    #[cfg(not(test))]
+    TAB_ICON_TINT.store(source as u8, std::sync::atomic::Ordering::Relaxed);
+    #[cfg(test)]
+    TAB_ICON_TINT.with(|slot| slot.set(source as u8));
+}
+
+pub fn tab_icon_tint() -> crate::config::TabIconTint {
+    #[cfg(not(test))]
+    let raw = TAB_ICON_TINT.load(std::sync::atomic::Ordering::Relaxed);
+    #[cfg(test)]
+    let raw = TAB_ICON_TINT.with(std::cell::Cell::get);
+    match raw {
+        raw if raw == crate::config::TabIconTint::Accent as u8 => crate::config::TabIconTint::Accent,
+        raw if raw == crate::config::TabIconTint::Terminal as u8 => crate::config::TabIconTint::Terminal,
+        _ => crate::config::TabIconTint::Off,
     }
 }
 
@@ -975,3 +1006,12 @@ pub(crate) mod programs;
 pub(crate) mod stack;
 #[cfg(test)]
 mod stack_tests;
+// The colour of the picture on a tab's card from `tab_icon_tint` (b3324).
+#[cfg(test)]
+mod tab_tint_tests;
+// `shell_icons = "ink"` in the paint of a card (b3482).
+#[cfg(test)]
+mod shell_ink_tests;
+// How many cards a stack holds from `tab_icon_count`, and the room each place has for them (b3483).
+#[cfg(test)]
+mod stack_count_tests;

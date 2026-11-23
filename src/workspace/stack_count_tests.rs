@@ -38,7 +38,7 @@ fn at_work(name: &str) -> PaneStatus {
 }
 
 /// A window of 1100 x 700 with a tab for each of `COUNTS` (the first in front) holding that many agents at work, drawn as the vertical list, and with `overview` as the Board.
-fn open(cx: &mut TestAppContext, overview: bool) -> Opened {
+pub(super) fn open(cx: &mut TestAppContext, overview: bool) -> Opened {
     widgets::set_agent_icons(AgentIcons::Plain);
     let (guard, handle, workspace) = window(cx, move |window, cx| {
         crate::app::bind_keys(cx);
@@ -84,7 +84,8 @@ fn the_list_says_how_many_agents_more_than_three_a_tab_holds_at_the_end_of_its_t
         // The row counts the panes of its tab as the strip does (a tab of one pane counts one: it is no pile, `is_pile`; mended in `build201_tabs_calm` t1 from the programs
         // among the panes to the panes), and the words are the ones for that many (`+1` for four, `+2` for five): the label is drawn from them.
         assert_eq!(rows[n].panes, *panes, "the row of tab {n} counts its {panes} panes");
-        assert_eq!(mark::stack::more_words(rows[n].panes), (*panes > 3).then(|| format!("+{}", panes - 3)), "the words of {panes} agents");
+        // MENDED to the new fact (b3483): the words are asked of the place that says them, here the list at the side.
+        assert_eq!(mark::stack::more_words(mark::stack::LIST, rows[n].panes), (*panes > 3).then(|| format!("+{}", panes - 3)), "the words of {panes} agents");
         let said = all.get(&format!("side-more-{n}")).copied();
         if *panes <= 3 {
             assert_eq!(said, None, "a tab of {panes} agents says no `+N`: its stack has a card for each");
@@ -178,7 +179,7 @@ fn cards_of(shape: stack::Shape, drawn: Option<&[f32; 4]>) -> usize {
 }
 
 /// What the window has changed for the next frame: the layout of the tabs, whether the tab is pinned.
-fn set(cx: &mut TestAppContext, workspace: &Entity<Workspace>, change: impl FnOnce(&mut Workspace)) {
+pub(super) fn set(cx: &mut TestAppContext, workspace: &Entity<Workspace>, change: impl FnOnce(&mut Workspace)) {
     cx.update(|cx| workspace.update(cx, |ws, cx| {
         change(ws);
         cx.notify();

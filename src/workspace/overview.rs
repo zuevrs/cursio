@@ -926,8 +926,8 @@ impl Workspace {
             });
             // The stack has a name of its own: its box is as wide as the cards it holds, and a test reads how many (`stack_count_tests`, A621).
             let cards = probe::named(cards, move || format!("overview-stack-{ix}"));
-            // The `+N` for the panes that the cards do not stand for, after the stack as the strip says it (`tab_stack::more_label`, b992); a tab of three or fewer has none.
-            match mark::stack::more_words(badges.len()) {
+            // The `+N` for the panes that the cards do not stand for, after the stack as the strip says it (`tab_stack::more_label`, b992); a tab that has a card for each of its panes has none.
+            match mark::stack::more_words(mark::stack::STRIP, badges.len()) {
                 Some(words) => div()
                     .flex()
                     .items_center()

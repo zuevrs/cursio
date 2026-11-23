@@ -215,12 +215,14 @@ fn the_choice_of_shell_icons_stands_after_the_tab_icon_colour_says_what_plain_do
     assert_eq!(title, "Shell icons", "the new row stands beside the other two");
     assert_eq!(detail.as_deref(), Some("Plain is one prompt for every tab with no agent"));
     let (picked, _listening) = listen(cx, &view);
-    let boxes = super::agent_list::scrolled_to(cx, handle, &view, "shell-icons-plain");
-    let (colour, drawn_box, plain_box) = (boxes.at("select-tab-icon-colour"), boxes.at("shell-icons-drawn"), boxes.at("shell-icons-plain"));
-    assert!(colour.bottom() <= drawn_box.y + 1.0 && drawn_box.x < plain_box.x, "the choice is under the colour's: {colour:?} {drawn_box:?} {plain_box:?}");
-    click(cx, handle, "shell-icons-plain");
-    click(cx, handle, "shell-icons-themed");
-    click(cx, handle, "shell-icons-drawn");
+    // MENDED to the new fact (b3482): the choice has four words (`Ink` is the fourth), and four words are a chip and a list under it (`controls::SELECT_FROM`), as the colour's above it are: the chip stands under the
+    // colour's chip, and a press on a word of the list picks its key. (It was three segments side by side: the boxes of `shell-icons-drawn` and `shell-icons-plain` in a row.)
+    let boxes = super::agent_list::scrolled_to(cx, handle, &view, "select-shell-icons");
+    let (colour, chip) = (boxes.at("select-tab-icon-colour"), boxes.at("select-shell-icons"));
+    assert!(colour.bottom() <= chip.y + 1.0, "the choice is under the colour's: {colour:?} {chip:?}");
+    super::select::choose(cx, handle, "select-shell-icons", "shell-icons-plain");
+    super::select::choose(cx, handle, "select-shell-icons", "shell-icons-themed");
+    super::select::choose(cx, handle, "select-shell-icons", "shell-icons-drawn");
     assert_eq!(
         *picked.borrow(),
         [Pick::ShellIcons(ShellIcons::Plain), Pick::ShellIcons(ShellIcons::Themed), Pick::ShellIcons(ShellIcons::Drawn)],

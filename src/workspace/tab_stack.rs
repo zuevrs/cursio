@@ -1,4 +1,4 @@
-//! The marks of a tab in the strip, in every look (`build147`, t2; m2 of A681 took the look out of the rule): a stack of cards, one for each pane up to three, the pane that names the
+//! The marks of a tab in the strip, in every look (`build147`, t2; m2 of A681 took the look out of the rule): a stack of cards, one for each pane up to the count (`tab_icon_count`: three unless the file says another number, five at the most), the pane that names the
 //! tab in front (the one that has the keyboard, unless that is a page beside a Thread: `naming_pane`) and the others behind it, each card `mark::stack::STRIP.peek` further right and smaller than the one before it (Rex Beta's and MonoCode's
 //! tab). The geometry and the box are `mark::stack`; the paint of a card is `widgets::stack_card`; this file is what a press on the stack does and the one dot of
 //! how the tab stands, which sits at the corner of the front card (the pane that most wants a look, `Status::most_pressing`, as the single tile had it).
@@ -10,6 +10,10 @@
 use super::*;
 use crate::mark::stack;
 use crate::widgets::TipBeside as _;
+
+/// How far apart the ids of the doors of two tabs are: a stack has room for `stack::WIDEST` cards (b3483), and a door of the one tab is never the door of the next.
+const DOORS: u64 = 8;
+const _: () = assert!(DOORS >= stack::WIDEST as u64);
 
 /// The `+N` after a stack of cards, for the panes that the cards do not stand for (`mark::stack::more_words`): quiet, in the faintest ink and never the accent. It is one
 /// look in the strip, the vertical list and the overview alike (b992); the caller gives it its probe name.
@@ -86,7 +90,7 @@ impl Workspace {
             let (said, bring, mark_at) = focus_on(badge.pane, badge.said.clone());
             probe::named(
                 div()
-                    .id(("tab-disc", tab_id * 4))
+                    .id(("tab-disc", tab_id * DOORS))
                     .relative()
                     .flex_none()
                     .flex()
@@ -124,7 +128,7 @@ impl Workspace {
             let (said, bring, mark_at) = focus_on(badge.pane, badge.said.clone());
             Some(probe::named(
                 div()
-                    .id(("tab-disc", tab_id * 4 + depth as u64))
+                    .id(("tab-disc", tab_id * DOORS + depth as u64))
                     .absolute()
                     .left(px(x))
                     .top(px(y))
