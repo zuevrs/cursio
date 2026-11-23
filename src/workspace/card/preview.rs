@@ -1231,8 +1231,8 @@ impl Workspace {
         let Some(preview) = self.files.card.preview.as_ref() else {
             return div().into_any_element();
         };
-        let mono = SharedString::from(self.config.font.family.clone());
-        let size = (self.font_size - 1.0).clamp(10.5, 14.0);
+        let mono = SharedString::from(self.config.font.code_mono().to_string());
+        let size = self.code_size();
         let inside = preview.path.strip_prefix(&preview.root).unwrap_or(&preview.path);
         let name = inside.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
         let folders = inside.parent().filter(|dir| !dir.as_os_str().is_empty()).map(|dir| format!("{}/", dir.display())).unwrap_or_default();

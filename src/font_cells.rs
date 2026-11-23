@@ -189,6 +189,46 @@ impl Thicken {
     }
 }
 
+/// How much lighter the text of a pane is drawn than the weight says (`[font] thin`): as the weight says (`off`), or one step (`light`) or two (`strong`) of a hundred on the scale of the text system
+/// under it. The lighter face of the family is what is drawn, so a family that has one shows thinner strokes, and one with a single weight shows the same text.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Thin {
+    #[default]
+    Off,
+    Light,
+    Strong,
+}
+
+impl Thin {
+    /// The setting a word names, in any case; what is not one is none. `true` and `false` are read as for `thicken`.
+    pub fn from_word(word: &str) -> Option<Thin> {
+        match word.trim().to_ascii_lowercase().as_str() {
+            "off" | "none" | "no" | "false" => Some(Thin::Off),
+            "light" | "on" | "yes" | "true" => Some(Thin::Light),
+            "strong" => Some(Thin::Strong),
+            _ => None,
+        }
+    }
+
+    /// How the file says it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Thin::Off => "off",
+            Thin::Light => "light",
+            Thin::Strong => "strong",
+        }
+    }
+
+    /// How far the weight goes down, on the scale of 100 to 900 that the text system is asked in: none for `off`.
+    pub fn steps(self) -> u16 {
+        match self {
+            Thin::Off => 0,
+            Thin::Light => 100,
+            Thin::Strong => 200,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

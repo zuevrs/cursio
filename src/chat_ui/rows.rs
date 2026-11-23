@@ -1958,7 +1958,7 @@ pub(super) struct LineInks {
 
 pub(super) fn line_inks(theme: Theme) -> LineInks {
     let verb = dim(theme);
-    LineInks { action: verb, details: rich::thing_ink(theme), head: verb, plus: green(theme), minus: red(theme) }
+    LineInks { action: verb, details: rich::thing_ink(theme), head: verb, plus: diff_plus(theme), minus: diff_minus(theme) }
 }
 
 /// The words of a batch line as Cursor sets them (b2488, b2489): the action, then the details, then the stat of the edits, each in its own ink and the stat
@@ -2278,8 +2278,8 @@ pub(super) fn lines_of(details: &[Detail]) -> &[Detail] {
 /// away, each only when it counts any. A file that only gained lines has no red `−0` after it, one that only lost lines has no green `+0`
 /// before it, and a count of nothing (a file that was only renamed or had its mode changed) is no piece at all.
 pub(super) fn count_pieces((added, removed): (usize, usize), theme: Theme) -> Vec<(String, gpui_kit::Hsla)> {
-    let plus = (added > 0).then(|| (format!("+{}", crate::diff::thousands(added)), green(theme)));
-    let minus = (removed > 0).then(|| (format!("\u{2212}{}", crate::diff::thousands(removed)), red(theme)));
+    let plus = (added > 0).then(|| (format!("+{}", crate::diff::thousands(added)), diff_plus(theme)));
+    let minus = (removed > 0).then(|| (format!("\u{2212}{}", crate::diff::thousands(removed)), diff_minus(theme)));
     plus.into_iter().chain(minus).collect()
 }
 
@@ -2363,8 +2363,8 @@ pub(super) fn details_placed(
                 // The mark of a line that was printed is the rule of its run (`ruled`), in the colour that `sign` says: `dim`.
                 Detail::Output(text) => ("", text.clone(), dim, None, dim),
                 Detail::File(path) => ("~", path.clone(), theme.text, None, dim),
-                Detail::Added(text) => ("+", text.clone(), theme.text, Some(mix(well, theme.ok, 0.16)), theme.ok),
-                Detail::Removed(text) => ("\u{2212}", text.clone(), theme.text, Some(mix(well, theme.danger, 0.16)), theme.danger),
+                Detail::Added(text) => ("+", text.clone(), theme.text, Some(mix(well, theme.diff_add(), theme.diff_wash(0.16))), theme.diff_add()),
+                Detail::Removed(text) => ("\u{2212}", text.clone(), theme.text, Some(mix(well, theme.diff_del(), theme.diff_wash(0.16))), theme.diff_del()),
                 Detail::Same(text) => (" ", text.clone(), dim, None, dim),
                 Detail::Skip(_) | Detail::More(_) | Detail::Left(_) | Detail::Cut { .. } => ("\u{2026}", gap_words(line).unwrap_or_default(), dim, None, dim),
                 // The code that a command ended with is a line of what it printed, in the colour of the rest of it (Cursor's way: no red).
@@ -2427,7 +2427,7 @@ pub(super) fn details_placed(
         .overflow_hidden()
         .bg(well)
         .font_family(mono.clone())
-        .text_size(px(CODE))
+        .text_size(px(code_text_size()))
         .line_height(relative(well::LINE_RATIO))
         .children(blocks)
         .when(rows > most, |this| {

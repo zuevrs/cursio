@@ -2214,6 +2214,10 @@ impl Workspace {
         // them here, and the buttons are at the right end with the one that puts the list away at the window's edge. Sessions is not in it (its panel opens at the
         // left, and its button stays in the bar), and its drawer has no first button either: the bar's own, at the left, is not covered. The foot is not mirrored.
         let at_right = self.list_at_right();
+        // The order of the buttons in the head and in the foot (`list_buttons`): `reversed` turns both rows round, on a list at either edge (the head of a list at the right is turned round already,
+        // so for it the turn is the head as a list at the left has it).
+        let reversed = self.config.list_buttons.is_reversed();
+        let turned_head = at_right != reversed;
         let board_count = doors.board == Some(chrome_buttons::Home::Funnel);
         let head_left = if at_right { HEAD_RIGHT } else { left_room(window.is_fullscreen(), crate::scale::factor()) };
         // The three buttons of a Windows window stand over the right end of the top row (`caption.rs`): the head of a list at the right edge keeps clear of them.
@@ -2244,7 +2248,7 @@ impl Workspace {
             .pl(px(head_left))
             .pr(px(head_right))
             .flex()
-            .when(at_right, |this| this.flex_row_reverse())
+            .when(turned_head, |this| this.flex_row_reverse())
             .items_center()
             .justify_between()
             // The window has no title bar of its own to drag it by: the empty part of this row does the job (under the buttons on a Mac, between them on Windows).
@@ -2254,7 +2258,7 @@ impl Workspace {
             .child(
                 div()
                     .flex()
-                    .when(at_right, |this| this.flex_row_reverse())
+                    .when(turned_head, |this| this.flex_row_reverse())
                     .items_center()
                     .gap(px(crate::design::rhythm::BETWEEN_THINGS))
                     .children(hide_button)
@@ -2334,10 +2338,21 @@ impl Workspace {
             .h(px(FOOT))
             .px(px(FOOT_SIDE))
             .flex()
+            // `reversed` (`list_buttons`): the row is turned round and so are the two groups in it, the plus first and the funnel last.
+            .when(reversed, |this| this.flex_row_reverse())
             .items_center()
             .justify_between()
-            .child(div().flex().items_center().gap(px(FUNNEL_COUNT_GAP)).child(funnel).children(count))
-            .child(div().flex().items_center().gap(px(crate::design::rhythm::BETWEEN_BUTTONS)).children(update).children(more).children(plus));
+            .child(div().flex().when(reversed, |this| this.flex_row_reverse()).items_center().gap(px(FUNNEL_COUNT_GAP)).child(funnel).children(count))
+            .child(
+                div()
+                    .flex()
+                    .when(reversed, |this| this.flex_row_reverse())
+                    .items_center()
+                    .gap(px(crate::design::rhythm::BETWEEN_BUTTONS))
+                    .children(update)
+                    .children(more)
+                    .children(plus),
+            );
         let scrolling = probe::named(
             div()
                 .id("side-list")

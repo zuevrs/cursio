@@ -178,8 +178,8 @@ pub fn palette_on(theme: &Theme, ground: Hsla) -> Palette {
         operator,
         comment: fit(mix(ground, text, 0.50), ground, MUTED),
         doc: fit(mix(ground, text, 0.62), ground, READABLE),
-        added: hue(theme.ok),
-        removed: hue(theme.danger),
+        added: hue(theme.diff_add()),
+        removed: hue(theme.diff_del()),
     }
 }
 

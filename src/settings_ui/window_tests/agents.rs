@@ -52,6 +52,8 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("cursor-blink-*", "a segment: the pill of a tab whose root is 24 high"),
     ("scroll-speed-*", "a segment: the pill of a tab whose root is 24 high"),
     ("font-thicken-*", "a segment: the pill of a tab whose root is 24 high"),
+    // MENDED to the new fact (the row `Thinner text`, rule 8): its three segments are of the one kind that the others are, 18 high in a root of 24 that takes the press; the rule is not loosened.
+    ("font-thin-*", "a segment: the pill of a tab whose root is 24 high (Off, Light and Strong: how much lighter than its weight the text of a pane is drawn)"),
     ("terminal-scrollbar-*", "a segment: the pill of a tab whose root is 24 high"),
     ("menubar-click-*", "a segment: the pill of a tab whose root is 24 high"),
     // MENDED to the new fact (Automatic is the fourth word of the language of dictation): the row is a list under the chip `select-voice-language`, and `voice-language-*` are the words of that
@@ -88,6 +90,8 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("tabs-side-*", "a word of the open list under the chip `select-tabs-side` (Top, Bottom, Left and Right, where the tabs stand)"),
     ("helpers-open-*", "a segment: the pill of a tab whose root is 24 high (In tabs and Beside the Manager: where a helper opens, `helpers_open`)"),
     ("chrome-when-list-away-*", "a segment: the pill of a tab whose root is 24 high (design40: Always and On hover, what the window's top buttons do while the tab list is away)"),
+    // MENDED to the new fact (the row `Button order`, rule 8): its two segments are of the one kind that the others are, 18 high in a root of 24 that takes the press; the rule is not loosened.
+    ("list-buttons-*", "a segment: the pill of a tab whose root is 24 high (Standard and Reversed: which way round the buttons at the head and the foot of the tab list stand)"),
     // (`tools-set-*` was a segment too; the calm Tools page, build6_settings_pages2, makes each of the three a row of its own that is far
     // taller than 24, so it needs no excuse.)
     // Words and values that are shown, not pressed.
@@ -128,6 +132,8 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("text-smoothing-*", "a segment: the pill of a tab whose root is 24 high (b2899: System and Thinner, how a Mac draws pale text on a dark look)"),
     // Mended to the new fact (his A1062f, rule 8): the track of the row `Display language` is a track of segments like the four above.
     ("language-*", "a segment: the pill of a tab whose root is 24 high (his A1062f: English, Русский and Automatic, the language of the window's words)"),
+    // MENDED to the new fact (the row `Reduce motion`, rule 8): its three segments are of the one kind that the others are, 18 high in a root of 24 that takes the press; the rule is not loosened.
+    ("reduce-motion-*", "a segment: the pill of a tab whose root is 24 high (Automatic, On and Off: whether the tabs and the panels glide)"),
     ("trusted-kind-*", "how the links of a trusted kind begin, inside its row of the list `Trusted links` (build186, l1): words, and its Remove is `trusted-link-remove-*`, which is held to the rule"),
     ("state-trusted-links-empty-*", "the title and the hint of the empty block of the trusted kinds of link (build186, l1): words, not a control"),
     ("state-roots-empty-*", "the title and the hint of the empty block of the folders to look in: words, not a control"),

@@ -1125,6 +1125,27 @@ mod list_sort_tests;
 mod list_sections;
 #[cfg(all(test, feature = "offscreen"))]
 mod list_sections_tests;
+// The colours that a change is drawn in (`diff_colours`): a window is made in them, takes them when the setting moves and puts the look back.
+#[cfg(all(test, feature = "offscreen"))]
+mod diff_colours_window_tests;
+// How much of the desktop shows through the Glass (`glass_amount`): a window is made with an amount, takes it when the setting moves and puts the look back at `0`.
+#[cfg(all(test, feature = "offscreen"))]
+mod glass_amount_window_tests;
+// The text of a pane at `font.thin`: lighter when the setting moves while the window is open, and the weight it was when it goes back.
+#[cfg(all(test, feature = "offscreen"))]
+mod font_thin_window_tests;
+// The name of a tab at `hide_private`: an address is a mask while the setting is on, and the tab is still called what it was.
+#[cfg(all(test, feature = "offscreen"))]
+mod hide_private_window_tests;
+// The family and the size of code at `font.code_family` and `font.code_size`: a Thread that is open takes them when the setting moves, and the panes' own family is the one code has until another is named.
+#[cfg(all(test, feature = "offscreen"))]
+mod code_font_window_tests;
+// The family of the words of the window at `ui_font`: a workspace names it for the library's theme when the setting moves, and the system's own is back when it is empty.
+#[cfg(all(test, feature = "offscreen"))]
+mod ui_font_window_tests;
+// The order of the buttons in the head and in the foot of the list at `list_buttons`: a window draws them in the order the setting says, at either edge, and takes the other order when the setting moves.
+#[cfg(all(test, feature = "offscreen"))]
+mod list_buttons_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

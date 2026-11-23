@@ -262,6 +262,8 @@ impl ChatView {
         let mut parts = vec![widgets::disc(14.0, crate::mark::auto_rgb(&control.mark), agent_face(&control.mark), None, theme).into_any_element()];
         if matches!(form, Chip::Whole | Chip::NoLevel | Chip::Full) {
             let words = if form == Chip::Full { control.chip_with_room().unwrap_or_else(|| control.chip.clone()) } else { control.chip.clone() };
+            // The name of a model that is the person's own is a mask while the window hides what is private (`hide_private`, the app's word).
+            let words = crate::privacy::chip_words(crate::privacy::hidden(cx), control, words);
             let name = chip_words(words).text_color(inks.name);
             parts.push(named(name, || "chat-model-name".to_string()).into_any_element());
         }

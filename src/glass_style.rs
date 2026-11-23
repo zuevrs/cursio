@@ -294,7 +294,14 @@ pub enum Strength {
     #[default]
     Calm,
     Clear,
+    /// The glass at the amount a person set (`glass_amount`, `Strength::moved`): this many fourths of the way to the clear glass (`AMOUNT_STEPS` of them), and the same number of fourths the
+    /// other way for a number under nothing, where the glass is the more solid. Never `0`: that is the strength it was moved from.
+    Steps(i8),
 }
+
+/// How many steps the amount of the glass has in each direction (`glass_amount`): the last one up is the clear glass (`Strength::Clear`), and the last one down is as far under the calm one
+/// as that is over it.
+pub const AMOUNT_STEPS: i32 = crate::config::GlassAmount::MOST;
 
 /// The alpha of every surface of the Glass, for one look and one strength.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -310,6 +317,16 @@ pub struct Alphas {
 }
 
 impl Strength {
+    /// This strength at the amount a person set (`glass_amount`, from `-AMOUNT_STEPS` to `AMOUNT_STEPS`): nothing moves it, and `0` is this strength as it is, so that a file that says
+    /// nothing keeps the glass bit for bit. A step up lets more of the desktop through, as far as the clear glass at the last one, and a step down lets less.
+    pub fn moved(self, steps: i32) -> Strength {
+        match steps.clamp(-AMOUNT_STEPS, AMOUNT_STEPS) {
+            0 => self,
+            AMOUNT_STEPS => Strength::Clear,
+            steps => Strength::Steps(steps as i8),
+        }
+    }
+
     /// The alphas of this strength on a dark look or a light one, on this platform: what the tests of the look read, which is the Mac's on every system.
     #[cfg(test)]
     pub fn alphas(self, dark: bool) -> Alphas {
@@ -329,10 +346,13 @@ impl Strength {
         let less = match self {
             Strength::Calm => 0.0,
             Strength::Clear => CLEAR_STEP,
+            Strength::Steps(steps) => CLEAR_STEP * f32::from(steps) / AMOUNT_STEPS as f32,
         };
         let side = match (self, platform, dark) {
             // The sidebar of a dark look is the surface the lightest looks stop reading on, so its clear glass is the number that still reads, not a whole step (`CLEAR_SIDE_DARK`).
             (Strength::Clear, Platform::Mac, true) => CLEAR_SIDE_DARK,
+            // A step up goes the same fraction of that shorter way; a step down is the plain step, for it only makes the sidebar the more solid.
+            (Strength::Steps(steps), Platform::Mac, true) if steps > 0 => side - (SIDE_DARK - CLEAR_SIDE_DARK) * f32::from(steps) / AMOUNT_STEPS as f32,
             _ => side - less,
         };
         Alphas { pane: pane - less, side, panel: panel - less, well: well - less }

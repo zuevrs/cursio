@@ -339,7 +339,7 @@ impl Workspace {
         let rows = self.config.list_rows.shows_model().then(|| self.sidebar_rows(cx));
         (0..self.tabs.len())
             .map(|ix| {
-                let (title, folder) = self.tab_label(ix, cx);
+                let (title, folder) = self.tab_label_plain(ix, cx);
                 let model = rows.as_ref().and_then(|rows| rows.iter().find(|row| row.place == ix)).and_then(|row| self.side_model_line(row, cx));
                 format!(
                     "tab {ix}: {title}{}{}\n",

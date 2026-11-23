@@ -462,6 +462,7 @@ impl Shell {
         crate::chat_ui::backdrops::set_scenes(crate::plugin_scenes::here(&config));
         crate::chat_ui::set_thread_background(&config.thread_background);
         crate::scale::set(config.ui_scale, config.density);
+        crate::code_look::set(config.font.code_size);
         crate::design::set_pane_style(config.pane_style);
         crate::limits::set_showing_left(config.limits_left);
         // Which marks a tab may wear is the notification grid's Mark column.
@@ -1858,6 +1859,10 @@ impl Shell {
         notify::marks::set(&new);
         // So does every bar of a plan's limits: it says what is used or what is left from the next frame (`limits::showing_left`).
         crate::limits::set_showing_left(new.limits_left);
+        // A screen share: the chip of a Thread's model reads the app's word (`privacy::hidden`), and the windows, told below, read the file's (the name of a tab, the line under a Thread).
+        cx.set_global(crate::privacy::Hidden(new.hide_private));
+        // The family of the words of the window is the library's theme's, one for every window of the app: it is named here (`ui_font`), and the workspaces say it again, which does nothing.
+        crate::theme::set_window_font(&new.ui_font, cx);
         // So does the size of the interface, and how roomy its lists are: every length is drawn again as it asks `scale::px`.
         if new.ui_scale != old.ui_scale || new.density != old.density {
             crate::scale::set(new.ui_scale, new.density);
@@ -1907,6 +1912,22 @@ impl Shell {
             for machine in &self.list {
                 if let Slot::Ready { workspace, .. } = &machine.slot {
                     workspace.update(cx, |workspace, cx| workspace.set_tint_with_theme(new.tint_with_theme, window, cx));
+                }
+            }
+        }
+        // The colours that a change is drawn in (`diff_colours`): each window dresses itself again, as for the contrast of the words.
+        if new.diff_colours != old.diff_colours {
+            for machine in &self.list {
+                if let Slot::Ready { workspace, .. } = &machine.slot {
+                    workspace.update(cx, |workspace, cx| workspace.set_diff_colours(new.diff_colours, window, cx));
+                }
+            }
+        }
+        // How much of the desktop shows through the Glass (`glass_amount`): each window dresses itself again, as for the contrast of the words.
+        if new.glass_amount != old.glass_amount {
+            for machine in &self.list {
+                if let Slot::Ready { workspace, .. } = &machine.slot {
+                    workspace.update(cx, |workspace, cx| workspace.set_glass_amount(new.glass_amount, window, cx));
                 }
             }
         }

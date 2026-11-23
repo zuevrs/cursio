@@ -73,6 +73,10 @@ pub(crate) const CHIP_ROWS: &str = "rows that lay out chips or tiles of their ow
 const KEYS_TO_SCAN: &str = "a list of every key of the group, to scan and not to read as a card: the Shortcuts page's own item";
 pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     ("Appearance", "no head, from Import from another terminal", 1, "the act at the end of the page, alone and with no word over it: the Appearance page's own item"),
+    // Mended to the new fact (the stacked batch of the wave, 2026-11-23, the tables of f516): the card `Window style` has ten rows at the default settings on a Mac: the seven that it has on main (Interface style, Buttons, the
+    // scheme editor, Empty Thread background, Text contrast, Tint with theme and Text smoothing) and Glass amount, Reduce motion and Diff colours of the Settings look pack. It is the first card of the Appearance page that runs over
+    // eight; it is to be cut into two cards when the page is looked at, and the exception says so until then.
+    ("Appearance", "Window style", 10, "ten rows of the look under one head: the Settings look pack added three to the seven; the page is to be cut into two cards"),
     // Mended to the new fact (b2336): the row `Stay quiet in a Focus` is the first of the rows under the grid (the tone is the grid's Sound column, which has no master of its own, so its Focus stands under the grid and
     // not with the switches of the banners and the badge), one more row of this card, 8 -> 9, and `Bell` is no longer its first.
     // Mended to the new fact (b2780): the row `Warn when a limit is near` (the earlier line of a limit in the Thread, key `limit_near`) is one more of the rows under the grid, 9 -> 10.

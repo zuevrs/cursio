@@ -29,6 +29,8 @@ mod windows_glass_tests;
 mod text_contrast;
 // The surfaces of the window in Cursio's own colours under the panes of a look, when the setting `tint_with_theme` is off (b3480).
 mod neutral_chrome;
+// The colours of a change for the setting `diff_colours`: a blue and an orange, or marks that read 7 to 1, in place of the green and the red of a look that is made.
+mod diff_colours;
 
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};
@@ -216,6 +218,10 @@ pub struct Theme {
     /// The fills that only the Glass style has (`glassy`, `glass_style.rs`): see-through panels and wells, and the lines of the controls on them.
     /// All clear in every other look, which is why Classic does not move.
     pub glass_fills: GlassFills,
+    /// The colours of a change when the setting `diff_colours` has chosen others than the green and the red of the look (`diff_colours.rs`): none in every look as it is made, so that
+    /// `standard` is the theme as it always was. Read through `diff_add`, `diff_del` and `diff_wash`, never directly. They are held by a reference (`diff_colours::kept`): a theme is copied
+    /// into every row that a list draws, and the colours themselves are five times what a reference is.
+    pub diff: Option<&'static diff_colours::DiffInks>,
 }
 
 /// The fills of the Glass style that are not a pane's: each is the scheme's own tone with an alpha (`glass_style::Alphas`), and the lines are the
@@ -364,6 +370,7 @@ impl Theme {
             // Worked out in `inked`, from the surfaces, with the quiet words.
             project: [transparent_black(); PROJECT_COLOURS],
             glass_fills: GlassFills::none(),
+            diff: None,
         }
         .inked(black())
     }
@@ -449,6 +456,7 @@ impl Theme {
             on_pick: white(),
             project: [transparent_black(); PROJECT_COLOURS],
             glass_fills: GlassFills::none(),
+            diff: None,
         }
         .inked(white())
     }
@@ -567,6 +575,7 @@ impl Theme {
             on_pick: white(),
             project: [transparent_black(); PROJECT_COLOURS],
             glass_fills: GlassFills::none(),
+            diff: None,
         }
         .inked(text)
     }
@@ -1255,10 +1264,54 @@ pub fn apply_component_theme(ours: &Theme, cx: &mut gpui_kit::App) {
     if !cx.has_global::<ComponentTheme>() || ComponentTheme::global(cx).mode != mode {
         ComponentTheme::change(mode, None, cx);
     }
+    let named = window_font_named(cx);
     ComponentTheme::update(cx, |theme| {
         paint_component_theme(theme, ours);
+        // The loading of the library's theme puts its own family back, so a family that a person named is painted over it each time (`set_window_font`).
+        if let Some(named) = named {
+            theme.font_family = named;
+        }
     });
     sync_scrollbar_motion(cx);
+}
+
+/// The family that the words of the window are drawn in, as `ui_font` names it. Nothing is stored until a family has been named: a window that has none is drawn as the library draws it,
+/// in the system's own (`.SystemUIFont`), which is what it always was.
+struct WindowFont(String);
+
+impl gpui_kit::Global for WindowFont {}
+
+/// The family that `ui_font` named, if one was: the library's `Theme` is the window's, so naming a family there draws every word of the window in it, and the panes and the code, which name their own
+/// family where they are drawn, keep it. Spaces round a name are no part of it and nothing but spaces names none.
+fn window_font_named(cx: &gpui_kit::App) -> Option<gpui_kit::SharedString> {
+    cx.try_global::<WindowFont>().map(|font| font.0.as_str()).filter(|word| !word.is_empty()).map(|word| gpui_kit::SharedString::from(word.to_string()))
+}
+
+/// Names the family of the words of the window (`ui_font`; empty is the system's own) and paints it over the library's theme at once, in every window that is open. It does nothing while the
+/// name is the one that is kept, so the shell and the workspaces may each say it. A family that this machine does not list is drawn in the text system's own, as every family asked for by name is.
+pub fn set_window_font(named: &str, cx: &mut gpui_kit::App) {
+    use gpui_kit::component::Theme as ComponentTheme;
+    let named = named.trim();
+    let before = cx.try_global::<WindowFont>().map(|font| font.0.as_str()).unwrap_or_default();
+    if before == named {
+        return;
+    }
+    cx.set_global(WindowFont(named.to_string()));
+    if cx.has_global::<ComponentTheme>() {
+        let family = window_font_named(cx).unwrap_or_else(library_family);
+        ComponentTheme::update(cx, |theme| theme.font_family = family);
+    }
+}
+
+/// The family that the library draws a window in until one is named: the system's own, as the library's own theme says it.
+fn library_family() -> gpui_kit::SharedString {
+    gpui_kit::component::Theme::default().font_family
+}
+
+/// The family that the library draws the words of the window in now, for the tests that read what a setting did.
+#[cfg(all(test, feature = "offscreen"))]
+pub fn window_family_now(cx: &gpui_kit::App) -> String {
+    gpui_kit::component::Theme::global(cx).font_family.to_string()
 }
 
 /// What a scrollbar's fade and hover durations are for the given mode and motion setting: when the app was asked
@@ -1621,6 +1674,18 @@ mod text_contrast_tests;
 // The three greys of the words, in numbers, over the pane as the screen has it (b2898). Its aim (`DIM_AIM`, `FAINT_AIM`) is read by the pin of every look (`look_rules`) and by the window test of the Files chip.
 #[cfg(test)]
 pub(crate) mod ink_ladder_tests;
+
+// `diff_colours`: the colours of a change in every scheme, solid and as the Glass.
+#[cfg(test)]
+mod diff_colours_tests;
+
+// `glass_amount`: the glass at each step along its table, on every platform's table.
+#[cfg(test)]
+mod glass_amount_tests;
+
+// `ui_font`: the family of the words of the window, painted over the library's theme and kept over a change of look.
+#[cfg(test)]
+mod window_font_tests;
 
 #[cfg(test)]
 mod tests {

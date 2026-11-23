@@ -31,7 +31,8 @@ fn with_auto_chosen_the_two_rows_stand_after_density_and_a_look_that_was_picked_
     let rows = titles(cx, handle, &view);
     let density = rows.iter().position(|title| *title == "Density").expect("the page has Density");
     // The row `Pane style` (build104 t7) stands between Density and the two rows: a new fact, so this line says it and is not loosened.
-    assert_eq!(rows[density..density + 5], ["Density", "Pane style", "Light", "Dark", "Agent icons"], "{rows:?}");
+    // MENDED again to the new fact (the row `Interface font`, `ui_font`, his font of the window): it is the last row of that card, after Pane style and before the two rows.
+    assert_eq!(rows[density..density + 6], ["Density", "Pane style", "Interface font", "Light", "Dark", "Agent icons"], "{rows:?}");
     // Nothing that a script clicks without scrolling in a window 700 high moved: the rows are below the controls of the first screen.
     // The switch `Translucent window` stood third, and was `Interface style` for a while (build119 t1); since t3 that row is two tall cards (a picture
     // of each style) and stands at the END of the page under its own heading `Window style`, as `Pane style` stands, so the first screen has the rows

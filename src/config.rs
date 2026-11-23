@@ -455,6 +455,15 @@ impl FontWeight {
             FontWeight::Custom(number) => number,
         }
     }
+
+    /// The weight `by` lighter on that scale, held to the least a weight may be (`font.thin`): the same weight where `by` is nothing.
+    pub fn lighter(self, by: u16) -> FontWeight {
+        if by == 0 {
+            return self;
+        }
+        let number = self.number().saturating_sub(by).max(FONT_WEIGHTS.0);
+        FontWeight::from_number(f64::from(number)).map_or(self, |(weight, _)| weight)
+    }
 }
 
 impl<'de> Deserialize<'de> for FontWeight {
@@ -494,7 +503,7 @@ impl<'de> Deserialize<'de> for FontWeight {
 }
 
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
-pub use crate::font_cells::{CELL_WIDTH_PERCENT, CellWidth, Thicken};
+pub use crate::font_cells::{CELL_WIDTH_PERCENT, CellWidth, Thicken, Thin};
 
 impl<'de> Deserialize<'de> for CellWidth {
     /// A width that is none (a word that is not one, a list, a ratio such as `1.1`) is the font's own with a note, and one that is outside
@@ -526,6 +535,22 @@ impl<'de> Deserialize<'de> for Thicken {
         Ok(read.unwrap_or_else(|| {
             note!("config: font.thicken {value} is not off, light or strong; off is used");
             Thicken::Off
+        }))
+    }
+}
+
+impl<'de> Deserialize<'de> for Thin {
+    /// A word that is no setting, or a value that is no word, is `off` with a note. `true` and `false` are read, as they are for `thicken`.
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = toml::Value::deserialize(deserializer)?;
+        let read = match &value {
+            toml::Value::String(word) => Thin::from_word(word),
+            toml::Value::Boolean(on) => Some(if *on { Thin::Light } else { Thin::Off }),
+            _ => None,
+        };
+        Ok(read.unwrap_or_else(|| {
+            note!("config: font.thin {value} is not off, light or strong; off is used");
+            Thin::Off
         }))
     }
 }
@@ -1038,6 +1063,13 @@ pub struct FontConfig {
     pub cell_width: CellWidth,
     /// off, light or strong: a second stroke laid beside the text, a quarter or a half of a device pixel to its right.
     pub thicken: Thicken,
+    /// off, light or strong: the text is drawn one or two steps of a hundred lighter than `weight` says, in the lighter face of a family that has one.
+    pub thin: Thin,
+    /// The family that the code of a Thread, its diffs and the files that are previewed are set in. Left out, or empty, it is `family`: the code is set in
+    /// the letters of the panes, as it always was.
+    pub code_family: String,
+    /// How large that code is drawn, as a share of what it has always been: 100 moves nothing, 70 to 200 percent.
+    pub code_size: f32,
 }
 
 impl Default for FontConfig {
@@ -1052,11 +1084,28 @@ impl Default for FontConfig {
             weight: FontWeight::Regular,
             cell_width: CellWidth::default(),
             thicken: Thicken::default(),
+            thin: Thin::default(),
+            code_family: String::new(),
+            code_size: 100.0,
         }
     }
 }
 
+/// The least and the most `font.code_size` may be, in per cent of the size that the code of a Thread, a diff and a previewed file have always had.
+pub const CODE_SIZES: (f32, f32) = (70.0, 200.0);
+
 impl FontConfig {
+    /// The family that code is set in: the one the file names for it, and the family of the panes where it names none.
+    pub fn code_mono(&self) -> &str {
+        let named = self.code_family.trim();
+        if named.is_empty() { &self.family } else { named }
+    }
+
+    /// How much larger code is drawn than it always was, as a multiple: 1.0 where `code_size` is 100.
+    pub fn code_share(&self) -> f32 {
+        self.code_size / 100.0
+    }
+
     /// A family that nobody named is the one this Mac is best at (`pane_family`). The window calls it, since only a window can
     /// ask the text system what the Mac has; a config that names its family is left as it is.
     pub fn settle_for(&mut self, installed: &[String]) {
@@ -1093,6 +1142,14 @@ impl FontConfig {
                 kept.word()
             );
             self.cell_width = kept;
+        }
+        if !self.code_size.is_finite() {
+            note!("config: font.code_size {} is not a number; 100 is used", self.code_size);
+            self.code_size = 100.0;
+        } else if !(CODE_SIZES.0..=CODE_SIZES.1).contains(&self.code_size) {
+            let clamped = self.code_size.clamp(CODE_SIZES.0, CODE_SIZES.1);
+            note!("config: font.code_size {} is outside {} to {} percent; {clamped} is used", self.code_size, CODE_SIZES.0, CODE_SIZES.1);
+            self.code_size = clamped;
         }
         if let Some(names) = self.fallback.as_mut() {
             let mut seen = std::collections::HashSet::new();
@@ -2251,6 +2308,29 @@ impl FontSmoothing {
     }
 }
 
+/// The colours that a change is drawn in, as `diff_colours` says it: `standard` is the green and the red of the look, as a line that was added and a line that was taken away always were;
+/// `colour_blind` is a blue and an orange that stay two colours for a person who does not see red or green; `high_contrast` takes the marks as far from what is behind them as 7 to 1 and lays
+/// a heavier fill under a changed line (`theme::diff_colours`). It is the marks of a change in the Thread, in the lists of changes and in the code of a block: nothing else of the look.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum DiffColours {
+    #[default]
+    Standard,
+    ColourBlind,
+    HighContrast,
+}
+
+impl DiffColours {
+    /// The word the file has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            DiffColours::Standard => "standard",
+            DiffColours::ColourBlind => "colour_blind",
+            DiffColours::HighContrast => "high_contrast",
+        }
+    }
+}
+
 /// When a swipe of two fingers across the trackpad puts the list of the vertical tabs away and brings it back, as `sidebar_swipe` says it (build118,
 /// t4): never (what the window has always done), only while ⌥ is held from the first touch to the lift, or always. `WithOption` is `option` in the file:
 /// the name of the key on a Mac is a word of the file, and a variant that is called Option would be read as the standard library's. A list that is hidden at the edge
@@ -2353,6 +2433,34 @@ fn style_in(text: &str) -> (InterfaceStyle, Option<String>) {
     let style = table.get("interface_style").and_then(toml::Value::as_str).and_then(InterfaceStyle::from_word);
     let glass = table.get("glass").and_then(toml::Value::as_bool);
     choose_style(style, glass)
+}
+
+/// How much of the desktop shows through the Glass (`glass_amount`): a whole number of steps from `-4` to `4`, and `0`, which a file that says nothing has, is the Glass as it always was.
+/// A step up lets more of the desktop through, as far as the clear glass (`glass_style::Strength::Clear`) at `4`; a step down lets less through, so that `-4` is as far under the
+/// calm glass as `4` is over it. The numbers of the glass are one table (`glass_style.rs`); this is how far along it the window goes. A number outside the range is read as the
+/// nearest end of it.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(transparent)]
+pub struct GlassAmount(pub i32);
+
+impl GlassAmount {
+    pub const LEAST: i32 = -4;
+    pub const MOST: i32 = 4;
+
+    /// The amount a number of steps is: as far as the least and the most go.
+    pub fn snapped(steps: i64) -> GlassAmount {
+        GlassAmount(steps.clamp(i64::from(GlassAmount::LEAST), i64::from(GlassAmount::MOST)) as i32)
+    }
+
+    /// The next step up or down; the same at the end of the range.
+    pub fn stepped(self, up: bool) -> GlassAmount {
+        GlassAmount::snapped(i64::from(self.0) + if up { 1 } else { -1 })
+    }
+
+    /// What the stepper of the row says: `0` for the glass as it was, and the steps with their sign otherwise.
+    pub fn shown(self) -> String {
+        if self.0 == 0 { "0".to_string() } else { format!("{:+}", self.0) }
+    }
 }
 
 /// Whether the tabs hide themselves until the pointer is at their edge of the window, as `tabs_hide` says it (build124, t2): `never` is what the
@@ -2673,6 +2781,32 @@ impl ListRows {
     /// The choice that a switch of Settings or the palette's one command stands for: on is `with_model`.
     pub fn from_switch(on: bool) -> ListRows {
         if on { ListRows::WithModel } else { ListRows::Title }
+    }
+}
+
+/// The order of the buttons in the head and in the foot of the list of the vertical tabs, as `list_buttons` says it: `standard` is what the window has always done (the head from the button that puts the
+/// list away to the search, the foot from the funnel to the plus, and a list at the right edge as the mirror of the head), and `reversed` turns both rows round. The buttons are the same and stand in the
+/// same rows (`chrome_buttons` says which are drawn and where); only their order moves. It is read with the list of the vertical tabs and does nothing with the tabs along the top, which have none.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ListButtons {
+    #[default]
+    Standard,
+    Reversed,
+}
+
+impl ListButtons {
+    /// The word the file has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            ListButtons::Standard => "standard",
+            ListButtons::Reversed => "reversed",
+        }
+    }
+
+    /// Whether the rows of the head and of the foot are turned round.
+    pub fn is_reversed(self) -> bool {
+        self == ListButtons::Reversed
     }
 }
 
@@ -4507,6 +4641,9 @@ pub struct Config {
     /// Whether the pane in front says that it is protected with a small lock in its corner. Only the lock: turning it off changes nothing
     /// about when secure input is on. A key of the file alone, there is no switch for it in Settings.
     pub secure_input_indication: bool,
+    /// Whether the window hides what a screen share would show of the person: an email address in a tab's name, and the name of a model that is his own (the chip of a Thread, the line
+    /// under its name in the lists). Nothing that is kept changes. Off until the file says otherwise (`privacy.rs`).
+    pub hide_private: bool,
     /// How many megabytes the index of the words said in the Threads may take (`session_index`), which is what lets the one search find a
     /// message by what it says (`search_threads_mb()` is the answer; the file's own word is kept so that a default is not written out).
     /// `0` is off: no index is built and the one that was is taken away.
@@ -4554,6 +4691,9 @@ pub struct Config {
     pub custom_instructions: String,
     /// `comfortable` or `compact`: how tall the head of a pane is and how much room it keeps round its pieces (`design::pane_head`).
     pub pane_style: PaneStyle,
+    /// The family that the words of the window are drawn in (the menus, the lists, the tabs and the settings): empty, which is what the window has always had, is the system's own. The text of a pane
+    /// and the code of a Thread have their own (`font.family`, `font.code_family`). A family that this computer does not have is drawn in the text system's own (`theme::set_window_font`).
+    pub ui_font: String,
     /// `normal` or `higher`: how far the words of the window stand from what is behind them (`theme::text_contrast`; the window's side is `workspace::look`).
     pub text_contrast: TextContrast,
     /// Whether the colours of the look the window wears are on the surfaces of the window itself (`tint_with_theme`, b3480; Rex Beta has a switch of the same name): on unless the file says off,
@@ -4562,6 +4702,8 @@ pub struct Config {
     pub tint_with_theme: bool,
     /// `system` or `antialiased`: how a Mac draws pale text on a dark ground, from the next start (`font_smoothing::apply`; b2899). `system` is as it always was.
     pub font_smoothing: FontSmoothing,
+    /// `standard`, `colour_blind` or `high_contrast`: the colours that a change is drawn in (`theme::diff_colours`; the window's side is `workspace::look`).
+    pub diff_colours: DiffColours,
     /// Whether the panes of a tab are made even whenever one opens or closes (`autobalance_panes`: off unless the file says on). Off, only
     /// Equalize panes (⌃⌘=) does it. The window's side is `workspace/autobalance.rs`; Settings, Terminal has the switch.
     pub autobalance_panes: bool,
@@ -4624,6 +4766,8 @@ pub struct Config {
     /// equal to it, so the older key still works in both directions. A file with neither key: `InterfaceStyle::UNTIL_SAID` (`glass`) in a person's own window and `classic` in a window that
     /// a script drives and in a unit test (`persons_own_window`).
     pub interface_style: InterfaceStyle,
+    /// How much of the desktop shows through the Glass, in steps from `-4` to `4` (`GlassAmount`): `0`, the Glass as it always was, until the file says otherwise. It does nothing in the Classic style.
+    pub glass_amount: GlassAmount,
     /// `never` or `auto`: whether the tabs hide until the pointer is at the edge where they stand: the list of the vertical tabs at the left or the right edge
     /// (`workspace/sidebar_hide.rs`), the strip of the horizontal tabs at the top or the bottom (`workspace/strip_hide.rs`). `never` until the file says otherwise.
     pub tabs_hide: TabsHide,
@@ -4643,6 +4787,9 @@ pub struct Config {
     /// name, the agent and its model (`workspace/sidebar.rs`, `workspace/card/session_rows.rs`, the words in `model_line.rs`). `title` until the file says
     /// otherwise; the rows of a Terminal, the eye's rows and the rows that already have a second line are not given the line.
     pub list_rows: ListRows,
+    /// `standard` or `reversed`: the order of the buttons in the head and in the foot of the list of the vertical tabs (`workspace/sidebar.rs`, `ListButtons`). `standard` until the file says otherwise; it does
+    /// nothing with the tabs along the top, which have no list.
+    pub list_buttons: ListButtons,
     /// The ids of the buttons of the bar over the panes that a person hid (`chrome_buttons`): a list; an id that is none of ours is kept and
     /// does nothing, and so does `side-eye`, the funnel of the filter in the foot of the list, which is drawn whenever the list is (a list of an
     /// older file that names it is read as before and never rewritten). Not written, the calm set (the layout button, a new task and the board
@@ -4701,6 +4848,17 @@ pub enum ReduceMotion {
     On,
     /// The usual motion, whatever the system says.
     Off,
+}
+
+impl ReduceMotion {
+    /// The word the file has for it, which the row `Reduce motion` of Settings writes.
+    pub fn word(self) -> &'static str {
+        match self {
+            ReduceMotion::Auto => "auto",
+            ReduceMotion::On => "on",
+            ReduceMotion::Off => "off",
+        }
+    }
 }
 
 /// Whether the Mac's idle sleep is stopped while an agent works: `off` (the default) leaves it to the system, `while_working` holds it from
@@ -4866,6 +5024,7 @@ impl Default for Config {
             secure_keyboard_entry: false,
             auto_secure_input: true,
             secure_input_indication: true,
+            hide_private: false,
             search_threads_mb: None,
             max_working_threads: None,
             keep_awake: KeepAwake::Off,
@@ -4879,9 +5038,11 @@ impl Default for Config {
             this_mac_name: String::new(),
             custom_instructions: String::new(),
             pane_style: PaneStyle::Comfortable,
+            ui_font: String::new(),
             text_contrast: TextContrast::Normal,
             tint_with_theme: true,
             font_smoothing: FontSmoothing::System,
+            diff_colours: DiffColours::Standard,
             autobalance_panes: false,
             fade_inactive: FadeInactive::None,
             fade_amount: FADE_DEFAULT,
@@ -4902,12 +5063,14 @@ impl Default for Config {
             tab_numbers: false,
             tab_bounce: false,
             interface_style: InterfaceStyle::unsaid(),
+            glass_amount: GlassAmount::default(),
             tabs_hide: TabsHide::Never,
             tabs_side: TabsSide::Left,
             strip_at: StripAt::Top,
             eye_group: EyeGroup::Session,
             list_sort: ListSort::Tabs,
             list_rows: ListRows::Title,
+            list_buttons: ListButtons::Standard,
             bar_buttons_hidden: None,
             pane_buttons_hidden: None,
             chrome_when_list_away: None,
@@ -5298,6 +5461,7 @@ impl Config {
             note!("{line}");
         }
         config.ui_scale = UiScale::snapped(i64::from(config.ui_scale.0));
+        config.glass_amount = GlassAmount::snapped(i64::from(config.glass_amount.0));
         config.terminal.scrollback = config.terminal.scrollback.min(100_000);
         config.terminal.scrollback_saved = config.terminal.scrollback_saved.min(crate::scrollsave::MOST_LINES);
         config.terminal.scroll_speed = scroll_speed_of(config.terminal.scroll_speed);
@@ -5548,6 +5712,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # until the system stops asking for it.
 # interface_style = "glass"
 
+# How much of the desktop shows through the Glass, in steps from -4 to 4: 0 is the Glass as it is,
+# each step up lets more of the desktop through (4 is the clear glass) and each step down lets less
+# through. It does nothing in the Classic style. Settings, Appearance has the row `Glass amount`.
+# glass_amount = 0
+
 # Whether the window moves less: "auto" follows System Settings (Accessibility,
 # Display, Reduce motion), "on" and "off" are Cursio's own word over it. Read
 # when Cursio starts or the file changes.
@@ -5568,6 +5737,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # the panes are the same size. The rows of the lists are density's, not this key's.
 # pane_style = "comfortable"
 
+# The family that the words of the window are drawn in (the menus, the lists, the tabs and the settings). Empty is the system's own
+# family, as it always was. The text of a pane and the code of a Thread keep their own, [font] family and code_family. A family that
+# this computer does not have is drawn in the system's own. Settings, Appearance, "Interface font" writes this.
+# ui_font = ""
+
 # "normal" or "higher": how far the words of the window stand from what is behind them. Higher takes the main words
 # further towards white on a dark look and towards black on a light one, and the quiet and the faintest words to a
 # higher floor. The text of a pane is not this key's: terminal_min_contrast is its own.
@@ -5583,6 +5757,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # programs is not touched), so that the text has the weight of its font. A light look is the same either way. It is
 # read when Cursio starts, and it is a Mac's key: another system ignores it.
 # font_smoothing = "system"
+
+# "standard", "colour_blind" or "high_contrast": the colours that an added line and a removed line are drawn in.
+# Standard is the green and the red of the look. Colour blind is a blue and an orange that stay two colours where
+# green and red do not. High contrast takes the marks as far from what is behind them as 7 to 1 and lays a
+# heavier fill under a changed line. Nothing else of the look moves.
+# diff_colours = "standard"
 
 # "off", "option" or "always": a swipe of two fingers across the trackpad puts the list of the vertical tabs
 # away (across the list, to the left) and brings it back (from the left edge of the window, to the right).
@@ -5702,6 +5882,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # "Model under Threads" and the commands "Show model under Threads" and "Hide model under Threads" of the palette write this.
 # list_rows = "title"
 
+# "standard" or "reversed": the order of the buttons at the head and at the foot of the list of the vertical tabs. "standard" is as it
+# always was: the head from the button that puts the list away to the search, the foot from the funnel to the plus (a list at the right
+# edge is the mirror of the head). "reversed" turns both rows round. The buttons are the same ones; only their order moves. Settings,
+# Appearance, "Button order" writes this.
+# list_buttons = "standard"
+
 # The buttons of the bar over the panes, and of the head of a pane, that you hid: lists of ids (Settings, Appearance, Buttons and Customize
 # View in the View menu write them). A hidden button is a line, with its key, in the `...` menu. Not written, the bar hides "bar-board"
 # (the board comes back with its number while something waits; "tabs-layout" and "bar-new-task" are no buttons now, and an id of either in the list is kept and does nothing) and the head hides "pane-zoom", "pane-split-right",
@@ -5813,6 +5999,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # A small lock in the corner of the pane in front while it is on. false hides the lock and changes nothing else.
 # secure_input_indication = true
 
+# For a screen share: true puts a mask in place of an email address in a tab's name and of the name of a model that is your own
+# (the chip of a Thread, the line under its name in the lists). Nothing that is kept changes. Settings, General has the switch.
+# hide_private = false
+
 # Whether the window's width follows the tab list's. On: a list that is put away takes its width off the window, so that the panes keep
 # theirs, and a list that comes back gives it again; the window is never asked for less than 480 points, nor for less than 720 points
 # less the list's width, and a window that is full screen or maximised is never resized. Off: the window is not resized for the list,
@@ -5852,6 +6042,14 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Heavier text: off, light or strong. A second stroke is laid beside the first, a quarter (light) or a half (strong) of a
 # device pixel to its right; the family and the weight are not changed.
 # thicken = "off"
+
+# Thinner text: off, light or strong. The text is drawn one (light) or two (strong) steps of a hundred lighter than
+# weight says, in the lighter face of a family that has one; a family with a single weight shows the same text.
+# thin = "off"
+# The family that the code of a Thread, its diffs and the files that are previewed are set in. Left out, or empty, it is the family above.
+# code_family = ""
+# How large that code is drawn, as a share of what it has always been: 70 to 200 percent. 100 changes nothing.
+# code_size = 100
 
 # [terminal]
 # Lines of history kept above the screen.
@@ -10536,3 +10734,30 @@ mod list_sort_tests;
 // `list_sections`: the sections of the list at the side as the layout keeps them, and how a layout written by hand is read.
 #[cfg(test)]
 mod list_sections_tests;
+// `diff_colours`: the colours that a change is drawn in, standard unless the file says another word.
+#[cfg(test)]
+mod diff_colours_tests;
+
+// `glass_amount`: how much of the desktop shows through the Glass, nothing unless the file says a number of steps.
+#[cfg(test)]
+mod glass_amount_tests;
+
+// `font.thin`: the text drawn lighter than its weight, off unless the file says light or strong.
+#[cfg(test)]
+mod thin_tests;
+
+// `hide_private`: an email address and a model of the person's own hidden for a screen share, off unless the file says true.
+#[cfg(test)]
+mod hide_private_tests;
+
+// `font.code_family` and `font.code_size`: the family and the size of code, a diff and a preview, the panes' family and what they always were unless the file says otherwise.
+#[cfg(test)]
+mod code_font_tests;
+
+// `ui_font`: the family of the words of the window, the system's own unless the file names one.
+#[cfg(test)]
+mod ui_font_tests;
+
+// `list_buttons`: the order of the buttons in the head and in the foot of the list, standard unless the file says reversed.
+#[cfg(test)]
+mod list_buttons_tests;

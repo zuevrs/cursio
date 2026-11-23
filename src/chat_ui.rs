@@ -447,6 +447,10 @@ const LIST_AFTER: f32 = 18.0;
 /// How big code and what a tool printed are: in the mono font, a point under the prose and under the title of a row (`THREAD_ROW`). The mono words that stand in the line of a row (the
 /// name of a server's tool, a query, a command) keep this size beside a verb of 15: the line gives every piece the one height, so they stand in one box.
 const CODE: f32 = 14.0;
+/// `CODE` at the size that the person asked for (`font.code_size`: 100 per cent, which is 14, as it always was). What a row of code is set at, and the height of its lines, are made of this.
+fn code_text_size() -> f32 {
+    CODE * crate::code_look::share()
+}
 /// How big the title of a row of what the agent did is, and the small print under and beside the rows, in the Thread. A row of a tool is the size of the prose, 15: Cursor sets both by the
 /// one size of its conversation, and the row stands on the same line of 24 there (its box here is 26, `rich::TOOL_BOX`, a point of room over the line and a point under it). The small print
 /// has the two sizes of Cursor's own scale that the Thread uses: `THREAD_META`, its `base`, 13, for what a card's rows count and what a turn says of its time, and `THREAD_SMALL`, its
@@ -2153,3 +2157,7 @@ mod tests;
 // What a path with a drive or backslashes is in the words of a Thread (the object of a row, the files that the field offers, what a command says of itself, where `Always allow` is given for an edit).
 #[cfg(test)]
 mod windows_path_words_tests;
+
+// The size that the code of a Thread is drawn at (`font.code_size`): the one it always was, and the lines of a command's well that are made of it.
+#[cfg(test)]
+mod code_size_tests;

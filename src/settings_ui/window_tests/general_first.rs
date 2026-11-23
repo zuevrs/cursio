@@ -10,8 +10,8 @@ use super::*;
 /// The four rows, in the order General draws them.
 const THE_FOUR: [&str; 4] = ["New tab opens", "Show app icon", "Open Cursio at login", "Keep the Mac awake"];
 
-/// The rows that General draws now: the four, and after them the row `Display language` (his A1062f, `language_row.rs`), the one row that is no part of the move from Appearance.
-const GENERAL: [&str; 5] = ["New tab opens", "Show app icon", "Open Cursio at login", "Keep the Mac awake", "Display language"];
+/// The rows that General draws now: the four, and after them the row `Display language` (his A1062f, `language_row.rs`) and the switch `Hide emails and custom model names` (`hide_private`), the two rows that are no part of the move from Appearance.
+const GENERAL: [&str; 6] = ["New tab opens", "Show app icon", "Open Cursio at login", "Keep the Mac awake", "Display language", "Hide emails and custom model names"];
 
 /// What a script presses for each of them, and none is a name that Appearance still draws.
 const THEIR_CONTROLS: [&str; 4] = ["settings-new-tab", "app-icon-dock-and-menu-bar", "login-item", "keep-awake-off"];
@@ -46,12 +46,13 @@ fn the_settings_open_on_general_so_that_going_there_is_no_visit_and_going_to_app
 // MENDED to the new fact (`pack_wv_set_sound_keys_1122`, item 5): General has a second card after the four, `Ask first` (`ask_first_rows.rs`), so the four are the first four rows and no
 // longer the only ones.
 #[gpui_kit::test]
-fn general_has_the_four_rows_in_one_group_under_startup_and_the_language_row_after_them_and_then_the_card_ask_first(cx: &mut TestAppContext) {
+fn general_has_the_four_rows_in_one_group_under_startup_and_the_language_row_and_the_switch_for_a_screen_share_after_them_and_then_the_card_ask_first(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     let (titles, head) = rows_of(cx, handle, &view, Page::General);
     assert_eq!(head, Some("Startup"), "the word over the rows is the one they had on Appearance");
     // Mended to the new fact (his A1062f): the row `Display language` stands after the four, in the same group.
-    assert_eq!(titles[..GENERAL.len()], GENERAL, "the rows of General, in the order they were read on Appearance, and the language after them");
+    // MENDED to the new fact (`hide_private`, his screen share): the switch `Hide emails and custom model names` is the last row of that group, after the language.
+    assert_eq!(titles[..GENERAL.len()], GENERAL, "the rows of General, in the order they were read on Appearance, the language and the switch for a screen share after them");
     // Each control is drawn and named as it was, so that a script presses what it pressed.
     let boxes = drawn(cx, handle);
     for name in THEIR_CONTROLS {
@@ -77,7 +78,8 @@ fn appearance_has_none_of_the_four_and_its_search_is_not_given_them_and_general_
     }
     // MENDED to the new fact (item 5): the four stand first; the card `Ask first` that follows them is the search's too.
     // Mended to the new fact (his A1062f): the search is given the row `Display language` after the four, as the page has it.
-    assert_eq!(planned_general[..GENERAL.len()], GENERAL, "the search is given the four under General, and the language after them, in the order the page has them");
+    // MENDED to the new fact (`hide_private`): the switch for a screen share is planned after the language, as the page has it.
+    assert_eq!(planned_general[..GENERAL.len()], GENERAL, "the search is given the four under General, the language and the switch for a screen share after them, in the order the page has them");
     // Appearance is shorter by what left it, and has no `Startup` word.
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {

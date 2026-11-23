@@ -122,6 +122,16 @@ pub(super) fn green(theme: Theme) -> gpui_kit::Hsla {
     legible_on(theme.ok, pane(theme), theme)
 }
 
+/// The colour of the `+` of a count of lines, as words on the pane: the green of the look, or what the setting `diff_colours` chose for a line that was added.
+pub(super) fn diff_plus(theme: Theme) -> gpui_kit::Hsla {
+    legible_on(theme.diff_add(), pane(theme), theme)
+}
+
+/// The colour of the minus of a count of lines, as words on the pane: the red of the look, or what `diff_colours` chose for a line that was taken away.
+pub(super) fn diff_minus(theme: Theme) -> gpui_kit::Hsla {
+    legible_on(theme.diff_del(), pane(theme), theme)
+}
+
 /// What the field is, as one colour: its fill over the pane (`Theme::field_ground`, which the ring of the keyboard is held to 3 : 1 on
 /// too, so that the theme's surface and this one are one definition). What is written in the field and on its pills is read on it.
 pub(super) fn field_ground(theme: Theme) -> gpui_kit::Hsla {
@@ -1603,7 +1613,7 @@ pub(super) fn code_lines(plan: &CodePlan) -> Vec<Div> {
         .iter()
         .map(|line| {
             div()
-                .h(px(CODE * 1.55))
+                .h(px(code_text_size() * 1.55))
                 .when_some(line.tint, |this, tint| this.bg(tint))
                 .child(StyledText::new(line.text.clone()).with_highlights(line.runs.iter().cloned()))
         })
@@ -1618,8 +1628,8 @@ fn wrapped_code_lines(plan: &CodePlan) -> Vec<Div> {
         .map(|line| {
             div()
                 .w_full()
-                .min_h(px(CODE * 1.55))
-                .line_height(px(CODE * 1.55))
+                .min_h(px(code_text_size() * 1.55))
+                .line_height(px(code_text_size() * 1.55))
                 .when_some(line.tint, |this, tint| this.bg(tint))
                 .child(StyledText::new(line.text.clone()).with_highlights(line.runs.iter().cloned()))
         })
@@ -1711,7 +1721,7 @@ pub(super) fn code_inside(lang: &str, code: &str, id: usize, theme: Theme, mono:
     let lines = if wrap_lines() {
         // Where the settings say that long lines wrap, the lines are one box as wide as the room and a long line is set over more rows: nothing goes on past the edge, so no scroller.
         named(
-            div().w_full().min_w_0().px(px(CODE_PAD_X)).py(px(CODE_PAD_Y)).font_family(mono.clone()).text_size(px(CODE)).text_color(text).children(wrapped_code_lines(&plan)),
+            div().w_full().min_w_0().px(px(CODE_PAD_X)).py(px(CODE_PAD_Y)).font_family(mono.clone()).text_size(px(code_text_size())).text_color(text).children(wrapped_code_lines(&plan)),
             move || format!("chat-block-lines-{id}"),
         )
         .into_any_element()
@@ -1725,7 +1735,7 @@ pub(super) fn code_inside(lang: &str, code: &str, id: usize, theme: Theme, mono:
                     .px(px(CODE_PAD_X))
                     .py(px(CODE_PAD_Y))
                     .font_family(mono.clone())
-                    .text_size(px(CODE))
+                    .text_size(px(code_text_size()))
                     .text_color(text)
                     .whitespace_nowrap()
                     .children(code_lines(&plan)),

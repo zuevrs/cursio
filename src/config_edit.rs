@@ -694,6 +694,24 @@ pub enum Pick {
     /// Whether the card that lists what the next key does stands while a prefix or the first chord of a sequence is waited for (`chain_hints`,
     /// `workspace/chain_hint.rs`).
     ChainHints(bool),
+    /// Whether the window moves less (`reduce_motion`): all three words are written, `auto` too, so that a press that goes back and forth changes one key in place.
+    ReduceMotion(config::ReduceMotion),
+    /// The colours that a change is drawn in (`diff_colours`): all three words are written, `standard` too, for the same reason.
+    DiffColours(config::DiffColours),
+    /// How much of the desktop shows through the Glass (`glass_amount`): the steps, as the stepper of the row goes (`GlassAmount::snapped` keeps a number that the file would not read in range).
+    GlassAmount(i32),
+    /// Whether the text of a pane is drawn one or two weights lighter than `font.weight` says (`font.thin`).
+    FontThin(config::Thin),
+    /// Whether the window hides an email address and the name of a model of the person's own, for a screen share (`hide_private`).
+    HidePrivate(bool),
+    /// The family that code, a diff and a previewed file are set in (`font.code_family`): empty is the family of the panes again.
+    FontCodeFamily(String),
+    /// How large that code is drawn, in per cent of what it always was (`font.code_size`): a whole number, as the stepper of the row goes.
+    FontCodeSize(f32),
+    /// The family that the words of the window are drawn in (`ui_font`): empty is the system's own again.
+    UiFont(String),
+    /// The order of the buttons in the head and in the foot of the list of the vertical tabs (`list_buttons`): both words are written, `standard` too, so that a press that goes back and forth changes one key in place.
+    ListButtons(config::ListButtons),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -1172,6 +1190,15 @@ impl Pick {
             Pick::ShowIgnoredFiles(on) => one("", "show_ignored_files", Setting::Bool(*on)),
             Pick::MergeDropAgentLine(on) => one("", "merge_drop_agent_line", Setting::Bool(*on)),
             Pick::ChainHints(on) => one("", "chain_hints", Setting::Bool(*on)),
+            Pick::ReduceMotion(motion) => one("", "reduce_motion", Setting::Text(motion.word().to_string())),
+            Pick::DiffColours(choice) => one("", "diff_colours", Setting::Text(choice.word().to_string())),
+            Pick::GlassAmount(steps) => one("", "glass_amount", Setting::Int(i64::from(config::GlassAmount::snapped(i64::from(*steps)).0))),
+            Pick::FontThin(how) => one("font", "thin", Setting::Text(how.word().to_string())),
+            Pick::HidePrivate(on) => one("", "hide_private", Setting::Bool(*on)),
+            Pick::FontCodeFamily(family) => one("font", "code_family", Setting::Text(family.clone())),
+            Pick::FontCodeSize(percent) => one("font", "code_size", Setting::Int(percent.round() as i64)),
+            Pick::UiFont(family) => one("", "ui_font", Setting::Text(family.clone())),
+            Pick::ListButtons(order) => one("", "list_buttons", Setting::Text(order.word().to_string())),
         }
     }
 

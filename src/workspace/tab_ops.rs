@@ -559,8 +559,18 @@ impl Workspace {
     // ---- naming and moving tabs -------------------------------------------
 
     /// What a tab says: the name it was given, or else what runs in it and
-    /// the folder it is in.
+    /// the folder it is in. While the window hides what is private (`hide_private`) every email address in either is a mask: this is what is drawn, and
+    /// `tab_label_plain` is what the tab is called, which a rename starts from and a record keeps.
     pub(super) fn tab_label(&self, ix: usize, cx: &gpui_kit::App) -> (String, Option<String>) {
+        let (name, folder) = self.tab_label_plain(ix, cx);
+        if !self.config.hide_private {
+            return (name, folder);
+        }
+        (crate::privacy::hide_emails(&name).into_owned(), folder.map(|folder| crate::privacy::hide_emails(&folder).into_owned()))
+    }
+
+    /// What a tab says, as it is: the name it was given, or else what runs in it and the folder it is in.
+    pub(super) fn tab_label_plain(&self, ix: usize, cx: &gpui_kit::App) -> (String, Option<String>) {
         let Some(tab) = self.tabs.get(ix) else {
             return Default::default();
         };
@@ -599,7 +609,7 @@ impl Workspace {
         }
         // One at a time.
         self.finish_rename(true, false, window, cx);
-        let current = self.tab_label(ix, cx).0;
+        let current = self.tab_label_plain(ix, cx).0;
         self.select_tab_at(ix, window, cx);
 
         let theme = self.theme;
@@ -967,7 +977,7 @@ impl Workspace {
         // tab that comes back begins a new Thread and does not ask the agent for a session that is not there (`reopen_closed_tab`).
         let silent = resume.as_ref().is_some_and(|(_, _, chat)| *chat) && terminal.chat().is_some_and(|log| !super::carry_on::thread_spoken(log));
         Some(ClosedTab {
-            title: self.tab_label(ix, cx).0,
+            title: self.tab_label_plain(ix, cx).0,
             name: tab.name.clone(),
             mark: pane.mark.text(),
             pinned: tab.pinned,

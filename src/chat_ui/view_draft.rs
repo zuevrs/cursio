@@ -107,6 +107,23 @@ impl ChatView {
         }
     }
 
+    /// The family and the size that the code of this Thread is set in (`font.code_family`, `font.code_size`), as the window tells every open Thread when either changes.
+    /// Every row is laid out by the size of its code and the list keeps the height that it measured, so every row is measured again (as `set_column_look` does).
+    pub fn set_code_look(&mut self, mono: SharedString, percent: f32, cx: &mut Context<Self>) {
+        crate::code_look::set(percent);
+        self.states.update(cx, |states, cx| states.set_mono(mono.clone(), cx));
+        self.mono = mono;
+        let rows = self.list.read(cx).item_count();
+        self.list.update(cx, |list, cx| list.remeasure_items(0..rows, cx));
+        cx.notify();
+    }
+
+    /// The family that the code of this Thread is set in now.
+    #[cfg(test)]
+    pub fn mono(&self) -> &SharedString {
+        &self.mono
+    }
+
     pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
         let changed = self.theme != theme;
         self.theme = theme;

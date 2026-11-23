@@ -1290,7 +1290,7 @@ fn code_block(lines: &[Detail], most: usize, theme: Theme, mono: &SharedString) 
         .overflow_hidden()
         .tone(&theme, Tone::Sunken)
         .font_family(mono.clone())
-        .text_size(px(CODE))
+        .text_size(px(code_text_size()))
         .line_height(relative(1.45))
         .children(lines.iter().filter(|line| !matches!(line, Detail::At(_))).take(most).map(|line| {
             let (mark, text, color, fill) = match line {
@@ -1298,8 +1298,8 @@ fn code_block(lines: &[Detail], most: usize, theme: Theme, mono: &SharedString) 
                 Detail::At(_) => (" ", String::new(), dim, None),
                 Detail::Output(text) => (" ", drawn_line(text), theme.text, None),
                 Detail::File(path) => ("\u{2022}", drawn_line(path), dim, None),
-                Detail::Added(text) => ("+", drawn_line(text), theme.text, Some(mix(well, theme.ok, 0.18))),
-                Detail::Removed(text) => ("\u{2212}", drawn_line(text), theme.text, Some(mix(well, theme.danger, 0.18))),
+                Detail::Added(text) => ("+", drawn_line(text), theme.text, Some(mix(well, theme.diff_add(), theme.diff_wash(0.18)))),
+                Detail::Removed(text) => ("\u{2212}", drawn_line(text), theme.text, Some(mix(well, theme.diff_del(), theme.diff_wash(0.18)))),
                 Detail::Same(text) => (" ", drawn_line(text), dim, None),
                 Detail::Skip(_) | Detail::More(_) | Detail::Left(_) | Detail::Cut { .. } => ("\u{2026}", super::rows::gap_words(line).unwrap_or_default(), dim, None),
                 Detail::Exit(code) => (" ", tr_f!("exit {code}", code = code), legible_on(theme.danger, well, theme), None),

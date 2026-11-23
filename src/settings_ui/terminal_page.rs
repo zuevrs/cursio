@@ -123,6 +123,30 @@ pub(super) const THICKEN: (&str, &str) = (
     tr_const!("Adds a second stroke: light is a quarter pixel, strong is half"),
     "font thicken thicker bolder heavier stroke embolden weight thin text fat retina screen light strong off font-thicken ghostty",
 );
+/// What the row `Thinner text` says under its title (`font.thin`), and what the search matches it against: the other way from `Thicker text`, a lighter weight of the family where it has one. The sentence
+/// is one line with no full stop, as the rows beside it have.
+pub(super) const THIN: (&str, &str) = (
+    tr_const!("Light and strong draw a lighter weight, where the font has one"),
+    "font thin thinner lighter thin strokes smoothing antialiasing anti-aliasing text weight fine hairline retina screen light strong off font-thin iterm",
+);
+/// What the two rows of the code say under their titles (`font.code_family`, `font.code_size`), and what the search matches them against: the code of a Thread, its diffs and the files that are
+/// previewed, which are set in the panes' font and at the size they have always had until a person says otherwise. Each sentence is one line with no full stop, as the rows beside them have.
+pub(super) const CODE_FONT: (&str, &str) = (
+    tr_const!("Code in a Thread, diffs and file previews; the panes\u{2019} font unless set"),
+    "code font family typeface monospace thread threads diff diffs preview previews file files block blocks listing different from the terminal font jetbrains fira",
+);
+pub(super) const CODE_SIZE: (&str, &str) = (
+    tr_const!("A share of the usual size; 100% changes nothing"),
+    "code size bigger smaller larger text zoom percent thread threads diff diffs preview previews file files block blocks",
+);
+/// What the row `Interface font` says under its title (`ui_font`), and what the search matches it against: the words of the window (the menus, the lists, the settings and the tabs), whose family the
+/// system chooses until a person names one. The sentence is one line with no full stop, as the rows beside it have.
+pub(super) const INTERFACE_FONT: (&str, &str) = (
+    tr_const!("The words of the window, not the panes"),
+    "interface window ui font family typeface text words menus lists labels sans serif system segoe inter roboto helvetica different from the terminal font",
+);
+/// How far a press on the code size's arrows moves it, in per cent.
+const CODE_STEP: f32 = 10.0;
 /// How far a press on the cell width's arrows moves it, in per cent.
 const CELL_STEP: f32 = 5.0;
 
@@ -278,6 +302,11 @@ pub(super) const MODEL_ROWS_WORDS: &str =
     "model under threads thread rows list second line agent name claude codex sonnet opus haiku vertical tabs sessions panel show hide quiet one more line";
 /// What the row says under its title: where the line stands.
 pub(super) const MODEL_ROWS_ABOUT: &str = tr_const!("The agent and its model under the name, in the tab list and in Sessions");
+/// What the search is matched against for the row `Button order` (`list_buttons`), beside its title.
+pub(super) const LIST_BUTTONS_WORDS: &str =
+    "button order buttons list head foot sidebar tabs vertical turn round reverse reversed standard mirror swap flip search hide funnel plus new tab menu left right";
+/// What the row says under its title: what moves.
+pub(super) const LIST_BUTTONS_ABOUT: &str = tr_const!("Turns round the buttons at the head and foot of the list");
 
 /// The line under `Menu bar icon`, in the words of the system (`os_words::system_words`): the Mac's Option-click on the icon, which shows or hides the window at once (`statusbar.rs`),
 /// and on a PC, where the icon stands in the tray (`tray.rs`, `build300_win_long_tail_window_place`), what the icon does there. The page and the index of its search both read this, so
@@ -325,6 +354,26 @@ pub(super) const TINT_WITH_THEME_WORDS: &str = "tint with theme colour color col
 pub(super) const TEXT_SMOOTHING_ABOUT: &str = tr_const!("Thinner draws pale text lighter on a dark look, from the next start");
 pub(super) const TEXT_SMOOTHING_WORDS: &str =
     "text smoothing font smoothing antialiased antialiasing system thinner thin lighter weight bold bolder heavy thick stroke strokes dark look pale light text blurry crisp mac macos retina applefontsmoothing cursor";
+/// What the row `Reduce motion` says under its title (`reduce_motion`, a key that the file had before the page had a row for it), one short line as the rows beside it have: what On does to
+/// the tabs and the panels, and that Automatic is the system's own word. The page's row and the search's table share them.
+pub(super) fn reduce_motion_about() -> &'static str {
+    tr!("On changes tabs and panels at once")
+}
+pub(super) const REDUCE_MOTION_WORDS: &str = "reduce motion animations animation animate tabs panels panes glide gliding slide hop fade movement less motion still instant off on automatic system accessibility";
+/// What the row `Diff colours` says under its title (`diff_colours`), one short line as the rows beside it have: what the two other choices are for. The page's row and the search's table
+/// share them, and the words are those a person who cannot tell a green from a red, or wants the marks louder, looks for them by.
+pub(super) fn diff_colours_about() -> &'static str {
+    tr!("Colours of added and removed lines")
+}
+/// What the row `Glass amount` says under its title (`glass_amount`), one short line: which way the plus goes, since the number alone does not say. The page's row and the search's table share
+/// it, and the words are those a person who finds the Glass too clear or too solid looks for it by.
+pub(super) fn glass_amount_about() -> &'static str {
+    tr!("Plus lets more of the desktop through")
+}
+pub(super) const GLASS_AMOUNT_WORDS: &str =
+    "glass amount transparency transparent translucent translucency see through show through blur blurred frosted clear solid opaque desktop wallpaper behind acrylic vibrancy more less plus minus level opacity";
+pub(super) const DIFF_COLOURS_WORDS: &str =
+    "diff colours colors changes added removed deleted green red plus minus colour blind colourblind colorblind deuteranopia protanopia tritanopia red green blue orange high contrast accessibility lines review";
 /// What the row `Empty Thread background` says under its title, and what the search matches it against (`design30_thread_glyph_field`, b2636): the page's row and the
 /// search's table share them. The line says what the row is for, in the page's one sentence: no full stop, no more than 72 letters. The words are those of the five choices (the
 /// field of glyphs, Plain, Aurora, Dot grid and Dusk) and those a person looks for a backdrop by, and the old title's own (`thread background`).
@@ -417,6 +466,34 @@ impl SettingsView {
             Pick::FontSmoothing,
             cx,
         );
+        // Whether the tabs, the panels and the rest glide or change at once (`reduce_motion`): the system's own word, or On and Off over it.
+        let reduce_motion = self.segments(
+            "reduce-motion",
+            &[(tr!("Automatic"), config::ReduceMotion::Auto), (tr!("On"), config::ReduceMotion::On), (tr!("Off"), config::ReduceMotion::Off)],
+            config.reduce_motion,
+            Pick::ReduceMotion,
+            cx,
+        );
+        // The colours that an added line and a removed line are drawn in (`diff_colours`): the green and the red of the look, a pair that stays two colours without them, or marks that read further.
+        let diff_colours = self.segments(
+            "diff-colours",
+            &[
+                (tr!("Standard"), config::DiffColours::Standard),
+                (tr!("Colour-blind"), config::DiffColours::ColourBlind),
+                (tr!("High contrast"), config::DiffColours::HighContrast),
+            ],
+            config.diff_colours,
+            Pick::DiffColours,
+            cx,
+        );
+        // How much of the desktop shows through the Glass (`glass_amount`): a step down and a step up, with `0` the Glass as it was between them.
+        let glass_amount = self.stepper(
+            "glass-amount",
+            config.glass_amount.shown(),
+            (config.glass_amount.0 > config::GlassAmount::LEAST).then(|| Pick::GlassAmount(config.glass_amount.stepped(false).0)),
+            (config.glass_amount.0 < config::GlassAmount::MOST).then(|| Pick::GlassAmount(config.glass_amount.stepped(true).0)),
+            cx,
+        );
         let ui_scale = self.stepper(
             "ui-scale",
             format!("{}%", config.ui_scale.0),
@@ -438,6 +515,8 @@ impl SettingsView {
             Pick::PaneStyle,
             cx,
         );
+        // The family that the words of the window are drawn in (`ui_font`): the system's own, or one of the families of this machine's short list that are installed.
+        let interface_font = self.interface_font_select(cx);
         let buttons = div().flex().items_center().gap(px(controls::SM)).children(
             [("customize-bar-buttons", tr!("Top bar\u{2026}"), crate::chrome_buttons::Place::Bar), ("customize-pane-buttons", tr!("Pane head\u{2026}"), crate::chrome_buttons::Place::Pane)]
                 .map(|(name, label, place)| {
@@ -478,6 +557,14 @@ impl SettingsView {
             cx,
         );
         let model_rows = self.switch("model-under-threads", config.list_rows.shows_model(), model_rows_pick, cx);
+        // The order of the buttons in the head and in the foot of the list (`list_buttons`): as they have always stood, or turned round.
+        let list_buttons = self.segments(
+            "list-buttons",
+            &[(tr!("Standard"), config::ListButtons::Standard), (tr!("Reversed"), config::ListButtons::Reversed)],
+            config.list_buttons,
+            Pick::ListButtons,
+            cx,
+        );
         // What a tab says of itself: one switch for each fact, saved as the list `tab_facts`.
         let shown = config.tab_facts;
         let details = div().flex().items_center().gap(px(controls::LG)).children(
@@ -533,6 +620,9 @@ impl SettingsView {
             ),
             // Beside Density, and like it a choice of two: how tall the head of a pane is. Below the controls that the scripts click unscrolled.
             self.row(tr!("Pane style"), tr!(PANE_STYLE_ABOUT), PANE_STYLE_WORDS, pane_style),
+            // The family of the words of the window (`ui_font`), the last row of the card: the text of the card is what these rows are about, and a row above Density would push the controls that the scripts click
+            // without scrolling down the page. It is a list under a chip, as every choice of more than three words is.
+            self.row(tr!("Interface font"), tr!(INTERFACE_FONT.0), INTERFACE_FONT.1, interface_font),
             // What was one card of twelve rows (`Tabs and menu bar`) is two, each under the word that says what its rows are for (build170 p1): the
             // icons and the list of the tabs. What happens when Cursio starts is the first card of General (build242). Light and Dark go before the
             // icons while Auto is the theme.
@@ -563,10 +653,15 @@ impl SettingsView {
             self.row(tr!("Bar when the list is away"), chrome_away_words(config.tabs == config::TabsLayout::Vertical), CHROME_AWAY_WORDS, chrome_away),
             // The line under a Thread's name, in the tab list and in Sessions: after the rows about the list (`list_rows`).
             self.row(tr!("Model under Threads"), tr!(MODEL_ROWS_ABOUT), MODEL_ROWS_WORDS, model_rows),
+            // The order of the buttons at the head and at the foot of the list (`list_buttons`): the last row of the card, after the rows about what the list shows and where it stands.
+            self.row(tr!("Button order"), tr!(LIST_BUTTONS_ABOUT), LIST_BUTTONS_WORDS, list_buttons),
             // The two interface styles, a picture of each (build119): a tall row that stands AFTER every row that a script clicks without scrolling
             // in a window 700 high (`what_the_scripts_click_on_the_appearance_page_is_where_they_look_for_it`), as the row `Pane style` does.
             Item::Heading(tr!("Window style")),
             self.row_chips(tr!("Interface style"), "", INTERFACE_STYLE_WORDS, interface_style),
+            // How much of the desktop shows through the Glass (`glass_amount`): under the two cards that say what the Glass is, before the rows that open lists (a row above the cards would push
+            // them down a page that the scripts of the suite read).
+            self.row(tr!("Glass amount"), glass_amount_about(), GLASS_AMOUNT_WORDS, glass_amount),
             // Two buttons, one for each list of Customize View; each puts the settings away and opens its list over the window.
             self.row(tr!("Buttons"), tr!(BUTTONS_ABOUT), BUTTONS_WORDS, buttons),
             // The editor of a colour scheme opens over the window the same way, the settings put away to let the window be its preview
@@ -580,6 +675,10 @@ impl SettingsView {
             self.row(tr!("Text contrast"), text_contrast_about(), TEXT_CONTRAST_WORDS, text_contrast),
             // Beside the contrast of the words, which it is a neighbour of (what the look does to the window), and before the import.
             self.row(tr!("Tint with theme"), tr!(TINT_WITH_THEME_ABOUT), TINT_WITH_THEME_WORDS, tint_with_theme),
+            // How much the window moves (`reduce_motion`, a key that only the file had): beside the other row that is for a person who finds the window hard on the eyes, after the rows that a script clicks.
+            self.row(tr!("Reduce motion"), reduce_motion_about(), REDUCE_MOTION_WORDS, reduce_motion),
+            // What a line that was added and a line that was taken away are drawn in (`diff_colours`): beside the other rows for a person who has trouble with the window's colours, after the rows that a script clicks.
+            self.row(tr!("Diff colours"), diff_colours_about(), DIFF_COLOURS_WORDS, diff_colours),
             // An action more than a setting: a group of its own, last.
             Item::Break,
             self.row(
@@ -1150,10 +1249,13 @@ impl SettingsView {
     pub(super) fn describe_cells(&self) -> String {
         let font = &self.config.font;
         format!(
-            "  cell: width {} ({:.0}%), thicker text {}\n",
+            "  cell: width {} ({:.0}%), thicker text {}\n  thinner text: {}\n  code: font {}, size {:.0}%\n",
             font.cell_width.word(),
             font.cell_width.approx_percent(font.size).round(),
             font.thicken.word(),
+            font.thin.word(),
+            if font.code_family.trim().is_empty() { "same as the panes" } else { font.code_family.trim() },
+            font.code_size,
         )
     }
 
@@ -1321,6 +1423,28 @@ impl SettingsView {
             Pick::FontThicken,
             cx,
         );
+        // The other way: the text drawn one or two weights lighter than the weight row says (`font.thin`).
+        let thin = self.segments(
+            "font-thin",
+            &[(tr!("Off"), config::Thin::Off), (tr!("Light"), config::Thin::Light), (tr!("Strong"), config::Thin::Strong)],
+            font.thin,
+            Pick::FontThin,
+            cx,
+        );
+        // The code of a Thread, its diffs and the files that are previewed, in a card of their own under the font: a list of families, and a size as a share of the usual one.
+        let code_font = self.code_font_select(&families, cx);
+        let code_percent = font.code_size.round();
+        let (least_code, most_code) = config::CODE_SIZES;
+        let code_stepper = named(
+            self.stepper(
+                "code-size",
+                format!("{code_percent:.0}%"),
+                (code_percent - CODE_STEP >= least_code - 0.001).then(|| Pick::FontCodeSize((code_percent - CODE_STEP).max(least_code))),
+                (code_percent + CODE_STEP <= most_code + 0.001).then(|| Pick::FontCodeSize((code_percent + CODE_STEP).min(most_code))),
+                cx,
+            ),
+            || "code-size".to_string(),
+        );
         vec![
             Item::Heading(tr!("Terminal font")),
             self.row(
@@ -1350,13 +1474,64 @@ impl SettingsView {
             ),
             self.row(tr!("Cell width"), tr!(CELL_WIDTH.0), CELL_WIDTH.1, width_stepper),
             self.row(tr!("Thicker text"), tr!(THICKEN.0), THICKEN.1, thicken),
+            // The other way, right after it: the text drawn lighter than its weight (`font.thin`).
+            self.row(tr!("Thinner text"), tr!(THIN.0), THIN.1, thin),
             Item::Block {
                 label: tr!("Fallback fonts"),
                 words: "font fallback symbols nerd powerline icons emoji missing glyph tofu terminal",
                 body: self.fallback_block(window, cx).into_any_element(),
             },
             Item::Block { label: tr!("Font preview"), words: "font preview sample terminal", body: self.font_preview().into_any_element() },
+            Item::Heading(tr!("Code, diffs and previews")),
+            self.row(tr!("Code font"), tr!(CODE_FONT.0), CODE_FONT.1, code_font),
+            self.row(tr!("Code size"), tr!(CODE_SIZE.0), CODE_SIZE.1, code_stepper),
         ]
+    }
+
+    /// The choice of the family that code is set in (`font.code_family`): the words that say it is the panes' own come first, then the families of the Family row, and the one that the file names when it is
+    /// not among them. The chip is `select-code-font` and each row of its list `code-font-WORD`.
+    fn code_font_select(&self, families: &[String], cx: &mut Context<Self>) -> AnyElement {
+        let named = self.config.font.code_family.trim().to_string();
+        let mut names: Vec<String> = families.to_vec();
+        if !named.is_empty() && !names.iter().any(|name| name.eq_ignore_ascii_case(&named)) {
+            names.insert(0, named.clone());
+        }
+        let lit = if named.is_empty() { 0 } else { 1 + names.iter().position(|name| name.eq_ignore_ascii_case(&named)).unwrap_or(0) };
+        let labels: Vec<SharedString> =
+            std::iter::once(SharedString::from(tr!("Same as the panes"))).chain(names.iter().map(|name| SharedString::from(name.clone()))).collect();
+        let picks: Vec<Pick> = std::iter::once(Pick::FontCodeFamily(String::new())).chain(names.iter().map(|name| Pick::FontCodeFamily(name.clone()))).collect();
+        let this = cx.entity();
+        let on_pick = move |at: usize, _: &mut Window, cx: &mut gpui_kit::App| {
+            if let Some(pick) = picks.get(at) {
+                let pick = pick.clone();
+                this.update(cx, |this, cx| this.pick(pick, cx));
+            }
+        };
+        let select = controls::select("code-font", labels, Some(lit), self.theme, on_pick).within(self.scroll.bounds()).stop(self.stop("code-font", cx));
+        div().flex_none().child(select).into_any_element()
+    }
+
+    /// The choice of the family that the words of the window are drawn in (`ui_font`): the system's own first, then the families of this machine's short list (`os_fonts::window_choices`) that are installed, and the
+    /// one that the file names when it is not among them. The list is short on purpose: a family of letters that are no words (a font of signs) would make the window, and this list, unreadable. The chip is
+    /// `select-interface-font` and each row of its list `interface-font-WORD`.
+    fn interface_font_select(&self, cx: &mut Context<Self>) -> AnyElement {
+        let named = self.config.ui_font.trim().to_string();
+        let mut names = crate::os_fonts::window_choices(crate::os_fonts::here(), &self.installed_names());
+        if !named.is_empty() && !names.iter().any(|name| name.eq_ignore_ascii_case(&named)) {
+            names.insert(0, named.clone());
+        }
+        let lit = if named.is_empty() { 0 } else { 1 + names.iter().position(|name| name.eq_ignore_ascii_case(&named)).unwrap_or(0) };
+        let labels: Vec<SharedString> = std::iter::once(SharedString::from(tr!("System"))).chain(names.iter().map(|name| SharedString::from(name.clone()))).collect();
+        let picks: Vec<Pick> = std::iter::once(Pick::UiFont(String::new())).chain(names.iter().map(|name| Pick::UiFont(name.clone()))).collect();
+        let this = cx.entity();
+        let on_pick = move |at: usize, _: &mut Window, cx: &mut gpui_kit::App| {
+            if let Some(pick) = picks.get(at) {
+                let pick = pick.clone();
+                this.update(cx, |this, cx| this.pick(pick, cx));
+            }
+        };
+        let select = controls::select("interface-font", labels, Some(lit), self.theme, on_pick).within(self.scroll.bounds()).stop(self.stop("interface-font", cx));
+        div().flex_none().child(select).into_any_element()
     }
 
     /// The field of the families that fill in for a glyph the font lacks, and which of them are installed.
@@ -1439,7 +1614,8 @@ impl SettingsView {
                 .collect(),
         ));
         // The number the panes ask the text system for (300, 400 and 500 for the three words, as `gpui_kit::FontWeight::LIGHT`, `NORMAL` and `MEDIUM` are).
-        let weight = gpui_kit::FontWeight(f32::from(font.weight.number()));
+        // The preview is what a pane draws, so it takes the weight the pane is drawn at, `thin` taken off it.
+        let weight = gpui_kit::FontWeight(f32::from(look.weight.number()));
         // The panes' own text is not scaled (a pane is drawn at the size the person chose for it, whatever the size of the
         // interface), so the sample of it is not either: its lengths are real ones, `scale::raw`, and not `px`.
         let sample = |text: &'static str| div().h(crate::scale::raw(line)).flex().items_center().whitespace_nowrap().child(text);

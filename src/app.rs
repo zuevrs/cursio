@@ -118,6 +118,8 @@ pub fn run() {
         crate::os_identity::tell_gpui(cx);
         // What the system says of contrast and transparency is read now, once; the file's word for motion is taken (`access.rs`).
         access::start(config.reduce_motion);
+        // What a screen share would show (`hide_private`) is read by the drawings from the app (`privacy::hidden`): told now, and again each time the file changes (`Shell::apply_config`).
+        cx.set_global(crate::privacy::Hidden(config.hide_private));
         // Windows' "Always show scroll bars" is read now, and again each time the window comes to the front (`Shell::activation_changed`).
         #[cfg(all(windows, not(feature = "offscreen")))]
         access::set_bars(cx.should_auto_hide_scrollbars());
@@ -224,7 +226,9 @@ pub fn run() {
         // Windows: what the system draws behind the window, from the build, the style and what the system says of see-through windows (`backdrop`). Solid on every other system.
         let behind = backdrop::chosen(config.interface_style);
         let look = theme::Theme::from_scheme(scheme);
-        theme::apply_component_theme(&(if glass { look.glassy() } else { look }).on(behind.backdrop()), cx);
+        // The family that the words of the window are drawn in, when the file names one (`ui_font`): it is kept, and the theme is painted with it.
+        theme::set_window_font(&config.ui_font, cx);
+        theme::apply_component_theme(&(if glass { look.glassy_with(crate::glass_style::strength().moved(config.glass_amount.0)) } else { look }).on(behind.backdrop()), cx);
         controls::tune(cx);
         theme::sync_scrollbar_motion(cx);
 

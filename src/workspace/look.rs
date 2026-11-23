@@ -22,6 +22,10 @@ pub(super) struct Look {
     /// The setting `tint_with_theme`: whether the colours of the look go on the surfaces of the window itself, or those stay Cursio's own under the panes
     /// that wear the look (`Theme::with_neutral_chrome`; b3480).
     pub(super) tint_with_theme: bool,
+    /// The setting `diff_colours`: the colours that a change is drawn in (`Theme::with_diff_colours`).
+    pub(super) diff_colours: crate::config::DiffColours,
+    /// The setting `glass_amount`: how much of the desktop shows through the Glass, in steps from the glass as it is (`Strength::moved`). It is read only while the window is glass.
+    pub(super) glass_amount: crate::config::GlassAmount,
     /// How long the last change of scheme took to put on the window.
     pub(super) took: Duration,
     /// The list of looks as the window last looked at it (when it was made, and at each `relook`): a look that this has and the list has not
@@ -38,6 +42,8 @@ impl Look {
             extended_palette: false,
             text_contrast: crate::config::TextContrast::Normal,
             tint_with_theme: true,
+            diff_colours: crate::config::DiffColours::Standard,
+            glass_amount: crate::config::GlassAmount::default(),
             took: Duration::ZERO,
             known: schemes::all(),
         };
@@ -60,6 +66,18 @@ impl Look {
     /// The setting `tint_with_theme` as a window is made: it is dressed in it from its first frame.
     pub(super) fn with_tint_with_theme(mut self, on: bool) -> Look {
         self.tint_with_theme = on;
+        self
+    }
+
+    /// The setting `diff_colours` as a window is made: it is dressed in it from its first frame.
+    pub(super) fn with_diff_colours(mut self, choice: crate::config::DiffColours) -> Look {
+        self.diff_colours = choice;
+        self
+    }
+
+    /// The setting `glass_amount` as a window is made: it is dressed in it from its first frame.
+    pub(super) fn with_glass_amount(mut self, amount: crate::config::GlassAmount) -> Look {
+        self.glass_amount = amount;
         self
     }
 
@@ -125,6 +143,12 @@ impl Look {
         crate::access::glass_on(self.glass)
     }
 
+    /// How much the glass lets through when the window is glass: the one that ships moved by the amount of the setting (`glass_amount`), and at `0` that glass itself. What the window is asked
+    /// for, whether or not it can wear it (`glassy`): a window that cannot keeps the amount for when it can.
+    pub(super) fn strength(&self) -> crate::glass_style::Strength {
+        crate::glass_style::strength().moved(self.glass_amount.0)
+    }
+
     /// The interface style the window is asked to wear: what the setting says, which is not always what is shown (`glassy`).
     pub(super) fn style(&self) -> InterfaceStyle {
         InterfaceStyle::of_glass(self.glass)
@@ -141,9 +165,10 @@ impl Look {
         if self.extended_palette {
             theme.term = theme.term.with_extended();
         }
-        let theme = if self.glassy() { theme.glassy() } else { theme };
-        // The words of the window at the contrast the setting asks come last, on the finished theme, so that `normal` is the look as it always was.
-        theme.on(self.backdrop()).with_text_contrast(self.text_contrast)
+        let theme = if self.glassy() { theme.glassy_with(self.strength()) } else { theme };
+        // The words of the window at the contrast the setting asks come last, on the finished theme, so that `normal` is the look as it always was. The colours of a change come after
+        // them, since the fill that `high_contrast` lays under a changed line is held to the words that the window then has.
+        theme.on(self.backdrop()).with_text_contrast(self.text_contrast).with_diff_colours(self.diff_colours)
     }
 
     /// What the system draws behind the window now, on Windows: the plan for the style asked for, this build of Windows and what the system says of see-through windows
@@ -421,6 +446,29 @@ impl Workspace {
         self.look.tint_with_theme = on;
         let scheme = schemes::find(self.theme.scheme).unwrap_or_else(|| schemes::default_for(self.theme.appearance));
         self.set_scheme(scheme, window, cx);
+    }
+
+    /// A change is drawn in these colours (`diff_colours`): the window is dressed again in the scheme it wears, as `set_text_contrast` does, so that the Thread, the lists of changes and the
+    /// settings are made again at once. Nothing else of the look moves.
+    pub fn set_diff_colours(&mut self, choice: crate::config::DiffColours, window: &mut Window, cx: &mut Context<Self>) {
+        if self.look.diff_colours == choice {
+            return;
+        }
+        self.look.diff_colours = choice;
+        let scheme = schemes::find(self.theme.scheme).unwrap_or_else(|| schemes::default_for(self.theme.appearance));
+        self.set_scheme(scheme, window, cx);
+    }
+
+    /// The desktop shows through the Glass by this amount (`glass_amount`): the window is dressed again in the scheme it wears, as `set_glass` does, so that the fills of the whole window are made
+    /// again at once. A window that is not glass keeps the amount for when it is.
+    pub fn set_glass_amount(&mut self, amount: crate::config::GlassAmount, window: &mut Window, cx: &mut Context<Self>) {
+        if self.look.glass_amount == amount {
+            return;
+        }
+        self.look.glass_amount = amount;
+        if self.look.glassy() {
+            self.dress_again(window, cx);
+        }
     }
 
     /// The window wears this style (`set_glass`, from the word the file or the settings gave).
