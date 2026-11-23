@@ -163,6 +163,12 @@ impl Workspace {
             Command::ChangeOptionKeyBehavior => cx.emit(WorkspaceEvent::OptionKey),
             Command::ChangeCursorBlinkInterval => cx.emit(WorkspaceEvent::CursorBlinkInterval),
             Command::ChangeCursorStyle => cx.emit(WorkspaceEvent::CursorStyle),
+            Command::ImportThread => self.import_thread(window, cx),
+            Command::ExportThread => {
+                if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {
+                    self.export_thread(id, window, cx);
+                }
+            }
             Command::Commit => self.ship_goto_message(window, cx),
             Command::Push => {
                 self.card_open(card::View::Changes, window, cx);

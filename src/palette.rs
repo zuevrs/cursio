@@ -571,6 +571,12 @@ pub enum Command {
     /// The file of ssh (`~/.ssh/config`, where each computer is said how it is reached) opens as text in the editor of the machine, made empty where there is none (b3581, Rex Beta's `Open SSH
     /// Configuration File`): the door that the block `SSH agent` of Settings, Computers has as a button. It has no key of its own.
     OpenSshConfig,
+    /// Opens a Thread that was saved as a file (`ExportThread` writes one) in a tab of its own: the dialog asks for the file, and what it holds is the Thread's rows with no agent in it
+    /// until one is chosen (this computer's: a window of another computer has none to go on with). It has no key of its own.
+    ImportThread,
+    /// Writes the Thread in front, where it has had something said in it, to a file whose place the dialog of the system asks for, as the line `Export Thread...` of the pane's head menu
+    /// does for its own pane; `ImportThread` opens the file again. It has no key of its own.
+    ExportThread,
 }
 
 impl Command {
@@ -782,6 +788,8 @@ impl Command {
         Command::QuickLook,
         Command::OpenSshConfig,
         Command::OpenDiagnostics,
+        Command::ImportThread,
+        Command::ExportThread,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -997,6 +1005,8 @@ impl Command {
             Command::JoinSession => tr_const!("Join a session..."),
             Command::OpenSubscriptions => tr_const!("Usage and limits"),
             Command::ChangeCursorStyle => tr_const!("Change cursor style"),
+            Command::ImportThread => tr_const!("Import Thread..."),
+            Command::ExportThread => tr_const!("Export Thread..."),
         }
     }
 
@@ -1264,6 +1274,8 @@ impl Command {
             | Command::ToggleOnlyOnline
             | Command::ChangeCursorStyle
             | Command::OpenSshConfig
+            | Command::ImportThread
+            | Command::ExportThread
             | Command::RestartShell => return None,
             Command::ToggleFullScreen => "toggle-full-screen",
             Command::ZoomPane | Command::UnzoomPane => "zoom-pane",
@@ -1577,6 +1589,8 @@ impl Command {
             Command::JoinSession => tr_const!("join attach second screen another terminal running session sessions shared server tmux persistent remote watch follow take over into open same"),
             Command::OpenSubscriptions => tr_const!("usage and limits subscriptions subscription plan plans limits limit usage used spend spent cost tokens quota claude codex five hour week month reset resets left remaining refresh agents account billing settings page"),
             Command::ChangeCursorStyle => tr_const!("cursor style shape block bar underline beam line box rounded auto program caret terminal"),
+            Command::ImportThread => tr_const!("import open load restore bring in file json saved chat conversation session thread from disk"),
+            Command::ExportThread => tr_const!("export save keep write download backup transcript file json chat conversation session thread to disk share send"),
         }
     }
 }
@@ -6177,3 +6191,6 @@ mod import_theme_file_tests;
 // `Open diagnostics`, the row of the key Shift-Command-comma: its words, its key and that it opens no list.
 #[cfg(test)]
 mod open_diagnostics_tests;
+// The palette's lines for a Thread as a file (`Import Thread...`): their words, and that they have no key and open no list.
+#[cfg(test)]
+mod thread_file_commands_tests;

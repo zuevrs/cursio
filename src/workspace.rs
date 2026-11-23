@@ -1156,6 +1156,13 @@ mod close_window_tests;
 mod diagnostics_door_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod import_door_tests;
+// `Import Thread...`: a file that was saved from a Thread opens in a tab of its own as a Thread with no agent in it, and the agent that is chosen goes on with it (`chat::thread_file`).
+mod thread_import;
+#[cfg(all(test, feature = "offscreen"))]
+mod thread_import_tests;
+// `Export Thread...`: the head menu and the palette ask the system for a place and write the Thread there, and what was written opens again as the same Thread.
+#[cfg(all(test, feature = "offscreen"))]
+mod thread_export_file_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
