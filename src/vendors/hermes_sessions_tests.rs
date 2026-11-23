@@ -3,9 +3,15 @@
 //! padding that a program of Python gives (`f"{title:<32} {workspace:<20} {active:<13} {id}"`: by characters). Its layout is that description and no saved copy of the real output, so what these
 //! tests pin is that a line that does not read cleanly is left out and counted, and never read wrongly. The programs that are run are scripts of the test's own, in a folder of its own.
 
-use super::hermes_sessions::{Row, Table, add_screen_sessions, parse, screen_sessions_in};
+use super::hermes_sessions::{Row, Table, parse};
+// What the tests that run a program use: they are for a Unix (a script of `sh`), so on Windows these have no user.
+#[cfg(unix)]
+use super::hermes_sessions::{add_screen_sessions, screen_sessions_in};
+#[cfg(unix)]
 use crate::asked::Said;
+#[cfg(unix)]
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
 /// A moment to read the Last Active words against: 2026-11-22 12:00:00 UTC.
@@ -243,6 +249,7 @@ fn asked_of(program: &Path) -> Option<Vec<String>> {
     Some(text.lines().map(str::to_string).collect())
 }
 
+#[cfg(unix)]
 fn within() -> Duration {
     crate::testkit::slack_for(Duration::from_secs(20))
 }
@@ -324,6 +331,7 @@ fn a_program_that_does_not_answer_in_time_is_ended_and_the_answer_is_given_witho
 
 // ---- adding them to what the protocol listed ----------------------------------------------------------------------------------------------
 
+#[cfg(unix)]
 fn said(n: u8, title: &str) -> Said {
     Said { agent: "Hermes Agent".into(), id: id(n), cwd: "/work/app".into(), title: Some(title.into()), at: Some(NOW - 5) }
 }

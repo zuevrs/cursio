@@ -142,7 +142,7 @@ fn a_row_that_answers_by_itself_tells_the_files_first_and_a_card_without_files_t
 #[gpui_kit::test]
 fn a_picture_that_is_pasted_in_the_field_is_a_file_of_the_answer_and_words_are_pasted_as_words(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = asked(cx, question(true, true, None));
-    // A paste is an action, and it runs after the update that asked for it: each paste is the end of one update and what it did is read in the next.
+    // A paste is an action: each paste is dispatched, and what it did is read in the next update (`dispatch_then_read`).
     cx.update_window(handle, |_, window, cx| {
         // The row for words has the keyboard: what is pasted there is the field's, unless it is a picture and nothing else.
         view.update(cx, |view, cx| view.ask_act(Act::Row(2), window, cx));
@@ -150,18 +150,15 @@ fn a_picture_that_is_pasted_in_the_field_is_a_file_of_the_answer_and_words_are_p
         let in_field = view.read(cx).ask.field.read(cx).focus.is_focused(window);
         assert!(in_field, "the row for words has put the keyboard in its field");
         cx.write_to_clipboard(ClipboardItem::new_string("some words".into()));
-        window.dispatch_action(Box::new(Paste), cx);
     })
     .unwrap();
-    cx.update_window(handle, |_, window, cx| {
+    dispatch_then_read(cx, handle, Box::new(Paste), |_, cx| {
         assert!(view.read(cx).ask.files.paths().is_empty(), "words on the clipboard are words");
         assert_eq!(view.read(cx).ask.field.read(cx).text(), "some words", "the words went into the field");
         let png = gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Png, vec![0x89, b'P', b'N', b'G', 1, 2, 3, 4]);
         cx.write_to_clipboard(ClipboardItem::new_image(&png));
-        window.dispatch_action(Box::new(Paste), cx);
-    })
-    .unwrap();
-    cx.update_window(handle, |_, window, cx| {
+    });
+    dispatch_then_read(cx, handle, Box::new(Paste), |window, cx| {
         let held = view.read(cx).ask.files.paths();
         assert_eq!(held.len(), 1, "the picture is a file of the answer: {held:?}");
         let name = Path::new(&held[0]).file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
@@ -169,6 +166,5 @@ fn a_picture_that_is_pasted_in_the_field_is_a_file_of_the_answer_and_words_are_p
         assert_eq!(view.read(cx).ask.field.read(cx).text(), "some words", "the picture is not words: the field is as it was");
         let drawn = drawn_again(window, cx);
         assert!(drawn.contains_key("chat-ask-file-0"), "{:?}", names_with(&drawn, "chat-ask"));
-    })
-    .unwrap();
+    });
 }

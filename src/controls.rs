@@ -1477,8 +1477,10 @@ pub fn stop_context(name: impl Into<SharedString>) -> gpui_kit::KeyContext {
 }
 
 /// The name of the stop that has the keyboard (`stop_context`, `key_stop`), when it is on one, from the innermost.
+/// It is read from the last frame that was drawn, and a window's first frame has none (GPUI indexes a tree that has no node), so asked from a render in that frame it says `None`.
 pub fn stop_here(window: &Window) -> Option<String> {
-    window.context_stack().iter().rev().find_map(|context| context.get("stop")).map(|name| name.to_string())
+    let stack = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| window.context_stack())).ok()?;
+    stack.iter().rev().find_map(|context| context.get("stop")).map(|name| name.to_string())
 }
 
 /// A clickable element made a stop of the Tab key: it keeps `handle` from one frame to the next (so that the keyboard stays on it), it is
@@ -1995,6 +1997,10 @@ mod dropdown_tests;
 #[cfg(test)]
 #[path = "controls/hover_fade_tests.rs"]
 pub(crate) mod hover_fade_tests;
+// `stop_here` asked while the first frame of a window is drawn, when no frame stands to be asked (b3765).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "controls/stop_first_frame_window_tests.rs"]
+mod stop_first_frame_window_tests;
 
 /// What the tests of the hit areas ask of a frame: the controls it drew under their names for the scripts (`probe::all`) that are under
 /// `HIT` in a side, as `name: width x height` lines, but the ones that `excused` names, each with the reason that it is not hit with
