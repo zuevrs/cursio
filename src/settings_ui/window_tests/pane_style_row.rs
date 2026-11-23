@@ -36,11 +36,14 @@ fn the_row_stands_right_after_density_and_a_press_picks_that_style_and_nothing_e
     // MENDED to the new fact (b2636, his tick): the row before it is called `Empty Thread background` now that it has five choices (the field of glyphs, Plain, Aurora, Dot grid
     // MENDED to the new fact (b2636): the same row is called `Empty Thread background` now that it has five choices (the field of glyphs, Plain, Aurora, Dot grid
     // and Dusk), and stands where it stood.
-    assert_eq!(
-        rows[rows.len() - 7..],
-        ["Interface style", "Buttons", "Scheme editor", "Empty Thread background", "Text contrast", "Tint with theme", "Import from another terminal"],
-        "{rows:?}"
-    );
+    // Since b2899 a Mac's page has the row `Text smoothing` (how pale text is drawn on a dark look) after `Text contrast`, in the same card and before the switch of b3480, for the same reason; another
+    // system has no such setting and no row, so the tail is the one the system has.
+    let mut tail = vec!["Interface style", "Buttons", "Scheme editor", "Empty Thread background", "Text contrast"];
+    if cfg!(target_os = "macos") {
+        tail.push("Text smoothing");
+    }
+    tail.extend(["Tint with theme", "Import from another terminal"]);
+    assert_eq!(rows[rows.len() - tail.len()..], tail[..], "{rows:?}");
     let (picked, _listening) = listen(cx, &view);
     touch(cx, handle, &view, "pane-style-compact");
     touch(cx, handle, &view, "pane-style-comfortable");

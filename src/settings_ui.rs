@@ -1883,6 +1883,7 @@ impl SettingsView {
         out.push_str(&format!("  pane style: {}\n", self.config.pane_style.word()));
         out.push_str(&format!("  text contrast: {}\n", self.config.text_contrast.word()));
         out.push_str(&format!("  tint with theme: {}\n", if self.config.tint_with_theme { "on" } else { "off" }));
+        out.push_str(&format!("  text smoothing: {}\n", self.config.font_smoothing.word()));
         out.push_str(&format!("  sound volume: {}\n", self.config.notifications.sound_volume.word()));
         // The word that the file has, and where it is a scene's key that the list holds no entry for (its plugin is off) that the Thread draws the first entry instead.
         let setting = &self.config.thread_background;
@@ -4297,6 +4298,11 @@ impl SettingsView {
                     None,
                 ),
                 ];
+                // The row `Text smoothing` is a Mac's, after `Text contrast` (the page's order, `terminal_page.rs`).
+                if cfg!(target_os = "macos") {
+                    let at = rows.iter().position(|(title, ..)| *title == tr!("Text contrast")).map_or(rows.len(), |row| row + 1);
+                    rows.insert(at, (tr!("Text smoothing"), tr!(terminal_page::TEXT_SMOOTHING_ABOUT).to_string(), terminal_page::TEXT_SMOOTHING_WORDS, None));
+                }
                 // The rows `Light` and `Dark` stand after the last row of the group (`Pane style`, beside Density) while Auto is chosen (`theme_pair.rs`).
                 let at = rows.iter().position(|(title, ..)| *title == tr!("Pane style")).map_or(rows.len(), |last| last + 1);
                 rows.splice(at..at, self.theme_pair_searchable());

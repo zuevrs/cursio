@@ -597,6 +597,8 @@ pub enum Pick {
     TextContrast(config::TextContrast),
     /// Whether the colours of the look are on the surfaces of the window itself (`tint_with_theme`, b3480): written both ways, as the other switches are.
     TintWithTheme(bool),
+    /// How a Mac draws pale text on a dark ground (`font_smoothing`, b2899): both words are written, `system` too, for the same reason as `text_contrast`'s.
+    FontSmoothing(config::FontSmoothing),
     /// The profile that a new Thread starts with (`default_profile`), by its name as it is written in the file; an empty name is none, and the key is taken out so
     /// that a file that never named one reads as before.
     DefaultProfile(String),
@@ -1039,6 +1041,7 @@ impl Pick {
             Pick::SoundVolume(volume) => one("notifications", "sound_volume", Setting::Text(volume.word().to_string())),
             Pick::TextContrast(contrast) => one("", "text_contrast", Setting::Text(contrast.word().to_string())),
             Pick::TintWithTheme(on) => one("", "tint_with_theme", Setting::Bool(*on)),
+            Pick::FontSmoothing(how) => one("", "font_smoothing", Setting::Text(how.word().to_string())),
             Pick::DefaultProfile(name) if name.trim().is_empty() => vec![Change::Unset { table: "", key: "default_profile" }],
             Pick::DefaultProfile(name) => one("", "default_profile", Setting::Text(name.trim().to_string())),
             Pick::LimitsLeft(on) => one("", "limits_left", Setting::Bool(*on)),

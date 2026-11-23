@@ -237,6 +237,9 @@ mod toast;
 // The window.
 #[cfg(feature = "gui")]
 mod access;
+// The weight of the window's text on a Mac, from the setting `font_smoothing` (b2899).
+#[cfg(feature = "gui")]
+mod font_smoothing;
 #[cfg(feature = "gui")]
 mod actions;
 #[cfg(feature = "gui")]

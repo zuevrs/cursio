@@ -70,6 +70,11 @@ pub fn run() {
         Ok("0") => false,
         _ => !scripted,
     };
+    // The weight of the window's text on a Mac (`font_smoothing`, b2899): the app's own preference is put in or taken out BEFORE the first glyph is drawn, since the text system reads it once. A scripted run
+    // is a test and writes nothing into the preferences of the system, which are the person's.
+    if !scripted {
+        crate::font_smoothing::apply(config.font_smoothing);
+    }
     // A server that could not be reached is told on the command line, and in the window as well (`Workspace::tell_no_server`): the person who opens Cursio from the Dock never sees
     // the line, and finds out that nothing is kept only when it is gone.
     let (session, no_server) = connect_or_inside(persistent, Session::connect);
