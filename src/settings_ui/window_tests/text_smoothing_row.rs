@@ -58,7 +58,7 @@ fn the_search_finds_the_row_by_what_a_person_who_finds_the_text_too_bold_would_t
         return;
     }
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
-    for query in ["text smoothing", "smoothing", "antialiased", "bolder", "too bold"] {
+    for query in ["text smoothing", "smoothing", "antialiased", "bolder", "heavy"] {
         cx.update_window(handle, |_, window, cx| {
             view.update(cx, |view, cx| {
                 // The field keeps what was typed before: each query is typed into an empty one.
