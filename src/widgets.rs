@@ -764,7 +764,8 @@ pub type MenuDismiss = Rc<dyn Fn(&mut Window, &mut App)>;
 /// A menu over the whole window: a card with the rows in it, put where it was
 /// asked for and kept inside the window, that takes the keyboard (`focus`) and
 /// lets it go when `dismiss` is told: by Esc, or by a click anywhere else.
-/// `keys` hears the other keys first.
+/// `keys` hears the other keys first. `foot` is a row that is laid under the rows across the whole of the card, not in the room that the rows keep round themselves: the line of keys
+/// that the lists have at their foot (`design::keys_line::foot`).
 #[allow(clippy::too_many_arguments)]
 pub fn menu_overlay(
     id: &'static str,
@@ -774,6 +775,7 @@ pub fn menu_overlay(
     width: f32,
     height: f32,
     rows: Vec<AnyElement>,
+    foot: Option<AnyElement>,
     keys: Option<MenuKeys>,
     dismiss: MenuDismiss,
     theme: Theme,
@@ -805,14 +807,15 @@ pub fn menu_overlay(
                 crate::probe::named(
                     card(theme)
                         .w(px(width))
-                        // A menu has the corners of a control, and its rows the small ones: they are 6 points in from its edge, and the
+                        // A menu has the corners of a popup, and its rows the small ones: they are 6 points in from its edge, and the
                         // edge of the design (one point inside the outline) is in that room.
-                        .rounded(px(design::R_CONTROL))
+                        .rounded(px(design::R_POPUP))
                         .edge(&theme, Tone::Floating)
                         // What is inside is not "anywhere else".
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-                        .child(div().flex().flex_col().p(px(6.0)).children(rows)),
+                        .child(div().flex().flex_col().p(px(6.0)).children(rows))
+                        .children(foot),
                     move || id.to_string(),
                 ),
                 id,

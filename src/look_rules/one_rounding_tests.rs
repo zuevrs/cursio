@@ -240,7 +240,15 @@ fn frames_of(path: &str, program: &str, reading: &Reading) -> Vec<Frame> {
         } else if chain.call("rounded").is_some() {
             value("rounded")
         } else {
-            chain.argument(&text, "elevated", 1).map(|step| vec![if step.contains("POP") { design::R_CONTROL } else { design::R_PANEL }])
+            chain.argument(&text, "elevated", 1).map(|step| {
+                vec![if step.contains(".popup()") {
+                    design::R_POPUP
+                } else if step.contains("POP") {
+                    design::R_CONTROL
+                } else {
+                    design::R_PANEL
+                }]
+            })
         };
         let height = value("h").or_else(|| value("size"));
         let pad = (|| {

@@ -59,6 +59,8 @@ pub const COMPLETIONS: &[Key] = &[CHOOSE, TAKE, CLOSE];
 pub const OFFERS: &[Key] = &[CHOOSE, TAKE_WITH_TAB, CLOSE];
 /// The keys of the file picking that stands over the tree of the Files panel.
 pub const FILES: &[Key] = &[CHOOSE, ADD_TO_PROMPT, BACK];
+/// The keys of the list of agents that something is to be sent to one of (its rows also take the digit that stands at their right).
+pub const PICK: &[Key] = &[CHOOSE, TAKE, CLOSE];
 
 /// The words of a line: each act as its key and its word, parted by a point.
 pub fn words(acts: &[Key]) -> String {

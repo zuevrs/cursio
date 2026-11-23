@@ -485,7 +485,7 @@ impl Render for SchedulesView {
         let rows = vec![self.head(cx), self.body(unix_now(), room, cx)];
         let this = cx.entity();
         let dismiss: widgets::MenuDismiss = Rc::new(move |_, cx| this.update(cx, |_, cx| cx.emit(SchedulesEvent::Close)));
-        popover_kit::overlay("schedules", &self.focus, (size.0 - WIDTH - 10.0, self.top), size, WIDTH, room + 60.0, rows, None, dismiss, theme)
+        popover_kit::overlay("schedules", &self.focus, (size.0 - WIDTH - 10.0, self.top), size, WIDTH, room + 60.0, rows, None, None, dismiss, theme)
     }
 }
 

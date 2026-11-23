@@ -1,5 +1,5 @@
 //! The frames that dock above the Thread's field and the arrival they share (build168, s9, from the study of surfaces `research39`): the ask card is a card of the table, with
-//! the ring and the tight shadow of one; the offers list and the selection bar are lists of step 1 with the corner of a control (the list was 14); a tray comes up eight points
+//! the ring and the tight shadow of one; the offers list is a list of step 1 with the corner of a popup (it was a control's, and a panel's 14 before) and the selection bar one with the corner of a control; a tray comes up eight points
 //! from clear, over 150 ms, and is where it is when it is done. Pure: the boxes are read from what they were told, no window.
 
 use crate::chat_ui::{ask_card, cursor, motion, view_offers};
@@ -24,12 +24,13 @@ fn the_ask_card_has_a_ring_and_the_shadow_of_a_card_in_every_scheme() {
     }
 }
 
-/// The offers list is a list of step 1: the corner of a control, 10 (it was a panel's 14), 4 round its rows, the tight shadow and the ring of 12 per cent.
+/// The offers list is a list of step 1 with the corner of a popup (`b3307`; it was a control's, and a panel's before): 4 round its rows, the tight shadow and the ring of 12 per cent.
+/// Mended to the new fact: it is drawn as the step it says it takes, `popup`.
 #[test]
-fn the_offers_list_is_a_list_of_step_one_with_the_corner_of_a_control_in_every_scheme() {
+fn the_offers_list_is_a_list_of_step_one_with_the_corner_of_a_popup_in_every_scheme() {
     for (name, theme) in themes() {
         let style = told(&mut view_offers::list_frame(&theme, 12.0));
-        assert_frame(&style, &theme, design::POP.list(), name);
+        assert_frame(&style, &theme, design::POP.list().popup(), name);
         assert_room(&style, (4.0, 4.0, 4.0, 4.0), name);
     }
 }

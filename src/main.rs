@@ -324,6 +324,9 @@ mod keymap;
 #[cfg(feature = "gui")]
 mod keys;
 mod layout;
+// The first window of a run plays the creature of the icon opening over itself (`launch_reveal.rs`, `b3308`).
+#[cfg(feature = "gui")]
+mod launch_reveal;
 #[cfg(feature = "gui")]
 mod lines;
 #[cfg(feature = "gui")]
@@ -345,6 +348,9 @@ mod notify;
 // The list of the notices of a window: what the foot line, the agents and the commands told (`workspace/notices_list.rs`, build240).
 #[cfg(feature = "gui")]
 mod notices;
+// The outline of the icon's creature, which the mark in the menu bar and the launch reveal both draw (`pebble.rs`, `b3308`).
+#[cfg(feature = "gui")]
+mod pebble;
 // The sound service of Windows, which plays the tones of `notify::tone` from memory (`build209`, n3).
 #[cfg(all(windows, feature = "gui"))]
 mod os_sound;
