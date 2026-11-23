@@ -7,6 +7,7 @@ use super::popover_kit::window;
 use super::*;
 use crate::config::AcpAgentConfig;
 use crate::deeplink::{Handed, Link, Refusal};
+use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::collections::BTreeSet;
 use std::time::Duration;
