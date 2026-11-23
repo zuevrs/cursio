@@ -567,6 +567,8 @@ mod tab_bounce_tests;
 mod tab_stack;
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_stack_tests;
+// What the strip keeps for a carried chip's band and the plate that glides to the picked tab (b3337, b3313).
+mod strip_moves;
 #[cfg(all(test, feature = "offscreen"))]
 mod idle_tabs_tests;
 // The number of a pane on the clipboard, as `cursio ps` prints it: the palette's command and the pane menu's line (`build105`, t5).
@@ -1279,6 +1281,15 @@ mod foot_narrow_window_tests;
 // Where the line that says what the window did stands (`notifications.position`, b3506): the foot of the middle of the panes, or one of five other places.
 #[cfg(all(test, feature = "offscreen"))]
 mod notice_position_tests;
+// A program's progress on the marks of the strip: the ring on its pane's card and the working dots of a program that cannot say how far (b3328).
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_progress_tests;
+// A carried tab stays with its row: the strip's chip and the list's pill are held by the band (b3337).
+#[cfg(all(test, feature = "offscreen"))]
+mod band_ghost_tests;
+// The plate that glides to the picked tab in the strip (b3313).
+#[cfg(all(test, feature = "offscreen"))]
+mod strip_plate_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -2318,6 +2329,8 @@ pub struct Workspace {
     /// bar's one menu has a line for each, and is built from here when it opens.
     bar_away: std::cell::RefCell<Vec<&'static str>>,
     chip_width: Rc<Cell<f32>>,
+    /// What the strip keeps for the band of a carried chip and for the plate of the picked tab (`strip_moves.rs`): in memory, never saved.
+    strip_moves: Rc<strip_moves::StripMoves>,
     files: FilesPanel,
     /// The browser: the page an agent drives, shown in the panes of the Browser kind (`browser_view::pane`).
     browser: browser_view::Browser,

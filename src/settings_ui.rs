@@ -131,6 +131,8 @@ pub(crate) mod switches;
 pub(crate) mod rows;
 // The two cards of the row Interface style, a live miniature of the window in each (build119).
 mod style_cards;
+// The picture of a tab's marks under the heading `Icons` of the Appearance page, which follows the rows under it (b3327).
+mod tab_icons_preview;
 // The agents that are here, as chips over the field of the agent of an Automation (build140, t2).
 mod schedule_agents;
 // The row `Scheme editor` of the Appearance page: the two buttons that open the sheet that edits a colour scheme (`build185_rex_theme_editor`).

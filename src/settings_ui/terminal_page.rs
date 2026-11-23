@@ -652,6 +652,8 @@ impl SettingsView {
             // icons and the list of the tabs. What happens when Cursio starts is the first card of General (build242). Light and Dark go before the
             // icons while Auto is the theme.
             Item::Heading(tr!("Icons")),
+            // One small picture of a tab's marks between the heading and the rows that choose them: it follows them as they change (b3327).
+            Item::Block { label: "", words: "", body: self.tab_icons_preview() },
             self.row(tr!("Agent icons"), tr!(AGENT_ICONS_ABOUT), AGENT_ICONS_WORDS, agent_icons),
             self.row(super::rail_page::COLOUR_ROW.0, super::rail_page::COLOUR_ROW.1, super::rail_page::COLOUR_ROW.2, tab_icon_colour),
             self.row(super::rail_page::SHELL_ROW.0, super::rail_page::SHELL_ROW.1, super::rail_page::SHELL_ROW.2, shell_icons),

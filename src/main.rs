@@ -373,6 +373,8 @@ mod proc_list;
 #[cfg(feature = "gui")]
 mod progress_bar;
 #[cfg(feature = "gui")]
+mod progress_ring;
+#[cfg(feature = "gui")]
 mod quick_entry;
 #[cfg(feature = "gui")]
 mod quick_entry_ui;

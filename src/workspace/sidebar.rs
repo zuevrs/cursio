@@ -246,9 +246,9 @@ pub(super) struct SidebarState {
     pub(super) foot_pill: foot_filter::Pill,
 }
 
-/// What the list keeps of its plate from one frame to the next. The list is drawn through `&self`, so it is kept in cells.
+/// What the list keeps of its plate from one frame to the next. The list is drawn through `&self`, so it is kept in cells. The strip of tabs keeps one the same way (`strip_moves.rs`).
 #[derive(Default)]
-struct PlateMemory {
+pub(super) struct PlateMemory {
     /// The plate as the last frame that drew the list left it.
     plate: Cell<Option<Plate>>,
     /// The pass of the window (`passes`) that frame was.
@@ -262,12 +262,12 @@ struct PlateMemory {
 
 impl PlateMemory {
     /// The window is drawn once more.
-    fn pass(&self) {
+    pub(super) fn pass(&self) {
         self.passes.set(self.passes.get() + 1);
     }
 
     /// The plate of this frame of the list: told where the row in front stands, it follows (`Plate::follow`) and is kept for the frame after.
-    fn step(&self, chosen: Option<(u64, Spot)>, now: Instant) -> Option<Plate> {
+    pub(super) fn step(&self, chosen: Option<(u64, Spot)>, now: Instant) -> Option<Plate> {
         let before = self.plate.get().filter(|_| self.drawn_in.get() + 1 >= self.passes.get());
         let plate = Plate::follow(before, chosen, now);
         self.plate.set(plate);
@@ -277,7 +277,7 @@ impl PlateMemory {
     }
 
     /// Whether the plate of this frame has some way to go: the row in front keeps the look of a row pointed at until it has come.
-    fn flying(&self) -> bool {
+    pub(super) fn flying(&self) -> bool {
         self.flying.get()
     }
 }
@@ -940,6 +940,7 @@ impl Workspace {
         self.forget_gone_wells();
         // The folds that have come to their end are let go: the frame after them is the list that the presses made.
         self.forget_fold_moves();
+        self.strip_moves.pass();
         let edge_before = std::mem::replace(&mut self.sidebar.laid_edge, panes_left);
         let Some(before) = self.sidebar.laid.replace(width) else {
             return;
@@ -1447,8 +1448,11 @@ impl Workspace {
                 this.on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                     this.click_tab(ix, event.modifiers(), event.click_count() >= 2, window, cx);
                 }))
-                .on_drag(carried, move |carried, grab, _, cx| {
-                    cx.new(|_| tab_hook::HookGhost::new(carried.label.clone(), theme, (f32::from(grab.x), f32::from(grab.y)), says.clone()))
+                .on_drag(carried, {
+                    let list = self.sidebar.scroll.clone();
+                    move |carried, grab, _, cx| {
+                        cx.new(|_| tab_hook::HookGhost::new(carried.label.clone(), theme, (f32::from(grab.x), f32::from(grab.y)), says.clone()).held_in(&list))
+                    }
                 })
                 .on_mouse_down(
                     MouseButton::Right,
@@ -1737,10 +1741,11 @@ impl Workspace {
             Some(carried) => {
                 let root = carried.root.clone();
                 let target = root.clone();
+                let list = self.sidebar.scroll.clone();
                 heading
                     .on_drag(carried, move |carried, grab, _, cx| {
                         let (label, grab) = (carried.label.clone(), (f32::from(grab.x), f32::from(grab.y)));
-                        cx.new(|_| tab_hook::HookGhost::new(label, theme, grab, Default::default()))
+                        cx.new(|_| tab_hook::HookGhost::new(label, theme, grab, Default::default()).held_in(&list))
                     })
                     // Every heading hears every move of the drag; the one that has the pointer is lit and the one that had it is not.
                     .on_drag_move::<project_move::DraggedProject>(cx.listener(move |this, event: &gpui_kit::DragMoveEvent<project_move::DraggedProject>, _, cx| {
