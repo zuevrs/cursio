@@ -657,3 +657,5 @@ mod tab_icon_tint_row;
 mod shell_ink_row;
 // The row `Tab icon count` of the card `Icons`: a number between two arrows, from one to five.
 mod tab_icon_count_row;
+// The switch `Pane glass` of the Appearance page: the page draws it and a press writes the one key.
+mod pane_glass_row;

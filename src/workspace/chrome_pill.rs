@@ -170,6 +170,16 @@ impl Chrome {
         self.corner.pill.is_up()
     }
 
+    /// Whether the last frame drew the buttons away at rest and the rule has no pill up: what a glance at the bar has to bring (`glance.rs`).
+    pub(super) fn is_away(&self) -> bool {
+        self.applies && !self.pill.is_up()
+    }
+
+    /// A key asked for a glance at the bar: the pill comes, and the glance holds it (`chrome_is_held`).
+    pub(super) fn glance(&mut self) {
+        self.pill.glance();
+    }
+
     /// How far in the pill was in the last frame (1 where the buttons are not hidden).
     #[cfg(test)]
     pub(super) fn shown(&self) -> f32 {
@@ -322,9 +332,9 @@ impl Workspace {
         design::GLASS_GUTTER + if sessions { HEADER_HEIGHT } else { design::pane_head().height } / 2.0
     }
 
-    /// Whether something belongs to the pill, so that it stays: the menu of one line that a right press on one of its buttons opens (`Hide this button`).
+    /// Whether something belongs to the pill, so that it stays: the menu of one line that a right press on one of its buttons opens (`Hide this button`), a glance that a key asked for (`glance.rs`).
     fn chrome_is_held(&self) -> bool {
-        self.sidebar.menu.is_some()
+        self.sidebar.menu.is_some() || self.bar_glance_holds()
     }
 
     /// The question of the rule for the pill, with what the window knows now.
@@ -407,6 +417,8 @@ impl Workspace {
 
     /// A button went down: a press anywhere but in the strip puts the pill away at once, and the title row of the list too. The press goes on to what is under it.
     fn hear_chrome_press(&mut self, at: Point<Pixels>, view: View, cx: &mut Context<Self>) {
+        // A press ends a glance at the bar, so that what it brought goes as the pill goes that the pointer brought (`glance.rs`).
+        self.end_the_bar_glance();
         let chrome = &mut self.sidebar.chrome;
         chrome.view = view;
         let place = Some(chrome_place(at, view));

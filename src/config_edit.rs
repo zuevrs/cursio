@@ -685,6 +685,8 @@ pub enum Pick {
     /// Where the tabs stand, the one choice of Settings (`config::TabsPlace`): `Top` and `Bottom` write `tabs = "horizontal"` and `strip_at`, `Left` and `Right` write
     /// `tabs = "vertical"` and `tabs_side`. The edge key of the other layout and `tabs_hide` are left as the file has them.
     TabsPlace(config::TabsPlace),
+    /// Whether each pane stands on a layer of glass of its own in the Glass look (`pane_glass`, `workspace/pane_glass.rs`): written both ways, as the other switches are.
+    PaneGlass(bool),
     /// Whether the window's width follows the tab list's (`window_follows_list`, `workspace/sidebar_width.rs`).
     WindowFollowsList(bool),
     /// Whether a scroll over the list of the tabs walks the tabs (`tabs_wheel`, `workspace/sidebar_wheel.rs`).
@@ -1243,6 +1245,7 @@ impl Pick {
                 };
                 vec![layout, Change::Set { table: "", key, value: Setting::Text(word.to_string()) }]
             }
+            Pick::PaneGlass(on) => one("", "pane_glass", Setting::Bool(*on)),
             Pick::WindowFollowsList(on) => one("", "window_follows_list", Setting::Bool(*on)),
             Pick::TabsWheel(on) => one("", "tabs_wheel", Setting::Bool(*on)),
             Pick::ComputersOnlyOnline(on) => one("", "computers_only_online", Setting::Bool(*on)),

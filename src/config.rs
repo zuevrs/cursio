@@ -5041,6 +5041,10 @@ pub struct Config {
     pub interface_style: InterfaceStyle,
     /// How much of the desktop shows through the Glass, in steps from `-4` to `4` (`GlassAmount`): `0`, the Glass as it always was, until the file says otherwise. It does nothing in the Classic style.
     pub glass_amount: GlassAmount,
+    /// Whether each pane's card stands on a layer of glass of its own, under the card, in the Glass look (`workspace/pane_glass.rs`): the layer has the card's size and corners and is tinted as the
+    /// window's glass is, so that each pane is a surface over the desktop and not only a wash over the one glass of the window. A Mac whose system has the liquid glass (macOS 26) draws it; there is
+    /// none elsewhere, in the Classic look, and while the panes move. Off unless the file says on.
+    pub pane_glass: bool,
     /// `never`, `auto` or `hidden`: whether the tabs hide until the pointer is at the edge where they stand (`auto`), or until a hand asks for them (`hidden`): the list of the vertical tabs at the left or the right edge
     /// (`workspace/sidebar_hide.rs`), the strip of the horizontal tabs at the top or the bottom (`workspace/strip_hide.rs`). `never` until the file says otherwise.
     pub tabs_hide: TabsHide,
@@ -5369,6 +5373,7 @@ impl Default for Config {
             tab_status: true,
             interface_style: InterfaceStyle::unsaid(),
             glass_amount: GlassAmount::default(),
+            pane_glass: false,
             tabs_hide: TabsHide::Never,
             tabs_side: TabsSide::Left,
             sidebar_text_size: None,
@@ -6034,6 +6039,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # each step up lets more of the desktop through (4 is the clear glass) and each step down lets less
 # through. It does nothing in the Classic style. Settings, Appearance has the row `Glass amount`.
 # glass_amount = 0
+# Whether each pane stands on a layer of glass of its own in the glass look: the size and
+# the corners of its card, over the glass that the window has (macOS 26 and later). Off:
+# the cards are washes over the window's one glass. A pane has none while it zooms, splits
+# or slides in, while the drawer of the list is over it, or when the fade of the panes that
+# are not in front has cleared its card.
+# pane_glass = false
 
 # Whether the window moves less: "auto" follows System Settings (Accessibility,
 # Display, Reduce motion), "on" and "off" are Cursio's own word over it. Read
@@ -11015,6 +11026,10 @@ mod dock_number_tests;
 
 #[cfg(test)]
 mod interface_style_tests;
+
+// The glass under each pane (the switch `pane_glass`): off unless the file says on.
+#[cfg(test)]
+mod pane_glass_tests;
 
 #[cfg(test)]
 mod tabs_hide_tests;

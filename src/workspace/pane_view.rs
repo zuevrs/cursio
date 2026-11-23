@@ -848,9 +848,10 @@ const MANAGER_ICON: f32 = 26.0;
 impl Workspace {
     /// Whether a menu or a card of this pane hangs from its head now: the pointer is on that and not on the head, so the head stays as it is meanwhile and what comes with the pointer
     /// on the head (its buttons, and the bar's that lie over it) is held drawn. It is also held whole while the setting `pane_head` is `always` and while a hand brought it back
-    /// (`head_is_shown_whole`).
+    /// (`head_is_shown_whole`). The key that shows the heads for a few seconds holds every pane's head the same way (`glance.rs`).
     pub(super) fn head_held_open(&self, id: PaneId) -> bool {
-        self.head_is_shown_whole(id)
+        self.heads_glance_holds()
+            || self.head_is_shown_whole(id)
             || self.pane_menu.as_ref().is_some_and(|menu| menu.pane == id)
             || panes::pane_hud_popover().is_some_and(|open| *open.key() == self.hud_key(id))
     }

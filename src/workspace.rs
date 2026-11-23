@@ -57,6 +57,10 @@ mod sidebar_width;
 mod sidebar_wheel;
 // The word `hidden` of `tabs_hide`: the tabs that no pointer brings (his A1046b).
 mod tabs_hidden;
+// A key that shows what the window hides at the top for a few seconds.
+mod glance;
+// The glass under each pane (the switch `pane_glass`): which panes have a layer of the system's glass of their own, and how clear.
+pub(crate) mod pane_glass;
 mod tab_ops;
 // What the switches of the card `Ask first` of Settings make a press ask: closing a program that runs, Unpin, Archive.
 mod ask_first;
@@ -1321,6 +1325,14 @@ mod tab_status_tests;
 // `tab_icon_count` (b3483) in a window: the strip, the list, the pinned chip and the overview's corner draw as many cards as it says, and `+N` for the rest.
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_icon_count_tests;
+// A key that shows what the window hides at the top for a few seconds: the window's side (`glance`), and the clock of the span (`sidebar::glance`).
+#[cfg(all(test, feature = "offscreen"))]
+mod glance_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod glance_heads_tests;
+// The glass under each pane: the plan of the layers, and what a window in the Glass asks of the system.
+#[cfg(all(test, feature = "offscreen"))]
+mod pane_glass_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -3162,6 +3174,8 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_pick_scheme))
             .on_action(cx.listener(Self::on_style_panes))
             .on_action(cx.listener(Self::on_style_interface))
+            .on_action(cx.listener(Self::on_glance_at_bar))
+            .on_action(cx.listener(Self::on_glance_at_heads))
             .on_action(cx.listener(Self::on_toggle_palette))
             .on_action(cx.listener(Self::on_open_settings))
             .on_action(cx.listener(Self::on_open_welcome))

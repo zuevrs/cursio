@@ -207,6 +207,10 @@ actions!(
         ToggleFilesFill,
         // Copy link to this Thread (b3588): the link of the agent and its session goes on the clipboard (`deeplink::thread_link`). Its key is Shift-Command-C in a Thread (`keymap/table.rs`).
         CopyThreadLink,
+        // What the window hides at the top (the list's drawer, the strip of tabs, the top buttons) comes for a few seconds (`palette::Command::GlanceAtBar`, `workspace/glance.rs`). Its key is Option-Command-B.
+        GlanceAtBar,
+        // The head of every pane of the tab in front is drawn whole for a few seconds (`palette::Command::GlanceAtHeads`, `workspace/glance.rs`). Its key is Option-Command-Shift-T.
+        GlanceAtHeads,
     ]
 );
 

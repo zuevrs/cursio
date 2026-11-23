@@ -112,6 +112,8 @@ const ABSENT: [(Page, &str); 7] = [
     (Page::Notifications, tr_const!("Stay quiet in a Focus")),
     // Whether the window opens when Cursio starts is kept on a Mac only (b3493): where a PC has no icon that always brings the window back, so it always opens it (`shell/launch.rs`).
     (Page::General, tr_const!("Show window on launch")),
+    // The layer of glass under each pane is a view of the Mac's own system (`macos::place_pane_glass`); Windows has one backdrop for the whole window and none for a pane.
+    (Page::Appearance, tr_const!("Pane glass")),
 ];
 
 /// Whether the row titled `title` on `page` is one that a window of Windows (`windows`) has not, and so does not draw or look through. A title that the page asks for through `tr!` is
@@ -239,6 +241,8 @@ mod tests {
                 ("Notifications", "Stay quiet in a Focus"),
                 // Mended to the NEW fact (b3493): whether the window opens at the start is a Mac's key too (a PC always opens it), so its row is hidden on Windows.
                 ("General", "Show window on launch"),
+                // Mended to the new fact (the glass under each pane): the layer is a view of the Mac's own system, so its row is hidden on Windows.
+                ("Appearance", "Pane glass"),
             ]
         );
         assert_eq!(ABSENT[0].1, MacOnly::SecureKeyboardEntry.title(), "Secure Keyboard Entry is one of the six too, and is named as they are");

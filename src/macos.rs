@@ -1130,6 +1130,100 @@ impl crate::secure_input::SecureInput for SecureEventInput {
     }
 }
 
+// ---- the glass under each pane -----------------------------------------------
+
+/// A layer of glass under one pane's card (`pane_glass`): the pane it is for, the card's place in the window in real points from the window's top left corner (the layer's corners are as
+/// round as the card's), and how clear it is, from 0 to 1.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PaneGlass {
+    pub pane: u32,
+    pub shape: Shape,
+    pub alpha: f32,
+}
+
+/// What one window keeps of its layers: the view of each pane with what it was last given, so that a frame that changes nothing asks the system for nothing, and the tint they were made with.
+struct PaneLayers {
+    tint: [f32; 4],
+    views: HashMap<u32, (Retained<NSView>, PaneGlass)>,
+}
+
+thread_local! {
+    /// The layers of glass under the panes of each window, by window number.
+    static PANE_GLASS: RefCell<HashMap<isize, PaneLayers>> = RefCell::new(HashMap::new());
+}
+
+/// Gives each pane in `layers` a glass view of its own, under what GPUI paints and over the window's own glass, and takes away the view of every pane that is not in the list. `tint` is what
+/// they are tinted with. Where nothing is asked and nothing is kept, this is one look at a map. The system's liquid glass is the only glass made here: where the system has none, nothing is.
+pub fn place_pane_glass(window: &Window, layers: &[PaneGlass], tint: [f32; 4]) {
+    let Some(ns_window) = ns_window(window) else {
+        return;
+    };
+    let number = ns_window.windowNumber();
+    let kept = PANE_GLASS.with(|all| all.borrow().contains_key(&number));
+    if (layers.is_empty() && !kept) || !liquid_glass() {
+        return;
+    }
+    let Some(main_thread) = MainThreadMarker::new() else {
+        return;
+    };
+    let Some(content) = ns_window.contentView() else {
+        return;
+    };
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return;
+    };
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
+        return;
+    };
+    // SAFETY: GPUI's handle points at the window's live NSView, and this runs on the main thread, in the frame that draws the window.
+    let gpui_view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
+    let height = content.bounds().size.height;
+    PANE_GLASS.with(|all| {
+        let mut all = all.borrow_mut();
+        let kept = all.entry(number).or_insert_with(|| PaneLayers { tint, views: HashMap::new() });
+        kept.views.retain(|pane, (view, _)| {
+            let stays = layers.iter().any(|layer| layer.pane == *pane);
+            if !stays {
+                view.removeFromSuperview();
+            }
+            stays
+        });
+        let retint = kept.tint != tint;
+        kept.tint = tint;
+        for layer in layers {
+            if let Some((view, given)) = kept.views.get_mut(&layer.pane) {
+                if *given != *layer {
+                    view.setFrame(shape_frame(&layer.shape, height));
+                    set_radius(view, layer.shape.radius);
+                    set_clearness(view, layer.alpha);
+                    *given = *layer;
+                }
+                if retint && let Some(liquid) = glass_view(view) {
+                    liquid.setTintColor(Some(&glass_tint(tint)));
+                }
+                continue;
+            }
+            let glass = NSGlassEffectView::initWithFrame(main_thread.alloc(), shape_frame(&layer.shape, height));
+            glass.setStyle(NSGlassEffectViewStyle::Regular);
+            glass.setTintColor(Some(&glass_tint(tint)));
+            let view: Retained<NSView> = Retained::into_super(glass);
+            set_radius(&view, layer.shape.radius);
+            set_clearness(&view, layer.alpha);
+            content.addSubview_positioned_relativeTo(&view, NSWindowOrderingMode::Below, Some(gpui_view));
+            kept.views.insert(layer.pane, (view, *layer));
+        }
+        if kept.views.is_empty() {
+            all.remove(&number);
+        }
+    });
+}
+
+/// How clear a pane's layer is: its alpha, and hidden outright at none, so that it takes no part in the window's composition.
+fn set_clearness(view: &NSView, alpha: f32) {
+    view.setAlphaValue(f64::from(alpha.clamp(0.0, 1.0)));
+    view.setHidden(alpha <= 0.0);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

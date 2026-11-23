@@ -248,6 +248,8 @@ pub(super) struct SidebarState {
     /// The field of the foot's filter pill, made at the first frame the list is drawn, and how wide the pill is (`foot_filter.rs`): in memory, never saved.
     pub(super) foot: Option<Entity<Field>>,
     pub(super) foot_pill: foot_filter::Pill,
+    /// The glances that a key asks for: when each ends, and the timer that draws the window again then (`glance.rs`). In memory, never saved.
+    pub(super) glances: super::glance::Glances,
 }
 
 /// What the list keeps of its plate from one frame to the next. The list is drawn through `&self`, so it is kept in cells. The strip of tabs keeps one the same way (`strip_moves.rs`).
@@ -359,6 +361,7 @@ impl SidebarState {
             swaps: 0,
             foot: None,
             foot_pill: Default::default(),
+            glances: Default::default(),
         }
     }
 
@@ -982,6 +985,12 @@ impl Workspace {
     pub(super) fn sidebar_leaving(&self) -> Option<f32> {
         let sway = self.sidebar.sway.filter(|_| widgets::moves())?;
         (sway.to == 0.0 && widgets::now().saturating_duration_since(sway.since) < widgets::MOTION).then_some(sway.from)
+    }
+
+    /// Whether the panes are on the slide that a list that came or went gives them (`slide_layer`): until its time is over each card is drawn somewhere between two places. A list at the right moves
+    /// none of the panes' edges, so it gives them no slide.
+    pub(super) fn panes_are_sliding(&self) -> bool {
+        self.sidebar.sway.filter(|_| widgets::moves()).is_some_and(|sway| !self.list_at_right() && widgets::now().saturating_duration_since(sway.since) < widgets::MOTION)
     }
 
     /// The bar, the files and the panes as one layer, that slides when the sidebar has just come or gone (see

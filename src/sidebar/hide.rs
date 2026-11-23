@@ -197,6 +197,17 @@ impl Drawer {
         self.up = Some(Cause::Peek);
     }
 
+    /// A key asked for a glance at the drawer (`glance.rs`): it comes as the pointer's drawer does, so it goes the way a pointer's goes, the wait of `leave` after what holds it lets go. A
+    /// drawer that is up already is left as it is: a glance never turns a hand's drawer into one that goes by itself. The latch of a drawer that was put away under the pointer is for the
+    /// pointer's own springing back, and a key is not that.
+    pub fn glance(&mut self) {
+        if self.up.is_none() {
+            self.latched = false;
+            self.off_since = None;
+            self.up = Some(Cause::Pointer);
+        }
+    }
+
     /// The same ask as a switch: up when it is down, and put away when it is up.
     pub fn toggle(&mut self, moment: &Moment) {
         if self.up.is_some() {

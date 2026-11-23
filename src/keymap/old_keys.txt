@@ -72,6 +72,7 @@ alt-cmd-shift-right	cursio::MovePaneRight	Workspace
 alt-cmd-shift-up	cursio::MovePaneUp	Workspace
 alt-cmd-shift-down	cursio::MovePaneDown	Workspace
 cmd-shift-enter	cursio::ZoomPane	Workspace
+alt-cmd-shift-t	cursio::GlanceAtHeads	Workspace
 cmd-j	cursio::NextAttention	Workspace
 ctrl-cmd-]	cursio::NextMachine	Workspace
 ctrl-cmd-[	cursio::PreviousMachine	Workspace
@@ -123,6 +124,7 @@ cmd-shift-o	cursio::OpenTabs	Workspace
 cmd-shift-s	cursio::OpenSessions	Workspace
 cmd-shift-a	cursio::AskAgent	Workspace
 alt-cmd-s	cursio::FocusSessions	Workspace
+alt-cmd-b	cursio::GlanceAtBar	Workspace
 alt-cmd-f	cursio::FocusFiles	Workspace
 alt-cmd-c	cursio::FocusChanges	Workspace
 cmd-e	cursio::FocusChanges	Workspace
@@ -207,7 +209,9 @@ cmd-shift-t	zed::NoAction	Palette
 alt-cmd-t	zed::NoAction	Palette
 alt-cmd-p	zed::NoAction	Palette
 cmd-shift-enter	zed::NoAction	Palette
+alt-cmd-shift-t	zed::NoAction	Palette
 alt-cmd-s	zed::NoAction	Palette
+alt-cmd-b	zed::NoAction	Palette
 alt-cmd-f	zed::NoAction	Palette
 alt-cmd-c	zed::NoAction	Palette
 cmd-e	zed::NoAction	Palette

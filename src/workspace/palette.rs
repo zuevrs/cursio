@@ -599,6 +599,8 @@ impl Workspace {
                     Command::AlwaysShowTabList => self.config.tabs_hide.hides(),
                     // The tabs that are `Hidden` are brought by hand while they are not on show (`tabs_hidden.rs`): the list's drawer, or the strip.
                     Command::RevealTabs => self.reveal_is_offered(),
+                    // A glance at the bar is offered while the window hides something at the top that is not on show (`glance.rs`).
+                    Command::GlanceAtBar => self.bar_has_something_away(),
                     // The whole list put away and brought back (`sidebar_swipe.rs`): said where the list stands in the layout, and the way back where it is
                     // away. A list that hides itself has its drawer, and tabs along the top have no list.
                     Command::HideTabList => self.vertical() && !self.sidebar.away && !self.tabs_hide_on(),
