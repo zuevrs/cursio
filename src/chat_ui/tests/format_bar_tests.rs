@@ -1,7 +1,6 @@
 //! The bar over the selected words of the field, apart from the window: which buttons it has and in what order, what each says, which keys the tooltips name, how many groups
 //! a pane holds, and where the bar stands over the words. What it does in a window is `window_tests/format_bar_window.rs`.
 
-use super::*;
 use crate::chat_ui::format_bar::{self, Action, GROUPS, Place, Words};
 use std::collections::HashSet;
 

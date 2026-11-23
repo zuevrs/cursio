@@ -1,7 +1,7 @@
 //! The formatting of the field: the commands that put marks and lists on its words, the keys that run them, and the bar that stands over the words that are
 //! selected, with a button for each command. What the commands are is `format_bar.rs`, and the words they write are `prompt_marks.rs`.
 
-use gpui_kit::{Keystroke, anchored, deferred, point};
+use gpui_kit::{Bounds, Keystroke, Pixels, anchored, deferred, point};
 use std::ops::Range;
 
 use super::cursor::bar_frame;
