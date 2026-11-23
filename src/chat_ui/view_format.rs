@@ -125,12 +125,17 @@ impl ChatView {
         self.stops.borrow_mut().entry(id.to_string()).or_insert_with(|| cx.focus_handle()).clone()
     }
 
+    /// The button of the bar that has the keyboard, when it is on one. The handles of the buttons that the last frame drew say it: the contexts of the window (`controls::stop_here`)
+    /// need a frame that has been drawn, and the first frame of a window, in which a Thread is drawn too, has none.
+    fn format_focused(&self, window: &Window, cx: &App) -> Option<Action> {
+        self.format.drawn.iter().copied().find(|action| self.format_handle(action.id(), cx).is_focused(window))
+    }
+
     /// Alt and F10 put the keyboard on the first button of the bar, from the field; on a button the left and right arrows walk along the buttons, as they walk every
     /// row of choices (`controls::walk`; Home and End are the Thread's own keys, to its start and its end). Whether the key was one of these.
     pub(super) fn format_walk(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let keys = &event.keystroke;
-        let on = crate::controls::stop_here(window).filter(|name| name.starts_with("chat-format-"));
-        let Some(name) = on else {
+        let Some(on) = self.format_focused(window, cx) else {
             let alone = !keys.modifiers.control && !keys.modifiers.platform && !keys.modifiers.shift;
             if keys.key != "f10" || !keys.modifiers.alt || !alone || !self.focus.is_focused(window) {
                 return false;
@@ -144,7 +149,7 @@ impl ChatView {
         if keys.modifiers.modified() {
             return false;
         }
-        let Some(at) = self.format.drawn.iter().position(|action| action.id() == name) else { return false };
+        let Some(at) = self.format.drawn.iter().position(|action| *action == on) else { return false };
         let Some(next) = crate::controls::walk(&keys.key, at, self.format.drawn.len(), event.is_held) else { return false };
         let handle = self.format_handle(self.format.drawn[next].id(), cx);
         window.focus(&handle, cx);
@@ -161,8 +166,7 @@ impl ChatView {
         if self.offering.is_some() || self.format.pressing {
             return None;
         }
-        let on_the_bar = crate::controls::stop_here(window).is_some_and(|name| name.starts_with("chat-format-"));
-        if !self.focus.is_focused(window) && !on_the_bar {
+        if !self.focus.is_focused(window) && self.format_focused(window, cx).is_none() {
             return None;
         }
         let field = self.composer.read(cx);
