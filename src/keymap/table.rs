@@ -11,7 +11,9 @@
 //! bound twice on purpose (`cmd-k` is the terminal's Clear screen and the palette's key in a Thread) is one row for each command.
 
 use crate::actions::*;
+use crate::palette::Command;
 use gpui_kit::Action;
+use std::sync::LazyLock;
 
 /// What makes the action of a command. A command that takes a number (the tab to go to) has a row for each number.
 pub type Make = fn() -> Box<dyn Action>;
@@ -26,10 +28,12 @@ pub enum Group {
     Find,
     Look,
     App,
+    /// The commands of the palette that have no row written by hand (`commands.rs`).
+    More,
 }
 
 impl Group {
-    pub const ALL: [Group; 7] = [Group::Tabs, Group::Panes, Group::Terminal, Group::GoTo, Group::Find, Group::Look, Group::App];
+    pub const ALL: [Group; 8] = [Group::Tabs, Group::Panes, Group::Terminal, Group::GoTo, Group::Find, Group::Look, Group::App, Group::More];
 
     /// The heading's words.
     pub fn words(self) -> &'static str {
@@ -41,6 +45,7 @@ impl Group {
             Group::Find => "Find",
             Group::Look => "Look",
             Group::App => "Cursio",
+            Group::More => tr_const!("More commands"),
         }
     }
 }
@@ -52,6 +57,7 @@ pub struct Bind {
 }
 
 /// A command and its keys.
+#[derive(Clone)]
 pub struct Row {
     /// What the config file calls it, as a bare key of `[keys]`: lower case words joined by hyphens.
     pub id: &'static str,
@@ -68,6 +74,8 @@ pub struct Row {
     pub quiet: bool,
     /// Which of the default chords the palette and the menus show beside the command (`cmd-+` of the two that make the text bigger).
     pub hint: usize,
+    /// The command of the palette that a row made for it runs (`commands.rs`): its action is `RunCommand`, and `make` has none of its own. None for a row written here.
+    pub command: Option<Command>,
 }
 
 /// A command is its id: two rows are the same command when their ids are, and a message that names one names its id.
@@ -101,8 +109,11 @@ const fn at(context: &'static str, chords: &'static [&'static str]) -> Bind {
 }
 
 const fn row(id: &'static str, words: &'static str, group: Group, make: Make, binds: &'static [Bind]) -> Row {
-    Row { id, words, group, make, binds, rebindable: true, quiet: true, hint: 0 }
+    Row { id, words, group, make, binds, rebindable: true, quiet: true, hint: 0, command: None }
 }
+
+/// Where a key that a person gives a command with no row written here works: in the window, as the palette's commands do.
+pub(super) const GENERIC_BINDS: &[Bind] = &[at(WORKSPACE, &[])];
 
 /// The rows, in the order the old list bound them.
 pub static ROWS: &[Row] = &[
@@ -347,12 +358,27 @@ pub const F4_STAYS_IN: [&str; 1] = [TERMINAL];
 /// the key, so the pane never reads it (it copies what is selected and is the interrupt when nothing is, `windows::press`). Like `TAB_STAYS_IN`, a rule and not a command.
 pub const CONTROL_C_STAYS_IN: [&str; 1] = [TERMINAL];
 
+/// Every row there is: the ones written above, then one for each command of the palette that has none (`commands.rs`), so that a key can be given to any command.
+/// What shows or changes the keys of the commands asks this, and what pins what is written here asks `ROWS`.
+pub fn all() -> &'static [Row] {
+    static ALL: LazyLock<Vec<Row>> = LazyLock::new(|| ROWS.iter().cloned().chain(super::commands::rows()).collect());
+    &ALL
+}
+
 /// The row with this id.
 pub fn row_of(id: &str) -> Option<&'static Row> {
-    ROWS.iter().find(|row| row.id == id)
+    all().iter().find(|row| row.id == id)
 }
 
 impl Row {
+    /// The action that a key of this row sends: the row's own, or the run of the command that it was made for.
+    pub fn action(&self) -> Box<dyn Action> {
+        match self.command {
+            Some(command) => Box::new(RunCommand(command)),
+            None => (self.make)(),
+        }
+    }
+
     /// What the Keyboard page calls the command: its words, said the way the system says them (`os_words`: the command that ends the application is Quit on a
     /// Mac and Exit on Windows).
     pub fn title(&self) -> &'static str {

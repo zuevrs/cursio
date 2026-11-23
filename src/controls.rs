@@ -1496,6 +1496,21 @@ pub fn walk(key: &str, at: usize, count: usize, held: bool) -> Option<usize> {
     }
 }
 
+/// How far PageUp and PageDown go in a list that does not know how many rows its room shows: ten places. A list that does (the one search shows eight rows) says its own number.
+pub const PAGE: usize = 10;
+
+/// THE rule of the page keys, for a list, a tree and a menu alike: PageDown goes `page` places on and PageUp as many back, and both STOP at the ends: a page never comes round as an arrow does (`walk`),
+/// so a person who pages down a long list is left at its last place and not thrown to its first. `None` is a key that is not a page key (or a list of none); an `at` past the end is the last place.
+pub fn walk_page(key: &str, at: usize, count: usize, page: usize) -> Option<usize> {
+    let last = count.checked_sub(1)?;
+    let at = at.min(last);
+    match key {
+        "pagedown" => Some((at + page).min(last)),
+        "pageup" => Some(at.saturating_sub(page)),
+        _ => None,
+    }
+}
+
 /// The key context of a stop of the Tab key that is a control of the library: a button of the library keeps its own focus handle, so the
 /// window cannot ask it who it is, and `stop_context("chat-attach")` on the control puts `stop=chat-attach` on the keyboard's path, which
 /// `stop_here` reads. No key is bound in it: it is there so that a test and a script can say where the keyboard is.
@@ -2047,6 +2062,10 @@ pub(crate) mod hover_fade_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "controls/stop_first_frame_window_tests.rs"]
 mod stop_first_frame_window_tests;
+// PageDown and PageUp in every list of the window go ten rows and stop at the ends: one rule for the lists (b1850, D5).
+#[cfg(test)]
+#[path = "controls/page_keys_tests.rs"]
+mod page_keys_tests;
 
 /// What the tests of the hit areas ask of a frame: the controls it drew under their names for the scripts (`probe::all`) that are under
 /// `HIT` in a side, as `name: width x height` lines, but the ones that `excused` names, each with the reason that it is not hit with

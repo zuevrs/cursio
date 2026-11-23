@@ -244,7 +244,8 @@ impl HisWords {
         let (ix, text, view) = (self.ix, self.text.clone(), self.view.clone());
         let (down_hitbox, down_layout, down_view) = (hitbox, layout.clone(), view.clone());
         window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
-            if event.button != MouseButton::Left {
+            // The left click that only brings the window to the front (`first_mouse`) selects nothing and lets go of nothing (b1850, B7).
+            if event.button != MouseButton::Left || event.first_mouse {
                 return;
             }
             let inside = down_hitbox.is_hovered(window);

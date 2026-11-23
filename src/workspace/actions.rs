@@ -472,6 +472,12 @@ impl Workspace {
         }
     }
 
+    /// A key that a person gave a command of the palette that the table of keys writes no row for (`keymap/commands.rs`): the command runs as its row of the palette would. The window
+    /// with no tab does not hear it: what a command does with no tab to act on is the palette's to say there.
+    pub(super) fn on_run_command(&mut self, action: &RunCommand, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(action.0, window, cx);
+    }
+
     pub(super) fn on_new_tab(&mut self, _: &NewTab, window: &mut Window, cx: &mut Context<Self>) {
         self.run_command(Command::NewTab, window, cx);
     }

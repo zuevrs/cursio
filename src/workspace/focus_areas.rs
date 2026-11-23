@@ -375,13 +375,17 @@ impl Workspace {
     }
 
     /// What the list of the tabs does with a key while it has the keyboard: Up, Down, Home and End move the pick (round the ends, as the other
-    /// lists do, and stopping at an end for a key that is held) over the tabs and then over the rows of the group `Earlier`, Return and Space
+    /// lists do, and stopping at an end for a key that is held) over the tabs and then over the rows of the group `Earlier`, PageUp and PageDown go ten rows and stop at the ends, a typed
+    /// letter picks the next tab whose name begins with it, Return and Space
     /// open the picked tab and give the keyboard to its pane (on a row of `Earlier` they do what a press on it does), Escape gives the keyboard
     /// back to the pane that had it, except on the word of an open `Earlier`, where it folds the group first. The row of a tab hears them, and so does the word of the group
     /// `Earlier` when the keyboard stands on it (`earlier_head`).
     pub(super) fn rail_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let m = &event.keystroke.modifiers;
-        if m.control || m.alt || m.platform || m.function || m.shift {
+        // A typed letter picks the tab whose name begins with it (`files_view::jump_to_letter`, the rule of the Files tree and the Changes list); a capital and a letter with AltGr are letters of it, and the
+        // keys of the walk are plain ones.
+        let letter = files_view::typed_letter(&event.keystroke);
+        if m.platform || m.function || ((m.control || m.alt || m.shift) && letter.is_none()) {
             return;
         }
         let Some(own) = self.listed_tabs(window, cx) else { return };
@@ -396,7 +400,7 @@ impl Workspace {
             None => model::Stop::Own(here_tab),
         };
         match key {
-            "up" | "down" | "home" | "end" => {
+            "up" | "down" | "home" | "end" | "pageup" | "pagedown" => {
                 cx.stop_propagation();
                 // Down from the word of the open group goes into its rows: they are a list with keys of their own, not rows of this walk.
                 if key == "down" && self.files.sessions.open && self.areas.earlier.is_some_and(|place| place < earlier.len()) {
@@ -407,28 +411,9 @@ impl Workspace {
                     Some(place) => order.len() + place,
                     None => order.iter().position(|stop| *stop == here).unwrap_or(0),
                 };
-                if let Some(next) = controls::walk(key, at, order.len() + earlier.len(), event.is_held) {
-                    if next >= order.len() {
-                        self.areas.pick_earlier(next - order.len());
-                        cx.notify();
-                    } else {
-                        match order[next] {
-                            model::Stop::Own(place) => {
-                                if let Some(tab) = self.tabs.get(place) {
-                                    self.areas.earlier = None;
-                                    self.areas.far_pick = None;
-                                    self.areas.pick = Some(tab.id);
-                                    cx.notify();
-                                }
-                            }
-                            model::Stop::Far { computer, tab } => {
-                                self.areas.earlier = None;
-                                self.areas.pick = None;
-                                self.areas.far_pick = Some((computer, tab));
-                                cx.notify();
-                            }
-                        }
-                    }
+                let count = order.len() + earlier.len();
+                if let Some(next) = controls::walk(key, at, count, event.is_held).or_else(|| controls::walk_page(key, at, count, controls::PAGE)) {
+                    self.rail_pick_at(&order, next, cx);
                 }
             }
             "enter" | "space" => {
@@ -466,7 +451,47 @@ impl Workspace {
                 self.focus_current(window, cx);
                 cx.notify();
             }
-            _ => {}
+            _ => {
+                // A typed letter picks the next tab whose name begins with it, coming round; a tab of another computer has no name here and is passed over. A pick opens nothing, as an arrow's does not.
+                let Some(letter) = letter else { return };
+                let at = match self.areas.earlier.filter(|place| *place < earlier.len()) {
+                    Some(_) => order.len().saturating_sub(1),
+                    None => order.iter().position(|stop| *stop == here).unwrap_or(0),
+                };
+                let name_of = |row: usize| match order.get(row) {
+                    Some(model::Stop::Own(place)) => Some(self.tab_label(*place, cx).0),
+                    _ => None,
+                };
+                if let Some(next) = files_view::jump_to_letter(letter, at, order.len(), name_of) {
+                    cx.stop_propagation();
+                    self.rail_pick_at(&order, next, cx);
+                }
+            }
+        }
+    }
+
+    /// The stop `next` of the walk (the stops of `order`, then the rows of the group `Earlier`) is picked: where an arrow key or a typed letter puts the pick.
+    fn rail_pick_at(&mut self, order: &[model::Stop], next: usize, cx: &mut Context<Self>) {
+        if next >= order.len() {
+            self.areas.pick_earlier(next - order.len());
+            cx.notify();
+            return;
+        }
+        match order[next] {
+            model::Stop::Own(place) => {
+                if let Some(tab) = self.tabs.get(place) {
+                    self.areas.earlier = None;
+                    self.areas.far_pick = None;
+                    self.areas.pick = Some(tab.id);
+                    cx.notify();
+                }
+            }
+            model::Stop::Far { computer, tab } => {
+                self.areas.earlier = None;
+                self.areas.pick = None;
+                self.areas.far_pick = Some((computer, tab));
+                cx.notify();
+            }
         }
     }
 }

@@ -1171,13 +1171,19 @@ impl Command {
 
     /// The keys that run it, as the table of keys says them now (`keymap/table.rs`: a person's own are shown as soon as they are given).
     pub fn shortcut(self) -> Option<&'static str> {
-        crate::keymap::live::hint(self.key_id()?)
+        crate::keymap::live::hint(self.bind_id()?)
     }
 
     /// Whether the keys of this command can be changed on the Keyboard page: `⌘↵` on its row of the palette goes to the recorder of its key
     /// (Rex Beta's `⌘↵`, `Change Keybinding`), as a pick of `Change keybinding...` does.
     pub(crate) fn has_rebindable_key(self) -> bool {
-        self.key_id().and_then(crate::keymap::table::row_of).is_some_and(|row| row.rebindable)
+        self.bind_id().and_then(crate::keymap::table::row_of).is_some_and(|row| row.rebindable)
+    }
+
+    /// The id of the row that a key for this command goes by: the row written for it (`key_id`), or the one made for it (`keymap/commands.rs`), which a command has
+    /// when the table writes none, so that every command the palette lists can be given a key.
+    pub(crate) fn bind_id(self) -> Option<&'static str> {
+        self.key_id().or_else(|| crate::keymap::commands::id_of(self))
     }
 
     /// The id of the row of the table of keys that is this command's, for the commands that have one. Every command is named here, so that a
@@ -3076,6 +3082,14 @@ impl Palette {
                 }
                 return;
             }
+            // Home and End light the first and the last row while nothing is typed (with words in the field they are the field's: its caret). The field binds both, so they are asked for
+            // before the bindings are, as Tab is.
+            if (key.key == "home" || key.key == "end") && !held.modified() {
+                if this.update(cx, |palette, cx| palette.edge_taken(key.key == "home", window, cx)).unwrap_or(false) {
+                    cx.stop_propagation();
+                }
+                return;
+            }
             if key.key != "tab" || held.modified() {
                 return;
             }
@@ -3510,12 +3524,16 @@ impl Palette {
         cx.notify();
     }
 
-    fn page(&mut self, delta: isize, cx: &mut Context<Self>) {
-        let count = self.rows.len() as isize;
-        if count == 0 {
-            return;
+    /// PageUp and PageDown: a page of the rows that the card shows (`controls::walk_page`, which stops at the ends).
+    fn page(&mut self, key: &str, cx: &mut Context<Self>) {
+        if let Some(at) = controls::walk_page(key, self.selected, self.rows.len(), ROWS) {
+            self.light(at, cx);
         }
-        self.selected = (self.selected as isize + delta).clamp(0, count - 1) as usize;
+    }
+
+    /// The row `at` is lit and brought into view.
+    fn light(&mut self, at: usize, cx: &mut Context<Self>) {
+        self.selected = at;
         self.keep_selected_in_view();
         self.moved(cx);
         cx.notify();
@@ -3567,6 +3585,23 @@ impl Palette {
         true
     }
 
+    /// Home and End with nothing typed (typed words keep the field's own, which are its caret's): the first and the last row are lit, as in every list of the window (`controls::walk`). In a line that is
+    /// asked for, with the palette out of focus and with no row to light it is left to the field. True when the key is used up.
+    fn edge_taken(&mut self, first: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.ask.is_some() || !self.focus_handle(cx).contains_focused(window, cx) || !self.query(cx).is_empty() {
+            return false;
+        }
+        let Some(at) = controls::walk(if first { "home" } else { "end" }, self.selected, self.rows.len(), false) else { return false };
+        self.light(at, cx);
+        true
+    }
+
+    /// The row that is lit and how many rows are listed (a window test asks where a key put the light).
+    #[cfg(test)]
+    pub(crate) fn lit_of(&self) -> (usize, usize) {
+        (self.selected, self.rows.len())
+    }
+
     /// ⇧↵: what the row stands for is copied as text, and the palette goes; a row that has no text to copy is run.
     fn copy(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         match self.rows.get(at).and_then(|row| row.entry.copy.clone()) {
@@ -3600,8 +3635,8 @@ impl Palette {
             // A Tab with no other key held never gets here: `tab_taken` has it before any key binding. These are the ones that have a key with it.
             ("tab", _, _, false) => self.step(1, cx),
             ("tab", _, _, true) => self.step(-1, cx),
-            ("pageup", ..) => self.page(-(ROWS as isize), cx),
-            ("pagedown", ..) => self.page(ROWS as isize, cx),
+            ("pageup", ..) => self.page("pageup", cx),
+            ("pagedown", ..) => self.page("pagedown", cx),
             // Command-] and Command-[ go to the next narrowing and the one before it: the keys of the next and the previous pane, which are put out while the palette is open.
             ("]", ..) if command_key::alone(m) => self.cycle_filter(true, window, cx),
             ("[", ..) if command_key::alone(m) => self.cycle_filter(false, window, cx),

@@ -79,9 +79,11 @@ fn the_nine_tab_rows_go_to_the_tab_of_their_number() {
 #[test]
 fn every_heading_of_the_page_has_commands_and_no_command_is_without_one() {
     for group in Group::ALL {
-        assert!(ROWS.iter().any(|row| row.group == group), "{} has no command", group.words());
+        assert!(super::table::all().iter().any(|row| row.group == group), "{} has no command", group.words());
     }
-    assert_eq!(Group::ALL.len(), 7);
+    // Mended to the new fact (b3549): the eighth heading is `More commands`, the rows that are made for the commands of the palette that the table writes none for (`commands.rs`).
+    assert_eq!(Group::ALL.len(), 8);
+    assert!(ROWS.iter().all(|row| row.group != Group::More), "a command that the table writes is under one of the seven that were, and the made rows are the eighth's");
 }
 
 #[gpui_kit::test]

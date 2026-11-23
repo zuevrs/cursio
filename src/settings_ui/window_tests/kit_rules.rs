@@ -33,6 +33,26 @@ pub(super) fn pieces_of(items: &[Item]) -> Vec<Piece> {
     pieces
 }
 
+/// The pieces of the Keyboard page without the group of the rows that are made for the commands of the palette: its heading and the rows that follow it.
+fn without_made_group(pieces: Vec<Piece>) -> Vec<Piece> {
+    let made = crate::keymap::table::Group::More.words();
+    let mut inside = false;
+    pieces
+        .into_iter()
+        .filter(|piece| match piece {
+            Piece::Head(word) => {
+                inside = word == made;
+                !inside
+            }
+            Piece::Row(_) => !inside,
+            _ => {
+                inside = false;
+                true
+            }
+        })
+        .collect()
+}
+
 /// The pages that do not depend on what is installed (`today.md` of research40, section 3).
 const AT_REST: [Page; 8] =
     [Page::Appearance, Page::Notifications, Page::Shortcuts, Page::Dictation, Page::Projects, Page::Terminal, Page::Rail, Page::About];
@@ -49,6 +69,9 @@ fn every_card_of_every_page_has_a_head_and_two_to_eight_rows_outside_the_table(c
         let pieces = cx
             .update_window(handle, |_, window, cx| view.update(cx, |view, cx| pieces_of(&view.items(page, window, cx))))
             .expect("the window is open");
+        // The group `More commands` of the Keyboard page is a row for each command of the palette that the table of keys writes none for (`keymap/commands.rs`): it is as long as that
+        // list, which moves with every command that is added, so it is no card to count (b3549). The groups that the table writes keep their lines.
+        let pieces = if page == Page::Shortcuts { without_made_group(pieces) } else { pieces };
         faults.extend(rules::card_faults(&format!("{page:?}"), &pieces, rules::LATER_CARDS));
     }
     assert!(faults.is_empty(), "{}", faults.join("\n"));

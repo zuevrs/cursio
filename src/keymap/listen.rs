@@ -194,7 +194,7 @@ fn mode_heard(keystroke: &Keystroke, window: &mut Window, cx: &mut App) -> bool 
     match MODE.with(|on| on.borrow_mut().switch.press(&modes, &press, place, layout.as_deref())) {
         Pressed::Pass => return false,
         // The command runs as if its key had been pressed: along the focused element's path, as the keymap does.
-        Pressed::Run(row) => window.dispatch_action((row.make)(), cx),
+        Pressed::Run(row) => window.dispatch_action(row.action(), cx),
         Pressed::Taken => {}
     }
     window.refresh();
@@ -285,7 +285,7 @@ fn heard(keystroke: &Keystroke, window: &mut Window, cx: &mut App) -> bool {
             Step::Pass => return false,
             Step::Wait => settle_when_over(handle, cx),
             // The command runs as if its key had been pressed: along the focused element's path, as the keymap does.
-            Step::Run(row) => window.dispatch_action((row.make)(), cx),
+            Step::Run(row) => window.dispatch_action(row.action(), cx),
             Step::Cancel => {}
         }
         window.refresh();
@@ -315,7 +315,7 @@ fn give_back(handle: AnyWindowHandle, todos: Vec<Todo>, cx: &mut App) {
                             let _giving = GivingBack::begin();
                             window.dispatch_keystroke(keystroke, cx);
                         }
-                        Todo::Run(row) => window.dispatch_action((row.make)(), cx),
+                        Todo::Run(row) => window.dispatch_action(row.action(), cx),
                     }
                 }
                 window.refresh();
@@ -361,7 +361,7 @@ fn doubled(keystroke: &Keystroke, handle: AnyWindowHandle, now: Instant, armed: 
         wait.machine.reset();
         wait.held.clear();
     });
-    window.dispatch_action((row.make)(), cx);
+    window.dispatch_action(row.action(), cx);
     window.refresh();
     true
 }

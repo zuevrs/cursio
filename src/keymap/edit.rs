@@ -9,7 +9,7 @@
 use super::chord::{Chord, Mods};
 use super::layout::Layout;
 use super::taps::Tap;
-use super::table::{ROWS, Row, row_of};
+use super::table::{self, Row, row_of};
 use crate::config::KeysConfig;
 use gpui_kit::{App, KeyContext, Keystroke};
 
@@ -350,7 +350,7 @@ fn stack_of(context: &str) -> Vec<KeyContext> {
 /// Every place the keyboard can be that some command has keys in: one stack of contexts for each, without a stack twice.
 fn places() -> Vec<&'static str> {
     let mut all: Vec<&'static str> = Vec::new();
-    for row in ROWS {
+    for row in table::all() {
         for context in row.contexts() {
             let context = if context.is_empty() { "Workspace" } else { context };
             if !all.contains(&context) {
@@ -375,7 +375,7 @@ pub fn taken_by(cx: &App, row: &Row, press: &Keystroke) -> Option<&'static Row> 
         }
         let (found, _) = keymap.bindings_for_input(std::slice::from_ref(press), &stack_of(place));
         let Some(action) = found.first().map(|binding| binding.action().boxed_clone()) else { continue };
-        if let Some(other) = ROWS.iter().find(|other| other.id != row.id && (other.make)().partial_eq(&*action)) {
+        if let Some(other) = table::all().iter().find(|other| other.id != row.id && other.action().partial_eq(&*action)) {
             return Some(other);
         }
     }
@@ -435,9 +435,13 @@ pub fn clashes(keys: &KeysConfig) -> Vec<(&'static Row, &'static Row, Chord)> {
         tokens_of(row, keys).iter().filter_map(|token| if let Token::Chord(chord) = token { Some(same_key(chord)) } else { None }).collect()
     };
     let mut found: Vec<(&'static Row, &'static Row, Chord)> = Vec::new();
-    for (at, first) in ROWS.iter().enumerate() {
+    for (at, first) in table::all().iter().enumerate() {
         let mine = keys_of(first);
-        for second in &ROWS[at + 1..] {
+        // A command with no chord has none to share: the rows made for the commands of the palette have none until a person gives one (`commands.rs`).
+        if mine.is_empty() {
+            continue;
+        }
+        for second in &table::all()[at + 1..] {
             if !first.contexts().any(|a| second.contexts().any(|b| overlap(a, b))) {
                 continue;
             }
@@ -467,7 +471,7 @@ pub fn send_clashes(keys: &KeysConfig) -> Vec<(&str, &'static Row, Chord)> {
                 mine.push(chord);
             }
         }
-        for row in ROWS.iter().filter(|row| row.contexts().any(|context| overlap(context, "Terminal"))) {
+        for row in table::all().iter().filter(|row| row.contexts().any(|context| overlap(context, "Terminal"))) {
             for token in tokens_of(row, keys) {
                 if let Token::Chord(chord) = token
                     && mine.contains(&same_key(&chord))
@@ -485,14 +489,14 @@ pub fn send_clashes(keys: &KeysConfig) -> Vec<(&str, &'static Row, Chord)> {
 /// is asked.
 pub fn chain_taken_by(keys: &KeysConfig, row: &Row, chord: &Chord) -> Option<&'static Row> {
     let wanted = same_key(chord);
-    ROWS.iter().filter(|other| other.id != row.id && other.rebindable).find(|other| {
+    table::all().iter().filter(|other| other.id != row.id && other.rebindable).find(|other| {
         tokens_of(other, keys).iter().any(|token| matches!(token, Token::Chain(held) if same_key(held) == wanted))
     })
 }
 
 /// The command that already has a double tap of `tap`, other than `row`. A double tap is heard wherever the window is, so no place is asked.
 pub fn double_taken_by(keys: &KeysConfig, row: &Row, tap: Tap) -> Option<&'static Row> {
-    ROWS.iter()
+    table::all().iter()
         .filter(|other| other.id != row.id && other.rebindable)
         .find(|other| tokens_of(other, keys).iter().any(|token| matches!(token, Token::Double(held) if *held == tap)))
 }
@@ -501,9 +505,12 @@ pub fn double_taken_by(keys: &KeysConfig, row: &Row, tap: Tap) -> Option<&'stati
 pub fn double_clashes(keys: &KeysConfig) -> Vec<(&'static Row, &'static Row, Tap)> {
     let mut found: Vec<(&'static Row, &'static Row, Tap)> = Vec::new();
     let taps_of = |row: &Row| -> Vec<Tap> { tokens_of(row, keys).iter().filter_map(|token| if let Token::Double(tap) = token { Some(*tap) } else { None }).collect() };
-    for (at, first) in ROWS.iter().enumerate().filter(|(_, row)| row.rebindable) {
+    for (at, first) in table::all().iter().enumerate().filter(|(_, row)| row.rebindable) {
         let mine = taps_of(first);
-        for second in ROWS[at + 1..].iter().filter(|row| row.rebindable) {
+        if mine.is_empty() {
+            continue;
+        }
+        for second in table::all()[at + 1..].iter().filter(|row| row.rebindable) {
             let theirs = taps_of(second);
             for tap in mine.iter().filter(|tap| theirs.contains(tap)) {
                 found.push((first, second, *tap));
@@ -531,9 +538,12 @@ pub fn sequence_clashes(keys: &KeysConfig) -> Vec<(&'static Row, &'static Row, V
         tokens_of(row, keys).iter().filter_map(|token| path_of(token, prefix.as_ref()).map(|path| (token.is_sequence(), path))).collect()
     };
     let mut found: Vec<(&'static Row, &'static Row, Vec<Chord>)> = Vec::new();
-    for (at, first) in ROWS.iter().enumerate().filter(|(_, row)| row.rebindable) {
+    for (at, first) in table::all().iter().enumerate().filter(|(_, row)| row.rebindable) {
         let mine = paths_of(first);
-        for second in ROWS[at + 1..].iter().filter(|row| row.rebindable) {
+        if mine.is_empty() {
+            continue;
+        }
+        for second in table::all()[at + 1..].iter().filter(|row| row.rebindable) {
             let theirs = paths_of(second);
             for (is_sequence, path) in &mine {
                 let same = theirs.iter().any(|(other_is_sequence, other)| other == path && (*is_sequence || *other_is_sequence));
@@ -570,7 +580,7 @@ pub fn waits(keys: &KeysConfig) -> Vec<Wait> {
     }
     let prefix = super::chains::prefix_of(keys);
     let mut longs: Vec<(&'static Row, Vec<Chord>)> = Vec::new();
-    for row in ROWS.iter().filter(|row| row.rebindable) {
+    for row in table::all().iter().filter(|row| row.rebindable) {
         for token in tokens_of(row, keys).iter().filter(|token| token.is_sequence()) {
             if let Some(path) = path_of(token, prefix.as_ref()) {
                 longs.push((row, path));
@@ -578,7 +588,7 @@ pub fn waits(keys: &KeysConfig) -> Vec<Wait> {
         }
     }
     let mut found: Vec<Wait> = Vec::new();
-    for short in ROWS.iter().filter(|row| row.rebindable) {
+    for short in table::all().iter().filter(|row| row.rebindable) {
         for token in tokens_of(short, keys) {
             let whole = match &token {
                 Token::Chord(chord) => Some(vec![same_key(chord)]),
@@ -633,9 +643,12 @@ pub fn chain_clashes(keys: &KeysConfig) -> Vec<(&'static Row, &'static Row, Chor
     let chains_of = |row: &Row| -> Vec<Chord> {
         tokens_of(row, keys).iter().filter_map(|token| if let Token::Chain(chord) = token { Some(same_key(chord)) } else { None }).collect()
     };
-    for (at, first) in ROWS.iter().enumerate().filter(|(_, row)| row.rebindable) {
+    for (at, first) in table::all().iter().enumerate().filter(|(_, row)| row.rebindable) {
         let mine = chains_of(first);
-        for second in ROWS[at + 1..].iter().filter(|row| row.rebindable) {
+        if mine.is_empty() {
+            continue;
+        }
+        for second in table::all()[at + 1..].iter().filter(|row| row.rebindable) {
             let theirs = chains_of(second);
             for chord in mine.iter().filter(|chord| theirs.contains(chord)) {
                 found.push((first, second, chord.clone()));
@@ -665,7 +678,7 @@ fn distance(a: &str, b: &str) -> usize {
 
 /// The command whose id is nearest to `id`, when it is near enough to be a slip of the hand.
 pub(super) fn nearest(id: &str) -> Option<&'static str> {
-    ROWS.iter().map(|row| (distance(id, row.id), row.id)).filter(|(apart, _)| *apart <= 2).min().map(|(_, id)| id)
+    table::all().iter().map(|row| (distance(id, row.id), row.id)).filter(|(apart, _)| *apart <= 2).min().map(|(_, id)| id)
 }
 
 /// What is wrong with `[keys]` and `keymap_prefix`, a line each, in plain words: a command that is not one, a key that is no key, a command that
@@ -733,7 +746,7 @@ pub fn problems(keys: &KeysConfig) -> Vec<String> {
     out.extend(super::scripts::problems(keys));
     out.extend(super::run_commands::problems(keys));
     let prefix = super::chains::prefix_of(keys);
-    for row in ROWS.iter().filter(|row| row.rebindable) {
+    for row in table::all().iter().filter(|row| row.rebindable) {
         if prefix.is_none() && keys.rows.contains_key(row.id) && tokens_of(row, keys).iter().any(Token::is_chain) {
             out.push(format!("keys.{}: a key after the prefix, and keymap_prefix is not set: it does nothing", row.id));
         }
@@ -749,7 +762,7 @@ pub fn problems(keys: &KeysConfig) -> Vec<String> {
     }
     if let Some(prefix) = &prefix {
         let token = Token::Chord(prefix.clone());
-        for row in ROWS.iter().filter(|row| row.rebindable && row.contexts().any(|context| overlap(context, "Terminal"))) {
+        for row in table::all().iter().filter(|row| row.rebindable && row.contexts().any(|context| overlap(context, "Terminal"))) {
             if tokens_of(row, keys).iter().any(|held| same_token(held) == same_token(&token)) {
                 out.push(format!("{} is the prefix and also a key of {}: in a terminal pane the prefix is heard first", prefix.glyphs(), row.words));
             }

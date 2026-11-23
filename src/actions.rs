@@ -258,3 +258,8 @@ pub struct PickScheme(pub String);
 #[derive(Clone, PartialEq, Action)]
 #[action(namespace = cursio, no_json)]
 pub struct RunKeyCommands(pub usize);
+/// The key of a command of the palette that the table of keys has no row written for (`keymap::commands`): the window runs the command as its row of the palette
+/// would (`workspace/actions.rs`).
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = cursio, no_json)]
+pub struct RunCommand(pub crate::palette::Command);

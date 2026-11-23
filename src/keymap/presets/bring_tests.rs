@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::config::KeysConfig;
+use crate::keymap::table::ROWS;
 
 fn keys(rows: &[(&str, &[&str])], prefix: Option<&str>) -> KeysConfig {
     let mut keys = KeysConfig::default();

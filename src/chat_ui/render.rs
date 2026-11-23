@@ -833,7 +833,13 @@ impl ChatView {
             .on_mouse_up(MouseButton::Right, |_, _, cx| cx.stop_propagation())
             // The pointer is down in the field while words may still be selected with it: the bar over them waits for it to be let go (`format_press`). The capture phase hears
             // it before the field does, and only where the field is the box under the pointer, so a press on the bar (which stands over the field) is none of these.
-            .capture_any_mouse_down(cx.listener(|this, event: &gpui_kit::MouseDownEvent, _, cx| {
+            .capture_any_mouse_down(cx.listener(|this, event: &gpui_kit::MouseDownEvent, window, cx| {
+                // The left click that only brings the window to the front (`first_mouse`) gives the field the keyboard and stops here: no caret is put where it came down and no selection begins (b1850, B7).
+                if event.first_mouse && event.button == MouseButton::Left {
+                    this.press_in_the_pane(window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
                 if event.button == MouseButton::Left {
                     this.format_press(true, cx);
                 }

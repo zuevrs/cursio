@@ -663,6 +663,9 @@ struct Row {
     /// The room the words under the title need before the control may stand beside them, where that is more than `ROW_WORDS_LEAST`: in a narrow window the control goes under the words when it
     /// would leave them less (`row_line`). A row whose words were cut for a column of their own says it (`words_room`).
     words_least: Option<f32>,
+    /// Whether a search lists the row. A row says no where a page has so many rows that a search which listed them all would bury what every word finds now: the commands of the Keyboard page
+    /// that the table writes no row for (`keymap/commands.rs`) are on the page for a person who goes to one, and the palette's `Change keybinding...` takes them to it.
+    searched: bool,
 }
 
 /// The row, with the box of the words under its title named `name` (`Row::detail_name`): for the test that says how many lines those words are (his A1013d: a row is not a wall of text).
@@ -736,6 +739,7 @@ struct Advanced {
 fn searchable(items: &[Item], group: Option<&'static str>, into: &mut Vec<(&'static str, String, &'static str, Option<&'static str>)>) {
     for item in items {
         match item {
+            Item::Row(row) if !row.searched => {}
             Item::Row(row) => {
                 into.push((row.title, row.detail.as_ref().map(|(detail, _)| detail.to_string()).unwrap_or_default(), row.words, group))
             }
@@ -3185,6 +3189,7 @@ impl SettingsView {
             pointed: None,
             detail_name: None,
             words_least: None,
+            searched: true,
         })
     }
 
@@ -4523,6 +4528,8 @@ impl SettingsView {
                     terminal_page::WINDOW_FOLLOWS_LIST_WORDS,
                     None,
                 ),
+                // The row `Switch tabs with the wheel` stands right after `Resize the window with the tab list` (b1850, B3; the page's order, `terminal_page.rs`).
+                (tr!("Switch tabs with the wheel"), terminal_page::tabs_wheel_about().to_string(), terminal_page::TABS_WHEEL_WORDS, None),
                 // The row `Bar when the list is away` stands right after `Tab list` (design40; the page's order, `terminal_page.rs`).
                 (
                     tr!("Bar when the list is away"),

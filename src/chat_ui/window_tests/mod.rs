@@ -761,3 +761,5 @@ mod calls_density;
 mod results_card;
 // The menu of a call's row: the lines of a command (b3271) and of a call of a tool of a server (b3272).
 mod row_menu;
+// The click that only brings the window to the front puts no caret in the field and lets go of no selection there.
+mod first_click;

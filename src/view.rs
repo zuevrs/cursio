@@ -1919,6 +1919,11 @@ impl TerminalView {
         if self.offer.take().is_some() {
             cx.notify();
         }
+        // The left click that only brings the window to the front (`first_mouse`: the system says so) gives the pane the keyboard and is nothing else: what is selected stays selected, no selection begins
+        // where the pointer came down, and a program that asked for the mouse is not told of the press. The right button's menu and the middle button's paste are what they were (b1850, B7).
+        if event.first_mouse && event.button == MouseButton::Left {
+            return;
+        }
         // A press of the pointer ends copy mode where the view is: what it selects next is the pointer's own selection.
         self.leave_copy_mode(true, cx);
         let button = match event.button {
@@ -4408,3 +4413,6 @@ mod quick_look_window_tests;
 // Copy mode of a pane (`copy_mode`, b3462): the key that begins and ends it, the keys inside, what the mouse and a paste do to it, and the badge.
 #[cfg(all(test, feature = "offscreen"))]
 mod copy_mode_window_tests;
+// A left click that only brings the window to the front leaves the selection and the caret of the pane alone (b1850, B7).
+#[cfg(all(test, feature = "offscreen"))]
+mod first_click_window_tests;

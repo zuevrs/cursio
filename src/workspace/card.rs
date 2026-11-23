@@ -59,6 +59,8 @@ pub(in crate::workspace) mod branch_view;
 /// The sheet `Clean up branches`, as data: its rows, ticks, words and second question (the sheet itself is `tasks/sheet/cleanup.rs`).
 pub(in crate::workspace) mod branch_cleanup;
 mod ship_view;
+// The button that starts a repository in a folder that has none, in the Changes panel (b3402).
+mod git_init;
 // What the foot of the Changes panel says beside the commit: the stashes (and, after them, the tags and the history of a file).
 pub(in crate::workspace) mod ship_depth;
 // The tags section of that foot.
@@ -258,6 +260,8 @@ pub(super) struct Card {
     pub(super) changes_scope: ReviewScope,
     /// What the Changes view keeps beyond what git says: the commit box, what is asked a second time, the pull request.
     pub(super) ship: ship::Ship,
+    /// The question and the start of `Start a git repository`, which the Changes of a folder with no repository offers.
+    git_init: git_init::State,
     /// The files that the last turn of a Thread changed, which are the first group of the changes (`turn_group`).
     pub(super) turn: turn_group::TurnGroup,
     /// The files that are picked in the Files view (clicked with ⌘ held), in the order they were picked in, to be sent to the
@@ -452,6 +456,11 @@ impl Card {
 
     pub(super) fn has_menu(&self) -> bool {
         self.menu.is_some()
+    }
+
+    /// The menu of a session is let go with no keyboard given back, for the one search that took the keyboard from it (`Workspace::show_palette`).
+    pub(super) fn drop_menu(&mut self) {
+        self.menu = None;
     }
 
     #[cfg(test)]
@@ -990,7 +999,8 @@ fn nothing_changed(in_repository: bool) -> &'static str {
 }
 
 /// The line under that: what the Changes list is for, and, in a folder that is in no git repository, that Undo works there all the same
-/// and the words that start one. They are only said: nothing here runs `git init`.
+/// and the words that start one. These words are said where there is no button to start one (a folder of another computer, the home folder); in a
+/// folder of this computer the button is there and says its own line (`git_init`).
 fn nothing_changed_hint(in_repository: bool) -> &'static str {
     if in_repository {
         "What you change shows here, to review and commit"
@@ -2889,7 +2899,13 @@ impl Workspace {
                     if tree.changed() == 0 {
                         let in_repository = self.in_repository(tree);
                         out.push_str(&format!("changes state: {}\n", nothing_changed(in_repository)));
-                        out.push_str(&format!("changes state line: {}\n", nothing_changed_line(in_repository, tree.branch())));
+                        // A folder that is offered the button says the line that the panel says, and what the button is doing (`ready`, `asked`, `working`, `failed`).
+                        if !in_repository && self.init_offered(tree) {
+                            out.push_str(&format!("changes state line: {}\n", self.init_line(tree.root())));
+                            out.push_str(&format!("changes init: {}\n", self.files.card.git_init.word(tree.root())));
+                        } else {
+                            out.push_str(&format!("changes state line: {}\n", nothing_changed_line(in_repository, tree.branch())));
+                        }
                     }
                 }
                 self.ship_describe(out, cx);
@@ -3197,6 +3213,9 @@ mod panel_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "card/hover_fade_rows_tests.rs"]
 mod hover_fade_rows_tests;
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "card/git_init_window_tests.rs"]
+mod git_init_window_tests;
 
 #[cfg(test)]
 #[path = "card/dsh_workers_tests.rs"]

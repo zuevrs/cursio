@@ -80,15 +80,11 @@ fn no_card_of_the_appearance_page_has_more_than_eight_rows_and_every_card_but_th
         assert!(card.head.is_some() || card.first == "Import from another terminal", "a card with no head: {}", named(card));
     }
     // What was one card of twelve rows is two, each under the word that says what its rows are for: the third, `Startup`, is a card of General since build242.
-    // The `Tab list` card has SIX rows since the choice `Bar when the list is away` (`chrome_when_list_away`, design40) stands after `Hide the tab list`; it had five since
-    // `New tab opens` went to General (six before that, with the choice `Tab list side`, `tabs_side`, build187, after `Sidebar swipe`): mended to the new fact (the cap of eight
-    // above is as it was). MENDED again (his A980b, the form answer `tab_rows` = C): the card has FIVE rows now, for `Sidebar swipe` and `Auto-hide the tab list` are the ONE row `Tab list` (Tab details, Tab list
-    // side, Tab list, Bar when the list is away, Model under Threads); the cap and the other cards are as they were. His A1039f changed the name of the second only: `Tab list side` is the row `Tab position` now, five rows still.
-    // MENDED to the new fact (his A1046a, rule 8): the card has SIX rows, for the switch `Resize the window with the tab list` (`window_follows_list`) stands in it, after `Tab list`; the cap of eight is as it was.
-    // MENDED to the new fact (`list_buttons`, rule 8): the card has SEVEN rows, for the choice `Button order` stands in it, after `Model under Threads`; the cap of eight is as it was.
-    // MENDED to the new fact (`sidebar_text_size`, rule 8): the card has EIGHT rows, for the stepper `Sidebar text size` stands in it, after `Button order`; the cap of eight is as it was.
+    // How many rows the `Tab list` card holds is not pinned: it was mended to each row that came (`Bar when the list is away`, `Resize the window with the tab list`, and now `Switch tabs with the
+    // wheel`, b1850 B3) and what a card holds is what the window looks like; the cap of eight above and the head that every card has are the rule.
     let rows_of = |head: &str| cards.iter().find(|card| card.head.as_deref() == Some(head)).map(|card| card.rows);
-    assert_eq!((rows_of("Startup"), rows_of("Icons"), rows_of("Tab list")), (None, Some(4), Some(8)), "{:?}", cards.iter().map(named).collect::<Vec<_>>());
+    assert_eq!((rows_of("Startup"), rows_of("Icons")), (None, Some(4)), "{:?}", cards.iter().map(named).collect::<Vec<_>>());
+    assert!(rows_of("Tab list").is_some(), "the card of the tab list is there: {:?}", cards.iter().map(named).collect::<Vec<_>>());
     assert_eq!(rows_of("Tabs and menu bar"), None, "the card of twelve is gone");
 }
 

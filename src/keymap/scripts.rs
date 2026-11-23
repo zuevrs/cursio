@@ -13,7 +13,7 @@
 use super::bindings::bind;
 use super::chord::Chord;
 use super::edit::{self, Token, same_key};
-use super::table::ROWS;
+use super::table;
 use crate::config::KeysConfig;
 use crate::config::key_runs::{KeyRun, Place};
 use gpui_kit::{App, KeyBinding};
@@ -253,7 +253,7 @@ fn clashes(keys: &KeysConfig) -> Vec<String> {
     for script in scripts.iter() {
         for chord in &script.keys {
             let key = same_key(chord);
-            for row in ROWS.iter().filter(|row| row.contexts().any(|context| edit::overlap(context, CONTEXT))) {
+            for row in table::all().iter().filter(|row| row.contexts().any(|context| edit::overlap(context, CONTEXT))) {
                 let has = edit::tokens_of(row, keys).iter().any(|token| matches!(token, Token::Chord(held) if same_key(held) == key));
                 if has {
                     out.push(format!("key_run \"{}\" and {} both have {}: only one of them runs", script.name, row.words, chord.glyphs()));
