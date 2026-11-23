@@ -1034,3 +1034,5 @@ mod mcp_title_names;
 mod gemini_replay_wire;
 // omp's protocol 2 (a frame over 1 MiB comes as pieces that the bridge puts together) and the history of a long session in pages: a session that protocol 1 could not replay is replayed (b1524).
 mod omp_protocol_two;
+// A change that comes with an exact patch of its file (AIR `diffPatch`) says where in the file it is, and the lines between its hunks are counted (b2200).
+mod diff_patch;

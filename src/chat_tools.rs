@@ -1018,6 +1018,9 @@ pub struct ToolHunk {
     pub added: usize,
     pub removed: usize,
     pub lines: Vec<Detail>,
+    /// The line of its first row in the file as it was and in the file as it is, where the change came with an exact patch (`Detail::At`, AIR `diffPatch`) and every line and gap from there to here was
+    /// told: the card draws the numbers beside its rows from it. None for a change that came as text, which has no place in its file, and for what stands after lines that were not told.
+    pub starts: Option<(usize, usize)>,
     /// The file is one that the call made (`ChatLog::made`, told by `hunks_in`; b2595): it was not there before, so that taking all of its lines away takes the file away. False
     /// for a hunk that `hunks_of` reads from the diffs alone, which do not say whether a file that was written whole was there before: the lines of such a file are all that it has
     /// to give back, and taking them away would leave an empty file where there was a file with something in it.
@@ -1066,13 +1069,19 @@ pub fn hunks_from_details(fallback_path: Option<&str>, details: &[Detail]) -> Ve
     let mut lines = Vec::new();
     let mut added = 0usize;
     let mut removed = 0usize;
+    // Where the next row is in the file as it was and in the file as it is: from the place that an exact patch told (`Detail::At`), moved on by each line and each gap (and by the words
+    // of a cut, which stand for lines that were put in and taken away). None for a change that came as text, and from lines that were left out and not counted.
+    let mut place: Option<(usize, usize)> = None;
+    // Where the hunk that is being made begins.
+    let mut starts: Option<(usize, usize)> = None;
 
     let flush = |out: &mut Vec<ToolHunk>,
                  current_path: &Option<String>,
                  skipped_before: &mut Option<usize>,
                  lines: &mut Vec<Detail>,
                  added: &mut usize,
-                 removed: &mut usize| {
+                 removed: &mut usize,
+                 starts: &mut Option<(usize, usize)>| {
         if *added > 0 || *removed > 0 {
             let index = out.len();
             out.push(ToolHunk {
@@ -1082,37 +1091,50 @@ pub fn hunks_from_details(fallback_path: Option<&str>, details: &[Detail]) -> Ve
                 added: *added,
                 removed: *removed,
                 lines: std::mem::take(lines),
+                starts: starts.take(),
                 made: false,
             });
         } else {
             lines.clear();
             *skipped_before = None;
+            *starts = None;
         }
         *added = 0;
         *removed = 0;
     };
 
     for detail in details {
+        let here = place;
+        place = detail.place_after(place);
         match detail {
             Detail::File(path) => {
-                flush(&mut out, &current_path, &mut skipped_before, &mut lines, &mut added, &mut removed);
+                flush(&mut out, &current_path, &mut skipped_before, &mut lines, &mut added, &mut removed, &mut starts);
                 current_path = Some(path.trim_matches(|c: char| matches!(c, '`' | '\'' | '"')).to_string());
                 cut = false;
             }
             Detail::Skip(n) => {
-                flush(&mut out, &current_path, &mut skipped_before, &mut lines, &mut added, &mut removed);
+                flush(&mut out, &current_path, &mut skipped_before, &mut lines, &mut added, &mut removed, &mut starts);
                 skipped_before = Some(*n);
                 cut = false;
             }
             Detail::Added(_) if !cut => {
+                if lines.is_empty() {
+                    starts = here;
+                }
                 added += 1;
                 lines.push(detail.clone());
             }
             Detail::Removed(_) if !cut => {
+                if lines.is_empty() {
+                    starts = here;
+                }
                 removed += 1;
                 lines.push(detail.clone());
             }
             Detail::Same(_) if !cut => {
+                if lines.is_empty() {
+                    starts = here;
+                }
                 lines.push(detail.clone());
             }
             Detail::Added(_) | Detail::Removed(_) | Detail::Same(_) => {}
@@ -1121,12 +1143,13 @@ pub fn hunks_from_details(fallback_path: Option<&str>, details: &[Detail]) -> Ve
                 added = 0;
                 removed = 0;
                 skipped_before = None;
+                starts = None;
                 cut |= matches!(detail, Detail::Cut { .. });
             }
-            Detail::Output(_) | Detail::Exit(_) => {}
+            Detail::Output(_) | Detail::Exit(_) | Detail::At(_) => {}
         }
     }
-    flush(&mut out, &current_path, &mut skipped_before, &mut lines, &mut added, &mut removed);
+    flush(&mut out, &current_path, &mut skipped_before, &mut lines, &mut added, &mut removed, &mut starts);
     out
 }
 
@@ -1434,6 +1457,8 @@ mod call_verbs_tests;
 mod command_follow_tests;
 #[cfg(test)]
 mod purposed_tests;
+#[cfg(test)]
+mod hunk_starts_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1801,7 +1826,7 @@ mod tests {
         let link = dir.join("link.txt");
         let _ = std::os::unix::fs::symlink(&outside, &link);
         for bad in ["../outside.txt", outside.to_str().unwrap(), "link.txt"] {
-            let hunk = ToolHunk { index: 0, path: Some(bad.into()), skipped_before: None, added: 1, removed: 1, lines: vec![Detail::Removed("pwned".into()), Detail::Added("secret".into())], made: false };
+            let hunk = ToolHunk { index: 0, path: Some(bad.into()), skipped_before: None, added: 1, removed: 1, lines: vec![Detail::Removed("pwned".into()), Detail::Added("secret".into())], starts: None, made: false };
             assert!(revert_hunk(&dir, None, &hunk).is_err(), "must reject {bad}");
         }
         assert_eq!(std::fs::read_to_string(&outside).unwrap(), "secret\n");
@@ -1810,7 +1835,7 @@ mod tests {
 
         // A hunk cut short by Detail::More is not emitted, and an ambiguous multi-match hunk with Skip is rejected.
         assert!(hunks_from_details(Some("a.rs"), &[Detail::Added("x".into()), Detail::More(5)]).is_empty());
-        let dup = ToolHunk { index: 0, path: Some("a.rs".into()), skipped_before: Some(2), added: 1, removed: 0, lines: vec![Detail::Added("dup();".into())], made: false };
+        let dup = ToolHunk { index: 0, path: Some("a.rs".into()), skipped_before: Some(2), added: 1, removed: 0, lines: vec![Detail::Added("dup();".into())], starts: None, made: false };
         assert!(patch_content_with_hunk("dup();\nother();\ndup();\n", "a.rs", &dup, true).is_err());
     }
 

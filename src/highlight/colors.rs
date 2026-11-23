@@ -1,11 +1,13 @@
 //! Which colour each kind of code is, in a theme: the one part of `highlight` that has a window behind it.
 //!
 //! The owner dislikes many colours, so the code is coloured as little as will do: four hues (the keywords, the strings, the
-//! numbers and named values, the types and the keys), comments that recede, a diff's two colours, and everything else in the
-//! text's own colour. Where the hues come from: the accent, the green and the amber that the window already uses for "fine" and
-//! "careful", and the violet of the scheme's own ANSI palette, so that none of the sixteen schemes is edited for this. Each is
-//! then moved along its lightness (and no more) until it can be read on the ground of a code block (`fit`), the way a number
-//! of the window's other colours are held to a contrast.
+//! numbers and named values, the types and the keys), a fifth for the names of what is called (a command's name in a shell, as
+//! Cursor sets it), comments that recede, a diff's two colours, signs (`&&`, `|`, `=`) in a quiet tint of the keywords' hue, and
+//! everything else in the text's own colour. Where the hues come from: the accent, the green and the amber that the window
+//! already uses for "fine" and "careful", the orange that it uses for an agent that waits, and the violet of the scheme's own
+//! ANSI palette, so that none of the sixteen schemes is edited for this. Each is then moved along its lightness (and no more)
+//! until it can be read on the ground of a code block (`fit`), the way a number of the window's other colours are held to a
+//! contrast.
 
 use super::Kind;
 #[cfg(test)]
@@ -24,6 +26,15 @@ pub const MUTED: f32 = 3.2;
 /// is two lamps of one colour.
 const APART: f32 = 0.2;
 
+/// How far from the four hues that were there first the orange of the names must be: a light scheme reads its amber numbers at 4.5 to 1 as a deep brown,
+/// and an orange that is read as well is a deep orange, so the two stand nearer than the hues of the first four (0.15 to 0.25 where they could be 0.33 on
+/// a dark one); less than this is a name that is the colour of something else.
+const NEAR: f32 = 0.12;
+
+/// How much of the text's colour the signs have in them: the keywords' hue, a step quieter, so that the `=` and the `-` of a block of code do not stand as
+/// loud as its `if` and its `fn`.
+const SIGN_QUIET: f32 = 0.35;
+
 /// How far apart two colours are: the sum of the differences of their red, green and blue.
 fn apart(one: Hsla, other: Hsla) -> f32 {
     let (a, b) = (one.to_rgb(), other.to_rgb());
@@ -41,6 +52,10 @@ pub struct Palette {
     pub number: Hsla,
     /// Types, and what is said about a thing (attributes, keys, variables).
     pub kind: Hsla,
+    /// The names of what is called or declared (a command's name in a shell, the `main` of `fn main`).
+    pub function: Hsla,
+    /// The signs that join and compare (`&&`, `|`, `=`, `->`): the keywords' hue, quieter.
+    pub operator: Hsla,
     pub comment: Hsla,
     pub doc: Hsla,
     pub added: Hsla,
@@ -59,13 +74,15 @@ impl Palette {
             Kind::DocComment => self.doc,
             Kind::Added => self.added,
             Kind::Removed => self.removed,
-            Kind::Function | Kind::Operator | Kind::Punct | Kind::Plain => self.text,
+            Kind::Function => self.function,
+            Kind::Operator => self.operator,
+            Kind::Punct | Kind::Plain => self.text,
         }
     }
 
     /// Whether a kind is drawn in the text's own colour (a run of it needs no style).
     pub fn is_text(&self, kind: Kind) -> bool {
-        matches!(kind, Kind::Function | Kind::Operator | Kind::Punct | Kind::Plain)
+        matches!(kind, Kind::Punct | Kind::Plain)
     }
 
     /// Every kind that has a colour of its own, as the tests walk them.
@@ -144,6 +161,12 @@ pub fn palette_on(theme: &Theme, ground: Hsla) -> Palette {
         .map(|at| hue(to_hsla(theme.term.ansi[at])))
         .find(|candidate| [keyword, string, number].iter().all(|taken| apart(*candidate, *taken) > APART))
         .unwrap_or_else(|| hue(to_hsla(theme.term.ansi[5])));
+    // Names are the orange of the window's own "waits" (Cursor's shell card has its command names so). Where a scheme reads that orange too near another hue (an
+    // amber that is deep on paper, an accent that is itself orange), the amber-red of "careful" is next, and the red of "failed" the last: each is looked at only if the one before was not enough.
+    let taken = [keyword, string, number, kind];
+    let function = first_apart([theme.waiting, mix(theme.warn, theme.danger, 0.5), theme.danger].into_iter().map(hue), &taken).unwrap_or(text);
+    // The signs are the keywords' hue with some of the text in it.
+    let operator = fit(mix(keyword, text, SIGN_QUIET), ground, READABLE);
     Palette {
         ground,
         text,
@@ -151,11 +174,35 @@ pub fn palette_on(theme: &Theme, ground: Hsla) -> Palette {
         string,
         number,
         kind,
+        function,
+        operator,
         comment: fit(mix(ground, text, 0.50), ground, MUTED),
         doc: fit(mix(ground, text, 0.62), ground, READABLE),
         added: hue(theme.ok),
         removed: hue(theme.danger),
     }
+}
+
+/// How much room a colour has among others: the least of its distances (`apart`) from them.
+fn room(colour: Hsla, among: &[Hsla]) -> f32 {
+    among.iter().map(|other| apart(colour, *other)).fold(f32::MAX, f32::min)
+}
+
+/// The first of `candidates` that is more than `NEAR` from every colour of `taken`, and, where none is, the one that has the most room (the first of two that have as
+/// much); nothing where there is no candidate. The candidates are looked at one by one and the ones after the first that will do are never made: a hue is worked out by
+/// `fit`, which is the dearest thing the palette does.
+fn first_apart(candidates: impl IntoIterator<Item = Hsla>, taken: &[Hsla]) -> Option<Hsla> {
+    let mut best: Option<(f32, Hsla)> = None;
+    for candidate in candidates {
+        let room = room(candidate, taken);
+        if room > NEAR {
+            return Some(candidate);
+        }
+        if best.is_none_or(|(most, _)| room > most) {
+            best = Some((room, candidate));
+        }
+    }
+    best.map(|(_, colour)| colour)
 }
 
 #[cfg(test)]
@@ -238,6 +285,53 @@ mod tests {
                 Appearance::Light => solid(0xe0e0e1),
             };
             assert_eq!(ground(&theme), mix(pane, theme.text, 0.05));
+        }
+    }
+
+    #[test]
+    fn the_first_hue_that_has_room_is_taken_and_the_ones_after_it_are_never_made() {
+        let (red, near_red, blue) = (solid(0xff0000), solid(0xf80808), solid(0x0000ff));
+        // The first is far from what is taken: it is the one. The first is the colour of something taken, and the second is not.
+        assert_eq!(first_apart([blue, red], &[red]), Some(blue));
+        assert_eq!(first_apart([near_red, blue], &[red]), Some(blue));
+        // None has room: the one with the most is taken, and of two that have as much the first.
+        let (nearer, near) = (solid(0xf80000), solid(0xf00000));
+        assert_eq!(first_apart([nearer, near], &[red]), Some(near));
+        assert_eq!(first_apart([near, nearer], &[red]), Some(near), "the one that is nearer to what is taken is left, whichever is first");
+        assert_eq!(first_apart([near, near], &[red]), Some(near));
+        assert_eq!(first_apart(Vec::new(), &[red]), None, "no candidate, nothing");
+        assert_eq!(first_apart([red], &[]), Some(red), "nothing is taken: the first will do");
+        // The candidates are made one at a time: the iterator is read as far as it takes.
+        let pulled = std::cell::Cell::new(0);
+        let lazy = [blue, red, red].into_iter().inspect(|_| pulled.set(pulled.get() + 1));
+        assert_eq!(first_apart(lazy, &[red]), Some(blue));
+        assert_eq!(pulled.get(), 1, "the second and the third were never taken out of the list");
+    }
+
+    #[test]
+    fn the_names_of_what_is_called_are_not_the_colour_of_another_hue_in_any_scheme() {
+        for scheme in schemes::all() {
+            let theme = Theme::from_scheme(scheme);
+            let palette = palette(&theme);
+            let first_four = [palette.keyword, palette.string, palette.number, palette.kind];
+            let room = room(palette.function, &first_four);
+            assert!(room > NEAR, "{}: the names are the colour of another hue ({room:.3})", scheme.id);
+        }
+    }
+
+    #[test]
+    fn a_kind_that_is_drawn_in_the_text_has_the_text_and_every_other_has_a_colour_of_its_own_in_every_scheme() {
+        for scheme in schemes::all() {
+            let theme = Theme::from_scheme(scheme);
+            let palette = palette(&theme);
+            for kind in Palette::KINDS {
+                let colour = palette.color(kind);
+                if palette.is_text(kind) {
+                    assert_eq!(colour, palette.text, "{}: {kind:?} is drawn in the text and is not the text", scheme.id);
+                } else {
+                    assert_ne!(colour, palette.text, "{}: {kind:?} has a style of its own and the colour of the text", scheme.id);
+                }
+            }
         }
     }
 }

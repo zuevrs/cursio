@@ -346,6 +346,7 @@ fn format_detail(detail: &Detail) -> String {
         Detail::Left(n) => format!("left:{n}"),
         Detail::Exit(code) => format!("exit:{code}"),
         Detail::Cut { added, removed, files } => format!("cut:{added}:{removed}:{files}"),
+        Detail::At(line) => format!("at:{line}"),
     }
 }
 

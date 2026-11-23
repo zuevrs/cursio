@@ -886,6 +886,8 @@ impl Engine {
             Detail::Left(count) => format!("    {}", self.look.dim(&format!("\u{2026} {count} lines left out"))),
             Detail::Cut { .. } => format!("    {}", self.look.dim(&format!("\u{2026} {}", detail.cut_words().unwrap_or_default()))),
             Detail::Exit(code) => format!("    {}", self.look.red(&format!("exit {code}"))),
+            // The place of a change in its file is for the numbers of the Thread's card: `glance` leaves it out before a line of the screen is made.
+            Detail::At(_) => String::new(),
         }
     }
 }

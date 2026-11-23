@@ -1503,7 +1503,8 @@ impl Tool {
 pub fn count_lines(details: &[Detail]) -> (usize, usize) {
     details.iter().fold((0, 0), |(kept, left), detail| match detail {
         Detail::Left(count) => (kept, left + count),
-        Detail::Skip(_) | Detail::More(_) | Detail::Cut { .. } => (kept, left),
+        // The place of a change in its file is no line of it.
+        Detail::Skip(_) | Detail::More(_) | Detail::Cut { .. } | Detail::At(_) => (kept, left),
         _ => (kept + 1, left),
     })
 }

@@ -198,7 +198,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     #[cfg(feature = "gui")]
     join: super::join::Door::Held(super::join::Holder::SharedServer),
     // `asyncTasks` (b2482): the adapter says every command that goes on in the background of its app server, and the roster that the Thread already reads keeps the Thread awake while one runs.
-    air: &["sessionFailure", "recommendedValue", "asyncTasks"],
+    // `diffPatch` (b2200): the adapter sends each change of a file as one Git patch with its `@@` headers, which say where in the file the change is; the card of a change draws the line
+    // numbers from them (`acp::transcript::patch`). Without it the change comes as the snippet that the agent edited, which has no place in its file.
+    air: &["sessionFailure", "recommendedValue", "asyncTasks", "diffPatch"],
     // Its adapter answers `session/new` with the models and says in `initialize` that it can delete and close a session; the recorded wire lists no session after a `new`
     // (`codex-2.3.0-handshake.jsonl`).
     #[cfg(feature = "gui")]

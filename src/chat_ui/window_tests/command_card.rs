@@ -177,7 +177,7 @@ fn the_command_in_the_card_is_set_by_the_shell_lexer_in_the_palette_of_the_code_
         let palette = palette_on(&theme, well_ground(theme));
         assert_eq!(inks.get("chat-raw-words-1").map(|ink| ink.0), Some(palette.text), "the command is in the ink of text where it has no colour of its own");
         assert_eq!(palette.text, theme.text, "which on the card is the text of the scheme");
-        // The runs: the lexer's strings, variables and numbers have their hues, the names of programs, the operators and the flags are the text; no run is the colour of the text.
+        // The runs: the lexer's strings, variables and numbers have their hues, the flags are the text, and no run is the colour of the text.
         let command = the_command();
         let runs = rich::command_runs_drawn().remove("chat-raw-words-1").expect("the command is set in runs of colour");
         assert!(!runs.is_empty() && runs.iter().all(|(start, end, colour)| start < end && *end <= command.len() && *colour != palette.text), "runs: {runs:?}");
@@ -187,7 +187,7 @@ fn the_command_in_the_card_is_set_by_the_shell_lexer_in_the_palette_of_the_code_
         };
         assert_eq!(colour_of("'smoke and fast'"), Some(palette.string), "a quoted string has the hue of strings: {runs:?}");
         assert_eq!(colour_of("$FEATURES"), Some(palette.kind), "a variable has the hue of what is said about a thing: {runs:?}");
-        assert!(colour_of("cargo").is_none() && colour_of("&&").is_none() && colour_of("--release").is_none(), "names, operators and flags stay the text: {runs:?}");
+        assert!(colour_of("--release").is_none(), "a flag stays the text: {runs:?}");
     })
     .unwrap();
 }

@@ -1292,8 +1292,10 @@ fn code_block(lines: &[Detail], most: usize, theme: Theme, mono: &SharedString) 
         .font_family(mono.clone())
         .text_size(px(CODE))
         .line_height(relative(1.45))
-        .children(lines.iter().take(most).map(|line| {
+        .children(lines.iter().filter(|line| !matches!(line, Detail::At(_))).take(most).map(|line| {
             let (mark, text, color, fill) = match line {
+                // The place of a change in its file is for the numbers of the Thread's card, and a permission has none (`ask_details_of` leaves it out).
+                Detail::At(_) => (" ", String::new(), dim, None),
                 Detail::Output(text) => (" ", drawn_line(text), theme.text, None),
                 Detail::File(path) => ("\u{2022}", drawn_line(path), dim, None),
                 Detail::Added(text) => ("+", drawn_line(text), theme.text, Some(mix(well, theme.ok, 0.18))),

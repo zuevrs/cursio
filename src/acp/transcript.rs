@@ -2,6 +2,7 @@ use super::*;
 use crate::escapes::Inked;
 
 mod change_cut;
+mod patch;
 mod plan_document;
 pub(super) use plan_document::{is_helpers_plan, is_typed_plan};
 
@@ -64,6 +65,28 @@ pub enum Detail {
     /// were taken away (`change_cut`). Where `More` says only how many entries were left out at the end, this keeps the size of the change true
     /// and puts the words that say it where the lines were, so that both sides of a rewrite are in what is kept.
     Cut { added: usize, removed: usize, files: usize },
+    /// The line of the file at which the lines that follow begin, told after the name of a file whose change came with an exact patch (AIR `diffPatch`, `patch.rs`). It is the same line in
+    /// the file as it was and as it is, for nothing before the first hunk has moved a line. `Skip` and `Cut` keep the count from there, which is how a card numbers its lines; a change
+    /// that came as text has no such entry, for a snippet has no place in its file.
+    At(usize),
+}
+
+impl Detail {
+    /// Where the row after this one is in the file as it was and in the file as it is, given where this row is (None where that is not known): from the place that `At` tells, moved on by each
+    /// line and each gap, and by the words of a cut, which stand for lines that were put in and taken away. A file's own name, and lines that were left out and not counted, take the place away, for
+    /// what comes after them is somewhere else; what a command printed moves nothing. It is the one rule by which `ToolHunk::starts` and the numbers of the card are made.
+    pub fn place_after(&self, place: Option<(usize, usize)>) -> Option<(usize, usize)> {
+        match self {
+            Detail::At(line) => Some((*line, *line)),
+            Detail::Same(_) => place.map(|(old, new)| (old.saturating_add(1), new.saturating_add(1))),
+            Detail::Removed(_) => place.map(|(old, new)| (old.saturating_add(1), new)),
+            Detail::Added(_) => place.map(|(old, new)| (old, new.saturating_add(1))),
+            Detail::Skip(count) => place.map(|(old, new)| (old.saturating_add(*count), new.saturating_add(*count))),
+            Detail::Cut { added, removed, .. } => place.map(|(old, new)| (old.saturating_add(*removed), new.saturating_add(*added))),
+            Detail::File(_) | Detail::More(_) | Detail::Left(_) => None,
+            Detail::Output(_) | Detail::Exit(_) => place,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1004,10 +1027,7 @@ pub(super) fn details_of(content: &[Value], diff_shown: bool) -> Vec<Detail> {
             Some("diff") => {
                 let path = text(entry, "path").unwrap_or("a file");
                 details.push(Detail::File(path.to_string()));
-                details.extend(diff_lines(
-                    text(entry, "oldText").unwrap_or_default(),
-                    text(entry, "newText").unwrap_or_default(),
-                ));
+                details.extend(block_lines(entry));
             }
             Some("content") => {
                 let said = block_text(entry.get("content"));
@@ -1019,6 +1039,15 @@ pub(super) fn details_of(content: &[Value], diff_shown: bool) -> Vec<Detail> {
         }
     }
     details
+}
+
+/// The lines of one `diff` block: from the exact patch of its file where it carries one that is read (`air::diff_patch_of`, `patch::lines`), which tells where in the file the first of them
+/// is, and from the text of its snippet where it does not. A block whose patch is not read has text fields that a bridge puts in to satisfy the schema, and they say nothing, so it is
+/// the name of a file with no lines and never an empty file.
+fn block_lines(entry: &Value) -> Vec<Detail> {
+    air::diff_patch_of(entry)
+        .and_then(patch::lines)
+        .unwrap_or_else(|| diff_lines(text(entry, "oldText").unwrap_or_default(), text(entry, "newText").unwrap_or_default()))
 }
 
 /// What the content of a tool call that asks for permission shows: any `image` block that can be kept becomes an
@@ -1040,10 +1069,8 @@ pub(super) fn ask_details_of(content: &[Value]) -> (Vec<Detail>, Vec<crate::chat
             Some("diff") => {
                 let path = text(entry, "path").unwrap_or("a file");
                 details.push(Detail::File(path.to_string()));
-                details.extend(diff_lines(
-                    text(entry, "oldText").unwrap_or_default(),
-                    text(entry, "newText").unwrap_or_default(),
-                ));
+                // The lines of a permission are shown with no numbers: where the change is in its file is for the Thread's card of it.
+                details.extend(block_lines(entry).into_iter().filter(|line| !matches!(line, Detail::At(_))));
             }
             Some("content") => {
                 let inner = entry.get("content");
@@ -1127,20 +1154,43 @@ pub(super) fn diff_lines(old: &str, new: &str) -> Vec<Detail> {
     if gone.is_empty() && fresh.is_empty() {
         return Vec::new();
     }
-    let mut rows: Vec<(Mark, &str)> = old[..start].iter().map(|line| (Mark::Same, *line)).collect();
+    let mut rows: Vec<Row> = old[..start].iter().map(|line| Row::Line(Mark::Same, line)).collect();
     if gone.len().max(fresh.len()) <= MOST_COMPARED {
-        rows.extend(compare(gone, fresh));
+        rows.extend(compare(gone, fresh).into_iter().map(|(mark, line)| Row::Line(mark, line)));
     } else {
-        rows.extend(gone.iter().map(|line| (Mark::Gone, *line)));
-        rows.extend(fresh.iter().map(|line| (Mark::New, *line)));
+        rows.extend(gone.iter().map(|line| Row::Line(Mark::Gone, line)));
+        rows.extend(fresh.iter().map(|line| Row::Line(Mark::New, line)));
     }
-    rows.extend(old[old.len() - end..].iter().map(|line| (Mark::Same, *line)));
-    let changed = |at: usize| rows.get(at).is_some_and(|(mark, _)| *mark != Mark::Same);
-    let first = rows.iter().position(|(mark, _)| *mark != Mark::Same).unwrap_or(0);
-    let last = rows.iter().rposition(|(mark, _)| *mark != Mark::Same).unwrap_or(0);
+    rows.extend(old[old.len() - end..].iter().map(|line| Row::Line(Mark::Same, line)));
+    lines_around_changes(&rows).0
+}
+
+/// One row of a change that is read, in order: a line and what it is on the two sides, or the lines of the file that an exact patch has between two of its hunks and does not tell
+/// (`patch::lines`), which are as many on both sides.
+enum Row<'a> {
+    Line(Mark, &'a str),
+    Gap(usize),
+}
+
+/// The lines of a change as a card keeps them, from all of its rows: each change in its place among the lines that are the same, of which a few next to a change are kept, and the
+/// others counted in a `Skip`. With it, how many rows came before the first line that is kept, which are all lines that are the same on both sides: a reader that knows what line
+/// the rows begin at knows what line the card does.
+fn lines_around_changes(rows: &[Row]) -> (Vec<Detail>, usize) {
+    let is_change = |row: &Row| matches!(row, Row::Line(mark, _) if *mark != Mark::Same);
+    let changed = |at: usize| rows.get(at).is_some_and(is_change);
+    let first = rows.iter().position(is_change).unwrap_or(0);
+    let last = rows.iter().rposition(is_change).unwrap_or(0);
     let mut lines = Vec::new();
-    let mut left_out = 0;
-    for (at, (mark, line)) in rows.iter().enumerate() {
+    let (mut left_out, mut before) = (0usize, 0usize);
+    for (at, row) in rows.iter().enumerate() {
+        let (mark, line) = match row {
+            Row::Line(mark, line) => (*mark, *line),
+            // Lines that the patch has between two hunks are between two changes: they are counted with the ones that are left out.
+            Row::Gap(count) => {
+                left_out = left_out.saturating_add(*count);
+                continue;
+            }
+        };
         let line = cut(line, MOST_LINE);
         let detail = match mark {
             Mark::Gone => Detail::Removed(line),
@@ -1151,6 +1201,8 @@ pub(super) fn diff_lines(old: &str, new: &str) -> Vec<Detail> {
                     // Between two changes it is counted; beyond the first and the last it is not shown at all.
                     if at > first && at < last {
                         left_out += 1;
+                    } else if lines.is_empty() {
+                        before += 1;
                     }
                     continue;
                 }
@@ -1163,7 +1215,7 @@ pub(super) fn diff_lines(old: &str, new: &str) -> Vec<Detail> {
         }
         lines.push(detail);
     }
-    lines
+    (lines, before)
 }
 
 /// Whether some of the lines are changes to a file.
@@ -1230,7 +1282,7 @@ pub(super) fn glance(details: &[Detail]) -> Vec<Detail> {
                 hidden += added + removed;
                 false
             }
-            Detail::Same(_) | Detail::Skip(_) | Detail::Exit(_) => false,
+            Detail::Same(_) | Detail::Skip(_) | Detail::At(_) | Detail::Exit(_) => false,
             _ => true,
         })
         .cloned()

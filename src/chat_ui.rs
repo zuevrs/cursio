@@ -116,6 +116,10 @@ mod model_stars;
 mod model_hidden;
 mod motion;
 mod nested_scroll;
+// The numbers beside the rows of a change that came with an exact patch (b2200).
+mod gutter;
+// The words of a message of his that is open, as a box that scrolls its own lines past 300 points (b3259).
+mod open_box;
 mod newroom;
 // The new tab's page: a page of tiles, one for each agent that is here and `Terminal`, the Thread's own lit and ringed, which a tab shows until the person
 // chooses what runs in it (`design32_new_tab_start_page`; it took the place of the grid that `design29_new_tab_start_screen` drew in the room of an empty Thread).

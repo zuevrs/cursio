@@ -498,9 +498,10 @@ use super::*;
         let words = |line: &CodeLine| -> Vec<String> { line.runs.iter().map(|(range, _)| line.text[range.clone()].to_string()).collect() };
         let line = make(highlight::Lang::Rust, "\tlet x = \"a\";");
         assert_eq!(&*line.text, "    let x = \"a\";");
-        assert_eq!(words(&line), ["let", "\"a\""]);
+        // b3195: the `=` is a sign, and a sign has a hue of its own now, so it is a run between the two words (mended to the new fact; it was `["let", "\"a\""]`).
+        assert_eq!(words(&line), ["let", "=", "\"a\""]);
         assert_eq!(line.runs[0].1.color, Some(palette.keyword));
-        assert_eq!(line.runs[1].1.color, Some(palette.string));
+        assert_eq!(line.runs[2].1.color, Some(palette.string));
         assert!(line.tint.is_none());
         // Characters of more than a byte, and a tab before them, keep the words in their places.
         let line = make(highlight::Lang::Rust, "\t// \u{65e5}\u{672c} \"\u{e9}\"");

@@ -1243,7 +1243,8 @@ fn hunk_cards(
                 })
                 .child(accept_btn)
                 .child(reject_btn);
-            let body = details_lit(&hunk.lines, take, theme, &mono, None).rounded(px(0.0));
+            // A change that came with an exact patch has the line of each row beside it (`hunk.starts`); one that came as text has no place in its file and is as it was.
+            let body = details_placed(&hunk.lines, take, theme, &mono, None, None, hunk.starts).rounded(px(0.0));
             div().w_full().flex().flex_col().rounded(px(CARD)).overflow_hidden().bg(well).child(bar).child(body)
         }))
         .into_any_element()

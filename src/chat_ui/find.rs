@@ -515,7 +515,7 @@ fn words(item: &Item) -> String {
 fn printed(detail: &Detail) -> Option<&str> {
     match detail {
         Detail::Output(text) | Detail::File(text) | Detail::Added(text) | Detail::Removed(text) | Detail::Same(text) => Some(text),
-        Detail::Skip(_) | Detail::More(_) | Detail::Left(_) | Detail::Exit(_) | Detail::Cut { .. } => None,
+        Detail::Skip(_) | Detail::More(_) | Detail::Left(_) | Detail::Exit(_) | Detail::Cut { .. } | Detail::At(_) => None,
     }
 }
 

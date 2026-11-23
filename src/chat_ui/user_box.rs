@@ -31,6 +31,18 @@ pub(super) const FOOT: f32 = CUT_HEIGHT - CUT_WHOLE;
 /// The room that such a message keeps at the bottom of its words: the padding that every message has (`S2`) and the foot.
 pub(super) const FOOT_ROOM: f32 = S2 + FOOT;
 
+/// How tall the words of a message that is open are at the most: 300 points, which is what Cursor's expanded message scrolls inside. A message that has more lines than that holds
+/// is a box that scrolls its own lines (`open_box`), and not a card as tall as all of them.
+pub(super) const OPEN_MOST: f32 = 300.0;
+
+/// How high the soft edges are, over the top and the bottom of the box of an open message where there are more lines past them: 16 points, as Cursor's are.
+pub(super) const OPEN_FADE: f32 = 16.0;
+
+/// The name by which a script knows the soft edge over the top (`below` false) or the bottom of the box of the open message `ix` while it is drawn.
+pub(super) fn open_fade_name(ix: usize, below: bool) -> String {
+    format!("msg-open-fade-{ix}-{}", if below { "below" } else { "above" })
+}
+
 /// How high the fade is, in the words, above the place where they are cut: a line of the prose and two points, 26 (it was 24 over a line of
 /// 22, the same share of a line). The padding of the message below it is the pane's own colour, whole.
 pub(super) const FADE: f32 = PROSE_LINE_DRAWN + 2.0;
@@ -367,6 +379,13 @@ mod tests {
     fn the_key_of_an_open_box_is_by_the_place_of_its_message() {
         assert_eq!(key(12), "user-12");
         assert_ne!(key(1), key(11));
+    }
+
+    #[test]
+    fn the_two_soft_edges_of_the_box_of_an_open_message_have_a_name_each_by_the_message_and_the_side() {
+        assert_eq!(open_fade_name(7, false), "msg-open-fade-7-above");
+        assert_eq!(open_fade_name(7, true), "msg-open-fade-7-below");
+        assert_ne!(open_fade_name(1, true), open_fade_name(11, true));
     }
 
     use crate::theme::schemes;
