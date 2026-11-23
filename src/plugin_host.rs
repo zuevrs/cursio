@@ -186,6 +186,8 @@
 //! (`luau_kind::check`, `needs::turn_on_refusal`). The approval pins EVERY `.luau` file of the folder beside `plugin.toml` (`luau_files::pin`, held in `DiscoveredPlugin::run_sha256`): a file that is edited, added or taken away
 //! is `Needs approval`. An install refuses a folder that has no `init.luau` and builds nothing for one that has; the Turn on card and `cursio plugin enable` say that the code runs in the window and starts no program.
 //! Until an engine for the code is built in, a Luau plugin that is on and approved stands `Failed` and says so (`luau_kind::NO_ENGINE`).
+//! The one permission that Cursio keeps, `places`, is asked at the door that every call of a plugin comes through (`handle_local_call`, then `PluginSlot::set_place`), whatever the plugin is made of: a call of Luau code
+//! that the host binds must come in by that door and not beside it, and `luau_places_tests` pins that the slot of the kind is refused as a program is. The bindings themselves are not built yet.
 //!
 //! ## 4. Budgets & Supervision (`Budgets`)
 //!
@@ -5018,6 +5020,9 @@ mod luau_kind_tests;
 mod luau_files_tests;
 #[cfg(test)]
 mod luau_slots_tests;
+// The permission `places` at the door that a call of a plugin of kind `luau` comes through: refused as a program is, let through when declared (b2708).
+#[cfg(test)]
+mod luau_places_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
