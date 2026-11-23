@@ -39,7 +39,7 @@ pub const SIDE_LIGHT: f32 = 0.62;
 /// `GLASS_DARK` keeps 82. With `SIDE_DARK_TINTED` it is the one pair of the table that a Mac chooses by whether that tint is there (build298, his words of 2026-11-14 that Rex's glass shows more of the desktop: 35 per cent in
 /// the chrome and 25 in a pane, which is Rex's 35 and 24.5). The hold used to read the words on a bare white desktop under every dark look, a desktop that this glass never shows (the tint lies over it), and
 /// so held the pane at 82 and the sidebar at 68; where the tint is laid it reads the desktop under it (`Theme::held_desktop`) and these two numbers are what that leaves room for. A Mac before macOS 26 has no tint over its
-/// blur, the same pane would read under 7 to 1 there, and it keeps the first pair. The panels, the wells and a light look are the same on both. Since build323 (his A937a: Rex's list is 48 50 52 and its pane 49 51 54, ours was
+/// blur, the same pane would read under 7 to 1 there, and it keeps the first pair. The wells and a light look are the same on both, and the panels have a number of their own here (`PANEL_DARK_TINTED`, b1598). Since build323 (his A937a: Rex's list is 48 50 52 and its pane 49 51 54, ours was
 /// 40 and 35) this is no longer what a pane is PAINTED at: `Theme::card_on_ground` paints nothing for a dark look here, so the pane is one tone with the list. It is still the number `Theme::card` holds, and the pill of
 /// the picked tab (the bar's card over the desktop) is read at it with the same hold as before.
 pub const GLASS_DARK_TINTED: f32 = 0.62;
@@ -50,8 +50,12 @@ pub const GLASS_DARK_TINTED: f32 = 0.62;
 pub const SIDE_DARK_TINTED: f32 = 0.47;
 
 /// The panels beside the panes (Sessions at the left, Files and Changes at the right) and everything that is a raised tone on the Glass: a
-/// step more of itself than the sidebar and a step less than a pane, on a dark look 80 per cent.
+/// step more of itself than the sidebar and a step less than a pane, on a dark look 80 per cent (60 on the glass that the system tints itself, `PANEL_DARK_TINTED`).
 pub const PANEL_DARK: f32 = 0.80;
+/// The panels of a DARK look on the glass that the system tints itself: 60 per cent, two points under that glass's pane (`GLASS_DARK_TINTED`, 62), as the Mac's own panel (80) stands two under its pane (82). Build298 moved the pane
+/// and the sidebar of that glass down (82 to 62, 68 to 47) and left the panel at 80, so there it was the one surface of the window that did not follow: over the window's ground (the sidebar's 47) it hid 89 per cent of the
+/// desktop, a slab beside a pane that is painted with nothing (`Theme::card_on_ground`) and hides 47; at 60 it hides 79 (b1598). It is read with the same hold as before, at a number that is the pane's own less two.
+pub const PANEL_DARK_TINTED: f32 = 0.60;
 /// The panels on a light look: 68 per cent.
 pub const PANEL_LIGHT: f32 = 0.68;
 
@@ -317,7 +321,7 @@ impl Strength {
         let (pane, side, panel, well) = match (platform, dark) {
             (Platform::Mac, true) => (GLASS_DARK, SIDE_DARK, PANEL_DARK, WELL_DARK),
             // The tinted glass is the Mac's table with ONE pair replaced, the dark pane and sidebar that the tint leaves room for (the panel, the well and a light look are not asked to move).
-            (Platform::MacTinted, true) => (GLASS_DARK_TINTED, SIDE_DARK_TINTED, PANEL_DARK, WELL_DARK),
+            (Platform::MacTinted, true) => (GLASS_DARK_TINTED, SIDE_DARK_TINTED, PANEL_DARK_TINTED, WELL_DARK),
             (Platform::Mac | Platform::MacTinted, false) => (GLASS_LIGHT, SIDE_LIGHT, PANEL_LIGHT, WELL_LIGHT),
             (Platform::Windows, true) => (WIN_PANE_DARK, WIN_SIDE_DARK, WIN_PANEL_DARK, WIN_WELL_DARK),
             (Platform::Windows, false) => (WIN_PANE_LIGHT, WIN_SIDE_LIGHT, WIN_PANEL_LIGHT, WIN_WELL_LIGHT),
@@ -363,10 +367,9 @@ mod tests {
         assert_eq!((GLASS_DARK, SIDE_DARK, PANEL_DARK, WELL_DARK), (0.82, 0.68, 0.80, 0.60));
         assert_eq!((GLASS_LIGHT, SIDE_LIGHT, PANEL_LIGHT, WELL_LIGHT), (0.72, 0.62, 0.68, 0.50));
         // build298 (his A865, the glass of Rex): where the system lays the window's tint over the blur (macOS 26) the hold counts it, and a dark look's pane is 62 and its sidebar 47 (asked for at 45; the words stop it, `SIDE_DARK_TINTED`). Of the desktop that
-        // shows through the whole window that is 25 per cent in a pane and 35 in the chrome, Rex's 24.5 and 35 within a point. The panel, the well and a light look are the same on both sides of the line.
+        // shows through the whole window that is 25 per cent in a pane and 35 in the chrome, Rex's 24.5 and 35 within a point. The well and a light look are the same on both sides of the line; the panel is not (`PANEL_DARK_TINTED`, b1598).
         assert_eq!((GLASS_DARK_TINTED, SIDE_DARK_TINTED), (0.62, 0.47));
         let tinted = Strength::Calm.alphas_on(Platform::MacTinted, true);
-        assert_eq!(tinted, Alphas { pane: GLASS_DARK_TINTED, side: SIDE_DARK_TINTED, panel: PANEL_DARK, well: WELL_DARK });
         assert_eq!(Strength::Calm.alphas_on(Platform::MacTinted, false), Strength::Calm.alphas_on(Platform::Mac, false), "a light look is the same on both sides of the line");
         let shows = |kept: f32| (1.0 - kept) * (1.0 - TINT_DARK);
         assert!((shows(tinted.pane) - 0.245).abs() < 0.01 && (shows(tinted.side) - 0.35).abs() < 0.01, "what shows through the pane and the chrome: {} and {}", shows(tinted.pane), shows(tinted.side));

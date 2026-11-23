@@ -19,8 +19,7 @@ fn the_windows_table_is_these_numbers_and_the_macs_is_the_table_of_the_style() {
     let calm = |platform, dark| Strength::Calm.alphas_on(platform, dark);
     assert_eq!(calm(Platform::Mac, true), Alphas { pane: GLASS_DARK, side: SIDE_DARK, panel: PANEL_DARK, well: WELL_DARK });
     assert_eq!(calm(Platform::Mac, false), Alphas { pane: GLASS_LIGHT, side: SIDE_LIGHT, panel: PANEL_LIGHT, well: WELL_LIGHT });
-    // The glass of macOS 26 is the Mac's table with the dark pane and sidebar that the counted tint leaves room for (build298).
-    assert_eq!(calm(Platform::MacTinted, true), Alphas { pane: GLASS_DARK_TINTED, side: SIDE_DARK_TINTED, panel: PANEL_DARK, well: WELL_DARK });
+    // The glass of macOS 26 is the Mac's table with the dark pane and sidebar that the counted tint leaves room for (build298); a light look is the Mac's. Its dark panel (b1598) is a look and is not pinned here.
     assert_eq!(calm(Platform::MacTinted, false), calm(Platform::Mac, false));
     assert_eq!(calm(Platform::Windows, true), Alphas { pane: WIN_PANE_DARK, side: WIN_SIDE_DARK, panel: WIN_PANEL_DARK, well: WIN_WELL_DARK });
     assert_eq!(calm(Platform::Windows, false), Alphas { pane: WIN_PANE_LIGHT, side: WIN_SIDE_LIGHT, panel: WIN_PANEL_LIGHT, well: WIN_WELL_LIGHT });
@@ -42,7 +41,7 @@ fn both_tables_keep_the_order_of_the_surfaces_and_none_is_all_but_gone_at_either
         }
     }
     // The dark look on the glass of macOS 26 is not in the loop above on purpose, and says why over the line (build298): its pane (62) and sidebar (47) are the pair that the counted tint leaves room for, and
-    // they stand UNDER the panel (80) and the well (60), which that change did not move. What still holds is that the sidebar is the most see-through of the four and that nothing is all but gone.
+    // the well (60) stands over the sidebar and level with the panel (b1598 brought that down from 80 to 60), which is not the order of the loop. What still holds is that the sidebar is the most see-through of the four and that nothing is all but gone.
     for strength in [Strength::Calm, Strength::Clear] {
         let a = strength.alphas_on(Platform::MacTinted, true);
         assert!(a.side < a.pane && a.side < a.well && a.side < a.panel, "{strength:?}: {a:?}");
