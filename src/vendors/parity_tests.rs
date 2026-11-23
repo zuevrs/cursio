@@ -125,7 +125,8 @@ static SIGN_IN: [SignIn; 13] = [
         ways: &[Way::AgentDrives, Way::OwnKey],
         route: SignInRoute::AtTerminal(&["oauth-personal"]),
         route_why: "only its Google way, `oauth-personal`, goes to the terminal, as Antigravity's does, whose page ended in a code (the owner, 2026-11-21); that Gemini's own page ends in a code is NOT SEEN: its own screen says that its Google sign-in normally ends by a redirect to localhost, and what it shows where the browser cannot open was never run. Its key, Vertex AI and the gateway have no page and stay with the agent: the real Gemini CLI 0.68.0 answered `authenticate` of `gemini-api-key` with `{}` and the Thread went on (a run of 2026-11-21, `acp/tests/gemini_dialect.rs`)",
-        source: "the probe of `gemini --acp` 0.68.0 on 2026-11-18 (`initialize` only, the ids were read): `oauth-personal`, `vertex-ai` and `gateway` have no type, `gemini-api-key` is a key of the person's own (`acp/tests/gemini_dialect.rs`)",
+        // Mended to the new fact (the real run of 2026-11-21): this said that the probe of 2026-11-18 read `initialize` only and the ids, and the row's own `route_why` already cites the answer of an `authenticate` of the real program.
+        source: "the real `initialize` of `gemini --acp` 0.68.0 (the run of 2026-11-21, `acp/tests/gemini_dialect.rs`): four ways, none with a `type`: `oauth-personal` (a Google account), `gemini-api-key` (an API key of the Gemini Developer API; its `_meta` names the provider), `vertex-ai` and `gateway`; an `authenticate` of `gemini-api-key` was answered `{}`; the pages of the other three ways were not run",
     },
     SignIn {
         id: VendorId::Grok,
