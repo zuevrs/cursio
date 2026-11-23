@@ -36,6 +36,16 @@ pub(super) fn newer(vendor: VendorId, installed: &str, newest: &str) -> AgentNew
     AgentNewer { vendor, installed: installed.into(), newest: newest.into(), line: vendor.spec().update_line }
 }
 
+/// The file that an agent makes for itself the first time it runs and that its hooks go into, with a key of its own in it as a person's has: Devin's `config.json` and Hermes Agent's
+/// `config.yaml` (an agent whose hooks go into a file that Cursio makes has none here). Without the file the setup of the agent is refused, and its row has a step left.
+fn made_when_it_first_ran(agent: VendorId) -> Option<(&'static str, &'static str)> {
+    match agent {
+        VendorId::Devin => Some(("config.json", "{\"version\": 1}\n")),
+        VendorId::Hermes => Some((crate::vendors::hermes_hooks::CONFIG_FILE, "model:\n  default: glm-5.3-flash\n")),
+        _ => None,
+    }
+}
+
 /// The Agents page with these agents Ready (Cursio is set up in each, in a home of the test's own, so that no row has a step left) and the
 /// check telling of `news`.
 pub(super) fn the_page(cx: &mut TestAppContext, name: &str, agents: &[&str], news: Vec<AgentNewer>) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
@@ -45,11 +55,11 @@ pub(super) fn the_page(cx: &mut TestAppContext, name: &str, agents: &[&str], new
     std::fs::create_dir_all(home.join(".claude")).unwrap();
     for entry in entries_named(agents) {
         if let Some(agent) = agents_page::follows(&entry) {
-            // Devin makes its settings file the first time it runs, and Cursio never makes it (`devin_command_at`): the home of a Devin that is here has the file.
-            if agent.id() == VendorId::Devin {
+            // An agent that is here has run, and the home of it has the file that it made then: Cursio puts its hooks into that file and never makes it (`devin_command_at`, `hermes_hooks::command_at`).
+            if let Some((file, text)) = made_when_it_first_ran(agent.id()) {
                 let folder = agent.spec().default_home_in(&home);
                 std::fs::create_dir_all(&folder).unwrap();
-                std::fs::write(folder.join("config.json"), "{\"version\": 1}\n").unwrap();
+                std::fs::write(folder.join(file), text).unwrap();
             }
             assert!(agents_page::change(&places, agent, false).is_empty(), "{} is set up in the test's own home", entry.name);
         }

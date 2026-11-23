@@ -87,7 +87,8 @@ fn its_quirks_say_what_its_stop_does_and_are_the_usual_ones_until_a_saved_trace_
     assert!(quirks.stop_leaves_commands() && quirks.stop_ends_commands(), "its Stop leaves a command, and Cursio ends what the turn started");
     assert!(quirks.kindless_title_words().is_empty() && quirks.hidden_commands().is_empty(), "no word of how it words a tool result");
     assert!(!include_str!("droid.rs").contains("acp_quirks: &super::NO_QUIRKS"), "the card names its own quirks");
-    // Mended to the new fact (the door of Droid): it lists what Droid says when it is asked, as Gemini CLI does, and the quirks are still the usual ones. This line said that it had no `asked_sessions`.
+    // Mended to the new fact (the door of Droid): its card keeps an `asked_sessions` store, so what the Sessions panel lists is what Droid says it has when it is asked (its `initialize` advertises
+    // `session/list`; none was sent to a real Droid, so what an answer holds is not seen). This line said that it had none.
     assert!(droid().asked_sessions.is_some());
 }
 
