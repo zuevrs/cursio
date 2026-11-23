@@ -16,6 +16,7 @@ leave key secure_keyboard_entry
 leave key auto_secure_input
 leave key secure_input_indication
 leave key swap_ctrl_cmd
+leave key font_smoothing
 leave key menubar_click
 leave key next_waiting
 leave key rail_everywhere
