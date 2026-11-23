@@ -70,7 +70,8 @@
 //!                     that asked, then waits for what the answer does)
 //! settingslibrary name fix   type into the form of Settings -> Library (`name`, `first` or `second` is the field)
 //! themeeditor background #102030   type into a field of the sheet that edits a colour scheme (`name`, or the word of a well: `background`, `text`,
-//!                     `accent`, `cursor`, `selection`), in place of what was there (`ctl theme-editor-save` is Save, `ctl theme-editor-revert` Revert)
+//!                     `accent`, `cursor`, `selection`, or of one of the sixteen colours of the terminal: `red`, `bright_red`, as the file of a look says them),
+//!                     in place of what was there (`ctl theme-editor-save` is Save, `ctl theme-editor-revert` Revert)
 //! settingscatalogue line x   type into the form of an agent of your own, Settings -> Agents (`name`, `line` or `env`), or into the search of
 //!                     `Find an agent` (`find`)
 //! settingsterminalcommand fish -l   type in the field of the Terminal command block, Settings -> Terminal (in place of what was there; `ctl terminal-command-use` is Use)
@@ -1807,8 +1808,9 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     }
                 }
                 "themeeditor" => {
-                    // `themeeditor name TEXT`, or `themeeditor background #102030` (the word of a well: background, text, accent, cursor, selection): what is typed
-                    // in a field of the sheet that edits a colour scheme, instead of what was in it. A word that is no field is said on stderr.
+                    // `themeeditor name TEXT`, or `themeeditor background #102030` (the word of a well: background, text, accent, cursor, selection; or of a colour of the
+                    // terminal: red, bright_red): what is typed in a field of the sheet that edits a colour scheme, instead of what was in it. A word that is no field is said
+                    // on stderr.
                     let (which, text) = rest.split_once(' ').unwrap_or((rest, ""));
                     let (which, text) = (which.to_string(), unescape(text));
                     if let Ok(Some(view)) = shell.read_with(cx, |shell, _| shell.theme_editor_view()) {

@@ -1,25 +1,27 @@
 //! The editor of a look (build185, e1): what the sheet of `Edit this scheme` and `New scheme` holds, as plain values with no window.
 //!
-//! A look is five colours that a person can say and one name. The terminal's background, its text, its cursor, the colour of a selection
-//! and the accent are the wells of the sheet; everything else is worked out from them by the rules that every look has had since the
-//! first (`Theme::from_scheme`: the surfaces of the window from the background, the ink from the text, the hues of the terminal moved
-//! to read on the ground), and the sixteen colours of a terminal stay what the look the sheet began with has, as the file of a look written
-//! by hand has them when it says nothing of them. So a look that was typed in the sheet is the same value as the look of a file that
-//! says those five colours (`by_hand::made_of`), which is what lets the sheet show the window in it before anything is written.
+//! A look is five colours that a person can say, the sixteen colours of a terminal, and one name. The terminal's background, its text, its cursor, the
+//! colour of a selection and the accent are the wells of the sheet; everything else is worked out from them by the rules that every look has had since
+//! the first (`Theme::from_scheme`: the surfaces of the window from the background, the ink from the text, the hues of the terminal moved to read on the
+//! ground). The sixteen colours of the terminal stay what the look the sheet began with has until one of them is changed (b3355), as the file of a look
+//! written by hand has them when it says nothing of them. So a look that was typed in the sheet is the same value as the look of a file that says those
+//! colours (`by_hand::made_of`), which is what lets the sheet show the window in it before anything is written.
 //!
 //! The text of each well is kept as it was typed: a colour that is not whole yet (`#1a2`) is told in words under its well and the
 //! colour that was whole before it is the one the window keeps wearing. The window itself is the preview, and while it is, it carries
 //! `TRYING_ID`: a word that no file can have, so that nothing that is chosen, saved or looked up by id can mistake the colours that are
 //! only being tried for a look of the list.
 
-use super::by_hand::{Hand, accent_of, made_of};
+use super::by_hand::{ANSI, Hand, accent_of, made_of};
 use super::Scheme;
 use crate::graphemes;
 use crate::import;
 use crate::theme::{Appearance, over, to_hsla, to_rgb};
 use alacritty_terminal::vte::ansi::Rgb;
 
+mod readings;
 mod worry;
+pub use readings::{Pair, Reading};
 pub use worry::Worry;
 
 /// The id that the window's theme carries while the sheet is trying colours on. It is not an id that a file of looks could be called
@@ -87,10 +89,63 @@ impl Well {
     }
 }
 
-/// The five colours of a look as the sheet holds them.
+/// How many colours the sheet holds: the five of the wells and the sixteen of the terminal.
+const SLOTS: usize = 5 + 16;
+
+/// One colour of the sheet: a well, or one of the sixteen colours of the terminal, numbered as the terminal numbers them (0 to 7 are the standard ones, black to
+/// white, and 8 to 15 the bright ones).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Slot {
+    Well(Well),
+    Ansi(usize),
+}
+
+impl Slot {
+    /// The sixteen colours of the terminal, in the order of their numbers.
+    pub fn ansi() -> impl Iterator<Item = Slot> {
+        (0..16).map(Slot::Ansi)
+    }
+
+    /// Every colour of the sheet: the five wells and then the sixteen of the terminal.
+    pub fn all() -> impl Iterator<Item = Slot> {
+        Well::ALL.into_iter().map(Slot::Well).chain(Slot::ansi())
+    }
+
+    fn at(self) -> usize {
+        match self {
+            Slot::Well(well) => well.at(),
+            Slot::Ansi(at) => 5 + at,
+        }
+    }
+
+    /// What the colour is called in the middle of a sentence, in lower case: the name of a well, and for a colour of the terminal the word of its file with a space
+    /// for the underscore (`red`, `bright red`). The words that the sheet writes over its swatches are the window's own (`theme_editor_ui.rs`).
+    pub fn name(self) -> String {
+        match self {
+            Slot::Well(well) => well.label().to_lowercase(),
+            Slot::Ansi(at) => ANSI[at].replace('_', " "),
+        }
+    }
+
+    /// The word that a script and the probe names call it by: the word of a well, and for a colour of the terminal the one that a file of a look has for it
+    /// (`red`, `bright_red`).
+    pub fn word(self) -> &'static str {
+        match self {
+            Slot::Well(well) => well.word(),
+            Slot::Ansi(at) => ANSI[at],
+        }
+    }
+
+    /// The colour that this word names (`word` is its other way), or none.
+    pub fn of_word(word: &str) -> Option<Slot> {
+        Slot::all().find(|slot| slot.word() == word)
+    }
+}
+
+/// The colours of a look as the sheet holds them: the five of the wells, and the sixteen of the terminal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Tokens {
-    colours: [Rgb; 5],
+    colours: [Rgb; SLOTS],
 }
 
 impl Tokens {
@@ -98,19 +153,27 @@ impl Tokens {
     /// through theirs, and the file of a look has no way to say that, only a colour.
     pub fn of(look: &Scheme) -> Tokens {
         let selection = to_rgb(over(look.term.selection, to_hsla(look.term.bg)));
-        Tokens { colours: [look.term.bg, look.term.fg, accent_of(look), look.term.cursor, selection] }
+        let mut colours = [look.term.bg; SLOTS];
+        colours[..5].copy_from_slice(&[look.term.bg, look.term.fg, accent_of(look), look.term.cursor, selection]);
+        colours[5..].copy_from_slice(&look.term.ansi);
+        Tokens { colours }
     }
 
     pub fn get(&self, well: Well) -> Rgb {
         self.colours[well.at()]
     }
 
-    fn put(&mut self, well: Well, colour: Rgb) {
-        self.colours[well.at()] = colour;
+    /// The colour of a well or of the terminal.
+    pub fn slot(&self, slot: Slot) -> Rgb {
+        self.colours[slot.at()]
     }
 
-    /// What each well says, as the field of it is written.
-    fn texts(&self) -> [String; 5] {
+    fn put(&mut self, slot: Slot, colour: Rgb) {
+        self.colours[slot.at()] = colour;
+    }
+
+    /// What each colour says, as the field of it is written.
+    fn texts(&self) -> [String; SLOTS] {
         std::array::from_fn(|at| hex(self.colours[at]))
     }
 }
@@ -169,14 +232,16 @@ pub struct Draft {
     /// What the name was when the sheet opened.
     began_name: String,
     name: String,
-    /// What the five colours were when the sheet opened.
+    /// What the colours were when the sheet opened.
     began: Tokens,
     /// The colours as the last whole texts say them: what the window wears while a text is not whole.
     good: Tokens,
-    /// What each field says now.
-    texts: [String; 5],
+    /// What each field says now: the five wells, then the sixteen colours of the terminal (`Slot::at`).
+    texts: [String; SLOTS],
     /// What is hard to read or to see in the colours as they stand (`worry.rs`), made again each time they change.
     worried: Vec<Worry>,
+    /// What each well reads at in the colours as they stand (`readings.rs`), in the order of `Well::ALL`, made again with `worried`.
+    read: [Option<Reading>; 5],
 }
 
 impl Draft {
@@ -194,8 +259,9 @@ impl Draft {
             good: began,
             texts: began.texts(),
             worried: Vec::new(),
+            read: [None; 5],
         };
-        draft.worried = draft.worries_now();
+        draft.judge();
         draft
     }
 
@@ -220,30 +286,62 @@ impl Draft {
 
     /// What the field of this well says.
     pub fn text(&self, well: Well) -> &str {
-        &self.texts[well.at()]
+        self.slot_text(Slot::Well(well))
+    }
+
+    /// What the field of this colour says, a well or one of the sixteen of the terminal.
+    pub fn slot_text(&self, slot: Slot) -> &str {
+        &self.texts[slot.at()]
     }
 
     /// The field of this well says this now. A text that is a colour becomes the colour of the well; one that is not leaves the colour as
     /// it was, and the sheet tells why under the well (`trouble`).
     pub fn set_text(&mut self, well: Well, text: &str) {
-        self.texts[well.at()] = text.to_string();
+        self.set_slot_text(Slot::Well(well), text);
+    }
+
+    /// The field of this colour says this now, as `set_text` has it for a well.
+    pub fn set_slot_text(&mut self, slot: Slot, text: &str) {
+        self.texts[slot.at()] = text.to_string();
         if let Some(colour) = read_hex(text) {
             let before = self.good;
-            self.good.put(well, colour);
+            self.good.put(slot, colour);
             if self.good != before {
-                self.worried = self.worries_now();
+                self.judge();
             }
         }
     }
 
-    /// What is said under the well when its text is not a colour.
-    pub fn trouble(&self, well: Well) -> Option<&'static str> {
-        read_hex(self.text(well)).is_none().then_some(NOT_A_COLOUR)
+    /// This colour is this one now, as if it had been typed: the field says it as a field writes a colour. What a picker and a swap of two colours make.
+    pub fn put_colour(&mut self, slot: Slot, colour: Rgb) {
+        self.set_slot_text(slot, &hex(colour));
     }
 
-    /// The five colours as they stand: the whole ones that were typed, and for a well whose text is not whole the colour it had before.
+    /// The two colours of the terminal change places. A text that is not whole is left behind: what changes places are the colours as they stand.
+    pub fn swap_ansi(&mut self, a: usize, b: usize) {
+        let (first, second) = (self.good.slot(Slot::Ansi(a)), self.good.slot(Slot::Ansi(b)));
+        self.put_colour(Slot::Ansi(a), second);
+        self.put_colour(Slot::Ansi(b), first);
+    }
+
+    /// What is said under the well when its text is not a colour.
+    pub fn trouble(&self, well: Well) -> Option<&'static str> {
+        self.slot_trouble(Slot::Well(well))
+    }
+
+    /// What is said under this colour when its text is not a colour (yet). The same words for a well and for a colour of the terminal.
+    pub fn slot_trouble(&self, slot: Slot) -> Option<&'static str> {
+        read_hex(self.slot_text(slot)).is_none().then_some(NOT_A_COLOUR)
+    }
+
+    /// The colours as they stand: the whole ones that were typed, and for a colour whose text is not whole the one it had before.
     pub fn tokens(&self) -> Tokens {
         self.good
+    }
+
+    /// The colour of a well or of the terminal as it stands.
+    pub fn slot_colour(&self, slot: Slot) -> Rgb {
+        self.good.slot(slot)
     }
 
     /// Whether anything is different from when the sheet opened: a colour or the name.
@@ -251,16 +349,16 @@ impl Draft {
         self.good != self.began || clean_name(&self.name) != clean_name(&self.began_name)
     }
 
-    /// Everything is put back as it was when the sheet opened: the five fields and the name.
+    /// Everything is put back as it was when the sheet opened: the fields of the colours and the name.
     pub fn revert(&mut self) {
         self.good = self.began;
         self.texts = self.began.texts();
         self.name = self.began_name.clone();
-        self.worried = self.worries_now();
+        self.judge();
     }
 
-    /// The look that these colours make, with the sixteen colours of the terminal of the look the sheet began with, and the family that the
-    /// background says. This is what the file of a look that says the five colours would be read as.
+    /// The look that these colours make, with the sixteen colours of the terminal as they stand (the look the sheet began with has them until one is changed),
+    /// and the family that the background says. This is what the file of a look that says these colours would be read as.
     pub fn look(&self, id: &'static str, name: &'static str) -> Scheme {
         let said = |colour: Rgb| Some([colour.r, colour.g, colour.b]);
         let tokens = self.good;
@@ -270,6 +368,7 @@ impl Draft {
             accent: said(tokens.get(Well::Accent)),
             cursor: said(tokens.get(Well::Cursor)),
             selection: said(tokens.get(Well::Selection)),
+            ansi: std::array::from_fn(|at| said(tokens.slot(Slot::Ansi(at)))),
             ..Hand::default()
         };
         let mut look = made_of(id, name, &hand, &self.base);
@@ -306,9 +405,18 @@ impl Draft {
         self.worried.iter().any(|worry| worry.text)
     }
 
-    /// What the colours as the window wears them would be told of: the look the sheet began with while nothing is different from it, as `preview` has it.
-    fn worries_now(&self) -> Vec<Worry> {
-        worry::worries(&self.preview())
+    /// What the colour of this well reads at, in the pair of it that reads least well (`readings.rs`), or none for the background, which is what the others are
+    /// read on. It is of the colours as they stand, so a text that is not a colour yet leaves the number the whole one before it made.
+    pub fn reading(&self, well: Well) -> Option<Reading> {
+        self.read[well.at()]
+    }
+
+    /// What the colours as the window wears them would be told of, and what each reads at: the look the sheet began with while nothing is different from it, as
+    /// `preview` has it.
+    fn judge(&mut self) {
+        let seen = self.preview();
+        self.worried = worry::worries(&seen);
+        self.read = readings::readings(&seen);
     }
 
     /// Why the name cannot be kept, in a sentence, or none. `others` is `(id, name)` of every look there is; the look that is changed where
@@ -531,5 +639,89 @@ mod tests {
         assert!(editable("mine-test"), "a file of the person's own");
         assert!(!editable("imported-mine"), "a look that came from another terminal is not made over by hand");
         drop(own);
+    }
+
+    #[test]
+    fn a_colour_of_the_sheet_is_known_by_a_word_and_by_a_name_and_there_are_twenty_one() {
+        assert_eq!(Slot::all().count(), 21);
+        assert_eq!(Slot::ansi().count(), 16);
+        assert_eq!(Slot::of_word("bright_red"), Some(Slot::Ansi(9)));
+        assert_eq!(Slot::of_word("black"), Some(Slot::Ansi(0)));
+        assert_eq!(Slot::of_word("selection"), Some(Slot::Well(Well::Selection)));
+        assert_eq!(Slot::of_word("nothing"), None);
+        assert_eq!(Slot::Ansi(12).name(), "bright blue");
+        assert_eq!(Slot::Well(Well::Text).name(), "text");
+        for slot in Slot::all() {
+            assert_eq!(Slot::of_word(slot.word()), Some(slot), "{slot:?}");
+            if let Slot::Ansi(_) = slot {
+                assert_eq!(slot.name().replace(' ', "_"), slot.word(), "the name and the word of a colour of the terminal are one");
+            }
+        }
+    }
+
+    #[test]
+    fn the_sixteen_colours_of_the_terminal_stay_the_looks_own_until_one_is_changed_and_a_changed_one_is_worn_with_the_fifteen_that_were_not() {
+        let base = nord();
+        let mut draft = Draft::new(&base, false, &looks_there_are());
+        for at in 0..16 {
+            assert_eq!(draft.slot_colour(Slot::Ansi(at)), base.term.ansi[at], "ansi {at}");
+            assert_eq!(draft.slot_text(Slot::Ansi(at)), hex(base.term.ansi[at]), "ansi {at}");
+        }
+        assert!(!draft.changed());
+        draft.set_slot_text(Slot::Ansi(9), "#ff5555");
+        assert!(draft.changed());
+        let seen = draft.preview();
+        assert_eq!(seen.id, TRYING_ID);
+        for at in 0..16 {
+            assert_eq!(seen.term.ansi[at], if at == 9 { rgb(0xff, 0x55, 0x55) } else { base.term.ansi[at] }, "ansi {at}");
+        }
+        assert_eq!(seen.term.bg, base.term.bg, "what was not typed is the look's");
+        // Half a colour keeps the whole one before it and says why, as the well of a colour does.
+        draft.set_slot_text(Slot::Ansi(9), "#ff55");
+        assert_eq!(draft.slot_colour(Slot::Ansi(9)), rgb(0xff, 0x55, 0x55));
+        assert_eq!(draft.slot_trouble(Slot::Ansi(9)), Some(NOT_A_COLOUR));
+        assert_eq!(draft.slot_trouble(Slot::Ansi(1)), None, "the others are untouched");
+        // The colour that was there, typed again, is no difference.
+        draft.set_slot_text(Slot::Ansi(9), &hex(base.term.ansi[9]));
+        assert!(!draft.changed());
+        assert_eq!(draft.preview(), base);
+        // Revert puts back the colours of the terminal as it does the five.
+        draft.set_slot_text(Slot::Ansi(2), "#00ff00");
+        draft.set_slot_text(Slot::Ansi(3), "#12");
+        assert!(draft.changed());
+        draft.revert();
+        assert!(!draft.changed());
+        assert_eq!(draft.slot_text(Slot::Ansi(3)), hex(base.term.ansi[3]), "a half-typed text goes too");
+        assert_eq!(draft.slot_trouble(Slot::Ansi(3)), None);
+    }
+
+    #[test]
+    fn two_colours_of_the_terminal_change_places_and_the_same_two_again_are_back() {
+        let base = nord();
+        assert_ne!(base.term.ansi[0], base.term.ansi[7], "the premise: black and white differ");
+        let mut draft = Draft::new(&base, false, &looks_there_are());
+        draft.swap_ansi(0, 7);
+        assert!(draft.changed());
+        let seen = draft.preview();
+        assert_eq!((seen.term.ansi[0], seen.term.ansi[7]), (base.term.ansi[7], base.term.ansi[0]));
+        for at in 1..7 {
+            assert_eq!(seen.term.ansi[at], base.term.ansi[at], "ansi {at} stays");
+        }
+        assert_eq!(draft.slot_text(Slot::Ansi(0)), hex(base.term.ansi[7]), "the fields say it as well");
+        draft.swap_ansi(7, 0);
+        assert!(!draft.changed(), "the same two put back are no difference");
+        draft.swap_ansi(4, 4);
+        assert!(!draft.changed(), "a colour changes places with itself and nothing moves");
+    }
+
+    #[test]
+    fn the_look_with_colours_of_the_terminal_typed_is_the_look_of_a_file_that_says_them() {
+        let base = nord();
+        let mut draft = Draft::new(&base, false, &looks_there_are());
+        draft.set_slot_text(Slot::Ansi(1), "#ff0000");
+        draft.set_slot_text(Slot::Ansi(12), "#0000ff");
+        let typed = draft.look("typed-test", "Typed Test");
+        let hand = by_hand::parse("[ansi]\nred = \"#ff0000\"\nbright_blue = \"#0000ff\"\n").expect("a file of two colours of the terminal");
+        assert_eq!(by_hand::made_of("typed-test", "Typed Test", &hand, &base), typed);
     }
 }

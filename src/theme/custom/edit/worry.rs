@@ -14,10 +14,13 @@ use crate::theme::{Appearance, FAINT_LEAST, HOVER_STEP, SELECTION_LEAST, Scheme,
 use gpui_kit::Hsla;
 
 /// What words are read at, to 1 (WCAG 1.4.3 AA): the table's own number.
-const WORDS: f32 = 4.5;
+pub(super) const WORDS: f32 = 4.5;
 
 /// What is only seen, and has to be found, to 1 (WCAG 1.4.11): the table's own number.
-const MARK: f32 = 3.0;
+pub(super) const MARK: f32 = 3.0;
+
+/// How far under its floor a pair may read and still count as reaching it: the table's own slack for a colour that is a hair under after the sum.
+pub(super) const TOLERANCE: f32 = 1e-4;
 
 /// The words under the well of the text.
 pub const TEXT: &str = "Text is hard to read on this background";
@@ -43,19 +46,36 @@ pub struct Worry {
     pub text: bool,
 }
 
-/// The first thing that is hard to read or to see under each well of this look, in the order of the sheet: none for a well with nothing under its floor.
-pub fn worries(look: &Scheme) -> Vec<Worry> {
-    let theme = Theme::from_scheme(look);
+/// The grounds that words are set on, as the window has them for a look: the pane of the terminal and the surfaces that the window's own words stand on.
+/// What is hard to read (`worries`) and what each colour reads at (`contrast::readings`) ask the same ones.
+pub(super) struct Grounds {
+    pub pane: Hsla,
+    /// The paper of the window, solid.
+    pub raised: Hsla,
+    pub well: Hsla,
+    /// The user's box of a Thread (`chat_ui::user_box::ground`): the paper lit one step towards the text in a dark look, the paper itself in a light one.
+    pub user_box: Hsla,
+    /// Every ground, the pane first, then a card, the sheet, the sidebar, a chip, the field, a well and the user's box.
+    pub all: [Hsla; 8],
+}
+
+pub(super) fn grounds_of(theme: &Theme) -> Grounds {
     let dark = theme.appearance == Appearance::Dark;
     let solid = |colour: Hsla| Hsla { a: 1.0, ..colour };
     let pane = to_hsla(theme.term.bg);
-    let raised = solid(design::fill(&theme, Tone::Raised));
-    let well = design::fill(&theme, Tone::Sunken);
-    // The user's box of a Thread (`chat_ui::user_box::ground`): the paper lit one step towards the text in a dark look, the paper itself in a light one.
+    let raised = solid(design::fill(theme, Tone::Raised));
+    let well = design::fill(theme, Tone::Sunken);
     let user_box = mix(raised, theme.text, if dark { HOVER_STEP } else { 0.0 });
-    let grounds = [pane, over(theme.card, pane), theme.overlay, theme.sidebar, over(theme.chip, pane), theme.field_ground(), well, user_box];
+    let all = [pane, over(theme.card, pane), theme.overlay, theme.sidebar, over(theme.chip, pane), theme.field_ground(), well, user_box];
+    Grounds { pane, raised, well, user_box, all }
+}
+
+/// The first thing that is hard to read or to see under each well of this look, in the order of the sheet: none for a well with nothing under its floor.
+pub fn worries(look: &Scheme) -> Vec<Worry> {
+    let theme = Theme::from_scheme(look);
+    let Grounds { pane, raised, well, user_box, all: grounds } = grounds_of(&theme);
     // A pair is under its floor when the ink, laid over the ground first where it lets some through, reads less than the floor.
-    let under = |ink: Hsla, ground: Hsla, floor: f32| contrast(over(ink, ground), ground) + 1e-4 < floor;
+    let under = |ink: Hsla, ground: Hsla, floor: f32| contrast(over(ink, ground), ground) + TOLERANCE < floor;
     let any = |inks: &[(Hsla, f32)], on: &[Hsla]| on.iter().any(|ground| inks.iter().any(|(ink, floor)| under(*ink, *ground, *floor)));
     let mut out = Vec::new();
     let mut tell = |well, says, text| out.push(Worry { well, says, text });

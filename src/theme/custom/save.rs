@@ -6,7 +6,7 @@
 //!
 //! Nothing here touches the list that the window holds: the caller reads the folder again (`theme::custom::reload`) after `write`.
 
-use super::edit::{Draft, Tokens, Well, clean_name, hex};
+use super::edit::{Draft, Slot, Tokens, Well, clean_name, hex};
 use super::{Appearance, Scheme, by_hand};
 use crate::atomic_file::{self, Mode};
 use crate::{import, io_words};
@@ -70,8 +70,8 @@ pub fn plan(draft: &Draft, dir: &Path) -> Result<Plan, String> {
     if let Some(trouble) = draft.name_trouble(&super::edit::looks_there_are()) {
         return Err(trouble);
     }
-    if let Some(well) = Well::ALL.into_iter().find(|well| draft.trouble(*well).is_some()) {
-        return Err(format!("The {} colour is not finished: write it as #rrggbb", well.label().to_lowercase()));
+    if let Some(slot) = Slot::all().find(|slot| draft.slot_trouble(*slot).is_some()) {
+        return Err(format!("The {} colour is not finished: write it as #rrggbb", slot.name()));
     }
     let name = clean_name(draft.name());
     // A look that is changed where it stands keeps the name of its file, and so the word that `theme = "..."` holds for it.

@@ -262,3 +262,42 @@ Nothing is selected	Ничего не выделено
 Nothing to copy	Нечего копировать
 v selects, / searches, q leaves	v выделяет, / ищет, q выходит
 y copies, o swaps ends	y копирует, o меняет конец
+# The number beside each colour of the scheme sheet, and the pair it is of, told when the pointer rests on it (src/theme_editor_ui.rs, b2773)
+Text on the background	Текст на фоне
+The window's own text on its surfaces	Текст самого окна на его поверхностях
+The accent as words on a surface	Акцент как текст на поверхности
+Words on a button in the accent	Текст на кнопке цвета акцента
+The accent as words on a chip	Акцент как текст на метке
+The cursor on the background	Курсор на фоне
+The letter under the cursor	Буква под курсором
+A selection against the background	Выделение на фоне
+Text inside a selection	Текст внутри выделения
+Reaches the {floor} that it needs	Достигает нужных {floor}
+Under the {floor} that it needs	Ниже нужных {floor}
+
+# The sixteen colours of the terminal in the scheme sheet: the two rows and the name of each swatch (src/theme_editor_ui.rs, b3355)
+ANSI Standard	ANSI обычные
+ANSI Bright	ANSI яркие
+Black	Чёрный
+Red	Красный
+Green	Зелёный
+Yellow	Жёлтый
+Blue	Синий
+Magenta	Пурпурный
+Cyan	Голубой
+White	Белый
+Bright Black	Яркий чёрный
+Bright Red	Яркий красный
+Bright Green	Яркий зелёный
+Bright Yellow	Яркий жёлтый
+Bright Blue	Яркий синий
+Bright Magenta	Яркий пурпурный
+Bright Cyan	Яркий голубой
+Bright White	Яркий белый
+
+# The picker of a colour in the scheme sheet: the two bars, the plane, and the line that says how the swatches are swapped (src/theme_editor_ui.rs, src/theme_editor_ui/picker.rs, b3356)
+Lightness	Светлота
+Chroma	Насыщенность
+Hue and chroma	Тон и насыщенность
+Across it goes green to red, and up it blue to yellow; the lightness is the bar's	Вправо цвет идёт от зелёного к красному, вверх — от синего к жёлтому; светлота — на полосе
+Drag one onto another to swap them	Перетащите один на другой, чтобы поменять их местами

@@ -623,6 +623,11 @@ pub enum Command {
     /// The link of the pane in front goes on the clipboard (b3588, Cursor's `copyAgentDeeplink`): `cursio://thread?agent=KEY&session=ID`, which goes back to the Thread (`deeplink.rs`). Listed
     /// over a Thread that has said its session (the key is the Terminal's own for the last output in an agent's own screen); Shift-Command-C in a Thread.
     CopyThreadLink,
+    /// The picker of looks for the side of the pair that the window wears while the system is light (`theme_light`): what is picked in it is written as that side and as
+    /// nothing else, so the window's own look is not touched (`Palette::themes_for`, b3360). Listed beside `ChangeTheme`.
+    ChangeLightTheme,
+    /// The same for the side that is worn while the system is dark (`theme_dark`).
+    ChangeDarkTheme,
 }
 
 impl Command {
@@ -675,6 +680,8 @@ impl Command {
         Command::ToggleAppearance,
         Command::ChangeTheme,
         Command::ImportThemeFile,
+        Command::ChangeLightTheme,
+        Command::ChangeDarkTheme,
         Command::ToggleGlass,
         Command::ChangeInterfaceStyle,
         Command::Bigger,
@@ -893,6 +900,8 @@ impl Command {
             Command::ToggleAppearance => tr_const!("Switch light or dark"),
             Command::ChangeTheme => tr_const!("Change theme..."),
             Command::ImportThemeFile => tr_const!("Import theme file..."),
+            Command::ChangeLightTheme => tr_const!("Change light theme..."),
+            Command::ChangeDarkTheme => tr_const!("Change dark theme..."),
             Command::ToggleGlass => tr_const!("Enable translucent window"),
             Command::Bigger => tr_const!("Bigger text"),
             Command::Smaller => tr_const!("Smaller text"),
@@ -1142,6 +1151,8 @@ impl Command {
             self,
             Command::ToggleAppearance
                 | Command::ChangeTheme
+                | Command::ChangeLightTheme
+                | Command::ChangeDarkTheme
                 | Command::ToggleGlass
                 | Command::ToggleDensity
                 | Command::TogglePromptBar
@@ -1251,6 +1262,8 @@ impl Command {
             | Command::MarkAgent
             | Command::ChangeTheme
             | Command::ImportThemeFile
+            | Command::ChangeLightTheme
+            | Command::ChangeDarkTheme
             | Command::ToggleGlass
             | Command::ChangeInterfaceStyle
             | Command::OpenSettings
@@ -1436,6 +1449,8 @@ impl Command {
         matches!(
             self,
             Command::ChangeTheme
+                | Command::ChangeLightTheme
+                | Command::ChangeDarkTheme
                 | Command::ChangeInterfaceStyle
                 | Command::GoToTab
                 | Command::GoToSession
@@ -1492,6 +1507,8 @@ impl Command {
             Command::ToggleAppearance => tr_const!("lightordark switch theme dark mode light mode appearance"),
             Command::ChangeTheme => tr_const!("theme colour color scheme dark light palette solarized gruvbox nord dracula tokyo catppuccin one rose pine everforest kanagawa ayu monokai github slate dawn day lotus"),
             Command::ImportThemeFile => tr_const!("import theme file colours colors palette settings ghostty iterm iterm2 wezterm alacritty terminal windows bring another terminal"),
+            Command::ChangeLightTheme => tr_const!("theme colour color scheme light day pair side system appearance automatic follow"),
+            Command::ChangeDarkTheme => tr_const!("theme colour color scheme dark night pair side system appearance automatic follow"),
             Command::ToggleGlass => tr_const!("toggle enable disable turn on off translucent transparent glass blur frosted see through desktop vibrancy window background"),
             Command::Bigger => tr_const!("zoom in font larger increase"),
             Command::Smaller => tr_const!("zoom out font decrease"),
@@ -2773,6 +2790,9 @@ pub struct Palette {
     prompts: bool,
     /// Set when the entries are the schemes of colour: which one the window is in, to be ticked.
     themes: Option<&'static str>,
+    /// Set when the picker of looks is the picker of a side of the pair (`themes_for`): which side its pick is the look of. The window reads it when a look is
+    /// picked, to write that side (`theme_light` or `theme_dark`) and not the look of the window.
+    side: Option<crate::theme::Appearance>,
     /// Set when this is the one search: the prefixes narrow it, and it looks through more than its entries.
     one: Option<One>,
     /// The look into the text of the files that was asked for last for the words after `%`, and what came of it (`text_look`).
@@ -2949,12 +2969,33 @@ impl Palette {
     /// A palette of the schemes of colour, on the one that is in use. Moving to a row says so in
     /// `PaletteEvent::Preview`, so that the window can wear the scheme before it is chosen.
     pub fn themes(entries: Vec<Entry>, current: &'static str, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut palette = Self::build(entries, tr!("Select Theme..."), None, None, theme, window, cx);
+        Self::themes_in(entries, current, None, theme, window, cx)
+    }
+
+    /// The same list of looks, for one side of the pair (b3360): `current` is the look that side has now, ticked and chosen; its field says which side it is, and
+    /// the pick of a row is that side's (`side`), not the look of the window.
+    pub fn themes_for(entries: Vec<Entry>, current: &'static str, side: crate::theme::Appearance, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::themes_in(entries, current, Some(side), theme, window, cx)
+    }
+
+    fn themes_in(entries: Vec<Entry>, current: &'static str, side: Option<crate::theme::Appearance>, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let placeholder = match side {
+            None => tr!("Select Theme..."),
+            Some(crate::theme::Appearance::Light) => tr!("Select Light Theme..."),
+            Some(crate::theme::Appearance::Dark) => tr!("Select Dark Theme..."),
+        };
+        let mut palette = Self::build(entries, placeholder, None, None, theme, window, cx);
         palette.themes = Some(current);
+        palette.side = side;
         if let Some(at) = palette.rows.iter().position(|row| row.entry.choice == Choice::Scheme(current)) {
             palette.selected = at;
         }
         palette
+    }
+
+    /// Which side of the pair this picker of looks picks for (`themes_for`); none for the picker of the look of the window.
+    pub fn side(&self) -> Option<crate::theme::Appearance> {
+        self.side
     }
 
     /// A palette of the two interface styles, on the one that is worn: a page of two names, the one in use ticked. Picking one is
@@ -3045,6 +3086,7 @@ impl Palette {
             tabs: false,
             prompts: false,
             themes: None,
+            side: None,
             one: None,
             look: None,
             narrow: Narrow::All,
@@ -4805,7 +4847,12 @@ impl Render for Palette {
         let typed = !self.query(cx).is_empty();
         // What the field says it is for besides what is typed: the scheme picker, or what a prefix narrowed the search to.
         let chip = if themes {
-            Some(tr!("Theme"))
+            // The picker of a side of the pair says which side, so that a look chosen in it is not taken for the window's own.
+            Some(match self.side {
+                None => tr!("Theme"),
+                Some(crate::theme::Appearance::Light) => tr!("Light theme"),
+                Some(crate::theme::Appearance::Dark) => tr!("Dark theme"),
+            })
         } else if self.styles {
             Some(tr!("Style"))
         } else if self.narrow != Narrow::All {
@@ -5547,7 +5594,8 @@ mod tests {
         // Fourteen since build186, l2: `Insert recent path...` shows the folders and files of the last commands, to pick one to type.
         // Fifteen since build273: `Join a session...` shows the sessions that run, to pick one to open the agent's own screen on.
         // Sixteen since b3545: `Go to folder...` shows the folders that a shell may be taken to, to pick one to `cd` into.
-        assert_eq!(lists.len(), 16);
+        // Eighteen since b3360: `Change light theme...` and `Change dark theme...` show the looks, to pick the one of a side of the pair.
+        assert_eq!(lists.len(), 18);
         for command in [
             Command::GoToTab,
             Command::GoToSession,
@@ -5555,6 +5603,8 @@ mod tests {
             Command::FindFile,
             Command::Projects,
             Command::ChangeTheme,
+            Command::ChangeLightTheme,
+            Command::ChangeDarkTheme,
             Command::ReopenClosedTabs,
             Command::InsertPrompt,
             Command::RunSchedule,

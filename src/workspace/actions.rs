@@ -109,6 +109,8 @@ impl Workspace {
             }
             Command::ChangeTheme => self.open_themes(window, cx),
             Command::ImportThemeFile => cx.emit(WorkspaceEvent::ImportThemeFile),
+            Command::ChangeLightTheme => self.open_themes_for(crate::theme::Appearance::Light, window, cx),
+            Command::ChangeDarkTheme => self.open_themes_for(crate::theme::Appearance::Dark, window, cx),
             Command::ToggleGlass => self.toggle_glass(window, cx),
             Command::ToggleActivityIdle => self.toggle_activity_idle(cx),
             Command::ToggleEachProcess => self.toggle_each_process(cx),

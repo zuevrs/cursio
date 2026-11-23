@@ -1237,6 +1237,9 @@ mod files_fill_tests;
 mod thread_link;
 #[cfg(all(test, feature = "offscreen"))]
 mod thread_link_window_tests;
+// The commands `Change light theme...` and `Change dark theme...`: a look picked for one side of the pair, written as that side only (b3360).
+#[cfg(all(test, feature = "offscreen"))]
+mod look_pair_commands_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

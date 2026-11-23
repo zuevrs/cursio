@@ -1,12 +1,16 @@
 //! The sheet that edits a colour scheme (build185, e1). It opens from Settings, Appearance (`Edit...` and `New scheme...`), and it is a
-//! card at the right of the window with a name and five colours: each colour is a swatch and a field for its `#rrggbb`, and there is no wheel and no
-//! palette of swatches to choose from. Beside the background it says whether the colours make a light or a dark look (the background decides it, and the word
-//! follows the field as the colour is typed). There is no preview of its own: the window is the preview. Every colour that is whole is put on the window
+//! card at the right of the window with a name and five colours: each colour is a swatch and a field for its `#rrggbb`. Under them are the sixteen colours of
+//! the terminal (b3355), in two rows of eight swatches, ANSI Standard and ANSI Bright: the one that is pressed has a field under the rows, which is how it is
+//! typed in, and what is typed in it is worn by the window like the rest. A swatch that is pressed, of the five or of the sixteen, also opens a picker under its
+//! row: a plane of hue and chroma and two bars, Lightness and Chroma (b3356, `picker.rs`); and a swatch of the sixteen that is carried onto another changes places
+//! with it. Beside the background the sheet says whether the colours make a light or a dark look
+//! (the background decides it, and the word follows the field as the colour is typed), and beside every other colour of the five the number it reads at and
+//! whether that is enough (b2773). There is no preview of its own: the window is the preview. Every colour that is whole is put on the window
 //! as it is typed (the shell does it, `shell/theme_editor.rs`), the sheet itself is drawn in them, and a card that stood in a corner would hide what
 //! it is for, so it has no scrim and takes the right of the window only.
 //!
-//! The rules and the words are `theme::custom::edit` (`Draft`: the five texts, the colours they make, the name, what is said under each); this file
-//! draws a `Draft` and hands what was typed to it. `Revert` puts back everything the sheet began with, and closing without a save puts the window
+//! The rules and the words are `theme::custom::edit` (`Draft`: the texts of the twenty-one colours, the colours they make, the name, what is said under each);
+//! this file draws a `Draft` and hands what was typed to it. `Revert` puts back everything the sheet began with, and closing without a save puts the window
 //! back in the look it wore.
 
 use crate::assets;
@@ -15,18 +19,24 @@ use crate::design::{self, Surface as _};
 use crate::field::{Field, FieldEvent};
 use crate::import;
 use crate::probe::{self, named};
-use crate::theme::custom::edit::{self, Draft, Well};
+use crate::theme::custom::edit::{self, Draft, Pair, Reading, Slot, Well};
 use crate::theme::custom::save;
 use crate::theme::{Appearance, Scheme, Theme, to_hsla};
 use crate::widgets::{self, Kind};
-use crate::workspace::{BAR_HEIGHT, round_button};
+use crate::workspace::{BAR_HEIGHT, glyph, round_button};
 use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::component::Disableable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AppContext as _, ClickEvent, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
-    MouseDownEvent, ParentElement, Render, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription, Window, div, px,
+    AnyElement, AppContext as _, ClickEvent, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement, IntoElement, KeyDownEvent,
+    MouseButton, MouseDownEvent, ParentElement, Render, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription, Window, div,
+    px,
 };
+
+mod picker;
+
+use crate::theme::custom::pick::Pick;
+use picker::{Carried, Ghost, Seen};
 
 /// What the sheet asks of the window.
 pub enum ThemeEditorEvent {
@@ -40,20 +50,62 @@ pub enum ThemeEditorEvent {
 
 impl EventEmitter<ThemeEditorEvent> for ThemeEditorView {}
 
-/// How wide the card is, in points: the five colours and their fields with room to spare, and the half of a window of 700 points.
-const WIDTH: f32 = 380.0;
+/// What a colour of the terminal is called, in the words of the window: `Red`, `Bright Red`.
+fn ansi_label(at: usize) -> &'static str {
+    match at {
+        0 => tr!("Black"),
+        1 => tr!("Red"),
+        2 => tr!("Green"),
+        3 => tr!("Yellow"),
+        4 => tr!("Blue"),
+        5 => tr!("Magenta"),
+        6 => tr!("Cyan"),
+        7 => tr!("White"),
+        8 => tr!("Bright Black"),
+        9 => tr!("Bright Red"),
+        10 => tr!("Bright Green"),
+        11 => tr!("Bright Yellow"),
+        12 => tr!("Bright Blue"),
+        13 => tr!("Bright Magenta"),
+        14 => tr!("Bright Cyan"),
+        _ => tr!("Bright White"),
+    }
+}
+
+/// What the number beside a colour is the number of, in words: the pair of colours that it reads (`edit::Pair`).
+fn pair_words(pair: Pair) -> &'static str {
+    match pair {
+        Pair::TextOnPane => tr!("Text on the background"),
+        Pair::WindowInks => tr!("The window's own text on its surfaces"),
+        Pair::AccentOnSurface => tr!("The accent as words on a surface"),
+        Pair::OnAccentFill => tr!("Words on a button in the accent"),
+        Pair::AccentOnChip => tr!("The accent as words on a chip"),
+        Pair::CursorOnPane => tr!("The cursor on the background"),
+        Pair::LetterOnCursor => tr!("The letter under the cursor"),
+        Pair::SelectionOnPane => tr!("A selection against the background"),
+        Pair::TextInSelection => tr!("Text inside a selection"),
+    }
+}
+
+/// How wide the card is, in points: the five colours, their fields and the column of numbers at the right of them, and eight swatches of the terminal in a
+/// row, with room to spare.
+const WIDTH: f32 = 432.0;
 
 /// How much of the window's edge is left round the card.
 const MARGIN: f32 = 12.0;
 
-/// How wide the words of a row are, so that the swatches and the fields stand in two columns.
-const LABEL: f32 = 84.0;
+/// How wide the words of a row are, so that the swatches and the fields stand in two columns: wide enough for `ANSI Standard`.
+const LABEL: f32 = 96.0;
 
 /// The side of a swatch, in points: the height of a field.
 const SWATCH: f32 = 28.0;
 
-/// How wide the word beside the background is (`Light`, `Dark`), so that the field does not move as the word changes. The Russian words are the wider.
-const FAMILY: f32 = 56.0;
+/// How wide the column at the right of the fields is: the word beside the background (`Light`, `Dark`) and, beside every other colour, the number it reads at
+/// with the mark of whether that is enough (b2773). The same for every row, so that the fields stand in one column and none moves as a word or a number changes.
+const RIGHT: f32 = 84.0;
+
+/// The space between the swatches of a row of the terminal's colours.
+const SWATCH_GAP: f32 = 6.0;
 
 /// The line under a row keeps its height when it has nothing to say, so that the card does not move as a colour is typed.
 const NOTE_HEIGHT: f32 = 16.0;
@@ -70,6 +122,17 @@ pub struct ThemeEditorView {
     name: Entity<Field>,
     /// The field of each well, in the order of `Well::ALL`.
     hex: Vec<Entity<Field>>,
+    /// The colour whose swatch was pressed last, a well or one of the terminal: the picker (b3356) stands under its row, and where it is one of the terminal
+    /// `ansi_hex` is the field of it. None until one is pressed, and again when the one that is picked is pressed.
+    picked: Option<Slot>,
+    /// The one field that the colours of the terminal are typed in: sixteen fields would be the height of the sheet again, and a colour is typed in one
+    /// at a time. It says the text of `picked` when that is one of the terminal.
+    ansi_hex: Entity<Field>,
+    /// The colour that the picker made last, as it holds it: the lightness, the chroma and the hue of it, which the eight-bit colour in the field does not keep
+    /// (a grey has no hue). It is the colour of the picked slot only while that has the colour that this makes (`held`).
+    hold: Pick,
+    /// Where the plane and the two bars were drawn last, in the order of `picker::Part`.
+    seen: [Seen; 3],
     /// What the window was last asked to wear, so that a keystroke that changes no colour asks for nothing.
     shown: Scheme,
     /// Why the last press of Save wrote nothing, in words; what is typed takes it away.
@@ -94,8 +157,10 @@ impl ThemeEditorView {
                 field
             })
             .collect();
+        let ansi_hex = cx.new(|cx| Field::new("#rrggbb", theme, 13.0, window, cx));
         let typing = std::iter::once(&name)
             .chain(hex.iter())
+            .chain(std::iter::once(&ansi_hex))
             .map(|field| cx.subscribe(field, |this, _, _: &FieldEvent, cx| this.typed(cx)))
             .collect();
         let view = ThemeEditorView {
@@ -107,6 +172,10 @@ impl ThemeEditorView {
             others,
             name,
             hex,
+            picked: None,
+            ansi_hex,
+            hold: Pick { l: 0.5, c: 0.0, h: 0.0 },
+            seen: Default::default(),
             scroll: ScrollHandle::new(),
             _typing: typing,
         };
@@ -120,7 +189,7 @@ impl ThemeEditorView {
             return;
         }
         self.theme = theme;
-        for field in std::iter::once(&self.name).chain(self.hex.iter()) {
+        for field in std::iter::once(&self.name).chain(self.hex.iter()).chain(std::iter::once(&self.ansi_hex)) {
             field.update(cx, |field, cx| field.set_theme(theme, cx));
         }
         cx.notify();
@@ -141,6 +210,12 @@ impl ThemeEditorView {
             let text = field.read(cx).text();
             if text != self.draft.text(*well) {
                 self.draft.set_text(*well, text);
+            }
+        }
+        if let Some(slot @ Slot::Ansi(_)) = self.picked {
+            let text = self.ansi_hex.read(cx).text();
+            if text != self.draft.slot_text(slot) {
+                self.draft.set_slot_text(slot, text);
             }
         }
         self.ask_for_preview(cx);
@@ -165,8 +240,51 @@ impl ThemeEditorView {
             let text = self.draft.text(*well).to_string();
             field.update(cx, |field, cx| field.preset(&text, window, cx));
         }
+        self.show_picked(window, cx);
         self.ask_for_preview(cx);
         cx.notify();
+    }
+
+    /// The swatch of a colour was pressed: the picker stands under its row, and the keyboard goes to the field that it is typed in (the row's own for a well, the
+    /// one under the rows for a colour of the terminal). Pressed again, the colour is put away, and its picker and field with it.
+    fn pick(&mut self, slot: Slot, window: &mut Window, cx: &mut Context<Self>) {
+        if self.picked == Some(slot) {
+            self.picked = None;
+            window.focus(&self.focus, cx);
+        } else {
+            self.pick_only(slot, window, cx);
+            let focus = self.field_of(slot).read(cx).focus.clone();
+            window.focus(&focus, cx);
+        }
+        cx.notify();
+    }
+
+    /// This colour is the one that the picker is for, whether it was or not.
+    fn pick_only(&mut self, slot: Slot, window: &mut Window, cx: &mut Context<Self>) {
+        self.picked = Some(slot);
+        self.show_picked(window, cx);
+    }
+
+    /// The field that a colour is typed in: the well's own, and for the sixteen of the terminal the one that is shared.
+    fn field_of(&self, slot: Slot) -> &Entity<Field> {
+        match slot {
+            Slot::Well(well) => Well::ALL.iter().zip(&self.hex).find(|(each, _)| **each == well).map_or(&self.ansi_hex, |(_, field)| field),
+            Slot::Ansi(_) => &self.ansi_hex,
+        }
+    }
+
+    /// The field of this colour says the text that the draft has for it.
+    fn show_text(&mut self, slot: Slot, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.draft.slot_text(slot).to_string();
+        let field = self.field_of(slot).clone();
+        field.update(cx, |field, cx| field.preset(&text, window, cx));
+    }
+
+    /// The field under the rows says the text of the colour of the terminal that is picked.
+    fn show_picked(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(slot @ Slot::Ansi(_)) = self.picked {
+            self.show_text(slot, window, cx);
+        }
     }
 
     /// Save was pressed: the look is written as a file of the folder of looks and the window is told its id, or the reason that nothing was written is
@@ -182,14 +300,21 @@ impl ThemeEditorView {
         }
     }
 
-    /// Types into a field of the sheet, as a script does (the harness step `themeeditor`): `name`, or the word of a well (`background`, `text`, `accent`,
-    /// `cursor`, `selection`). What the field held is selected and replaced, as a person's typing does it. Whether there is such a field.
+    /// Types into a field of the sheet, as a script does (the harness step `themeeditor`): `name`, the word of a well (`background`, `text`, `accent`,
+    /// `cursor`, `selection`), or the word of a colour of the terminal (`red`, `bright_red`; its swatch is pressed first, as a person's hand would, so that the
+    /// field under the rows is its own). What the field held is selected and replaced, as a person's typing does it. Whether there is such a field.
     pub fn type_field(&mut self, which: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let field = match which {
             "name" => self.name.clone(),
             other => match Well::ALL.iter().position(|well| well.word() == other) {
                 Some(at) => self.hex[at].clone(),
-                None => return false,
+                None => match Slot::of_word(other) {
+                    Some(slot @ Slot::Ansi(_)) => {
+                        self.pick_only(slot, window, cx);
+                        self.ansi_hex.clone()
+                    }
+                    _ => return false,
+                },
             },
         };
         field.update(cx, |field, cx| {
@@ -200,6 +325,9 @@ impl ThemeEditorView {
                 field.type_text(text, window, cx);
             }
         });
+        // The field has the text now and the sheet hears of it when this is done; the one field of the colours of the terminal is typed in for another colour
+        // by the next word, so the sheet reads it here, before that.
+        self.typed(cx);
         true
     }
 
@@ -251,6 +379,19 @@ impl ThemeEditorView {
             if let Some(worry) = self.draft.worry(well) {
                 out.push_str(&format!("    worry: {worry}\n"));
             }
+            if let Some(reading) = self.draft.reading(well) {
+                let verdict = if reading.passes() { "pass" } else { "fail" };
+                out.push_str(&format!("    reads: {} {verdict} (needs {}), {}\n", reading.text(), reading.floor_text(), pair_words(reading.pair).to_lowercase()));
+            }
+        }
+        for slot in Slot::ansi() {
+            out.push_str(&format!("  ansi {}: {} (worn {})\n", slot.word(), self.draft.slot_text(slot), edit::hex(self.draft.slot_colour(slot))));
+            if let Some(trouble) = self.draft.slot_trouble(slot) {
+                out.push_str(&format!("    says: {trouble}\n"));
+            }
+        }
+        if let Some(picked) = self.picked {
+            out.push_str(&format!("  picked: {}\n", picked.word()));
         }
         out.push_str(&format!("  family: {}\n", self.draft.family().name().to_lowercase()));
         out.push_str(&format!("  hard to read: {}\n", if self.draft.hard_to_read() { "yes" } else { "no" }));
@@ -354,6 +495,8 @@ impl ThemeEditorView {
         // A colour that is not whole is a refusal and is told first; a whole one that is hard to read is only told.
         let said = trouble.map(|said| (said, true)).or_else(|| self.draft.worry(well).map(|said| (SharedString::from(said), false)));
         let swatch_name = format!("theme-editor-{}-swatch", well.word());
+        let slot = Slot::Well(well);
+        let picked = self.picked == Some(slot);
         div()
             .flex_none()
             .flex()
@@ -372,13 +515,17 @@ impl ThemeEditorView {
                             .flex_none()
                             .rounded(px(design::R_SMALL))
                             .bg(colour)
-                            .edged(design::edge_on(&theme, colour)),
+                            .when(picked, |swatch| swatch.shadow(controls::focus_ring(&theme)))
+                            .edged(design::edge_on(&theme, colour))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.pick(slot, window, cx))),
                         move || swatch_name,
                     ))
                     .child(field)
-                    .when(well == Well::Background, |row| row.child(self.family_word())),
+                    .child(self.right_cell(well)),
             )
             .child(self.note(said))
+            .children(picked.then(|| self.picker(slot, cx)))
     }
 
     /// What the background makes of the look, said beside it: `Light` or `Dark`, as `Draft::family` has it, in the words of the window's language.
@@ -387,7 +534,144 @@ impl ThemeEditorView {
             Appearance::Light => tr!("Light"),
             Appearance::Dark => tr!("Dark"),
         };
-        named(div().w(px(FAMILY)).flex_none().text_size(px(12.0)).text_color(self.theme.text_dim).child(word), || "theme-editor-family".to_string())
+        named(div().w(px(RIGHT)).flex_none().text_size(px(12.0)).text_color(self.theme.text_dim).child(word), || "theme-editor-family".to_string())
+    }
+
+    /// The column at the right of a field: the word of the family beside the background, and beside every other colour the number it reads at.
+    fn right_cell(&self, well: Well) -> AnyElement {
+        match self.draft.reading(well) {
+            _ if well == Well::Background => self.family_word().into_any_element(),
+            Some(reading) => self.reading_cell(well, reading).into_any_element(),
+            None => div().w(px(RIGHT)).flex_none().into_any_element(),
+        }
+    }
+
+    /// The number a colour reads at, to 1, and a tick when that reaches the floor of its pair or a cross when it does not (b2773). The pair is told when the pointer
+    /// rests on it, with the floor, so that a number that stands alone is read for what it is of.
+    fn reading_cell(&self, well: Well, reading: Reading) -> Stateful<Div> {
+        let theme = self.theme;
+        let (passes, floor) = (reading.passes(), reading.floor_text());
+        let tone = if passes { theme.ok } else { theme.danger };
+        let hint = if passes { tr_f!("Reaches the {floor} that it needs", floor = floor) } else { tr_f!("Under the {floor} that it needs", floor = floor) };
+        let name = format!("theme-editor-{}-contrast", well.word());
+        named(
+            div()
+                .id(SharedString::from(name.clone()))
+                .w(px(RIGHT))
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .text_size(px(12.0))
+                .text_color(theme.text_dim)
+                .child(reading.text())
+                .child(glyph(if passes { assets::CHECK } else { assets::CLOSE }, controls::ICON_SMALL, tone))
+                .tooltip(widgets::tip_with(pair_words(reading.pair).to_string(), hint, theme)),
+            move || name,
+        )
+    }
+
+    /// A swatch of a colour of the terminal, in the colour it has as the sheet stands: pressed, it picks the colour, and the field under the rows is its own. The
+    /// one that is picked has the ring that the keyboard has. Carried onto another swatch it changes places with it (b3356), and the one it is over has the ring
+    /// while it is.
+    fn ansi_swatch(&self, at: usize, cx: &mut Context<Self>) -> Stateful<Div> {
+        let theme = self.theme;
+        let slot = Slot::Ansi(at);
+        let colour = to_hsla(self.draft.slot_colour(slot));
+        let name = format!("theme-editor-ansi-{}", slot.word());
+        let picked = self.picked == Some(slot);
+        named(
+            div()
+                .id(SharedString::from(name.clone()))
+                .size(px(SWATCH))
+                .flex_none()
+                .rounded(px(design::R_SMALL))
+                .bg(colour)
+                .when(picked, |swatch| swatch.shadow(controls::focus_ring(&theme)))
+                .edged(design::edge_on(&theme, colour))
+                .cursor_pointer()
+                .tooltip(widgets::tip_with(ansi_label(at).to_string(), edit::hex(self.draft.slot_colour(slot)), theme))
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.pick(slot, window, cx)))
+                .on_drag(Carried(at), move |_, grab, _, cx| cx.new(|_| Ghost::of(colour, theme, grab)))
+                .drag_over::<Carried>(move |style, carried, _, _| if carried.0 == at { style } else { style.shadow(controls::focus_ring(&theme)) })
+                .on_drop(cx.listener(move |this, carried: &Carried, window, cx| {
+                    cx.stop_propagation();
+                    this.swap_swatches(carried.0, at, window, cx);
+                })),
+            move || name,
+        )
+    }
+
+    /// A line under a row of swatches that says what can be done with them, in the quiet colour; as tall and empty when it has nothing to say.
+    fn hint(&self, said: Option<&'static str>) -> Div {
+        div()
+            .h(px(NOTE_HEIGHT))
+            .flex_none()
+            .pl(px(LABEL + controls::MD))
+            .text_size(px(11.5))
+            .text_color(self.theme.text_dim)
+            .when_some(said, |line, said| line.child(said))
+    }
+
+    /// A row of eight colours of the terminal: the words of the row and the swatches, and under them a line that says what else can be done with them, if it is
+    /// given one.
+    fn ansi_row(&self, label: &'static str, first: usize, hint: Option<&'static str>, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .h(px(controls::CONTROL))
+                    .flex()
+                    .items_center()
+                    .gap(px(controls::MD))
+                    .child(div().w(px(LABEL)).flex_none().text_size(px(12.5)).text_color(theme.text).child(label))
+                    .child(div().flex().items_center().gap(px(SWATCH_GAP)).children((first..first + 8).map(|at| self.ansi_swatch(at, cx)))),
+            )
+            .child(self.hint(hint))
+    }
+
+    /// The row of the colour of the terminal that is picked, when one is: its words, its colour and the field that it is typed in. It is what a well's row
+    /// is, so the field stands where the others do.
+    fn ansi_picked_row(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
+        let slot @ Slot::Ansi(at) = self.picked? else { return None };
+        let theme = self.theme;
+        let colour = to_hsla(self.draft.slot_colour(slot));
+        let trouble = self.draft.slot_trouble(slot).map(SharedString::from);
+        let field = self.well_of("theme-editor-ansi-hex".into(), &self.ansi_hex, trouble.is_some(), window, cx);
+        Some(
+            div()
+                .flex_none()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .h(px(controls::CONTROL))
+                        .flex()
+                        .items_center()
+                        .gap(px(controls::MD))
+                        .child(div().w(px(LABEL)).flex_none().truncate().text_size(px(12.5)).text_color(theme.text).child(ansi_label(at)))
+                        .child(div().size(px(SWATCH)).flex_none().rounded(px(design::R_SMALL)).bg(colour).edged(design::edge_on(&theme, colour)))
+                        .child(field)
+                        .child(div().w(px(RIGHT)).flex_none()),
+                )
+                .child(self.note(trouble.map(|said| (said, true))))
+                .child(self.picker(slot, cx)),
+        )
+    }
+
+    /// The sixteen colours of the terminal, standard and bright, with the row of the one that is picked under them.
+    fn ansi_rows(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .mt(px(controls::MD))
+            .child(self.ansi_row(tr!("ANSI Standard"), 0, None, cx))
+            .child(self.ansi_row(tr!("ANSI Bright"), 8, Some(tr!("Drag one onto another to swap them")), cx))
+            .children(self.ansi_picked_row(window, cx))
     }
 
     fn body(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -412,6 +696,7 @@ impl ThemeEditorView {
             )
             .child(self.name_row(window, cx))
             .children(rows)
+            .child(self.ansi_rows(window, cx))
     }
 }
 
@@ -532,3 +817,9 @@ impl Render for ThemeEditorView {
 
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod readings_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod ansi_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod picker_window_tests;
