@@ -19,6 +19,7 @@ cmd-shift-down	cursio::ThreadEnd	Chat
 cmd-shift-up	cursio::SelectLastOutput	Terminal
 cmd-shift-c	cursio::CopyLastOutput	Terminal
 cmd-shift-down	cursio::SelectBlockOutput	Terminal
+cmd-shift-e	cursio::EnterCopyMode	Terminal
 tab	zed::NoAction	Terminal
 shift-tab	zed::NoAction	Terminal
 ctrl-cmd-space	input::ShowCharacterPalette	Terminal

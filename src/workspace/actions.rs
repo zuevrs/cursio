@@ -262,6 +262,17 @@ impl Workspace {
                     self.say_here(tr!("No long output here").to_string(), false, cx);
                 }
             }
+            // Copy mode: the Terminal pane in front goes into it or out of it, and the window says so when the pane in front is a Thread, which has no screen to go over.
+            Command::CopyMode => {
+                let went = self
+                    .focused_pane()
+                    .filter(|pane| !pane.shows_chat())
+                    .map(|pane| pane.view.clone())
+                    .is_some_and(|view| view.update(cx, |view, cx| view.toggle_copy_mode(cx)));
+                if !went {
+                    self.say_here(tr!("Copy mode is for a terminal").to_string(), false, cx);
+                }
+            }
             // The tree and the table of a command of a program that prints one: the pane in front does it, and the window says so when the pane has none.
             Command::TreeLens => self.use_command_lens(crate::blocks::OutputLens::Tree, tr!("No tree here"), cx),
             Command::ListingLens => self.use_command_lens(crate::blocks::OutputLens::Listing, tr!("No listing here"), cx),

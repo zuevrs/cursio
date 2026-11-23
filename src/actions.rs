@@ -190,6 +190,9 @@ actions!(
         SplitUp,
         // Zen mode: the window keeps one view and puts the chrome away, and the same key leaves it (`palette::Command::ZenMode`, `workspace/zen.rs`).
         ZenMode,
+        // The Terminal pane that has the keyboard goes into copy mode, or out of it (`palette::Command::CopyMode`, `copy_mode`): its keys move a cursor over what the pane keeps, and the
+        // program hears none of them. Its key is Command-Shift-E (Alt-Shift-E on Windows, `keymap/table.rs`).
+        EnterCopyMode,
     ]
 );
 

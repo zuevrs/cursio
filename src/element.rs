@@ -597,7 +597,9 @@ impl Element for TerminalElement {
         let mode;
         let shown_offset;
         {
-            let term = term_arc.lock();
+            let mut term = term_arc.lock();
+            // The cursor of copy mode is put back inside the screen first when the screen changed under it: the library reads the cell at it below.
+            crate::copy_mode::keep_in_grid(&mut term);
             // The blocks are kept for the state the rows are in: the strip's ticks and the fold's row ask for them too, in this frame.
             fold = terminal.read(cx).screen_in(&term, &fold_keys);
             let content = term.renderable_content();
@@ -607,6 +609,9 @@ impl Element for TerminalElement {
             mode = content.mode;
             let selection = content.selection;
             let cursor = content.cursor;
+            // The cursor of copy mode (`copy_mode`) is drawn whatever the program said of its own: it hides it while it draws a screen, and the person's keys move this
+            // one, which is where the library puts `cursor` while the mode is on.
+            let cursor_shown = mode.contains(TermMode::SHOW_CURSOR) || mode.contains(TermMode::VI);
             // Text being composed begins where the program's next character would go (see `compose`).
             if marked_text.as_ref().is_some_and(|text| !text.is_empty()) {
                 let grid = term.grid();
@@ -615,7 +620,7 @@ impl Element for TerminalElement {
             }
 
             // Where a ligature is broken, so that what is edited there is seen as the letters it is.
-            let cursor_cell = (ligatures && mode.contains(TermMode::SHOW_CURSOR) && cursor.shape != CursorShape::Hidden)
+            let cursor_cell = (ligatures && cursor_shown && cursor.shape != CursorShape::Hidden)
                 .then(|| (row_on_pane(fold.as_ref(), display_offset, cursor.point.line.0).unwrap_or(-1), cursor.point.column.0));
 
             let mut last_fg: Option<(Color, Hsla)> = None;
@@ -843,7 +848,7 @@ impl Element for TerminalElement {
                 }
             };
 
-            if mode.contains(TermMode::SHOW_CURSOR) && cursor.shape != CursorShape::Hidden {
+            if cursor_shown && cursor.shape != CursorShape::Hidden {
                 let row = row_on_pane(fold.as_ref(), display_offset, cursor.point.line.0).unwrap_or(-1);
                 if row >= 0 && (row as usize) < rows && cursor.point.column.0 < cols {
                     let cell = &term.grid()[cursor.point];

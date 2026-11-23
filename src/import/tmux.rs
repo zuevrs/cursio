@@ -11,7 +11,8 @@
 use super::keys::{self, Gather, KeyPlan, KeyRead, PrefixPlan, Rule, Stroke, Theirs};
 
 /// tmux's command words and the command of Cursio's that does the same. The rows are the commands that have a kind that is Cursio's too; what
-/// tmux has beyond (copy mode, panes swapped, the layouts, sessions) is not here, and is listed when a file binds it.
+/// tmux has beyond (the command that begins copy mode, whose flags say more than Cursio's one does, panes swapped, the layouts, sessions) is not here, and is listed when
+/// a file binds it.
 pub(crate) const RULES: &[Rule] = &[
     Rule { theirs: "new-window|neww", ours: "new-tab" },
     Rule { theirs: "kill-window|killw", ours: "close-tab" },
@@ -393,7 +394,7 @@ pub fn keys(text: &str) -> KeyRead {
                 }
                 if table != "prefix" && table != "root" {
                     let why = if table.starts_with("copy-mode") {
-                        "A key of tmux's copy mode, which Cursio does not have".to_string()
+                        "A key of tmux's copy mode; the keys of Cursio's copy mode are fixed, and no file sets them".to_string()
                     } else {
                         format!("A key of the key table {}, and Cursio has one prefix and no key tables", keys::shown(&table))
                     };

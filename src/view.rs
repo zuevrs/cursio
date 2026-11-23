@@ -2,7 +2,7 @@
 //! handling around the element that paints the screen.
 
 use crate::actions::{
-    ClearScreen, CopyLastOutput, CopySelection, NextPrompt, PasteClipboard, PreviousPrompt, SelectAllText, SelectBlockOutput,
+    ClearScreen, CopyLastOutput, CopySelection, EnterCopyMode, NextPrompt, PasteClipboard, PreviousPrompt, SelectAllText, SelectBlockOutput,
     SelectLastOutput, SendKey,
 };
 use crate::cmdblocks::long_fold::{self, Screen, Shown};
@@ -53,6 +53,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 mod app_link;
+mod copy_mode_pane;
 mod echo;
 mod quick_look;
 pub(crate) mod file_drag;
@@ -391,6 +392,8 @@ pub struct TerminalView {
     pub(crate) copy_flash: crate::copy_flash::Flash,
     /// Whether a copy lights the cells that were copied (`copy_flash` of `[terminal]`; on unless the file says not).
     pub(crate) flash_copies: bool,
+    /// The pane is in copy mode (`copy_mode`, `view/copy_mode_pane.rs`): the keys move a cursor over what the pane keeps and are not the program's. None otherwise.
+    pub(crate) copy_mode: Option<crate::copy_mode::State>,
     /// Whether the colour of text is held to the theme's sixteen (`force_palette` of `[terminal]`; off unless the file says so): `element.rs` asks
     /// `forced_palette` for the colour of the text of each cell, and for nothing else.
     pub force_palette: bool,
@@ -531,6 +534,7 @@ impl TerminalView {
             smooth_asks: 0,
             copy_flash: crate::copy_flash::Flash::default(),
             flash_copies: true,
+            copy_mode: None,
             force_palette: false,
             padding: crate::config::PADDING_USUAL,
             padding_y: crate::config::PADDING_Y_USUAL,
@@ -1042,6 +1046,12 @@ impl TerminalView {
             cx.stop_propagation();
             return;
         }
+        // Copy mode has the keys: they move its cursor over what the pane keeps, and the program hears none of them (`copy_mode`).
+        if self.copy_mode.is_some() {
+            self.copy_mode_key(&event.keystroke, cx);
+            cx.stop_propagation();
+            return;
+        }
         let keystroke = &event.keystroke;
         let modifiers = &keystroke.modifiers;
         let mode = self.mode(cx);
@@ -1171,6 +1181,10 @@ impl TerminalView {
 
     /// A key is let go. Only a program that asked, with the kitty keyboard protocol, is told.
     fn key_up(&mut self, event: &KeyUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        // The keys of copy mode are not the program's, a release of one included.
+        if self.copy_mode.is_some() {
+            return;
+        }
         let mode = self.mode(cx);
         if !mode.contains(TermMode::REPORT_EVENT_TYPES) {
             return;
@@ -1333,7 +1347,7 @@ impl TerminalView {
     ) -> Option<Suggestion> {
         // The screen is locked by whoever asks: it is not locked again here.
         // The list that Tab opened is what is offered while it is open.
-        if !self.suggest || self.offer.is_some() || !self.at_prompt_with(*term.mode(), cx) || self.letters_stand_ahead(cx) {
+        if !self.suggest || self.offer.is_some() || self.copy_mode.is_some() || !self.at_prompt_with(*term.mode(), cx) || self.letters_stand_ahead(cx) {
             return None;
         }
         let cache = self.history.as_ref()?;
@@ -1905,6 +1919,8 @@ impl TerminalView {
         if self.offer.take().is_some() {
             cx.notify();
         }
+        // A press of the pointer ends copy mode where the view is: what it selects next is the pointer's own selection.
+        self.leave_copy_mode(true, cx);
         let button = match event.button {
             MouseButton::Left => Button::Left,
             MouseButton::Middle => Button::Middle,
@@ -2461,6 +2477,8 @@ impl TerminalView {
         if text.is_empty() {
             return;
         }
+        // Text for the program is for the program: copy mode ends first, and the paste takes the pane to the live screen as it always does.
+        self.leave_copy_mode(true, cx);
         self.cursor.touch(crate::cursor_kit::clock(cx));
         let bracketed = self.mode(cx).contains(TermMode::BRACKETED_PASTE);
         if let Some(lines) = needs_paste_confirm(text, bracketed, self.paste_confirm) {
@@ -3640,6 +3658,8 @@ impl Render for TerminalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::frame_log::count("terminal");
         let theme = self.theme;
+        // A screen that left the library's vi mode by itself (a reset that the program sent) takes copy mode with it, so that the pane does not go on taking the keys.
+        self.copy_mode_still_on(cx);
         // A pane that moves by the pixel works out where its rows are before anything that stands on them is laid.
         self.advance_smooth(window, cx);
         let shift = self.smooth.drawn();
@@ -3685,6 +3705,7 @@ impl Render for TerminalView {
             .on_action(cx.listener(Self::select_last_output))
             .on_action(cx.listener(Self::copy_last_output))
             .on_action(cx.listener(Self::select_block_output))
+            .on_action(cx.listener(Self::enter_copy_mode))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::mouse_down))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::mouse_down))
@@ -3720,6 +3741,8 @@ impl Render for TerminalView {
             .when_some(self.jump_button(cx), |this, button| this.child(button))
             // What says that another window holds the pane at another size, over the foot of the text at the left.
             .when_some(self.size_note(cx), |this, note| this.child(note))
+            // What says that the pane is in copy mode, over the top right corner of the text.
+            .when_some(self.copy_mode_badge(cx), |this, badge| this.child(badge))
             // What Tab offers, below the word that is typed.
             .when_some(self.offer_view(cx), |this, list| this.child(list))
             // The grey rest of a command, for the pointer to rest on and be told where it came from.
@@ -3822,6 +3845,11 @@ impl gpui_kit::EntityInputHandler for TerminalView {
     ) {
         // What was composed is over, whether this is it or something else.
         self.marked_text = None;
+        // Letters that an input method commits while the pane is in copy mode are not the program's: its keys are the mode's, and one that arrives here was no key of the table.
+        if self.copy_mode.is_some() {
+            cx.notify();
+            return;
+        }
         if !text.is_empty() {
             self.settle_smooth(cx);
             self.narrow_list(text);
@@ -3840,7 +3868,7 @@ impl gpui_kit::EntityInputHandler for TerminalView {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if new_text.is_empty() {
+        if new_text.is_empty() || self.copy_mode.is_some() {
             self.marked_text = None;
         } else {
             // What is composed is shown at the cursor, which is where typing goes: a pane that was scrolled back
@@ -4377,3 +4405,6 @@ mod find_toggles_window_tests;
 // What the screen of a Terminal names for Quick Look (b3544).
 #[cfg(all(test, feature = "offscreen"))]
 mod quick_look_window_tests;
+// Copy mode of a pane (`copy_mode`, b3462): the key that begins and ends it, the keys inside, what the mouse and a paste do to it, and the badge.
+#[cfg(all(test, feature = "offscreen"))]
+mod copy_mode_window_tests;

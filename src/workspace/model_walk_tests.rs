@@ -153,6 +153,7 @@ const A_DIALOG: &str = "asks the system for a folder with a dialog of its own (w
 const A_FILE_DIALOG: &str = "asks the system for a file, or for a place to write one, with a dialog of its own, which the walk cannot answer: the file is one of the person's disk, and no file outside the test's home is read or written";
 const A_MENU: &str = "opens the menu of Customize View over the window, as the right press on the bar does: a menu is no part of the model";
 const A_LIST: &str = "opens the list of the notices over the window, as the update mark opens its list: a list is no part of the model";
+const A_PANE_MODE: &str = "puts the Terminal pane in front into copy mode, a state of that pane's view and its screen that no part of the model reads, and the walk's stand-in pane keeps nothing to go over";
 const THE_OVERVIEW: &str = "opens the Board: the steps of Show the Board open it already, and the Board needs the Managers' own state";
 const THE_MENU_BAR: &str = "stands in for a line of the Mac's menu bar and is listed on Windows only: it moves the real window, asks the shell or starts an editor, and nothing of the model moves";
 const THE_WINDOW_ITSELF: &str = "asks the system to take the whole window to full screen and back: a window of the test platform only notes it, and nothing of the model moves";
@@ -287,6 +288,8 @@ fn part_of(command: Command) -> Part {
         // Zen mode holds the zoom of the tab in front for as long as it is on (`zen_tests`): it is a mode of the window, as full screen is, and left out so that the walk's draws stay what they were.
         ZenMode => Part::Out(THE_WINDOW_ITSELF),
         Notices => Part::Out(A_LIST),
+        // The pane in front takes a mode of its own keyboard (copy mode): that is the view's state and the screen's, and a stand-in pane keeps nothing to go over.
+        CopyMode => Part::Out(A_PANE_MODE),
         // The tabs that the setting `hidden` takes out of every layout (his A1046b): the walk's window never has that setting, and what the command brings is a drawer over the panes, no part of the model.
         RevealTabs => Part::Out(ONLY_WHILE_HIDDEN),
         // The door to the archived sessions (`build201_tabs_calm` t4): left out so that the walk's draws, which are counted over the commands that are in, stay what they were.

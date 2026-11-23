@@ -18,6 +18,7 @@ thread-end | Chat: end cmd-shift-down | Chat: end
 select-last-output | Terminal: cmd-shift-up | Terminal: ctrl-alt-up
 copy-last-output | Terminal: cmd-shift-c | Terminal: ctrl-shift-u
 select-block-output | Terminal: cmd-shift-down | Terminal: ctrl-alt-down
+copy-mode | Terminal: cmd-shift-e | Terminal: alt-shift-e
 emoji-and-symbols | Terminal: ctrl-cmd-space | no key: Windows opens its own emoji panel with the Windows key and a full stop, which the system keeps for itself
 new-tab | Workspace: cmd-t | Workspace: ctrl-shift-t
 new-thread | Workspace: alt-cmd-n cmd-n | Workspace: ctrl-shift-n
