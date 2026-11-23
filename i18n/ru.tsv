@@ -44,6 +44,7 @@ Cursio is set up for {done}. {failed} could not be set up: you can try again in 
 {failed} could not be set up: you can try again in Settings, Agents.	Не удалось настроить: {failed}. Повторить можно в Settings, Agents.
 {title} could not be set up: {cause}.	Не удалось настроить {title}: {cause}.
 its settings could not be written	не удалось записать его настройки
+this window keeps its data in a folder of its own, so it leaves the folders of the agents as they are	это окно хранит свои данные в собственной папке, поэтому не трогает папки агентов
 {n} agent	{n} агент	{n} агента	{n} агентов
 
 # The table that "What exactly?" opens

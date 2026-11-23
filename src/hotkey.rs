@@ -834,6 +834,7 @@ mod system {
 mod press_tests;
 #[cfg(test)]
 mod russian_tests;
+#[cfg(test)]
 mod language_tests;
 #[cfg(all(test, windows))]
 mod key_place_tests;

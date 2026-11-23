@@ -1601,7 +1601,8 @@ fn phases_from_container(container: &Value, allow_flat_todos: bool) -> Option<Ve
 }
 
 /// Extracts `omp` todo phases from a `todo` / `todo_write` tool call (`rawInput` or `rawOutput`) or a `todo_reminder` /
-/// `todo_state` / `todo_auto_clear` session update. Returns `None` when the update is unrelated or failed.
+/// `todo_state` / `plan_update` session update, and an empty list from a `todo_auto_clear` one (the plan is cleared). Returns `None` when the
+/// update is unrelated or failed.
 pub(super) fn todo_phases_of(update: &Value, title: &str) -> Option<Vec<plan::Phase>> {
     if text(update, "status") == Some("failed") {
         return None;
@@ -1725,10 +1726,10 @@ pub const MOST_EMBEDDED: u64 = 256 << 10;
 /// The most pictures that go INSIDE one message (build154, B2: Tern gives each agent a count of them and a size). A message is one line of
 /// JSON, and a picture in it is base64, a third more than its file. The services behind the agents refuse a request whole at about 32 MB and
 /// at more than a hundred pictures, and what waits to be written to an agent is bounded (`cli::MOST_WAITING`, 16 MiB): 8 pictures and 8 MiB of
-/// them (11 MB as base64) are far under the first two, leave the words, the earlier turns and the other files room, keep the largest prompt
-/// under half of the third so that a Stop that is said behind it is not refused, and are more than a person attaches in one message. A picture
-/// past either goes as the link that a picture over `wire::MOST_IMAGE` goes as, which the agent reads with its own tools: nothing is left out and
-/// nothing is said of it.
+/// them (11 MB as base64) are far under the first two, leave the words, the earlier turns and the other files room, keep the largest prompt at
+/// two thirds of the third (`cli::MOST_WAITING` is half as much again as it) so that a Stop that is said behind it is not refused, and are more
+/// than a person attaches in one message. A picture past either goes as the link that a picture over `wire::MOST_IMAGE` goes as, which the agent
+/// reads with its own tools: nothing is left out and nothing is said of it.
 pub const MOST_PICTURES: usize = 8;
 pub const MOST_PICTURE_BYTES: u64 = 8 << 20;
 

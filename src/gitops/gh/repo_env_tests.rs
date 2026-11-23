@@ -2,7 +2,10 @@
 //! request, check and issue that the window asks of a project would be those of the repository that the shell names, and a branch of this project would be
 //! shown with the pull request of another one. `gh` is run as `git` is, with what names another repository taken away.
 
+// What the one test of this file uses, which only a Unix runs (it is a script of `sh`): where it is not run the imports stand for nothing.
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::gitops::tests::{Place, set_gh};
 
 #[cfg(unix)]
