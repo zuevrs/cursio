@@ -124,6 +124,10 @@ pub(super) const NOT_HEARD: &[(&str, &str)] = &[
     ("FocusPreviousArea", "there is no area to go to: no tab is open, and no list, panel or pane is drawn (build99)"),
     ("SwitchForm", "there is no pane to switch: no tab is open (build133)"),
     ("UndoArchive", "the Sessions list that an archive is made in is not drawn in this window, so no archive waits to be taken back (b3724)"),
+    ("SearchInFiles", "it looks through the files of the folder that a pane is in: there is no pane, and no folder"),
+    ("NextSearchResult", "it goes through the lines that a search of a pane's folder found: there is no pane, and nothing was searched"),
+    ("PreviousSearchResult", "it goes through the lines that a search of a pane's folder found: there is no pane, and nothing was searched"),
+    ("OpenGallery", "it lists the pictures of the Thread in front: there is no pane, and so no Thread"),
 ];
 
 impl Workspace {

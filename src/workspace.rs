@@ -20,6 +20,8 @@ mod files_view;
 mod firstrun;
 mod forms;
 mod goto;
+// The lines that the last search of the files listed, for the keys that go to the next and the previous of them.
+mod text_hits;
 mod handoff;
 mod handoff_door;
 mod harness;
@@ -1163,6 +1165,12 @@ mod thread_import_tests;
 // `Export Thread...`: the head menu and the palette ask the system for a place and write the Thread there, and what was written opens again as the same Thread.
 #[cfg(all(test, feature = "offscreen"))]
 mod thread_export_file_tests;
+// The key of the search of the text of the files (Shift-Command-F) and its row in the one search.
+#[cfg(all(test, feature = "offscreen"))]
+mod text_search_keys_tests;
+// The gallery of a Thread's pictures: its key, its sheet and the viewer over it.
+#[cfg(all(test, feature = "offscreen"))]
+mod picture_gallery_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -2325,6 +2333,8 @@ pub struct Workspace {
     colours: project_colour::Colours,
     /// The sheet that shows a picture as large as the window lets it, while one is open (`picture_sheet.rs`).
     viewer: Option<gpui_kit::Entity<crate::chat_ui::PictureViewer>>,
+    /// The sheet that lists the pictures of the Thread in front side by side, while it is open; the viewer that one of its tiles opens stands over it (`picture_sheet.rs`).
+    picture_gallery: Option<gpui_kit::Entity<crate::chat_ui::PictureGallery>>,
     /// The places the person has been in, for Back and Forward (`nav_history.rs`).
     nav: nav_history::Nav,
     /// What F6 and the arrow keys of the list of the tabs keep: the ring of the area that got the keyboard, the tab that is picked (`focus_areas.rs`).
@@ -2969,6 +2979,10 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_ask_on_the_side))
             .on_action(cx.listener(Self::on_insert_recent_path))
             .on_action(cx.listener(Self::on_undo_archive))
+            .on_action(cx.listener(Self::on_search_in_files))
+            .on_action(cx.listener(Self::on_next_search_result))
+            .on_action(cx.listener(Self::on_previous_search_result))
+            .on_action(cx.listener(Self::on_open_gallery))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
                 this.drag_divider(event, cx);
                 this.drag_float(event, window, cx);
@@ -3182,6 +3196,10 @@ impl Render for Workspace {
         }
         if self.gallery {
             root = root.child(crate::design::gallery::sheet(&self.theme));
+        }
+        // The gallery of a Thread's pictures is under the viewer that it opens, so that Escape in the viewer comes back to it.
+        if let Some(gallery) = &self.picture_gallery {
+            root = root.child(gallery.clone());
         }
         // The sheet of a picture is over the panes and the bar, under the palette (which is always on top).
         if let Some(viewer) = &self.viewer {

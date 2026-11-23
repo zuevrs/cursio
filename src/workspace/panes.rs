@@ -261,6 +261,7 @@ impl Workspace {
             // A colour of a folder that is not there any more is not kept, as a lock is not; a Computer's folders cannot be looked at from here.
             colours: project_colour::Colours::load(&state.project_colours, |root| !this_mac || still_there(root)),
             viewer: None,
+            picture_gallery: None,
             nav: nav_history::Nav::default(),
             areas: focus_areas::Areas::default(),
             build: tasks::Build::default(),

@@ -162,6 +162,8 @@ const ONLY_WHILE_HIDDEN: &str = "is offered only while `tabs_hide` is `hidden`, 
 const NEEDS_A_TURN: &str = "needs a Thread with a finished turn or a selection; a stand-in pane has neither, so the command only says so";
 const BY_THE_SHAPE: &str = "is Split Right or Split Down, as the drawn shape of the pane asks, and the walk's model has no sizes to ask it (the two it chooses between are drawn)";
 const A_NEW_MANAGER: &str = "opens a Thread of an agent, marks it a Manager and puts the brief on its line: the agent is a real program, and what the walk counts of New Thread is already drawn";
+const NEEDS_FOUND_LINES: &str = "goes through the lines that a search of the files found and kept; the walk makes no search, so the command only says that there are none";
+const A_SHEET_OF_PICTURES: &str = "opens a sheet over the window that lists the pictures of the Thread in front: the sheet is no part of the model";
 const THE_SAME_PANEL: &str = "opens the Sessions panel that the walk's `Sessions` opens, with the fold of its archived sessions open: the fold is the panel's own memory and its list reads the person's disk, no part of the model";
 
 /// Every command, and whether the walk draws it. No `_` arm: a new `Command` is placed here before it compiles.
@@ -255,7 +257,11 @@ fn part_of(command: Command) -> Part {
         // The eye of the list is the window's own memory too (`SidebarState::activity`): the walk takes it in.
         ToggleActivity => Part::In(2),
         // Lists of the palette that read the disk.
-        GoToSession | History | FindFile | Projects | ChangeTheme | InsertPrompt | InsertRecentPath | NewChatWith | RunSchedule | ChangeKeybinding | JoinSession => Part::Out(PALETTE),
+        GoToSession | History | FindFile | Projects | ChangeTheme | InsertPrompt | InsertRecentPath | NewChatWith | RunSchedule | ChangeKeybinding | JoinSession | SearchInFiles => Part::Out(PALETTE),
+        // The lines that a search of the files found.
+        NextSearchResult | PreviousSearchResult => Part::Out(NEEDS_FOUND_LINES),
+        // The pictures of a Thread, in a sheet.
+        OpenGallery => Part::Out(A_SHEET_OF_PICTURES),
         // Git, GitHub, a project's state.
         NewTask | ArchiveTask | ClearBuildOutput | CleanUpBranches | Commit | Push | CreatePullRequest | StageAll | AskCommit | AskCommitPush | AskPullRequest
         | AskReview | AskFixComments | AskConflicts | HandOffIssue | HandOffIssueHere | OpenRepository | SessionNote | ShowMoreLines | NextUnviewed | MarkAllViewed

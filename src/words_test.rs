@@ -1530,7 +1530,10 @@ mod translations {
         // Raised by 6 to the new fact (b3537, the key that opens the Diagnostics page): `keymap/table.rs` and `keymap/windows.rs` each say the new row's chord twice (the Workspace's context and the Settings' own,
         // as the row of Open settings does) and the key context `Settings` once, and the scanner counts a chord with a comma in it and the name of a key context as bare English, as it counts the ones of every other
         // row of those tables; no `tr!` can hold them (a key is not a text of the window): 762 to 768 on its own, 769 to 775 with the two of the text smoothing and the five of the Quick Look door that the stack already had (the scanner of this file said so).
-        ("Other window files", 775),
+        // Raised by 2 with the pictures of a Thread (the key table and the key contexts): the chord `cmd-shift-'` of Show the pictures of this Thread (the scanner reads an apostrophe as a sign of prose, not of the
+        // name of a key) and the key context `PictureGallery` stand bare, as the chords with a sign and the other key contexts of those files do, and they are no text of the window: 762 to 764 on its own, 775 to 777 on the stack. The two reasons
+        // that the Windows table gives for a command with no key there are written in lower case with no sign but the apostrophe, as the older ones of its rows are, and so they add nothing.
+        ("Other window files", 777),
         ("Palette", 24),
         // MENDED to the new fact (design58_rail_modern_look over b1663): the card's old caption (`hint_of`), the line of facts and the glyph buttons' tips went out with the new head, chips and foot; the eight texts of the old caption that b1663 had moved to the table of keys leave only once, so the row is the pick's own count, 360 to 356, which is 4 above the 352 that stood before it.
         // Lowered by 7 with the one folded row over what stands under an agent (his A991g, 2026-11-18): the block `Agents`, its rows and the line of the subagents that a turn started went out of the card, and what the

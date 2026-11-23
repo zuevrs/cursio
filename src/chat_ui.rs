@@ -282,6 +282,9 @@ mod picture_menu;
 pub use picture_menu::ThreadPicture;
 mod picture_viewer;
 pub use picture_viewer::PictureViewer;
+// The sheet that lists the pictures of a Thread side by side; a press on a tile asks the window for the viewer.
+mod gallery;
+pub use gallery::{GalleryEvent, PictureGallery};
 // A single line break inside an answer is a line break, and not a space as Markdown reads it (`t1`, `build97_p3_threads_browser_computers`; his Q9 A).
 mod soft_breaks;
 // The card that opens over the row of a child agent when the pointer rests on it: what the child was sent to do, whole (`t2`, `build97_p3_threads_browser_computers`).

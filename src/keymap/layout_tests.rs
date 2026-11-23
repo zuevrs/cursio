@@ -264,10 +264,11 @@ fn every_twin_is_what_one_key_arrives_as_when_a_person_holds_the_modifiers_of_th
 /// the side was given `cmd-;` afterwards, and on a Turkish Q keyboard that is what the key of the comma arrives as under Command and Shift, which was
 /// the twin of `cmd-shift-\` (Show the Board). The chord as it is written keeps it (`app/layout_keys.rs` never takes a chord that another binding of
 /// the context has), so Show the Board has no key on that keyboard; the menu line and the palette still run it. The list is exact: when the keys
-/// change so that a row is no longer true, or another comes, the test says so.
+/// change so that a row is no longer true, or another comes, the test says so. The second row came with the pictures of a Thread: the apostrophe is the key of the 4 on a French AZERTY keyboard, so
+/// the twin of `cmd-shift-'` (Show the pictures of this Thread) is `cmd-4`, which Go to tab 4 has, and the pictures have no key there either; the menu line and the palette still run it.
 /// Mended to the new fact (b3537): Open diagnostics is `cmd-shift-,`, and the key of the comma with Shift arrives as `cmd-;` on a Turkish Q and on a German keyboard
 /// too, so Ask on the side keeps that press there and Open diagnostics has no key on those two keyboards (the palette's row still runs it).
-const TAKEN: [(&str, &str, &str); 3] = [("Turkish Q", "cmd-shift-\\", "cmd-;"), ("Turkish Q", "cmd-shift-,", "cmd-;"), ("German QWERTZ", "cmd-shift-,", "cmd-;")];
+const TAKEN: [(&str, &str, &str); 4] = [("French AZERTY", "cmd-shift-'", "cmd-4"), ("Turkish Q", "cmd-shift-\\", "cmd-;"), ("Turkish Q", "cmd-shift-,", "cmd-;"), ("German QWERTZ", "cmd-shift-,", "cmd-;")];
 
 #[test]
 fn a_twin_never_takes_a_chord_that_the_same_context_has_but_the_one_that_ask_on_the_side_took() {

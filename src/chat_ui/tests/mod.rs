@@ -208,3 +208,5 @@ mod page_picture;
 mod port_watch;
 // A line of what the program said that is a sentence is read in the window's own face and counted for `more` in that face (b2587).
 mod error_card_sentence;
+// Which pictures the gallery of a Thread lists: the ones it draws, newest first, each file once.
+mod gallery_pictures;

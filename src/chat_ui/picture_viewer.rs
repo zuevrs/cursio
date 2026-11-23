@@ -37,13 +37,13 @@ const SLACK: f32 = 48.0;
 /// A line of a wheel that turns by lines, in points.
 const LINE: f32 = 40.0;
 /// The room the bar over the picture takes, and the room it leaves at its left for the traffic lights of a Mac's window.
-const BAR_H: f32 = 44.0;
+pub(super) const BAR_H: f32 = 44.0;
 const LIGHTS: f32 = 84.0;
 
 /// The room the bar leaves clear at its left end and at its right end, in points. A Mac's window has its lights at the left end, so the bar keeps `LIGHTS` clear there and has the
 /// margin at the right. A window of Windows has its three buttons at the right end (`caption_room`: what `caption::room` says they take now) and nothing at the left, so the bar has
 /// the margin at the left and keeps the room of the buttons clear at the right.
-fn bar_room(windows: bool, caption_room: f32) -> (f32, f32) {
+pub(super) fn bar_room(windows: bool, caption_room: f32) -> (f32, f32) {
     if windows { (design::MD, design::SM + caption_room) } else { (LIGHTS, design::SM) }
 }
 

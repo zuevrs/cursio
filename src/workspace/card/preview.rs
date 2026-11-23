@@ -64,6 +64,9 @@ mod add_key_tests;
 mod found_line_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod found_line_computer_tests;
+// F4 and Shift-F4 through the lines that the search of the files found.
+#[cfg(all(test, feature = "offscreen"))]
+mod search_walk_tests;
 
 /// What is known of the file that is looked at.
 pub(super) enum Shown {
