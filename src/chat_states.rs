@@ -986,6 +986,14 @@ impl States {
         cx.notify();
     }
 
+    /// The family that the words of the band of an ended Thread that are code are set in (`font.code_family`).
+    pub fn set_mono(&mut self, mono: SharedString, cx: &mut Context<Self>) {
+        if self.mono != mono {
+            self.mono = mono;
+            cx.notify();
+        }
+    }
+
     fn state(&self, cx: &App) -> State {
         let terminal = self.terminal.read(cx);
         let state = terminal.chat().map_or(State::Plain, |log| match state_of(log, self.content, terminal.began_anew()) {

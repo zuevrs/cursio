@@ -13,7 +13,7 @@ impl Workspace {
         let here = self.tabs.get(self.active).is_some_and(|tab| tab.focused == id);
         if has && !had {
             let theme = self.theme;
-            let mono = SharedString::from(self.config.font.family.clone());
+            let mono = SharedString::from(self.config.font.code_mono().to_string());
             let terminal = self.panes[&id].terminal.clone();
             let local = self.machine.is_none();
             let chat = cx.new(|cx| ChatView::new(terminal, theme, mono, local, window, cx));

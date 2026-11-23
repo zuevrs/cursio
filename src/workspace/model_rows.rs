@@ -53,7 +53,12 @@ impl Workspace {
         let terminal = self.panes.get(&pane)?.terminal.read(cx);
         let log = terminal.chat()?;
         let footer = crate::chat_options::footer(&log.who, &log.settings);
-        model_line::line(&log.who, model_line::live_model(&footer).as_deref())
+        // A model that is the person's own is a mask while the window hides what is private (`hide_private`).
+        let model = model_line::live_model(&footer).map(|chip| match footer.model.as_ref() {
+            Some(control) => crate::privacy::chip_words(self.config.hide_private, control, chip),
+            None => chip,
+        });
+        model_line::line(&log.who, model.as_deref())
     }
 
     /// The line under the name of an agent at work in the Sessions panel (`running_row`): the words of the tab list's own row for the same Thread. None for an agent
@@ -77,7 +82,9 @@ impl Workspace {
         if !self.config.list_rows.shows_model() {
             return None;
         }
-        model_line::line(agent, digest.and_then(|digest| model_line::used_model(&digest.models)).as_deref())
+        // The model the file says, as the person's own is said while the window hides what is private (`hide_private`): the name stands for its id, which the line has not kept.
+        let model = digest.and_then(|digest| model_line::used_model(&digest.models)).map(|name| crate::privacy::model_words(self.config.hide_private, &name, &name).into_owned());
+        model_line::line(agent, model.as_deref())
     }
 
     /// The palette command: the other of the two choices, saved like the switch of Settings, Appearance.

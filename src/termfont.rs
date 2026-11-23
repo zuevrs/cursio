@@ -8,6 +8,9 @@ use crate::config::{FontConfig, LINE_HEIGHTS};
 pub mod symbols;
 #[cfg(test)]
 mod weight_tests;
+// What `font.thin` takes off the weight that a pane is drawn at.
+#[cfg(test)]
+mod thin_tests;
 pub(crate) use crate::font_cells as cells;
 
 /// What the panes have always used for a line, as a multiple of the font size; `font.line_height` multiplies it.
@@ -209,7 +212,8 @@ impl Look {
         Look {
             line_height: font.line_height,
             ligatures: ligatures_on(font),
-            weight: font.weight,
+            // The weight the text is drawn at: the one the file says, and `thin` lighter than that (nothing at `off`).
+            weight: font.weight.lighter(font.thin.steps()),
             fallbacks: fallbacks(font, installed),
             cell_width: font.cell_width,
             thicken: font.thicken,

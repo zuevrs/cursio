@@ -969,6 +969,9 @@ thread_local! {
     static BUILT_CHOICES: std::cell::RefCell<Vec<(String, usize, bool)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
+/// The choices of three words whose words are long enough for a track to be wider than a control may stand at the right of a title (`row_kit`): each is a chip and a list, as a choice of four words is.
+const LISTED_THREES: &[&str] = &["diff-colours"];
+
 pub struct SettingsView {
     focus: FocusHandle,
     /// What the file says now: what the controls show.
@@ -1974,6 +1977,11 @@ impl SettingsView {
         out.push_str(&format!("  text contrast: {}\n", self.config.text_contrast.word()));
         out.push_str(&format!("  tint with theme: {}\n", if self.config.tint_with_theme { "on" } else { "off" }));
         out.push_str(&format!("  text smoothing: {}\n", self.config.font_smoothing.word()));
+        out.push_str(&format!("  reduce motion: {}\n", self.config.reduce_motion.word()));
+        out.push_str(&format!("  diff colours: {}\n", self.config.diff_colours.word()));
+        out.push_str(&format!("  glass amount: {}\n", self.config.glass_amount.shown()));
+        out.push_str(&format!("  interface font: {}\n", if self.config.ui_font.trim().is_empty() { "system" } else { self.config.ui_font.trim() }));
+        out.push_str(&format!("  list buttons: {}\n", self.config.list_buttons.word()));
         out.push_str(&format!("  sound volume: {}\n", self.config.notifications.sound_volume.word()));
         let tones = crate::config::grid::STATES.map(|state| format!("{} {}", state.word(), self.config.notifications.tone_of(state).word()));
         out.push_str(&format!("  sound tones: {}\n", tones.join(", ")));
@@ -2935,11 +2943,12 @@ impl SettingsView {
                 BUILT_SWITCHES.with(|switches| switches.borrow_mut().push((id.to_string(), on, off, drawn)));
             }
         }
-        #[cfg(all(test, feature = "offscreen"))]
-        BUILT_CHOICES.with(|built| built.borrow_mut().push((id.to_string(), options.len(), options.len() >= controls::SELECT_FROM)));
         // Four words or more are a chip and a list under it, not a track as wide as the sentence (`controls::select`): the row keeps the
-        // pitch of its sentence, and the words of the list keep the names they had in the track (`ID-WORD`).
-        if options.len() >= controls::SELECT_FROM {
+        // pitch of its sentence, and the words of the list keep the names they had in the track (`ID-WORD`). So are three whose words are long (`LISTED_THREES`).
+        let listed = options.len() >= controls::SELECT_FROM || LISTED_THREES.contains(&id);
+        #[cfg(all(test, feature = "offscreen"))]
+        BUILT_CHOICES.with(|built| built.borrow_mut().push((id.to_string(), options.len(), listed)));
+        if listed {
             let labels: Vec<SharedString> = options.iter().map(|(label, _)| label.clone()).collect();
             let this = cx.entity();
             // A press on a row picks its word, the one that is chosen too, as a press on a word of the track always did.
@@ -4339,6 +4348,7 @@ impl SettingsView {
                     ),
                     (page_words::keep_awake(), page_words::keep_awake_about().to_string(), page_words::KEEP_AWAKE_WORDS, None),
                     (tr!(page_words::LANGUAGE), tr!(page_words::LANGUAGE_ABOUT).to_string(), page_words::LANGUAGE_WORDS, None),
+                    (tr!("Hide emails and custom model names"), tr!(general_page::HIDE_PRIVATE_ABOUT).to_string(), general_page::HIDE_PRIVATE_WORDS, None),
                 ];
                 // The card that follows them (`ask_first.rs`).
                 rows.extend(ask_first::planned());
@@ -4367,6 +4377,8 @@ impl SettingsView {
                     None,
                 ),
                 (tr!("Pane style"), tr!(terminal_page::PANE_STYLE_ABOUT).to_string(), terminal_page::PANE_STYLE_WORDS, None),
+                // The last row of the card, right after `Pane style` (the page's order, `terminal_page.rs`).
+                (tr!("Interface font"), tr!(terminal_page::INTERFACE_FONT.0).to_string(), terminal_page::INTERFACE_FONT.1, None),
                 (tr!("Agent icons"), tr!(terminal_page::AGENT_ICONS_ABOUT).to_string(), terminal_page::AGENT_ICONS_WORDS, None),
                 (rail_page::COLOUR_ROW.0, rail_page::COLOUR_ROW.1.to_string(), rail_page::COLOUR_ROW.2, None),
                 (rail_page::SHELL_ROW.0, rail_page::SHELL_ROW.1.to_string(), rail_page::SHELL_ROW.2, None),
@@ -4407,7 +4419,11 @@ impl SettingsView {
                     None,
                 ),
                 (tr!("Model under Threads"), tr!(terminal_page::MODEL_ROWS_ABOUT).to_string(), terminal_page::MODEL_ROWS_WORDS, None),
+                // The last row of the card (the page's order, `terminal_page.rs`).
+                (tr!("Button order"), tr!(terminal_page::LIST_BUTTONS_ABOUT).to_string(), terminal_page::LIST_BUTTONS_WORDS, None),
                 (tr!("Interface style"), String::new(), terminal_page::INTERFACE_STYLE_WORDS, None),
+                // Right under `Interface style` (the page's order, `terminal_page.rs`).
+                (tr!("Glass amount"), terminal_page::glass_amount_about().to_string(), terminal_page::GLASS_AMOUNT_WORDS, None),
                 (tr!("Buttons"), tr!(terminal_page::BUTTONS_ABOUT).to_string(), terminal_page::BUTTONS_WORDS, None),
                 // After `Buttons`, which opens its lists the same way, and before the import (the page's order, `terminal_page.rs`).
                 (tr!("Scheme editor"), scheme_editor_row::ABOUT.to_string(), scheme_editor_row::WORDS, None),
@@ -4417,6 +4433,10 @@ impl SettingsView {
                 (tr!("Text contrast"), terminal_page::text_contrast_about().to_string(), terminal_page::TEXT_CONTRAST_WORDS, None),
                 // After `Text contrast` and before the import (the page's order, `terminal_page.rs`).
                 (tr!("Tint with theme"), tr!(terminal_page::TINT_WITH_THEME_ABOUT).to_string(), terminal_page::TINT_WITH_THEME_WORDS, None),
+                // After `Text contrast` and before the import (the page's order, `terminal_page.rs`).
+                (tr!("Reduce motion"), terminal_page::reduce_motion_about().to_string(), terminal_page::REDUCE_MOTION_WORDS, None),
+                // After `Reduce motion` and before the import (the page's order, `terminal_page.rs`).
+                (tr!("Diff colours"), terminal_page::diff_colours_about().to_string(), terminal_page::DIFF_COLOURS_WORDS, None),
                 (
                     tr!("Import from another terminal"),
                     String::new(),
@@ -4429,8 +4449,8 @@ impl SettingsView {
                     let at = rows.iter().position(|(title, ..)| *title == tr!("Text contrast")).map_or(rows.len(), |row| row + 1);
                     rows.insert(at, (tr!("Text smoothing"), tr!(terminal_page::TEXT_SMOOTHING_ABOUT).to_string(), terminal_page::TEXT_SMOOTHING_WORDS, None));
                 }
-                // The rows `Light` and `Dark` stand after the last row of the group (`Pane style`, beside Density) while Auto is chosen (`theme_pair.rs`).
-                let at = rows.iter().position(|(title, ..)| *title == tr!("Pane style")).map_or(rows.len(), |last| last + 1);
+                // The rows `Light` and `Dark` stand after the last row of the group (`Interface font`, after Pane style) while Auto is chosen (`theme_pair.rs`).
+                let at = rows.iter().position(|(title, ..)| *title == tr!("Interface font")).map_or(rows.len(), |last| last + 1);
                 rows.splice(at..at, self.theme_pair_searchable());
                 // The row `Scene parallax` stands right under `Empty Thread background` while the background is the scene of a plugin that offers steps (`scene_rows.rs`).
                 let at = rows.iter().position(|(title, ..)| *title == tr!("Empty Thread background")).map_or(rows.len(), |row| row + 1);
@@ -4703,6 +4723,8 @@ impl SettingsView {
                 ),
                 (tr!("Cell width"), tr!(terminal_page::CELL_WIDTH.0).to_string(), terminal_page::CELL_WIDTH.1, None),
                 (tr!("Thicker text"), tr!(terminal_page::THICKEN.0).to_string(), terminal_page::THICKEN.1, None),
+                // Right after `Thicker text` (the page's order, `terminal_page.rs`).
+                (tr!("Thinner text"), tr!(terminal_page::THIN.0).to_string(), terminal_page::THIN.1, None),
                 (
                     tr!("Fallback fonts"),
                     String::new(),
@@ -4710,6 +4732,9 @@ impl SettingsView {
                     None,
                 ),
                 (tr!("Font preview"), String::new(), "font preview sample terminal", None),
+                // The card under the font (the page's order, `terminal_page.rs`).
+                (tr!("Code font"), tr!(terminal_page::CODE_FONT.0).to_string(), terminal_page::CODE_FONT.1, None),
+                (tr!("Code size"), tr!(terminal_page::CODE_SIZE.0).to_string(), terminal_page::CODE_SIZE.1, None),
                 (tr!("Shape"), tr!(terminal_page::CURSOR_SHAPE.0).to_string(), terminal_page::CURSOR_SHAPE.1, None),
                 (tr!("Blink"), tr!(terminal_page::CURSOR_BLINK.0).to_string(), terminal_page::CURSOR_BLINK.1, None),
                 (tr!("Blink speed"), tr!(terminal_page::CURSOR_BLINK_SPEED.0).to_string(), terminal_page::CURSOR_BLINK_SPEED.1, None),

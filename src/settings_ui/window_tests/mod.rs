@@ -580,3 +580,19 @@ mod limits_in_list_row;
 mod offer_compact_row;
 // The Accounts page (b2756): each agent's accounts in the order the rotation tries them, a bar for each window an account was told, and `Sign in again` that moves nothing.
 mod accounts_page;
+// The row `Reduce motion` of the group `Window style`: the key the file has had since b269, said in Settings: a press picks a word, and what the window does with it.
+mod reduce_motion_row;
+// The row `Diff colours` of the group `Window style`, after `Reduce motion`: Standard, Colour-blind and High contrast, a press picks a word, and what a change is drawn in.
+mod diff_colours_row;
+// The row `Glass amount` under the two cards of `Interface style`: a stepper from -4 to 4, `0` the Glass as it was; a press picks the next step, and the file says how far the glass goes.
+mod glass_amount_row;
+// The row `Thinner text` after `Thicker text` in `Terminal font`: Off, Light and Strong; a press picks the word of `font.thin`, and a pane is drawn at a lighter weight.
+mod font_thin_row;
+// The switch `Hide emails and custom model names`, the last row of the card of General: a press picks `hide_private`, and the search finds it.
+mod hide_private_row;
+// The rows `Code font` and `Code size` in the card `Code, diffs and previews` under the font of the Terminal page: a choice of a family and the arrows of the size pick the keys of `font`, and the search finds them.
+mod code_font_row;
+// The row `Interface font` after `Pane style` on the Appearance page: a choice of a family picks `ui_font`, the list ticks the one the file names, and the search finds it.
+mod interface_font_row;
+// The row `Button order`, the last of the card `Tab list` on the Appearance page: a press on one of its two words picks `list_buttons`, the readout says it, and the search finds the row.
+mod list_buttons_row;

@@ -682,8 +682,9 @@ impl Workspace {
         let ship = &self.files.card.ship;
         let kind = entry.kind();
         let tint = match (entry.group, kind) {
-            (Group::Conflicts, _) | (_, Some(Kind::Deleted)) => theme.danger,
-            (Group::Untracked, _) | (_, Some(Kind::Added)) => theme.ok,
+            (Group::Conflicts, _) => theme.danger,
+            (_, Some(Kind::Deleted)) => theme.diff_del(),
+            (Group::Untracked, _) | (_, Some(Kind::Added)) => theme.diff_add(),
             (_, Some(Kind::Renamed | Kind::Copied)) => theme.text_dim,
             _ => theme.warn,
         };

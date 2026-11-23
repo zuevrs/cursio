@@ -18,7 +18,8 @@ fn the_row_stands_right_after_density_and_a_press_picks_that_style_and_nothing_e
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let rows = titles(cx, handle, &view);
     let density = rows.iter().position(|title| *title == "Density").expect("the page has Density");
-    assert_eq!(rows[density..density + 3], ["Density", "Pane style", "Light"], "{rows:?}");
+    // MENDED to the new fact (the row `Interface font`, `ui_font`, his font of the window): it is the last row of this card, right after Pane style, and Light follows it.
+    assert_eq!(rows[density..density + 4], ["Density", "Pane style", "Interface font", "Light"], "{rows:?}");
     // Nothing that a script clicks without scrolling in a window 700 high moved: the row is below the controls of the first screen.
     // The third row was `Translucent window` (a switch); since build119, t3 the row `Interface style` (two tall cards) stands at the END of the
     // page instead (`Window style`, before the import), so that the rows a script clicks unscrolled stay where they were.
@@ -36,13 +37,16 @@ fn the_row_stands_right_after_density_and_a_press_picks_that_style_and_nothing_e
     // MENDED to the new fact (b2636, his tick): the row before it is called `Empty Thread background` now that it has five choices (the field of glyphs, Plain, Aurora, Dot grid
     // MENDED to the new fact (b2636): the same row is called `Empty Thread background` now that it has five choices (the field of glyphs, Plain, Aurora, Dot grid
     // and Dusk), and stands where it stood.
+    // MENDED to the new fact (the rows `Glass amount`, `Reduce motion` and `Diff colours`, three choices of the look): `Glass amount` stands right after `Interface style`, under the two cards that say what the Glass is and before
+    // the rows that open lists, and `Reduce motion` and `Diff colours` after `Text contrast` (and after the rows that stand there already), beside the other rows for a person who finds the window hard on the eyes; each is
+    // after every row that a script clicks without scrolling and before the import, for the same reason as the rows before them, and the import is still the last row of the page.
     // Since b2899 a Mac's page has the row `Text smoothing` (how pale text is drawn on a dark look) after `Text contrast`, in the same card and before the switch of b3480, for the same reason; another
     // system has no such setting and no row, so the tail is the one the system has.
-    let mut tail = vec!["Interface style", "Buttons", "Scheme editor", "Empty Thread background", "Text contrast"];
+    let mut tail = vec!["Interface style", "Glass amount", "Buttons", "Scheme editor", "Empty Thread background", "Text contrast"];
     if cfg!(target_os = "macos") {
         tail.push("Text smoothing");
     }
-    tail.extend(["Tint with theme", "Import from another terminal"]);
+    tail.extend(["Tint with theme", "Reduce motion", "Diff colours", "Import from another terminal"]);
     assert_eq!(rows[rows.len() - tail.len()..], tail[..], "{rows:?}");
     let (picked, _listening) = listen(cx, &view);
     touch(cx, handle, &view, "pane-style-compact");

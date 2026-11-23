@@ -151,7 +151,7 @@ pub(super) fn figures(counts: (usize, usize), seat: Seat, theme: Theme, mono: &S
 /// The ink of one piece of the figures: `ok` for what was added (`+3`) and `danger` for what was taken away (`−2`), moved towards the text by as little as makes
 /// it read 4.5 to 1 on the card's own ground (`legible_on`). They are words, so they are never the tokens of the dots (`waiting`, `done`).
 pub(super) fn figure_ink(words: &str, seat: Seat, theme: Theme) -> gpui_kit::Hsla {
-    legible_on(if words.starts_with('+') { theme.ok } else { theme.danger }, seat.ground(theme), theme)
+    legible_on(if words.starts_with('+') { theme.diff_add() } else { theme.diff_del() }, seat.ground(theme), theme)
 }
 
 /// A row of a card.

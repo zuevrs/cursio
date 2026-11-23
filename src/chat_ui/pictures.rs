@@ -151,7 +151,7 @@ pub(super) fn height_in(most: f32, room: f32, kept: f32, caption: bool) -> f32 {
 pub(super) fn kept(rows: usize, code_lines: usize) -> f32 {
     let rows = rows.min(ROWS_KEPT);
     let rows = if rows == 0 { 0.0 } else { rows as f32 * ask_card::ROW_HEIGHT + (rows - 1) as f32 * ROW_GAP };
-    let code = if code_lines == 0 { 0.0 } else { code_lines.min(ask_card::CODE_LINES + 1) as f32 * CODE_LINE + CODE_ROOM };
+    let code = if code_lines == 0 { 0.0 } else { code_lines.min(ask_card::CODE_LINES + 1) as f32 * CODE_LINE * crate::code_look::share() + CODE_ROOM };
     rows + code
 }
 

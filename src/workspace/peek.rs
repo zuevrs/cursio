@@ -217,8 +217,9 @@ fn head_path_tip(path: &str, shown: (&str, &str)) -> Option<String> {
 fn mark_tint(mark: files::Mark, theme: Theme) -> gpui_kit::Hsla {
     match mark {
         files::Mark::Modified => theme.warn,
-        files::Mark::Added | files::Mark::Untracked => theme.ok,
-        files::Mark::Deleted | files::Mark::Conflict => theme.danger,
+        files::Mark::Added | files::Mark::Untracked => theme.diff_add(),
+        files::Mark::Deleted => theme.diff_del(),
+        files::Mark::Conflict => theme.danger,
         files::Mark::Renamed => theme.text_dim,
     }
 }
@@ -1142,8 +1143,8 @@ impl Workspace {
         let Some(peek) = self.files.card.peek.as_ref() else {
             return div().into_any_element();
         };
-        let mono = SharedString::from(self.config.font.family.clone());
-        let size = (self.font_size - 1.0).clamp(10.5, 14.0);
+        let mono = SharedString::from(self.config.font.code_mono().to_string());
+        let size = self.code_size();
         let counts = match &peek.state {
             Looked::Shown(shown) => Some(shown.counts()),
             _ => None,
@@ -1649,13 +1650,13 @@ impl Workspace {
                     .into_any_element();
             };
             let (sign, tint, ground) = match line.side {
-                diff::Side::Added => ("+", Some(theme.ok), Some(theme.ok.opacity(0.13))),
-                diff::Side::Removed => ("\u{2212}", Some(theme.danger), Some(theme.danger.opacity(0.13))),
+                diff::Side::Added => ("+", Some(theme.diff_add()), Some(theme.diff_add().opacity(theme.diff_wash(0.13)))),
+                diff::Side::Removed => ("\u{2212}", Some(theme.diff_del()), Some(theme.diff_del().opacity(theme.diff_wash(0.13)))),
                 diff::Side::Context | diff::Side::Note => (" ", None, None),
             };
             let hovered = match line.side {
-                diff::Side::Added => theme.ok.opacity(0.24),
-                diff::Side::Removed => theme.danger.opacity(0.24),
+                diff::Side::Added => theme.diff_add().opacity(theme.diff_wash(0.24)),
+                diff::Side::Removed => theme.diff_del().opacity(theme.diff_wash(0.24)),
                 diff::Side::Context | diff::Side::Note => theme.pill_hover,
             };
             let num = if is_right { line.new } else { line.old };
@@ -1745,13 +1746,13 @@ impl Workspace {
     ) -> gpui_kit::Stateful<gpui_kit::Div> {
         let theme = self.theme;
         let (sign, tint, ground) = match line.side {
-            diff::Side::Added => ("+", Some(theme.ok), Some(theme.ok.opacity(0.13))),
-            diff::Side::Removed => ("\u{2212}", Some(theme.danger), Some(theme.danger.opacity(0.13))),
+            diff::Side::Added => ("+", Some(theme.diff_add()), Some(theme.diff_add().opacity(theme.diff_wash(0.13)))),
+            diff::Side::Removed => ("\u{2212}", Some(theme.diff_del()), Some(theme.diff_del().opacity(theme.diff_wash(0.13)))),
             diff::Side::Context | diff::Side::Note => (" ", None, None),
         };
         let hovered = match line.side {
-            diff::Side::Added => theme.ok.opacity(0.24),
-            diff::Side::Removed => theme.danger.opacity(0.24),
+            diff::Side::Added => theme.diff_add().opacity(theme.diff_wash(0.24)),
+            diff::Side::Removed => theme.diff_del().opacity(theme.diff_wash(0.24)),
             diff::Side::Context | diff::Side::Note => theme.pill_hover,
         };
         let number = |at: Option<usize>| {
@@ -2200,7 +2201,7 @@ fn marker_track(ticks: &[Tick], theme: Theme) -> gpui_kit::Div {
                 .top(gpui_kit::relative(tick.from))
                 .h(gpui_kit::relative(tick.len))
                 .min_h(px(2.0))
-                .bg(if tick.added { theme.ok.opacity(0.9) } else { theme.danger.opacity(0.9) }),
+                .bg(if tick.added { theme.diff_add().opacity(0.9) } else { theme.diff_del().opacity(0.9) }),
         );
     }
     track

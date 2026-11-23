@@ -871,7 +871,7 @@ fn raw_el(raw: &str, look: &Look) -> AnyElement {
     let ix = look.ix;
     let (theme, mono) = (look.theme, look.mono);
     let lines = super::command_follow::card_lines(raw, MOST_RAW, look.state == ToolState::Running);
-    let body = div().w_full().min_w_0().flex().flex_col().font_family(mono.clone()).text_size(px(CODE)).text_color(command_ink(theme));
+    let body = div().w_full().min_w_0().flex().flex_col().font_family(mono.clone()).text_size(px(code_text_size())).text_color(command_ink(theme));
     named(body.children(lines.into_iter().map(|line| div().w_full().child(SharedString::from(line)))), move || format!("chat-raw-{ix}")).into_any_element()
 }
 
@@ -932,7 +932,7 @@ fn shell_card(command: &str, output: Option<AnyElement>, look: &Look) -> AnyElem
         .overflow_hidden()
         .bg(well_ground(theme))
         .font_family(look.mono.clone())
-        .text_size(px(CODE))
+        .text_size(px(code_text_size()))
         .line_height(relative(well::LINE_RATIO))
         .child(block)
         .children(output);

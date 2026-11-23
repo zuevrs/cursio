@@ -334,6 +334,10 @@ impl Workspace {
             // The list goes to the other edge: the drawer, the swipe and the menu of the old edge are let go, and the width that the new edge kept is the list's.
             self.tabs_side_changed(new.tabs_side, cx);
         }
+        if new.list_buttons != old.list_buttons {
+            // The head and the foot of the list are drawn in the other order from the next frame (`sidebar.rs` reads it from the config).
+            cx.notify();
+        }
         if new.agent_icons != old.agent_icons {
             // The marks are drawn again, as the shell has set (it does so before it tells the windows).
             cx.notify();
@@ -347,6 +351,15 @@ impl Workspace {
                     chat.update(cx, |chat, cx| chat.set_this_mac(&label, cx));
                 }
             }
+            cx.notify();
+        }
+        if new.hide_private != old.hide_private {
+            // The name of a tab and the line under a Thread say the mask, or what they said, from the next frame (`privacy`); the chip of a Thread's model reads the app's word, which the shell set.
+            cx.notify();
+        }
+        if new.ui_font != old.ui_font {
+            // The words of every window of the app are drawn in the family that the library's theme names; it does nothing where the shell has said it already. The panes and the code name their own.
+            crate::theme::set_window_font(&new.ui_font, cx);
             cx.notify();
         }
         if new.limits_left != old.limits_left {
@@ -415,6 +428,7 @@ impl Workspace {
             || new.font.fallback != old.font.fallback
             || new.font.cell_width != old.font.cell_width
             || new.font.thicken != old.font.thicken
+            || new.font.thin != old.font.thin
         {
             // Every pane is drawn again in what the settings say now, with no restart.
             let family = SharedString::from(new.font.family.clone());
@@ -624,6 +638,19 @@ impl Workspace {
                 }
             }
         }
+        if new.font.code_mono() != old.font.code_mono() || (new.font.code_size - old.font.code_size).abs() > f32::EPSILON {
+            // The code of every open Thread is set in the family and at the size that the settings say, with no restart. The diffs and the previewed files of the side read
+            // the config as the frame is made (`code_size`), so this window is drawn again.
+            let mono = SharedString::from(new.font.code_mono().to_string());
+            let percent = new.font.code_size;
+            crate::code_look::set(percent);
+            for pane in self.panes.values() {
+                if let Some(chat) = &pane.chat {
+                    chat.update(cx, |chat, cx| chat.set_code_look(mono.clone(), percent, cx));
+                }
+            }
+            cx.notify();
+        }
         if new.send_with() != old.send_with() || new.send_while_working() != old.send_while_working() {
             // Every open Thread says its keys as the rows say and a press does as they say, with no restart.
             let (with, at_work) = (new.send_with(), new.send_while_working());
@@ -798,6 +825,12 @@ impl Workspace {
 
     pub fn font_size(&self) -> f32 {
         self.font_size
+    }
+
+    /// How large the lines of a diff and of a previewed file are drawn: a point under the size of the panes, held to 10.5 to 14, and then the share that the person asked for
+    /// (`font.code_size`; 100 per cent, which is 1, is what they always were).
+    pub(super) fn code_size(&self) -> f32 {
+        (self.font_size - 1.0).clamp(10.5, 14.0) * self.config.font.code_share()
     }
 
     /// How many panes here ask to be looked at, and agents that run outside Cursio.

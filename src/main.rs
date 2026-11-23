@@ -406,6 +406,12 @@ mod settings_ui;
 mod small_jobs;
 #[cfg(feature = "gui")]
 mod model_line;
+// What a screen share shows of a person: the words that hide an address and the name of a model of his own (`hide_private`).
+#[cfg(feature = "gui")]
+mod privacy;
+// How large the code of a Thread, a diff and a previewed file is drawn (`font.code_size`).
+#[cfg(feature = "gui")]
+mod code_look;
 #[cfg(feature = "gui")]
 mod shell;
 // The caption row of a Windows window: its buttons and the place that moves it, where a Mac has its traffic lights (`build177_win_keys_fonts_and_look`, t5).

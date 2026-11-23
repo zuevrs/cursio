@@ -671,10 +671,10 @@ pub(super) fn counts_text(count: Option<&diff::Count>, theme: Theme) -> Option<g
         return Some(line.text_color(theme.text_faint).child("binary"));
     }
     if count.added > 0 {
-        line = line.child(div().text_color(theme.ok).child(format!("+{}", diff::thousands(count.added))));
+        line = line.child(div().text_color(theme.diff_add()).child(format!("+{}", diff::thousands(count.added))));
     }
     if count.removed > 0 {
-        line = line.child(div().text_color(theme.danger).child(format!("\u{2212}{}", diff::thousands(count.removed))));
+        line = line.child(div().text_color(theme.diff_del()).child(format!("\u{2212}{}", diff::thousands(count.removed))));
     }
     Some(line)
 }

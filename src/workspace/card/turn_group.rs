@@ -560,8 +560,8 @@ impl Workspace {
         let theme = self.theme;
         let kind = file.change.kind;
         let tint = match kind {
-            checkpoint::ChangeKind::Deleted => theme.danger,
-            checkpoint::ChangeKind::Added => theme.ok,
+            checkpoint::ChangeKind::Deleted => theme.diff_del(),
+            checkpoint::ChangeKind::Added => theme.diff_add(),
             checkpoint::ChangeKind::Renamed => theme.text_dim,
             checkpoint::ChangeKind::Modified | checkpoint::ChangeKind::TypeChanged => theme.warn,
         };

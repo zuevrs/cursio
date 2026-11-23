@@ -97,12 +97,57 @@ pub fn key_sign_families(target: Target) -> &'static [&'static str] {
     }
 }
 
+/// The families that the choice of the window's own font (`ui_font`) offers on a Mac, and on Windows, after the system's own: the ones that machine's own apps are drawn in.
+#[cfg(feature = "gui")]
+const WINDOW_OWN_MAC: &[&str] = &["Helvetica Neue", "Avenir Next", "Helvetica", "Gill Sans", "Optima", "Lucida Grande"];
+#[cfg(feature = "gui")]
+const WINDOW_OWN_WINDOWS: &[&str] = &["Segoe UI Variable", "Segoe UI", "Calibri", "Candara", "Corbel", "Bahnschrift"];
+/// The families of both that are offered wherever the system lists them, among them the ones that people install for the look of a window.
+#[cfg(feature = "gui")]
+const WINDOW_COMMON: &[&str] = &["Arial", "Verdana", "Tahoma", "Trebuchet MS", "Inter", "Roboto", "Open Sans", "Noto Sans", "Source Sans 3", "Lato", "Fira Sans", "IBM Plex Sans", "Atkinson Hyperlegible"];
+
+/// The families that a person may choose for the words of the window on `target`, in the order they are offered: those of that system's own list and of the common one that `installed` lists, each as
+/// the system writes it and none twice. The list is short on purpose: a family of signs and pictures among them would make the words of the window, and this list, unreadable. A machine that lists none of
+/// them is offered none, and the system's own family, which is not in this list, is the choice.
+#[cfg(feature = "gui")]
+pub fn window_choices(target: Target, installed: &[String]) -> Vec<String> {
+    let own: &[&str] = match target {
+        Target::Windows => WINDOW_OWN_WINDOWS,
+        Target::Mac => WINDOW_OWN_MAC,
+        Target::Other => &[],
+    };
+    let mut names: Vec<String> = Vec::new();
+    for wanted in own.iter().chain(WINDOW_COMMON) {
+        if let Some(found) = installed.iter().find(|font| font.eq_ignore_ascii_case(wanted))
+            && !names.iter().any(|name| name.eq_ignore_ascii_case(found))
+        {
+            names.push(found.clone());
+        }
+    }
+    names
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn installed(names: &[&str]) -> Vec<String> {
         names.iter().map(|name| (*name).to_string()).collect()
+    }
+
+    // The choice of the window's font (`ui_font`): what a system lists of its own short list, in the order of the list, as the system writes it.
+    #[cfg(feature = "gui")]
+    #[test]
+    fn the_window_is_offered_the_families_of_its_own_system_and_the_common_ones_that_are_listed_and_no_other_systems() {
+        let on_windows = installed(&["Wingdings", "Inter", "segoe ui", "Arial", "Segoe UI Variable", "Helvetica Neue", "Menlo", "ARIAL"]);
+        assert_eq!(window_choices(Target::Windows, &on_windows), ["Segoe UI Variable", "segoe ui", "Arial", "Inter"], "the system's own first, then the common, as listed and none twice");
+        assert_eq!(window_choices(Target::Mac, &on_windows), ["Helvetica Neue", "Arial", "Inter"], "a Mac is not offered a family of Windows' own");
+        assert_eq!(window_choices(Target::Other, &on_windows), ["Arial", "Inter"], "and the rest only the common");
+        assert!(window_choices(Target::Windows, &[]).is_empty() && window_choices(Target::Windows, &installed(&["Wingdings", "Symbol"])).is_empty(), "none listed, none offered");
+        for name in WINDOW_OWN_WINDOWS.iter().chain(WINDOW_COMMON) {
+            assert!(!["SF Pro", "SF Mono", "Menlo", "Monaco", "Apple Color Emoji", ".AppleSystemUIFont", "Helvetica Neue"].contains(name), "{name} is a Mac's and is not in the list of Windows");
+        }
+        assert!(WINDOW_OWN_MAC.iter().chain(WINDOW_COMMON).all(|name| !name.starts_with("Segoe") && !["Calibri", "Candara", "Corbel", "Bahnschrift"].contains(name)), "no family of Windows' in a Mac's list");
     }
 
     #[test]

@@ -51,6 +51,9 @@ impl SettingsView {
             self.login_item_item(cx),
             self.row(page_words::keep_awake(), page_words::keep_awake_about(), page_words::KEEP_AWAKE_WORDS, keep_awake),
             self.row(tr!(page_words::LANGUAGE), tr!(page_words::LANGUAGE_ABOUT), page_words::LANGUAGE_WORDS, language),
+            // For a screen share (`hide_private`): the last row of the first card, after the language. A card is two to eight rows under a head (`settings_kit_rules::CARD_ROWS`), so the one row of
+            // a card of its own is not a card; the card `Ask first` that follows holds what takes something away. Off until the file says otherwise.
+            self.row(tr!("Hide emails and custom model names"), tr!(HIDE_PRIVATE_ABOUT), HIDE_PRIVATE_WORDS, self.switch("hide-private", config.hide_private, Pick::HidePrivate, cx)),
         ];
         // The card after the four: what takes something away asks first, where the person wants it to (`ask_first.rs`).
         items.extend(self.ask_first_items(cx));
@@ -80,3 +83,10 @@ impl SettingsView {
         self.row(title, about, words, choice)
     }
 }
+
+/// What the row `Hide emails and custom model names` says under its title: what stands where they were.
+pub(super) const HIDE_PRIVATE_ABOUT: &str = tr_const!("A mask stands in their place while you share your screen");
+
+/// The words that find the row besides its title.
+pub(super) const HIDE_PRIVATE_WORDS: &str =
+    "hide private privacy emails email addresses custom model names models screen share sharing screenshare record recording stream streaming demo presentation mask secret hide-private";

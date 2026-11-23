@@ -15,9 +15,9 @@ pub(super) const LINES: usize = 9;
 /// same number as the rows are.
 pub(super) const LINE_RATIO: f32 = 1.45;
 
-/// How tall one line of the well is, for an interface at 100 % (`px` scales it).
+/// How tall one line of the well is, for an interface at 100 % (`px` scales it), and for the code at the size that the person asked for (`font.code_size`).
 pub(super) fn line() -> f32 {
-    CODE * LINE_RATIO
+    code_text_size() * LINE_RATIO
 }
 
 /// How tall the well is at rest when it holds more than `LINES` lines: the room over the first line and `LINES` whole lines. The room under the last
