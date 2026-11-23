@@ -8,6 +8,7 @@ arrow-right.svg	free	arrow-right-02.svg
 bell.svg	free	notification-01.svg
 bell-off.svg	free	notification-off-01.svg
 blank.svg	hand	-
+bold.svg	free	text-bold.svg
 bot.svg	free	bot.svg
 calendar-clock.svg	free	calendar-clock.svg
 chat.svg	free	message-square.svg
@@ -18,6 +19,8 @@ chevron-up.svg	free	chevron-up.svg
 chevrons-down.svg	free	chevrons-down.svg
 chevrons-up.svg	free	chevrons-up.svg
 close.svg	monocode	cancel-01.svg
+code-block.svg	free	code-square.svg
+code.svg	free	code.svg
 command.svg	free	command.svg
 control.svg	hand	-
 copy.svg	free	copy-01.svg
@@ -42,9 +45,12 @@ globe.svg	free	internet.svg
 hexagon.svg	free	hexagon.svg
 history.svg	free	history.svg
 information-circle.svg	free	information-circle.svg
+italic.svg	free	text-italic.svg
 kanban.svg	free	kanban.svg
 keyboard.svg	free	keyboard.svg
 laptop.svg	free	laptop.svg
+link.svg	free	link-01.svg
+list-ordered.svg	free	left-to-right-list-number.svg
 list.svg	free	left-to-right-list-bullet.svg
 lock-open.svg	hand	-
 mark-bot.svg	free	bot.svg
@@ -93,6 +99,7 @@ program-snake.svg	hand	-
 program-snowflake.svg	free	asterisk-02.svg
 program-zigzag.svg	hand	-
 prompt.svg	free	terminal.svg
+quote.svg	free	quote-down.svg
 reload.svg	monocode	refresh-cw.svg
 scan.svg	free	focus.svg
 search.svg	free	search-01.svg
@@ -108,11 +115,13 @@ star-filled.svg	free+fill	star.svg
 star.svg	free	star.svg
 steer.svg	free	corner-down-right.svg
 stop.svg	free	stop.svg
+strikethrough.svg	free	text-strikethrough.svg
 swap.svg	free	arrow-left-right.svg
 terminal.svg	free	square-terminal.svg
 think.svg	free	bulb.svg
 trash.svg	free	delete-02.svg
 unarchive.svg	free	unarchive-03.svg
+underline.svg	free	text-underline.svg
 undo.svg	free	undo-03.svg
 wrench.svg	free	wrench-01.svg
 zap.svg	free	flash.svg

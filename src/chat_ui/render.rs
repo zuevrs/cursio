@@ -826,6 +826,19 @@ impl ChatView {
             // the Thread's root (the menu of the pane) never hears them.
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
             .on_mouse_up(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+            // The pointer is down in the field while words may still be selected with it: the bar over them waits for it to be let go (`format_press`). The capture phase hears
+            // it before the field does, and only where the field is the box under the pointer, so a press on the bar (which stands over the field) is none of these.
+            .capture_any_mouse_down(cx.listener(|this, event: &gpui_kit::MouseDownEvent, _, cx| {
+                if event.button == MouseButton::Left {
+                    this.format_press(true, cx);
+                }
+            }))
+            .capture_any_mouse_up(cx.listener(|this, event: &gpui_kit::MouseUpEvent, _, cx| {
+                if event.button == MouseButton::Left {
+                    this.format_press(false, cx);
+                }
+            }))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _: &gpui_kit::MouseUpEvent, _, cx| this.format_press(false, cx)))
             .on_action(cx.listener(|this, _: &OfferUp, _, cx| this.offer_step(-1, cx)))
             .on_action(cx.listener(|this, _: &OfferDown, _, cx| this.offer_step(1, cx)))
             .on_action(cx.listener(|this, _: &OfferAccept, window, cx| this.offer_accept(None, window, cx)))
@@ -852,6 +865,11 @@ impl ChatView {
                 let before = this.last_escape.take();
                 // The bar over a selection is up: Escape takes it away, and does not stop the agent.
                 if this.close_selection_bar(window, cx) {
+                    cx.stop_propagation();
+                    return;
+                }
+                // The bar over the selected words of the field is up: Escape takes it away from those words, and does not stop the agent.
+                if this.close_format_bar(cx) {
                     cx.stop_propagation();
                     return;
                 }
@@ -952,6 +970,7 @@ impl ChatView {
         let sticky = self.sticky_card(cx);
         let history_rail = history_rail::draw(self, has_todos, cx);
         let selection = self.selection_menu(window, cx);
+        let format = self.format_bar(window, cx);
         // What asks the user something is one card over the field, and nothing else stands there while it is open: not the strip docked on the card's top edge (the
         // working line, and the chips of the plan, the agents that run, what waits in the queue, what is offered to the message, the changes, the branch
         // and the server: `foot_chips`).
@@ -1276,6 +1295,11 @@ impl ChatView {
                         cx.stop_propagation();
                         return;
                     }
+                    // Alt and F10 put the keyboard on the bar over the selected words of the field, and the arrows walk along its buttons.
+                    if this.format_walk(event, window, cx) {
+                        cx.stop_propagation();
+                        return;
+                    }
                     // The bar over a selection is up: Escape takes it away wherever the keyboard is in the chat (a press that selected has put it in
                     // the words that were pressed), and stops there: it is not the stop of the agent.
                     if keys.key == "escape" && plain && this.close_selection_bar(window, cx) {
@@ -1399,6 +1423,7 @@ impl ChatView {
                 .child(rest::pane_mark(&marks, &view))
                 .children(placed)
                 .children(selection)
+                .children(format)
                 .children(self.msg_menu_layer(cx))
                 .children(self.small_menu_layer(cx))
                 .children(self.omp_sheet.as_ref().map(|open| open.sheet.clone()))
