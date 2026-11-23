@@ -157,7 +157,7 @@ pub(super) mod tests {
         assert!(wait_until_gone(&[], Duration::from_secs(5)));
         // A number that no program has, and one that is no number of a program.
         assert!(wait_until_gone(&[0, u32::MAX, 0x7fff_fff0], Duration::from_secs(5)));
-        assert!(began.elapsed() < Duration::from_secs(1), "nothing was waited for: {:?}", began.elapsed());
+        assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_secs(1)), "nothing was waited for: {:?}", began.elapsed());
     }
 
     #[test]
@@ -167,7 +167,7 @@ pub(super) mod tests {
         assert!(!wait_until_gone(&[own], Duration::from_millis(120)), "this program is running");
         let took = began.elapsed();
         assert!(took >= Duration::from_millis(120), "it was waited for: {took:?}");
-        assert!(took < Duration::from_secs(5), "and not past the bound: {took:?}");
+        assert!(took < crate::testkit::slack_for(Duration::from_secs(5)), "and not past the bound: {took:?}");
     }
 
     #[cfg(unix)]

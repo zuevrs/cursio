@@ -13,9 +13,12 @@ fn import_theme_file_is_found_by_the_words_for_it_and_first_for_its_own() {
     for query in ["import theme file", "import theme", "import", "ghostty", "iterm", "file", "colours", "colors", "palette", "wezterm"] {
         assert!(place(Command::ImportThemeFile, query).is_some(), "found by {query:?}");
     }
-    for query in ["import theme file", "import theme", "import"] {
+    for query in ["import theme file", "import theme"] {
         assert_eq!(place(Command::ImportThemeFile, query), Some(0), "first for its own words: {query:?}");
     }
+    // `import` alone is also the first word of `Import Thread...`, a row that came after this one: its title is the shorter and ranks above, so the two rows are the first two. Mended to the new
+    // fact: `import` alone finds this row at the top, and the words that are its own (above) find it first.
+    assert!(place(Command::ImportThemeFile, "import").is_some_and(|at| at < 2), "among the first two for `import` alone");
 }
 
 #[test]
