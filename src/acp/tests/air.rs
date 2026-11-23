@@ -107,7 +107,8 @@ fn the_two_bridges_are_told_which_extensions_the_thread_takes() {
         assert_eq!(
             talk.sent[0]["params"]["clientCapabilities"]["_meta"]["jetbrains"],
             // b2482 (the NEW fact): `asyncTasks` is named too, for the roster reads its frames (`async_tasks.rs`); the first two are as they were.
-            json!({"air": {"version": 1, "capabilities": ["sessionFailure", "recommendedValue", "asyncTasks"]}}),
+            // b2200 (the NEW fact): `diffPatch` is named too, for the card of a change reads the exact patch of it (`diff_patch.rs`); the three before it are as they were.
+            json!({"air": {"version": 1, "capabilities": ["sessionFailure", "recommendedValue", "asyncTasks", "diffPatch"]}}),
             "{program}: only what something in the Thread reads"
         );
         // What was said before stays as it was beside it.

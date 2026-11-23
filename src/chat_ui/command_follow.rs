@@ -3,8 +3,33 @@
 //! `if` or `case` that its `done`, `fi` or `esac` has not closed yet, and a `{` that no `}` has), so that a person who looks at the middle of a script of fifty lines
 //! knows which loop the line is in. The first lines of a script are known to the person by then; a command that is over is cut at its head as it always was.
 
+use std::cell::RefCell;
+
 /// How many of the enclosing lines are pinned over the line that is followed, at the most. Where a script nests deeper the nearest ones are kept.
 const MOST_PINNED: usize = 2;
+/// A command at work of this many bytes or more is read once for as long as its words stay as they are (`rows`). Its card is set on every frame, and to find the blocks that the last
+/// line of a script of ten thousand lines stands in all of them are read: 3 ms of a frame of 16 for a script that nobody changes while it runs. Under this the read takes a tenth of a
+/// millisecond and is let be.
+const MEMO_FROM: usize = 8 * 1024;
+/// A command of more bytes than this is read on every frame as it was: a copy of it would be the biggest thing that the window keeps for the sake of one card.
+const MEMO_TO: usize = 2 * 1024 * 1024;
+/// How many commands are kept, the ones whose cards were set last: the commands at work in the Thread that are in sight together.
+const MEMO_KEPT: usize = 4;
+
+/// What was read of one command: its words as they were (the card is set again from the same words until they change), the room it was read for, and its rows.
+struct Memo {
+    raw: String,
+    most: usize,
+    rows: Vec<Row>,
+}
+
+thread_local! {
+    /// The commands read last, newest first. A window is one thread, so the list is the window's own.
+    static MEMO: RefCell<Vec<Memo>> = const { RefCell::new(Vec::new()) };
+    /// How many times a command was read to its end, for the test that says it is read once.
+    #[cfg(test)]
+    static READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 /// One row of what the card shows of a command.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -18,6 +43,32 @@ pub(super) enum Row {
 /// The rows that the card of a command shows: all of its lines when there are no more than `most`; else, for a command that is over, the first `most` lines and a
 /// gap, and, for one that is at work (`following`), the last line that has words with the lines it stands in pinned over it, in no more than `most` rows.
 pub(super) fn rows(raw: &str, most: usize, following: bool) -> Vec<Row> {
+    if !following || !(MEMO_FROM..=MEMO_TO).contains(&raw.len()) {
+        return read(raw, most, following);
+    }
+    // The rows are the words' and the room's alone, so rows that were read for the same words are the same rows: the compare of two texts is a copy of memory (13 microseconds for a
+    // script of ten thousand lines), the read of the blocks in them is not.
+    if let Some(kept) = MEMO.with_borrow_mut(|kept| {
+        let at = kept.iter().position(|memo| memo.most == most && memo.raw == raw)?;
+        let memo = kept.remove(at);
+        let rows = memo.rows.clone();
+        kept.insert(0, memo);
+        Some(rows)
+    }) {
+        return kept;
+    }
+    let rows = read(raw, most, following);
+    MEMO.with_borrow_mut(|kept| {
+        kept.insert(0, Memo { raw: raw.to_string(), most, rows: rows.clone() });
+        kept.truncate(MEMO_KEPT);
+    });
+    rows
+}
+
+/// `rows`, read from the words, with no memory of what was read before.
+fn read(raw: &str, most: usize, following: bool) -> Vec<Row> {
+    #[cfg(test)]
+    READS.with(|reads| reads.set(reads.get() + 1));
     let lines: Vec<&str> = raw.lines().map(str::trim_end).skip_while(|line| line.trim().is_empty()).collect();
     let line = |at: usize| Row::Line(at, lines[at].to_string());
     if lines.len() <= most {
@@ -316,5 +367,86 @@ mod tests {
         assert_eq!(open("/bin/zsh -lc 'cd /w && for f in a; do\n  echo $f"), [0], "the loop that is open inside the quotes of the shell");
         assert_eq!(open("bash -c \"if true; then\n  echo yes\""), [0]);
         assert_eq!(open("sudo -c 'for x in a; do\n  true"), Vec::<usize>::new(), "a program that is no shell is not looked into");
+    }
+
+    /// A script of `lines` lines, each of about 30 bytes, with a loop that is still open at its end.
+    fn long_script(lines: usize) -> String {
+        let mut text = String::from("for f in *.rs; do\n");
+        text.extend((0..lines).map(|at| format!("  echo step {at:0>6} of the long run\n")));
+        text
+    }
+
+    fn reads() -> usize {
+        READS.with(|reads| reads.get())
+    }
+
+    fn forget() {
+        MEMO.with_borrow_mut(Vec::clear);
+        READS.with(|reads| reads.set(0));
+    }
+
+    #[test]
+    fn a_long_command_at_work_is_read_once_for_as_long_as_its_words_and_its_room_stay_and_gives_the_rows_of_a_fresh_read() {
+        forget();
+        let text = long_script(2_000);
+        assert!(text.len() >= MEMO_FROM, "the script is one that is kept: {} bytes", text.len());
+        let fresh = read(&text, 6, true);
+        forget();
+        let first = rows(&text, 6, true);
+        assert_eq!(first, fresh, "the rows are the rows of a read");
+        assert_eq!(reads(), 1);
+        for _ in 0..50 {
+            assert_eq!(rows(&text, 6, true), fresh);
+        }
+        assert_eq!(reads(), 1, "the frames after the first read nothing");
+        // Another room is another read, and both are kept; the words changed by one letter, at the end or in the middle, are read again.
+        let wider = rows(&text, 9, true);
+        assert_eq!(reads(), 2);
+        assert_eq!(wider, read(&text, 9, true));
+        forget();
+        let _ = rows(&text, 6, true);
+        let grown = format!("{text}  echo one more\n");
+        assert_eq!(rows(&grown, 6, true), read(&grown, 6, true), "a script that grew is read again");
+        assert_eq!(rows(&grown, 6, true).last(), Some(&Row::Line(2_001, "  echo one more".to_string())));
+        let mut middle = text.clone().into_bytes();
+        let at = middle.len() / 2;
+        middle[at] = b'X';
+        let middle = String::from_utf8(middle).unwrap();
+        let before = reads();
+        assert_eq!(rows(&middle, 6, true), read(&middle, 6, true));
+        assert_eq!(reads(), before + 2, "one letter in the middle is read again (the second read is the check's own)");
+    }
+
+    #[test]
+    fn what_is_short_or_over_or_huge_is_never_kept_and_the_list_of_what_is_kept_is_short() {
+        forget();
+        let short = long_script(10);
+        for _ in 0..3 {
+            let _ = rows(&short, 6, true);
+        }
+        assert_eq!(reads(), 3, "a script that is read in a tenth of a millisecond is read each time");
+        let over = long_script(2_000);
+        forget();
+        for _ in 0..3 {
+            let _ = rows(&over, 6, false);
+        }
+        assert_eq!(reads(), 3, "a command that is over is cut at its head and not kept");
+        forget();
+        let huge = "x".repeat(MEMO_TO + 1);
+        for _ in 0..2 {
+            let _ = rows(&huge, 6, true);
+        }
+        assert_eq!(reads(), 2, "nor is one that is bigger than the most that is kept");
+        forget();
+        let scripts: Vec<String> = (0..MEMO_KEPT + 2).map(|at| long_script(1_000 + at)).collect();
+        for script in &scripts {
+            let _ = rows(script, 6, true);
+        }
+        assert_eq!(reads(), scripts.len());
+        assert_eq!(MEMO.with_borrow(Vec::len), MEMO_KEPT, "only the last ones are kept");
+        let _ = rows(scripts.last().unwrap(), 6, true);
+        assert_eq!(reads(), scripts.len(), "the last one is still there");
+        let _ = rows(&scripts[0], 6, true);
+        assert_eq!(reads(), scripts.len() + 1, "the first one was let go of");
     }
 }

@@ -11,6 +11,10 @@
 //!
 //! The box listens in the capture phase too. It is registered while its row paints, which is after the list has claimed the wheel and before the
 //! list acts, so it is the one that is asked first; it moves its own `ScrollHandle` and stops the event, and then the list does nothing.
+//!
+//! Who has the wheel first is the box's `Wheel`: the Thread's, as above (the output of a command, which is read where the Thread ends), or the box's own
+//! (the words of a message of his that is open, `open_box`, which is a box that a person scrolls where it stands and not only at the end of the Thread):
+//! such a box takes the wheel wherever it can move, and at its own end hands the event on to the list, as a page does with a box inside it.
 
 use super::*;
 // GPUI's own `px`, not the interface's scaled one (`crate::scale::px`, which `super::*` brings): the wheel and the box's offset are in real points.
@@ -29,6 +33,34 @@ impl Boxes {
     /// The scroll handle of the box of the item `ix`, made the first time it is asked for.
     pub(super) fn handle(&self, ix: usize) -> ScrollHandle {
         self.handles.borrow_mut().entry(ix).or_default().clone()
+    }
+
+    /// The box of the item `ix` taken back to its first line, if it has been made: a box that was shut and is opened again begins at its top, as a box that was
+    /// never opened does. No box is made for it.
+    pub(super) fn rest(&self, ix: usize) {
+        if let Some(handle) = self.handles.borrow().get(&ix) {
+            let offset = handle.offset();
+            if offset.y != px(0.0) {
+                handle.set_offset(gpui_kit::point(offset.x, px(0.0)));
+            }
+        }
+    }
+}
+
+/// Who has the wheel over a box that scrolls its own lines inside the list of a Thread, where both could move for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Wheel {
+    /// The Thread's list first: the box has the wheel only where the list cannot move that way (a Thread at its end, where it follows its tail), so that the lines of a
+    /// command can be read there and the Thread is never held by a box on its way up.
+    Thread,
+    /// The box first: it has the wheel wherever it can move that way, and the list has it where the box is at its end.
+    Own,
+}
+
+impl Wheel {
+    /// Whether the list counts as moving, for the box's rule (`taken`): as it is for the Thread's wheel, and never for the box's own, which asks nothing of the list.
+    pub(super) fn defers(self, list_moves: bool) -> bool {
+        matches!(self, Wheel::Thread) && list_moves
     }
 }
 
@@ -62,6 +94,11 @@ pub(super) fn taken(dy: f32, dx: f32, list_moves: bool, offset: f32, most: f32) 
 /// size beside it, and not a child, which would slide away with the lines; it is inert where something in front of the box (a menu, a sheet)
 /// hides it, as the kit's own areas are.
 pub(super) fn listen(inner: AnyElement, handle: ScrollHandle, view: WeakEntity<ChatView>, name: String) -> AnyElement {
+    listen_with(inner, handle, view, name, Wheel::Thread)
+}
+
+/// `listen` for a box whose `wheel` says who has the wheel first.
+pub(super) fn listen_with(inner: AnyElement, handle: ScrollHandle, view: WeakEntity<ChatView>, name: String, wheel: Wheel) -> AnyElement {
     let ear = canvas(
         |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
         move |_, hitbox, window, _| {
@@ -71,7 +108,7 @@ pub(super) fn listen(inner: AnyElement, handle: ScrollHandle, view: WeakEntity<C
                     return;
                 }
                 let delta = event.delta.pixel_delta(window.line_height());
-                let list_moves = view.read_with(cx, |this, cx| this.list_moves(delta.y < px(0.0), cx)).unwrap_or(true);
+                let list_moves = wheel.defers(view.read_with(cx, |this, cx| this.list_moves(delta.y < px(0.0), cx)).unwrap_or(true));
                 let offset = handle.offset();
                 let most = f32::from(handle.max_offset().y);
                 let Some(next) = taken(f32::from(delta.y), f32::from(delta.x), list_moves, f32::from(offset.y), most) else {
@@ -92,7 +129,8 @@ pub(super) fn listen(inner: AnyElement, handle: ScrollHandle, view: WeakEntity<C
 
 #[cfg(test)]
 mod tests {
-    use super::taken;
+    use super::{Boxes, Wheel, taken};
+    use gpui_kit::{point, px};
 
     #[test]
     fn a_box_takes_the_wheel_only_where_the_list_of_the_thread_cannot_move_and_it_can() {
@@ -110,6 +148,39 @@ mod tests {
         assert_eq!(taken(-3.0, 40.0, false, 0.0, 100.0), None);
         assert_eq!(taken(-30.0, 0.0, false, 0.0, 0.0), None);
         assert_eq!(taken(0.0, 0.0, false, -10.0, 100.0), None);
+    }
+
+    #[test]
+    fn the_box_that_has_the_wheel_first_takes_it_where_the_list_could_move_and_hands_it_on_at_its_end() {
+        for list_moves in [false, true] {
+            // The Thread's wheel defers to the list as long as the list can move; the box's own never does.
+            assert_eq!(Wheel::Thread.defers(list_moves), list_moves);
+            assert!(!Wheel::Own.defers(list_moves));
+            let deferred = Wheel::Own.defers(list_moves);
+            // So a box in the middle of a Thread moves for a wheel that goes either way, where it has lines that way...
+            assert_eq!(taken(-30.0, 0.0, deferred, -50.0, 100.0), Some(-80.0));
+            assert_eq!(taken(30.0, 0.0, deferred, -50.0, 100.0), Some(-20.0));
+            // ... and at its last line a wheel that goes down is not taken, which is the list's, as one at its first line that goes up.
+            assert_eq!(taken(-30.0, 0.0, deferred, -100.0, 100.0), None);
+            assert_eq!(taken(30.0, 0.0, deferred, 0.0, 100.0), None);
+        }
+        // The Thread's wheel does not move it while the list can.
+        assert_eq!(taken(-30.0, 0.0, Wheel::Thread.defers(true), -50.0, 100.0), None);
+    }
+
+    #[test]
+    fn a_box_is_taken_back_to_its_first_line_only_if_it_was_made_and_keeps_its_place_across() {
+        let boxes = Boxes::default();
+        boxes.rest(3);
+        assert!(boxes.handles.borrow().is_empty(), "no box is made to be taken back");
+        let handle = boxes.handle(3);
+        handle.set_offset(point(px(-4.0), px(-120.0)));
+        assert_eq!(boxes.handle(3).offset().y, px(-120.0), "the place is kept from one frame to the next");
+        boxes.rest(3);
+        assert_eq!(handle.offset().y, px(0.0));
+        assert_eq!(handle.offset().x, px(-4.0), "and only the line is taken back");
+        boxes.rest(7);
+        assert_eq!(boxes.handles.borrow().len(), 1);
     }
 
     #[test]

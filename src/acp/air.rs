@@ -2,7 +2,8 @@
 //!
 //! A bridge that is told in `initialize` (`clientCapabilities._meta.jetbrains.air = {version, capabilities}`) that the client takes its extensions puts
 //! more in what it sends: the session's goal, the prediction of what the person writes next, a typed record of a failure, the value it recommends for
-//! the model and for how hard it thinks, and the numbers of a compaction. Nothing here is a guess from words: each reader takes a key by its exact
+//! the model and for how hard it thinks, the numbers of a compaction, and the exact patch of a change (`diffPatch`, read by `transcript::patch`, which is how the card of a change
+//! knows where in its file it is). Nothing here is a guess from words: each reader takes a key by its exact
 //! name and reads a malformed value as none (never a panic, never a half of a record), so an agent that says something else, or something new, is
 //! heard as it was before. The card of an agent says which capabilities Cursio names to it (`VendorSpec::air`, empty for an agent with no such
 //! bridge, which is then told nothing new); a capability is named only where something in the Thread reads what it brings (`asyncTasks`: the roster, `engine/updates.rs`, which keeps a Thread awake while a background command runs).
@@ -210,6 +211,21 @@ pub(super) fn compaction_of(update: &Value) -> Option<Compaction> {
     let number = |key: &str| said.get(key).and_then(whole);
     let numbers = Compaction { before: number("preTokens"), after: number("postTokens") };
     (numbers.before.is_some() || numbers.after.is_some()).then_some(numbers)
+}
+
+/// The text of the one Git patch that a diff block carries instead of the text of a snippet (`_meta.jetbrains.air.diffPatch`), where the block says version 1 of the extensions, version 1
+/// of the patch and the format `git_patch`, as the bridges say it and as they ask a receiver to check it. None for a block that has no patch and for one whose patch is not read: the
+/// block is then read from its text fields (`transcript::block_lines`).
+pub(super) fn diff_patch_of(block: &Value) -> Option<&str> {
+    let air = air_in(block.get("_meta"))?;
+    if air.get("version").and_then(Value::as_u64) != Some(VERSION) {
+        return None;
+    }
+    let said = air.get("diffPatch").filter(|said| said.is_object())?;
+    if said.get("version").and_then(Value::as_u64) != Some(VERSION) || said.get("format").and_then(Value::as_str) != Some("git_patch") {
+        return None;
+    }
+    said.get("text").and_then(Value::as_str)
 }
 
 /// The reason that a failed compaction's report gives in its own record (`contextCompaction.error`), where it says one: the agent's words, as they are.

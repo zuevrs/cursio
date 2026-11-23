@@ -208,10 +208,12 @@ fn a_message_of_more_than_three_and_a_half_lines_is_cut_with_its_corner_and_a_pr
         view.update(cx, |view, cx| view.toggle(&user_box::key(0), 0, cx));
         assert!(view.read(cx).is_open(&user_box::key(0), false), "a press opens it");
         let opened = frames_of(window, cx);
-        assert!(opened["msg-box-0"].3 >= 40.0 * PROSE * PROSE_LINE, "open, the box holds its 40 lines: {:?}", opened["msg-box-0"]);
-        assert!(opened["msg-box-3"].1 > opened["msg-box-0"].1 + 40.0 * PROSE * PROSE_LINE, "what follows is pushed down: {:?} {:?}", opened["msg-box-0"], opened["msg-box-3"]);
+        // Mended to the new fact (b3259): an open message is as tall as its box, which scrolls the lines past `user_box::OPEN_MOST`, and not as tall as all of its 40 lines.
+        let (shown, after) = (opened["msg-box-0"], opened["msg-box-3"]);
+        assert!(shown.3 > long.3 + 1.0, "open, the box shows more than it did cut: {shown:?} was {long:?}");
+        assert!(after.1 >= shown.1 + shown.3 - 1.0 && after.1 > boxes["msg-box-3"].1 + 1.0, "what follows is pushed down, under the open box: {shown:?} {after:?}");
         let corner_open = opened["msg-revert-0"];
-        assert!(corner_open.1 + corner_open.3 <= opened["msg-box-0"].1 + opened["msg-box-0"].3 + 1.0 && corner_open.1 > opened["msg-box-0"].1 + 40.0 * PROSE * PROSE_LINE - 2.0 * STRIP, "the corner is at the foot of the open box: {corner_open:?}");
+        assert!(corner_open.1 + corner_open.3 <= shown.1 + shown.3 + 1.0 && corner_open.1 > shown.1 + shown.3 - 2.0 * STRIP, "the corner is at the foot of the open box: {corner_open:?}");
         view.update(cx, |view, cx| view.toggle(&user_box::key(0), 0, cx));
         assert!(!view.read(cx).is_open(&user_box::key(0), false), "a second press cuts it again");
         let again = frames_of(window, cx);

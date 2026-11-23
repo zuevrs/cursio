@@ -707,3 +707,7 @@ mod page_picture;
 mod model_hidden;
 // The chip of a server that the Thread names is offered while something listens on its port, and a server that has stopped does not keep it (b2653).
 mod server_chip_listens;
+// The numbers beside the rows of a change that came with an exact patch, and no gutter for a change that came as text (b2200).
+mod diff_gutter;
+// The words of a message of his that is open, as a box that scrolls its own lines, with its soft edges and its foot (b3259).
+mod user_open_box;

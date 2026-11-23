@@ -1072,7 +1072,9 @@ fn corner_words(text: &str, stamp: Option<&str>, window: &Window) -> String {
 /// right, and the words leave them room at the end of their last line; what is asked about taking the message back is under it. Words of more than three and a half lines
 /// are cut (`user_box::Cut`), and the cut ends on the card's fill either way: where the pane has a colour of its own the half line fades into the fill and a press opens the
 /// message (`msg-fold-N` is the message); where the pane lets the desktop through (every plain look and the glass) the cut is at the whole third line and `Show more` stands
-/// under it in the card (`msg-fold-N` is that button, which opens the message in its place and says `Show less` then).
+/// under it in the card (`msg-fold-N` is that button, which opens the message in its place and says `Show less` then). Open, in either look, the words are as tall as they are up
+/// to `user_box::OPEN_MOST` and scroll their own lines past it (`open_box`, `msg-open-N`: the wheel is the box's first, its soft edges are `msg-open-fade-N-above` and `-below`),
+/// and `Show less` stands in the foot under them.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, window: &Window, cx: &mut App) -> AnyElement {
     // A prompt that another agent sent carries its mark in front of its words (`control::tagged`): the head says who sent it, and the card has the words.
@@ -1106,13 +1108,16 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
     let (in_card, under) = if has_words { (corner, None) } else { (None, corner) };
     let cut = has_words && user_box::user_fold(text);
     let shut = cut && !view.read_with(cx, |this, _| this.is_open(&user_box::key(ix), false)).unwrap_or(false);
+    let open = cut && !shut;
     // The card has the box's fill, one solid colour, and no edge: the words stand on it. The pointer on a message that can be edited fills it with the tone that the one wash
     // of the window makes of that fill (`card_pointed`, which replaces the fill and does not lie on it): the one sign that a press edits it. How a cut message ends depends
     // on the pane (`user_box::cut_of`), and both ways end on this fill.
     let ground = user_box::ground(&theme);
     let wash = user_box::card_pointed(&theme);
     let how_cut = user_box::cut_of(&theme);
-    let foot = cut && how_cut == user_box::Cut::Foot;
+    // The foot (`Show more` or `Show less` and the corner in a row under the words) is how a cut message stands where the pane lets the desktop through, and how every open one does: the
+    // words of an open message are a box that scrolls (`open_box`), and the corner cannot stand at the end of the last line of words that scroll under it.
+    let foot = cut && (how_cut == user_box::Cut::Foot || open);
     let (fade_from, fade_to) = user_box::fade(&theme);
     let (lit_from, lit_to) = user_box::fade_lit(&theme);
     let card_group = SharedString::from(format!("msg-card-{ix}"));
@@ -1147,6 +1152,17 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
             .whitespace_normal()
             .when(shut, |this| this.max_h(px(how_cut.height())).overflow_hidden())
             .child(selection::HisWords::new(ix, SharedString::from(words), view.read_with(cx, |this, _| this.his_selected(ix)).ok().flatten(), theme.term.selection, view.clone()));
+        // An open message that holds more than `user_box::OPEN_MOST` scrolls its own lines (`open_box`), with the wheel its own first; one that is shut again is taken back to its first line.
+        if shut {
+            view.read_with(cx, |this, _| this.nested.rest(ix)).ok();
+        }
+        let scroll = if open { view.read_with(cx, |this, _| this.nested.handle(ix)).ok() } else { None };
+        let spoken: AnyElement = match &scroll {
+            Some(handle) => open_box::scrolling(ix, spoken.into_any_element(), handle.clone(), view.clone()),
+            None => spoken.into_any_element(),
+        };
+        // Its soft edges end in the card's fill, and in the fill as the wash lights it where the pointer lights the card (a message that can be edited).
+        let open_edges = scroll.map(|handle| open_box::edges(ix, handle, ground, can_edit.then_some(wash)));
         // The words that run on past the cut are not cut off at its edge but let go of: they fade into the card's fill, and into the fill as the wash lights it while the
         // card is pointed at, so that the fade is never a band in it.
         let fade = div()
@@ -1191,6 +1207,7 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
             .children(words_row.map(|row| row.pb(px(S2))))
             .child(spoken)
             .when(shut && !foot, |this| this.child(fade))
+            .children(open_edges)
             .children(foot_row)
             .children(corner_at_end.map(|corner| div().absolute().right(px(CORNER_RIGHT)).bottom(px(CORNER_BOTTOM)).child(corner)));
         // A press on a message that can be edited opens the edit (a press that moved, or that selected words, is not one); a cut one that cannot
@@ -2299,9 +2316,29 @@ pub(super) fn details_lit(lines: &[Detail], most: usize, theme: Theme, mono: &Sh
 /// says the same words as a line of the table is drawn with the runs of that line, in the colours of `ink::highlights`; the others are as they were. Each such line is named
 /// `chat-ink-ROW-N` (N counts the lines that are shown), which is how a test or a script knows that the colours are drawn.
 pub(super) fn details_ink(lines: &[Detail], most: usize, theme: Theme, mono: &SharedString, lang: Option<highlight::Lang>, ink: Option<(usize, &[Inked])>) -> Div {
+    details_placed(lines, most, theme, mono, lang, ink, None)
+}
+
+/// `details_ink`, for the lines of a change that came with an exact patch, which says where in its file they are: `starts` is the line of the first of them in the file as it was and as it
+/// is (`ToolHunk::starts`; a `Detail::At` among the lines says it as well), and each row has its two numbers in a gutter before its sign (`gutter`). With no place told there is no gutter,
+/// and the rows are as they always were.
+pub(super) fn details_placed(
+    lines: &[Detail],
+    most: usize,
+    theme: Theme,
+    mono: &SharedString,
+    lang: Option<highlight::Lang>,
+    ink: Option<(usize, &[Inked])>,
+    starts: Option<(usize, usize)>,
+) -> Div {
     let dim = dim(theme);
     let well = well_ground(theme);
-    let shown = lines.iter().take(most);
+    // The place of a change in its file (`Detail::At`) is no row: what a card takes of its lines is counted without it.
+    let rows = lines.iter().filter(|line| !matches!(line, Detail::At(_))).count();
+    let shown = lines.iter().filter(|line| !matches!(line, Detail::At(_))).take(most);
+    // The number of each row, which is none for all of them where no place was told.
+    let numbered = super::gutter::numbers(lines, starts);
+    let columns = super::gutter::digits(&numbered);
     let mut reading = lang.map(|lang| Reading::new(lang, theme));
     // A line that is longer than the room is cut at its end, and wraps to the next row where the settings say so (`wrap_code`).
     let wrap = wrap_lines();
@@ -2332,6 +2369,8 @@ pub(super) fn details_ink(lines: &[Detail], most: usize, theme: Theme, mono: &Sh
                 Detail::Skip(_) | Detail::More(_) | Detail::Left(_) | Detail::Cut { .. } => ("\u{2026}", gap_words(line).unwrap_or_default(), dim, None, dim),
                 // The code that a command ended with is a line of what it printed, in the colour of the rest of it (Cursor's way: no red).
                 Detail::Exit(code) => (" ", tr_f!("exit {code}", code = code), dim, None, dim),
+                // Left out of `shown` above; it has no row.
+                Detail::At(_) => ("", String::new(), dim, None, dim),
             };
             // What a file's own lines say is read in the colour of the text, and its words in theirs.
             let body: AnyElement = match (line, reading.as_mut()) {
@@ -2345,6 +2384,7 @@ pub(super) fn details_ink(lines: &[Detail], most: usize, theme: Theme, mono: &Sh
                 }
                 _ => SharedString::from(text).into_any_element(),
             };
+            let cells = (columns > 0).then(|| super::gutter::cells(numbered.get(place).copied().flatten(), columns, dim));
             div()
                 .w_full()
                 .flex()
@@ -2352,6 +2392,7 @@ pub(super) fn details_ink(lines: &[Detail], most: usize, theme: Theme, mono: &Sh
                 .px(px(S3))
                 .when_some(fill, |this, fill| this.bg(fill))
                 .text_color(color)
+                .children(cells.into_iter().flatten())
                 .child(div().w(px(S3)).flex_none().text_color(sign).when(!matches!(line, Detail::Output(_)), |this| this.child(mark)))
                 .child(div().flex_1().min_w_0().when(!wrap, |this| this.truncate()).child(body))
     };
@@ -2389,8 +2430,8 @@ pub(super) fn details_ink(lines: &[Detail], most: usize, theme: Theme, mono: &Sh
         .text_size(px(CODE))
         .line_height(relative(well::LINE_RATIO))
         .children(blocks)
-        .when(lines.len() > most, |this| {
-            this.child(div().px(px(S3 + S3 + S2)).text_color(dim).child(SharedString::from(format!("\u{2026} {}", gap_words(&Detail::More(lines.len() - most)).unwrap_or_default()))))
+        .when(rows > most, |this| {
+            this.child(div().px(px(S3 + S3 + S2)).text_color(dim).child(SharedString::from(format!("\u{2026} {}", gap_words(&Detail::More(rows - most)).unwrap_or_default()))))
         })
 }
 
