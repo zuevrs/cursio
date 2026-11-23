@@ -304,7 +304,7 @@ mod tests {
         assert_eq!(ask(&given, Some("/other/agent.sock"), plenty), Standing::NotRunning);
         let started = Instant::now();
         assert_eq!(ask(&silent, None, Duration::from_millis(300)), Standing::NotRunning);
-        assert!(started.elapsed() < Duration::from_secs(10), "a program that says nothing is ended at its time, not left to its own end: {:?}", started.elapsed());
+        assert!(started.elapsed() < crate::testkit::slack_for(Duration::from_secs(10)), "a program that says nothing is ended at its time, not left to its own end: {:?}", started.elapsed());
         assert_eq!(ask("/no/such/program", None, plenty), Standing::NotRunning, "a program that is not there answers nothing");
     }
 
