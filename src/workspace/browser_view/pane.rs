@@ -668,22 +668,24 @@ impl Workspace {
         };
         // The head is the card's first child, or, in the bar's row, a box over the card (`head_row.rs`).
         let (inside, above) = if in_row.is_some() { (None, Some(header)) } else { (Some(header), None) };
+        // As the card of a Thread or a terminal: the box keeps the room, the clip and the lift, and its fill (first) and its line (last) are skins with continuous corners (`design::skin`).
+        let skin = crate::design::skin::Skin::new(px(CARD_RADIUS)).over_the_border(gpui_kit::px(1.0));
         let card = div()
             .flex()
             .flex_col()
             .border_1()
             .rounded(px(CARD_RADIUS))
             .overflow_hidden()
-            .bg(theme.card_on_ground().opacity(clear))
-            .border_color(self.card_edge(focused).opacity(clear))
             .shadow(super::super::pane_fade::lift(&theme, fade.surface))
             .text_color(theme.text)
             // A key that is not the page's (Escape ends a pick, the window's own keys) comes up to the pane from the page or the address that has the keyboard.
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.browser_pane_key(event, window, cx)))
+            .child(skin.fill(theme.card_on_ground().opacity(clear)).element())
             .children(inside)
             .child(body)
             // While a pane is carried: where it would go if it were dropped against an edge of this one.
-            .children(self.drop_zones(id, rect, cx));
+            .children(self.drop_zones(id, rect, cx))
+            .child(skin.ring(self.card_edge(focused).opacity(clear), gpui_kit::px(1.0)).element());
         match in_row {
             None => card.id(("pane", id)).absolute().left(px(rect.x)).top(px(rect.y)).w(px(rect.w)).h(px(rect.h)).into_any_element(),
             // The head stands over the card, in the bar's row: the box that holds both is the row taller and begins at the window's top edge.

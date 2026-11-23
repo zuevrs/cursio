@@ -4,6 +4,7 @@
 
 use super::pane_ring::{DRAW, FADE, RingMemory, Shape, ring_status, trace};
 use super::*;
+use crate::design::continuous::REACH;
 use crate::mark::Status;
 use crate::rail::Look;
 use crate::theme::{Theme, schemes};
@@ -80,16 +81,18 @@ fn nothing_drawn_is_no_line_and_all_of_it_is_the_whole_closed_ring_that_starts_a
     let whole = trace(100.0, 60.0, 9.0, 1.0);
     assert_eq!(whole.first(), whole.last(), "the ring ends where it began");
     let (x, y) = whole[0];
-    assert!(near(x, 9.0) && near(y, 0.0), "it begins where the top edge begins, after the corner: {:?}", whole[0]);
+    assert!(near(x, REACH * 9.0) && near(y, 0.0), "it begins where the top edge begins, after the corner, which is a reach of its radius from the pane's edge: {:?}", whole[0]);
     assert_eq!(trace(100.0, 60.0, 9.0, 7.0), whole, "more than all of it is all of it");
     assert_eq!(trace(100.0, 60.0, 9.0, f32::INFINITY), whole);
     for (x, y) in &whole {
         assert!((-1e-3..=100.001).contains(x) && (-1e-3..=60.001).contains(y), "every point is inside the pane: {x} {y}");
     }
-    // A rounded rectangle 100 by 60 with corners of 9: four straight sides and four quarter circles, a little short of them for the chords.
-    let perimeter = 2.0 * (100.0 - 18.0) + 2.0 * (60.0 - 18.0) + 2.0 * std::f32::consts::PI * 9.0;
+    // A rectangle 100 by 60 with continuous corners of 9 (they take a reach of 13.8 of each side at both ends, and a corner of radius one is 2.556 long: the quarter turn and
+    // the extra turn of its two spirals): four straight sides and four bends, a little short of them for the chords. It was a circle's 304 with the circular corners.
+    let reach = REACH * 9.0;
+    let perimeter = 2.0 * (100.0 - 2.0 * reach) + 2.0 * (60.0 - 2.0 * reach) + 4.0 * 2.556 * 9.0;
     let line = length(&whole);
-    assert!(line < perimeter && line > perimeter * 0.995, "the line is the rounded rectangle's own length: {line} of {perimeter}");
+    assert!(line < perimeter && line > perimeter * 0.995, "the line is the rectangle's own length: {line} of {perimeter}");
 }
 
 #[test]
@@ -100,8 +103,8 @@ fn a_part_of_the_ring_is_that_part_of_its_length_and_goes_clockwise_from_the_sta
         assert!((length(&drawn) - whole * part).abs() < 0.01, "{part} of the way is {part} of the length: {} of {whole}", length(&drawn));
         assert_eq!(drawn[0], trace(100.0, 60.0, 9.0, 1.0)[0], "and begins in the same place");
     }
-    // Of the 304 points of its length: 82 along the top (to 0.27 of it), a corner, 42 down the right side (0.32 to 0.45), a corner, 82 along the foot
-    // (0.5 to 0.77), a corner, 42 up the left side (0.82 to 0.95) and the last corner.
+    // Of the 302 points of its length: 72 along the top (to 0.24 of it), a corner, 32 down the right side (0.32 to 0.42), a corner, 72 along the foot
+    // (0.5 to 0.74), a corner, 32 up the left side (0.82 to 0.92) and the last corner.
     let on_the_top = trace(100.0, 60.0, 9.0, 0.1).last().copied().expect("a line");
     assert!(near(on_the_top.1, 0.0) && on_the_top.0 > 30.0 && on_the_top.0 < 50.0, "the first of the way goes right along the top edge: {on_the_top:?}");
     let on_the_right = trace(100.0, 60.0, 9.0, 0.38).last().copied().expect("a line");

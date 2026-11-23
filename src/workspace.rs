@@ -1199,6 +1199,9 @@ mod copy_mode_command_tests;
 mod recent_agents;
 #[cfg(all(test, feature = "offscreen"))]
 mod recent_agents_tests;
+// The card of a pane and the line round the pane that has the keyboard bend continuously: the skins that a frame laid, read in a window.
+#[cfg(all(test, feature = "offscreen"))]
+mod pane_curve_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

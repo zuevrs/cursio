@@ -16,6 +16,7 @@
 
 use super::zoom::{ZOOM_TIME, eased_rect};
 use super::*;
+use crate::design::skin::Skin;
 
 /// How long a split or a close takes. The zoom's time and not a number of its own: a split, a close and a zoom are one kind of move of the
 /// same cards, and Tern's is a fifth of a second for all of them, so a change of the zoom's time is a change of this one.
@@ -200,7 +201,7 @@ impl Workspace {
         // The box is as round as the card will be where it ends: every card is round at all four corners (`one_surface.rs`).
         probe::named(
             div().absolute().left(px(at.x)).top(px(at.y)).w(px(at.w)).h(px(at.h)).overflow_hidden().rounded(px(CARD_RADIUS))
-                .bg(self.theme.card_on_ground())
+                .child(Skin::new(px(CARD_RADIUS)).fill(self.theme.card_on_ground()).element())
                 .child(card),
             move || format!("pane-motion-{pane}"),
         )

@@ -3,6 +3,7 @@ use super::panes::Running;
 use super::plugin_places::{PLACE_LETTERS, PlaceView};
 use super::*;
 use crate::design;
+use crate::design::skin::Skin;
 use crate::keymap::live::{keys_or, tip_keys};
 
 /// How much of a chip in the header of a pane is drawn when the pane is narrow:
@@ -2216,16 +2217,18 @@ impl Workspace {
         // The head is the card's first child, or, in the bar's row, a box over the card (`head_row.rs`).
         let (inside, above) = if in_row.is_some() { (None, Some(header)) } else { (Some(header), None) };
         // Every card has its line on all four sides and a round corner at all four corners, wherever it stands (`one_surface.rs`).
+        // The corner bends continuously, as Rex Beta's do, and a box of GPUI can only be round: the box keeps the card's place, room, clip and lift, and its fill and its line are the two skins
+        // (`design::skin`), the fill as the first child, under what the card holds, and the line as the last, over it, as a box paints them. The box says its border and no colour for it, and no fill.
+        // The card of the Glass lies on the window's ground, so it is filled with what the ground leaves of its share (`card_on_ground`), and a pane hides what the table says (`fix412`).
+        // The line that was chosen (`focus_border`) is drawn over the panes; the pane's own border is the faint one of every pane then.
+        let skin = Skin::new(px(CARD_RADIUS)).over_the_border(gpui_kit::px(1.0));
         let card = div().flex().flex_col().border_1().rounded(px(CARD_RADIUS))
             // A card shows what is in it and nothing past its edge: a Thread that is given less room than its card and its field ask for (a sign-in card has its least height) is
             // cut at the card and is not drawn over the card below (fix390, A790). A glide's box clips the same way (`split_motion::slide_card`).
             .overflow_hidden()
-            // The card of the Glass lies on the window's ground, so it is painted with what the ground leaves of its share (`card_on_ground`), and a pane hides what the table says (`fix412`).
-            .bg(ground.unwrap_or(theme.card_on_ground()).opacity(clear))
-            // The line that was chosen (`focus_border`) is drawn over the panes; the pane's own border is the faint one of every pane then.
-            .border_color(self.card_edge(focused).opacity(clear))
             // A card of the Glass of a Mac casts nothing: Rex's is a fill and, in Dark, a line. Classic keeps its lift.
             .shadow(pane_fade::lift(&theme, fade.surface))
+            .child(skin.fill(ground.unwrap_or(theme.card_on_ground()).opacity(clear)).element())
             .when_some(pane.flash, |this, flash| {
                 let glow = div().absolute().top_0().left_0().size_full().rounded(px(CARD_RADIUS))
                     .border_2()
@@ -2250,7 +2253,8 @@ impl Workspace {
             // While a pane is carried: where it would go if it were dropped against an edge of this one.
             .children(self.drop_zones(id, rect, cx))
             // While a row of an earlier session is carried: the pane takes it, and the session goes back here (`session_drop`).
-            .children(self.session_drop_zone(id, cx));
+            .children(self.session_drop_zone(id, cx))
+            .child(skin.ring(self.card_edge(focused).opacity(clear), gpui_kit::px(1.0)).element());
         let outer = match in_row {
             None => card.id(("pane", id)).absolute().left(px(rect.x)).top(px(rect.y)).w(px(rect.w)).h(px(rect.h)),
             // The head stands over the card, in the bar's row: the box that holds both is the row taller and begins at the window's top edge, and the card fills what is under the head.

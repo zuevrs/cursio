@@ -54,6 +54,8 @@ pub const HALF: f32 = 6.0;
 //   and a popup that Cursio draws beside what asked for it, a popover or a list of offers: `R_POPUP`, 16 (his A1065a-b, `b3307`: Rex Beta's popups round at 16).
 // A corner inside a box is the corner of the box minus the padding between them, taken down to the ladder: a tray of 14 round a card of
 // 10, a card of 10 round a chip of 6. It never goes below `R_SMALL`: under that the shape is a pill.
+// A rung says how big a corner is and not how it bends. The surfaces that are drawn as paths (`skin`: the card of a pane and what stands on the
+// panes) bend continuously at their rung (`continuous`); the rest are circles of it, since GPUI's box has no other corner.
 
 /// The corners of what is small: a chip, a glyph tile, a key.
 pub const R_SMALL: f32 = 6.0;
@@ -1090,6 +1092,12 @@ pub mod springs;
 /// The line of keys at the foot of a list that is chosen from: the one table of what an act is called, and the line that says it.
 pub mod keys_line;
 
+/// The continuous corner: the outline of a box whose corners ease in and out of their bend, and the ring inside it, as points on the pixels of the display.
+pub mod continuous;
+
+/// What a surface lays over its box to be drawn with continuous corners: its fill and its ring as paths, since a box of GPUI has circular corners only.
+pub mod skin;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1724,3 +1732,5 @@ mod frame_sites_tests;
 mod top_row_tests;
 #[cfg(test)]
 mod keyed_edge_tests;
+#[cfg(test)]
+mod continuous_tests;

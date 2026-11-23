@@ -13,6 +13,7 @@
 //! comes and gone when it goes. Its probe name is `pane-done-ring-ID`.
 
 use super::*;
+use crate::design::continuous::{self, Area, Radii};
 use crate::design::motion::{Move, ms};
 use crate::mark::Status;
 use crate::rail;
@@ -26,8 +27,6 @@ pub(super) const FADE: Duration = widgets::FADE;
 const WIDTH: f32 = 2.0;
 /// How far in from the pane's edge the middle of the line lies: the line covers the pane's own border and a point inside it.
 const INSET: f32 = 1.0;
-/// How many straight pieces a quarter circle of a corner is cut into.
-const CORNER_PIECES: usize = 8;
 /// The name of what the rings keep between two frames, in the window's keyed state.
 const MEMORY: &str = "pane-ring-memory";
 
@@ -43,29 +42,15 @@ pub(super) fn ring_status(look: rail::Look, unseen: bool, limit: bool) -> Option
     crate::notify::marks::status_of_stop(look, true, limit).filter(|status| *status != Status::Working)
 }
 
-/// The corner of a rounded rectangle `w` by `h` with corners of radius `r`, as the points of a line that goes clockwise from the end of its top left
-/// corner round to the same point: it is closed (the last point is the first). Each corner is `CORNER_PIECES` straight pieces. Sizes that are not
-/// finite or are not room for a line give nothing, and a radius that does not fit is made to.
+/// The outline of a rectangle `w` by `h` with the continuous corners of radius `r` that the card has (`design::continuous`), as the points of a line that goes clockwise
+/// from the end of its top left corner round to the same point: it is closed (the last point is the first). Sizes that are not finite or are not room for a line give
+/// nothing, and a radius that does not fit is made to.
 fn outline(w: f32, h: f32, r: f32) -> Vec<(f32, f32)> {
     if !(w.is_finite() && h.is_finite() && r.is_finite()) || w < 1.0 || h < 1.0 {
         return Vec::new();
     }
-    let r = r.clamp(0.0, w.min(h) / 2.0);
-    let mut points = vec![(r, 0.0)];
-    let mut corner = |centre: (f32, f32), from: f32| {
-        for step in 0..=CORNER_PIECES {
-            let angle = (from + 90.0 * step as f32 / CORNER_PIECES as f32).to_radians();
-            points.push((centre.0 + r * angle.cos(), centre.1 + r * angle.sin()));
-        }
-    };
-    // Angles are of a screen: y grows downward, so 270 degrees is up, and the ring goes clockwise as it is looked at.
-    corner((w - r, r), 270.0);
-    corner((w - r, h - r), 0.0);
-    corner((r, h - r), 90.0);
-    corner((r, r), 180.0);
-    points.dedup_by(|a, b| (a.0 - b.0).abs() < 1e-4 && (a.1 - b.1).abs() < 1e-4);
-    let first = points[0];
-    if points.last() != Some(&first) {
+    let mut points = continuous::outline(Area::new(0.0, 0.0, w, h), Radii::all(r));
+    if let Some(&first) = points.first() {
         points.push(first);
     }
     points

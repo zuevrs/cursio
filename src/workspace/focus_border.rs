@@ -12,6 +12,7 @@
 
 use super::*;
 use crate::config::{FocusBorderAnimation, FocusBorderColor, FocusBorderStrength};
+use crate::design::skin::Skin;
 use crate::design::springs::{self, Glide};
 use crate::layout::Rect;
 use std::time::{Duration, Instant};
@@ -110,9 +111,19 @@ impl Memory {
     }
 }
 
-/// One line, `width` points thick, inside `rect` (a pane's box, as the pane's own border is), with the corners the card has (`CARD_RADIUS`, all four: `one_surface.rs`).
+/// One line, `width` points thick, inside `rect` (a pane's box, as the pane's own border is), with the corners the card has (`CARD_RADIUS`, all four: `one_surface.rs`) and the bend
+/// that the card's corners have (`design::skin`). The box keeps the line's place and its thickness as a border with no colour, which is what the probe name measures from, and the line
+/// is a skin laid over that border.
 fn line(rect: Rect, width: f32, colour: Hsla) -> gpui_kit::Div {
-    div().absolute().left(px(rect.x)).top(px(rect.y)).w(px(rect.w)).h(px(rect.h)).rounded(px(CARD_RADIUS)).border(px(width)).border_color(colour)
+    div()
+        .absolute()
+        .left(px(rect.x))
+        .top(px(rect.y))
+        .w(px(rect.w))
+        .h(px(rect.h))
+        .rounded(px(CARD_RADIUS))
+        .border(px(width))
+        .child(Skin::new(px(CARD_RADIUS)).over_the_border(px(width)).ring(colour, px(width)).element())
 }
 
 /// The elements that draw the line over the panes: the line at the pane that has the keyboard, and, while a fade is on its way, the one that goes out at
