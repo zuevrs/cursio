@@ -161,6 +161,9 @@ fn the_three_steps_are_the_table_of_the_language_and_each_number_is_a_rung() {
     // A one-line tip, a pill or a note up to 26 points tall takes the small corner and nothing else of the step changes.
     assert_eq!(POP.small(), Elevation { radius: R_SMALL, ..POP });
     assert_eq!(R_SMALL, 6.0);
+    // A popover or a list that Cursio draws takes the popup's corner and nothing else of the step changes.
+    assert_eq!(POP.popup(), Elevation { radius: R_POPUP, ..POP });
+    assert_eq!(POP.list().popup(), Elevation { radius: R_POPUP, ..POP.list() }, "the two say the same in either order");
     // A list of rows has 4 round them (the rows carry their own room across) and nothing else of the step changes.
     assert_eq!(POP.list(), Elevation { pad: Pad::all(XS), ..POP });
     assert_eq!(POP.list().pad, Pad::all(4.0));
@@ -173,7 +176,7 @@ fn the_three_steps_are_the_table_of_the_language_and_each_number_is_a_rung() {
 #[test]
 fn an_elevated_frame_is_the_corner_the_floating_fill_the_shadow_then_the_ring_and_the_room_and_no_border_in_every_scheme_and_step() {
     for (name, theme) in themes() {
-        for (what, step) in [("pop", POP), ("card", CARD), ("sheet", SHEET), ("a one-line tip", POP.small()), ("a list popover", POP.list())] {
+        for (what, step) in [("pop", POP), ("card", CARD), ("sheet", SHEET), ("a one-line tip", POP.small()), ("a list popover", POP.list()), ("a popup", POP.list().popup())] {
             let style = told(div().elevated(&theme, step));
             let corner = &style.corner_radii;
             assert_eq!([corner.top_left, corner.top_right, corner.bottom_right, corner.bottom_left], [points(step.radius); 4], "{name}: {what} has the corner of its step, in all four");

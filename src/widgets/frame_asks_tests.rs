@@ -369,6 +369,16 @@ const ROWS: &[Row] = &[
         rate: Rate::Once,
         reason: "the two calls, one inside the other, make the two frames, and only while a command of the entry is still to go: the last command asks for nothing, an entry of one command and a press that runs nothing ask nothing, and there is no loop",
     },
+    // A NEW row (b3308, his A1065a-b): the launch reveal, the film that the first window of a run plays over itself as it opens.
+    Row {
+        file: "src/launch_reveal.rs",
+        calls: 1,
+        what: "the launch reveal: the creature of the icon drops in, settles, blinks, draws back and opens until the window shows through it",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "`step` gives no moment once the film's own clock has run its length (about 1.6 s, 0.6 s with reduced motion) or a click has ended it, and the frame is not asked for after that; \
+                 it plays once for a run, in the first window only, and `wanted` keeps it out of a test, a scripted run and a stepped clock, so a window at rest asks nothing",
+    },
     Row {
         file: "src/quick_entry_ui.rs",
         calls: 1,

@@ -13,7 +13,7 @@
 //!
 //! The same reading holds the other two ladders. A list's row is the height `scale::ROWS` tells (32 points for a line, 36 for two,
 //! 4 less in Compact), and no list works one out for itself. A corner is `design::R_SMALL` (6), `R_CONTROL` (10), `R_PANEL` (14) or a
-//! pill (`rounded_full()`), and the writing field's own `design::R_FIELD` (18) where the call names it so: every `.rounded(px(..))` is worked out
+//! pill (`rounded_full()`), the writing field's own `design::R_FIELD` (18) and a popup's `design::R_POPUP` (16) where the call names it so: every `.rounded(px(..))` is worked out
 //! from the names and numbers it is written with (a `const` is read where it is defined, a `let` before the call in its own function) and fails
 //! when it is worth another number.
 //!
@@ -465,6 +465,10 @@ pub(crate) const FIELD_CORNER: f32 = 18.0;
 /// call names it by its own name, as the field's is, so a bare 12 anywhere else is still off the ladder and the table of exceptions did not grow.
 /// `chat_ui::tests::zone_s12_numbers` pins it to the Thread's number.
 pub(crate) const USER_CORNER: f32 = 12.0;
+/// The corner of a popup (`design::R_POPUP`, his A1065a-b: Rex Beta's popovers round at 16). It is known as that number only where the call names it by its own name, as the field's is,
+/// or hands it on as the corner of a step (`step.radius` in `Surface::elevated`, where `Elevation::popup` brings it), so a bare 16 anywhere else is still off the ladder and the table of
+/// exceptions did not grow.
+pub(crate) const POPUP_CORNER: f32 = 16.0;
 
 /// Whether every value of a corner is a corner there may be: a rung of the ladder, a pill, or the field's own where the call says `R_FIELD`, or the box of a message where it says
 /// `USER_RADIUS`.
@@ -474,6 +478,7 @@ fn on_the_ladder(values: &[f32], radius: &str) -> bool {
             || *value >= PILL
             || (*value == FIELD_CORNER && radius.contains("R_FIELD"))
             || (*value == USER_CORNER && radius.contains("USER_RADIUS"))
+            || (*value == POPUP_CORNER && (radius.contains("R_POPUP") || radius.contains("step.radius")))
     })
 }
 
@@ -654,9 +659,10 @@ fn worth(expr: &str, file: &str, at: usize, all: &Reading, depth: usize) -> Opti
         return Some(vec![6.0, 10.0, 14.0]);
     }
     // The corner of a step of what floats (`design::Elevation`, drawn by `Surface::elevated`) is handed in from the step: `POP`'s is a control's, `CARD`'s and `SHEET`'s are a
-    // panel's, and `small` takes the small rung. `design/elevation_tests.rs` holds every step to one of the three, so the grep reads it as the three and leaves no corner handed.
+    // panel's, `small` takes the small rung and `popup` the popup's 16. `design/elevation_tests.rs` holds every step to one of those, so the grep reads it as the four and leaves no
+    // corner handed.
     if e == "step.radius" {
-        return Some(vec![6.0, 10.0, 14.0]);
+        return Some(vec![6.0, 10.0, 14.0, 16.0]);
     }
     if let Some(rest) = e.strip_prefix("if ") {
         let open = rest.find('{')?;
@@ -761,7 +767,7 @@ fn a_corner_is_6_10_14_or_a_pill_and_the_table_of_exceptions_only_gets_shorter()
     if !off.is_empty() {
         wrong.push(format!(
             "a corner is 6 (design::R_SMALL: a chip, a key, a tile, what sits inside a card or a menu), 10 (R_CONTROL: a button, a field, a card, a menu), 14 \
-             (R_PANEL: a panel, a tray, a sheet), the writing field's own 18 (`design::R_FIELD`, named as that) or a pill (`rounded_full()`: a bar, a dot, anything under 8 points \
+             (R_PANEL: a panel, a tray, a sheet), the writing field's own 18 (`design::R_FIELD`, named as that), a popup's 16 (`design::R_POPUP`, named as that) or a pill (`rounded_full()`: a bar, a dot, anything under 8 points \
              on its smaller side); a corner inside a box is the box's corner minus the padding, taken down to the ladder. Write one of those, or add `// look-allow: <reason>` \
              on or above the line:\n{}",
             off.join("\n")
@@ -873,7 +879,8 @@ fn the_grep_for_corners_works_out_a_radius_through_names_sums_ifs_and_lets_and_l
         "a path from the crate's root is the module's name (the caption's pill button takes its corner so)"
     );
     assert_eq!(in_part("px(crate::widgets::tile_corner(TILE))", 0), Some(vec![6.0, 10.0]), "and so is the mark's rule");
-    assert_eq!(in_part("px(step.radius)", 0), Some(vec![6.0, 10.0, 14.0]), "the corner of a step of what floats (`Surface::elevated`) is one of the three rungs");
+    // Mended to the new fact: a step can take the popup's corner (`Elevation::popup`, `b3307`), so what `Surface::elevated` hands on is one of the three rungs or the popup's.
+    assert_eq!(in_part("px(step.radius)", 0), Some(vec![6.0, 10.0, 14.0, 16.0]), "the corner of a step of what floats (`Surface::elevated`) is one of the three rungs or the popup's");
     assert_eq!(in_part("px(not_tile_corner(size))", 0), None, "and only that one function");
     let text = "a.rounded(px(4.0)).rounded_full().rounded_t(px(R))\n// .rounded(px(3.0))\n.rounded_lg()\n.rounded(\n    px(6.0),\n)";
     let read: Vec<String> = corners_of(text).into_iter().map(|(_, radius)| radius).collect();
@@ -903,6 +910,22 @@ fn the_corner_of_the_box_of_a_message_is_known_only_by_the_name_it_goes_by_and_t
     assert!(!on_the_ladder(&[FIELD_CORNER], "px(USER_RADIUS)"), "nor does the box's name pardon the field's 20");
     assert!(!on_the_ladder(&[11.0], "px(USER_RADIUS - 1.0)"), "the name does not pardon a number that is not the box's");
     assert!(!CORNERS.contains(&USER_CORNER) && USER_CORNER != FIELD_CORNER, "the ladder itself did not grow a fifth rung");
+}
+
+#[test]
+fn the_corner_of_a_popup_is_known_only_by_the_name_it_goes_by_and_the_ladder_is_what_it_was() {
+    // `design` is a module of the window, so a build without the window has no number to hold this one to.
+    #[cfg(feature = "gui")]
+    assert_eq!(POPUP_CORNER, crate::design::R_POPUP, "the lint and the design say the same number");
+    assert!(on_the_ladder(&[POPUP_CORNER], "px(design::R_POPUP)"), "the corner of a popup named as itself");
+    assert!(on_the_ladder(&[POPUP_CORNER], "px(R_POPUP)"));
+    assert!(on_the_ladder(&[POPUP_CORNER], "px(step.radius)"), "or handed on from a step, which `elevated` does for every step");
+    assert!(!on_the_ladder(&[POPUP_CORNER], "px(16.0)"), "a bare 16 is off the ladder, wherever it stands");
+    assert!(!on_the_ladder(&[POPUP_CORNER], "px(radius)"), "and so is a 16 that goes by another name");
+    assert!(!on_the_ladder(&[POPUP_CORNER], "px(R_FIELD)"), "the field's name does not pardon it");
+    assert!(!on_the_ladder(&[FIELD_CORNER], "px(R_POPUP)"), "nor does the popup's name pardon the field's 18");
+    assert!(!on_the_ladder(&[15.0], "px(R_POPUP - 1.0)"), "the name does not pardon a number that is not the popup's");
+    assert!(!CORNERS.contains(&POPUP_CORNER) && POPUP_CORNER != FIELD_CORNER && POPUP_CORNER != USER_CORNER, "the ladder itself did not grow a rung");
 }
 
 // ---- the cards ----------------------------------------------------------------------------------------------------------------------

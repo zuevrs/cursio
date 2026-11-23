@@ -4,6 +4,7 @@
 
 use crate::config::MenubarClick;
 use crate::hotkey::{self, Hotkey};
+use crate::pebble::{MARK_BODY, MARK_EYES};
 use crate::summon::{self, Command};
 use block2::RcBlock;
 use objc2::rc::Retained;
@@ -152,32 +153,6 @@ impl Target {
     }
 }
 
-/// The mark's pebble: the outline of the icon's mascot (`icon/art/mascot_light.png`), 15 points high on a canvas of 18 with y
-/// up, in 72 points round it. It is smoothed to ten harmonics, which is nowhere more than a tenth of a point off the picture's edge.
-const MARK_BODY: [(f64, f64); 72] = [
-        (14.67, 8.99), (14.95, 8.37), (15.11, 7.72), (15.12, 7.07),
-        (14.95, 6.44), (14.60, 5.89), (14.10, 5.44), (13.48, 5.12),
-        (12.82, 4.90), (12.16, 4.78), (11.55, 4.70), (11.02, 4.61),
-        (10.55, 4.49), (10.13, 4.31), (9.74, 4.07), (9.35, 3.76),
-        (8.94, 3.38), (8.48, 2.93), (7.95, 2.46), (7.34, 2.01),
-        (6.66, 1.67), (5.95, 1.52), (5.27, 1.61), (4.68, 1.96),
-        (4.22, 2.53), (3.91, 3.21), (3.71, 3.93), (3.59, 4.62),
-        (3.50, 5.25), (3.43, 5.82), (3.38, 6.34), (3.34, 6.83),
-        (3.31, 7.30), (3.28, 7.74), (3.25, 8.16), (3.20, 8.57),
-        (3.15, 8.99), (3.11, 9.41), (3.10, 9.84), (3.09, 10.29),
-        (3.08, 10.76), (3.03, 11.28), (2.96, 11.87), (2.89, 12.53),
-        (2.86, 13.26), (2.93, 14.01), (3.13, 14.74), (3.47, 15.38),
-        (3.96, 15.90), (4.56, 16.26), (5.24, 16.45), (5.95, 16.48),
-        (6.66, 16.34), (7.33, 16.07), (7.95, 15.70), (8.50, 15.27),
-        (8.99, 14.84), (9.41, 14.42), (9.79, 14.04), (10.15, 13.70),
-        (10.49, 13.38), (10.81, 13.07), (11.13, 12.77), (11.43, 12.47),
-        (11.74, 12.16), (12.05, 11.85), (12.37, 11.54), (12.72, 11.21),
-        (13.09, 10.86), (13.49, 10.47), (13.90, 10.04), (14.31, 9.54),
-];
-/// The pebble's eyes, which are cut out: centre, length, width and how far the long side leans to the right, in the same points (y is up, so a
-/// negative number leans it to the left, as the creature's eyes lean: 8 degrees in the matte pair, `build173_mascot_matte_everywhere`).
-/// A little larger than the icon's, so that they stay open when a point is one pixel.
-const MARK_EYES: [(f64, f64, f64, f64, f64); 2] = [(7.01, 9.07, 3.5, 1.8, -8.0), (9.90, 9.73, 3.5, 1.8, -8.0)];
 /// The dot of `mark`: its centre and radius in the same points, and the clearance the pebble gives it.
 const MARK_DOT: (f64, f64) = (15.3, 2.7);
 const MARK_DOT_RADIUS: f64 = 2.3;

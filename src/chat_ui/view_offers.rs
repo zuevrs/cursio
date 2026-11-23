@@ -43,7 +43,7 @@ fn thread_tail(earlier: &chat_offer::Earlier, at: usize, theme: Theme) -> [AnyEl
     [named(agent, move || format!("offer-{at}-agent")).into_any_element(), named(ago, move || format!("offer-{at}-ago")).into_any_element()]
 }
 
-/// What the list of offers is made of: a list of step 1 (`design::POP.list()`: a control's corner of 10, where a panel's 14 was, 4 round the rows, the tight shadow and the one ring),
+/// What the list of offers is made of: a list of step 1 with the corner of a popup (`design::POP.list().popup()`: 4 round the rows, the tight shadow and the one ring),
 /// as wide as the card and `S2` over it and its `lift`, its rows in a column 1 point apart.
 pub(super) fn list_frame(theme: &Theme, lift: f32) -> gpui_kit::Div {
     named(div(), || "chat-offers".to_string())
@@ -55,7 +55,7 @@ pub(super) fn list_frame(theme: &Theme, lift: f32) -> gpui_kit::Div {
         .flex()
         .flex_col()
         .gap(px(1.0))
-        .elevated(theme, design::POP.list())
+        .elevated(theme, design::POP.list().popup())
 }
 
 impl ChatView {

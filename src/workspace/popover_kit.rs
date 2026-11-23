@@ -12,10 +12,10 @@ use gpui_kit::{AnyElement, Div};
 /// The room kept inside a popover or a menu, between its edge and its rows.
 pub(in crate::workspace) const PAD: f32 = 6.0;
 
-/// The surface of a popover or a menu: a floating tone, the corners of a control, the room inside it, and the edge of the design round
+/// The surface of a popover or a menu: a floating tone, the corners of a popup (`design::R_POPUP`), the room inside it, and the edge of the design round
 /// it (a point inside the outline that takes no room: the rows stand where they stood).
 pub(in crate::workspace) fn surface(theme: Theme) -> Div {
-    widgets::card(theme).rounded(px(design::R_CONTROL)).edge(&theme, Tone::Floating).p(px(PAD))
+    widgets::card(theme).rounded(px(design::R_POPUP)).edge(&theme, Tone::Floating).p(px(PAD))
 }
 
 /// A surface that mounts in its place (`design::motion::MENU_IN`: 100 ms `outQuint` and 2 points of slide). Where motion is not wanted it

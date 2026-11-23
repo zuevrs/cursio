@@ -51,6 +51,7 @@ pub const HALF: f32 = 6.0;
 //   what is clicked or typed in on its own, a card, a menu, a banner: `R_CONTROL`, 10;
 //   a panel, a tray that holds cards, a sheet, a window: `R_PANEL`, 14;
 //   and the writing field of a Thread, which has one of its own: `R_FIELD`, 18 (his A964e: the reference window's field is nearly a capsule at its one row, and no panel is).
+//   and a popup that Cursio draws beside what asked for it, a popover or a list of offers: `R_POPUP`, 16 (his A1065a-b, `b3307`: Rex Beta's popups round at 16).
 // A corner inside a box is the corner of the box minus the padding between them, taken down to the ladder: a tray of 14 round a card of
 // 10, a card of 10 round a chip of 6. It never goes below `R_SMALL`: under that the shape is a pill.
 
@@ -65,6 +66,11 @@ pub const R_PANEL: f32 = 14.0;
 /// the 14 of a panel at 0.19 (the 0.17 to 0.22 that the field had). The stacked card and the field that grows keep these 18: the corner is a size and not a share of the height.
 /// It was 20 while the one row was 44 (the same 0.45); the row is 40 now, and 20 on it would be 0.50, a capsule, so the share is kept and the size follows it.
 pub const R_FIELD: f32 = 18.0;
+/// The corners of a popup that Cursio draws beside what asked for it: a popover, a menu of its own rows, the list of offers over a Thread's field. 16 points, Rex Beta's (his A1065a-b,
+/// `b3307`: its popovers round at 16, read from its code, where a menu here had a control's 10 and a sheet has a panel's 14). It is a rung of its own and not a panel's, so a card, a sheet, a tip
+/// and a pill keep theirs, and so does a menu that the component library draws (its corner is the library theme's one radius, `theme.radius`, which every control of the library shares).
+/// `Elevation::popup` takes it, and the corner lint knows it by the name only (`look_rules::POPUP_CORNER`).
+pub const R_POPUP: f32 = 16.0;
 /// The corners of a pill: more than half of any height there is. A pill says a state or a count; it holds no choice and no label that is a control.
 pub const R_FULL: f32 = 999.0;
 
@@ -765,6 +771,11 @@ impl Elevation {
     /// A list of rows: the step with `XS` round the rows, which carry their own room across (a row stands 4 in from the side) and nothing else changed.
     pub const fn list(self) -> Self {
         Self { radius: self.radius, edge_mix: self.edge_mix, shadow: self.shadow, pad: Pad::all(XS), gap: self.gap }
+    }
+
+    /// A popover or a list that Cursio draws: the step with the corner of a popup (`R_POPUP`) and nothing else changed. A card of text, a tip, a toast and a pill keep the corners they have.
+    pub const fn popup(self) -> Self {
+        Self { radius: R_POPUP, edge_mix: self.edge_mix, shadow: self.shadow, pad: self.pad, gap: self.gap }
     }
 }
 

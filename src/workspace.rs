@@ -1146,6 +1146,9 @@ mod ui_font_window_tests;
 // The order of the buttons in the head and in the foot of the list at `list_buttons`: a window draws them in the order the setting says, at either edge, and takes the other order when the setting moves.
 #[cfg(all(test, feature = "offscreen"))]
 mod list_buttons_window_tests;
+// The line of keys at the foot of a menu, laid under its rows across the card (`b3307`).
+#[cfg(all(test, feature = "offscreen"))]
+mod pick_foot_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -2436,7 +2439,7 @@ impl Workspace {
     /// disc, its name, and where it is, with the first lit for the keyboard.
     fn render_pick(&self, pick: &AgentPick, window_size: (f32, f32), cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        let height = widgets::menu_height(pick.choices.len(), 0) + 26.0;
+        let height = widgets::menu_height(pick.choices.len(), 0) + 26.0 + crate::design::keys_line::HEIGHT;
         let mut rows: Vec<gpui_kit::AnyElement> = vec![div()
             .px(px(10.0))
             .pt(px(4.0))
@@ -2486,7 +2489,15 @@ impl Workspace {
         });
         let keys: widgets::MenuKeys =
             Rc::new(move |event, window, cx| this.update(cx, |this, cx| this.pick_key(event, window, cx)));
-        popover_kit::overlay("pick", &self.pick_focus, pick.at, window_size, 280.0, height, rows, Some(keys), dismiss, theme)
+        // The keys that work in the list stand at its foot, as they do under the completions and the offers (`design::keys_line`).
+        let foot = probe::named(
+            crate::design::keys_line::foot(&theme, crate::design::Tone::Floating, |line| {
+                line.child(gpui_kit::SharedString::from(crate::design::keys_line::words(crate::design::keys_line::PICK)))
+            }),
+            || "pick-keys".to_string(),
+        )
+        .into_any_element();
+        popover_kit::overlay("pick", &self.pick_focus, pick.at, window_size, 280.0, height, rows, Some(foot), Some(keys), dismiss, theme)
     }
 
     fn render_divider(
@@ -3160,6 +3171,10 @@ impl Render for Workspace {
         }
         if let Some(palette) = &self.palette {
             root = root.child(palette.clone());
+        }
+        // The first window of a run plays the launch reveal over all of it, the palette too (`launch_reveal`; a test, a script and a second window have none).
+        if let Some(film) = crate::launch_reveal::frame(&self.theme, window) {
+            root = root.child(film);
         }
         match panes {
             // The last children of the window hide the views that no card put in this frame: the Browser's page, and the visuals of the Threads.
