@@ -112,6 +112,8 @@ mod instructions_row;
 mod pane_rows;
 mod new_tab_row;
 mod notify_grid;
+// The card under the grid of the Notifications page that says which sound each state plays, with a Play button for each (`notifications.working_tone` and the three like it, b3507).
+mod tone_rows;
 // The faint edge under the head of a page while its body is scrolled (pack_zone_s04, S4-SH09).
 mod head_edge;
 // The choice `Model for small jobs` in an agent's panel on the Agents page (`build138_thread_send_models` t2).
@@ -239,6 +241,9 @@ pub enum SettingsEvent {
     /// `Send a test` of the Notifications page was pressed: the window tells one notification of its own now, with the tone, as the volume and the switches say it
     /// (`Shell::test_notification`). Nothing is written.
     TestNotification,
+    /// The Play button beside the sound of a state on the Notifications page was pressed (b3507): the window plays that sound once, at the volume it has, whatever the switches of
+    /// the grid say. Nothing is written; a word taken from the list of the row is a `Pick`.
+    PlayTone(crate::config::SoundTone),
 }
 
 /// Where a door of the sheet of Customize leads in the settings themselves (`SettingsEvent::Show`).
@@ -1949,6 +1954,8 @@ impl SettingsView {
         out.push_str(&format!("  tint with theme: {}\n", if self.config.tint_with_theme { "on" } else { "off" }));
         out.push_str(&format!("  text smoothing: {}\n", self.config.font_smoothing.word()));
         out.push_str(&format!("  sound volume: {}\n", self.config.notifications.sound_volume.word()));
+        let tones = crate::config::grid::STATES.map(|state| format!("{} {}", state.word(), self.config.notifications.tone_of(state).word()));
+        out.push_str(&format!("  sound tones: {}\n", tones.join(", ")));
         // The word that the file has, and where it is a scene's key that the list holds no entry for (its plugin is off) that the Thread draws the first entry instead.
         let setting = &self.config.thread_background;
         // Both are lines of a dump for the scripts (they end with a newline), so the words table does not take either for a text of the window.
@@ -4201,6 +4208,8 @@ impl SettingsView {
         ];
         // The grid of states and ways stands under the two switches that are the masters of its banner and badge columns.
         items.extend(self.notify_grid_items(told, cx));
+        // What each state sounds like, a card of its own under the grid whose Sound column says whether it does (b3507).
+        items.extend(self.tone_items(cx));
         // The tone is the grid's Sound column, which has no master: its Focus row stands under the grid and not with the banners' rows. A Mac's own
         // thing (`mac_only::ABSENT`).
         let focus = self.switch("told-focus-mute", told.focus_mute, Pick::NotifyFocusMute, cx);
@@ -4426,6 +4435,9 @@ impl SettingsView {
                     notify_grid::searchable(),
                     (tr!("Stay quiet in a Focus"), tr!(page_words::FOCUS_MUTE_ABOUT).to_string(), page_words::FOCUS_MUTE_WORDS, None),
                 ];
+                // The four rows of what each state sounds like stand under the grid and over the Focus row, as the page has them (`tone_rows.rs`).
+                let at = entries.iter().position(|(title, ..)| *title == tr!("Stay quiet in a Focus")).unwrap_or(entries.len());
+                entries.splice(at..at, tone_rows::searchable());
                 if self.config.notifications.enabled {
                     entries.extend([
                         (tr!("Bell"), tr!("A program\u{2019}s bell, while you are elsewhere").to_string(), "beep sound", None),

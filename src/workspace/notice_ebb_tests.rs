@@ -4,7 +4,7 @@
 //! goes when the hairline has gone. A run that wants no motion has no hairline. No agent runs.
 
 use super::door_tests::quiet_workspace;
-use super::notice::Action;
+use super::notice::{Action, UNDO_LINE};
 use super::popover_kit::{spots, window};
 use super::*;
 use gpui_kit::test::TestWindowExt as _;
@@ -75,9 +75,10 @@ fn the_hairline_of_the_line_that_follows_archive_runs_over_its_own_time(cx: &mut
     let key = "Claude Code:ebb".to_string();
     cx.update(|cx| view.update(cx, |ws, cx| ws.notice_offering("Archived, not deleted", Action::UndoArchive { key, before: Default::default() }, cx)));
     let (whole, _) = length(cx, handle).expect("a hairline");
-    wait(cx, SETTLED / 2);
+    // b3724 mends this pin to the new fact: the line of Archive runs five seconds (`UNDO_LINE`), where it ran the two and a half of `SETTLED`.
+    wait(cx, UNDO_LINE / 2);
     let (now, _) = length(cx, handle).expect("a hairline");
-    assert!((now - whole / 2.0).abs() < 1.0, "half of it at half of SETTLED ({SETTLED:?}) and not at half of eight seconds: {now} of {whole}");
+    assert!((now - whole / 2.0).abs() < 1.0, "half of it at half of UNDO_LINE ({UNDO_LINE:?}) and not at half of eight seconds: {now} of {whole}");
 }
 
 #[gpui_kit::test]

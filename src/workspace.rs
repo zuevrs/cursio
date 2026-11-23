@@ -2877,6 +2877,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_context_menu))
             .on_action(cx.listener(Self::on_ask_on_the_side))
             .on_action(cx.listener(Self::on_insert_recent_path))
+            .on_action(cx.listener(Self::on_undo_archive))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
                 this.drag_divider(event, cx);
                 this.drag_float(event, window, cx);

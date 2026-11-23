@@ -647,6 +647,7 @@ impl Workspace {
             commit: None,
             print: None,
             more: More::default(),
+            find: find::Find::default(),
         });
         self.files_menu = None;
         window.focus(&self.peek_focus, cx);

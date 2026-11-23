@@ -205,23 +205,19 @@ fn the_open_fold_has_no_paragraph_under_it_and_a_tip_shut_or_open(cx: &mut TestA
     }
 }
 
+/// b3371 mends this pin to the new fact: every row has a card whose lines say the folder (`session_facts`), so the line under them is no longer the place of the
+/// folder, in the list of every folder or in any other, and a row that is not cut and is not back has the card with its title and no line under the facts.
 #[test]
-fn the_row_of_every_folder_says_its_folder_first_and_the_other_rows_say_it_last() {
-    let folder = "In ~/projects/alpha.";
-    // A row that is not cut and is not back has no tip, except in the list of every folder, where the folder was what its end said.
-    assert_eq!(row_tip(false, false, false, "Fix".into(), "", folder), None);
-    assert_eq!(row_tip(false, false, true, "Fix".into(), "", folder), Some(("Fix".to_string(), folder.to_string())));
-    // A title that is cut says itself whole, and under it what there is to tell: the folder at the end, or at the head in the list of all.
-    assert_eq!(row_tip(false, true, false, "A long title".into(), "Recap.", folder), Some(("A long title".to_string(), "Recap. In ~/projects/alpha.".to_string())));
-    assert_eq!(row_tip(false, true, true, "A long title".into(), "Recap.", folder), Some(("A long title".to_string(), "In ~/projects/alpha. Recap.".to_string())));
-    assert_eq!(row_tip(false, true, true, "A long title".into(), "", folder), Some(("A long title".to_string(), folder.to_string())));
-    // A session that came back says why, with its word first.
-    let (label, hint) = row_tip(true, false, false, "Fix".into(), "", folder).expect("a session that is back has a tip");
-    assert_eq!(label, BACK_WORD);
-    assert!(hint.starts_with(BACK_WHY) && hint.ends_with(folder), "{hint}");
-    let (label, hint) = row_tip(true, true, true, "A long title".into(), "Recap.", folder).expect("and a long one says its title whole");
+fn the_line_under_the_facts_of_a_card_says_why_a_session_is_back_and_what_else_there_is_to_tell() {
+    assert_eq!(row_tip(false, "Fix".into(), ""), ("Fix".to_string(), String::new()));
+    assert_eq!(row_tip(false, "A long title".into(), "Recap."), ("A long title".to_string(), "Recap.".to_string()));
+    // A session that came back says why, with its word first, and keeps its title for the first line: the mark at the end of the row says the word.
+    let (label, hint) = row_tip(true, "Fix".into(), "");
+    assert_eq!(label, "Fix");
+    assert!(hint.starts_with(BACK_WORD) && hint.ends_with(BACK_WHY), "{hint}");
+    let (label, hint) = row_tip(true, "A long title".into(), "Recap.");
     assert_eq!(label, "A long title");
-    assert!(hint.starts_with(BACK_WORD) && hint.contains("In ~/projects/alpha. Recap."), "{hint}");
+    assert!(hint.starts_with(BACK_WORD) && hint.contains(BACK_WHY) && hint.ends_with(" Recap."), "{hint}");
 }
 
 #[test]

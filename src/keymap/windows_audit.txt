@@ -103,3 +103,4 @@ go-back | Workspace: alt-cmd-[ | Workspace: ctrl-alt-left
 go-forward | Workspace: alt-cmd-] | Workspace: ctrl-alt-right
 focus-next-area | Workspace: f6; Terminal: alt-f6 | Workspace: f6; Terminal: alt-f6
 focus-previous-area | Workspace: shift-f6; Terminal: alt-shift-f6 | Workspace: shift-f6; Terminal: alt-shift-f6
+undo-archive | Workspace: cmd-z | no key: control and a letter alone is what a program in a pane is given, so the Undo on the line after Archive is the way back here

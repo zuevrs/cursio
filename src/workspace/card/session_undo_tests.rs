@@ -5,6 +5,7 @@
 
 use super::session_archive_tests::{described, key, line_of, mark_of, panel, past, point_at, settle};
 use super::*;
+use crate::workspace::notice::UNDO_LINE;
 use crate::workspace::popover_kit::{click, drawn, spots};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, Entity, InputEvent as _, MouseMoveEvent, TestAppContext};
@@ -200,15 +201,16 @@ fn archive_says_so_with_an_undo_and_a_press_on_it_puts_the_session_back_in_its_p
 }
 
 #[gpui_kit::test]
-fn the_line_goes_by_itself_in_the_time_of_any_words_and_leaves_no_button_behind(cx: &mut TestAppContext) {
+fn the_line_goes_by_itself_in_five_seconds_and_leaves_no_button_behind(cx: &mut TestAppContext) {
     let list = four("undo-win-b");
     let (_guard, handle, view) = panel(cx, 244.0, list.clone());
     point_at(cx, handle, "session-earlier-0");
     click(cx, handle, "session-", "session-archive-0");
     assert!(!spots(cx, handle, "session-archive-undo").is_empty(), "the button is up");
 
-    wait(cx, SETTLED - Duration::from_millis(200));
-    assert!(!line_at_the_foot(cx, &view).is_empty() && !spots(cx, handle, "session-archive-undo").is_empty(), "the line stays for the time that words do");
+    // b3724 mends the times of these tests to the new fact: the line stays five seconds (`UNDO_LINE`), where it stayed the two and a half of any words (`SETTLED`).
+    wait(cx, UNDO_LINE - Duration::from_millis(200));
+    assert!(!line_at_the_foot(cx, &view).is_empty() && !spots(cx, handle, "session-archive-undo").is_empty(), "the line stays for the five seconds of an Undo");
     wait(cx, Duration::from_millis(300));
     assert_eq!(line_at_the_foot(cx, &view), "", "its time is up: the line is gone");
     assert!(spots(cx, handle, "window-notice").is_empty(), "no line is drawn");
@@ -231,7 +233,7 @@ fn the_line_is_not_taken_from_under_the_pointer_and_goes_two_seconds_after_it_le
     // The pointer comes onto the line, and its time runs out under it: it stays, clear and not fading.
     point_to(cx, handle, on_it);
     assert!(line_at_the_foot(cx, &view).contains("[kept]"), "the pointer on it holds it: {}", line_at_the_foot(cx, &view));
-    wait(cx, SETTLED + Duration::from_millis(500));
+    wait(cx, UNDO_LINE + Duration::from_millis(500));
     assert!(!spots(cx, handle, "session-archive-undo").is_empty(), "past its time, with the pointer on it, the button is still there");
     assert!((clearness(cx, handle) - 1.0).abs() < 0.001, "and it is drawn clear, as a line that is not about to go");
     wait(cx, Duration::from_secs(30));
@@ -258,7 +260,7 @@ fn a_pointer_that_leaves_before_the_time_is_up_leaves_the_line_its_time(cx: &mut
     wait(cx, Duration::from_millis(500));
     point_to(cx, handle, (20.0, 20.0));
     assert!(!line_at_the_foot(cx, &view).contains("[kept]"), "left, and not past its time: it is as if nothing touched it");
-    wait(cx, SETTLED - Duration::from_millis(500) + Duration::from_millis(100));
+    wait(cx, UNDO_LINE - Duration::from_millis(500) + Duration::from_millis(100));
     assert_eq!(line_at_the_foot(cx, &view), "", "it goes with its own time, not two seconds later");
 }
 
@@ -335,7 +337,7 @@ fn taking_a_session_out_of_the_fold_says_nothing_and_offers_no_undo(cx: &mut Tes
     point_at(cx, handle, "session-earlier-1");
     click(cx, handle, "session-", "session-archive-1");
     // The line of that press has gone by its time; the foot is opened and the row's own button takes it out of the fold again.
-    wait(cx, SETTLED + Duration::from_millis(100));
+    wait(cx, UNDO_LINE + Duration::from_millis(100));
     assert_eq!(line_at_the_foot(cx, &view), "");
     click(cx, handle, "session-hidden", "session-hidden");
     let out = described(cx, &view);

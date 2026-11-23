@@ -122,6 +122,7 @@ pub(super) const NOT_HEARD: &[(&str, &str)] = &[
     ("FocusNextArea", "there is no area to go to: no tab is open, and no list, panel or pane is drawn (build99)"),
     ("FocusPreviousArea", "there is no area to go to: no tab is open, and no list, panel or pane is drawn (build99)"),
     ("SwitchForm", "there is no pane to switch: no tab is open (build133)"),
+    ("UndoArchive", "the Sessions list that an archive is made in is not drawn in this window, so no archive waits to be taken back (b3724)"),
 ];
 
 impl Workspace {

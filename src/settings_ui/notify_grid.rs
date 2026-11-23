@@ -236,12 +236,6 @@ impl SettingsView {
     }
 }
 
-/// How tall the card is at the least: the line of the ways and a row for each state (the tests ask what a page that has the grid must grow by).
-#[cfg(test)]
-pub(super) fn card_height() -> f32 {
-    HEAD + ROW * STATES.len() as f32
-}
-
 /// What the search is given of the grid: its name, nothing under it, and the words that find it.
 pub(super) fn searchable() -> (&'static str, String, &'static str, Option<&'static str>) {
     (GRID_TITLE, String::new(), GRID_WORDS, None)

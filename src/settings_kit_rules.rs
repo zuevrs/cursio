@@ -86,7 +86,8 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     // Mended to the new fact (build309): the four page keys of a Thread (`thread-page-up`, `thread-page-down`, `thread-start` and `thread-end`, `keymap/table.rs`, `Group::GoTo`) are four more rows in this list, 22 -> 26.
     ("Shortcuts", "Go to", 26, KEYS_TO_SCAN),
     // Mended to the new fact (the keys of the two references): `Enter full screen` (`keymap/table.rs`, `Group::App`, Control-Command-F) is one more row of this list, 9 -> 10.
-    ("Shortcuts", "Cursio", 10, KEYS_TO_SCAN),
+    // Mended to the new fact (b3724): `Undo the last archive` (`keymap/table.rs`, `Group::App`, Command-Z for seven seconds after an archive in the Sessions list) is one more row of this list, 10 -> 11.
+    ("Shortcuts", "Cursio", 11, KEYS_TO_SCAN),
     ("Shortcuts", "no head, from Restore all defaults", 1, "the act after the last group of keys, alone and with no word over it: the Shortcuts page's own item"),
     ("Terminal", "Selection", 1, "one row and a block of colours under its head: the Terminal page's own item"),
     // Mended to the new fact (agent_page_retire): the pointer row `Customize` that stood alone at the top of the Agents page is gone with the old list; the page's one door to Customize is

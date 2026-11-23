@@ -616,6 +616,12 @@ pub enum Pick {
     /// How loud the tones of the Sound cells of the grid are (`notifications.sound_volume`, b2025): all three words are written, `normal` too, so that a press that
     /// goes back and forth changes one key in place.
     SoundVolume(config::SoundVolume),
+    /// Which sound each state plays when its Sound cell is on (`notifications.working_tone` and the three like it, b3507): the word is written whatever it is, the state's own too,
+    /// so that a press that goes back and forth changes one key in place.
+    WorkingTone(config::SoundTone),
+    NeedsTone(config::SoundTone),
+    ErrorTone(config::SoundTone),
+    DoneTone(config::SoundTone),
     /// How far the words of the window stand from what is behind them (`text_contrast`, b2025): both words are written, `normal` too, for the same reason.
     TextContrast(config::TextContrast),
     /// Whether the colours of the look are on the surfaces of the window itself (`tint_with_theme`, b3480): written both ways, as the other switches are.
@@ -1097,6 +1103,10 @@ impl Pick {
             Pick::ChromeWhenListAway(way) => one("", "chrome_when_list_away", Setting::Text(way.word().to_string())),
             Pick::MachineOrder(names) => one("", "machine_order", Setting::List(names.clone())),
             Pick::SoundVolume(volume) => one("notifications", "sound_volume", Setting::Text(volume.word().to_string())),
+            Pick::WorkingTone(tone) => one("notifications", config::grid::tone_key(config::grid::State::Working), Setting::Text(tone.word().to_string())),
+            Pick::NeedsTone(tone) => one("notifications", config::grid::tone_key(config::grid::State::Needs), Setting::Text(tone.word().to_string())),
+            Pick::ErrorTone(tone) => one("notifications", config::grid::tone_key(config::grid::State::Error), Setting::Text(tone.word().to_string())),
+            Pick::DoneTone(tone) => one("notifications", config::grid::tone_key(config::grid::State::Done), Setting::Text(tone.word().to_string())),
             Pick::TextContrast(contrast) => one("", "text_contrast", Setting::Text(contrast.word().to_string())),
             Pick::TintWithTheme(on) => one("", "tint_with_theme", Setting::Bool(*on)),
             Pick::FontSmoothing(how) => one("", "font_smoothing", Setting::Text(how.word().to_string())),

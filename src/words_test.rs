@@ -1468,7 +1468,9 @@ mod translations {
         // scanner of this file said so).
         // scanner of this file said so). The six slices of his A1033 met as one over main of 2026-11-22 (`dc38edd0c`, `orb_i18n_batch`) and the scanner says 2118: the 3 texts that the slice
         // left out are in the files that main has now, and bare; the row is the true number, 501 under main's 2619.
-        ("Workspace", 2117),
+        // Lowered by 1 with the hover card of an earlier session (`workspace/card/session_facts.rs`, b3371): the bare sentence `In {folder}.` that the row's tip said by itself is one of the facts of
+        // the card now, asked for through `tr_f!`, and so are the card's other lines: 2117 to 2116 (the scanner of this file said so).
+        ("Workspace", 2116),
         // Lowered by 56 where the body of the sheet of an agent's settings and the open card of a row of the Agents page left (`agent_page_retire`): what they said in bare English is
         // gone, and what the page of an agent says in their place is asked for through `tr!`, `tr_f!` and `tr_n!`; the row is 1907 to 1851 (the scanner of this file said so).
         // Lowered by 276 where `settings_ui.rs` went behind the language layer (`i18n_settings_a`, group A of the slice: 265 texts by the codemod, 11 by hand): 1851 to 1575 (the scanner of this file said so).

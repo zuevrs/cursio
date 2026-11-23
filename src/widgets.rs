@@ -930,6 +930,9 @@ pub struct Tip {
     theme: Theme,
     /// What it says is a title that was cut short to fit: it says all of it, and it shows sooner.
     cut: bool,
+    /// Its label is said whole, as a title that was cut short is, without the card being the sooner one: the card of a row's facts (`tip_facts_of`) for a
+    /// title that fits its row but is longer than a line of a card. It is what `cut` is for every other tooltip.
+    whole: bool,
     /// When the tooltip was built (`widgets::now()`).
     started: Instant,
     /// How long it is kept out of sight after it was built (`tip_arrives`).
@@ -965,6 +968,7 @@ impl Tip {
             more: Vec::new(),
             theme,
             cut,
+            whole: cut,
             started: now(),
             held,
             in_sight: false,
@@ -1014,7 +1018,7 @@ impl Render for Tip {
             return div().into_any_element();
         };
         // What names a control is on one line of the least that can be said; what was cut from a title is all of it.
-        let label = if self.cut { label } else { tip_words(&label, TIP_LINE_CHARS) };
+        let label = if self.whole { label } else { tip_words(&label, TIP_LINE_CHARS) };
         let (label, hint) = (SharedString::from(label), hint.map(SharedString::from));
         let most = tip_most(f32::from(crate::scale::viewport(window).width));
         // How wide it would be set on one line decides whether it has to wrap. A width that is not given is worked out
@@ -1189,6 +1193,33 @@ pub fn tip_rows_of(
         cx.new(|_| {
             let mut tip = Tip::new(label, hint, key, theme, false);
             tip.more = more;
+            tip
+        })
+        .into()
+    }
+}
+
+/// The card of a thing that has facts to tell (a session in the Sessions list, b3371): its `label` whole, a line under it for each of `facts` (each on one
+/// line of `TIP_LINE_CHARS` at most, and a line that is too wide for the card wraps them all, as the rows of `tip_rows_of` do), and a line under them all
+/// when `hint` is some. A label that is longer than a line is said whole, as a title that was cut short is; `cut` says that this one was, which is what
+/// brings the card up sooner (`TIP_DELAY_CUT`).
+pub fn tip_facts_of(
+    label: String,
+    facts: Vec<String>,
+    hint: Option<String>,
+    cut: bool,
+    theme: Theme,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let whole = cut || label.chars().count() > TIP_LINE_CHARS;
+    let label = SharedString::from(label);
+    let hint = hint.map(SharedString::from);
+    let facts: Vec<TipRow> = facts.into_iter().map(|fact| (SharedString::from(fact), None)).collect();
+    move |_, cx| {
+        let (label, hint, facts) = (label.clone(), hint.clone(), facts.clone());
+        cx.new(|_| {
+            let mut tip = Tip::new(label, hint, None, theme, cut);
+            tip.more = facts;
+            tip.whole = whole;
             tip
         })
         .into()
@@ -3077,6 +3108,7 @@ mod tests {
                 more: Vec::new(),
                 theme,
                 cut: true,
+                whole: true,
                 started: now(),
                 held: Duration::ZERO,
                 in_sight: false,
@@ -3157,6 +3189,7 @@ mod tests {
                 more: Vec::new(),
                 theme: Theme::new(crate::theme::Appearance::Dark),
                 cut: false,
+                whole: false,
                 started: now(),
                 held: Duration::ZERO,
                 in_sight: false,
@@ -3226,6 +3259,7 @@ mod tests {
                     more: Vec::new(),
                     theme: Theme::new(crate::theme::Appearance::Dark),
                     cut: false,
+                    whole: false,
                     started: now(),
                     held: Duration::ZERO,
                     in_sight: false,
