@@ -131,6 +131,8 @@ impl SettingsView {
         items.push(self.show_ignored_row(cx));
         // The last part of the page: whether a merged Task's Worktree is cleaned away by itself (b872).
         items.extend(self.clean_items(cx));
+        // And the two caps on the Worktrees of Tasks, which are off until a number is stepped to (b3715).
+        items.extend(self.cap_items(cx));
         // The two commands of a Worktree stand after the rows of the Worktrees: they are what a person who has those wants next, and nothing above them moves.
         items.push(self.worktree_commands_card(window, cx));
         // What the branch of a new Task begins with belongs to the Worktrees above it, and is the last part of the page.
@@ -151,6 +153,7 @@ impl SettingsView {
             self.show_ignored_searchable(),
         ];
         rows.extend(self.clean_searchable());
+        rows.extend(self.cap_searchable());
         rows.push((super::worktree_command_rows::COMMANDS_TITLE, String::new(), super::worktree_command_rows::COMMANDS_WORDS, None));
         rows.push((tr!(branch_prefix_row::BRANCH_TITLE), String::new(), branch_prefix_row::BRANCH_WORDS, None));
         rows
@@ -160,11 +163,12 @@ impl SettingsView {
     /// of the Worktrees rows (`clean_describe`).
     pub(super) fn projects_describe(&self) -> String {
         format!(
-            "  projects: {} [field: {}] [ssh line: {}]\n{}{}",
+            "  projects: {} [field: {}] [ssh line: {}]\n{}{}{}",
             what_it_is(),
             if self.roots_field_shown() { "shown" } else { "behind Type a path" },
             if self.config.machines.is_empty() { "none" } else { "shown" },
             self.clean_describe(),
+            self.cap_describe(),
             self.worktree_commands_describe(),
         )
     }

@@ -13,6 +13,7 @@ use gpui_kit::Focusable as _;
 mod find;
 mod kit;
 mod more;
+mod trim;
 use more::More;
 use kit::{Does, Kit, Mood, composer_row, note_facts, note_row};
 
@@ -1059,6 +1060,20 @@ impl Workspace {
     fn peek_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(peek) = self.files.card.peek.as_ref() else { return };
         let modifiers = event.keystroke.modifiers;
+        // The two moves that another editor's diff puts on Alt are the moves that `[` and `n` make here: `⌥H` is the file before this one and `⌥F5` the next piece
+        // (b3617, b3618). Only with Alt alone held, and not while a comment is typed (the field has the keys then, and Alt is how some keyboards type).
+        if modifiers.alt && !(modifiers.platform || modifiers.control || modifiers.shift) && peek.writing.is_none() {
+            let kit = peek.kit.is_some();
+            match event.keystroke.key.as_str() {
+                "h" => self.peek_file(false, window, cx),
+                "f5" if kit => self.kit_hop(true, cx),
+                "f5" => self.peek_hop(true),
+                _ => return,
+            }
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         if modifiers.platform || modifiers.control || modifiers.alt {
             return;
         }
@@ -1103,6 +1118,8 @@ impl Workspace {
             "n" if kit => self.kit_hop(true, cx),
             "p" if kit => self.kit_hop(false, cx),
             "n" | "p" if !kit => self.peek_hop(event.keystroke.key == "n"),
+            // The differences of whitespace at the edges of a line are hidden, or shown again (`trim`).
+            "w" if !kit && !modifiers.shift => self.files.card.ignore_trim = !self.files.card.ignore_trim,
             "c" if kit => self.kit_comment_here(window, cx),
             "s" if kit => self.kit_send_selection(window, cx),
             // More lines around the piece that is being read: `z` twenty on each side of it, `shift-z` every stretch whole.
@@ -1204,6 +1221,13 @@ impl Workspace {
                 if only_whitespace(shown) {
                     column = column.child(probe::named(said(tr!(ONLY_WHITESPACE), theme), || "peek-only-whitespace".to_string()));
                 }
+                // With the differences of whitespace at the edges of a line hidden (`W`), how each line of each piece is drawn, and a line under the first that says how many are not.
+                let kinds: Vec<Vec<trim::Drawn>> = if self.files.card.ignore_trim { shown.hunks.iter().map(|hunk| trim::drawn(&hunk.lines)).collect() } else { Vec::new() };
+                let not_drawn: usize = kinds.iter().map(|kinds| trim::hidden(kinds)).sum();
+                if not_drawn > 0 {
+                    let said_of = tr_n!(not_drawn, "{n} line that differs in whitespace only is hidden: W shows it", "{n} lines that differ in whitespace only are hidden: W shows them");
+                    column = column.child(probe::named(said(said_of, theme), || "peek-trim-hidden".to_string()));
+                }
                 let mut cut = false;
                 for (hunk_ix, hunk) in shown.hunks.iter().enumerate() {
                     if left == 0 {
@@ -1221,10 +1245,17 @@ impl Workspace {
                         }
                     }
                     column = column.child(self.hunk_head(hunk_ix, hunk, &mono, (target, &words), window, cx));
+                    // How this piece's lines are drawn with the differences of whitespace hidden: empty where nothing is, and the lines are as git gave them.
+                    let hidden_here = kinds.get(hunk_ix).map(Vec::as_slice).unwrap_or_default();
+                    let copies = trim::copies(&hunk.lines, hidden_here);
                     if split {
                         let pairs = split_pairs(&hunk.lines);
                         for (left_side, right_side) in pairs.into_iter().take(left) {
-                            column = column.child(self.split_diff_line((hunk_ix, false), flat, left_side, right_side, &mono, size, cx));
+                            let (drawn_left, drawn_right) = (trim::cell(hidden_here, &copies, left_side), trim::cell(hidden_here, &copies, right_side));
+                            if drawn_left.is_none() && drawn_right.is_none() {
+                                continue;
+                            }
+                            column = column.child(self.split_diff_line((hunk_ix, false), flat, drawn_left, drawn_right, &mono, size, cx));
                             flat += 1;
                             for (_, line) in [left_side, right_side].into_iter().flatten() {
                                 if peek.writing.as_ref().is_some_and(|anchor| anchor.is_on(&peek.path, line)) {
@@ -1240,7 +1271,10 @@ impl Workspace {
                         }
                     } else {
                         for (line_ix, line) in hunk.lines.iter().enumerate().take(left) {
-                            column = column.child(self.diff_line((hunk_ix, line_ix, flat), line, &mono, size, cx));
+                            if hidden_here.get(line_ix) == Some(&trim::Drawn::Hidden) {
+                                continue;
+                            }
+                            column = column.child(self.diff_line((hunk_ix, line_ix, flat), trim::pick(&copies, line_ix, line), &mono, size, cx));
                             flat += 1;
                             if peek.writing.as_ref().is_some_and(|anchor| anchor.is_on(&peek.path, line)) {
                                 column = column.child(self.comment_composer(cx));
@@ -2225,6 +2259,12 @@ mod hop_tests;
 mod head_menu_tests;
 #[cfg(test)]
 mod head_tip_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod diff_keys_tests;
+#[cfg(test)]
+mod trim_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod trim_window_tests;
 #[cfg(test)]
 mod find_tests;
 #[cfg(all(test, feature = "offscreen"))]

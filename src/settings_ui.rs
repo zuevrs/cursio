@@ -42,6 +42,7 @@ mod computers;
 mod count_badge;
 pub use computers::Computing;
 pub(crate) use schedules::NOTHING_RUNS;
+mod cap_rows;
 mod checkpoints_page;
 mod clean_rows;
 // The Projects page's row `Worktree folder`: where the Worktrees of the Tasks are made (`worktree_dir`).

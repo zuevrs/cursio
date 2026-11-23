@@ -179,6 +179,8 @@ The window's settings are on `⌘,` and write `~/.config/cursio/config.toml`, ke
 | `worktree_cow` | `true` on macOS | Whether a new task clones `.env` and the heavy caches (`target`, `node_modules`, `.venv`, `.next`) from the main worktree with APFS copy-on-write, falling back where the disk cannot |
 | `worktree_made_command` | not set | A command of your own that runs in a new Worktree once it is made, after the project's setup when it has one: in the window's New worktree, and in `cursio worktree new --setup`. It runs in the Worktree's folder, in the shell that runs the setup, with `CURSIO_WORKTREE`, `CURSIO_ROOT` and `CURSIO_TASK` set, for up to ten minutes. The Worktree is kept whether it ends well or not; a Thread says where what it said is. Cancel ends it. A file of a project can never say it. Settings, Projects has the row `Command for a new Worktree` |
 | `worktree_removed_command` | not set | A command of your own that runs in a Worktree just before it is taken away: in Archive task and in Remove worktree, once the checks that could keep the Worktree have passed (a Worktree with work in it that would be lost is not asked of it). It runs in the folder while the folder is still there, in the same shell with the same variables, for up to two minutes. The Worktree is taken away whether it ends well or not, and a line says where what it said is. `cursio worktree archive` and the clean-up of merged Tasks do not run it. Settings, Projects has the row `Command before a Worktree is removed` |
+| `worktree_max_count` | `0` | The most Worktrees of Tasks that one project keeps; `0` is no cap. While a window is open, a look every half hour takes away the Worktree that was used longest ago where a project has more, and only one that Archive Task would take without asking: nothing uncommitted, no commit that no remote has, not locked, no tab open in it, and not used in the last day. A Worktree that stays keeps the cap unmet. The branch stays with its commits, the window says in one line what it took, and `worktree-clean.jsonl` in the data folder keeps the reason. Settings, Projects has a number for it, Off first |
+| `worktree_max_gb` | `0` | The most room, in gigabytes, that all the Worktrees of Tasks take together; `0` is no cap. Over it, the same look takes the same Worktrees, the one used longest ago first, until they are under it. Settings, Projects has a number for it, Off first |
 | `next_waiting` | `""` | A key that works from anywhere and goes to the agent that has waited for you longest; empty is no key |
 | `menubar_click` | `"bar"` | What a plain click on the menu bar icon opens: `bar` (the quick-entry bar) or `menu` |
 | `machine_order` | `[]` | The names of your Computers in the order you left them in: in Settings, Computers, take a line by hand and let it go on another. The list there, the command palette and `cursio machine list` stand in this order. A name that no Computer has is skipped, and a Computer that the key does not name comes after the ones it names, in the order it is written in. The `[[machine]]` tables are never moved in the file, so a file that you edit by hand loses nothing |
@@ -554,13 +556,18 @@ Every key below can be changed in Settings, Keyboard (`⌘,`): press a key to re
 
 | Action | Keys |
 | --- | --- |
+| Scroll down and up a few lines | ↓ or J, and ↑ or K |
+| Scroll down and up a page | Space or PageDown, and PageUp |
+| Go to the top and to the end | Home and End |
+| Next piece, and the one before it | N or ⌥F5, and P |
 | Show twenty more lines on each side of the piece being read (also a line of the palette: Show more lines) | Z |
 | Show every stretch whole | ⇧Z |
-| Next and previous file | ] and [ |
+| Hide the lines that differ only in the whitespace at their start or end (a moved indent, another line end), and show them again; the change says how many are hidden | W |
+| Next file, and the one before it | ], and [ or ⌥H |
 | Put the change away | Esc |
 | Add to prompt, as the button of that name does (a key only, no second button): the lines picked in the kit's viewer, or else the comments written; in a file that is open, the file or the lines picked in it | ⌘L |
 
-Z and ⇧Z are for the usual view of a change; the kit's viewer (`diff_kit`, a prototype) keeps its own keys.
+The scroll keys, W, Z and ⇧Z are for the usual view of a change; the kit's viewer (`diff_kit`, a prototype) scrolls by its own keys. ⌥F5 and ⌥H need Alt alone: they are not read while a comment is being typed.
 
 **Size and look**
 

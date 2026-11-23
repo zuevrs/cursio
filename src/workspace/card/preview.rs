@@ -26,7 +26,7 @@ use super::*;
 use crate::disk::{self, Glance};
 use crate::highlight::{self, Lang};
 use crate::tsp_view::{PanelDoc, TspEvent, TspView};
-use gpui_kit::component::text::{TextView, TextViewStyle};
+use gpui_kit::component::text::{TextView, TextViewState, TextViewStyle};
 use gpui_kit::{ObjectFit, ScrollStrategy, StyledImage as _, UniformListScrollHandle, img, uniform_list};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
@@ -37,6 +37,7 @@ mod at_revision;
 use at_revision::At;
 mod table;
 use table::Form;
+mod outline;
 mod pages;
 #[cfg(test)]
 mod page_table_tests;
@@ -67,6 +68,10 @@ mod found_line_computer_tests;
 // F4 and Shift-F4 through the lines that the search of the files found.
 #[cfg(all(test, feature = "offscreen"))]
 mod search_walk_tests;
+#[cfg(test)]
+mod outline_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod outline_window_tests;
 
 /// What is known of the file that is looked at.
 pub(super) enum Shown {
@@ -180,7 +185,7 @@ pub(super) struct Preview {
     scroll: UniformListScrollHandle,
     /// The file is one that can be shown as a table: its text then has the way back to it (`Show as table`).
     tabular: bool,
-    /// How far a table is scrolled sideways, and a PDF's column of pages down.
+    /// How far a table is scrolled sideways, a PDF's column of pages down, and a Markdown page down (`preview_page`, which the list of its headings scrolls).
     across: gpui_kit::ScrollHandle,
     /// The pictures of the pages of a PDF that is shown, which are let go of with the file.
     pages: Option<Entity<pages::PageImages>>,
@@ -1131,22 +1136,43 @@ impl Workspace {
         .into_any_element()
     }
 
-    /// A Markdown file set as a page: the library's text view, in a place that scrolls and lets the words be selected.
-    fn preview_page(&self, text: SharedString, path: &Path) -> gpui_kit::AnyElement {
+    /// A Markdown file set as a page: the library's text view, in a place that scrolls and lets the words be selected. A page that is long, in a card with
+    /// the room, has the list of its headings beside it (`outline`, b3389), and a press on one takes the page to it.
+    fn preview_page(&self, text: SharedString, preview: &Preview, width: f32, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        // The view keeps what it has made of a text by its id: another file is another view.
+        // The view keeps what it has made of a text by its id: another file is another view. Its state is kept here, by the same id, so that the list of
+        // headings can ask it to show a line (`outline::show`); a file that is read again is the same view with other text.
         let mut hasher = DefaultHasher::new();
-        path.hash(&mut hasher);
-        let view = TextView::markdown(("file-page", hasher.finish() as usize), text)
+        preview.path.hash(&mut hasher);
+        let key = hasher.finish() as usize;
+        let state = window.use_keyed_state(("file-page", key), cx, |_, cx| TextViewState::markdown(&text, cx));
+        state.update(cx, |state, cx| state.set_text(&text, cx));
+        let scroll = preview.across.clone();
+        let (viewport, most) = (f32::from(scroll.bounds().size.height), f32::from(scroll.max_offset().y));
+        let found = if outline::may_be_long(width, viewport, most) { outline::headings(&text) } else { Vec::new() };
+        // The page is measured as it is drawn, and the list is asked of that measure: a frame more, asked once until the page has a height (a page that is never given one asks no more).
+        let asked = window.use_keyed_state(("file-page-measured", key), cx, |_, _| false);
+        if viewport > 0.0 {
+            asked.update(cx, |asked, _| *asked = false);
+        } else if found.len() >= outline::AT_LEAST && !*asked.read(cx) {
+            asked.update(cx, |asked, _| *asked = true);
+            window.request_animation_frame();
+        }
+        let beside = outline::wanted(found.len(), width, viewport, most).then(|| self.page_outline(&found, &state, &text));
+        let reveal = scroll.clone();
+        let view = TextView::new(&state)
             .style(page_style(theme))
             .selectable(true)
-            .on_link_click(|url, _, _, cx| crate::links::clicked(url, cx));
-        probe::named(
+            .on_link_click(|url, _, _, cx| crate::links::clicked(url, cx))
+            .on_reveal(move |line, window, _| outline::bring(&reveal, line, window));
+        let page = probe::named(
             div()
                 .id("file-preview-page")
                 .flex_1()
+                .min_w_0()
                 .min_h_0()
                 .overflow_y_scroll()
+                .track_scroll(&scroll)
                 .px(px(28.0))
                 .py(px(18.0))
                 .text_size(px(13.5))
@@ -1154,8 +1180,11 @@ impl Workspace {
                 .line_height(gpui_kit::relative(1.55))
                 .child(div().w_full().max_w(px(760.0)).child(view)),
             || "file-preview-page".to_string(),
-        )
-        .into_any_element()
+        );
+        match beside {
+            Some(list) => div().flex_1().min_h_0().flex().child(page).child(list).into_any_element(),
+            None => page.into_any_element(),
+        }
     }
 
     /// The one button that gives the file, or the lines that are picked, to an agent: it puts them on the prompt of the agent in front (or
@@ -1229,7 +1258,7 @@ impl Workspace {
     }
 
     /// The place a file is read in, over the panes where a change is looked at.
-    pub(in crate::workspace) fn render_preview(&self, area: Rect, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    pub(in crate::workspace) fn render_preview(&self, area: Rect, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let Some(preview) = self.files.card.preview.as_ref() else {
             return div().into_any_element();
@@ -1404,7 +1433,7 @@ impl Workspace {
                 if rows.is_empty() {
                     div().p(px(8.0)).child(said("The file is empty.", theme)).into_any_element()
                 } else if let (Page::Rendered, Some(text)) = (preview.page, page) {
-                    self.preview_page(text.clone(), &preview.path)
+                    self.preview_page(text.clone(), preview, area.w, window, cx)
                 } else {
                     let height = (size * 1.5).round();
                     let digits = rows.len().to_string().len().max(2) as f32;

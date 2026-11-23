@@ -374,6 +374,7 @@ pub(super) struct Head {
     actions: Vec<AnyElement>,
     press: Option<Press>,
     tip: Option<Tip>,
+    stop: Option<(FocusHandle, SharedString)>,
     marks: Vec<String>,
     title_marks: Vec<String>,
     lead_marks: Vec<String>,
@@ -393,6 +394,7 @@ impl Head {
             actions: Vec::new(),
             press: None,
             tip: None,
+            stop: None,
             marks: Vec::new(),
             title_marks: Vec::new(),
             lead_marks: Vec::new(),
@@ -443,6 +445,12 @@ impl Head {
         self
     }
 
+    /// The head is a stop of the Tab key called `name` (`controls::key_stop`), for a head that is pressed: Enter and Space press it, and it has the one ring of the keyboard.
+    pub(super) fn stop(mut self, handle: FocusHandle, name: impl Into<SharedString>) -> Self {
+        self.stop = Some((handle, name.into()));
+        self
+    }
+
     /// A name that a script knows the whole head by.
     pub(super) fn mark(mut self, name: impl Into<String>) -> Self {
         self.marks.push(name.into());
@@ -462,7 +470,7 @@ impl Head {
     }
 
     fn element(self, seat: Seat, theme: Theme) -> AnyElement {
-        let Head { id, title, sign, count, chips, note, actions, press, tip, marks, title_marks, lead_marks, title_ink } = self;
+        let Head { id, title, sign, count, chips, note, actions, press, tip, stop, marks, title_marks, lead_marks, title_ink } = self;
         let wash = design::hover_over(&theme, seat.ground(theme));
         let mut head = div()
             .id(id)
@@ -480,6 +488,9 @@ impl Head {
             .when(press.is_some(), move |this| this.cursor_pointer().hover(move |style| style.bg(wash)));
         if let Some(press) = press {
             head = head.on_click(move |event, window, cx| press(event, window, cx));
+        }
+        if let Some((handle, stop_name)) = stop {
+            head = controls::key_stop(head, &handle, stop_name, &theme);
         }
         if let Some(tip) = tip {
             head = head.tooltip(tip);

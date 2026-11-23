@@ -2712,13 +2712,18 @@ pub(super) fn queue_menu(
     }
 }
 
+/// What the head of the card of a turn's changes says when it is rested on: a press opens the diff of every file that is listed, or puts them all away (b3598).
+const SHOW_EVERY_FILE: &str = tr_const!("Show the changes of every file");
+const HIDE_EVERY_FILE: &str = tr_const!("Hide the changes of every file");
+
 /// The card at the end of a turn that changed files, as Cursor draws it: a head that says `12 Files Changed`, with what was added and taken away beside it and `Review` at its
 /// right; the first four files with a row each at once (`turn::card_rows`: up to five files are all listed), each with the badge of its language, its name and its figures, and a
 /// press on a row shows what was changed in it; with more files than that the foot's row, `Show 8 more`, lists the rest where they are, the card growing from it (`motion::reveal`
 /// over `thread_card::EASE`, and where motion is not wanted the card is as it ends up), and a card opened up to `MOST_EDITED` ends with words that say where the others are. In the
 /// foot, at the right, `Undo all` takes the turn's changes back (what `Revert Turn` was and what the checkpoint line's `Undo` was, `turn::checkpoint_yields`: one way back, not two)
 /// and `Keep all` keeps them. It is the Thread's one card (`thread_card::ThreadCard` on its `Seat::Thread`): the frame, the pitch of the rows, the sizes of the words and the
-/// quiet words are the card's, and this function says only what is in them. The card does not fold: what the turn did is in sight.
+/// quiet words are the card's, and this function says only what is in them. The card does not fold: what the turn did is in sight. A press on its head opens the diff of every file that is
+/// listed, or puts them all away when each is open (`ChatView::toggle_all`, b3598).
 pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     use thread_card::{Foot, Head, Row, Seat, ThreadCard};
     let seat = Seat::Thread;
@@ -2779,6 +2784,10 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
     // The first rows are there at once; the rest come when the foot's row is pressed, and go the same way (`glide`).
     let first = turn::card_rows(files.len(), false, MOST_EDITED);
     let listed = turn::card_rows(files.len(), true, MOST_EDITED);
+    // The press on the head opens the diff of every file that is listed, or puts them all away when each is open.
+    let diff_keys: Vec<String> = (0..if more_open { listed.shown } else { first.shown }).map(|at| format!("edit-{ix}-{at}")).collect();
+    let all_open = !diff_keys.is_empty() && view.read_with(cx, |this, _| diff_keys.iter().all(|key| this.is_open(key, false))).unwrap_or(false);
+    let (all_view, head_name) = (view.clone(), format!("turn-edits-head-{ix}"));
     let row_of = |at: usize| -> Row {
         let file = &files[at];
         let key = format!("edit-{ix}-{at}");
@@ -2850,8 +2859,16 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
     let head = Head::new(("edits", ix), turn::changed_words(files.len()))
         .count(named(thread_card::figures((added, removed), seat, theme, mono), move || format!("turn-counts-{ix}")))
         .actions([review])
+        .press(
+            move |_: &ClickEvent, _, cx| {
+                all_view.update(cx, |this, cx| this.toggle_all(&diff_keys, ix, cx)).ok();
+            },
+            widgets::tip(tr!(if all_open { HIDE_EVERY_FILE } else { SHOW_EVERY_FILE }), None, None, theme),
+        )
+        .stop(stop_of(&head_name), head_name.clone())
         .title_mark(format!("turn-title-{ix}"))
-        .lead_mark(format!("turn-changes-{ix}"));
+        .lead_mark(format!("turn-changes-{ix}"))
+        .mark(head_name);
     let foot = Foot::new().actions([undo, keep]);
     let foot = match more_row {
         Some(row) => foot.more(row),

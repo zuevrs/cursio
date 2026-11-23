@@ -54,6 +54,10 @@ mod size_tests;
 /// alone does it, while it is open, so the headless server has no part of it.
 #[cfg(feature = "gui")]
 pub mod clean;
+/// Caps on how many Worktrees of Tasks a Project keeps and how much room they take together, with a clean-up by itself that takes the one used longest ago, only where
+/// Archive Task would without asking (b3715). OFF unless the file says a number, and the window alone does it, as it does the clean-up of merged Tasks.
+#[cfg(feature = "gui")]
+pub mod cap;
 #[cfg(test)]
 mod windows_paths_tests;
 #[cfg(test)]
