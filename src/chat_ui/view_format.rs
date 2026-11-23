@@ -84,10 +84,6 @@ impl ChatView {
     /// go or move, and not for a caret that only types or moves through its words, which has no bar before or after, nor for the blink of the caret, which tells the same.
     pub(super) fn format_follows(&mut self, window: &Window, cx: &mut Context<Self>) {
         let (selection, in_field) = (self.composer.read(cx).selected_range(), self.focus.is_focused(window));
-        // Words that are no longer selected are forgotten by Escape too: the same words, selected again, have their bar.
-        if selection.is_empty() {
-            self.format.dismissed = None;
-        }
         let before = self.format.seen.replace(selection.clone()).map(|range| (range, self.format.in_field));
         self.format.in_field = in_field;
         let could = |range: &Range<usize>, here: bool| here && !range.is_empty();
@@ -198,6 +194,10 @@ impl ChatView {
     /// each lit while it is on for all of the words. It is one list of step 1 like the bar over a selection of the Thread (`bar_frame`), over the words, and under them where
     /// there is no room above; it stays inside the pane that the field is in, and gives up its last groups where the pane is too narrow for all three (their keys stay).
     pub(super) fn format_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        // Words that are no longer selected are forgotten by Escape too, as soon as a frame is drawn with a caret: the same words, selected again after it, have their bar.
+        if self.composer.read(cx).selected_range().is_empty() {
+            self.format.dismissed = None;
+        }
         let Some((text, chosen, words)) = self.format_wanted(window, cx) else {
             self.format.drawn.clear();
             // A script that is told the controls is told what was drawn last, and a bar that is gone is not where it was.
