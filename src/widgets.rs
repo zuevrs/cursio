@@ -1712,6 +1712,7 @@ fn themed_shell(theme: Theme, colour: bool) -> Painted {
         return Painted::muted(theme);
     }
     let plate = quiet_tile(theme);
+    // accent: own-colour — the picture of a program on a pane with no agent is drawn in the look's own accent where the person asked for it (`shell_icons = themed`)
     Painted { plate, shaded: false, on: read_on(theme.accent, plate, theme), bands: None, card: None }
 }
 
