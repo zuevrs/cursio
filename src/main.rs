@@ -108,7 +108,8 @@ mod menu;
 mod osc;
 mod outside;
 // The Luau of the plugins that draw in the window: one VM for each plugin, on a thread of its own. The engine is in `gui` (the `luau` feature), not in the server.
-#[cfg(feature = "luau")]
+// Nothing starts a plugin with it yet, so it is built for the tests only (`dead_rules`: what only tests call stands behind `cfg(test)`); the first caller drops `test`.
+#[cfg(all(test, feature = "luau"))]
 mod luau_host;
 mod plugin_build;
 mod plugin_cmd;
