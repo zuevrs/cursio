@@ -25,7 +25,7 @@ fn plugin_libs() -> StdLib {
 
 /// Every global a plugin can see. The VM keeps these and takes the rest away (the engine puts in `loadstring`, `collectgarbage` and the functions of the environment,
 /// and the base library has `newproxy` and `gcinfo`), so a new function in a new version of the engine is not in a plugin's reach until it is written here.
-const GLOBALS: &[&str] = &[
+pub(super) const GLOBALS: &[&str] = &[
     "_G", "_VERSION", "assert", "bit32", "coroutine", "cursio", "error", "getmetatable", "ipairs", "math", "next", "os", "pairs", "pcall", "print", "rawequal", "rawget",
     "rawlen", "rawset", "require", "select", "setmetatable", "string", "table", "tonumber", "tostring", "type", "typeof", "ui", "unpack", "utf8", "xpcall",
 ];

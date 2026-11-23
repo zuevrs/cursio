@@ -2,9 +2,10 @@
 //!
 //! A plugin of that kind is a folder of `.luau` files. Each runs in a VM of its own on a thread of its own, so that the window never waits for a script and one
 //! plugin cannot reach another's state. The engine is `mlua` on Luau (the `luau` feature, which `gui` turns on and the session server does not: it is C++, and a
-//! plugin runs in the window and nowhere else). There is no native code generation in it, so it needs no memory that may be executed. Nothing in the window starts
-//! a plugin with it yet, so `main.rs` builds the host for the tests only: what no program calls is not left to `allow(dead_code)`, and the line that makes it part of
-//! the window is the one that drops `test` from the `cfg` there. The VM is held to this:
+//! plugin runs in the window and nowhere else). There is no native code generation in it, so it needs no memory that may be executed. The one caller so far is
+//! `cursio plugin check` (`plugin_check`, b2709); nothing in the window starts a plugin with it yet, so what only the window's supervisor will call (`runner`, and the
+//! few methods that it reads a VM with) is built for the tests only and is not left to `allow(dead_code)`: the line that makes the window the caller drops `test`
+//! from the `cfg` of those. The VM is held to this:
 //!
 //! - Memory: a cap on every byte the VM allocates, the engine's own tables and libraries included (`Limits::memory`).
 //! - Time: a deadline for the load and for each call (`Limits::load`, `Limits::call`). The engine's interrupt reads the clock at the safepoints of Luau code (a call,
@@ -28,7 +29,9 @@ use std::collections::VecDeque;
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+#[cfg(test)]
+use std::sync::mpsc::TryRecvError;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -39,6 +42,8 @@ pub mod api;
 mod convert;
 pub mod document;
 mod modules;
+// The supervisor that keeps a plugin running in the window (the breaker, the restarts): the window starts none yet.
+#[cfg(test)]
 pub mod runner;
 mod sandbox;
 pub mod told;
@@ -278,7 +283,13 @@ impl Vm {
             self.shared.busy.store(false, Ordering::SeqCst);
             return Err(Failure::Gone);
         }
-        Ok(Pending { answer, give_up_at: Instant::now() + self.limits.call + self.limits.grace, shared: self.shared.clone(), finished: false })
+        Ok(Pending {
+            answer,
+            give_up_at: Instant::now() + self.limits.call + self.limits.grace,
+            shared: self.shared.clone(),
+            #[cfg(test)]
+            finished: false,
+        })
     }
 
     /// `submit` and wait. For a caller that is not the window's thread (a test, a command).
@@ -302,6 +313,7 @@ impl Vm {
     }
 
     /// Whether the VM can no longer take a call.
+    #[cfg(test)]
     pub fn is_gone(&self) -> bool {
         self.shared.gone.load(Ordering::SeqCst) || self.shared.stuck.load(Ordering::SeqCst)
     }
@@ -330,12 +342,14 @@ pub struct Pending {
     answer: Receiver<Result<Json, Failure>>,
     give_up_at: Instant,
     shared: Arc<Shared>,
+    #[cfg(test)]
     finished: bool,
 }
 
 impl Pending {
     /// The answer, once it is in; `None` while the call runs and after the answer was taken. Past the grace after the deadline it answers `Failure::Deadline`
     /// and the VM is given up.
+    #[cfg(test)]
     pub fn poll(&mut self) -> Option<Result<Json, Failure>> {
         if self.finished {
             return None;
@@ -393,3 +407,6 @@ mod document_tests;
 mod api_tests;
 #[cfg(test)]
 mod runner_tests;
+// The guide page of the Luau API is held to the code that it describes (b2710).
+#[cfg(test)]
+mod guide_tests;

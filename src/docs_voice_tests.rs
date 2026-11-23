@@ -17,7 +17,7 @@
 use std::path::Path;
 
 /// The pages a person who uses Cursio reads: the README, the index of `docs/` and the pages for the people who use the app.
-const USER_PAGES: [&str; 9] = [
+const USER_PAGES: [&str; 10] = [
     "README.md",
     "docs/README.md",
     "docs/GUIDE.md",
@@ -27,6 +27,7 @@ const USER_PAGES: [&str; 9] = [
     "docs/scripts.md",
     "docs/tmux.md",
     "docs/WINDOWS.md",
+    "docs/plugins.md",
 ];
 
 /// The pages of `docs/` that are not read, and why. Every page of the folder is in this table or in `USER_PAGES`.
