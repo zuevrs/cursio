@@ -7,8 +7,9 @@
 //! and a card can hold (`MOST_SIDE`, `MOST_PIXELS`): a drawing of 20,000 by 20,000 pixels is never decoded, and the sheet says so, with a
 //! way to open the file in the program that the system keeps for it. A picture of more than one frame (a GIF that moves) shows its first
 //! frame, and the sheet says that. It is painted with `paint_image` at the very place and size that the zoom says, over a clip of the
-//! area, so that at 100% a pixel of the picture is a pixel of the screen. A zoom that a button or a key sets glides to its size in `GLIDE` (b3409); the wheel's zoom, a drag and the arrows do not
-//! glide, and a window that asks for less motion has the whole step of a zoom in the next frame. Nothing else here moves by itself.
+//! area, so that at 100% a pixel of the picture is a pixel of the screen. A zoom that a button or a key sets glides to its size in `GLIDE` (b3409), and the sheet fades in as it opens
+//! (`BACKDROP_IN`, `FRAME_IN`, `BAR_IN`, b3410); the wheel's zoom, a drag and the arrows do not glide, and the sheet goes at once. A window that asks for less motion has the whole step of a
+//! zoom in the next frame and keeps the fades, which are not a move (`widgets::fades`).
 
 use super::picture_menu::{Of, ThreadPicture};
 use super::*;
@@ -44,6 +45,10 @@ const LINE: f32 = 40.0;
 /// How long a zoom that a button or a key sets takes to arrive (b3409): the picture glides from the size it is drawn at to the new one. Cursor's takes 200 ms; the wheel's zoom, a drag and an arrow have
 /// no glide, since what a hand moves is not waited for.
 const GLIDE: Duration = Duration::from_millis(150);
+/// How long the sheet takes to come up (b3410): its backdrop fades in over `BACKDROP_IN`, its frame (the bar and the picture) over `FRAME_IN`, and the bar has a fade of its own over `BAR_IN` on top of that.
+const BACKDROP_IN: Duration = Duration::from_millis(200);
+const FRAME_IN: Duration = Duration::from_millis(300);
+const BAR_IN: Duration = Duration::from_millis(150);
 /// The room the bar over the picture takes, and the room it leaves at its left for the traffic lights of a Mac's window.
 pub(super) const BAR_H: f32 = 44.0;
 const LIGHTS: f32 = 84.0;
@@ -751,6 +756,24 @@ impl Render for PictureViewer {
             }
         };
 
+        // The sheet comes up (b3410): the backdrop fades in over `BACKDROP_IN`, the frame (the bar and the picture) over `FRAME_IN` and the bar over `BAR_IN` as well, where a fade is wanted. A fade is
+        // not a move: a window that asked for less motion keeps it. The sheet goes at once, as it did.
+        let fade = widgets::fades();
+        let fade_in = |element: Div, id: &'static str, time: Duration| widgets::eased(fade, element, id, time, |element: Div, done| element.opacity(widgets::settle(done)));
+        let backdrop = fade_in(
+            crate::probe::named(div().absolute().top_0().left_0().size_full().bg(theme.overlay), || "viewer-backdrop".to_string()),
+            "viewer-backdrop-in",
+            BACKDROP_IN,
+        );
+        let bar = fade_in(crate::probe::named(bar, || "viewer-bar".to_string()), "viewer-bar-in", BAR_IN);
+        let frame = fade_in(
+            crate::probe::named(
+                div().relative().size_full().flex().flex_col().child(bar).child(div().relative().flex_1().min_h_0().w_full().child(body)),
+                || "viewer-frame".to_string(),
+            ),
+            "viewer-frame-in",
+            FRAME_IN,
+        );
         crate::probe::named(
             div()
                 .id("viewer")
@@ -759,9 +782,6 @@ impl Render for PictureViewer {
                 .left_0()
                 .size_full()
                 .occlude()
-                .bg(theme.overlay)
-                .flex()
-                .flex_col()
                 .track_focus(&self.focus)
                 .key_context("PictureViewer")
                 .on_key_down(cx.listener(|this, event: &gpui_kit::KeyDownEvent, window, cx| this.on_key(event, window, cx)))
@@ -769,8 +789,8 @@ impl Render for PictureViewer {
                 // while the sheet has the keyboard they zoom the picture, as `+` and `-` do, and the size of the window's text is left as it is.
                 .on_action(cx.listener(|this, _: &crate::actions::IncreaseFontSize, _, cx| this.zoom_by(STEP, (0.0, 0.0), cx)))
                 .on_action(cx.listener(|this, _: &crate::actions::DecreaseFontSize, _, cx| this.zoom_by(1.0 / STEP, (0.0, 0.0), cx)))
-                .child(bar)
-                .child(div().relative().flex_1().min_h_0().w_full().child(body)),
+                .child(backdrop)
+                .child(frame),
             || "viewer".to_string(),
         )
     }

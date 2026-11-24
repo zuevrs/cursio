@@ -19,6 +19,8 @@ mod marking;
 mod zoom_keys;
 // A zoom that a button or a key sets glides, the wheel's does not (b3409).
 mod glide;
+// The sheet comes up: its backdrop, its frame and its bar fade in (b3410).
+mod arrival;
 
 /// A real PNG of this size, in a folder of this run's own.
 fn png(name: &str, width: u32, height: u32) -> PathBuf {
