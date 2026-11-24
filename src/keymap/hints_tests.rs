@@ -32,7 +32,8 @@ use crate::palette::Command;
 /// Go to recent folder came with Command-G where a shell waits for a command: the same.
 /// Show keyboard shortcuts (b3579) came with its key, Control-Shift-/, and stands last here for the same reason: 88 + 1 = 89.
 /// New Thread on computer (Option-Shift-Command-N, b3539) came with its key, so it is no command that had none: 89 + 1 = 90.
-const OLD: [(Command, &str); 90] = [
+/// Hard reload (b3811) is a command of its own with the key that Rename tab's handler used to answer with in a Browser pane, Shift-Command-R, and is the last of all: 90 + 1 = 91.
+const OLD: [(Command, &str); 91] = [
     (Command::NewTab, "⌘T"),
     (Command::SplitRight, "⌘D"),
     (Command::SplitDown, "⇧⌘D"),
@@ -123,6 +124,7 @@ const OLD: [(Command, &str); 90] = [
     (Command::FocusBackInTab, "⌃⇧⌘B"),
     (Command::ShowKeyboardShortcuts, "⌃⇧/"),
     (Command::NewThreadOnComputer, "⌥⇧⌘N"),
+    (Command::HardReload, "⇧⌘R"),
 ];
 
 #[test]

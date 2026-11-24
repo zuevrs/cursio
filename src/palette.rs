@@ -726,6 +726,9 @@ pub enum Command {
     /// Sessions list and in the list of the tabs does the same for its row. It is listed over an agent that runs in this window (not over a plain shell, a Browser, or an agent that is
     /// in a window of its own already) and has no key of its own.
     MoveToWindow,
+    /// Asks the page of the Browser for itself again from the server, with nothing of it taken from the cache (`Cmd::HardReload`; b3811). It is listed while a Browser pane is drawn. Its key is
+    /// Shift-Command-R where a Browser pane has the keyboard (the context `Browser` of `keymap/table.rs`).
+    HardReload,
 }
 
 impl Command {
@@ -986,6 +989,7 @@ impl Command {
         Command::RecentTabs,
         Command::RecentTabsOldest,
         Command::MoveToWindow,
+        Command::HardReload,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1250,6 +1254,7 @@ impl Command {
             Command::RecentTabs => tr_const!("Recently used tabs, newest first"),
             Command::RecentTabsOldest => tr_const!("Recently used tabs, oldest first"),
             Command::MoveToWindow => tr_const!("Move to window"),
+            Command::HardReload => tr_const!("Hard reload"),
         }
     }
 
@@ -1568,6 +1573,7 @@ impl Command {
             Command::GlanceAtBar => "glance-at-bar",
             Command::GlanceAtHeads => "glance-at-heads",
             Command::ShowKeyboardShortcuts => "show-keyboard-shortcuts",
+            Command::HardReload => "hard-reload",
             Command::ZoomPane | Command::UnzoomPane => "zoom-pane",
             Command::PopOutPane | Command::ReturnPaneToSplit => "pop-out-pane",
             Command::Quit => "quit",
@@ -1970,6 +1976,7 @@ impl Command {
             Command::RecentTabs => tr_const!("recent recently used tabs switch switcher mru newest latest last previous walk cycle jump ctrl tab hold"),
             Command::RecentTabsOldest => tr_const!("recent recently used tabs switch switcher mru oldest least earliest first back walk cycle jump ctrl shift tab hold"),
             Command::MoveToWindow => tr_const!("move window agent thread session separate own another second new detach pop out open screen monitor display"),
+            Command::HardReload => tr_const!("hard reload refresh page browser cache bypass again server fresh shift"),
         }
     }
 }

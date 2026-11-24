@@ -3400,6 +3400,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_run_command))
             .on_action(cx.listener(Self::on_close_tab))
             .on_action(cx.listener(Self::on_rename_tab))
+            .on_action(cx.listener(Self::on_hard_reload))
             .on_action(cx.listener(Self::on_close_pane))
             .on_action(cx.listener(Self::on_split_right))
             .on_action(cx.listener(Self::on_split_down))

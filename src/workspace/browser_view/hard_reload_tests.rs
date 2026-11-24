@@ -1,6 +1,6 @@
 //! A hard reload: Shift with the reload key asks the server for the page again, with nothing of it taken from the cache, as every browser's does. The decisions are data (`page_key`, which the
 //! keys of a Mac and of a PC share); the keys are pressed through the app's own key map in a window with a pane of the Browser (as `keys_tests` does), where Shift-Command-R was the key of
-//! `Rename Tab` and the page was never asked; and for the person's own pages the system's web view is asked the one thing, `Go::HardReload`, where a page that did not load has its address asked for
+//! `Rename Tab` and the page was never asked (it is the row `hard-reload` in the key context `Browser` since b3811, and the tab is renamed by the key everywhere else); and for the person's own pages the system's web view is asked the one thing, `Go::HardReload`, where a page that did not load has its address asked for
 //! again (there is nothing in the cache to leave out of a page that never came).
 use super::keys_tests::{open_page, settle};
 use super::unreachable_tests::Noting;

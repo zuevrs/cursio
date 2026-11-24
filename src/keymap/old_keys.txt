@@ -61,6 +61,7 @@ alt-cmd-up	cursio::FocusPaneUp	Workspace
 alt-cmd-down	cursio::FocusPaneDown	Workspace
 ctrl-cmd-=	cursio::EqualizePanes	Workspace
 cmd-shift-r	cursio::RenameTab	Workspace
+cmd-shift-r	cursio::HardReload	Browser
 ctrl-shift-down	cursio::ParkPane	Workspace
 ctrl-shift-up	cursio::ParkedPanes	Workspace
 ctrl-shift-,	cursio::MoveTabLeft	Workspace

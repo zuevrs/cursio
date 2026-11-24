@@ -170,6 +170,7 @@ const TO_THE_OTHER_SIDE: &str = "is Split Right or Split Down with the new pane 
 const THE_TRAIL: &str = "takes the keyboard to a pane that had it before, by the order the panes had it in, which is the window's own memory of the frames and no part of the model";
 const A_PANE_NAME: &str = "asks the pane that has the keyboard for a name, in a card with a field that a person types in: the name is the window's own word for the pane and no part of the model's arrangement";
 const A_SCREEN_RESET: &str = "makes the terminal of the pane in front new, with its screen, the lines above it, its modes and its scrolling region: the emulator's own state, nothing that the model arranges";
+const A_PAGE_AGAIN: &str = "asks the page of the Browser for itself again from the server, which is a real web view with a process of its own: the walk's model has no page to ask for";
 const A_HEAD: &str = "draws the head of the pane that has the keyboard whole, or puts it back: the frame draws it and the walk's model of the arrangement has no part in it";
 const A_NEW_MANAGER: &str = "opens a Thread of an agent, marks it a Manager and puts the brief on its line: the agent is a real program, and what the walk counts of New Thread is already drawn";
 const NEEDS_FOUND_LINES: &str = "goes through the lines that a search of the files found and kept; the walk makes no search, so the command only says that there are none";
@@ -198,6 +199,7 @@ fn part_of(command: Command) -> Part {
         GoToRecentPane | GoToRecentPaneInTab | FocusBackInWindow | FocusBackInTab => Part::Out(THE_TRAIL),
         RenamePane => Part::Out(A_PANE_NAME),
         ResetTerminal => Part::Out(A_SCREEN_RESET),
+        HardReload => Part::Out(A_PAGE_AGAIN),
         ClosePane => Part::In(40),
         CloseTab => Part::In(22),
         CloseOtherTabs => Part::In(3),

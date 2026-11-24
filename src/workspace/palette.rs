@@ -715,6 +715,8 @@ impl Workspace {
                     Command::RenamePane => front.is_some_and(|tab| self.can_rename_pane(tab.focused)),
                     // A Terminal is made new where the pane in front is one: not a Thread, a Browser or the page of a new tab (`pane_reset.rs`).
                     Command::ResetTerminal => front.is_some_and(|tab| self.can_reset_terminal(tab.focused)),
+                    // The page is asked for again where a Browser pane is drawn (`browser_view/pane.rs`).
+                    Command::HardReload => self.browser_shown(),
                     // Back and Forward are listed while there is a place to go to (`nav_history.rs`).
                     Command::GoBack => self.nav_can(false),
                     Command::GoForward => self.nav_can(true),

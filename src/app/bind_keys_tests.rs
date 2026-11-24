@@ -152,8 +152,10 @@ fn the_old_list_is_the_one_the_task_dumped() {
     // put beside Copy link to this Thread's where the table binds it: 310 + 1 = 311 on the stack, and the last line is still the one that it always was, one place later.
     // Mended again to the new fact in b3539: two lines more, `alt-cmd-shift-n` for New Thread on computer in the Workspace and its quiet line in the Palette, each put beside New Terminal's where the
     // table binds it: 311 + 2 = 313 on the stack, and the last line is still the one that it always was, two places later.
+    // Mended again to the new fact in the Hard reload of a Browser pane (b3811): one line more, `cmd-shift-r` for Hard reload in the context `Browser`, put after Rename tab's where the table binds it (it has
+    // no quiet line in the Palette: that is for the Workspace's keys): 313 + 1 = 314 on the stack, and the last line is still the one that it always was, one place later.
     let lines: Vec<&str> = OLD_KEYS.lines().collect();
-    assert_eq!(lines.len(), 313);
+    assert_eq!(lines.len(), 314);
     assert_eq!(lines[0], "cmd-q\tcursio::Quit\t");
-    assert_eq!(lines[305], "escape\tcursio::OfferClose\tOffering > Input");
+    assert_eq!(lines[306], "escape\tcursio::OfferClose\tOffering > Input");
 }

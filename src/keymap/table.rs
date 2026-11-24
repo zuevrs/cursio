@@ -98,6 +98,11 @@ pub(super) const WORKSPACE: &str = "Workspace";
 /// The key context of the change and of the file that are looked at over the panes (`workspace/peek.rs`, `workspace/card/preview.rs`): the one place
 /// where `add-to-prompt` is bound, so that the key is the Thread's own Quote in a Thread and this where one of those two has the keyboard.
 pub(crate) const PEEK_CONTEXT: &str = "Peek";
+/// The key context of a Browser pane (`workspace/browser_view/pane.rs`): the page and its address bar are inside it. `hard-reload` is bound only here, deeper than the Workspace, so
+/// that Shift-Command-R reloads the page where a Browser pane has the keyboard and is Rename tab everywhere else. `edit::parents` does not list it inside the Workspace: the one key
+/// that it takes from a command of the Workspace is that, on purpose, and listing it would make the Keyboard page call the two a clash. Spelled with `stringify!` as `CHAT` is, for the
+/// same reason (a name of a context is no text of a window).
+pub(crate) const BROWSER_CONTEXT: &str = stringify!(Browser);
 pub(super) const TERMINAL: &str = "Terminal";
 /// The key context of a Terminal whose shell waits for a command and that has no find bar open (`view.rs` adds it to `Terminal`): where Command-G goes to a recent folder, and where it is
 /// Find next's in every other place (a program with a screen of its own is typed to, and a bar that is open is a place where the key steps through the matches). It is the name of a context and never
@@ -216,6 +221,9 @@ pub static ROWS: &[Row] = &[
     // Park the pane with the keyboard, and fan the parked ones (Tern's keys): the cards of the hand are walked by the arrows.
     // Rename Tab had a menu line and no key (Tern: the same Shift-Cmd-R, which is free here).
     row("rename-tab", "Rename tab", Group::Tabs, || Box::new(RenameTab), &[at(WORKSPACE, &["cmd-shift-r"])]),
+    // The same chord asks the page of a Browser for itself again from the server, as every browser's does (b3811): it was Rename tab's own second life, a branch in its handler, and is a row
+    // of its own in a key context of its own now, so that the Keyboard page lists it, a person can give it another key and the palette shows it.
+    row("hard-reload", tr_const!("Hard reload"), Group::Tabs, || Box::new(HardReload), &[at(BROWSER_CONTEXT, &["cmd-shift-r"])]),
     row("park-pane", "Park pane", Group::Panes, || Box::new(ParkPane), &[at(WORKSPACE, &["ctrl-shift-down"])]),
     row("parked-panes", "Parked panes", Group::Panes, || Box::new(ParkedPanes), &[at(WORKSPACE, &["ctrl-shift-up"])]),
     // Tern's keys for moving a tab: the same two, which are free here.

@@ -685,10 +685,21 @@ impl Workspace {
             // While a pane is carried: where it would go if it were dropped against an edge of this one.
             .children(self.drop_zones(id, rect, cx))
             .when(shape.alone, |card| card.child(skin.ring(self.card_edge(focused).opacity(clear), gpui_kit::px(1.0)).element()));
+        // The page and the address bar are both inside the box that has the key context `Browser`, in the bar's row as well (the head is over the card there), so that the keys of the Browser's
+        // own (`hard-reload`) are heard from either and from nowhere else.
         match in_row {
-            None => card.id(("pane", id)).absolute().left(px(rect.x)).top(px(rect.y)).w(px(rect.w)).h(px(rect.h)).into_any_element(),
+            None => card
+                .key_context(crate::keymap::table::BROWSER_CONTEXT)
+                .id(("pane", id))
+                .absolute()
+                .left(px(rect.x))
+                .top(px(rect.y))
+                .w(px(rect.w))
+                .h(px(rect.h))
+                .into_any_element(),
             // The head stands over the card, in the bar's row: the box that holds both is the row taller and begins at the window's top edge.
             Some(row) => div()
+                .key_context(crate::keymap::table::BROWSER_CONTEXT)
                 .id(("pane", id))
                 .absolute()
                 .left(px(rect.x))
