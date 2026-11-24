@@ -36,6 +36,7 @@ impl Workspace {
     pub(super) fn folders_in_place_of_find(&self, cx: &gpui_kit::App) -> bool {
         let Some(tab) = self.tabs.get(self.active) else { return false };
         !self.peek_takes_find()
+            && !self.page_find_is_open()
             && self.machine.is_none()
             && self.at_a_shell_prompt(tab.focused, cx)
             && self.panes.get(&tab.focused).is_some_and(|pane| pane.view.read(cx).find.is_none())

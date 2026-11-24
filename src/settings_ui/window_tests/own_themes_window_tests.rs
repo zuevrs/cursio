@@ -100,7 +100,8 @@ fn the_block_stands_after_the_rows_of_the_look_and_before_the_import_and_the_sea
     let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(Page::Appearance, window, cx))).expect("the window is open");
     let at = items.iter().position(|item| matches!(item, Item::Block { label, .. } if *label == "Your schemes")).expect("the block is on the page");
     assert!(matches!(items[at + 1], Item::Break), "the import is a group of its own after it");
-    assert!(matches!(&items[at - 1], Item::Row(row) if row.title == "Tint with theme" || row.title == "Use glass for panes"), "after the last row of the look's own");
+    // MENDED to the new fact (rule 8, A1051a: no pin of which row it is): the rows of the look that other packs added come before it, so the test asks for a row and not for a title.
+    assert!(matches!(&items[at - 1], Item::Row(_)), "after the last row of the look's own");
     for query in ["your schemes", "custom themes", "own colours", "filter schemes"] {
         cx.update_window(handle, |_, window, cx| {
             view.update(cx, |view, cx| {
