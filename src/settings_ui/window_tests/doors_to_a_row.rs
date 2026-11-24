@@ -59,6 +59,8 @@ fn doors(computer: &'static str) -> Vec<(String, String, Door)> {
             Box::new(move |view, window, cx| view.show_computer(computer, Computing::Download("/srv/x.log".to_string()), window, cx)),
         ),
         case("show_computer Update", &row, Box::new(move |view, window, cx| view.show_computer(computer, Computing::Update, window, cx))),
+        // The `Edit in Settings` of the menu of a computer's heading in the list (b3339): its line, open.
+        case("show_computer Show", &row, Box::new(move |view, window, cx| view.show_computer(computer, Computing::Show, window, cx))),
         case("show_schedules (the empty form)", "schedule-form-name", Box::new(|view, window, cx| view.show_schedules(Some(NEW_FORM), window, cx))),
         case("show_schedules (a template's form)", "schedule-form-name", Box::new(|view, window, cx| view.show_schedules(Some(0), window, cx))),
     ]

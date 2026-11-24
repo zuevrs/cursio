@@ -252,6 +252,11 @@ pub(super) struct SidebarState {
     pub(super) foot_pill: foot_filter::Pill,
     /// The glances that a key asks for: when each ends, and the timer that draws the window again then (`glance.rs`). In memory, never saved.
     pub(super) glances: super::glance::Glances,
+    /// The hole that the list opens for the tabs that are carried, and where it stands and goes (`list_gap.rs`): written when the list is drawn. In memory, never saved.
+    pub(super) list_gap: std::cell::RefCell<Option<super::list_gap::ListGap>>,
+    /// The tabs that were let go of last (a drop put them down, or a carry that was given up sent them home), and which let-go it was: their rows settle into their places
+    /// by a short fade that begins again for each let-go (`list_gap.rs`). In memory, never saved.
+    pub(super) settled: std::cell::RefCell<super::list_gap::Settled>,
 }
 
 /// What the list keeps of its plate from one frame to the next. The list is drawn through `&self`, so it is kept in cells. The strip of tabs keeps one the same way (`strip_moves.rs`).
@@ -365,6 +370,8 @@ impl SidebarState {
             foot: None,
             foot_pill: Default::default(),
             glances: Default::default(),
+            list_gap: std::cell::RefCell::new(None),
+            settled: Default::default(),
         }
     }
 
@@ -1323,7 +1330,7 @@ impl Workspace {
         // The agent and the model of the Thread that speaks for the tab, as one quiet line under the title, for `list_rows = "with_model"` (`model_rows.rs`).
         // The row keeps its height while the name is typed, as the list counted it.
         let model_line = self.side_model_line(row, cx);
-        let carried = DraggedTab { id, from: ix, label: SharedString::from(row.title.clone()) };
+        let carried = DraggedTab { id, from: ix, label: self.carried_label(id, &row.title) };
         let says = self.sidebar.says.clone();
         // A program that ended unseen has the quiet dot of what finished while nobody looked, where the agent has none to give.
         let status = model::status_of(row).or_else(|| row.idle.status());
@@ -1581,8 +1588,15 @@ impl Workspace {
             this.child(div().absolute().top_0().left_0().size_full().rounded(px(design::R_CONTROL)).shadow(design::focus_ring(&theme)))
         });
         let body = probe::named(body, move || format!("drop-tab-{ix}"));
+        // A row that was just let go of (dropped, or sent home) comes into its place by a short fade, which begins again for every let-go (`list_gap.rs`).
+        let settling = widgets::moves().then(|| self.sidebar.settled.borrow().serial_of(id, widgets::now())).flatten();
         let body = if widgets::moves() && self.arrived == Some(id) {
             body.with_animation(("side-arrives", id), Animation::new(widgets::FADE), |row, done| row.opacity(widgets::settle(done))).into_any_element()
+        } else if let Some(serial) = settling {
+            body.with_animation(("side-settles", id + (serial << 40)), Animation::new(widgets::FADE), |row, done| {
+                row.opacity(super::list_gap::SETTLE_FROM + (1.0 - super::list_gap::SETTLE_FROM) * widgets::settle(done))
+            })
+                .into_any_element()
         } else {
             body.into_any_element()
         };
@@ -1652,6 +1666,16 @@ impl Workspace {
                 .hover_tone(&theme, Tone::Ground)
                 .pressed_tone(&theme, Tone::Ground)
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.machine_heading_pressed(ix, cx)))
+                // A right press on the name of a computer that is not this Mac opens its menu (`computer_menu.rs`, b3339).
+                .when(chip.is_remote(), |this| {
+                    this.on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.open_computer_menu(ix, event.position, window, cx);
+                        }),
+                    )
+                })
                 .on_hover(move |now, _, cx| {
                     pointed.update(cx, |pointed, cx| {
                         if *pointed != *now {
@@ -1984,7 +2008,7 @@ impl Workspace {
         // What a carried tab would do where the pointer rests: the pill says it, and the rows show it.
         let hook = self.hook_now(cx);
         *self.sidebar.says.borrow_mut() = tab_hook::Says::of(hook.as_ref());
-        let looks = self.hook_looks(hook.as_ref(), cx);
+        let mut looks = self.hook_looks(hook.as_ref(), cx);
         // A pane carried over the list would have a tab of its own: the list holds a gap open before the row that the tab would stand before (`pane_place.rs`).
         self.forget_pane_place();
         let gap_at = self.pane_place.list_gap();
@@ -2026,6 +2050,17 @@ impl Workspace {
             // A fold that is on its way asks for the frame after this one: the rows that it puts away or brings back are drawn at the share they have now (`list_motion.rs`).
             if !shares.is_empty() {
                 window.request_animation_frame();
+            }
+            // The tabs that are carried are not in the list: a hole stands where a drop would put them, and the line of a move is not drawn where the hole shows the place (`list_gap.rs`).
+            let in_list = self.sidebar.scroll.bounds().contains(&window.mouse_position());
+            let holes = self.list_holes(&rows, &sections, hook.as_ref(), in_list, cx);
+            if let Some(holes) = &holes {
+                if holes.sliding {
+                    window.request_animation_frame();
+                }
+                if holes.covers {
+                    looks.iter_mut().for_each(|look| look.line = None);
+                }
             }
             // What the list draws for each computer that is not in front: its own rows under its heading (`computers.rs`).
             let fars: Vec<Option<computers::Far>> = (0..count).map(|ix| (count > 1 && ix != front).then(|| self.far_of(ix, cx))).collect();
@@ -2103,6 +2138,22 @@ impl Workspace {
                             if gap_at == Some(counted_rows) {
                                 want += pane_place::GAP;
                             }
+                            // The hole of the tabs that are carried stands over this row, and these rows are not in the list while they are carried (`list_gap.rs`).
+                            if let Some(holes) = &holes {
+                                let h = holes.height_at(&list_gap::HoleAt::Before(rows[*at].tab));
+                                if h > 0.0 {
+                                    if holes.is_live(&list_gap::HoleAt::Before(rows[*at].tab))
+                                        && let Some((tab, own)) = holes.front
+                                    {
+                                        front_at = Some((want - LIST_END, h));
+                                        front_row = Some((tab, Spot::new(want - LIST_END, own)));
+                                    }
+                                    want += h;
+                                }
+                                if holes.is_carried(rows[*at].tab) {
+                                    continue;
+                                }
+                            }
                             counted_rows += 1;
                             // The row and the lines of its busy panes under it are one thing to scroll to.
                             let own = self.side_row_height(&rows[*at], cx);
@@ -2117,6 +2168,20 @@ impl Workspace {
                             // A row that a fold is putting away or bringing back is as tall as the share of it that is listed now.
                             want += height * shares.get(at).copied().unwrap_or(1.0);
                             want += narrowing(Some(rows[*at].tab));
+                        }
+                        // The hole at the end of the group.
+                        if let Some(holes) = &holes {
+                            let slot = list_gap::HoleAt::EndOf(here.clone());
+                            let h = holes.height_at(&slot);
+                            if h > 0.0 {
+                                if holes.is_live(&slot)
+                                    && let Some((tab, own)) = holes.front
+                                {
+                                    front_at = Some((want - LIST_END, h));
+                                    front_row = Some((tab, Spot::new(want - LIST_END, own)));
+                                }
+                                want += h;
+                            }
                         }
                     }
                 }
@@ -2250,6 +2315,23 @@ impl Workspace {
                                 list.push(Self::place_gap(&theme));
                                 y += pane_place::GAP;
                             }
+                            // The hole of the tabs that are carried stands over this row, and these rows are not in the list while they are carried (`list_gap.rs`).
+                            if let Some(holes) = &holes {
+                                let slot = list_gap::HoleAt::Before(rows[*at].tab);
+                                let h = holes.height_at(&slot);
+                                if h > 0.0 {
+                                    if row_in_view(y, h, view_top, view_height) {
+                                        flush_spacer(&mut list, &mut spacer);
+                                        list.push(self.side_hole(h, holes.is_live(&slot), cx));
+                                    } else {
+                                        spacer += h;
+                                    }
+                                    y += h;
+                                }
+                                if holes.is_carried(rows[*at].tab) {
+                                    continue;
+                                }
+                            }
                             listed_rows += 1;
                             let top = y;
                             let height = self.side_row_height(&rows[*at], cx);
@@ -2311,6 +2393,20 @@ impl Workspace {
                                 y += h;
                             }
                         }
+                        // The hole at the end of the group.
+                        if let Some(holes) = &holes {
+                            let slot = list_gap::HoleAt::EndOf(here.clone());
+                            let h = holes.height_at(&slot);
+                            if h > 0.0 {
+                                if row_in_view(y, h, view_top, view_height) {
+                                    flush_spacer(&mut list, &mut spacer);
+                                    list.push(self.side_hole(h, holes.is_live(&slot), cx));
+                                } else {
+                                    spacer += h;
+                                }
+                                y += h;
+                            }
+                        }
                     }
                 }
                 // The end of the rows: the gap that a carried pane holds open after the last of them, and where this computer's stretch of the list ends (the last computer's goes on to the foot).
@@ -2337,8 +2433,9 @@ impl Workspace {
             }
             list
         } else {
-            // A list that is not drawn has no pointer on it.
+            // A list that is not drawn has no pointer on it, and no hole in it.
             self.sidebar.hold.away();
+            *self.sidebar.list_gap.borrow_mut() = None;
             self.pane_place.note_rows(pane_place::Rows::default());
             Vec::new()
         };

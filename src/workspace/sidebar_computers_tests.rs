@@ -91,6 +91,7 @@ fn listen(cx: &mut TestAppContext, view: &Entity<Workspace>) -> (Asked, gpui_kit
                 MachinesEvent::Closed(ix) => format!("closed {ix}"),
                 MachinesEvent::Browse => "browse".to_string(),
                 MachinesEvent::Reconnect(ix) => format!("reconnect {ix}"),
+                MachinesEvent::SetUp(ix) => format!("set up {ix}"),
             });
         })
     });

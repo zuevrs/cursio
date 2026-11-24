@@ -515,6 +515,15 @@ const ROWS: &[Row] = &[
         rate: Rate::Refresh,
         reason: "asked only while `foot_pill.wants_frame` says that the pill is on its way, which it is not at rest, with a stepped clock or where motion is not wanted; a pill that stands asks nothing",
     },
+    // A NEW row (b3346): the hole that a carried tab leaves in the vertical list glides to the place a drop would put the tab, and the rows give way as it goes.
+    Row {
+        file: "src/workspace/sidebar.rs",
+        calls: 1,
+        what: "the hole of a carried tab in the vertical list moves from one place to the next over about a third of a second, and the rows beside it give way",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "`Holes::sliding` is true only while the hole is on its way and motion is wanted (`ListGap::sliding`), never with a stepped clock; a carry that has come to rest, or no carry, asks nothing",
+    },
     Row {
         file: "src/workspace/split_motion.rs",
         calls: 1,

@@ -473,7 +473,8 @@ impl Workspace {
             // The gap of a carried tab is as wide as the tabs are while the strip fills, so it follows them as the window is made wider or narrower.
             let live_gap = self.tab_gap.clone().map(|mut gap| {
                 if let Some(width) = fill {
-                    gap.room = width;
+                    let count = gap.block.len() as f32;
+                    gap.room = width * count + tabs::GAP * (count - 1.0);
                 }
                 gap
             });
@@ -516,7 +517,7 @@ impl Workspace {
                 let carried = DraggedTab {
                     id: tab.id,
                     from: ix,
-                    label: SharedString::from(name.clone()),
+                    label: self.carried_label(tab.id, &name),
                 };
                 let leaves = self.float.panes(tab);
                 // Each pane has a card, which says what it is. The strip draws a stack of them for the tab, the card of the pane in front first and as many
@@ -823,7 +824,7 @@ impl Workspace {
                 // A tab that the gap of a carried tab just passed slides to its place (`tab_gap`); where motion is not wanted it is there.
                 let slide = live_gap
                     .as_ref()
-                    .filter(|gap| widgets::moves() && gap.carried != tab.id && gap.sliding(widgets::now()))
+                    .filter(|gap| widgets::moves() && !gap.has(tab.id) && gap.sliding(widgets::now()))
                     .map(|gap| (gap.offset(ix, tabs::GAP), u64::from(gap.changes)));
                 if let Some((offset, changes)) = slide.filter(|(offset, _)| *offset != 0.0) {
                     return tab_gap::slides(chip, offset, ("tab-slides", tab.id + (changes << 40)));
@@ -864,7 +865,7 @@ impl Workspace {
                 if let (tabs::Item::Tab(ix), Some(gap)) = (item, &gap)
                     && !gap.closing
                 {
-                    if *ix == gap.from {
+                    if gap.carries_place(*ix) {
                         continue;
                     }
                     if spacer_at.is_none() && gap.among_others(*ix) == gap.at {

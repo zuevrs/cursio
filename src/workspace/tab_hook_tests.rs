@@ -246,6 +246,24 @@ fn at_row(cx: &mut TestAppContext, world: &World, ix: usize, rel: f32) -> (f32, 
     (x + w * 0.5, y + h * rel)
 }
 
+/// Where the hole of the carry is drawn: a tab that is carried leaves its row, and its place is the hole, where a drop would put it (`list_gap.rs`).
+fn hole_of(cx: &mut TestAppContext, world: &World) -> [f32; 4] {
+    let spots = super::super::popover_kit::spots(cx, world.handle(), "side-hole");
+    *spots.get("side-hole").unwrap_or_else(|| panic!("no hole is drawn; what is: {:?}", spots.keys().collect::<Vec<_>>()))
+}
+
+/// The place `rel` down the hole, in the middle of its width.
+fn at_hole(cx: &mut TestAppContext, world: &World, rel: f32) -> (f32, f32) {
+    let [x, y, w, h] = hole_of(cx, world);
+    (x + w * 0.5, y + h * rel)
+}
+
+/// The clock goes past the glide of the hole (it is less than a hold), and the next frame has the rows where the glide ends.
+fn settle(cx: &mut TestAppContext, world: &World) {
+    widgets::advance_clock(Duration::from_millis(400));
+    cx.update_window(world.handle(), |_, window, cx| window.render_frame(cx)).unwrap();
+}
+
 fn press(cx: &mut TestAppContext, world: &World, (x, y): (f32, f32)) {
     cx.update_window(world.handle(), |_, window, cx| {
         let event = MouseDownEvent { button: MouseButton::Left, position: point(x, y), modifiers: Default::default(), click_count: 1, first_mouse: false };
@@ -345,26 +363,32 @@ fn over_a_manager_at_once_a_line_shows_where_the_tab_would_stand_and_the_pill_sa
     pick_up(cx, &world, 2);
     let lower = at_row(cx, &world, 0, 0.65);
     glide(cx, &world, lower);
-    assert_eq!(drawn(cx, &world, "side-line-"), vec!["side-line-0".to_string()], "the line is on the Manager's row");
+    // Mended for b3346: the hole that opens under the Manager's row is what shows where the tab would stand, so the line is not drawn there.
+    assert!(drawn(cx, &world, "side-line-").is_empty(), "the hole is the place, there is no line");
+    settle(cx, &world);
+    let (hole, row) = (hole_of(cx, &world), row_of(cx, &world, 0));
+    assert!(hole[1] >= row[1] + row[3] - 0.5, "the hole is under the Manager's row: {hole:?} under {row:?}");
     assert_eq!(pill(cx, &world), slug(&format!("Hold to add to {lead}")));
     assert!(drawn(cx, &world, "side-crown-lit-").is_empty(), "the row is not lit yet");
     assert!(matches!(hook_now(cx, &world), Some(Hook::Holds { after: true, line: true, .. })), "{:?}", hook_now(cx, &world));
 }
 
 #[gpui_kit::test]
-fn the_line_is_above_the_row_in_its_upper_half_and_under_it_in_the_lower(cx: &mut TestAppContext) {
+fn the_hole_is_above_the_row_in_its_upper_half_and_under_it_in_the_lower(cx: &mut TestAppContext) {
+    // Mended for b3346: the hole that the carried tab leaves is the place now, where the line was drawn. The pin of the line's thickness ("two points thick") is deleted
+    // with the line: it pinned a look of a line that is not drawn here any more.
     let world = world(cx, 9240);
     pick_up(cx, &world, 3);
     let upper = at_row(cx, &world, 1, 0.3);
     glide(cx, &world, upper);
-    let above = super::super::popover_kit::spots(cx, world.handle(), "side-line-")["side-line-1"];
-    let row = row_of(cx, &world, 1);
-    assert!(above[1] + above[3] <= row[1] + 0.5, "the line is above the row: {above:?} over {row:?}");
-    assert_eq!(above[3], 2.0, "two points thick");
+    settle(cx, &world);
+    let (above, row) = (hole_of(cx, &world), row_of(cx, &world, 1));
+    assert!(above[1] + above[3] <= row[1] + 0.5, "the hole is above the row: {above:?} over {row:?}");
     let lower = at_row(cx, &world, 1, 0.7);
     glide(cx, &world, lower);
-    let under = super::super::popover_kit::spots(cx, world.handle(), "side-line-")["side-line-1"];
-    assert!(under[1] >= row[1] + row[3] - 0.5, "the line is under the row: {under:?} under {row:?}");
+    settle(cx, &world);
+    let (under, row) = (hole_of(cx, &world), row_of(cx, &world, 1));
+    assert!(under[1] >= row[1] + row[3] - 0.5, "the hole is under the row: {under:?} under {row:?}");
 }
 
 #[gpui_kit::test]
@@ -391,8 +415,8 @@ fn a_pointer_that_moves_on_before_the_hold_is_over_does_not_have_it(cx: &mut Tes
     let middle = at_row(cx, &world, 0, 0.5);
     glide(cx, &world, middle);
     widgets::advance_clock(HOLD / 2);
-    // Into the next row, and back after the half of a hold: a new clock, and the half that went is not counted.
-    let next = at_row(cx, &world, 1, 0.5);
+    // Into the next place (the carried tab's own, which is the hole now, b3346), and back after the half of a hold: a new clock, and the half that went is not counted.
+    let next = at_hole(cx, &world, 0.5);
     glide(cx, &world, next);
     widgets::advance_clock(HOLD / 2 + Duration::from_millis(10));
     glide(cx, &world, middle);
@@ -406,7 +430,11 @@ fn over_a_shell_a_drop_moves_until_the_hold_and_then_the_pill_says_it_is_not_an_
     let upper = at_row(cx, &world, 3, 0.35);
     glide(cx, &world, upper);
     assert_eq!(pill(cx, &world), "move-here");
-    assert_eq!(drawn(cx, &world, "side-line-"), vec!["side-line-3".to_string()]);
+    // Mended for b3346: the hole opens above the shell's row, where the line was.
+    assert!(drawn(cx, &world, "side-line-").is_empty(), "the hole is the place, there is no line");
+    settle(cx, &world);
+    let (hole, row) = (hole_of(cx, &world), row_of(cx, &world, 3));
+    assert!(hole[1] + hole[3] <= row[1] + 0.5, "the hole is above the shell's row: {hole:?} over {row:?}");
     widgets::advance_clock(HOLD);
     cx.update_window(world.handle(), |_, window, cx| window.render_frame(cx)).unwrap();
     assert_eq!(pill(cx, &world), "not-an-agent");
@@ -434,7 +462,8 @@ fn over_an_agent_that_is_no_manager_the_hold_offers_to_make_it_one(cx: &mut Test
 fn over_the_carried_tab_itself_there_are_no_words_and_no_line(cx: &mut TestAppContext) {
     let world = world(cx, 9290);
     pick_up(cx, &world, 1);
-    let own = at_row(cx, &world, 1, 0.5);
+    // Mended for b3346: the carried tab's own place is the hole now, and a row that is carried is not drawn.
+    let own = at_hole(cx, &world, 0.5);
     glide(cx, &world, own);
     assert_eq!(pill(cx, &world), "plain");
     assert!(drawn(cx, &world, "side-line-").is_empty());
@@ -466,7 +495,11 @@ fn the_gap_at_the_edge_of_a_row_only_moves_even_when_the_pointer_has_stayed(cx: 
     let edge = at_row(cx, &world, 0, 0.05);
     glide(cx, &world, edge);
     assert_eq!(pill(cx, &world), "move-here");
-    assert_eq!(drawn(cx, &world, "side-line-"), vec!["side-line-0".to_string()]);
+    // Mended for b3346: the hole opens above the first row, where the line was.
+    assert!(drawn(cx, &world, "side-line-").is_empty(), "the hole is the place, there is no line");
+    settle(cx, &world);
+    let (hole, row) = (hole_of(cx, &world), row_of(cx, &world, 0));
+    assert!(hole[1] + hole[3] <= row[1] + 0.5, "the hole is above the first row: {hole:?} over {row:?}");
     widgets::advance_clock(HOLD * 2);
     cx.update_window(world.handle(), |_, window, cx| window.render_frame(cx)).unwrap();
     assert_eq!(pill(cx, &world), "move-here", "held in the gap, it is still a move");
@@ -498,10 +531,16 @@ fn the_pointer_that_leaves_the_rows_takes_the_words_and_the_line_away(cx: &mut T
     pick_up(cx, &world, 3);
     let upper = at_row(cx, &world, 1, 0.3);
     glide(cx, &world, upper);
-    assert_eq!(drawn(cx, &world, "side-line-").len(), 1);
+    // Mended for b3346: where a line was drawn, the hole opens above the row, and where the line went away the hole goes home to the place of the carried tab.
+    settle(cx, &world);
+    let (hole, row) = (hole_of(cx, &world), row_of(cx, &world, 1));
+    assert!(hole[1] + hole[3] <= row[1] + 0.5, "the hole is above the row: {hole:?} over {row:?}");
     glide(cx, &world, (900.0, 500.0));
+    settle(cx, &world);
     assert!(drawn(cx, &world, "side-line-").is_empty());
     assert_eq!(pill(cx, &world), "plain");
+    let (hole, last) = (hole_of(cx, &world), row_of(cx, &world, 2));
+    assert!(hole[1] >= last[1] + last[3] - 0.5, "the hole is back at the end of the list, where the carried tab stood: {hole:?} under {last:?}");
 }
 
 // The drop: a move, an add, a Manager made and an add, and what comes of the answer of the server.
@@ -509,7 +548,8 @@ fn the_pointer_that_leaves_the_rows_takes_the_words_and_the_line_away(cx: &mut T
 /// The tab at `from` is carried to `rel` down the row at `at`, rests there (`held`: until the hold is over) and is let go.
 fn drop_on(cx: &mut TestAppContext, world: &World, from: usize, at: usize, rel: f32, held: bool) {
     pick_up(cx, world, from);
-    let spot = at_row(cx, world, at, rel);
+    // The place of the carried tab itself is its hole (b3346): a row that is carried is not drawn.
+    let spot = if at == from { at_hole(cx, world, rel) } else { at_row(cx, world, at, rel) };
     glide(cx, world, spot);
     if held {
         widgets::advance_clock(HOLD);
@@ -740,7 +780,26 @@ fn a_drop_after_the_hold_over_an_agent_makes_it_a_manager_and_asks_the_server_to
 #[gpui_kit::test]
 fn a_drop_before_the_hold_over_an_agent_that_is_no_manager_only_moves_and_marks_nothing(cx: &mut TestAppContext) {
     let world = world(cx, 9530);
+    // Mended for b3346: the pointer comes down from the tab's own place and the hole stays above the agent's row while the pointer is in its middle, so the drop goes where
+    // the hole is (the tab's own place) and moves nothing; it marks nothing and asks nothing all the same.
     drop_on(cx, &world, 1, 2, 0.5, false);
+    assert!(!is_manager(cx, &world, world.plain));
+    assert_eq!(asking(cx, &world), None);
+    assert_eq!(order(cx, &world), vec![world.lead, world.codex, world.plain, world.shell]);
+}
+
+#[gpui_kit::test]
+fn a_drop_in_the_middle_of_an_agents_row_before_the_hold_goes_where_the_hole_stands(cx: &mut TestAppContext) {
+    let world = world(cx, 9990);
+    pick_up(cx, &world, 1);
+    // On to the top edge of the shell's row, which opens the hole there, under the agent's row; and back up into the middle of the agent's row.
+    let beyond = at_row(cx, &world, 3, 0.05);
+    glide(cx, &world, beyond);
+    settle(cx, &world);
+    let middle = at_row(cx, &world, 2, 0.5);
+    glide(cx, &world, middle);
+    // The row does not move from under the pointer and the hole stays under it: the drop puts the tab there, and makes no Manager.
+    release(cx, &world, middle);
     assert!(!is_manager(cx, &world, world.plain));
     assert_eq!(asking(cx, &world), None);
     assert_eq!(order(cx, &world), vec![world.lead, world.plain, world.codex, world.shell]);

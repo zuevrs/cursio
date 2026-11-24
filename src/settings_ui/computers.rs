@@ -248,6 +248,8 @@ pub enum Computing {
     Fetch,
     /// A file of it that was picked in the files of a project there, fetched: the form is shown, with the file in it.
     Download(String),
+    /// Its line, open: what the computer says of itself and what can be done to it (`Edit` of the menu of its heading in the list, b3339).
+    Show,
 }
 
 /// The part of a computer's row that is open under it.
@@ -1086,6 +1088,12 @@ impl SettingsView {
                 let focus = self.computers.path_here.read(cx).focus.clone();
                 window.focus(&focus, cx);
                 self.bring_into_sight(Page::Computers, "files-here");
+                cx.notify();
+            }
+            Computing::Show => {
+                // Its line is pressed open and the page is taken to it, and not to the field that adds a computer.
+                self.computers.unfolded.insert(name.to_string());
+                self.bring_into_sight(Page::Computers, format!("machine-row-{ix}"));
                 cx.notify();
             }
         }

@@ -16,16 +16,21 @@ pub(super) struct Gap {
     pub carried: u64,
     pub pinned: bool,
     pub from: usize,
+    /// The tabs that are carried with it as one block (`block_of`), each with the place it had in the row when they were taken up, in that order: the carried tab is one of them,
+    /// and the only one for a tab that is carried alone. None of them is in the row while the block is carried; the gap is as wide as they were together.
+    pub block: Vec<(u64, usize)>,
+    /// The places of the block whose chips have said how wide they were.
+    pub measured: Vec<usize>,
     /// The place in the row of the chip that the pointer is over: a drop on it puts the tab there (`drop_tab_on`).
     pub target: usize,
     /// How many of the OTHER tabs stand before the carried one if it were let go now: the place of the gap among them. It is `target` as
-    /// `tabs::clamp_move` makes it, for a pinned tab stays among the pinned and one that is not among the rest.
+    /// `tabs::block_at` makes it, for a pinned tab stays among the pinned and one that is not among the rest.
     pub at: usize,
     /// Where the gap was before its last change, which of the changes it was, and when it was: the tabs it passed slide from there.
     pub was: usize,
     pub changes: u32,
     pub since: Instant,
-    /// The width of the carried chip, in design points; 0 until the chip has said how wide it is.
+    /// The width of the carried chips, in design points, with the space of the row between them; 0 until the chips have said how wide they are.
     pub room: f32,
     /// The carry is over and the tab did not move: the gap goes back to where the tab was, then it is gone.
     pub closing: bool,
@@ -60,12 +65,70 @@ pub(super) enum Pull {
 impl Gap {
     pub(super) fn new(carried: u64, pinned: bool, from: usize, now: Instant) -> Gap {
         let run = CARRIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        Gap { carried, pinned, from, target: from, at: from, was: from, changes: 0, since: now, room: 0.0, closing: false, run, pointer: None, pulled: now, timer: false }
+        Gap {
+            carried,
+            pinned,
+            from,
+            block: vec![(carried, from)],
+            measured: Vec::new(),
+            target: from,
+            at: from,
+            was: from,
+            changes: 0,
+            since: now,
+            room: 0.0,
+            closing: false,
+            run,
+            pointer: None,
+            pulled: now,
+            timer: false,
+        }
     }
 
-    /// The pointer is over the chip at `target` in the row, `flags` saying which tabs are pinned. Whether the gap moved.
+    /// The gap of a block: `block` are the tabs carried together with the places they had (the carried tab among them), and the gap begins where the carried one stood among the others.
+    pub(super) fn carrying(mut self, block: Vec<(u64, usize)>) -> Gap {
+        if block.iter().any(|(id, _)| *id == self.carried) {
+            self.block = block;
+            self.at = self.home();
+            self.was = self.at;
+        }
+        self
+    }
+
+    /// Whether the tab `id` is one of those that are carried.
+    pub(super) fn has(&self, id: u64) -> bool {
+        self.block.iter().any(|(tab, _)| *tab == id)
+    }
+
+    /// Whether the chip at the place `ix` of the row is one that is carried.
+    pub(super) fn carries_place(&self, ix: usize) -> bool {
+        self.block.iter().any(|(_, at)| *at == ix)
+    }
+
+    /// Where the gap stands while the tabs are where they were: how many of the others are before the carried one.
+    fn home(&self) -> usize {
+        self.among_others(self.from)
+    }
+
+    /// The places the block had, in order.
+    fn places(&self) -> Vec<usize> {
+        self.block.iter().map(|(_, at)| *at).collect()
+    }
+
+    /// The carried chip at `ix` of the row says it was `width` design points wide: the gap is as wide as the chips were together, with `space` between them. Whether it was news.
+    pub(super) fn measure(&mut self, ix: usize, width: f32, space: f32) -> bool {
+        if !self.carries_place(ix) || self.measured.contains(&ix) {
+            return false;
+        }
+        self.room += width + if self.measured.is_empty() { 0.0 } else { space };
+        self.measured.push(ix);
+        true
+    }
+
+    /// The pointer is over the chip at `target` in the row, `flags` saying which tabs are pinned. Whether the gap moved. A tab carried forward stands after the chip it is let go on,
+    /// and one carried back before it, as a tab does alone; a block counts the others the same way (`tabs::block_at`).
     pub(super) fn aim(&mut self, target: usize, flags: &[bool], now: Instant) -> bool {
-        let at = tabs::clamp_move(flags, self.from, target);
+        let at = tabs::block_at(flags, &self.places(), target + usize::from(target > self.from));
         self.target = target;
         if at == self.at {
             return false;
@@ -80,11 +143,12 @@ impl Gap {
     /// The carry is over and the tab stands where it did: the gap goes back to its place. Whether there is anything to glide (a gap that
     /// never left it has none).
     pub(super) fn close(&mut self, now: Instant) -> bool {
-        if self.at == self.from {
+        let home = self.home();
+        if self.at == home {
             return false;
         }
         self.was = self.at;
-        self.at = self.from;
+        self.at = home;
         self.target = self.from;
         self.changes += 1;
         self.since = now;
@@ -97,9 +161,9 @@ impl Gap {
         self.changes > 0 && now.saturating_duration_since(self.since) < STRIP_GAP.time
     }
 
-    /// The place among the other tabs of the chip at `ix` in the row (the carried tab is not one of them).
+    /// The place among the other tabs of the chip at `ix` in the row (the carried tabs are not among them).
     pub(super) fn among_others(&self, ix: usize) -> usize {
-        ix - usize::from(ix > self.from)
+        ix - self.block.iter().filter(|(_, at)| *at < ix).count()
     }
 
     /// How far the chip at `ix` in the row stands from the place it is going to when the gap has just passed it, in design points: the width of
@@ -150,13 +214,15 @@ impl Workspace {
         let pinned = self.tabs[from].pinned;
         let fresh = !self.tab_gap.as_ref().is_some_and(|gap| gap.carried == carried && !gap.closing);
         if fresh {
-            self.tab_gap = Some(Gap::new(carried, pinned, from, now));
+            // The chosen tabs go with it as one block (`block_of`): their chips leave the row too, and the gap is as wide as they were together.
+            let block: Vec<(u64, usize)> =
+                self.block_of(carried).into_iter().filter_map(|id| self.tabs.iter().position(|tab| tab.id == id).map(|at| (id, at))).collect();
+            self.tab_gap = Some(Gap::new(carried, pinned, from, now).carrying(block));
             cx.notify();
         }
         let flags: Vec<bool> = self.tabs.iter().map(|tab| tab.pinned).collect();
         let Some(gap) = self.tab_gap.as_mut() else { return };
-        if ix == from && gap.room == 0.0 {
-            gap.room = crate::scale::design(width);
+        if gap.measure(ix, crate::scale::design(width), tabs::GAP) {
             cx.notify();
         }
         if inside && gap.aim(ix.min(self.tabs.len().saturating_sub(1)), &flags, now) {
@@ -252,7 +318,7 @@ impl Workspace {
             }
             return;
         }
-        let moved = self.tabs.iter().position(|tab| tab.id == gap.carried) != Some(gap.from);
+        let moved = gap.block.iter().any(|(id, at)| self.tabs.iter().position(|tab| tab.id == *id) != Some(*at));
         if moved || !widgets::moves() || !gap.close(now) {
             self.tab_gap = None;
         }

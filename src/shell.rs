@@ -816,8 +816,10 @@ impl Shell {
                     workspace: workspace.clone(),
                     _events: events,
                 };
-                self.machines
-                    .update(cx, |machines, cx| machines.set_status(name, Status::Ready, cx));
+                self.machines.update(cx, |machines, cx| {
+                    machines.set_by_hand(name, false, cx);
+                    machines.set_status(name, Status::Ready, cx);
+                });
                 // Its tabs are known now: the list of the window in front has them under the computer's heading.
                 self.publish_far_tabs(Some(ix), cx);
                 // A choice of a new tab's page that was aimed at this computer while it was being reached (`start_on`): the computer comes to the front and the tab is made in its window.
@@ -837,9 +839,14 @@ impl Shell {
             Err(error) => {
                 // A choice that waited for this computer is not started in another place: the computer is shown as it is.
                 let _ = self.far.take_start(name);
-                self.list[ix].slot = Slot::Failed(crate::remote::told(&error));
-                self.machines
-                    .update(cx, |machines, cx| machines.set_status(name, Status::Failed, cx));
+                let told = crate::remote::told(&error);
+                // Whether ssh has to ask a person something (a login, a host key never trusted): the menu of the computer's heading offers the line to type then (b3339).
+                let by_hand = crate::remote::needs_of(&told).is_some_and(crate::remote::Needs::asks_by_hand);
+                self.list[ix].slot = Slot::Failed(told);
+                self.machines.update(cx, |machines, cx| {
+                    machines.set_by_hand(name, by_hand, cx);
+                    machines.set_status(name, Status::Failed, cx);
+                });
             }
         }
         // The ports that it was asked to forward are made while it is open.
@@ -1032,13 +1039,23 @@ impl Shell {
             MachinesEvent::Selected(ix) => self.select(*ix, window, cx),
             MachinesEvent::Closed(ix) => self.close_machine(*ix, window, cx),
             MachinesEvent::Browse => self.browse(window, cx),
-            MachinesEvent::Reconnect(ix) => {
-                if let Some(Slot::Ready { workspace, .. }) = self.list.get(*ix).map(|machine| &machine.slot) {
-                    workspace.update(cx, |workspace, cx| workspace.reconnect_now(cx));
-                }
-            }
+            MachinesEvent::Reconnect(ix) => match self.list.get(*ix).map(|machine| &machine.slot) {
+                Some(Slot::Ready { workspace, .. }) => workspace.update(cx, |workspace, cx| workspace.reconnect_now(cx)),
+                // A computer that could not be reached the first time has no window to nudge: the try is made again, where the person is (the menu of its heading, b3339).
+                Some(Slot::Failed(_)) => self.retry(*ix, window, cx),
+                _ => {}
+            },
             MachinesEvent::OpenTab { machine, tab } => self.open_tab_of(*machine, *tab, window, cx),
+            MachinesEvent::SetUp(ix) => self.set_up_machine(*ix, window, cx),
         }
+    }
+
+    /// The line that logs in to the computer at `ix` by hand is typed into a new Terminal tab of this Mac, which is brought to the front so that it is seen: ssh asks
+    /// there what it needs, and the Return is the person's (the same line as the `Set up in a Terminal tab` of the Computers page, `remote::setup_line`).
+    fn set_up_machine(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(line) = self.list.get(ix).and_then(|machine| machine.spec.as_ref()).and_then(crate::remote::setup_line) else { return };
+        self.select(0, window, cx);
+        self.local().update(cx, |workspace, cx| workspace.open_tab_with(line, false, window, cx));
     }
 
     fn on_workspace(

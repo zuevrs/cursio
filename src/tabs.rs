@@ -757,6 +757,32 @@ pub fn can_step(pinned: &[bool], ix: usize, step: isize) -> bool {
     ix.checked_add_signed(step).filter(|to| *to < pinned.len()).is_some_and(|to| clamp_move(pinned, ix, to) != ix)
 }
 
+/// How many of the tabs that are not in `block` (the places of the tabs carried together) stand before the boundary `boundary`: the line between the tab at `boundary - 1`
+/// and the one at `boundary`, which is 0 before the first tab and the number of tabs after the last.
+pub fn others_before(block: &[usize], boundary: usize) -> usize {
+    boundary - block.iter().filter(|ix| **ix < boundary).count()
+}
+
+/// Where a block of tabs lands when it is let go at the boundary `boundary` (`others_before`): how many of the tabs that stay stand before it. The block is all of one kind (a
+/// pinned tab is carried with the pinned ones that are chosen, and any other with the rest), so it stays among its kind as one tab does (`clamp_move`): a block of pinned tabs
+/// lands after the last pinned tab that stays at the latest, and one of the rest after it at the earliest.
+pub fn block_at(pinned: &[bool], block: &[usize], boundary: usize) -> usize {
+    let at = others_before(block, boundary);
+    let fixed = pinned.iter().enumerate().filter(|(ix, pinned)| **pinned && !block.contains(ix)).count();
+    if block.first().is_some_and(|first| pinned.get(*first).copied().unwrap_or(false)) { at.min(fixed) } else { at.max(fixed) }
+}
+
+/// The order of `len` tabs once the block (their places, in any order) stands after `at` of the others: the old place of each tab, in the new order. The block keeps the
+/// order that its tabs had, and so do the others.
+pub fn block_order(len: usize, block: &[usize], at: usize) -> Vec<usize> {
+    let mut block: Vec<usize> = block.iter().copied().filter(|ix| *ix < len).collect();
+    block.sort_unstable();
+    block.dedup();
+    let others: Vec<usize> = (0..len).filter(|ix| !block.contains(ix)).collect();
+    let at = at.min(others.len());
+    others[..at].iter().chain(block.iter()).chain(others[at..].iter()).copied().collect()
+}
+
 /// Where a new tab of `project` goes: after the last tab of that project among those that are not pinned. The pinned
 /// are the first of the row and no new tab is put among them.
 pub fn place_new(pinned: &[bool], projects: &[Option<&Path>], project: Option<&Path>) -> usize {
@@ -1761,3 +1787,6 @@ mod edge_tests;
 // Where a pane that is carried to the strip or the list puts its tab: on a tab, or at a place between tabs.
 #[cfg(test)]
 mod pane_drop_tests;
+// Tabs that are carried together as one block (the marked ones when one of them is dragged): where the block lands, and the order it makes (`b3347`).
+#[cfg(test)]
+mod block_tests;

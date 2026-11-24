@@ -129,6 +129,9 @@ pub enum MachinesEvent {
     /// A row of the computer at this position was pressed in the list of tabs: that computer comes to the front and the tab with this
     /// number is gone to (`build131_tab_list_computers_and_eye`: the list has the rows of every computer under its heading).
     OpenTab { machine: usize, tab: u64 },
+    /// The computer at this position is to be logged in to by hand: the line that does it is typed into a new Terminal tab of this Mac, where ssh
+    /// can ask what it needs (`b3339`, the menu of a computer's heading).
+    SetUp(usize),
 }
 
 impl EventEmitter<MachinesEvent> for Machines {}
@@ -149,6 +152,10 @@ pub struct Machines {
     /// The computers whose heading is folded in the list of tabs: their rows are put away but what waits. In memory, for this run: each
     /// computer's window keeps a fold of its own, and a computer's fold that went with the window in front would change with it.
     folded: Vec<SharedString>,
+    /// The computers that could not be reached the first time because ssh has to ask something of a person (`Needs::asks_by_hand`: a login, a host
+    /// key that was never trusted). Their status is `Failed`, which says nothing of why, and the menu of the heading offers the one thing that mends
+    /// those: the ssh line, typed into a Terminal tab (`b3339`). In memory, by name.
+    by_hand: Vec<SharedString>,
 }
 
 /// What the chip of a computer that does not answer says, and what its button is called.
@@ -169,6 +176,7 @@ impl Machines {
             quiet: Vec::new(),
             tabs: HashMap::new(),
             folded: Vec::new(),
+            by_hand: Vec::new(),
         }
     }
 
@@ -234,6 +242,31 @@ impl Machines {
             self.quiet.retain(|held| held.as_ref() != name);
         }
         cx.notify();
+    }
+
+    /// Whether the computer called `name` could not be reached because ssh has to ask a person something (a login, a host key never trusted).
+    pub fn is_by_hand(&self, name: &str) -> bool {
+        self.by_hand.iter().any(|held| held.as_ref() == name)
+    }
+
+    /// The shell says why the computer called `name` could not be reached, or that it was reached.
+    pub fn set_by_hand(&mut self, name: &str, by_hand: bool, cx: &mut Context<Self>) {
+        if self.is_by_hand(name) == by_hand {
+            return;
+        }
+        if by_hand {
+            self.by_hand.push(SharedString::from(name.to_string()));
+        } else {
+            self.by_hand.retain(|held| held.as_ref() != name);
+        }
+        cx.notify();
+    }
+
+    /// The computer at `ix` is to be logged in to by hand, in a Terminal tab: the shell types the line there.
+    pub fn set_up(&mut self, ix: usize, cx: &mut Context<Self>) {
+        if ix < self.chips.len() && self.chips[ix].is_remote() {
+            cx.emit(MachinesEvent::SetUp(ix));
+        }
     }
 
     pub fn position(&self, name: &str) -> Option<usize> {
@@ -310,6 +343,7 @@ impl Machines {
         crate::forward::stop_machine(removed.name.as_ref());
         self.tabs.remove(removed.name.as_ref());
         self.folded.retain(|folded| *folded != removed.name);
+        self.by_hand.retain(|held| *held != removed.name);
         if self.active > ix {
             self.active -= 1;
         } else if self.active == ix {
