@@ -1135,10 +1135,17 @@ impl ChatView {
                     _ => None,
                 })
             });
-            if let Some(queued_text) = first_waiting
-                && self.tell(&chat::Input::SendNow { at: 0, text: queued_text }, cx)
-            {
-                cx.notify();
+            match first_waiting {
+                Some(queued_text) => {
+                    if self.tell(&chat::Input::SendNow { at: 0, text: queued_text }, cx) {
+                        cx.notify();
+                    }
+                }
+                // Nothing to send and nothing that waits: Command and Return is `Keep all` of the card at the end of the turn that ended (b3611). Return alone is not it.
+                None if key == send_ways::SendKey::Command => {
+                    self.keep_last_turn(cx);
+                }
+                None => {}
             }
             return;
         }

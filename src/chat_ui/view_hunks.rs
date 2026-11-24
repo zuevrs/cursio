@@ -718,6 +718,28 @@ impl ChatView {
         cx.notify();
     }
 
+    /// Command and Return on an empty field keeps all the changes of the turn that ended last (b3611): the key of `Keep all` on the card at the end of it, the one card that the field is
+    /// in reach of. It keeps nothing while a turn is at work or a question waits, when another turn has begun since (that card is an older one), when the turn changed no file, or when
+    /// what it changed was kept or put back already, and it says nothing to the agent. Whether it kept.
+    pub(super) fn keep_last_turn(&mut self, cx: &mut Context<Self>) -> bool {
+        let last = self.terminal.read(cx).chat().and_then(|log| {
+            if log.asked().is_some() || log.working.is_some() {
+                return None;
+            }
+            let footer = log.items.iter().rposition(|item| matches!(item, Item::Footer { .. }))?;
+            if log.items[footer + 1..].iter().any(|item| matches!(item, Item::User { queued: false, .. })) {
+                return None;
+            }
+            (!turn_edits(&log.items, footer, &govern::folder_of(&log.cwd)).is_empty()).then_some(footer)
+        });
+        let Some(footer) = last else { return false };
+        if self.turn_change_state(footer) != chat_tools::HunkState::Pending || undo::footer_undone_in(self, footer, cx) {
+            return false;
+        }
+        self.keep_turn_changes(footer, cx);
+        true
+    }
+
     pub(crate) fn revert_turn_changes(&mut self, footer_ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         if undo::footer_undone_in(self, footer_ix, cx) {
             return;
