@@ -140,9 +140,12 @@ fn powershell_gets_a_file_and_a_line_for_the_profile_and_nothing_is_written_into
 
 #[test]
 fn a_powershell_that_runs_the_script_offers_what_bash_does() {
+    // After `hooks` the verbs are offered, and then the agents that have hooks, as the cards say (`hook_agents`, read against the script of bash by `agents_tests`): a list of them that is written out here went
+    // stale when four cards gained hooks, and this test runs only where a PowerShell is.
+    let after_hooks: Vec<&str> = ["install", "uninstall", "status", "look"].into_iter().chain(hook_agents().iter().copied()).collect();
     let cases: &[(&str, &[&str])] = &[
         ("cursio ho", &["hooks"]),
-        ("cursio hooks ", &["install", "uninstall", "status", "look", "claude", "codex", "gemini", "cursor", "grok", "pi", "opencode", "dsh"]),
+        ("cursio hooks ", &after_hooks),
         ("cursio hooks install c", &["claude", "codex", "cursor"]),
         ("cursio hooks install claude --d", &["--dry-run"]),
         ("cursio worktree n", &["new"]),
