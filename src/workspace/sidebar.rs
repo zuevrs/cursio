@@ -164,6 +164,8 @@ pub(super) enum TabDo {
     MoveForward,
     /// Make the folder that was made for the tab's Thread a project (`scratch_threads`): a line only a tab with such a folder has.
     TurnIntoProject,
+    /// Put the whole tab into the tab in front (`tab_merge.rs`, b3319): a line every tab has but the one in front.
+    MergeIntoFront,
 }
 
 /// What the window keeps of the sidebar.
@@ -410,7 +412,7 @@ fn tab_menu_icon(what: TabDo) -> &'static str {
         TabDo::Close | TabDo::CloseOthers | TabDo::CloseAfter => assets::CLOSE,
         TabDo::Hook => assets::CROWN,
         TabDo::Mute | TabDo::Unmute => assets::BELL_OFF,
-        TabDo::Beside => assets::SPLIT_RIGHT,
+        TabDo::Beside | TabDo::MergeIntoFront => assets::SPLIT_RIGHT,
         TabDo::MoveBack => assets::ARROW_LEFT,
         TabDo::MoveForward => assets::ARROW_RIGHT,
     }
@@ -562,6 +564,16 @@ pub(super) fn tab_menu_lines(
     let at = items.iter().position(|(_, _, what)| matches!(what, TabDo::Mute | TabDo::Unmute)).map_or(items.len(), |at| at + 1);
     let mut lines: Vec<(&'static str, &'static str, TabDo, bool)> = items.into_iter().map(|(label, key, what)| (label, key, what, true)).collect();
     lines.splice(at..at, move_lines(by_list, back, forward));
+    lines
+}
+
+/// The line of the menu of a tab that puts the whole tab into the tab in front (`can`: it is another tab than the one in front): after the two lines that move it, where the lines that say
+/// where the tab stands end. It is Rex Beta's `Move into Current Tab`; the offer over the panes while a tab is carried does the same (`tab_merge.rs`).
+pub(super) fn with_merge_line(mut lines: Vec<(&'static str, &'static str, TabDo, bool)>, can: bool) -> Vec<(&'static str, &'static str, TabDo, bool)> {
+    if can {
+        let at = lines.iter().position(|(_, _, what, _)| *what == TabDo::MoveForward).map_or(lines.len(), |at| at + 1);
+        lines.insert(at, (tr!("Move into current tab"), "into-front", TabDo::MergeIntoFront, true));
+    }
     lines
 }
 
@@ -2660,7 +2672,7 @@ impl Workspace {
         // The lines that move the tab are up and down where the tabs are in the list, left and right along the strip; a tab with no place to go that way has the line, and it is not pressed.
         let by_list = self.listed_tabs(window, cx).is_some();
         let (back, forward) = self.tab_can_move(ix, by_list, cx);
-        let items = tab_menu_lines(items, by_list, back, forward);
+        let items = with_merge_line(tab_menu_lines(items, by_list, back, forward), self.can_merge_into_front(ix));
         // The colour of the tab is the mark of the pane in front of it: what is chosen now, and the line that the row of colours follows.
         let tint = self.panes.get(&tab_now.focused).and_then(|pane| pane.mark.tint);
         let colour_after = if items.iter().any(|(_, _, what, _)| *what == TabDo::Hook) { TabDo::Hook } else { TabDo::Mark };
@@ -3120,6 +3132,7 @@ impl Workspace {
             TabDo::MoveBack => self.move_tab_by(ix, -1, window, cx),
             TabDo::MoveForward => self.move_tab_by(ix, 1, window, cx),
             TabDo::TurnIntoProject => self.turn_into_project(tab, cx),
+            TabDo::MergeIntoFront => self.merge_tab_into_front(tab, window, cx),
         }
         cx.notify();
     }

@@ -151,6 +151,8 @@ impl Workspace {
             strip_pass: Default::default(),
             strip_expanded: false,
             arrived: None,
+            landing: None,
+            announcing: Default::default(),
             closed: if persist { state.closed_tabs.iter().take(tabs::CLOSED_KEPT).cloned().collect() } else { Vec::new() },
             closing_pinned: Default::default(),
             closing_project: Default::default(),

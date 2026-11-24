@@ -12,6 +12,23 @@ const MARK: f32 = 20.0;
 /// The most the card is wide: a long name is cut with an ellipsis.
 const MOST_W: f32 = 240.0;
 
+thread_local! {
+    /// Where the card was laid out in its last frame, in design points: the box that the plate of a landing sets out from (`strip_landing.rs`). A window is one thread, so one card is seen at a time.
+    static LAST_BOX: std::cell::Cell<Option<crate::layout::Rect>> = const { std::cell::Cell::new(None) };
+}
+
+/// The card was laid out at `bounds` (the window's points).
+fn note_box(bounds: gpui_kit::Bounds<gpui_kit::Pixels>) {
+    let design = |real: gpui_kit::Pixels| crate::scale::design(f32::from(real));
+    let seen = crate::layout::Rect::new(design(bounds.origin.x), design(bounds.origin.y), design(bounds.size.width), design(bounds.size.height));
+    LAST_BOX.with(|last| last.set(Some(seen)));
+}
+
+/// Where the card was when it was last drawn, and no more than once: the drop that makes a tab of the pane reads it.
+pub(in crate::workspace) fn take_box() -> Option<crate::layout::Rect> {
+    LAST_BOX.with(std::cell::Cell::take)
+}
+
 /// The mark of a pane as the rail draws it (without the dot of how it stands: a ghost says what is carried, not how it is).
 struct GhostMark {
     tint: widgets::Tint,
@@ -28,6 +45,13 @@ pub(in crate::workspace) struct PaneGhost {
 impl PaneGhost {
     fn new(label: SharedString, mark: Option<GhostMark>, theme: Theme) -> Self {
         PaneGhost { label, mark, theme }
+    }
+}
+
+impl Drop for PaneGhost {
+    /// A card that is gone leaves no box behind: a later drop that never had a card must not land from the place of an old one.
+    fn drop(&mut self) {
+        let _ = LAST_BOX.try_with(|last| last.set(None));
     }
 }
 
@@ -53,7 +77,9 @@ impl Render for PaneGhost {
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .children(tile)
-                .child(div().min_w_0().overflow_hidden().text_ellipsis().child(self.label.clone())),
+                .child(div().min_w_0().overflow_hidden().text_ellipsis().child(self.label.clone()))
+                // Says where the card is drawn, for the plate that comes down from it when it is let go on the strip.
+                .child(canvas(|bounds, _, _| note_box(bounds), |_, _, _, _| {}).absolute().top_0().left_0().size_full()),
             || "park-ghost".to_string(),
         )
     }

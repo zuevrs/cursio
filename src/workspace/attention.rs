@@ -200,7 +200,7 @@ impl Workspace {
     }
 
     /// The first half of `attend`: a pane that nobody watches is marked for a look, and a tab behind whose agent ended its turn or asked hops once,
-    /// if the person asked for that (`tab_bounce`). Whether the pane is watched is given back.
+    /// if the person asked for that (`tab_bounce`), and says what the agent asks, if the person asked for that too (`tab_words`). Whether the pane is watched is given back.
     fn mark_for_a_look(&mut self, id: PaneId, kind: Kind, window: &Window, cx: &mut Context<Self>) -> bool {
         let watched = self.watched(id, window);
         if !watched {
@@ -210,6 +210,7 @@ impl Workspace {
             self.report_attention(cx);
         }
         self.bounce_tab(id, kind, window, cx);
+        self.announce_on_tab(id, kind, window, cx);
         watched
     }
 

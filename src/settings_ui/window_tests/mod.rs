@@ -694,3 +694,5 @@ mod project_order_row;
 mod trail_style_row;
 // The row `Bold and italic` after `Thinner text`: which of the two faces a program's text is drawn in (b3496).
 mod font_bold_italic_row;
+// The row `Words on tabs` of the Rail page (b3318): a press picks `tab_words`, the readout says how it stands, and the search finds the row.
+mod tab_words;

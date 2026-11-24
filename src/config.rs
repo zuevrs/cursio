@@ -5267,6 +5267,9 @@ pub struct Config {
     /// Whether a tab draws the mark of how its agent stands, the dot at the corner of its card and the turning dots of a tab at work (`tab_status`, b3179, Rex Beta's `Show activity in tabs`;
     /// `notify::marks::keep_on_tab`). On unless the file says `false`, as a tab has always drawn it. The head of a pane and the rail are no tabs and keep their marks.
     pub tab_status: bool,
+    /// Whether the tabs of the strip along the top say in words how their agents stand (his A1065, b3317 and b3318; `workspace/tab_words.rs`, `tab_announce.rs`): a capsule after the title with the word of the
+    /// state, and, for a tab that is not in front, the line its agent waits with in the place of the title for five seconds when it starts to wait, in the window the person is in. Off unless the file says on.
+    pub tab_words: bool,
     /// `classic` or `glass`: which of the two looks of the window is worn. A file that does not say it is read from `glass`; `glass` is kept
     /// equal to it, so the older key still works in both directions. A file with neither key: `InterfaceStyle::UNTIL_SAID` (`glass`) in a person's own window and `classic` in a window that
     /// a script drives and in a unit test (`persons_own_window`).
@@ -5617,6 +5620,7 @@ impl Default for Config {
             tab_numbers: false,
             tab_bounce: false,
             tab_status: true,
+            tab_words: false,
             interface_style: InterfaceStyle::unsaid(),
             glass_amount: GlassAmount::default(),
             pane_glass: false,
@@ -6488,6 +6492,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # pane keeps its own mark. The palette's "Hide Activity in Tabs" and "Show Activity in Tabs" and Settings, Appearance,
 # "Show activity in tabs" write this.
 # tab_status = true
+# Whether the tabs of the strip say in words how their agents stand: a capsule after the tab's name with the word (Working,
+# Needs you, Done), and, when the agent of a tab that is not in front starts to wait for you, the line it waits with in the
+# place of the tab's name for five seconds, in the window you are in (a line the same pane told less than thirty seconds
+# ago is not told again). Off: the tabs show their names and their marks. Settings, Rail, Words on tabs.
+# tab_words = false
 
 # "vertical" or "horizontal": where the tabs are. "vertical" is the list down the left side of the window, where each tab
 # says how its agent is; "horizontal" is a strip of tabs along the top. Without this key a window of your own has the list.
@@ -11724,3 +11733,7 @@ mod trail_style_tests;
 // `bold_italic`: which of the bold and italic faces a pane draws a program's text in.
 #[cfg(test)]
 mod bold_italic_tests;
+
+// `tab_words` (his A1065, b3317 and b3318): the words that the tabs say, the word of how an agent stands and the line it waits with.
+#[cfg(test)]
+mod tab_words_keys_tests;
