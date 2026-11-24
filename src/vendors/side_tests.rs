@@ -117,6 +117,14 @@ fn what_a_fork_of_a_session_at_work_holds_is_said_for_each_agent_and_none_is_sai
             assert!(said.contains(".rs") || said.contains(".py"), "{}: a fork that was seen names the file it was seen in: {said}", card.key);
         }
     }
-    // No agent's fork of a turn that has not ended was read here; the day one is, its card says `seen:` and this pin is mended over the line.
-    assert!(VendorId::ALL.iter().filter_map(|vendor| vendor.spec().side).all(|way| way.at_work == AT_WORK_NOT_SEEN));
+    // MENDED to the new fact (b2430), over the line: omp's card says what its own code does (its copy of the session's file leaves out the row that was being written, `acp/omp_copy.rs`),
+    // and it is the one that says it. No agent's own fork of a turn that has not ended was read here; the day one is, its card says `seen:` and this pin is mended again.
+    for vendor in VendorId::ALL {
+        let Some(way) = vendor.spec().side else { continue };
+        if vendor == VendorId::Omp {
+            assert!(way.at_work.starts_with("seen:") && way.at_work.contains("omp_copy.rs") && way.at_work.contains("left out"), "{}", way.at_work);
+        } else {
+            assert_eq!(way.at_work, AT_WORK_NOT_SEEN, "{}: no fork of a turn at work was read for it", vendor.spec().key);
+        }
+    }
 }

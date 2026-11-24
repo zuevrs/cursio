@@ -46,7 +46,7 @@ pub struct SideWay {
 /// No words are added to the line of a side: the agent's mode is what holds it to reading.
 pub const NO_FLAGS: &[&str] = &[];
 
-/// What every card says of a fork of a session at work, until one is seen: no agent's fork was read here, only asked for.
+/// What a card says of a fork of a session at work until one is seen (`SideWay::seen_at_work`): no agent's fork was read here, only asked for.
 pub const AT_WORK_NOT_SEEN: &str = "not seen: Cursio forks the whole session by its id and names no entry, and no agent's answer for a turn that has not ended was read";
 
 /// The card of an agent that has no read-only mode, so that it is not offered a side.
@@ -62,5 +62,10 @@ impl SideWay {
     /// The same way, with `flags` added to the line of the side (see `SideWay::flags`).
     pub const fn with_flags(self, flags: &'static [&'static str]) -> SideWay {
         SideWay { flags, ..self }
+    }
+
+    /// The same way, with what a fork of a session at work holds said from code that was read (`SideWay::at_work`): a line that begins `seen:` and names the file it was seen in.
+    pub const fn seen_at_work(self, at_work: &'static str) -> SideWay {
+        SideWay { at_work, ..self }
     }
 }

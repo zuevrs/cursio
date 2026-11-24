@@ -148,7 +148,9 @@ pub const SPEC: VendorSpec = VendorSpec {
             "chat_options.rs, fixtures::omp_non_reasoning and omp_reasoning (the mode `plan` of `omp acp`); over `omp --mode rpc` `--no-tools --no-extensions` of omp's own `--help`",
             Some("over `omp --mode rpc` a side runs with no tools and no extensions and is told the mode `plan` by Cursio, not by omp; only a real omp can prove that it then changes nothing"),
         )
-        .with_flags(&["--no-tools", "--no-extensions"]),
+        .with_flags(&["--no-tools", "--no-extensions"])
+        // Read from Cursio's own code, not from a run of omp: the side is a copy of the session's FILE made when the side opens, and a row that is being written is left out whole.
+        .seen_at_work("seen: omp's side is a copy of the session's file made when the side opens, and the row that is being written is left out whole (acp/omp_copy.rs), so what the agent is writing is not in it"),
     ),
     // `omp acp` says `loadSession` and `sessionCapabilities.resume` (`traces/omp`), and omp's session files are read by `sessions`.
     wake: super::wake::Wake::Load,
