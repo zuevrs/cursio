@@ -585,7 +585,7 @@ impl ChatView {
         let Some((ask, ix)) = self.ask_now(cx) else { return };
         let spec = self.ask_spec(&ask, ix, cx);
         let words = self.ask.field.read(cx).text().to_string();
-        if self.ask.of == Some(place_of(&ask)) && self.ask.draft.can_send(&spec, &words) {
+        if self.ask.of == Some(place_of(&ask)) && self.ask.draft.has_answer(&spec, &words) {
             self.ask_act(Act::Send, window, cx);
         }
     }
@@ -1003,7 +1003,7 @@ impl ChatView {
                 true
             }
             "enter" if in_field && !modifiers.shift => {
-                if self.ask.draft.can_send(&spec, &words) {
+                if self.ask.draft.has_answer(&spec, &words) {
                     self.ask_act(Act::Send, window, cx);
                 }
                 true
@@ -1032,13 +1032,13 @@ impl ChatView {
                 match &spec.foot {
                     Foot::Permit { .. } => self.permit_press(&spec, event.is_held, window, cx),
                     Foot::Pick => {
-                        if !self.ask.draft.can_send(&spec, &words) && !spec.multi {
+                        if !self.ask.draft.has_answer(&spec, &words) && !spec.multi {
                             // The keyboard is on a row and none is picked: Enter picks it.
                             if let Some(at) = self.ask.draft.cursor {
                                 self.ask.draft.press(&spec, at);
                             }
                         }
-                        if self.ask.draft.can_send(&spec, &words) {
+                        if self.ask.draft.has_answer(&spec, &words) {
                             self.ask_act(Act::Send, window, cx);
                         }
                     }

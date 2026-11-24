@@ -451,7 +451,7 @@ impl Draft {
     /// last that is answered (kept before, or picked now). A card whose answer went takes no step.
     pub fn pages(&self, spec: &Spec, words: &str) -> Option<Pages> {
         let (at, of) = spec.pager()?;
-        Some(Pages { back: !self.sent && at > 0, on: at + 1 < of && self.can_send(spec, words) })
+        Some(Pages { back: !self.sent && at > 0, on: at + 1 < of && self.has_answer(spec, words) })
     }
 
     /// What is picked and written, as a question that is left for another keeps it: the rows in the order of the list, and the words when
@@ -550,8 +550,9 @@ impl Draft {
         }
     }
 
-    /// Whether `Continue` can send what there is: a row is picked, or words are written for the row that says so.
-    pub fn can_send(&self, spec: &Spec, words: &str) -> bool {
+    /// Whether there is an answer to send: a row is picked, or words are written for the row that says so. What the keys send (Return) wants this, so that
+    /// a stray Return on a card with nothing ticked sends nothing; the button can send more (`can_send`).
+    pub fn has_answer(&self, spec: &Spec, words: &str) -> bool {
         if self.sent || spec.permits() {
             return false;
         }
@@ -561,6 +562,13 @@ impl Draft {
             return words;
         }
         !self.picks.is_empty() || (self.other && words)
+    }
+
+    /// Whether `Continue` can send what there is: an answer (`has_answer`), or, on a question where several rows may be ticked, none of them. A person who ticks
+    /// nothing and goes on has said that none of these fits, which is an answer that an agent can use, and a button that stayed dead said nothing of that and left
+    /// only Skip. A question of one is never sent with nothing picked, and a card that went, a permission and a line to write are as they were.
+    pub fn can_send(&self, spec: &Spec, words: &str) -> bool {
+        self.has_answer(spec, words) || (spec.multi && !self.sent && !spec.permits() && !spec.rows.is_empty())
     }
 
     /// What `Continue` sends, from what is picked and what is written. Nothing when there is nothing to send.
@@ -2335,6 +2343,30 @@ mod tests {
         assert_eq!(draft.reply(&spec, ""), None);
         // Words written for a row that was not picked are not an answer either.
         assert!(!draft.can_send(&spec, "something else"));
+    }
+
+    #[test]
+    fn several_choices_with_nothing_ticked_are_sent_as_none_by_the_button_and_never_by_a_key() {
+        let several = spec(&["docs", "tests"], true, true);
+        let mut draft = Draft::default();
+        assert!(draft.can_send(&several, "") && !draft.has_answer(&several, ""), "the button can send it, and the keys have no answer to send");
+        assert_eq!(draft.reply(&several, ""), Some(Reply::Many(Vec::new(), None)), "the answer is the empty list");
+        // Words for a row of their own that is not ticked are no answer: it is still none.
+        assert_eq!(draft.reply(&several, "something else"), Some(Reply::Many(Vec::new(), None)));
+        // One row ticked is the answer, and then the keys have it too.
+        draft.press(&several, 1);
+        assert!(draft.has_answer(&several, "") && draft.can_send(&several, ""));
+        assert_eq!(draft.reply(&several, ""), Some(Reply::Many(vec![1], None)));
+        // Ticked and put back, it is none again.
+        draft.press(&several, 1);
+        assert!(draft.can_send(&several, "") && !draft.has_answer(&several, ""));
+        // A question of one, a line to write and nothing else, a permission and a card that went are never sent empty.
+        let single = spec(&["a", "b"], false, true);
+        assert!(!Draft::default().can_send(&single, "") && Draft::default().reply(&single, "").is_none());
+        let line = spec(&[], true, true);
+        assert!(!Draft::default().can_send(&line, ""), "a line to write has no rows to leave unticked");
+        let gone = Draft { sent: true, ..Draft::default() };
+        assert!(!gone.can_send(&several, "") && gone.reply(&several, "").is_none());
     }
 
     #[test]

@@ -824,3 +824,5 @@ mod ask_shift_return;
 mod keep_all_key;
 // Shift-Command-I edits the message of the person that is nearest, where it is in sight or the answer in sight is its answer (b3594).
 mod edit_nearest;
+// A choice of several that is sent with nothing ticked sends the empty list; a choice of one and the keys are as they were.
+mod ask_empty_ticks;

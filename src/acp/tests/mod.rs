@@ -1049,3 +1049,5 @@ mod todo_list_and_minute;
 mod send_now_stopping;
 // One account for a project: the agent that starts in a project that has an account of its own runs on it, and one that starts elsewhere on the one in use.
 mod account_project;
+// A choice of several that is sent with nothing ticked is answered with the empty list and not skipped: a question in Cursor's words and a form.
+mod empty_ticks;

@@ -862,12 +862,16 @@ pub struct Kept {
     /// `Attached file: PATH` (`answer_files::fold`), and the window is given them again when the question is come back to. Files alone are
     /// kept for the question but are no answer (`is_answer`).
     pub(crate) files: Vec<String>,
+    /// A question of several that was sent with none of its rows ticked and no words: the answer is the empty list, and it is an answer (`Query::nothing`), not a
+    /// question that was gone by.
+    pub(crate) none: bool,
 }
 
 impl Kept {
-    /// Whether rows or words were given: files alone are kept for a question that was left, and the question is still to be answered.
+    /// Whether rows or words were given (or none of the rows of a question of several, said so): files alone are kept for a question that was left, and the
+    /// question is still to be answered.
     pub(crate) fn is_answer(&self) -> bool {
-        !self.chosen.is_empty() || self.text.is_some()
+        !self.chosen.is_empty() || self.text.is_some() || self.none
     }
 }
 
@@ -882,7 +886,13 @@ impl Query {
             }
         }
         let text = text.map(str::trim).filter(|words| !words.is_empty()).map(str::to_string);
-        (!rows.is_empty() || text.is_some()).then_some(Kept { chosen: rows, text, files: Vec::new() })
+        (!rows.is_empty() || text.is_some()).then_some(Kept { chosen: rows, text, files: Vec::new(), none: false })
+    }
+
+    /// What a question of several is given when it is sent with nothing ticked and no words: the empty list, as an answer. Nothing for a question of one, which
+    /// with no pick is gone by (`given` says none, and the set lets it go).
+    pub(crate) fn nothing(&self) -> Option<Kept> {
+        self.multi.then(|| Kept { none: true, ..Kept::default() })
     }
 
     /// What a question keeps of what was given when the person goes from it to another of the set: the answer, if there is one, with the files
@@ -909,7 +919,8 @@ impl Query {
     pub(crate) fn said(&self, kept: &Kept) -> String {
         let mut parts: Vec<&str> = kept.chosen.iter().map(|&row| self.options[row].1.as_str()).collect();
         parts.extend(kept.text.as_deref());
-        crate::answer_files::said(&parts.join(", "), kept.files.len())
+        let words = if parts.is_empty() && kept.none { tr!("None of these").to_string() } else { parts.join(", ") };
+        crate::answer_files::said(&words, kept.files.len())
     }
 }
 

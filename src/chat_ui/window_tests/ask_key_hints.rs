@@ -85,7 +85,7 @@ fn return_is_said_by_the_button_the_keyboard_is_on_and_by_none_before_that(cx: &
     assert!(answered(2) && !answered(0), "Return on the button that said it did what it said: {:?}", said_so());
 }
 
-/// A question of three choices to pick SEVERAL of: it has `Skip` and a button that sends, which needs a pick.
+/// A question of three choices to pick SEVERAL of: it has `Skip` and a button that sends, which sends none of them too (a key needs a pick).
 fn which_parsers() -> Event {
     Event::Ask {
         id: 21,
@@ -115,7 +115,7 @@ fn a_question_says_escape_on_skip_and_return_on_its_button_that_sends_dim_until_
         assert!(inside(esc, skip), "the cap stands inside Skip: {esc:?} in {skip:?}");
         let (send, back) = (before["chat-ask-21-send"], *before.get("chat-key-ask-21-return").unwrap_or_else(|| panic!("the button that sends says Return: {:?}", names_with(&before, "chat-"))));
         assert!(inside(back, send), "the cap stands inside the button that sends: {back:?} in {send:?}");
-        // Nothing is picked: the button cannot send, and its cap is as dim as it.
+        // Nothing is picked: the button sends the empty list, and the cap stands on it as it will when a row is picked.
         view.update(cx, |view, cx| view.ask_act(Act::Row(1), window, cx));
         let after = drawn_again(window, cx);
         // The row does not move when the button can send.
