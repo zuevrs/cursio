@@ -21,10 +21,11 @@ fn opens_the_models(pc: bool, keys: &Keystroke) -> bool {
     keys.key == "/" && crate::keymap::windows::secondary_alone_as(pc, &keys.modifiers)
 }
 
-/// Whether a press steps the find: F3 is the next match (b3571), as Command-G is, and no other chord with it is (Option and Control with F3 are other keys, and Command is the system's).
+/// Whether a press steps the find, and which way: F3 is the next match (b3571) and Shift-F3 the one before it (b3655), as Command-G and Shift-Command-G are. No other chord with it is (Option and
+/// Control with F3 are other keys, and Command is the system's).
 fn steps_the_find(keys: &Keystroke) -> Option<bool> {
     let held = &keys.modifiers;
-    (keys.key == "f3" && !held.control && !held.platform && !held.alt && !held.shift).then_some(true)
+    (keys.key == "f3" && !held.control && !held.platform && !held.alt).then_some(!held.shift)
 }
 
 /// Whether dictation is on in the settings, and its key in the words of a tip (`dictation_settings`).
@@ -1459,7 +1460,8 @@ impl ChatView {
                         this.open_access_by_key(cx);
                         cx.stop_propagation();
                     }
-                    // F3 is the next match of the find, as Command-G is (`FindNext`), whoever of the Thread has the keyboard; with the bar shut it opens the bar, as that key does.
+                    // F3 is the next match of the find and Shift-F3 the one before it, as Command-G and Shift-Command-G are (`FindNext`, `FindPrevious`), whoever of the Thread has the keyboard; with the bar
+                    // shut they open the bar, as those keys do.
                     if let Some(forward) = steps_the_find(keys) {
                         this.find_step_by_key(forward, window, cx);
                         cx.stop_propagation();
@@ -1557,10 +1559,11 @@ mod plan_key_tests {
     }
 
     #[test]
-    fn f3_is_the_next_match_of_the_find_and_no_other_chord_with_it_is() {
+    fn f3_is_the_next_match_of_the_find_and_shift_f3_the_one_before_and_no_other_chord_with_it_is() {
         let steps = |text: &str| steps_the_find(&crate::testkit::keys::parse(text).expect("a key"));
         assert_eq!(steps("f3"), Some(true), "F3 is the next match");
-        for other in ["cmd-f3", "ctrl-f3", "alt-f3", "ctrl-cmd-f3", "f4", "g", "cmd-g"] {
+        assert_eq!(steps("shift-f3"), Some(false), "Shift-F3 is the one before it");
+        for other in ["cmd-f3", "ctrl-f3", "alt-f3", "ctrl-cmd-f3", "cmd-shift-f3", "alt-shift-f3", "shift-f4", "f4", "g", "cmd-g"] {
             assert_eq!(steps(other), None, "{other} is no step of the find");
         }
     }

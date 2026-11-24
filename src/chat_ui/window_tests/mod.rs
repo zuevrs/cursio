@@ -814,3 +814,5 @@ mod branch_busy;
 mod plan_find_escape;
 // The next match of the find goes on through the steps of the plan's card over the field: Enter in the bar, Command-G and F3 (b3571).
 mod plan_find_next;
+// The previous match goes back the same road: Shift-Enter in the bar, Shift-Command-G and Shift-F3 (b3655).
+mod plan_find_previous;
