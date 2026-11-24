@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 /// Five tabs named by their number, at 0 to 4, the first in front; the panes are `base + 1` to `base + 5`: a number that no other test gives a pane.
-fn five(cx: &mut TestAppContext, base: PaneId) -> Opened {
+pub(super) fn five(cx: &mut TestAppContext, base: PaneId) -> Opened {
     let names = ["one", "two", "three", "four", "five"];
     let tabs: Vec<(PaneId, &str)> = names.iter().enumerate().map(|(ix, name)| (base + 1 + ix as PaneId, *name)).collect();
     open(cx, &tabs, false)
@@ -23,7 +23,7 @@ fn point(x: f32, y: f32) -> gpui_kit::Point<gpui_kit::Pixels> {
 }
 
 /// The rows that are drawn, by the number of their tabs, and where each is: its left and top edge, its width and its height.
-fn rows(cx: &mut TestAppContext, opened: &Opened) -> BTreeMap<usize, [f32; 4]> {
+pub(super) fn rows(cx: &mut TestAppContext, opened: &Opened) -> BTreeMap<usize, [f32; 4]> {
     spots(cx, opened.1, "side-tab-").into_iter().filter_map(|(name, at)| Some((name.strip_prefix("side-tab-")?.parse().ok()?, at))).collect()
 }
 
@@ -78,7 +78,7 @@ fn release(cx: &mut TestAppContext, opened: &Opened, (x, y): (f32, f32)) {
 }
 
 /// The clock of the window goes past the end of a move of the hole, and frames are drawn: what is read after this is where everything has come to.
-fn settle(cx: &mut TestAppContext, opened: &Opened) {
+pub(super) fn settle(cx: &mut TestAppContext, opened: &Opened) {
     for _ in 0..3 {
         crate::widgets::advance_clock(Duration::from_millis(400));
         cx.update_window(opened.1, |_, window, cx| window.render_frame(cx)).unwrap();
@@ -87,7 +87,7 @@ fn settle(cx: &mut TestAppContext, opened: &Opened) {
 }
 
 /// The tab at `ix` is picked up in the middle of its row and carried a little way.
-fn pick_up(cx: &mut TestAppContext, opened: &Opened, ix: usize) {
+pub(super) fn pick_up(cx: &mut TestAppContext, opened: &Opened, ix: usize) {
     let start = at(rows(cx, opened)[&ix], 0.5);
     press(cx, opened, start);
     glide(cx, opened, (start.0 + 6.0, start.1 + 6.0));
@@ -95,7 +95,7 @@ fn pick_up(cx: &mut TestAppContext, opened: &Opened, ix: usize) {
 }
 
 /// Two places are the same one to a point: the probes write where a box stands in whole points.
-fn same(a: f32, b: f32) -> bool {
+pub(super) fn same(a: f32, b: f32) -> bool {
     (a - b).abs() <= 1.5
 }
 
@@ -290,7 +290,7 @@ fn a_tab_carried_above_the_first_row_of_another_project_joins_that_project(cx: &
 }
 
 /// The row at `ix` is chosen with a Cmd-click (`range` false) or a Shift-click.
-fn choose(cx: &mut TestAppContext, opened: &Opened, ix: usize, range: bool) {
+pub(super) fn choose(cx: &mut TestAppContext, opened: &Opened, ix: usize, range: bool) {
     cx.update_window(opened.1, |_, window, cx| {
         opened.2.update(cx, |ws, cx| ws.choose_tab(ix, range, window, cx));
         window.render_frame(cx);

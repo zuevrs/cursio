@@ -1493,6 +1493,9 @@ mod block_drag_window_tests;
 // The tabs by when they were in front, and the key that is held over them (b3647, b3648), and the key of Go to recent tab (b3540).
 mod recent_tabs;
 #[cfg(all(test, feature = "offscreen"))]
+// A block of rows that are not neighbours is taken up: the rows between them glide to the one hole and do not jump at the pick-up (`b3999`).
+#[cfg(all(test, feature = "offscreen"))]
+mod list_gap_block_window_tests;
 mod recent_tabs_tests;
 // Control-R and Control-Shift-R in the list of recent paths, and Control-R left to the pane everywhere else (b3651).
 #[cfg(all(test, feature = "offscreen"))]
