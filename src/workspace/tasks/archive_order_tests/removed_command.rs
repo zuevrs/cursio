@@ -1,14 +1,15 @@
 //! The command that the person gave for a Worktree that goes (`worktree_removed_command`), in the two ways the window takes one away: Archive task (the plain button of its question) and
 //! Remove worktree (the line of a Worktree that was kept). `worktree::archive_with` runs it, in the folder, once every check that could keep the task has passed
 //! (`worktree::own_command_tests`); what is read here is that the window gives it what the config says and tells in its line what a command that did not end well came to. The task goes all
-//! the same. The scene and its helpers are those of `archive_order_tests.rs`; the command writes the word `ran` to a file, which every shell that a computer starts a setup with says in one way.
+//! the same. The scene and its helpers are those of `archive_order_tests.rs`; the command writes the word `ran` to a file, which every shell that a computer starts a setup with says in one way
+//! when there is a space before the `>` (`echo ran>file` is `echo` given the word `ran>file` to PowerShell, which writes nothing: `worktree::own_command_tests`).
 
 use super::*;
 
 /// The command of the config of the window for a Worktree that goes: the file `ran.txt` two folders up from the task, which is the folder of the test (`project_with_task` puts the
 /// project in `<folder>/project` and the task in `<folder>/project-worktrees/fix`), so that it is written where the folder of the task is not taken away with the task.
 fn writes_up() -> String {
-    format!("echo ran> {}", if cfg!(windows) { r"..\..\ran.txt" } else { "../../ran.txt" })
+    format!("echo ran > {}", if cfg!(windows) { r"..\..\ran.txt" } else { "../../ran.txt" })
 }
 
 fn config_says(cx: &mut TestAppContext, window: &Opened, command: &str) {
