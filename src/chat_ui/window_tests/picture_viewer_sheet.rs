@@ -15,6 +15,8 @@ use std::rc::Rc;
 mod windows_bar;
 // The sheet for drawing on a picture before it goes (b3284).
 mod marking;
+// The keys of bigger and smaller text zoom the picture while the sheet has the keyboard (b3606): read in its own file.
+mod zoom_keys;
 
 /// A real PNG of this size, in a folder of this run's own.
 fn png(name: &str, width: u32, height: u32) -> PathBuf {
@@ -230,7 +232,7 @@ fn the_keys_of_the_sheet_zoom_fit_pan_and_close_and_a_key_with_command_on_it_is_
     let fit = percent_of(&said(cx, &view));
     key(cx, handle, "+");
     let more = percent_of(&said(cx, &view));
-    assert!((more / fit - 1.25).abs() < 0.05, "`+` is a fifth more, as 1.25: {fit} then {more}");
+    assert!((more / fit - 1.25).abs() < 0.05, "`+` is a quarter more, as 1.25: {fit} then {more}");
     key(cx, handle, "-");
     assert!(said(cx, &view).contains("fit"), "`-` goes back to the fit, which is where it was: {:?}", said(cx, &view));
     key(cx, handle, "+");
@@ -242,7 +244,8 @@ fn the_keys_of_the_sheet_zoom_fit_pan_and_close_and_a_key_with_command_on_it_is_
     assert!((shift_of(&said(cx, &view)).0 - (shift_of(&zoomed).0 + 48.0)).abs() <= 1.0, "left pans 48 points");
     key(cx, handle, "down");
     assert!((shift_of(&said(cx, &view)).1 - (shift_of(&zoomed).1 - 48.0)).abs() <= 1.0, "down pans 48 points");
-    // Command with `-` or `0` is the window's (zoom of the app, a shortcut of the person's): the sheet does not take it.
+    // Command with `0` is the window's (the size of its text, a shortcut of the person's): the sheet does not take it. Command with `=`, `+` or `-` is the window's bigger and smaller text, which the
+    // sheet takes for the picture while it has the keyboard (`zoom_keys`, b3606), and not through this key handler.
     let unchanged = said(cx, &view);
     key(cx, handle, "cmd-0");
     key(cx, handle, "ctrl-+");

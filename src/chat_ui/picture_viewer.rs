@@ -667,6 +667,10 @@ impl Render for PictureViewer {
                 .track_focus(&self.focus)
                 .key_context("PictureViewer")
                 .on_key_down(cx.listener(|this, event: &gpui_kit::KeyDownEvent, window, cx| this.on_key(event, window, cx)))
+                // The keys of bigger and smaller text (Command and `=`, `+` or `-`, which the numeric pad has too) are the window's own, and the key map sends them there before a key of the sheet is read:
+                // while the sheet has the keyboard they zoom the picture, as `+` and `-` do, and the size of the window's text is left as it is.
+                .on_action(cx.listener(|this, _: &crate::actions::IncreaseFontSize, _, cx| this.zoom_by(STEP, (0.0, 0.0), cx)))
+                .on_action(cx.listener(|this, _: &crate::actions::DecreaseFontSize, _, cx| this.zoom_by(1.0 / STEP, (0.0, 0.0), cx)))
                 .child(bar)
                 .child(div().relative().flex_1().min_h_0().w_full().child(body)),
             || "viewer".to_string(),
