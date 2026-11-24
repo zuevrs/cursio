@@ -726,3 +726,5 @@ mod theme_carousel_row;
 mod banner;
 // The caption under the row `Animation style` (b3447): the row says that animation is disabled while the style is Off or the window moves less, and the search's copy says the same.
 mod animation_caption;
+// The switch `Folder for a Thread with no project` behind More on the Agents page (b3799): on in a person's own window until the file says off and off where a script drives, a press writes the other end, a file that moves it opens More, and a search finds it.
+mod scratch_threads_switch;

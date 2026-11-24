@@ -1,0 +1,116 @@
+//! The switch `Folder for a Thread with no project` on the Agents page, behind More (b3799): whether a Thread that is started where no project is works in a folder made for it (`scratch_threads`).
+//! The key had no row, so a person could turn the folders off only by writing the file. The switch shows what the start of a Thread asks (`Config::scratch_threads`: on in a person's own window
+//! until the file says otherwise, off in a window that a script drives), a press writes the other end both ways (`Pick::ScratchThreads`), a file that moves it from the window's default opens
+//! More, and a search finds the row. What the key does to the start of a Thread is in `workspace/thread_scratch_tests.rs`. Each test holds the window it means (`OwnWindow`): a unit test is
+//! not a person's own window. Nothing here pins a size, a colour or a word.
+
+use super::agents_told::{page_down_to, rows_of_more};
+use super::*;
+use crate::config::OwnWindow;
+use crate::config_edit::apply;
+use catalogue_page::more::{SCRATCH_THREADS, SHOW_TIPS};
+
+fn is_open(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> bool {
+    cx.update(|cx| view.read(cx).expanded_advanced.contains(ADVANCED_AGENTS))
+}
+
+/// The window shows `config` (what it does when the file was written and read back).
+fn show(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, config: &Config) {
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.show(config, ThemeChoice::Auto, cx))).expect("the window is open");
+}
+
+#[gpui_kit::test]
+fn the_row_stands_in_more_right_after_the_tips_with_a_line_under_its_title(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
+    let (titles, about) = rows_of_more(cx, handle, &view, tr!(SCRATCH_THREADS));
+    let at: Vec<usize> = titles.iter().enumerate().filter(|(_, title)| **title == tr!(SCRATCH_THREADS)).map(|(at, _)| at).collect();
+    assert_eq!(at.len(), 1, "one row, titled as the row is: {titles:?}");
+    let tips = titles.iter().position(|title| *title == tr!(SHOW_TIPS)).expect("the row of the tips is there");
+    assert_eq!(at[0], tips + 1, "it comes right after the last of the rows that were there, so that the rows above it keep their places: {titles:?}");
+    assert!(about.is_some_and(|words| !words.trim().is_empty()), "the row says under its title what off does");
+}
+
+#[gpui_kit::test]
+fn in_a_persons_window_the_switch_is_on_until_the_file_says_it_is_off_and_a_press_writes_the_other_end(cx: &mut TestAppContext) {
+    let _own = OwnWindow::now();
+    let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
+    let (picked, _listening) = listen(cx, &view);
+    super::agents_calm::open_more(cx, handle, &view);
+    let body = drawn(cx, handle).at("settings-body");
+    let boxes = page_down_to(cx, handle, &view, "settings-scratch-threads");
+    let switch = boxes.at("settings-scratch-threads");
+    assert!(switch.y >= body.y && switch.bottom() <= body.bottom(), "the switch is in the page's window once the page is taken down to it: {body:?} {switch:?}");
+    assert!(boxes.has("settings-row-folder-for-a-thread-with-no-project"), "the row's title is named for the scripts: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    // The file says nothing, and the start of a Thread asks for what a person's window gives: on. The switch shows that, so a press turns it off.
+    assert!(Config::default().scratch_threads(), "a person's own window gives each Thread a folder until the file says otherwise");
+    click(cx, handle, "settings-scratch-threads");
+    assert_eq!(*picked.borrow(), [Pick::ScratchThreads(false)]);
+    // What the press writes is what the next start of a Thread reads: no folder, from a file that said nothing before.
+    let written = apply("", &Pick::ScratchThreads(false).changes()).unwrap();
+    assert!(written.contains("scratch_threads = false"), "a plain no in the file:\n{written}");
+    let off = Config::parse(&written).unwrap();
+    assert!(!off.scratch_threads(), "the start of a Thread reads the press back:\n{written}");
+    // The file says it is off: the switch shows off, and a press turns it on.
+    show(cx, handle, &view, &off);
+    page_down_to(cx, handle, &view, "settings-scratch-threads");
+    click(cx, handle, "settings-scratch-threads");
+    assert_eq!(*picked.borrow(), [Pick::ScratchThreads(false), Pick::ScratchThreads(true)]);
+    let on = Config::parse(&apply(&written, &Pick::ScratchThreads(true).changes()).unwrap()).unwrap();
+    assert!(on.scratch_threads() && on.scratch_threads == Some(true), "and the start of a Thread reads that back: a yes that the file keeps whatever the window's default is");
+}
+
+#[gpui_kit::test]
+fn in_a_window_that_a_script_drives_the_switch_is_off_until_the_file_says_it_is_on(cx: &mut TestAppContext) {
+    let _script = OwnWindow::scripted();
+    let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
+    let (picked, _listening) = listen(cx, &view);
+    super::agents_calm::open_more(cx, handle, &view);
+    page_down_to(cx, handle, &view, "settings-scratch-threads");
+    assert!(!Config::default().scratch_threads(), "a window that a script drives starts where it always did");
+    // The file says nothing: the switch is off, so a press turns it on.
+    click(cx, handle, "settings-scratch-threads");
+    assert_eq!(*picked.borrow(), [Pick::ScratchThreads(true)]);
+    // The file says it is on: a press turns it off.
+    show(cx, handle, &view, &Config::parse("scratch_threads = true").unwrap());
+    page_down_to(cx, handle, &view, "settings-scratch-threads");
+    click(cx, handle, "settings-scratch-threads");
+    assert_eq!(*picked.borrow(), [Pick::ScratchThreads(true), Pick::ScratchThreads(false)]);
+}
+
+#[gpui_kit::test]
+fn the_more_of_agents_opens_for_a_file_that_moves_the_switch_from_the_windows_default_and_stays_shut_for_the_default_said_in_words(cx: &mut TestAppContext) {
+    let _own = OwnWindow::now();
+    {
+        // (One window at a time: a window holds the lock of the tests until its guard goes, so the first is closed before the next is opened.)
+        let said = Config::parse("scratch_threads = true").unwrap();
+        let (_guard, handle, view) = settings_window(cx, Page::Agents, &said);
+        assert!(!drawn(cx, handle).has("settings-scratch-threads") && !is_open(cx, &view), "the default in as many words is no reason to open More");
+    }
+    let off = Config::parse("scratch_threads = false").unwrap();
+    let (_guard, handle, view) = settings_window(cx, Page::Agents, &off);
+    let boxes = drawn(cx, handle);
+    assert!(is_open(cx, &view), "More is open from the first frame for folders that are off");
+    assert!(boxes.has("settings-scratch-threads"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+}
+
+#[gpui_kit::test]
+fn a_search_finds_the_row_behind_more_and_opens_the_fold_on_the_hit(cx: &mut TestAppContext) {
+    for typed in ["scratch", "no project", "home folder", "folder for a thread"] {
+        // (One window at a time: the guard of this one is let go before the next is opened.)
+        let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+        let rows = super::agent_list::found(cx, handle, &view, typed);
+        let wanted = format!("agents/{}", tr!(SCRATCH_THREADS));
+        let at = rows.iter().position(|row| *row == wanted).unwrap_or_else(|| panic!("{typed:?} finds {wanted}: {rows:?}"));
+        cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.open_result(at, window, cx))).unwrap();
+        let boxes = drawn(cx, handle);
+        assert!(said(cx, &view).contains("  advanced open: agents\n"), "{typed:?}: {}", said(cx, &view));
+        assert!(boxes.has("settings-scratch-threads"), "{typed:?}: the switch is drawn after the hit opened More");
+    }
+}
+
+#[test]
+fn the_reference_names_the_row_of_the_key() {
+    let reference = include_str!("../../../docs/REFERENCE.md");
+    let row = reference.lines().find(|line| line.starts_with("| `scratch_threads` |")).expect("REFERENCE.md has a row for scratch_threads");
+    assert!(row.contains("Folder for a Thread with no project"), "the row of the key says where it is set in Settings: {row}");
+}

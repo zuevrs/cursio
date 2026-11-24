@@ -140,6 +140,10 @@ pub(in crate::settings_ui) const DRAW_VISUALS_WORDS: &str = "visual visuals draw
 pub(in crate::settings_ui) const SHOW_TIPS: &str = tr_const!("Show tips in a new Thread");
 pub(in crate::settings_ui) const SHOW_TIPS_ABOUT: &str = tr_const!("One quiet line under the field of an empty Thread, changing by itself. Off: the field stands alone.");
 pub(in crate::settings_ui) const SHOW_TIPS_WORDS: &str = "tips tip hint hints line empty new thread chat field rotate rotating changing quiet suggestion suggestions help learn under screen cross dismiss";
+/// Whether a Thread that is started where no project is works in a folder made for it (`scratch_threads`, b3799): the row says what it is and what off does. It stands after the tips, the other row about a new Thread.
+pub(in crate::settings_ui) const SCRATCH_THREADS: &str = tr_const!("Folder for a Thread with no project");
+pub(in crate::settings_ui) const SCRATCH_THREADS_ABOUT: &str = tr_const!("A Thread started where no project is works in a folder made for it, not in your home folder. Off: it works where you started it.");
+pub(in crate::settings_ui) const SCRATCH_THREADS_WORDS: &str = "scratch thread threads folder folders own project projects home no start started new made temporary turn into project files agent writes";
 
 /// The three blocks at the end of the fold, by what a search lists them as.
 pub(in crate::settings_ui) const ADD_AGENT: &str = "Add a Thread agent";
@@ -191,6 +195,7 @@ pub(in crate::settings_ui) fn more_is_set(config: &Config) -> bool {
         || config.offer_compact != start.offer_compact
         || config.draw_visuals != start.draw_visuals
         || config.show_tips != start.show_tips
+        || config.scratch_threads() != start.scratch_threads()
         || config.orchestration.enabled != start.orchestration.enabled
         || config.orchestration.max_depth != start.orchestration.max_depth
         || config.orchestration.max_children != start.orchestration.max_children
@@ -351,6 +356,9 @@ impl SettingsView {
         // The quiet line of tips under the field of an empty Thread: on, as Cursor's empty screen has it; off, the field stands alone.
         let show_tips = self.switch("settings-show-tips", config.show_tips, Pick::ShowTips, cx);
         inside.push(self.row(tr!(SHOW_TIPS), tr!(SHOW_TIPS_ABOUT), SHOW_TIPS_WORDS, show_tips));
+        // Where a Thread that is started with no project works (b3799): in a folder made for it, which the file's own word keeps; it is a row about a new Thread, after the tips.
+        let scratch_threads = self.switch("settings-scratch-threads", config.scratch_threads(), Pick::ScratchThreads, cx);
+        inside.push(self.row(tr!(SCRATCH_THREADS), tr!(SCRATCH_THREADS_ABOUT), SCRATCH_THREADS_WORDS, scratch_threads));
         // The form of an agent of your own, which programs are followed, and which the palette starts.
         inside.push(Item::Block { label: ADD_AGENT, words: ADD_AGENT_WORDS, body: self.catalogue_form(window, cx).into_any_element() });
         inside.push(Item::Block { label: PROGRAMS, words: PROGRAMS_WORDS, body: self.programs(window, cx).into_any_element() });

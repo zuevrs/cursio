@@ -4900,7 +4900,7 @@ pub struct Config {
     pub new_tab: Option<NewTabOpens>,
     /// Whether a Thread started where no project is (the home folder, or no folder) works in a folder of its own, made for it under the `scratch` folder of the data folder
     /// (`thread_scratch.rs`): the line `Turn into project` in the tab's menu makes it a project, and a Thread that is closed having said nothing takes its empty folder with it. Not said,
-    /// on in a person's own window and off in a window that a script drives and in a unit test. Read it through `scratch_threads`.
+    /// on in a person's own window and off in a window that a script drives and in a unit test. Read it through `scratch_threads`. Settings, Agents, More has the switch `Folder for a Thread with no project`.
     pub scratch_threads: Option<bool>,
     /// Whether the files of a project are kept as a checkpoint at the start and at the end of every turn of an agent in a pane
     /// (`cursio checkpoint`), so that what a turn did can be seen apart from what the person did, and taken back. Not said, a chat
@@ -6695,7 +6695,8 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 
 # Whether a Thread that you start where no project is (the home folder, or no folder) works in a folder of its own, made for it under the scratch folder of Cursio's
 # data folder, so that nothing it writes lands in your home folder. true (the default in a window of your own) or false. The line "Turn into project" in the menu of
-# the tab makes that folder a project; a Thread that you close having said nothing takes its empty folder with it. A window that a script drives has it off.
+# the tab makes that folder a project; a Thread that you close having said nothing takes its empty folder with it. A window that a script drives has it off. Settings, Agents, More has
+# the switch Folder for a Thread with no project.
 # scratch_threads = true
 
 # "title" or "with_model": what a row of a Thread says in the list of the vertical tabs and in the Sessions panel. "title" is its name alone, one
