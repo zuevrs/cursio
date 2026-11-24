@@ -17,14 +17,18 @@ fn folder_on(dir: &std::path::Path, name: &str, branch: &str) -> std::path::Path
 }
 
 /// The stand-in `gh`: it lists no pull request. The window asks it once for each project it sees a branch in.
+#[cfg(unix)]
 const LISTS_NONE: &str = "#!/bin/sh\ncase \"$1 $2\" in\n  \"pr list\") echo '[]'; exit 0 ;;\nesac\nexit 2\n";
+/// The same in the words of `cmd` (see `session_prs_tests`): the lines end with `\r\n`.
+#[cfg(windows)]
+const LISTS_NONE: &str = "@echo off\r\nif \"%~1 %~2\"==\"pr list\" goto list\r\nexit /b 2\r\n:list\r\necho []\r\nexit /b 0\r\n";
 
 /// Two sessions, each in a folder of its own on its own branch.
 fn the_window(cx: &mut TestAppContext, name: &str) -> (std::path::PathBuf, crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
     let dir = std::env::temp_dir().join(format!("cursio-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("bin")).unwrap();
-    crate::gitops::use_gh_in_tests(Some(crate::testkit::stage::executable(&dir.join("bin/gh"), LISTS_NONE)));
+    crate::gitops::use_gh_in_tests(Some(super::session_prs_tests::gh_in(&dir.join("bin"), LISTS_NONE)));
     let list = vec![
         sessions::Past { cwd: folder_on(&dir, "api", "feat-open"), ..past(&format!("{name}-1"), "Add the parser", 10) },
         sessions::Past { cwd: folder_on(&dir, "web", "feat-draft"), ..past(&format!("{name}-2"), "Fix the printer", 20) },

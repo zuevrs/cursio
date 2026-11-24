@@ -20,8 +20,16 @@ const PRINTED: &str = r#"[
   {"number":4,"headRefName":"feat-no-link","state":"OPEN","isDraft":false}
 ]"#;
 
+#[cfg(unix)]
 const LISTS: &str = "#!/bin/sh\nD=\"$(dirname \"$0\")\"\ncase \"$1 $2\" in\n  \"pr list\") cat \"$D/prs.json\"; exit 0 ;;\nesac\necho \"stand-in gh: not supported: $*\" >&2\nexit 2\n";
+#[cfg(unix)]
 const SIGNED_OUT: &str = "#!/bin/sh\necho 'To get started with GitHub CLI, please run:  gh auth login' >&2\nexit 4\n";
+
+// The same two in the words of `cmd` (see `session_prs_tests`): the lines end with `\r\n`.
+#[cfg(windows)]
+const LISTS: &str = "@echo off\r\nif \"%~1 %~2\"==\"pr list\" goto list\r\n>&2 echo stand-in gh: not supported: %*\r\nexit /b 2\r\n:list\r\ntype \"%~dp0prs.json\"\r\nexit /b 0\r\n";
+#[cfg(windows)]
+const SIGNED_OUT: &str = "@echo off\r\n>&2 echo To get started with GitHub CLI, please run:  gh auth login\r\nexit /b 4\r\n";
 
 /// A folder that is on `branch`: what the window needs of a repository is the HEAD file.
 fn folder_on(dir: &std::path::Path, name: &str, branch: &str) -> std::path::PathBuf {
@@ -41,7 +49,7 @@ fn stand_in(dir: &std::path::Path, script_says: &str) -> std::path::PathBuf {
     let bin = dir.join("bin");
     fs::create_dir_all(&bin).unwrap();
     fs::write(bin.join("prs.json"), PRINTED).unwrap();
-    crate::testkit::stage::executable(&bin.join("gh"), script_says)
+    super::session_prs_tests::gh_in(&bin, script_says)
 }
 
 /// The window has asked and the answers have come back: the frames after it are drawn.
