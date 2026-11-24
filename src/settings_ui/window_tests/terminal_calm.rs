@@ -1,7 +1,7 @@
 //! Settings, Terminal, calmed (`build170_settings_pages_calm` p5_terminal, rows 23, 24 and 25 of `research40`): `Scroll speed` and `Option as Meta` are one
 //! chip each; and on the Projects page the head that stood over one row (`Worktrees`) is gone. The count of the rows of every card of the Terminal page was a
-//! test here and is deleted (b3494, b3497: the card `Terminal font` has ten rows, which `settings_kit_rules::LATER_CARDS` says); that count is read for every page
-//! by `window_tests/kit_rules.rs`.
+//! test here and was deleted (b3494, b3497: the card `Terminal font` had ten rows, which `settings_kit_rules::LATER_CARDS` said); that count is read for every page
+//! by `window_tests/kit_rules.rs`, and the font is two cards now with no line of the table (`terminal_cards.rs`).
 
 use super::kit_rules::pieces_of;
 use super::*;

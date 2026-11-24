@@ -1879,6 +1879,8 @@ impl SettingsView {
                 ligatures,
             ),
             self.row(tr!("Weight"), weight_words(fixed), WEIGHT_WORDS, weight),
+            // The font is two cards, the first of the five rows that the result cards keep bare (`result_cards::BARE_ROWS`) and the second of what follows them, each under a head and of no more rows than the rule of the kit allows.
+            Item::Heading(tr!("Spacing and weight")),
             self.row(tr!("Font style"), tr!(FONT_STYLE.0), FONT_STYLE.1, style),
             self.row(tr!("Cell width"), tr!(CELL_WIDTH.0), CELL_WIDTH.1, width_stepper),
             self.row(tr!("Thicker text"), tr!(THICKEN.0), THICKEN.1, thicken),

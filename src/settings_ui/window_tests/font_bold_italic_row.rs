@@ -1,4 +1,4 @@
-//! Settings, Terminal, `Terminal font`: the row `Bold and italic` after `Thinner text`: four choices, Both, Bold only, Italic only and Neither (`font.bold_italic`). A press picks that word and
+//! Settings, Terminal, `Spacing and weight`: the row `Bold and italic` after `Thinner text`: four choices, Both, Bold only, Italic only and Neither (`font.bold_italic`). A press picks that word and
 //! writes nothing else, what the file then says is the faces that a pane draws a program's bold and italic text in (`termfont::Look::of`), the readout says the word, the row stands after
 //! `Thinner text`, and the search finds the row by what a person who does not want slanted or heavy letters would type.
 
