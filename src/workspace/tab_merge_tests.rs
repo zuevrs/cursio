@@ -15,7 +15,7 @@ use gpui_kit::test::TestWindowExt as _;
 fn chain(ids: &[PaneId]) -> Node {
     match ids {
         [only] => Node::Leaf(*only),
-        [first, rest @ ..] => Node::Split { axis: Axis::Columns, ratio: 0.5, first: Box::new(Node::Leaf(*first)), second: Box::new(chain(rest)) },
+        [first, rest @ ..] => Node::Split { axis: Axis::Columns, ratio: 0.5, first: Box::new(Node::Leaf(*first)), second: Box::new(chain(rest)), placed: false },
         [] => unreachable!("a tab has a pane"),
     }
 }
@@ -23,7 +23,7 @@ fn chain(ids: &[PaneId]) -> Node {
 /// The share of the room that the panes in front keep when `joining` is put beside them, with the panes of each side checked on the way.
 fn share(front: &Node, joining: &Node) -> f32 {
     match merged(front, joining) {
-        Node::Split { axis: Axis::Columns, ratio, first, second } => {
+        Node::Split { axis: Axis::Columns, ratio, first, second, .. } => {
             assert_eq!(first.leaves(), front.leaves(), "the panes that were in front stand first");
             assert_eq!(second.leaves(), joining.leaves(), "and the panes that joined stand after them");
             ratio
