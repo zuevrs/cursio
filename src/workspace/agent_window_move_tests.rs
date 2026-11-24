@@ -195,8 +195,19 @@ fn quitting_with_an_agent_out_saves_it_as_the_tab_it_was(cx: &mut TestAppContext
     let panes = |state: &State| state.tabs.iter().map(|tab| serde_json::to_value(&tab.root).expect("a layout")).collect::<Vec<_>>();
     assert_eq!(panes(&after), panes(&before), "each is where it was, the agent's between the two");
     assert_eq!(after.active, before.active, "the tab that was in front is the one that is in front, wherever it moved to");
-    let same = |at: usize, key: &str| serde_json::to_value(&after.tabs[at]).expect("a layout")[key] == serde_json::to_value(&before.tabs[at]).expect("a layout")[key];
-    assert!(same(1, "focused") && same(1, "name") && same(1, "pinned") && same(1, "agents"), "the tab says what it said");
+    // A saved agent says when it was last seen, to the second, so two saves that straddle a second differ in that word only: it is left out of what is compared.
+    let of = |state: &State, at: usize, key: &str| {
+        let mut tab = serde_json::to_value(&state.tabs[at]).expect("a layout");
+        for agent in tab["agents"].as_object_mut().into_iter().flat_map(|agents| agents.values_mut()) {
+            if let Some(agent) = agent.as_object_mut() {
+                agent.remove("seen_at");
+            }
+        }
+        tab[key].clone()
+    };
+    for key in ["focused", "name", "pinned", "agents"] {
+        assert_eq!(of(&after, 1, key), of(&before, 1, key), "the tab says what it said: {key}");
+    }
     // The write that a quit makes puts it in the file.
     cx.update(|cx| first.update(cx, |ws, cx| ws.save_now(cx)));
     State::wait_for_saves();
