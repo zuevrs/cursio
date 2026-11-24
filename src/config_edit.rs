@@ -2789,9 +2789,10 @@ mod tests {
         let (device, folder): (std::path::PathBuf, std::path::PathBuf) = if cfg!(windows) { ("NUL".into(), std::env::temp_dir()) } else { ("/dev/null".into(), "/tmp".into()) };
         let error = save_in(&folder, &[set_bool("terminal", "visual_bell", false)]).unwrap_err();
         assert!(error.contains("is not a file"), "{error}");
-        // Windows takes the null device for a file (its attributes are a file's) and fails to write it, in the system's words; a Unix says it is not a file. Both leave it as it is.
+        // The null device is no file on either system: `metadata` of `NUL` says it is not one on Windows today (it was taken for a file once, and the save then failed on it in the system's words, `nothing was changed`),
+        // so the guard answers as it does for a folder, and the device is left as it is.
         let error = save_in(&device, &[set_bool("terminal", "visual_bell", false)]).unwrap_err();
-        assert!(error.contains(if cfg!(windows) { "nothing was changed" } else { "is not a file" }), "{error}");
+        assert!(error.contains("is not a file"), "{error}");
     }
 
     #[cfg(unix)]
