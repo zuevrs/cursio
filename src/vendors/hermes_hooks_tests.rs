@@ -10,7 +10,10 @@ use super::hermes_hooks::{
     config_remove, hermes, is_ours_command, iso_utc,
 };
 use crate::hooks::{ScreenMark, Told, Verdict};
-use crate::install::{ADDED, HAS, HAS_NONE, Hooked, TOOK, backup_path};
+use crate::install::Hooked;
+// The words of the lines that an install and an uninstall say and the file kept beside a config: read only by the tests that run where Cursio writes (`command_at` writes nothing on Windows).
+#[cfg(not(windows))]
+use crate::install::{ADDED, HAS, HAS_NONE, TOOK, backup_path};
 use crate::testkit::scratch::Scratch;
 use crate::wire::AgentState;
 use serde_json::{Value, json};
@@ -453,6 +456,8 @@ fn the_time_is_written_as_hermes_writes_it() {
 }
 
 // ---- the files in Hermes's folder ----------------------------------------------------------------------------------------------
+// What Cursio writes there is proved where it writes: `command_at` says that Hermes was never run on Windows and writes nothing, so the tests of this part that read what was written are not built
+// there, and `on_windows_every_verb_says_why_and_writes_nothing` is the one that proves, on Windows, what it does instead.
 
 fn home(name: &str) -> Scratch {
     let folder = Scratch::new(name);
@@ -477,6 +482,24 @@ fn names(folder: &Path) -> Vec<String> {
     names
 }
 
+#[cfg(windows)]
+#[test]
+fn on_windows_every_verb_says_why_and_writes_nothing() {
+    let folder = home("hermes_hooks_windows");
+    write(&folder, CONFIG_FILE, CONFIG);
+    for verb in ["status", "install", "uninstall"] {
+        for dry in [false, true] {
+            let (lines, problem) = command_at(&folder, verb, dry);
+            assert!(lines.is_empty(), "{verb}: {lines:?}");
+            assert!(problem.is_some_and(|problem| problem.contains("never run on Windows")), "{verb} dry {dry}");
+        }
+    }
+    assert_eq!(names(&folder), [CONFIG_FILE], "nothing is made beside the config");
+    assert!(!folder.join(ALLOWLIST_FILE).exists(), "least of all the consent for hooks that were not put in");
+    assert_eq!(read(&folder.join(CONFIG_FILE)), CONFIG, "and the config is as it was");
+}
+
+#[cfg(not(windows))]
 #[test]
 fn installing_writes_the_block_and_the_pairs_and_leaves_every_other_byte_as_it_was() {
     let folder = home("hermes_hooks_install");
@@ -504,6 +527,7 @@ fn installing_writes_the_block_and_the_pairs_and_leaves_every_other_byte_as_it_w
     assert!(!names(&folder).iter().any(|name| name.contains("lock")), "no stray file is made for a lock: {:?}", names(&folder));
 }
 
+#[cfg(not(windows))]
 #[test]
 fn installing_twice_changes_nothing_the_second_time_and_a_dry_run_changes_nothing_at_all() {
     let folder = home("hermes_hooks_twice");
@@ -523,6 +547,7 @@ fn installing_twice_changes_nothing_the_second_time_and_a_dry_run_changes_nothin
     assert_eq!((read(&config), read(&folder.join(ALLOWLIST_FILE))), (text, allowed), "the second install leaves both files as they are");
 }
 
+#[cfg(not(windows))]
 #[test]
 fn uninstalling_takes_only_cursios_lines_and_pairs_out_and_the_folder_is_as_it_was() {
     let folder = home("hermes_hooks_uninstall");
@@ -544,6 +569,7 @@ fn uninstalling_takes_only_cursios_lines_and_pairs_out_and_the_folder_is_as_it_w
     assert_eq!(read(&config), CONFIG);
 }
 
+#[cfg(not(windows))]
 #[test]
 fn a_file_that_was_made_for_the_install_has_no_pair_of_cursios_after_it_goes_and_the_config_is_as_it_was() {
     let folder = home("hermes_hooks_made");
@@ -556,6 +582,7 @@ fn a_file_that_was_made_for_the_install_has_no_pair_of_cursios_after_it_goes_and
     assert_eq!(allowlist_has(Some(&left), &command()).unwrap(), 0);
 }
 
+#[cfg(not(windows))]
 #[test]
 fn a_config_with_a_hooks_key_of_its_own_is_refused_and_the_allowlist_is_not_touched_either() {
     let folder = home("hermes_hooks_refused");
@@ -570,6 +597,7 @@ fn a_config_with_a_hooks_key_of_its_own_is_refused_and_the_allowlist_is_not_touc
     assert_eq!(HOOKS.is_installed_in(&folder).0, Hooked::No, "theirs are not Cursio's");
 }
 
+#[cfg(not(windows))]
 #[test]
 fn a_home_where_hermes_has_not_run_has_no_config_and_none_is_made_for_it() {
     let folder = home("hermes_hooks_not_run");
@@ -587,6 +615,7 @@ fn a_home_where_hermes_has_not_run_has_no_config_and_none_is_made_for_it() {
     assert_eq!(HOOKS.is_installed_in(&there).0, Hooked::NotHere, "no folder: Hermes is not here");
 }
 
+#[cfg(not(windows))]
 #[test]
 fn the_status_says_how_it_stands_in_each_of_its_five_ways() {
     let folder = home("hermes_hooks_standing");
@@ -624,6 +653,7 @@ fn the_status_says_how_it_stands_in_each_of_its_five_ways() {
     assert!(matches!(HOOKS.is_installed_in(&folder).0, Hooked::Unreadable(_)), "an allowlist that is not JSON");
 }
 
+#[cfg(not(windows))]
 #[test]
 fn a_program_that_has_moved_leaves_a_block_that_the_status_calls_old_and_install_brings_up_and_uninstall_takes_out() {
     let folder = home("hermes_hooks_moved");
@@ -651,6 +681,7 @@ fn a_program_that_has_moved_leaves_a_block_that_the_status_calls_old_and_install
     assert_eq!((read(&config), read(&allowlist)), (CONFIG.to_string(), THEIRS.to_string()));
 }
 
+#[cfg(not(windows))]
 #[test]
 fn a_config_with_crlf_or_with_no_final_line_end_comes_back_whole_through_the_whole_install_and_uninstall() {
     for (name, first) in [("crlf", CONFIG.replace('\n', "\r\n")), ("bare", CONFIG.trim_end().to_string()), ("empty", String::new())] {
