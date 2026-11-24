@@ -96,11 +96,11 @@ fn kind_of(letter: &str) -> Kind {
 }
 
 /// A file as `--name-status -z` says it: the path, what was done to it, and where it came from when it was renamed (or copied) from another.
-type NameStatus = (String, Kind, Option<String>);
+pub(super) type NameStatus = (String, Kind, Option<String>);
 
 /// The files that `git diff-tree --name-status -z -M` said. Each is a letter and a path; a rename is a letter with the share of the file that stayed (`R086`) and
-/// the two paths, the one it had first. What stands at the end of an answer that was cut is not a whole file, and is left out.
-fn parse_said(out: &str) -> Vec<NameStatus> {
+/// the two paths, the one it had first. What stands at the end of an answer that was cut is not a whole file, and is left out. The Branch view reads its own answer the same way.
+pub(super) fn parse_said(out: &str) -> Vec<NameStatus> {
     let mut parts = out.split('\0').filter(|part| !part.is_empty());
     let mut found = Vec::new();
     while let Some(letter) = parts.next() {
