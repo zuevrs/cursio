@@ -24,7 +24,7 @@ impl ChatView {
     }
 
     /// A command that was run here leaves the field as a message that was sent does, and the arrow up brings it back.
-    fn spent(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn spent(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.recall.push(text, &[]);
         self.clear_field(window, cx);
         self.empty = true;
@@ -254,6 +254,7 @@ impl ChatView {
                 self.run_switch(&switch, [tr!("Ask mode on."), tr!("Ask mode off.")], words, text, window, cx);
             }
             Builtin::Side => self.run_side(words, text, window, cx),
+            Builtin::Shell => self.run_shell(words, text, talk, window, cx),
             Builtin::Fast => {
                 let Some(switch) = chat_offer::fast_switch(&talk.footer()) else { return };
                 let on = match words.to_lowercase().as_str() {

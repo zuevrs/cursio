@@ -2,7 +2,7 @@
 //! on from the access menu, so that switching it off gives the same back (`access`), the branch the Thread is on, which the line over the field compares with the folder's
 //! (`branch_notice`), and when its agent last finished a turn, from which the prompt cache is told warm or expired (`cache_hint`). The rules of all three are plain data in their own files; this is only where the Thread holds what they need to remember between frames.
 
-use super::branch_notice::Record;
+use super::branch_notice::{Moving, Record};
 use super::cache_hint::Seen;
 
 /// The memory of the foot of the card.
@@ -12,6 +12,8 @@ pub(super) struct Memory {
     pub(super) before_plan: Option<String>,
     /// The branch the Thread is on, as it last looked at the folder.
     pub(super) branch: Record,
+    /// Where a press of `Checkout {branch}` on the line over the field has got to (`branch_notice::Moving`): what the line shows and what the next press does.
+    pub(super) checkout: Moving,
     /// When the agent last finished a turn that this Thread watched.
     pub(super) cache: Seen,
 }

@@ -15,7 +15,7 @@ use gpui_kit::{AnyWindowHandle, ClipboardItem, TestAppContext};
 const LINE: &str = "copy-thread-markdown";
 
 /// A window whose first tab is a Terminal and which has a Thread of Beta in a second tab. Returns the Terminal's pane and the Thread's.
-fn a_terminal_and_a_thread(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, PaneId, PaneId) {
+pub(super) fn a_terminal_and_a_thread(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, PaneId, PaneId) {
     let (guard, handle, workspace) = opened(cx, Some(NewTabOpens::Terminal), &[("Alpha", PROGRAM_HERE), ("Beta", PROGRAM_HERE)]);
     let terminal = cx.update(|cx| {
         let ws = workspace.read(cx);
@@ -35,7 +35,7 @@ fn a_terminal_and_a_thread(cx: &mut TestAppContext) -> (crate::probe::WindowGuar
 }
 
 /// What the agent of the pane says to the window: the way the Thread of a pane has a conversation in it.
-fn hears(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId, events: Vec<Event>) {
+pub(super) fn hears(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId, events: Vec<Event>) {
     cx.update(|cx| {
         let terminal = workspace.read(cx).panes[&pane].terminal.clone();
         terminal.update(cx, |terminal, cx| terminal.hears(&events, cx));
@@ -47,13 +47,13 @@ fn hello() -> Event {
     Event::Hello { who: "Claude".into(), cwd: "/w".into(), ready: true, session: Some("s-1".into()) }
 }
 
-fn conversation() -> Vec<Event> {
+pub(super) fn conversation() -> Vec<Event> {
     vec![Event::Reset, hello(), Event::User { text: "how do I build it".into(), queued: false, files: Vec::new() }, Event::Said { text: "Run `cargo build`.".into(), fresh: true }]
 }
 
 /// The tab at `ix` in front and two frames drawn: the lines of a head menu are made for a pane that a frame has laid out (`header_menu_rows`), and the pane of a tab that is behind has
 /// no place, so a test that reads them draws the tab first, and reads the lines of the panes of that tab only.
-fn show(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, ix: usize) {
+pub(super) fn show(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, ix: usize) {
     handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.select_tab_at(ix, window, cx))).expect("the window is open");
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
@@ -63,11 +63,11 @@ fn show(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Wor
     cx.run_until_parked();
 }
 
-fn rows(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId) -> Vec<(String, String, HeaderMenuDo, bool)> {
+pub(super) fn rows(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId) -> Vec<(String, String, HeaderMenuDo, bool)> {
     cx.update(|cx| workspace.read(cx).header_menu_rows(pane, cx))
 }
 
-fn keys_of(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId) -> Vec<String> {
+pub(super) fn keys_of(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId) -> Vec<String> {
     cx.update(|cx| {
         let ws = workspace.read(cx);
         pane_menu_lines(PaneMenuKind::Head, ws.pane_facts(pane, PaneMenuKind::Head, cx)).groups.into_iter().flatten().map(|line| line.key).collect()

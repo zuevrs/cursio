@@ -303,7 +303,7 @@ pub(super) fn pane_menu_lines(kind: PaneMenuKind, facts: PaneFacts) -> PaneMenuL
         let mut pane_group: Vec<MenuLine> = break_out.into_iter().collect();
         let mut session_group: Vec<MenuLine> = read.into_iter().collect();
         for line in head.into_iter().filter(|line| !shown.contains(&line.key)).map(pictured) {
-            if matches!(line.what, LineDo::Head(HeaderMenuDo::CopySessionId(_) | HeaderMenuDo::CopyThreadMarkdown | HeaderMenuDo::ExportThread | HeaderMenuDo::ExportThreadMarkdown | HeaderMenuDo::OmpSettings)) {
+            if matches!(line.what, LineDo::Head(HeaderMenuDo::CopySessionId(_) | HeaderMenuDo::CopyThreadMarkdown | HeaderMenuDo::ExportThread | HeaderMenuDo::ExportThreadMarkdown | HeaderMenuDo::MarkThreadUnread | HeaderMenuDo::OmpSettings)) {
                 session_group.push(line);
             } else {
                 pane_group.push(line);
