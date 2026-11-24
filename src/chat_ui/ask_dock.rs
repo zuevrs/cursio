@@ -30,12 +30,23 @@ const SENT_WAIT: Duration = Duration::from_millis(2500);
 /// card does. Where motion is not wanted (`widgets::moves`) it folds at once.
 const LIT_FOR: Duration = Duration::from_millis(900);
 
-/// Which question of which ask a card is of: the ask's number, and its place in its set (0 for one that is asked alone). The pager moves a
-/// card from a question to another of one ask, and each question is a card of its own.
-type Place = (u64, usize);
+/// Which question of which ask a card is of: the ask's number, its place in its set (0 for one that is asked alone) and what it says (`card_key`). The pager moves a
+/// card from a question to another of one ask, and each question is a card of its own; so is the card of an ask that the program put in the place of another with the
+/// same number and the same place (it was run again and counts from 1), which is not the card that went and starts from nothing (b4023).
+type Place = (u64, usize, u64);
 
 fn place_of(ask: &Ask) -> Place {
-    (ask.id, ask.shape.step.map_or(0, |(at, _)| at))
+    (ask.id, ask.shape.step.map_or(0, |(at, _)| at), card_key(ask))
+}
+
+/// What an ask IS, as one number: its kind, its words and its offers. A question of a set that is told again at its own place says the same.
+fn card_key(ask: &Ask) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    (ask.what as u8).hash(&mut hasher);
+    ask.title.hash(&mut hasher);
+    ask.offers.hash(&mut hasher);
+    hasher.finish()
 }
 
 /// What the fold of the plan of this ask is called to the moves of the Thread (`motion::Disclosures`): one fold for each ask.
@@ -501,8 +512,9 @@ impl ChatView {
         let had_the_keyboard = self.ask.focus.contains_focused(window, cx);
         // The pager moved the card from a question of the ask to another: it is a card of its own, and counts the moves (what its fade is
         // keyed by).
+        // (An ask put in the place of another of the same number and the same place of its set is a card of its own, and moves nothing: `Place`.)
         let moved = match (self.ask.of, place) {
-            (Some((was, _)), Some((now, _))) if was == now => self.ask.draft.moved + 1,
+            (Some((was, was_at, was_key)), Some((now, now_at, now_key))) if was == now && (was_at != now_at || was_key == now_key) => self.ask.draft.moved + 1,
             _ => 0,
         };
         // A question that went away while its answer was being written leaves the words in a line over the field (`lost_answer`), before the field is wiped for the next card.

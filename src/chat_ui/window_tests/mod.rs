@@ -356,6 +356,8 @@ mod replay_strip;
 /// The Thread that comes back from the agent's own screen stands still while its session takes the place of the preview (build225 item 4).
 mod replay_no_jump;
 mod ask_attach_set;
+// A card that a new ask of its number replaces starts from nothing (b4023).
+mod ask_card_replaced;
 
 // The rows of the Thread list at the sizes of a real person (`night_scaling_not_quadratic`): they need what a window test has, so the file is kept with the
 // other rows in `src/scale_audit_tests/` and reached from here.

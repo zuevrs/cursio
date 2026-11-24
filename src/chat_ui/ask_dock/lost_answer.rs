@@ -19,11 +19,11 @@ pub(in crate::chat_ui) struct Lost {
     sent: usize,
 }
 
-/// Whether the question that a card stood at (`was`) went from under the person's hands: the card is gone now, or it is the card of another ask. The pager
-/// moving the card to another question of the same ask is no going.
+/// Whether the question that a card stood at (`was`) went from under the person's hands: the card is gone now, or it is the card of another ask, or of an ask that the program put
+/// in its place with the same number and the same place of its set and other words. The pager moving the card to another question of the same ask is no going.
 pub(super) fn went_away(was: Option<Place>, now: Option<Place>) -> bool {
     match (was, now) {
-        (Some((was, _)), Some((now, _))) => was != now,
+        (Some((was, was_at, was_key)), Some((now, now_at, now_key))) => was != now || (was_at == now_at && was_key != now_key),
         (Some(_), None) => true,
         _ => false,
     }
@@ -114,10 +114,13 @@ mod tests {
 
     #[test]
     fn a_question_went_when_its_card_is_gone_or_is_another_asks_and_not_when_the_pager_moved() {
-        assert!(went_away(Some((7, 0)), None), "the card is gone");
-        assert!(went_away(Some((7, 2)), Some((8, 0))), "another ask came in its place");
-        assert!(!went_away(Some((7, 0)), Some((7, 1))), "the pager moved to another question of the same ask");
-        assert!(!went_away(None, Some((7, 0))), "a card that came is no card that went");
+        // (Mended to the new fact, b4023: a place says what the ask says too, its third number; a question of a set has other words at each place of it.)
+        assert!(went_away(Some((7, 0, 5)), None), "the card is gone");
+        assert!(went_away(Some((7, 2, 5)), Some((8, 0, 5))), "another ask came in its place");
+        assert!(!went_away(Some((7, 0, 5)), Some((7, 1, 6))), "the pager moved to another question of the same ask");
+        assert!(went_away(Some((7, 0, 5)), Some((7, 0, 6))), "the program asked something else under the same number and at the same place");
+        assert!(!went_away(Some((7, 0, 5)), Some((7, 0, 5))), "the same ask told again");
+        assert!(!went_away(None, Some((7, 0, 5))), "a card that came is no card that went");
         assert!(!went_away(None, None));
     }
 
