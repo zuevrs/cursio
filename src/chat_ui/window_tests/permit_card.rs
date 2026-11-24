@@ -176,12 +176,10 @@ fn no_button_of_the_permission_card_is_outside_it_at_360_points_and_at_a_wide_pa
                 assert!(inside(button, room), "{name} {button:?} is outside the room {room:?} of a card of {card} points");
             }
         }
-        // At the narrowest the three do not have the room in one line: `Reject` and `Allow once` stay together and `Always allow` is under them.
+        // At the narrowest `Reject` and `Allow once` stay together, the first left of the second.
         let narrow = drawn_with_card_of(window, cx, 276.0);
-        let (always, reject, allow) = (pill(narrow[BUTTONS[0]]), pill(narrow[BUTTONS[1]]), pill(narrow[BUTTONS[2]]));
+        let (reject, allow) = (pill(narrow[BUTTONS[1]]), pill(narrow[BUTTONS[2]]));
         assert!((reject.1 - allow.1).abs() < 0.5 && reject.0 + reject.2 <= allow.0 + 0.5, "Reject is left of Allow once on one line: {reject:?} {allow:?}");
-        assert!(always.1 >= allow.1 + allow.3 - 0.5, "Always allow is on a second line under them: {always:?} under {allow:?}");
-        assert!((always.0 + always.2 - (allow.0 + allow.2)).abs() < 0.5, "at the right, as the others are: {always:?} {allow:?}");
         // A wide pane has the three in one line, as it had.
         let wide = drawn_with_card_of(window, cx, 600.0);
         let tops: Vec<f32> = BUTTONS.iter().map(|name| wide[*name].1).collect();

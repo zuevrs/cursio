@@ -5,7 +5,7 @@
 //! allow` and the tip says it all, as it always did. The agent's own `Always allow` has the agent's words for a tip, and is never given a label that it
 //! did not say.
 
-use super::{Always, BUTTON_PAD};
+use super::{Always, BUTTON_PAD, shell_words};
 use crate::design::card as anatomy;
 use crate::graphemes;
 use unicode_segmentation::UnicodeSegmentation as _;
@@ -35,11 +35,18 @@ pub(super) struct Words {
 /// The words of the button of `always`, in a card whose inside is `across` points wide (none before a frame has measured it), with the buttons
 /// whose labels are `others` in its line.
 pub(super) fn words(always: &Always, others: &[&str], across: Option<f32>) -> Words {
-    let plain = Words { label: tr!(PLAIN).to_string(), tip: always.scope.clone() };
+    words_as(false, always, others, across)
+}
+
+/// `words` for the ask of a shell command where `run` (`shell_words`): its buttons say what will happen, so the quiet one is `Always run`, and ``Always run `cargo test` this
+/// session`` where it says what it covers. The room that the words have, what is cut and the tip are the same as for any other ask.
+pub(super) fn words_as(run: bool, always: &Always, others: &[&str], across: Option<f32>) -> Words {
+    let plain = Words { label: if run { tr!(shell_words::ALWAYS_RUN) } else { tr!(PLAIN) }.to_string(), tip: always.scope.clone() };
     let (Some(covers), Some(across)) = (always.covers.as_deref(), across) else {
         return plain;
     };
-    let label = tr_f!("Always allow {covers} this session", covers = cut_covered(covers));
+    let covers = cut_covered(covers);
+    let label = if run { tr_f!("Always run {covers} this session", covers = covers) } else { tr_f!("Always allow {covers} this session", covers = covers) };
     if one_line(&label, others, across) { Words { label, tip: tr!(TAKEN_BACK).to_string() } } else { plain }
 }
 
