@@ -8,6 +8,7 @@ US	cmd-shift-]	twin cmd-}
 US	ctrl-shift-,	twin ctrl-<
 US	ctrl-shift-.	twin ctrl->
 French AZERTY	alt-cmd-+	shift
+French AZERTY	alt-cmd-.	twin alt-cmd-;
 French AZERTY	alt-cmd-0	twin alt-cmd-à
 French AZERTY	alt-cmd-[	twin alt-cmd-^
 French AZERTY	alt-cmd-]	twin alt-cmd-$

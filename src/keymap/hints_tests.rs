@@ -26,7 +26,9 @@ use crate::palette::Command;
 /// The two keys that show for a few seconds what the window keeps away at rest (b3546 the top bar's, Option-Command-B, and b3547 the pane heads', Option-Command-Shift-T) came with their keys too
 /// and stand last here for the same reason: 78 + 2 = 80.
 /// Install update when idle (b3538) came with its key, Option-Shift-Command-U, and stands last here for the same reason: 80 + 1 = 81.
-const OLD: [(Command, &str); 81] = [
+/// The one more, Open the branch picker (Option-Command-period, the list of branches of the Changes panel), came with its key the same way, so the pin is mended to that new fact.
+/// And Go to line (Control-G, the bar that asks for a line of the file in the viewer) came with its key too.
+const OLD: [(Command, &str); 83] = [
     (Command::NewTab, "⌘T"),
     (Command::SplitRight, "⌘D"),
     (Command::SplitDown, "⇧⌘D"),
@@ -97,6 +99,8 @@ const OLD: [(Command, &str); 81] = [
     (Command::NextSearchResult, "F4"),
     (Command::PreviousSearchResult, "⇧F4"),
     (Command::OpenGallery, "⇧⌘'"),
+    (Command::OpenBranchPicker, "⌥⌘."),
+    (Command::GoToLine, "⌃G"),
     (Command::SplitLeft, "⇧⌘←"),
     (Command::ZenMode, "⌃⌘Z"),
     (Command::ArchiveSession, "⇧⌘E"),

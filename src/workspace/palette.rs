@@ -441,6 +441,7 @@ impl Workspace {
             Command::ToggleOnlyOnline if self.config.computers_only_online => while_on(command, entry).showing(Show::On),
             Command::ToggleTabStatus if self.config.tab_status => while_on(command, entry).showing(Show::On),
             Command::ToggleActivity if self.sidebar.activity => while_on(command, entry).showing(Show::On),
+            Command::ToggleGitBlame if self.preview_blame_on() => while_on(command, entry).showing(Show::On),
             // The row that puts the floats away brings them back while none is drawn and a press of it put some away: the title says which a press does (b2272).
             Command::MinimizeAllFloatingPanes if self.tabs.get(self.active).is_some_and(|tab| self.float.all_can_come_back(tab.id)) => while_on(command, entry),
             // The title says the side a press goes to; there is no `On` for a choice of two places.
@@ -666,6 +667,14 @@ impl Workspace {
                     Command::ClearBuildOutput => in_task,
                     // What is done with the changes of the project that is shown.
                     Command::Commit | Command::Push | Command::CreatePullRequest | Command::StageAll | Command::CleanUpBranches => self.files.tree.is_some(),
+                    // The picker of branches is the Changes panel's: it is listed where the panel has a project to show.
+                    Command::OpenBranchPicker => self.files.tree.is_some(),
+                    // The bar that asks for a line is the viewer's: it is listed while the file in it shows lines.
+                    Command::GoToLine => self.preview_has_lines(),
+                    // The column of who wrote each line is the viewer's: it is listed while a file of this computer is shown as its lines.
+                    Command::ToggleGitBlame => self.preview_can_blame(),
+                    // The link to a file is the viewer's: it is listed while a file of this computer is looked at.
+                    Command::CopyRemoteLink => self.preview_can_link(),
                     // A note goes on a session that the pane in front has: its agent has said which (a Thread's, or one that was gone back to).
                     Command::SessionNote => self.focused_session_key(cx).is_some(),
                     // The walk through the lines that a search found is offered while it has lines to go through (`text_hits.rs`).

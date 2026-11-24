@@ -207,6 +207,15 @@ impl Workspace {
                     self.close_other_panes(id, window, cx);
                 }
             }
+            Command::OpenBranchPicker => self.open_branch_picker(window, cx),
+            // The bar that asks for a line of the file that is looked at (`card/preview/go_to.rs`); a file with no lines leaves the key alone.
+            Command::GoToLine => {
+                self.preview_go_to_open(window, cx);
+            }
+            // The column beside the lines of the file that is looked at, that says who wrote each of them (`card/preview/blame.rs`).
+            Command::ToggleGitBlame => self.preview_blame_toggle(cx),
+            // The link to the file that is looked at, on the page of the host of the remote (`card/preview/remote_link.rs`).
+            Command::CopyRemoteLink => self.preview_copy_remote(cx),
             Command::Commit => self.ship_goto_message(window, cx),
             Command::Push => {
                 self.card_open(card::View::Changes, window, cx);
@@ -726,6 +735,14 @@ impl Workspace {
         self.focus_changes_panel(window, cx);
     }
 
+    pub(super) fn on_open_branch_picker(&mut self, _: &OpenBranchPicker, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::OpenBranchPicker, window, cx);
+    }
+
+    pub(super) fn on_go_to_line(&mut self, _: &GoToLine, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::GoToLine, window, cx);
+    }
+
     pub(super) fn on_next_unviewed(&mut self, _: &NextUnviewed, window: &mut Window, cx: &mut Context<Self>) {
         self.viewed_walk(window, cx);
     }
@@ -774,6 +791,10 @@ impl Workspace {
     /// behind it is not drawn, and a bar that opened there would take the keyboard to a place that is not on the screen (the palette's Find,
     /// and the key with the keyboard outside the Thread, came here).
     fn open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A Markdown file that is set as a page is in front of the change and has a bar of its own (`card/preview/page_find.rs`); a file shown as its lines leaves the key to what is behind.
+        if self.page_find_open(window, cx) {
+            return;
+        }
         // A change that is looked at over the panes covers them and has a bar of its own (b3573); one that cannot be searched leaves the key to the pane.
         if self.peek_find_open(window, cx) {
             return;
@@ -792,8 +813,8 @@ impl Workspace {
     /// The next match in the focused pane, toward older text or newer; with
     /// no find bar open, it opens.
     fn find_step(&mut self, older: bool, window: &mut Window, cx: &mut Context<Self>) {
-        // The next match of a change that is looked at over the panes goes down the change (the key that says `older` goes forward in it).
-        if self.peek_find_step(older, window, cx) {
+        // The next match of a Markdown page, or of a change that is looked at over the panes, goes down it (the key that says `older` goes forward in it).
+        if self.page_find_step(older, window, cx) || self.peek_find_step(older, window, cx) {
             return;
         }
         if let Some(chat) = self.focused_pane().filter(|pane| pane.shows_chat()).and_then(|pane| pane.chat.clone()) {

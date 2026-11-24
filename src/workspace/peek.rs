@@ -14,6 +14,7 @@ mod find;
 mod kit;
 mod more;
 mod trim;
+mod select_all;
 use more::More;
 use kit::{Does, Kit, Mood, composer_row, note_facts, note_row};
 
@@ -269,6 +270,9 @@ pub(super) struct Peek {
     more: More,
     /// The find in this change (`find`, b3573): its words, its matches and the one that is current. A change that is opened afresh has none.
     find: find::Find,
+    /// Command-A was pressed in the usual view, which has no picking of lines of its own: every line of the change counts as picked, and the bar under the head says so (`select_all`).
+    /// The kit's viewer picks in itself and keeps its lines in `Kit::keep`.
+    all: bool,
 }
 
 impl Peek {
@@ -615,6 +619,7 @@ impl Workspace {
             print: None,
             more: More::default(),
             find: find::Find::default(),
+            all: false,
         });
         self.files_menu = None;
         self.kit_open(cx);
@@ -661,6 +666,7 @@ impl Workspace {
             print: None,
             more: More::default(),
             find: find::Find::default(),
+            all: false,
         });
         self.files_menu = None;
         window.focus(&self.peek_focus, cx);
@@ -703,6 +709,7 @@ impl Workspace {
             print: None,
             more: More::default(),
             find: find::Find::default(),
+            all: false,
         });
         self.files_menu = None;
         window.focus(&self.peek_focus, cx);
@@ -1095,6 +1102,7 @@ impl Workspace {
         let scroll = peek.scroll.clone();
         let kit = peek.kit.is_some();
         let find_open = peek.find.is_open();
+        let all = peek.all;
         let (path, scope, mark) = (peek.path.clone(), peek.scope, peek.mark);
         let page = (f32::from(scroll.bounds().size.height) - 60.0).max(120.0);
         let line = 3.0 * LINE;
@@ -1107,6 +1115,8 @@ impl Workspace {
         match event.keystroke.key.as_str() {
             // With the bar of the find open Escape puts the bar away first, and the change at the next press.
             "escape" if find_open => self.peek_find_close(window, cx),
+            // Lines that Command-A picked are let go before the change is put away.
+            "escape" if all => self.kit_clear(cx),
             "escape" => self.close_peek(window, cx),
             // The kit's viewer scrolls by these keys itself.
             "down" | "j" if !kit => go(at + line),
@@ -1192,7 +1202,7 @@ impl Workspace {
         // The find's bar, when it is open (b3573): a row of its own under the head, over the review's.
         let find_bar = self.peek_find_bar(peek, area.w, cx);
         let bar = (review_tally.total > 0).then(|| self.review_bar(review_tally, target, &words, cx));
-        let picked = if kit.is_some() { self.kit_selection() } else { Vec::new() };
+        let picked = if kit.is_some() || peek.all { self.kit_selection() } else { Vec::new() };
         let picking = (!picked.is_empty()).then(|| self.selection_bar(picked.len(), target, &words, cx));
         let mut marks: Option<gpui_kit::Div> = None;
         // The body is a list of blocks that the scroll holds: one for each piece of the change, with the stretch before it (see `more`).
@@ -1321,6 +1331,7 @@ impl Workspace {
             .track_focus(&self.peek_focus)
             .key_context(crate::keymap::table::PEEK_CONTEXT)
             .on_action(cx.listener(|this, _: &crate::actions::AddToPrompt, window, cx| this.peek_add_key(window, cx)))
+            .on_action(cx.listener(|this, _: &crate::actions::SelectAllText, _, cx| this.peek_select_all(cx)))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.peek_key(event, window, cx)))
             .child(widgets::arrive(
                 widgets::card_of(theme, crate::design::CARD)
@@ -2269,6 +2280,9 @@ mod trim_window_tests;
 mod find_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod find_window_tests;
+// Command-A picks every line of the change.
+#[cfg(all(test, feature = "offscreen"))]
+mod select_all_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

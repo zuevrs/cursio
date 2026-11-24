@@ -161,6 +161,20 @@ mod mention;
 mod mention_tests;
 #[cfg(feature = "gui")]
 pub use mention::{Beyond, MOST_BRANCH_COMMITS, branch_beyond, commit_text};
+/// Who wrote each line of a file (`git blame`): the column that the window's view of a file can show beside its lines (`Show git blame`). The headless server has no window to show it in.
+#[cfg(feature = "gui")]
+mod blame;
+#[cfg(all(test, feature = "gui"))]
+mod blame_tests;
+#[cfg(feature = "gui")]
+pub use blame::{Facts, blame_of};
+/// The link to a file on the page of the host that keeps the project's remote (`Copy remote URL`). The headless server has no window to copy it in.
+#[cfg(feature = "gui")]
+mod remote_link;
+#[cfg(all(test, feature = "gui"))]
+mod remote_link_tests;
+#[cfg(feature = "gui")]
+pub use remote_link::{NoLink, file_link};
 /// The stashes of a project: changes put aside, put back and thrown away (`cursio git stash`; the quiet row of the Changes panel).
 pub mod stash;
 #[cfg(test)]

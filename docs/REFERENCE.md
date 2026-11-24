@@ -520,11 +520,12 @@ Every key below can be changed in Settings, Keyboard (`⌘,`): press a key to re
 | Sessions | ⇧⌘S |
 | Files panel | ⌘B |
 | Files and changes fill the whole window, and back | ⇧⌘M |
+| The list of branches of the Changes panel (the panel is shown first, and the keyboard is in the field that finds a branch) | ⌥⌘. |
 | Find a file | ⇧⌘B |
 | Search the text of the files of the project (the one search, at `%`; words selected in the pane are typed for you) | ⇧⌘F |
 | Next and previous line that the search found | F4, ⇧F4 |
 | The pictures of the Thread, side by side | ⇧⌘' |
-| Find in the pane, or in the change that is open over the panes | ⌘F |
+| Find in the pane, in the change that is open over the panes, or in a Markdown file that is open as a page (Enter goes to the next place, Shift Enter to the one before it, Esc puts the bar away) | ⌘F |
 | Next and previous match | ⌘G, ⇧⌘G |
 | Go to folder (a shell at its prompt, no find open in the pane: the folders to `cd` into are listed) | ⇧⌘G |
 | History | ⌘R |
@@ -578,6 +579,8 @@ Every key below can be changed in Settings, Keyboard (`⌘,`): press a key to re
 | Next file, and the one before it | ], and [ or ⌥H |
 | Put the change away | Esc |
 | Add to prompt, as the button of that name does (a key only, no second button): the lines picked in the kit's viewer, or else the comments written; in a file that is open, the file or the lines picked in it | ⌘L |
+| Pick every line of the file that is open (as clicking its first number and the last one with Shift does), or of the change that is read (the bar under the head says how many); Esc lets them go | ⌘A |
+| Go to a line of the file that is open (a bar with a field opens under the head: Enter picks the line and brings it into view, Esc puts the bar away; also a line of the palette: Go to line) | ⌃G |
 
 The scroll keys, W, Z and ⇧Z are for the usual view of a change; the kit's viewer (`diff_kit`, a prototype) scrolls by its own keys. ⌥F5 and ⌥H need Alt alone: they are not read while a comment is being typed.
 
@@ -598,7 +601,7 @@ The keys that work from anywhere (show the window, answer agents, dictation, poi
 - Tabs: `new-tab`, `new-thread`, `new-terminal`, `close-tab`, `reopen-closed-tab`, `pin-tab`, `next-tab`, `previous-tab`, `recent-agents`, `least-recent-agents`, `show-all-tabs`, `rename-tab`, `move-tab-left`, `move-tab-right`, `move-tab-up`, `move-tab-down`, `tab-1` to `tab-9`
 - Panes: `close-pane`, `split-right`, `split-down`, `split-best-fit`, `split-left`, `split-up`, `next-pane`, `previous-pane`, `focus-pane-left`, `focus-pane-right`, `focus-pane-up`, `focus-pane-down`, `equalize-panes`, `park-pane`, `parked-panes`, `resize-pane-left`, `resize-pane-right`, `resize-pane-up`, `resize-pane-down`, `move-pane-left`, `move-pane-right`, `move-pane-up`, `move-pane-down`, `zoom-pane`, `pop-out-pane`, `switch-form`, `glance-at-heads`
 - Terminal: `copy`, `paste`, `select-all`, `clear-screen`, `previous-prompt`, `next-prompt`, `select-last-output`, `copy-last-output`, `select-block-output`, `copy-mode`, `emoji-and-symbols`
-- Go to: `next-attention`, `next-agent`, `previous-agent`, `next-computer`, `previous-computer`, `command-palette`, `command-history`, `insert-recent-path`, `toggle-files`, `toggle-files-fill`, `go-to-project`, `go-to-tab`, `go-to-session`, `ask-agent`, `focus-sessions`, `focus-files`, `focus-changes`, `ask-on-the-side`, `thread-prev-prompt`, `thread-next-prompt`, `thread-page-up`, `thread-page-down`, `thread-start`, `thread-end`, `next-unviewed-file`, `go-back`, `go-forward`, `focus-next-area`, `focus-previous-area`, `quick-look`, `archive-session`, `copy-thread-link`
+- Go to: `next-attention`, `next-agent`, `previous-agent`, `next-computer`, `previous-computer`, `command-palette`, `command-history`, `insert-recent-path`, `toggle-files`, `toggle-files-fill`, `go-to-project`, `go-to-tab`, `go-to-session`, `ask-agent`, `focus-sessions`, `focus-files`, `focus-changes`, `open-branch-picker`, `go-to-line`, `ask-on-the-side`, `thread-prev-prompt`, `thread-next-prompt`, `thread-page-up`, `thread-page-down`, `thread-start`, `thread-end`, `next-unviewed-file`, `go-back`, `go-forward`, `focus-next-area`, `focus-previous-area`, `quick-look`, `archive-session`, `copy-thread-link`
 - Find: `find`, `find-next`, `find-previous`, `find-file`, `search-in-files`, `next-search-result`, `previous-search-result`
 - Look: `bigger-text`, `smaller-text`, `actual-text-size`, `bigger-interface`, `smaller-interface`, `reset-interface`, `toggle-appearance`, `zen-mode`, `glance-at-bar`
 - Cursio: `quit`, `quit-and-end-sessions`, `hide`, `hide-others`, `minimize`, `toggle-full-screen`, `close-window`, `quote-selection`, `add-to-prompt`, `open-settings`, `open-diagnostics`, `context-menu`, `open-gallery`, `undo-archive`, `install-update-when-idle`

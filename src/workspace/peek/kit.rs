@@ -552,6 +552,11 @@ impl Workspace {
     /// The lines of the change that are picked out in the kit's viewer, as lines of ours.
     pub(super) fn kit_selection(&self) -> Vec<(usize, usize)> {
         match self.files.card.peek.as_ref() {
+            // Command-A in the usual view marks the whole change as picked: every line of it (`select_all`).
+            Some(peek) if peek.all => match &peek.state {
+                Looked::Shown(shown) => super::select_all::every_line(shown),
+                _ => Vec::new(),
+            },
             Some(peek) if matches!(peek.state, Looked::Shown(_)) => peek.kit.as_ref().map(|kit| kit.keep.clone()).unwrap_or_default(),
             _ => Vec::new(),
         }
@@ -598,7 +603,10 @@ impl Workspace {
     }
 
     /// The picked lines are let go of.
-    fn kit_clear(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn kit_clear(&mut self, cx: &mut Context<Self>) {
+        if let Some(peek) = self.files.card.peek.as_mut() {
+            peek.all = false;
+        }
         if let Some(kit) = self.files.card.peek.as_mut().and_then(|peek| peek.kit.as_mut()) {
             kit.keep.clear();
             kit.state.update(cx, |state, cx| state.set_selected_lines(None, cx));

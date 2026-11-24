@@ -274,6 +274,8 @@ const LEFT_OUT_KEYS: &[(&str, &str)] = &[
     ("NextSearchResult", "f4"),
     ("PreviousSearchResult", "shift-f4"),
     ("OpenGallery", "cmd-shift-'"),
+    ("OpenBranchPicker", "cmd-alt-."),
+    ("GoToLine", "ctrl-g"),
 ];
 
 #[gpui_kit::test]

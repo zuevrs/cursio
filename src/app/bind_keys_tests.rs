@@ -138,8 +138,14 @@ fn the_old_list_is_the_one_the_task_dumped() {
     // each put beside Zoom pane's where the table binds it: 248 + 2 = 250 on its own, 293 + 2 = 295 on the stack, and the last line is still the one that it always was, four places later (line 288 of the file).
     // Mended again to the new fact in b3538 (Install update when idle): two lines more, `alt-cmd-shift-u` for it in the Workspace and its quiet line in the Palette, put beside Archive session's
     // where the table binds it: 295 + 2 = 297 on the stack, and the last line is still the one that it always was, two places later (line 290 of the file).
+    // Mended again to the new fact in the key that opens the branch picker: two lines more, `alt-cmd-.` for Open the branch picker in the Workspace and its quiet line in the Palette, put
+    // after Show what changed's where the table binds them: 297 + 2 = 299 on the stack, and the last line is still the one that it always was, two places later.
+    // Mended again to the new fact in Command-A in the viewer of a file and of a change: one line more, `cmd-a` for Select all in the Peek context, put after the Terminal's where the
+    // table binds it: 299 + 1 = 300 on the stack, and the last line is still the one that it always was, one place later.
+    // Mended again to the new fact in Control-G in the viewer of a file: one line more, `ctrl-g` for Go to line in the Peek context (it has no quiet line in the Palette: that is for the
+    // Workspace's keys), put after the branch picker's where the table binds it: 300 + 1 = 301 on the stack, and the last line is still the one that it always was, one place later.
     let lines: Vec<&str> = OLD_KEYS.lines().collect();
-    assert_eq!(lines.len(), 297);
+    assert_eq!(lines.len(), 301);
     assert_eq!(lines[0], "cmd-q\tcursio::Quit\t");
-    assert_eq!(lines[289], "escape\tcursio::OfferClose\tOffering > Input");
+    assert_eq!(lines[293], "escape\tcursio::OfferClose\tOffering > Input");
 }

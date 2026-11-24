@@ -213,6 +213,10 @@ actions!(
         GlanceAtHeads,
         // The update that waits is installed as soon as no agent of the window is at work (`palette::Command::InstallUpdateWhenIdle`, b3538; Rex's `client.update.accept_when_idle`). Its key is Option-Shift-Command-U (`keymap/table.rs`).
         InstallUpdateWhenIdle,
+        // Option-Command-. (`workspace/actions.rs`: `open_branch_picker`): the Changes panel is shown and the list of branches opens in it, with the keyboard in its field.
+        OpenBranchPicker,
+        // Control-G (`workspace/card/preview/go_to.rs`): the bar that asks for a line of the file that is looked at opens under its head, with the keyboard in its field.
+        GoToLine,
     ]
 );
 

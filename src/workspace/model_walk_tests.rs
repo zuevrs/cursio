@@ -171,6 +171,9 @@ const A_HEAD: &str = "draws the head of the pane that has the keyboard whole, or
 const A_NEW_MANAGER: &str = "opens a Thread of an agent, marks it a Manager and puts the brief on its line: the agent is a real program, and what the walk counts of New Thread is already drawn";
 const NEEDS_FOUND_LINES: &str = "goes through the lines that a search of the files found and kept; the walk makes no search, so the command only says that there are none";
 const A_SHEET_OF_PICTURES: &str = "opens a sheet over the window that lists the pictures of the Thread in front: the sheet is no part of the model";
+const A_BAR_OVER_A_FILE: &str = "opens a bar over the file that is looked at, to ask for a line of it: the walk opens no file";
+const A_COLUMN_BESIDE_A_FILE: &str = "puts a column beside the lines of the file that is looked at, from what git says of them: the walk opens no file";
+const THE_LINK_OF_A_FILE: &str = "puts the link to the file that is looked at on the clipboard, from what git says of the remote: the walk opens no file and has no remote";
 const THE_SAME_PANEL: &str = "opens the Sessions panel that the walk's `Sessions` opens, with the fold of its archived sessions open: the fold is the panel's own memory and its list reads the person's disk, no part of the model";
 const NEEDS_TWO_AGENTS: &str = "needs two tabs that have an agent in them; the panes of the walk are stand-ins that run none, so the command would only do nothing";
 const A_GLANCE: &str = "shows what the window keeps away at rest for a few seconds, and a clock and a timer of the window's own end it: the walk's window hides nothing at the top, and a drawing that comes and goes is no part of the model";
@@ -277,6 +280,14 @@ fn part_of(command: Command) -> Part {
         NextSearchResult | PreviousSearchResult => Part::Out(NEEDS_FOUND_LINES),
         // The pictures of a Thread, in a sheet.
         OpenGallery => Part::Out(A_SHEET_OF_PICTURES),
+        // The list of branches is the Changes panel's, which reads git: the walk's model has no project.
+        OpenBranchPicker => Part::Out(GIT),
+        // A bar over the file that is looked at, which asks for a line of it: the walk opens no file.
+        GoToLine => Part::Out(A_BAR_OVER_A_FILE),
+        // A column beside the lines of the file that is looked at, who wrote each of them: the walk opens no file.
+        ToggleGitBlame => Part::Out(A_COLUMN_BESIDE_A_FILE),
+        // The link to the file that is looked at, on the page of the host of the remote: the walk opens no file.
+        CopyRemoteLink => Part::Out(THE_LINK_OF_A_FILE),
         // Git, GitHub, a project's state.
         NewTask | ArchiveTask | ClearBuildOutput | CleanUpBranches | Commit | Push | CreatePullRequest | StageAll | AskCommit | AskCommitPush | AskPullRequest
         | AskReview | AskFixComments | AskConflicts | HandOffIssue | HandOffIssueHere | OpenRepository | SessionNote | ShowMoreLines | NextUnviewed | MarkAllViewed

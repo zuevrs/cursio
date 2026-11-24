@@ -123,7 +123,8 @@ pub static ROWS: &[Row] = &[
     row("hide-others", "Hide other apps", Group::App, || Box::new(HideOthers), &[at(ANY, &["alt-cmd-h"])]),
     row("copy", "Copy", Group::Terminal, || Box::new(CopySelection), &[at(TERMINAL, &["cmd-c"])]),
     row("paste", "Paste", Group::Terminal, || Box::new(PasteClipboard), &[at(TERMINAL, &["cmd-v"])]),
-    row("select-all", "Select all", Group::Terminal, || Box::new(SelectAllText), &[at(TERMINAL, &["cmd-a"])]),
+    // Command-A in the viewer of a file (every line is picked, `workspace/card/preview.rs`) or of a change (`workspace/peek/select_all.rs`) is the same row in the viewer's own context.
+    row("select-all", "Select all", Group::Terminal, || Box::new(SelectAllText), &[at(TERMINAL, &["cmd-a"]), at(PEEK_CONTEXT, &["cmd-a"])]),
     row("clear-screen", "Clear screen", Group::Terminal, || Box::new(ClearScreen), &[at(TERMINAL, &["cmd-k"])]),
     // Between the prompts of a shell that says where they are (iTerm2's keys for its marks). Where there are none the keys go on to the program.
     row("previous-prompt", "Go to the previous prompt", Group::Terminal, || Box::new(PreviousPrompt), &[at(TERMINAL, &["cmd-up"])]),
@@ -300,6 +301,10 @@ pub static ROWS: &[Row] = &[
     row("focus-files", "Go to the files", Group::GoTo, || Box::new(FocusFiles), &[at(WORKSPACE, &["alt-cmd-f"])]),
     // Command-E shows what changed as well, the key that agent apps give a review of the changes; Option-Command-C stays the first chord.
     row("focus-changes", "Show what changed", Group::GoTo, || Box::new(FocusChanges), &[at(WORKSPACE, &["alt-cmd-c", "cmd-e"])]),
+    // Option-Command-. opens the list of branches that the chip of the Changes panel opens: the panel is shown first, so the key works wherever the keyboard is.
+    row("open-branch-picker", tr_const!("Open the branch picker"), Group::GoTo, || Box::new(OpenBranchPicker), &[at(WORKSPACE, &["alt-cmd-."])]),
+    // Control-G opens the bar that asks for a line of the file that is looked at; the viewer is the only place that has lines to go to, so the key is of its own context.
+    row("go-to-line", tr_const!("Go to line"), Group::GoTo, || Box::new(GoToLine), &[at(PEEK_CONTEXT, &["ctrl-g"])]),
     Row { rebindable: false, ..row("context-menu", "Open the context menu", Group::App, || Box::new(ContextMenu), &[at(WORKSPACE, &["shift-f10", "menu"])]) },
     // Shift-Command-' shows the pictures of the Thread in front side by side in one sheet, the newest first (`chat_ui/gallery.rs`): a picture that scrolled out of sight is a press from view.
     row("open-gallery", tr_const!("Show the pictures of this Thread"), Group::App, || Box::new(OpenGallery), &[at(WORKSPACE, &["cmd-shift-'"])]),
