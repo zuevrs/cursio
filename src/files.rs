@@ -1341,7 +1341,7 @@ mod tests {
         for app in ["TextMate", "BBEdit", "Lapce", "VSCodium", "Trae", "Positron"] {
             fs::create_dir_all(dir.join(format!("{app}.app"))).unwrap();
         }
-        let found = editors_in(&[dir.clone()]);
+        let found = editors_in(std::slice::from_ref(&dir));
         assert_eq!(found.iter().map(|editor| editor.app).collect::<Vec<_>>(), ["VSCodium", "Trae", "Positron", "Lapce", "BBEdit", "TextMate"], "Void is not here and does not show");
         let _ = fs::remove_dir_all(&dir);
     }
