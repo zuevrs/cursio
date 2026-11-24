@@ -1253,10 +1253,11 @@ pub enum Input {
     /// asked to, so the turn that goes on is asked to stop for it and the message goes first, as a turn of its own, whichever agent it is. A program that does not know this
     /// word does nothing with it.
     SendNowStopping { at: usize, text: String },
-    /// An answer, a pick or a reply that says WHICH question of a set (`Shape::kept`), or which field of a form that is paged through (`Shape::paged`), it
+    /// An answer, a pick, a reply or a step that says WHICH question of a set (`Shape::kept`), or which field of a form that is paged through (`Shape::paged`), it
     /// is for: the one the window was looking at when the person gave it (`Shape::step`). A set or a form has ONE number for all its questions, and two
     /// windows on it may be at different ones for a moment (one answered, the other has not heard yet), so what is said for a question that is not the one
-    /// asked now is no answer to the one that is: the first answer to a question is the answer, and the second goes nowhere. It is no word of its own on
+    /// asked now is no answer to the one that is, and no step from it either (it would keep a pick in the wrong question and move the set from where it
+    /// is not): the first answer to a question is the answer, and the second goes nowhere. It is no word of its own on
     /// the wire: the place is one more field, `at`, of the input that it goes with (`input_json`, `input_of`), so a window that says none is read as it
     /// always was, and a program that does not know the field reads the input without it.
     #[serde(skip)]
@@ -1304,7 +1305,7 @@ pub fn input_json(input: &Input) -> String {
     }
 }
 
-/// What a window said, as the program reads it. An answer, a pick or a reply that has an `at` that is a number says its place (`Input::Placed`); an
+/// What a window said, as the program reads it. An answer, a pick, a reply or a step that has an `at` that is a number says its place (`Input::Placed`); an
 /// `at` that is not one is no place, and the input is read as a window that says none is (the `at` of the inputs that have one of their own is theirs).
 pub fn input_of(json: &str) -> Option<Input> {
     #[derive(Deserialize)]
@@ -1313,7 +1314,7 @@ pub fn input_of(json: &str) -> Option<Input> {
         at: Option<usize>,
     }
     let input: Input = serde_json::from_str(json).ok()?;
-    if !matches!(input, Input::Answer { .. } | Input::Pick { .. } | Input::Reply { .. }) {
+    if !matches!(input, Input::Answer { .. } | Input::Pick { .. } | Input::Reply { .. } | Input::Step { .. }) {
         return Some(input);
     }
     match serde_json::from_str::<Place>(json) {

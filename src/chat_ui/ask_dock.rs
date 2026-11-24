@@ -891,7 +891,10 @@ impl ChatView {
         if !self.ask_files_told(ask, spec, cx) {
             return;
         }
-        self.ask_tell(place_of(ask), chat::Input::Step { ask: ask.id, to, chosen, text }, cx);
+        // The step says which question it leaves, as an answer does (`ask_send`): a second window on the same set may be at another question by now, and a step
+        // from one that is not asked any more keeps nothing and moves nothing (`Input::Placed`).
+        let step = chat::Input::Step { ask: ask.id, to, chosen, text };
+        self.ask_tell(place_of(ask), chat::Input::Placed { at, input: Box::new(step) }, cx);
     }
 
     /// The card is of this ask and question: one that the conversation changed before `ask_sync` came to it starts from what the program
@@ -2251,7 +2254,8 @@ mod in_a_window {
             view.update(cx, |view, cx| view.ask_act(Act::Row(1), window, cx));
             drawn(window, cx);
             click(window, cx, "chat-ask-11-next");
-            assert_eq!(said_so(), [chat::Input::Step { ask: 11, to: 1, chosen: vec![1], text: None }]);
+            // Mended to the new fact (b4021): a step says which question it leaves, as an answer does, so that a window that is behind says nothing to the one that is asked now.
+            assert_eq!(said_so(), [chat::Input::Placed { at: 0, input: Box::new(chat::Input::Step { ask: 11, to: 1, chosen: vec![1], text: None }) }]);
             assert!(view.read(cx).ask.draft.sent, "the card waits for the question that comes");
             click(window, cx, "chat-ask-11-next");
             assert_eq!(said_so().len(), 1, "a card that waits is not pressed twice");
@@ -2265,7 +2269,11 @@ mod in_a_window {
             click(window, cx, "chat-ask-11-next");
             assert_eq!(said_so().len(), 1, "nothing is picked here, so there is no way on");
             click(window, cx, "chat-ask-11-prev");
-            assert_eq!(said_so()[1], chat::Input::Step { ask: 11, to: 0, chosen: vec![], text: None }, "going back says that nothing is given here");
+            assert_eq!(
+                said_so()[1],
+                chat::Input::Placed { at: 1, input: Box::new(chat::Input::Step { ask: 11, to: 0, chosen: vec![], text: None }) },
+                "going back says that nothing is given here, and from which question it goes"
+            );
         })
         .unwrap();
         // The first again, as it was kept: the pick is picked, and it is the second move.
@@ -2301,7 +2309,7 @@ mod in_a_window {
             assert!(view.read(cx).ask.focus.is_focused(window), "the card has the keyboard");
             assert_eq!(view.read(cx).ask.draft.picks, [2], "the second question was answered before");
             window.press("left", cx);
-            assert_eq!(said_so(), [chat::Input::Step { ask: 11, to: 0, chosen: vec![2], text: None }], "left goes back");
+            assert_eq!(said_so(), [chat::Input::Placed { at: 1, input: Box::new(chat::Input::Step { ask: 11, to: 0, chosen: vec![2], text: None }) }], "left goes back (b4021: from the question it is at)");
         })
         .unwrap();
         goes_to(cx, handle, &terminal, &view, 0, &[0], None);
@@ -2309,7 +2317,11 @@ mod in_a_window {
             window.press("left", cx);
             assert_eq!(said_so().len(), 1, "there is nothing before the first");
             window.press("right", cx);
-            assert_eq!(said_so()[1], chat::Input::Step { ask: 11, to: 1, chosen: vec![0], text: None }, "right goes on, from a question that is answered");
+            assert_eq!(
+                said_so()[1],
+                chat::Input::Placed { at: 0, input: Box::new(chat::Input::Step { ask: 11, to: 1, chosen: vec![0], text: None }) },
+                "right goes on, from a question that is answered"
+            );
         })
         .unwrap();
         // Where the field of words has the keyboard the arrows are the caret's.
