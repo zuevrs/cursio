@@ -22,7 +22,7 @@ fn thread_saying(cx: &mut TestAppContext, name: &str, answer: impl Fn(&std::path
 #[gpui_kit::test]
 fn a_link_to_a_file_has_add_to_chat_in_its_menu_and_the_file_goes_along_with_the_next_message(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
-    let (_guard, handle, view, dir) = thread_saying(cx, "add-to-chat-link", |dir| format!("[Read the readme of the project here](file://{})", dir.join("README.md").display()));
+    let (_guard, handle, view, dir) = thread_saying(cx, "add-to-chat-link", |dir| format!("[Read the readme of the project here]({})", crate::testkit::file_address(&dir.join("README.md"))));
     let answer = at(&boxes(cx, handle), "chat-said-1");
     press(cx, handle, answer.0 + 40.0, answer.1 + 12.0, MouseButton::Right, 1);
     let found = boxes(cx, handle);
@@ -44,5 +44,5 @@ fn a_file_chip_has_a_menu_that_opens_the_file_adds_it_to_the_chat_and_copies_its
     assert_eq!(lines, ["chat-file-menu-add", "chat-file-menu-copy", "chat-file-menu-open"], "the chip's menu");
     let (x, y) = middle(at(&found, "chat-file-menu-add"));
     press(cx, handle, x, y, MouseButton::Left, 1);
-    assert_eq!(cx.update(|cx| view.read(cx).attached()), [dir.join("src/lib.rs").display().to_string()], "the file goes along with the next message");
+    assert_eq!(cx.update(|cx| view.read(cx).attached()), [dir.join("src").join("lib.rs").display().to_string()], "the file goes along with the next message");
 }
