@@ -2144,6 +2144,8 @@ pub(super) struct PlanParts<'a> {
     pub(super) open: bool,
     /// The steps, by their place, that say what the Thread's find looks for: their rows are lit (`step_row`, b3569).
     pub(super) lit: &'a [usize],
+    /// The step, by its place, that the walk of the find is on (one of `lit`): its row has the ring that the row of the Thread that is looked at has, and the window of a long plan shows it (b3571).
+    pub(super) walk: Option<usize>,
 }
 
 /// The plan at work as the parts of the card: in the head how far it has come and which step is at work (the ring, `3 of 7 Steps`, what is blocked and the step at work), with a
@@ -2152,7 +2154,7 @@ pub(super) struct PlanParts<'a> {
 fn plan_lines(card: thread_card::ThreadCard, plan: PlanParts<'_>, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>) -> thread_card::ThreadCard {
     use thread_card::{Foot, Head};
 
-    let PlanParts { strip, steps, phases, open, lit } = plan;
+    let PlanParts { strip, steps, phases, open, lit, walk } = plan;
     let percent = (strip.done * 100 / strip.of.max(1)) as u32;
     let item = strip.item;
     let toggle = view.clone();
@@ -2199,10 +2201,11 @@ fn plan_lines(card: thread_card::ThreadCard, plan: PlanParts<'_>, theme: Theme, 
     let long = phases.is_none() && steps.len() > plan_window::ALL_UP_TO;
     // The lights of the last frame are taken off before the rows that are lit now are drawn: a step that is no longer lit, or is no longer shown, leaves none behind.
     forget_named("plan-step-lit-");
+    forget_named("plan-step-hit-");
     let list: AnyElement = match phases {
         Some(phases) => list.children(phase_rows(phases, theme, mono)).into_any_element(),
-        None if long => plan_window::element(steps, theme, lit),
-        None => list.children(steps.iter().enumerate().map(|(at, step)| step_row(at, step, theme, lit.contains(&at)))).into_any_element(),
+        None if long => plan_window::element(steps, theme, lit, walk),
+        None => list.children(steps.iter().enumerate().map(|(at, step)| step_row(at, step, theme, light_of(lit, walk, at)))).into_any_element(),
     };
     // accent: press — the word button that goes to the plan in the Thread
     let to_plan = thread_card::action(("plan-reveal", 0), "plan-reveal", tr!("Go to the plan in the Thread"), legible(theme.accent, theme)).on_click(move |_: &ClickEvent, _, cx| {
@@ -2226,9 +2229,18 @@ pub(super) fn plan_strip(goal: Option<AnyElement>, plan: Option<PlanParts<'_>>, 
     .element()
 }
 
+/// How the step `at` of the plan stands to the find: lit where it says what the bar looks for, and the one that is looked at where the walk is on it.
+fn light_of(lit: &[usize], walk: Option<usize>, at: usize) -> Option<find::Hit> {
+    if !lit.contains(&at) {
+        return None;
+    }
+    Some(if walk == Some(at) { find::Hit::Current } else { find::Hit::Other })
+}
+
 /// A step of the plan as a row of the card: its mark, its words (quiet but for the one at work), known as `plan-step-N` to a script. Where the step says what the Thread's find looks for (`lit`),
-/// the row has the faint wash that the rows of the conversation have for it (`rows::find_light`, which lies over the row and takes no room and no click), known as `plan-step-lit-N`.
-fn step_row(at: usize, step: &Step, theme: Theme, lit: bool) -> AnyElement {
+/// the row has the faint wash that the rows of the conversation have for it (`rows::find_light`, which lies over the row and takes no room and no click), known as `plan-step-lit-N`; the one that
+/// the walk is on has the ring of the row that is looked at too, known as `plan-step-hit-N`.
+fn step_row(at: usize, step: &Step, theme: Theme, lit: Option<find::Hit>) -> AnyElement {
     use thread_card::{Row, Seat};
 
     let state = match step.status {
@@ -2243,10 +2255,9 @@ fn step_row(at: usize, step: &Step, theme: Theme, lit: bool) -> AnyElement {
         StepStatus::Done | StepStatus::Pending => row.quiet(),
     }
     .element(Seat::Field, theme, false);
-    if !lit {
-        return row;
-    }
-    named(div().relative().w_full().child(row).child(rows::find_light(find::Hit::Other, 0.0, at, theme)), move || format!("plan-step-lit-{at}")).into_any_element()
+    let Some(hit) = lit else { return row };
+    let light = rows::find_light_as(hit, 0.0, theme, move || format!("plan-step-hit-{at}"));
+    named(div().relative().w_full().child(row).child(light), move || format!("plan-step-lit-{at}")).into_any_element()
 }
 
 /// What a step of the plan or a to-do of a list is at, as its mark says it: ONE set of marks for the rows of the plan's card and the rows of the to-dos' drawer

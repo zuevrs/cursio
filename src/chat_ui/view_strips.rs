@@ -105,11 +105,20 @@ impl ChatView {
         let facts = found.as_ref().and_then(|(strip, _)| foot_row::PlanFacts::at(strip.done, strip.of));
         let has_goal = goal.is_some();
         let goal = goal.map(|goal| strip::GoalWords::of(&goal));
+        // The steps that say what the find looks for, by their place: the card lights them (the bar shut, or asking nothing, lights none), and the find is told which they are at every frame, so that its
+        // walk goes on to them after the last row (Enter, F3, Command-G) and a step that is not drawn is no stop of it. A card that lists the phases in the place of the steps has no step to light.
+        let lit: Vec<usize> = found
+            .as_ref()
+            .filter(|_| open && at != strip::TodosAt::Strip)
+            .map_or_else(Vec::new, |(_, steps)| steps.iter().enumerate().filter(|(_, step)| self.find.lights(&step.what)).map(|(at, _)| at).collect());
+        self.find.plan_lights(lit.clone());
+        let walk = self.find.on_plan();
         if found.is_none() || !open {
             forget_named("plan-toggle");
             forget_named("plan-steps");
             forget_named("plan-reveal");
             forget_named("plan-step-lit-");
+            forget_named("plan-step-hit-");
         }
         if (found.is_none() && goal.is_none()) || !open {
             forget_named("plan-strip");
@@ -118,9 +127,7 @@ impl ChatView {
         let card = (open && (found.is_some() || goal.is_some())).then(|| {
             let view = cx.entity().downgrade();
             let goal = goal.map(|words| rich::goal_row(&words, self.theme, &self.mono, &view));
-            // The steps that say what the find looks for are lit, so that a long plan is searched where it is read (the bar shut, or asking nothing, lights none).
-            let lit: Vec<usize> = found.as_ref().map_or_else(Vec::new, |(_, steps)| steps.iter().enumerate().filter(|(_, step)| self.find.lights(&step.what)).map(|(at, _)| at).collect());
-            let plan = found.as_ref().map(|(strip, steps)| rich::PlanParts { strip, steps, phases: (at == strip::TodosAt::Strip).then_some(phases.as_slice()), open: true, lit: &lit });
+            let plan = found.as_ref().map(|(strip, steps)| rich::PlanParts { strip, steps, phases: (at == strip::TodosAt::Strip).then_some(phases.as_slice()), open: true, lit: &lit, walk });
             rich::plan_strip(goal, plan, self.theme, &self.mono, &view)
         });
         foot_chips::PlanLook { facts, goal: has_goal, card }

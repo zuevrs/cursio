@@ -812,3 +812,5 @@ mod plan_find;
 mod branch_busy;
 // Escape where the find is open over the plan: it shuts the bar, from the field and from the card that asks, and is then not the stop of the agent (b3570).
 mod plan_find_escape;
+// The next match of the find goes on through the steps of the plan's card over the field: Enter in the bar, Command-G and F3 (b3571).
+mod plan_find_next;
