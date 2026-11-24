@@ -10,7 +10,7 @@
 //! l = "focus-pane-right"
 //!
 //! [keys]
-//! "key-mode:panes" = "ctrl-g"   # a key that turns the mode on, as any command's key
+//! "key-mode:panes" = "ctrl-o"   # a key that turns the mode on, as any command's key
 //! ```
 //!
 //! This module only READS the text, as `project.rs` does: the words stay words (a chord is not parsed here and a command is not looked for, so the

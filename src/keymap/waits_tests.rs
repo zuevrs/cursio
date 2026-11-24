@@ -42,7 +42,8 @@ fn a_chord_that_starts_a_sequence_of_another_command_waits_for_it_and_both_rows_
 
 #[test]
 fn a_shorter_sequence_waits_for_a_longer_one_that_goes_on_from_it() {
-    let file = keys(None, &[("close-pane", &["ctrl-g>x"]), ("zoom-pane", &["ctrl-g>x>z"])]);
+    // Mended to the new fact (b3565): Control-G alone is Go to line's key in the viewer of a file and would wait for these as well, so they begin on Control-O.
+    let file = keys(None, &[("close-pane", &["ctrl-o>x"]), ("zoom-pane", &["ctrl-o>x>z"])]);
     assert_eq!(pairs(&file), [("close-pane", "zoom-pane")]);
 }
 

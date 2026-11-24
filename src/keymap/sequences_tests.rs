@@ -168,8 +168,9 @@ fn an_entry_that_types_a_key_takes_single_chords_and_a_sequence_is_told_to_be_mo
 
 #[test]
 fn a_chord_that_starts_a_longer_key_is_allowed_and_so_is_a_sequence_that_another_goes_on_from() {
-    // `ctrl-g` alone and `ctrl-g>t`; `ctrl-g>x` and `ctrl-g>x>z`: nothing in the file is wrong, and the words of the page tell nothing.
-    let file = keys(None, &[("next-tab", &["ctrl-g"]), ("new-tab", &["ctrl-g>t"]), ("close-pane", &["ctrl-g>x"]), ("zoom-pane", &["ctrl-g>x>z"])]);
+    // `ctrl-o` alone and `ctrl-o>t`; `ctrl-o>x` and `ctrl-o>x>z`: nothing in the file is wrong, and the words of the page tell nothing.
+    // Mended to the new fact (b3565): this said `ctrl-g`, which Go to line has in the viewer of a file, so Next tab on it was told as a clash.
+    let file = keys(None, &[("next-tab", &["ctrl-o"]), ("new-tab", &["ctrl-o>t"]), ("close-pane", &["ctrl-o>x"]), ("zoom-pane", &["ctrl-o>x>z"])]);
     assert_eq!(edit::problems(&file), Vec::<String>::new());
     let armed = Armed::of(&file);
     assert_eq!(armed.sequences.len(), 3);

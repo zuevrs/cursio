@@ -50,10 +50,10 @@ l = "focus-pane-right"
 z = "zoom-pane"
 
 [keys]
-"key-mode:panes" = "ctrl-g"
+"key-mode:panes" = "ctrl-o"
 ```
 
-⌃G turns on `panes`: a chip with its name stands in the bar, `h`, `l` and `z` run their commands, and Esc ends it. A mode never takes a key in a Thread's field or in a Terminal pane that runs a program of its own, which is where tmux is, unless the mode says `takes_input = true`. The palette has a line `Key mode: panes` that turns it on without its key.
+⌃O turns on `panes`: a chip with its name stands in the bar, `h`, `l` and `z` run their commands, and Esc ends it. A mode never takes a key in a Thread's field or in a Terminal pane that runs a program of its own, which is where tmux is, unless the mode says `takes_input = true`. The palette has a line `Key mode: panes` that turns it on without its key.
 
 ## Copy mode, as in tmux
 

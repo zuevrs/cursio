@@ -1,6 +1,6 @@
 //! Key modes (k2 of `build184_rex_keys_sequences_modes_scripts`; Rex's `KeyMode`): a named set of keys that is on only for a while, defined in the file
 //! as `[[key_mode]]` (`config/key_modes.rs` reads the words) and turned on by the entry `key-mode:NAME` of `[keys]`, which has chords as any command
-//! has (`"key-mode:panes" = "ctrl-g"`), and by a line of the palette. While a mode is on its keys are heard before the keymap and before the
+//! has (`"key-mode:panes" = "ctrl-o"`), and by a line of the palette. While a mode is on its keys are heard before the keymap and before the
 //! sequences, the entry `key-mode-leave` (and Escape, unless the mode has a key of its own on it, or says another `until`) turns it off, and a quiet
 //! chip in the bar says its name and is the way out too.
 //!
