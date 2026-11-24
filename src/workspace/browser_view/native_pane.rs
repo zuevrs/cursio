@@ -117,8 +117,6 @@ pub(super) struct Native {
     marked: Vec<u32>,
     /// Whether the page's script is picking an element now.
     picking: bool,
-    /// The line in the foot is information, not a refusal.
-    said_info: bool,
     /// The rows under the address field (`native_pane/suggest.rs`).
     suggest: suggest::Suggest,
 }
@@ -261,11 +259,6 @@ impl Workspace {
         self.native_tab().is_some_and(|tab| model::allowed_page(&tab.page.url) && tab.page.failed.is_none())
     }
 
-    /// Whether a line in the foot is information, as the native page said it.
-    pub(super) fn native_said_info(&self) -> bool {
-        self.browser.native.as_ref().is_some_and(|native| native.said_info)
-    }
-
     /// What the pictures of the agent's browser say of its page: it is where the window reads the page while the agent's browser is in front, and is kept aside while the
     /// person's own pages are.
     pub(super) fn browser_agent_at(&mut self, at: At, cx: &mut Context<Self>) {
@@ -276,19 +269,6 @@ impl Workspace {
                 self.annotate_followed(cx);
             }
         }
-    }
-
-    /// A line was said in the foot by something that is not the native page: it is a refusal until it says otherwise.
-    pub(super) fn native_said(&mut self, info: bool) {
-        if let Some(native) = self.browser.native.as_mut() {
-            native.said_info = info;
-        }
-    }
-
-    /// Says a line in the foot: information (`info`) or a refusal.
-    fn native_say(&mut self, text: String, info: bool, cx: &mut Context<Self>) {
-        self.browser_say(text, cx);
-        self.native_said(info);
     }
 
     // ---- making and ending them ----------------------------------------------------------------------------------------------------
@@ -382,7 +362,6 @@ impl Workspace {
             agent_at: At::default(),
             marked: Vec::new(),
             picking: false,
-            said_info: false,
             suggest: Self::native_suggest_new(window, cx),
         });
         self.browser.native_failed = false;
@@ -427,7 +406,7 @@ impl Workspace {
             && matches!(self.browser.conn, Conn::Idle | Conn::NoBrowser(_) | Conn::Failed(_) | Conn::Disconnected)
         {
             self.native_show(Source::Person, cx);
-            self.native_say(tr!("The agent has no browser open").to_string(), true, cx);
+            self.browser_say(tr!("The agent has no browser open").to_string(), Notice::Info, cx);
         }
         // The chips that went away from the prompt take their outlines off the page.
         self.annotate_prune(cx);
@@ -526,7 +505,7 @@ impl Workspace {
         let target = url.unwrap_or_default();
         if let Err(why) = native.host.open(id, &target) {
             warn!("a page was not opened: {why}");
-            self.native_say(tr!("The page could not be opened").to_string(), false, cx);
+            self.browser_say(tr!("The page could not be opened").to_string(), Notice::Trouble, cx);
             return;
         }
         native.next += 1;
@@ -675,7 +654,7 @@ impl Workspace {
                     Refusal::Address => tr!("That link leaves the web and was not followed").to_string(),
                     Refusal::Unshowable => tr!("That file cannot be shown here and was not downloaded").to_string(),
                 };
-                self.native_say(words, false, cx);
+                self.browser_say(words, Notice::Trouble, cx);
             }
             web::Event::Pressed => {
                 if self.browser.native.as_ref().is_some_and(|native| native.source == Source::Person) {
@@ -685,8 +664,8 @@ impl Workspace {
             }
             web::Event::Script { tab, json } => self.native_script_said(tab, &json, cx),
             web::Event::Found { tab, found } => self.native_found_said(tab, found),
-            web::Event::Crashed { .. } => self.native_say(tr!("The page stopped and was loaded again").to_string(), true, cx),
-            web::Event::Cleared => self.native_say(tr!("Browsing data cleared").to_string(), true, cx),
+            web::Event::Crashed { .. } => self.browser_say(tr!("The page stopped and was loaded again").to_string(), Notice::Info, cx),
+            web::Event::Cleared => self.browser_say(tr!("Browsing data cleared").to_string(), Notice::Info, cx),
         }
     }
 
@@ -721,18 +700,18 @@ impl Workspace {
             web::Event::Cursor => {}
             web::Event::Page { tab, change } => self.native_page_said(tab, change, cx),
             web::Event::NewTab { url, .. } => self.native_open_tab(Some(url), window, cx),
-            web::Event::Refused { what, .. } => self.native_say(refusal_words(what), false, cx),
+            web::Event::Refused { what, .. } => self.browser_say(refusal_words(what), Notice::Trouble, cx),
             web::Event::Found { tab, found } => self.native_found_said(tab, found),
-            web::Event::Crashed { .. } => self.native_say(tr!("The page stopped and was loaded again").to_string(), true, cx),
+            web::Event::Crashed { .. } => self.browser_say(tr!("The page stopped and was loaded again").to_string(), Notice::Info, cx),
             web::Event::Down { why } => {
                 warn!("the native page stopped: {why}");
                 self.native_stop(cx);
                 self.browser.native_failed = true;
             }
-            web::Event::Cleared => self.native_say(tr!("Browsing data cleared").to_string(), true, cx),
+            web::Event::Cleared => self.browser_say(tr!("Browsing data cleared").to_string(), Notice::Info, cx),
             web::Event::NotCleared { why } => {
                 warn!("what the pages kept was not cleared: {why}");
-                self.native_say(tr!("Browsing data could not be cleared").to_string(), false, cx);
+                self.browser_say(tr!("Browsing data could not be cleared").to_string(), Notice::Trouble, cx);
             }
             // What the script of the pick said, as on the Mac: an element was pointed at, or Escape ended the pick.
             web::Event::Script { tab, json } => self.native_script_said(tab, &json, cx),
@@ -810,7 +789,7 @@ impl Workspace {
     fn native_picked(&mut self, picked: picker::Picked, cx: &mut Context<Self>) {
         let (url, title) = self.native_tab().map(|tab| (tab.page.url.clone(), tab.page.title.clone())).unwrap_or_default();
         match picker::read(&picked, &url, &title) {
-            Err(miss) => self.native_say(miss.words(), true, cx),
+            Err(miss) => self.browser_say(miss.words(), Notice::Info, cx),
             Ok((annotation, outline)) => {
                 self.browser.annotate.asked += 1;
                 if !picked.shift {
@@ -888,7 +867,7 @@ impl Workspace {
         let zoom = if by == 0 { opening } else { model::step_zoom(tab.page.zoom, by) };
         tab.page.zoom = zoom;
         native.host.zoom(current, zoom);
-        self.native_say(model::zoom_words(zoom), true, cx);
+        self.browser_say(model::zoom_words(zoom), Notice::Info, cx);
     }
 
     /// What the first line of the `...` menu says: how far the page in front is zoomed.
@@ -1024,14 +1003,14 @@ impl Workspace {
             PageDo::CopyLink => {
                 if let Some(url) = self.native_tab().map(|tab| tab.page.url.clone()).filter(|url| model::allowed_page(url)) {
                     cx.write_to_clipboard(ClipboardItem::new_string(url));
-                    self.native_say(tr!("Link copied").to_string(), true, cx);
+                    self.browser_say(tr!("Link copied").to_string(), Notice::Info, cx);
                 }
             }
             PageDo::OpenOutside => self.browser_open_page_outside(cx),
             PageDo::Inspect => {
                 let opened = self.browser.native.as_ref().is_some_and(|native| native.host.inspect(native.current));
                 if !opened {
-                    self.native_say(tr!("This page cannot be inspected here").to_string(), true, cx);
+                    self.browser_say(tr!("This page cannot be inspected here").to_string(), Notice::Info, cx);
                 }
             }
             PageDo::History => self.native_open_sheet(Sheet::History, cx),

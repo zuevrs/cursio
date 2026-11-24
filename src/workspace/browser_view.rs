@@ -75,6 +75,9 @@ mod failure_ask_tests;
 // Shift with the reload key: the page again from the server.
 #[cfg(all(test, feature = "offscreen"))]
 mod hard_reload_tests;
+// A line of the foot is information or a refusal as whoever says it says, in any language (b3813).
+#[cfg(all(test, feature = "offscreen"))]
+mod notice_kind_tests;
 use area::Pick;
 pub(in crate::workspace) use native_pane::PageDo;
 pub(super) use pane::{BrowserSeat, NAME as BROWSER_NAME};
@@ -316,8 +319,10 @@ pub(super) struct Browser {
     tabs: Vec<TabInfo>,
     at: At,
     agent: AgentSeen,
-    /// What the browser refused or could not do, for a few seconds.
+    /// What the browser refused or could not do, or what it was asked to do and did, for a few seconds.
     said: Option<(String, Instant)>,
+    /// What `said` is: information or a refusal, as whoever said it knows (`browser_say`). The foot is drawn by this and never by reading the words, which are in the window's language.
+    said_kind: Notice,
     /// Where the picture's place was drawn in the last frame: left, top, width, height, in the window's points.
     area: Rc<Cell<(f32, f32, f32, f32)>>,
     /// Whether the page had the keyboard in the last frame (for the scripted runs).
@@ -384,6 +389,7 @@ impl Browser {
             at: At::default(),
             agent: AgentSeen::default(),
             said: None,
+            said_kind: Notice::Trouble,
             area: Rc::default(),
             keys: Cell::new(false),
             held: 0,
@@ -772,10 +778,8 @@ fn merge_frame_at(current: &At, incoming: At) -> At {
 
 /// What is said once an inspected element, a part of the page or the console errors are on the prompt of an agent (`browser_deliver_to_agent`
 /// adds whose it is, and that it was copied). They are ADDED, and nothing is sent: the words wait on the line for the person's own, so the
-/// notices begin with `Added ` (`is_info_notice` reads that), the way the one name of the act (`Add to prompt`) does. Because the beginning is what
-/// tells information from a refusal, the notices that `is_info_notice` reads (these, `errors_added`, the ones of `Hover to highlight`, `Open a page first`,
-/// `Drag over the page`, `Cutting out`, `Inspecting element` and `No agent open`) are kept as English in the code, with no row for another language
-/// (a translated one would be drawn as a refusal): to ask them, a notice has to carry its own kind first.
+/// notices begin with `Added `, the way the one name of the act (`Add to prompt`) does. They are kept as English in the code for now, with no row for another language: a notice carries its
+/// own kind since b3813 (`Notice`), so a translated one is no longer drawn as a refusal and these can be asked for through `tr!` whenever the words are.
 const ELEMENT_ADDED: &str = "Added the element to the prompt";
 const AREA_ADDED: &str = "Added the area screenshot to the prompt";
 /// What is said when the prompt of a Thread cannot take the element as a chip: it already has all the files that go along with a message.
@@ -810,20 +814,22 @@ const INSPECT_HELP: (&str, &str) = (tr_const!("Inspect element for agent"), tr_c
 const AREA_HELP: (&str, &str) =
     (tr_const!("Add part of the page to the prompt"), tr_const!("Drag over the page to add that part to the prompt"));
 
-/// Whether a line said in the foot is information (what to do next, what was added) and not a refusal: it is not drawn as a trouble.
-fn is_info_notice(text: &str) -> bool {
-    let begins = [
-        "Click any element",
-        "Hover to highlight",
-        "Inspect",
-        "Added ",
-        "No agent ",
-        "Open a page first",
-        "Drag over the page",
-        "Cutting out",
-    ];
-    // The picker's own lines are told by the words of the window's language (`annotating::is_notice`), the others by how their English begins.
-    annotating::is_notice(text) || begins.iter().any(|begin| text.starts_with(begin))
+/// What a line said in the foot is: information (what to do next, what was added), drawn quietly, or a refusal, drawn as a trouble. Whoever says the line knows which it is and says it
+/// with the line (`browser_say`); nothing reads the words, which are in the window's language and are not the same in any two of them (b3813).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Notice {
+    Info,
+    Trouble,
+}
+
+impl Notice {
+    /// The ink of the line in the foot.
+    fn ink(self, theme: &Theme) -> Hsla {
+        match self {
+            Notice::Info => theme.text_dim,
+            Notice::Trouble => theme.danger,
+        }
+    }
 }
 
 impl Workspace {
@@ -884,7 +890,7 @@ impl Workspace {
             if lx > 0.0 || ly > 0.0 {
                 self.browser_send(Cmd::InspectHover { x: lx, y: ly });
             }
-            self.browser_say("Hover to highlight an element, pick one to add it to the prompt".to_string(), cx);
+            self.browser_say("Hover to highlight an element, pick one to add it to the prompt".to_string(), Notice::Info, cx);
         } else {
             self.browser.said = None;
             cx.notify();
@@ -908,7 +914,7 @@ impl Workspace {
         }
         if !self.browser_page_ready() {
             self.browser_edit_address(window, cx);
-            self.browser_say("Open a page first, then click Area to pick a part of it".to_string(), cx);
+            self.browser_say("Open a page first, then click Area to pick a part of it".to_string(), Notice::Info, cx);
             return;
         }
         self.browser.inspect_mode = false;
@@ -917,7 +923,7 @@ impl Workspace {
         self.browser.pick = Pick::Armed;
         let focus = self.browser.focus.clone();
         window.focus(&focus, cx);
-        self.browser_say("Drag over the page to pick the part to add to the prompt".to_string(), cx);
+        self.browser_say("Drag over the page to pick the part to add to the prompt".to_string(), Notice::Info, cx);
     }
 
     /// The Area button is let go of, and the rectangle with it.
@@ -962,12 +968,12 @@ impl Workspace {
         let pixels = (u32::try_from(size.width.0).unwrap_or(0), u32::try_from(size.height.0).unwrap_or(0));
         let Some(crop) = area::pixels_of(rect, (width, height), pixels) else {
             self.browser.pick = Pick::Armed;
-            self.browser_say(tr!("That part is too small: drag over a larger part of the page").to_string(), cx);
+            self.browser_say(tr!("That part is too small: drag over a larger part of the page").to_string(), Notice::Trouble, cx);
             return;
         };
         self.browser.pick = Pick::Off;
         let (url, title, errors) = (self.browser.at.url.clone(), self.browser.at.title.clone(), self.browser.errors.clone());
-        self.browser_say("Cutting out the part of the page\u{2026}".to_string(), cx);
+        self.browser_say("Cutting out the part of the page\u{2026}".to_string(), Notice::Info, cx);
         cx.spawn(async move |this, cx| {
             let made = cx.background_executor().spawn(async move { area::keep(&image, crop) }).await;
             let _ = this.update(cx, |this, cx| match made {
@@ -976,7 +982,7 @@ impl Workspace {
                     let text = area::report(&path, size, &url, &title, &errors);
                     this.browser_deliver_to_agent(text, AREA_ADDED, None, cx);
                 }
-                Err(error) => this.browser_say(tr_f!("The picture was not kept: {error}", error = error), cx),
+                Err(error) => this.browser_say(tr_f!("The picture was not kept: {error}", error = error), Notice::Trouble, cx),
             });
         })
         .detach();
@@ -1062,7 +1068,7 @@ impl Workspace {
                     "browser_deliver: target=chat pane={} agent={:?} notice={:?}",
                     pane_id, agent_name, delivered
                 ));
-                self.browser_say(delivered.clone(), cx);
+                self.browser_say(delivered.clone(), if added { Notice::Info } else { Notice::Trouble }, cx);
                 self.say_for(pane_id, tr_f!("{delivered} (copied to clipboard)", delivered = delivered), false, SAID_FOR, cx);
                 return;
             }
@@ -1075,7 +1081,7 @@ impl Workspace {
                 if text.contains('\n') && !self.keeps_pastes(pane_id, cx) {
                     let refused = crate::ask::NOT_KEPT.to_string();
                     browser::viewer::cursio_log(format!("browser_deliver: target=terminal pane={pane_id} agent={agent_name:?} refused: no bracketed paste"));
-                    self.browser_say(refused.clone(), cx);
+                    self.browser_say(refused.clone(), Notice::Trouble, cx);
                     self.say_for(pane_id, refused, true, SAID_FOR, cx);
                     return;
                 }
@@ -1089,14 +1095,14 @@ impl Workspace {
                     "browser_deliver: target=terminal pane={} agent={:?} notice={:?}",
                     pane_id, agent_name, delivered
                 ));
-                self.browser_say(delivered.clone(), cx);
+                self.browser_say(delivered.clone(), Notice::Info, cx);
                 self.say_for(pane_id, tr_f!("{delivered} (copied to clipboard)", delivered = delivered), false, SAID_FOR, cx);
                 return;
             }
         }
         let no_agent = format!("No agent open \u{2014} copied to clipboard (paste with {})", crate::keymap::live::chord_or("\u{2318}V", "ctrl-v"));
         browser::viewer::cursio_log(format!("browser_deliver: target=clipboard (no agent) len={}", text.len()));
-        self.browser_say(no_agent.clone(), cx);
+        self.browser_say(no_agent.clone(), Notice::Info, cx);
         self.say_here(no_agent, false, cx);
     }
 
@@ -1343,7 +1349,7 @@ impl Workspace {
                 Header::Said { ok, text } => {
                     if !ok {
                         self.browser.at.loading = false;
-                        self.browser_say(text, cx);
+                        self.browser_say(text, Notice::Trouble, cx);
                     }
                 }
                 Header::Copied { text } => {
@@ -1515,14 +1521,14 @@ impl Workspace {
         let texts: Option<Vec<String>> = paths.iter().map(|path| path.to_str().map(str::to_string)).collect();
         match texts {
             Some(paths) => self.browser_send(Cmd::SetFiles { node, paths }),
-            None => self.browser_say(tr!("A file with that name cannot be given to a page").to_string(), cx),
+            None => self.browser_say(tr!("A file with that name cannot be given to a page").to_string(), Notice::Trouble, cx),
         }
     }
 
-    /// Says something in the foot of the panel, for a few seconds.
-    fn browser_say(&mut self, text: String, cx: &mut Context<Self>) {
-        self.native_said(false);
+    /// Says something in the foot of the panel, for a few seconds: what it is (information or a refusal) goes with the words, so the foot is drawn right in any language.
+    fn browser_say(&mut self, text: String, kind: Notice, cx: &mut Context<Self>) {
         self.browser.said = Some((text, Instant::now()));
+        self.browser.said_kind = kind;
         self.browser.said_clock = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SAID_FOR + Duration::from_millis(100)).await;
             let _ = this.update(cx, |_, cx| cx.notify());
@@ -1746,7 +1752,7 @@ impl Workspace {
     fn browser_go(&mut self, typed: &str, window: &mut Window, cx: &mut Context<Self>) {
         let machine = self.machine.as_deref().and_then(|name| self.config.machine(name));
         match resolve_browser_address_in(machine, &self.config.forwards, self.config.browser_search, typed) {
-            Err(why) => self.browser_say(why, cx),
+            Err(why) => self.browser_say(why, Notice::Trouble, cx),
             Ok(url) => self.browser_navigate_url(url, window, cx),
         }
     }
@@ -1802,7 +1808,7 @@ impl Workspace {
         };
         match url {
             Ok(url) => self.browser_navigate_url(url, window, cx),
-            Err(why) => self.browser_say(why, cx),
+            Err(why) => self.browser_say(why, Notice::Trouble, cx),
         }
     }
 
@@ -1853,7 +1859,7 @@ impl Workspace {
         self.browser.inspect_hover = None;
         browser::viewer::cursio_log(format!("inspect_pick_key: enter at ({x:.1}, {y:.1})"));
         self.browser_send(Cmd::InspectAt { x, y });
-        self.browser_say("Inspecting element\u{2026}".to_string(), cx);
+        self.browser_say("Inspecting element\u{2026}".to_string(), Notice::Info, cx);
         cx.notify();
         true
     }
@@ -1883,7 +1889,7 @@ impl Workspace {
             self.browser.inspect_hover = None;
             browser::viewer::cursio_log(format!("inspect_pick_click: ({x:.1}, {y:.1})"));
             self.browser_send(Cmd::InspectAt { x, y });
-            self.browser_say("Inspecting element\u{2026}".to_string(), cx);
+            self.browser_say("Inspecting element\u{2026}".to_string(), Notice::Info, cx);
             cx.notify();
             return;
         }
@@ -3120,17 +3126,19 @@ impl Workspace {
         }
     }
 
-    /// What the foot says of a notice: what was said and is not older than `SAID_FOR`, and while the picker of an element is on, what to do after what it said at its start has
-    /// outlived that (the page of a person's own has no pill of keys over it, so the foot is where the words stay).
-    pub(super) fn browser_foot_words(&self) -> Option<String> {
-        let fresh = self.browser.said.as_ref().filter(|(_, at)| at.elapsed() < SAID_FOR).map(|(text, _)| text.clone());
-        fresh.or_else(|| self.browser.annotate.is_on().then(|| annotating::on_foot(self.annotate_thread().is_some()).to_string()))
+    /// What the foot says of a notice, and what kind it is: what was said and is not older than `SAID_FOR`, and while the picker of an element is on, what to do after what it said
+    /// at its start has outlived that (the page of a person's own has no pill of keys over it, so the foot is where the words stay, and they are information).
+    pub(super) fn browser_foot(&self) -> Option<(String, Notice)> {
+        let fresh = self.browser.said.as_ref().filter(|(_, at)| at.elapsed() < SAID_FOR).map(|(text, _)| (text.clone(), self.browser.said_kind));
+        fresh.or_else(|| self.browser.annotate.is_on().then(|| (annotating::on_foot(self.annotate_thread().is_some()).to_string(), Notice::Info)))
     }
 
     /// The line at the foot: how the page stands (or what the browser refused), and the errors of the page.
     fn browser_status(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
-        let said = self.browser_foot_words();
+        let foot = self.browser_foot();
+        let kind = foot.as_ref().map(|(_, kind)| *kind);
+        let said = foot.map(|(text, _)| text);
         let at = &self.browser.at;
         let title = at.title.trim();
         let standing = match (&said, at.loading) {
@@ -3142,7 +3150,6 @@ impl Workspace {
         };
         let error_count = self.browser.errors.len();
         let error_label = tr_n!(error_count, "{n} error", "{n} errors");
-        let is_info_notice = said.as_deref().is_some_and(is_info_notice) || (said.is_some() && self.native_said_info());
         div()
             .flex_none()
             .h(px(STATUS_HEIGHT))
@@ -3157,11 +3164,7 @@ impl Workspace {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_color(if said.is_some() {
-                        if is_info_notice { theme.text_dim } else { theme.danger }
-                    } else {
-                        theme.text_faint
-                    })
+                    .text_color(kind.map_or(theme.text_faint, |kind| kind.ink(&theme)))
                     .child(SharedString::from(standing)),
                 || "browser-status".to_string(),
             ))
@@ -3539,26 +3542,6 @@ mod tests {
         assert_eq!(address_meets(&Conn::NoBrowser(browser::Standing::NotFound)), Meets::Nothing);
     }
 
-    #[test]
-    fn what_is_said_in_the_foot_is_told_from_a_refusal() {
-        for info in [
-            "Click any element on the page to inspect it for the agent",
-            "Hover to highlight an element, pick one to add it to the prompt",
-            "Inspecting element\u{2026}",
-            "Added 2 console errors to the prompt",
-            "Open a page first, then click Area to pick a part of it",
-            "Drag over the page to pick the part to add to the prompt",
-            "Cutting out the part of the page\u{2026}",
-            "Added the area screenshot to the prompt",
-            "Added the element to the prompt (Claude Code)",
-        ] {
-            assert!(is_info_notice(info), "{info}");
-        }
-        for trouble in ["That part is too small: drag over a larger part of the page", "The picture was not kept: no room", "not understood: x"] {
-            assert!(!is_info_notice(trouble), "{trouble}");
-        }
-    }
-
     /// Whether the text has the word `send` or `sent` in it (a word, so that `present` is not one).
     fn says_sent(text: &str) -> bool {
         text.to_lowercase().split(|c: char| !c.is_alphabetic()).any(|word| matches!(word, "send" | "sends" | "sending" | "sent"))
@@ -3578,7 +3561,7 @@ mod tests {
             assert!(!says_sent(said), "{said}");
         }
         for said in [errors_added(1), errors_added(2)] {
-            assert!(!says_sent(&said) && is_info_notice(&said), "{said}");
+            assert!(!says_sent(&said), "{said}");
         }
     }
 
@@ -3802,7 +3785,7 @@ mod tests {
                     let ws = view.read(cx);
                     let foot = ws.browser.said.as_ref().map(|(said, _)| said.clone()).unwrap_or_default();
                     let note = ws.panes[&thread].note.as_ref().map(|note| note.text.clone()).unwrap_or_default();
-                    assert!(is_info_notice(&foot), "{what}: {foot}");
+                    assert_eq!(ws.browser.said_kind, Notice::Info, "{what}: {foot}");
                     (foot, note)
                 })
             };

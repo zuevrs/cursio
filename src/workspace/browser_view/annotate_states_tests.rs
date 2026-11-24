@@ -174,9 +174,9 @@ fn the_foot_goes_on_saying_what_to_do_while_the_picker_is_on_and_stops_with_it(c
     let (_guard, handle, view, _rx, _peer, _browser) = wide_page(cx, 7730, true);
     toggle(cx, handle, &view);
     cx.update(|cx| view.update(cx, |ws, _| ws.browser.said = ws.browser.said.take().map(|(text, at)| (text, at.checked_sub(std::time::Duration::from_secs(60)).unwrap_or(at)))));
-    cx.update(|cx| assert_eq!(view.read(cx).browser_foot_words().as_deref(), Some(annotating::ON_FOOT), "the notice is old, the picker is on: the standing words"));
+    cx.update(|cx| assert_eq!(view.read(cx).browser_foot(), Some((annotating::ON_FOOT.to_string(), super::Notice::Info)), "the notice is old, the picker is on: the standing words, and they are information"));
     toggle(cx, handle, &view);
-    cx.update(|cx| assert_eq!(view.read(cx).browser_foot_words(), None, "the picker is off: the foot has nothing to say"));
+    cx.update(|cx| assert_eq!(view.read(cx).browser_foot(), None, "the picker is off: the foot has nothing to say"));
 }
 
 /// The button is the picker's real state: a Thread that goes does not end the picker (a click copies from then on, and the words say so), and a page that goes does: the button is OFF at once.

@@ -1497,7 +1497,9 @@ mod translations {
         // Lowered by 1 more where the row of an agent that has not answered yet lost its word (b3707: a grey bar stands where its words will, and the bare line is gone from the code): 2115 to 2114 (the
         // scanner of this file says the true number when the table is run).
         // Lowered by 2 where a key with a sign in it is no English any more (`is_chord`, b3823): two chords of the files of the Workspace that the scanner took for prose; the scanner of this file said so: 2114 to 2112.
-        ("Workspace", 2112),
+        // Lowered by 8 where the lines of the foot of the Browser got their kinds (b3813): the eight English beginnings that `is_info_notice` read to tell a line of information from a refusal are gone with it,
+        // and nothing bare takes their place (whoever says a line says its kind with it): 2112 to 2104 on the stack (counted by the rules of this file's scanner, which says the true number when the table is run).
+        ("Workspace", 2104),
         // Lowered by 56 where the body of the sheet of an agent's settings and the open card of a row of the Agents page left (`agent_page_retire`): what they said in bare English is
         // gone, and what the page of an agent says in their place is asked for through `tr!`, `tr_f!` and `tr_n!`; the row is 1907 to 1851 (the scanner of this file said so).
         // Lowered by 276 where `settings_ui.rs` went behind the language layer (`i18n_settings_a`, group A of the slice: 265 texts by the codemod, 11 by hand): 1851 to 1575 (the scanner of this file said so).

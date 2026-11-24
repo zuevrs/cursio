@@ -97,7 +97,7 @@ fn a_picked_element_goes_to_the_thread_in_front_as_a_chip_and_a_chip_for_its_pic
         // It was added, and nothing was sent: the foot and the line of the pane say what the other doors of the browser say.
         assert_eq!(foot(ws).as_deref(), Some("Added the element to the prompt (Claude)"));
         assert_eq!(note_of(ws, thread).as_deref(), Some("Added the element to the prompt (Claude) (copied to clipboard)"));
-        assert!(is_info_notice(&foot(ws).unwrap()));
+        assert_eq!(ws.browser.said_kind, Notice::Info);
         assert!(ChatView::said_so().is_empty(), "said: {:?}", ChatView::said_so());
     });
     // The clipboard has the words as they were before there were chips: whole, with the place where the browser keeps the picture.
@@ -137,7 +137,7 @@ fn a_thread_that_has_no_room_for_a_chip_says_so_and_the_words_stay_on_the_clipbo
         // It was not added, and the foot does not say that it was: it is not an information but a trouble.
         let said = foot(ws).expect("the foot says something");
         assert_eq!(said, "No room for the element in the prompt (Claude)");
-        assert!(!is_info_notice(&said));
+        assert_eq!(ws.browser.said_kind, Notice::Trouble);
         assert_eq!(note_of(ws, thread).as_deref(), Some("No room for the element in the prompt (Claude) (copied to clipboard)"));
     });
     assert_eq!(on_clipboard(cx).as_deref(), Some(WORDS));
@@ -156,7 +156,7 @@ fn a_terminal_agent_is_given_the_words_as_it_always_was_and_so_is_the_clipboard(
         let ws = view.read(cx);
         assert!(ws.panes[&agent].chat.is_none(), "a program in a terminal has no field to put a chip in");
         let said = foot(ws).expect("the foot says something");
-        assert!(said.starts_with("Added the element to the prompt (") && is_info_notice(&said), "{said}");
+        assert!(said.starts_with("Added the element to the prompt (") && ws.browser.said_kind == Notice::Info, "{said}");
     });
     // What is pasted into the program is these words (`Handed::text`): the element's lines and, after them, where its picture is.
     let words = format!("{WORDS}\nElement screenshot (96 x 32 px): {}", picture.path.display());
@@ -175,7 +175,7 @@ fn the_lines_of_a_page_are_not_typed_into_a_terminal_that_would_run_each_of_them
         let ws = view.read(cx);
         let said = foot(ws).expect("the foot says something");
         assert_eq!(said, crate::ask::NOT_KEPT);
-        assert!(!is_info_notice(&said), "it is a trouble and not a thing that was done");
+        assert_eq!(ws.browser.said_kind, Notice::Trouble, "it is a trouble and not a thing that was done");
         assert_eq!(note_of(ws, agent).as_deref(), Some(crate::ask::NOT_KEPT));
     });
     // The words are on the clipboard as before, for the person to paste where they choose.
