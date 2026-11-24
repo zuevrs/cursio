@@ -233,9 +233,10 @@ fn edit_text(agent: Agent, before: Option<&str>, changes: &[Change]) -> Result<S
     let key = shape.top_key();
     if shape == McpConfigShape::CodexToml {
         // A file that was saved with CRLF at every line end has them still (`toml_edit` prints every line end as LF).
+        let unlist = agent.spec().mcp_entry_enabled();
         return match before {
-            Some(text) => crate::atomic_file::edit_keeping_line_ends(text, |lf| codex_text(key, Some(lf), changes)),
-            None => codex_text(key, None, changes),
+            Some(text) => crate::atomic_file::edit_keeping_line_ends(text, |lf| codex_text(key, Some(lf), changes, unlist)),
+            None => codex_text(key, None, changes, unlist),
         };
     }
     let mut root: Value = match before {
@@ -270,8 +271,9 @@ fn edit_text(agent: Agent, before: Option<&str>, changes: &[Change]) -> Result<S
     Ok(text)
 }
 
-/// Codex's file with the changes made, in place: what is not in the list of servers, the person's comments with it, is as it was.
-fn codex_text(key: &str, before: Option<&str>, changes: &[Change]) -> Result<String, String> {
+/// Codex's file with the changes made, in place: what is not in the list of servers, the person's comments with it, is as it was. With `unlist` (an agent that keeps a list of the servers it
+/// leaves off, `off_list`) a server that is put is taken out of that list too: the entry says it is on, and the list is what the agent goes by.
+fn codex_text(key: &str, before: Option<&str>, changes: &[Change], unlist: bool) -> Result<String, String> {
     let mut doc: toml_edit::DocumentMut = match before {
         None => toml_edit::DocumentMut::new(),
         Some(text) => text.parse().map_err(|error: toml_edit::TomlError| format!("is not valid TOML ({})", error.message()))?,
@@ -294,6 +296,9 @@ fn codex_text(key: &str, before: Option<&str>, changes: &[Change]) -> Result<Str
                     }
                 }
                 servers.insert(name, toml_edit::Item::Table(table));
+                if unlist && let Some(off) = doc.get_mut(OFF_LIST).and_then(|item| item.as_array_mut()) {
+                    off.retain(|listed| listed.as_str() != Some(name.as_str()));
+                }
             }
             Change::Take(name) => {
                 if let Some(servers) = doc.get_mut(key).and_then(|item| item.as_table_mut()) {
@@ -542,12 +547,41 @@ impl Plan {
 struct Reading {
     text: Option<String>,
     have: BTreeMap<String, Value>,
+    /// The servers that the agent has been told to leave off (`off_list`).
+    off: Vec<String>,
 }
 
 fn read_list(agent: Agent, file: &Path) -> Result<Reading, String> {
     let text = read_agent_file(file)?;
     let entries = read_entries(agent, text.as_deref())?;
-    Ok(Reading { text, have: entries.into_iter().collect() })
+    let off = off_list(agent, text.as_deref());
+    Ok(Reading { text, have: entries.into_iter().collect(), off })
+}
+
+/// The list at the top of Grok's file that `grok mcp disable NAME` puts the name in (and `enabled = false` in the table of the server): the agent leaves a server whose name is in it off, whatever
+/// the `enabled` of its table says, so a table that says `enabled = true` does not switch it on again (b4019).
+const OFF_LIST: &str = "disabled_mcp_servers";
+
+/// The names that the file lists among the servers the agent leaves off: only the file of an agent whose entries say `enabled` of their own (`VendorSpec::mcp_entry_enabled`) has such a list.
+fn off_list(agent: Agent, text: Option<&str>) -> Vec<String> {
+    let Some(text) = text.filter(|_| agent.spec().mcp_entry_enabled()) else { return Vec::new() };
+    let Ok(table) = toml::from_str::<toml::Table>(text) else { return Vec::new() };
+    table.get(OFF_LIST).and_then(toml::Value::as_array).map(|names| names.iter().filter_map(|name| name.as_str().map(str::to_string)).collect()).unwrap_or_default()
+}
+
+/// Whether the agent has the server `name` switched off: its table says `enabled = false`, or its name is in the list of the servers it leaves off. Only the entry of an agent that says `enabled` of its own
+/// can be so (`off_list`).
+fn switched_off(agent: Agent, now: Option<&Value>, off: &[String], name: &str) -> bool {
+    agent.spec().mcp_entry_enabled() && (now.is_some_and(|now| now.get("enabled") == Some(&Value::Bool(false))) || off.iter().any(|listed| listed == name))
+}
+
+/// The entry with `enabled = true` in it: what a server that was switched off was before it was.
+fn switched_on(entry: &Value) -> Value {
+    let mut entry = entry.clone();
+    if let Some(map) = entry.as_object_mut() {
+        map.insert("enabled".to_string(), Value::Bool(true));
+    }
+    entry
 }
 
 /// What would be done to give the servers `names` of the library to the agent, or (with `remove`) to take them out
@@ -610,10 +644,15 @@ pub fn servers_plan(library: &Library, folders: &Folders, agent: Agent, names: &
                 Some(found) if !found.enabled => Act::Refuse { server, why: "is off in the library, and so is given to no agent".to_string() },
                 Some(found) => {
                     let wanted = entry_for(agent, found);
+                    // A server of Cursio's that the agent was told to leave off (`grok mcp disable`) is Cursio's still, and giving it again is what switches it on: the entry is put back as the
+                    // Library has it, and the name goes out of the agent's list of the servers it leaves off (`codex_text`).
+                    let off = owned.is_some() && switched_off(agent, current, &reading.off, name);
                     match (current, owned) {
                         (None, _) => Act::Put { server, entry: wanted, update: false },
-                        (Some(now), _) if digest_of(now) == digest_of(&wanted) => Act::Keep { server, why: "is already there".to_string() },
-                        (Some(now), Some(rec)) if digest_of(now) == rec.digest => Act::Put { server, entry: wanted, update: true },
+                        (Some(now), _) if !off && digest_of(now) == digest_of(&wanted) => Act::Keep { server, why: "is already there".to_string() },
+                        (Some(now), Some(rec)) if digest_of(now) == rec.digest || (off && digest_of(&switched_on(now)) == rec.digest) => {
+                            Act::Put { server, entry: wanted, update: true }
+                        }
                         (Some(_), Some(_)) => {
                             Act::Refuse { server, why: "has been changed since Cursio put it there: left alone".to_string() }
                         }
@@ -837,9 +876,14 @@ pub fn states(library: &Library, folders: &Folders, agent: Agent) -> Result<Vec<
         .into_iter()
         .map(|server| {
             let wanted = entry_for(agent, &server);
-            let state = match (reading.have.get(&server.name), ledger.owned(&key, &server.name)) {
+            let (now, owned) = (reading.have.get(&server.name), ledger.owned(&key, &server.name));
+            let off = owned.is_some() && switched_off(agent, now, &reading.off, &server.name);
+            let state = match (now, owned) {
                 (None, _) => State::Not,
-                (Some(now), _) if digest_of(now) == digest_of(&wanted) => State::Installed,
+                (Some(now), _) if !off && digest_of(now) == digest_of(&wanted) => State::Installed,
+                (Some(now), Some(rec)) if off && (digest_of(now) == rec.digest || digest_of(&switched_on(now)) == rec.digest) => {
+                    State::Different("the agent has it switched off: install it again".to_string())
+                }
                 (Some(now), Some(rec)) if digest_of(now) == rec.digest => {
                     State::Different("the library's server has changed since Cursio put it there: install it again".to_string())
                 }
@@ -882,6 +926,9 @@ mod toml_headers_tests;
 // What the Library writes for Grok: its TOML, with each new server switched on (b3781).
 #[cfg(test)]
 mod grok_enabled_tests;
+// A server that Grok's own `mcp disable` switched off is switched on again when the Library gives it (b4019).
+#[cfg(test)]
+mod grok_switched_off_tests;
 
 #[cfg(test)]
 mod tests {

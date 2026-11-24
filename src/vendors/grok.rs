@@ -168,7 +168,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     logo: "cursio/logo-grok.svg",
     // The MCP group (b3781). SEEN (`grok mcp add|disable|remove|list`, a private home, 2026-11-21): MCP is TOML, `~/.grok/config.toml` (`-s user`) or `./.grok/config.toml` (`-s project`): `[mcp_servers.NAME]` with
     // `command`, `args = [...]` and `enabled = true`, a `[mcp_servers.NAME.env]` table for `-e K=v`, and for a URL `url = "..."` (`-t sse` for SSE) with a `[mcp_servers.NAME.headers]` table for `-H`; `disable`
-    // writes `enabled = false` AND a top-level `disabled_mcp_servers = ["NAME"]`; `remove` leaves the file as it was. So the file is the card's, the shape is the table of tables that Codex's file has
+    // writes `enabled = false` AND a top-level `disabled_mcp_servers = ["NAME"]` (a name in that list is left off whatever its table says, so the Library's give-again puts the entry back and takes the name out of it:
+    // `library_mcp::off_list`, b4019); `remove` leaves the file as it was. So the file is the card's, the shape is the table of tables that Codex's file has
     // (`CodexToml`; `customize::servers_of` reads it as TOML), the headers are `headers` (`VendorSpec::mcp_headers_key`), and a server that the Library writes takes `enabled = true` as `grok mcp add` writes it
     // (`VendorSpec::mcp_entry_enabled`). A card that names its file is told on the Tools page by the sentence for a card with a file and no way in (`mcp_setup::apart`: `mcp_install` is false below), and the
     // Library, which gives servers to the agents of its own list (`library::Agent`), lists Grok for its servers and says why it gives it no skills (`no_skills_reason`).
