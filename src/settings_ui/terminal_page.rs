@@ -902,8 +902,10 @@ impl SettingsView {
             self.row(tr!("Diff colours"), diff_colours_about(), DIFF_COLOURS_WORDS, diff_colours),
             // When the head of a pane is drawn (`pane_head`): after the rows that a script clicks without scrolling and before the import, as `Text contrast` stands.
             self.row(tr!("Pane head"), tr!(PANE_HEAD_ABOUT), PANE_HEAD_WORDS, pane_head),
-            // An action more than a setting: a group of its own, last.
-            Item::Break,
+            // The two ways to bring a look or a whole terminal's settings in: a card of their own, last (b3521 put the row `Import theme` before the old one, under a head, so
+            // that the card is two rows under a word and no longer an act alone with none).
+            Item::Heading(tr!("Import")),
+            self.theme_import_item(cx),
             self.row(
                 tr!("Import from another terminal"),
                 "",
