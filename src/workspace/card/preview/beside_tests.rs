@@ -420,6 +420,18 @@ fn on_a_sheet_the_ring_of_a_pane_and_the_file_beside_its_thread_follow_the_sheet
             if file.alone {
                 wrong.push("sheet: the file has a line and a lift of its own, which a pane of a sheet has not".to_string());
             }
+            // The lines of the sheet that the card of the file lies over are laid again over it: at the places where the sheet's own are (no name of them stands at a second place in a frame),
+            // and cut at the edge of the file, so the seam above it runs along the whole of its width and no further.
+            crate::probe::start_counting_places();
+            step(cx, &opened, nothing);
+            let twice: Vec<String> = crate::probe::names_at_two_places().into_iter().filter(|line| line.starts_with("sheet-")).collect();
+            if !twice.is_empty() {
+                wrong.push(format!("sheet: lines of the sheet stand at two places: {twice:?}"));
+            }
+            match crate::probe::visible_part("sheet-divider-0") {
+                Some([x, _, w, _]) if (x - seen.file.x).abs() < 0.5 && (w - seen.file.w).abs() < 0.5 => {}
+                other => wrong.push(format!("sheet: the seam above the file is not laid again over its whole width and no further ({:?}): {other:?}", seen.file)),
+            }
         } else if file != Shape::CARD || thread != whole {
             wrong.push(format!("cards: the file is a card of its own, round at all four, as the Thread is: {file:?} and {thread:?}"));
         }
