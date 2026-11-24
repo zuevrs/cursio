@@ -1011,6 +1011,11 @@ mod tests {
             if self.refuses { Err("the page is past loading again".to_string()) } else { Ok(()) }
         }
 
+        fn hard_reload(&self) -> Result<(), String> {
+            self.other.borrow_mut().push("hard reload");
+            Ok(())
+        }
+
         fn stop(&self) -> Result<(), String> {
             self.other.borrow_mut().push("stop");
             Ok(())

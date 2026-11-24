@@ -26,7 +26,9 @@ const START: &[u8] = b"\x1b]7701;";
 pub(crate) const SIZE_TAKEN: &[u8] = b"\x1b[16;42;0;1;16;1_\x1b[16;42;0;0;0;1_";
 
 /// How long a console is left to take a new size before `SIZE_TAKEN` is written: the size goes to it on a pipe of its own and the keys on another, and a key that went in at once was
-/// read before the size by about one line in seventy (the console paints its screen again within 20 ms of the size, as a line of its output shows).
+/// read before the size by about one line in seventy (the console paints its screen again within 20 ms of the size, as a line of its output shows). Its two users, the writer of a
+/// pane and `typing_tests`, are for Windows, so a build for another system (which has this file for the tests of the keys) has no use for it.
+#[cfg(windows)]
 pub(crate) const SIZE_SETTLES: std::time::Duration = std::time::Duration::from_millis(40);
 
 /// The most room that the keys of a write are begun in: a megabyte. A write of hundreds of megabytes (a paste with a frame in it) was given 18 times its length before one

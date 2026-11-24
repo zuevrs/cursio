@@ -39,6 +39,7 @@ use super::super::model::{Navigation, Place, Refusal, allowed_page, navigation};
 use super::read::Reading;
 use super::web::its;
 use std::time::{Duration, Instant};
+use webview2_com::CallDevToolsProtocolMethodCompletedHandler;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_PROCESS_FAILED_KIND, COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED, COREWEBVIEW2_PROCESS_FAILED_KIND_FRAME_RENDER_PROCESS_EXITED, COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
     COREWEBVIEW2_WEB_ERROR_STATUS, COREWEBVIEW2_WEB_ERROR_STATUS_CANNOT_CONNECT, COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_COMMON_NAME_IS_INCORRECT, COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_EXPIRED,
@@ -50,12 +51,18 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
 };
 use windows::core::{HSTRING, PCWSTR};
 
-/// The five things that a page does to go somewhere. A call that the page refuses comes back as its words.
+/// The method of the web view's DevTools protocol that loads the page again, and the one setting of it that a hard reload is: every file of the page is asked of the server, whatever the
+/// page kept of it.
+const HARD_RELOAD: &str = "Page.reload";
+const HARD_RELOAD_WITH: &str = r#"{"ignoreCache":true}"#;
+
+/// The six things that a page does to go somewhere. A call that the page refuses comes back as its words.
 pub(super) trait Browse {
     fn navigate(&self, url: &str) -> Result<(), String>;
     fn back(&self) -> Result<(), String>;
     fn forward(&self) -> Result<(), String>;
     fn reload(&self) -> Result<(), String>;
+    fn hard_reload(&self) -> Result<(), String>;
     fn stop(&self) -> Result<(), String>;
 }
 
@@ -81,6 +88,22 @@ impl Browse for ICoreWebView2 {
         unsafe { self.Reload() }.map_err(its("Reload"))
     }
 
+    fn hard_reload(&self) -> Result<(), String> {
+        // `Reload` keeps the cache and the web view has no call of its own that skips it, so the page is asked through the DevTools protocol, which the web view answers with no DevTools window open. The answer
+        // comes later, on the thread that made the call; where it is an error the page is loaded again as `reload` does it, the nearest thing that is left.
+        let page = self.clone();
+        let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |ended, _result| {
+            if ended.is_err() {
+                // SAFETY: as above, on the thread that the answer comes on, which is the one that made the page.
+                let _ = unsafe { page.Reload() };
+            }
+            Ok(())
+        }));
+        let (method, parameters) = (HSTRING::from(HARD_RELOAD), HSTRING::from(HARD_RELOAD_WITH));
+        // SAFETY: as above; both texts are NUL-ended and outlive the call, which copies them, and the handler is a live object that the call takes its own reference to.
+        unsafe { self.CallDevToolsProtocolMethod(PCWSTR(method.as_ptr()), PCWSTR(parameters.as_ptr()), &handler) }.map_err(its("CallDevToolsProtocolMethod"))
+    }
+
     fn stop(&self) -> Result<(), String> {
         // SAFETY: as above.
         unsafe { self.Stop() }.map_err(its("Stop"))
@@ -95,8 +118,7 @@ pub(super) fn go(page: &dyn Browse, to: &Go) -> Result<(), String> {
         Go::Back => page.back(),
         Go::Forward => page.forward(),
         Go::Reload => page.reload(),
-        // The web view of Windows has no call that skips the cache, so the page is loaded again as a plain reload loads it: the nearest thing that it offers.
-        Go::HardReload => page.reload(),
+        Go::HardReload => page.hard_reload(),
         Go::Stop => page.stop(),
     }
 }
@@ -333,6 +355,10 @@ mod tests {
             self.said("reload".to_string())
         }
 
+        fn hard_reload(&self) -> Result<(), String> {
+            self.said("reload with no cache".to_string())
+        }
+
         fn stop(&self) -> Result<(), String> {
             self.said("stop".to_string())
         }
@@ -346,7 +372,8 @@ mod tests {
             (Go::Back, "back"),
             (Go::Forward, "forward"),
             (Go::Reload, "reload"),
-            (Go::HardReload, "reload"),
+            // Mended to the new fact: the web view's hard reload is its own call, which skips the cache, and no longer the plain reload.
+            (Go::HardReload, "reload with no cache"),
             (Go::Stop, "stop"),
         ] {
             assert_eq!(go(&page, &to), Ok(()), "{to:?}");
@@ -677,3 +704,8 @@ mod tests {
         assert!(other.may_reload(at(start, 3)), "the count is the page's own: another page that ended is loaded again");
     }
 }
+
+// What a hard reload tells the web view's protocol.
+#[cfg(test)]
+#[path = "nav_hard_reload_tests.rs"]
+mod hard_reload_tests;

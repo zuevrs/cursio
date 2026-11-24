@@ -30,21 +30,39 @@ pub fn place_of(typed: &str) -> Place {
     }
     match std::fs::metadata(&path) {
         Err(_) => Place::Nothing,
-        Ok(meta) if is_socket(&meta) => Place::Socket,
+        Ok(meta) if is_socket(&path, &meta) => Place::Socket,
         Ok(_) => Place::NotASocket,
     }
 }
 
 #[cfg(unix)]
-fn is_socket(meta: &std::fs::Metadata) -> bool {
+fn is_socket(_: &str, meta: &std::fs::Metadata) -> bool {
     use std::os::unix::fs::FileTypeExt as _;
     meta.file_type().is_socket()
 }
 
-/// Windows has no socket file for an agent (its ssh agent is a named pipe, which a path cannot be asked about): a place that is typed is taken as what it is.
-#[cfg(not(unix))]
-fn is_socket(_: &std::fs::Metadata) -> bool {
-    true
+/// What an agent listens on, as a Windows has it: a named pipe (the ssh agent of Windows is one), which has no file but a place of its own among the system's names (`names_a_pipe`), or a Unix
+/// socket, which is a file of no bytes that is a reparse point (`is_a_socket_file`). A file of any other kind, and a folder, is neither.
+#[cfg(windows)]
+fn is_socket(path: &str, meta: &std::fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt as _;
+    names_a_pipe(path) || is_a_socket_file(meta.file_attributes(), meta.len(), meta.is_dir())
+}
+
+/// Whether `path` is a name in the place where Windows keeps its named pipes, `\\.\pipe\NAME` (or `\\?\pipe\NAME`; the system reads `/` for `\` and a name in any case). A file is never there,
+/// so the name says what it is, whatever the system answers of it; the place itself (`\\.\pipe\`, no name after it) is no pipe.
+#[cfg(any(windows, test))]
+fn names_a_pipe(path: &str) -> bool {
+    let path = path.replace('/', "\\").to_ascii_lowercase();
+    ["\\\\.\\pipe\\", "\\\\?\\pipe\\"].iter().any(|front| path.strip_prefix(front).is_some_and(|name| !name.is_empty()))
+}
+
+/// Whether what the system says of a file is what a Unix socket is on Windows: a file of no bytes that is a reparse point (`FILE_ATTRIBUTE_REPARSE_POINT`, 0x400). Measured with a socket that
+/// `bind` made: no bytes and the attributes 0x420, where a plain file has 0x20 and a pipe 0x80. A file in the cloud that is not on the disk is a reparse point too, but it has its size.
+#[cfg(any(windows, test))]
+fn is_a_socket_file(attributes: u32, len: u64, folder: bool) -> bool {
+    const REPARSE_POINT: u32 = 0x400;
+    !folder && len == 0 && attributes & REPARSE_POINT != 0
 }
 
 /// What an agent said when it was asked which keys it holds.
@@ -338,3 +356,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 }
+
+// What a file, a named pipe and a Unix socket are for the line under the field: the places of a Unix and the ones of a Windows.
+#[cfg(test)]
+#[path = "page_place_tests.rs"]
+mod page_place_tests;

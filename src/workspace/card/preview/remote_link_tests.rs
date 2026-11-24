@@ -7,7 +7,6 @@ use super::*;
 use crate::gitops::NoLink;
 use crate::palette::{Choice, Command};
 use crate::testkit::scratch::Scratch;
-use crate::workspace::popover_kit::{click, drawn};
 use gpui_kit::TestAppContext;
 
 /// What a person's own git says, with an identity and with nothing of their settings.
