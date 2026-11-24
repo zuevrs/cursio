@@ -1293,7 +1293,8 @@ fn search(look: &Look, cx: &App) -> AnyElement {
     let (verb, said) = tools::words(tool, look.state);
     let lines = lines_of(&tool.details);
     let (printed, left) = tools::printed(if tool.whole.is_empty() { lines } else { &tool.whole });
-    let (found, others) = tools::hits(&printed);
+    // The lines of a search of meanings that say a file and a line in front of their words are places too (`search_places`), where they were words.
+    let (found, others) = search_places::places_of(&printed);
     let finished = look.state != ToolState::Running;
     let mut chips = Vec::new();
     if finished && look.state != ToolState::Failed {
@@ -2791,6 +2792,7 @@ pub(super) fn subagents_roster(
 }
 
 mod plan_window;
+mod search_places;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]

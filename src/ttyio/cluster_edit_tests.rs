@@ -130,14 +130,16 @@ fn what_has_one_char_to_a_place_is_as_it_was() {
 fn a_line_of_tens_of_thousands_of_clusters_is_edited_in_the_time_of_its_length_for_each_key() {
     let mut line = Line::default();
     line.apply(&Key::Paste("e\u{301}".repeat(40_000)));
-    let started = std::time::Instant::now();
+    // What the keys cost is the thread's own CPU time: the wall clock of a machine that is busy counts the waits for a core too, which is what made this fail in a crowd and pass alone.
+    let began = crate::testkit::mutate::thread_cpu_time();
     for _ in 0..50 {
         line.apply(&Key::Left);
         line.apply(&Key::Backspace);
         line.apply(&Key::Right);
         line.apply(&Key::Delete);
     }
-    assert!(started.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(20)), "took {:?}", started.elapsed());
+    let took = crate::testkit::mutate::thread_cpu_time().saturating_sub(began);
+    assert!(took < crate::testkit::slack_for(std::time::Duration::from_secs(20)), "took {took:?} of the thread's CPU time");
     // Each round took one cluster of two chars back (the Delete at the end of the line has nothing to take).
     assert_eq!(line.text().chars().count(), 2 * (40_000 - 50));
 }

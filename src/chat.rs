@@ -1248,6 +1248,14 @@ pub enum Input {
     /// asked to, so the turn that goes on is asked to stop for it and the message goes first, as a turn of its own, whichever agent it is. A program that does not know this
     /// word does nothing with it.
     SendNowStopping { at: usize, text: String },
+    /// An answer, a pick or a reply that says WHICH question of a set (`Shape::kept`), or which field of a form that is paged through (`Shape::paged`), it
+    /// is for: the one the window was looking at when the person gave it (`Shape::step`). A set or a form has ONE number for all its questions, and two
+    /// windows on it may be at different ones for a moment (one answered, the other has not heard yet), so what is said for a question that is not the one
+    /// asked now is no answer to the one that is: the first answer to a question is the answer, and the second goes nowhere. It is no word of its own on
+    /// the wire: the place is one more field, `at`, of the input that it goes with (`input_json`, `input_of`), so a window that says none is read as it
+    /// always was, and a program that does not know the field reads the input without it.
+    #[serde(skip)]
+    Placed { at: usize, input: Box<Input> },
 }
 
 /// An event as it is written on the screen, where only a window that knows of
@@ -1274,7 +1282,39 @@ pub const MOST_FILE: u64 = 50 << 20;
 
 /// An input as it is written to the program.
 pub fn input_command(input: &Input) -> String {
-    command(INPUT_CODE, &serde_json::to_string(input).unwrap_or_default())
+    command(INPUT_CODE, &input_json(input))
+}
+
+/// An input as the JSON that the program reads. One that says its place (`Input::Placed`) is the input it goes with and one field more, `at`.
+pub fn input_json(input: &Input) -> String {
+    let Input::Placed { at, input } = input else {
+        return serde_json::to_string(input).unwrap_or_default();
+    };
+    match serde_json::to_value(input) {
+        Ok(serde_json::Value::Object(mut fields)) => {
+            fields.insert("at".to_string(), serde_json::Value::from(*at));
+            serde_json::Value::Object(fields).to_string()
+        }
+        _ => String::new(),
+    }
+}
+
+/// What a window said, as the program reads it. An answer, a pick or a reply that has an `at` that is a number says its place (`Input::Placed`); an
+/// `at` that is not one is no place, and the input is read as a window that says none is (the `at` of the inputs that have one of their own is theirs).
+pub fn input_of(json: &str) -> Option<Input> {
+    #[derive(Deserialize)]
+    struct Place {
+        #[serde(default)]
+        at: Option<usize>,
+    }
+    let input: Input = serde_json::from_str(json).ok()?;
+    if !matches!(input, Input::Answer { .. } | Input::Pick { .. } | Input::Reply { .. }) {
+        return Some(input);
+    }
+    match serde_json::from_str::<Place>(json) {
+        Ok(Place { at: Some(at) }) => Some(Input::Placed { at, input: Box::new(input) }),
+        _ => Some(input),
+    }
 }
 
 /// Whether what a window says is too long for the program to take: its command is more than half of the most that the program's
@@ -1635,6 +1675,19 @@ impl Ask {
     /// The id of the `Tool` call this permission is about, when known.
     pub fn call(&self) -> Option<&str> {
         self.shape.call.as_deref().filter(|id| !id.is_empty())
+    }
+
+    /// Whether what the program says of an ask with this number is THIS ask told again, and no other ask that has its number. A set of questions is told again at each of
+    /// its questions (other words, other offers), so it is read by what stays the same of it: that it is a set, how many questions it has, how it is kept and its heading.
+    fn is_told_again(&self, what: AskKind, title: &str, details: &[Detail], offers: &[String], shape: &Shape) -> bool {
+        if self.what != what {
+            return false;
+        }
+        match (self.shape.step, shape.step) {
+            (Some((_, of)), Some((_, told_of))) => of == told_of && self.shape.head == shape.head && self.shape.kept == shape.kept && self.shape.paged == shape.paged,
+            (None, None) => self.title == title && self.details == details && self.offers == offers,
+            _ => false,
+        }
     }
 }
 
@@ -2694,7 +2747,11 @@ impl ChatLog {
                         }
                         *ask = Ask { id, what, title, details, offers, shape, answer: None };
                     }
-                    Some(_) => {}
+                    // Told again after it was answered, it is the same ask and stays answered.
+                    Some(ask) if ask.is_told_again(what, &title, &details, &offers, &shape) => {}
+                    // One that is not the same ask and has the number of an answered one is a NEW ask: the program that tells it was run again and counts from 1, and this window heard
+                    // neither `Over` nor `Reset` (the link was cut), so it still holds what the old program asked. It is asked, and what was answered stays as it was.
+                    Some(_) => self.add(Item::Ask(Ask { id, what, title, details, offers, shape, answer: None })),
                 }
             }
             Event::Answered { id, label, ok } => {

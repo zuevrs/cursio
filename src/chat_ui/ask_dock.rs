@@ -844,6 +844,12 @@ impl ChatView {
             Reply::Words(text) => chat::Input::Reply { ask: ask.id, text },
             Reply::Many(chosen, text) => chat::Input::Pick { ask: ask.id, chosen, text },
         };
+        // A card that pages (a set of questions, a form that is paged through) says which question the answer is for: a second window on the same set may be at
+        // another question by now, and what is said for one that is not asked any more is no answer to the one that is (`Input::Placed`).
+        let input = match spec.pager() {
+            Some((at, _)) => chat::Input::Placed { at, input: Box::new(input) },
+            None => input,
+        };
         // The files go first, so that the program has them when it takes the answer; an answer that could not take them does not go without.
         if !self.ask_files_told(ask, spec, cx) {
             return;
@@ -2290,7 +2296,8 @@ mod in_a_window {
             let draft = view.read(cx).ask.draft.clone();
             assert_eq!((draft.picks.clone(), draft.other), (vec![0], true), "writing does not take the pick away");
             view.update(cx, |view, cx| view.ask_act(Act::Send, window, cx));
-            assert_eq!(said_so(), [chat::Input::Pick { ask: 11, chosen: vec![0], text: Some("because".into()) }]);
+            // Mended to the new fact (b3928): the card of a set says which question the answer is for (the third), so that a second window on the set that answers an earlier one is no answer to this.
+            assert_eq!(said_so(), [chat::Input::Placed { at: 2, input: Box::new(chat::Input::Pick { ask: 11, chosen: vec![0], text: Some("because".into()) }) }]);
         })
         .unwrap();
     }
@@ -2337,7 +2344,8 @@ mod in_a_window {
             view.update(cx, |view, cx| view.ask_act(Act::Row(1), window, cx));
             drawn(window, cx);
             click(window, cx, "chat-ask-11-send");
-            assert_eq!(said_so(), [chat::Input::Answer { ask: 11, choice: Some(1) }], "`Next` is the answer of this question");
+            // Mended to the new fact (b3928): it says that it is the answer of the first question.
+            assert_eq!(said_so(), [chat::Input::Placed { at: 0, input: Box::new(chat::Input::Answer { ask: 11, choice: Some(1) }) }], "`Next` is the answer of this question");
         })
         .unwrap();
         // The second question had been answered with a pick and words: it comes with both, and the words are in the field.
