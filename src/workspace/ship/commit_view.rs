@@ -88,14 +88,9 @@ impl Workspace {
         self.files.card.ship.folders.get(root).is_some_and(|folder| folder.commit.is_some())
     }
 
-    /// The base that a person picked to compare the branch with, for the files of the Branch scope to be read against. A pull request goes into the base that GitHub has for
-    /// it, so a base that was picked is only for a branch that has none; none where nothing was picked.
+    /// The base that a person picked to compare the branch with, for the files of the Branch scope to be read against (`Ship::picked_base`).
     pub(in crate::workspace) fn branch_base_picked(&self, root: &Path) -> Option<String> {
-        let folder = self.files.card.ship.folders.get(root)?;
-        if matches!(folder.pr, Some(Ok(Some(_)))) {
-            return None;
-        }
-        folder.base.clone()
+        self.files.card.ship.picked_base(root)
     }
 
     /// `Into main` of the verdict row was pressed: the branches that the view can be compared with are asked for, and their menu opens where the press fell

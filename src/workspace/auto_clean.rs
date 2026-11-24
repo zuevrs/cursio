@@ -91,8 +91,10 @@ impl Workspace {
         let projects = self.listed_projects();
         // The folders that the panes of this window are in: a Worktree that one is in stays (its tab is open).
         let open: Vec<PathBuf> = self.panes.values().filter_map(|pane| pane.terminal.read(cx).cwd.clone()).collect();
-        let held = cap::Ask { now, caps, open: open.clone() };
-        let ask = Ask { now, days, open };
+        // What the person gave to run before a Worktree goes (`worktree_removed_command`), as the window's own removal runs it.
+        let removed_command = self.config.worktree_removed_command.clone();
+        let held = cap::Ask { now, caps, open: open.clone(), removed_command: removed_command.clone() };
+        let ask = Ask { now, days, open, removed_command };
         self.auto_clean.pass = Some(cx.spawn(async move |this, cx| {
             let done = cx
                 .background_executor()

@@ -58,7 +58,8 @@ fn a_task(project: &Project, name: &str) -> (Plan, Made) {
     (planned, made)
 }
 
-/// A command that writes the word `ran` to `file`: said in one way by `sh`, PowerShell and cmd, with the space before the `>` that PowerShell needs.
+/// A command that writes the word `ran` to `file`: said in one way by `sh`, PowerShell and cmd. The blank before the `>` is what makes it a redirection to Windows PowerShell: it
+/// reads `ran>` as a word of its own.
 fn writes(file: &Path) -> String {
     format!("echo ran > \"{}\"", file.display())
 }
@@ -230,4 +231,27 @@ fn the_command_line_runs_the_command_of_the_person_with_setup_and_not_without_it
     // With none given, `--setup` is what it was.
     assert_eq!(new_task_in(&Config::default(), &words(&["none", "--setup", "--repo", &repo])), Ok(0));
     assert!(!folder("none").join("own.txt").exists());
+}
+
+#[test]
+fn the_command_line_runs_the_command_of_the_person_just_before_a_task_goes_as_the_window_does() {
+    let Some((scratch, project)) = project("cli-removed") else { return };
+    let repo = project.top.to_string_lossy().into_owned();
+    let marker = scratch.path().join("ran.txt");
+    // The task goes, and the command ran before it did, which is what the window does (`archive_with`).
+    let config = Config { worktree_removed_command: Some(writes(&marker)), ..Config::default() };
+    let (_, gone) = a_task(&project, "gone");
+    assert_eq!(archive_task_in(&config, &words(&["gone", "--repo", &repo])), Ok(0));
+    assert!(!gone.path.exists(), "the task went");
+    assert_eq!(letters(&marker), "ran", "the command of the person ran, once, before the task went");
+    // A command that ends badly does not keep the task, and is a failed run, as a command of a new task that fails is.
+    let broken = Config { worktree_removed_command: Some("exit 3".to_string()), ..Config::default() };
+    let (_, bad) = a_task(&project, "bad");
+    assert_eq!(archive_task_in(&broken, &words(&["bad", "--repo", &repo])), Ok(1));
+    assert!(!bad.path.exists(), "a command that is broken is not what keeps a task");
+    // With none given, a task goes as it did and nothing is run.
+    let (_, plain) = a_task(&project, "plain");
+    assert_eq!(archive_task_in(&Config::default(), &words(&["plain", "--repo", &repo])), Ok(0));
+    assert!(!plain.path.exists());
+    assert_eq!(letters(&marker), "ran", "the one run that there was");
 }

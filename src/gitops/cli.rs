@@ -95,9 +95,10 @@ usage: cursio git [--root DIR | --pane PANE] [--json] [--machine NAME] VERB ...
                               comments on code among them
   author                      who a commit would be by, as git knows it
   message                     the message of the last commit
-  diff [--staged | --head] [--context N] [--max BYTES] [PATH]
+  diff [--staged | --head | --against BRANCH] [--context N] [--max BYTES] [PATH]
                               what git says of one file, or of the whole project: what is not staged yet, or with
-                              --staged what is, or with --head all that differs from the last commit; with
+                              --staged what is, or with --head all that differs from the last commit, or with
+                              --against all that differs from where BRANCH and this one parted; with
                               --context, N unchanged lines around each change in place of three (0 to 100000: with
                               as many as the file has, the whole file); with --max, cut after the last whole line
                               that fits (a file that git does not track yet is in `status`, not in a diff)
@@ -486,7 +487,12 @@ fn commit_said(root: &Path, commit: &str, mut line: Line) -> Result<Said, Told> 
                 Some(count) => format!(" +{} -{}", count.added, count.removed),
                 None => String::new(),
             };
-            text.push_str(&format!("{letter} {}{lines}\n", one_line(&file.path)));
+            // A file that moved is one line with both names, the one it had first.
+            let place = match &file.from {
+                Some(from) => format!("{} -> {}", one_line(from), one_line(&file.path)),
+                None => one_line(&file.path),
+            };
+            text.push_str(&format!("{letter} {place}{lines}\n"));
         }
         if changes.more > 0 {
             text.push_str(&format!("and {} more\n", changes.more));
@@ -931,11 +937,16 @@ fn execute(args: &[String]) -> Result<Said, Told> {
                 return commit_said(root, &commit, line);
             }
             let (staged, base, head) = (line.flag("--staged"), line.flag("--base"), line.flag("--head"));
+            // `--against NAME` is the part that differs from the base, read against the branch that NAME says in place of the usual base.
+            let against = line.value("--against")?;
             if staged && base {
                 return Err(Told::Usage("diff: ask for --staged or --base, not both".to_string()));
             }
             if head && (staged || base) {
                 return Err(Told::Usage("diff: ask for --staged, --base or --head, not two of them".to_string()));
+            }
+            if against.is_some() && (staged || base || head) {
+                return Err(Told::Usage("diff: ask for --against, --staged, --base or --head, not two of them".to_string()));
             }
             let most = match line.value("--max")? {
                 Some(most) => most.parse().map_err(|_| Told::Usage(format!("diff: --max is a number of bytes, not {most}")))?,
@@ -964,7 +975,11 @@ fn execute(args: &[String]) -> Result<Said, Told> {
             } else {
                 Scope::Unstaged
             };
-            Ok(diff_said(diff_in(root, path, scope, context)?, most))
+            let text = match &against {
+                Some(base) => diff_against(root, path, base, context)?,
+                None => diff_in(root, path, scope, context)?,
+            };
+            Ok(diff_said(text, most))
         }
         verb @ ("graph" | "probe") => {
             let named = line.value("--base")?;

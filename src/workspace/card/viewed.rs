@@ -602,6 +602,7 @@ impl Workspace {
         let Some(tree) = self.files.tree.as_ref() else { return };
         let root = tree.root().to_path_buf();
         let (far, place) = (self.far.clone(), self.ship_target().ok().map(|(place, _)| place));
+        let picked = self.files.card.ship.picked_base(&root);
         let batch = watching(|watch| {
             watch.flying.extend(wanted.iter().map(|(key, ..)| key.clone()));
             watch.next_batch += 1;
@@ -614,7 +615,7 @@ impl Workspace {
                     wanted
                         .into_iter()
                         .map(|(key, mark, scope)| {
-                            let print = crate::workspace::peek::look_part(far.as_ref(), place.as_ref(), &root, &key.1, mark, scope).print();
+                            let print = crate::workspace::peek::look_part(far.as_ref(), place.as_ref(), &root, &key.1, mark, scope, picked.as_deref()).print();
                             (key, print)
                         })
                         .collect::<Vec<_>>()

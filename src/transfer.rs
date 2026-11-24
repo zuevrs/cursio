@@ -384,7 +384,9 @@ pub fn send(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell: &
 }
 
 /// What is said of files that were dropped on a tab of the far end, which sends each to the folder the tab is in. A file
-/// that is there already or is large is not sent: a drop is not a yes, and the settings ask.
+/// that is there already or is large is not sent: a drop is not a yes, and the settings ask. When the person ends the sending
+/// (`cancel`) the file that was on its way is ended and the files after it are not started: each would end the same way, after a
+/// look at the far end for nothing. What was sent before is told, and the file that was ended.
 pub fn upload_dropped(ssh: &dyn Ssh, host: &str, files: &[PathBuf], folder: &str, cancel: &AtomicBool) -> String {
     let inside = format!("{}/", folder.trim_end_matches('/'));
     let (mut sent, mut said) = (Vec::new(), Vec::new());
@@ -401,7 +403,12 @@ pub fn upload_dropped(ssh: &dyn Ssh, host: &str, files: &[PathBuf], folder: &str
             }
             Ok(plan) => match send(ssh, host, &plan, cancel, &mut |_| {}) {
                 Ok(()) => sent.push(name),
-                Err(failure) => said.push(format!("{name}: {}", failure.words())),
+                Err(failure) => {
+                    said.push(format!("{name}: {}", failure.words()));
+                    if failure == Failure::Cancelled {
+                        break;
+                    }
+                }
             },
         }
     }
@@ -409,6 +416,27 @@ pub fn upload_dropped(ssh: &dyn Ssh, host: &str, files: &[PathBuf], folder: &str
         said.insert(0, tr_f!("Sent {names} to {host}:{inside}", names = sent.join(", "), host = host, inside = inside));
     }
     said.join(" ")
+}
+
+/// The sendings of dropped files that are on their way, ended together by the computer they go to: every sending to a computer is given the same flag, which the
+/// window sets when the person lets go of that computer (cancels its connecting, or closes its tab). A sending that starts after that has a flag of its own.
+#[cfg(feature = "gui")]
+#[derive(Default)]
+pub struct Sendings(std::collections::HashMap<String, std::sync::Arc<AtomicBool>>);
+
+#[cfg(feature = "gui")]
+impl Sendings {
+    /// The flag for a sending to `machine`: the one that the sendings on their way to it have.
+    pub fn flag(&mut self, machine: &str) -> std::sync::Arc<AtomicBool> {
+        self.0.entry(machine.to_string()).or_default().clone()
+    }
+
+    /// The person let go of `machine`: what is on its way to it is ended (`send` says `Cancelled`), and a sending after this one is given a flag that nobody has set.
+    pub fn end(&mut self, machine: &str) {
+        if let Some(flag) = self.0.remove(machine) {
+            flag.store(true, Ordering::SeqCst);
+        }
+    }
 }
 
 /// Fetches the file of `plan`: it is written beside the place it goes to, under a name of its own, and renamed when it has
@@ -528,6 +556,11 @@ pub fn common(offers: &[String]) -> Option<String> {
 #[cfg(test)]
 #[path = "transfer_far_names_tests.rs"]
 mod far_names_tests;
+
+/// Files dropped on a tab of another computer, and the person ending the sending: what comes after the file that was ended is not started.
+#[cfg(test)]
+#[path = "transfer_drop_cancel_tests.rs"]
+mod drop_cancel_tests;
 
 #[cfg(test)]
 mod tests {

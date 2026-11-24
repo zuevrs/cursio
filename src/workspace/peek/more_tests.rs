@@ -578,11 +578,15 @@ fn what_was_opened_stays_when_the_change_is_read_again_with_the_same_pieces_and_
 
 #[test]
 fn the_wide_reading_is_asked_as_the_other_readings_are_with_the_context_it_needs() {
-    let words = |path: &str, scope: gitops::Scope| ship::Do::DiffWide { path: path.to_string(), scope }.words();
+    let words = |path: &str, scope: gitops::Scope| ship::Do::DiffWide { path: path.to_string(), scope, against: None }.words();
     assert_eq!(words("a.rs", gitops::Scope::Unstaged), ["diff", "--context", "5001", "--", "a.rs"]);
     assert_eq!(words("a.rs", gitops::Scope::Staged), ["diff", "--staged", "--context", "5001", "--", "a.rs"]);
     assert_eq!(words("a.rs", gitops::Scope::BranchBase), ["diff", "--base", "--context", "5001", "--", "a.rs"]);
     assert_eq!(words("a.rs", gitops::Scope::Head), ["diff", "--head", "--context", "5001", "--", "a.rs"]);
+    // The base that a person picked is named for the part that differs from the base, and for no other part.
+    let against = |scope: gitops::Scope| ship::Do::DiffWide { path: "a.rs".to_string(), scope, against: Some("develop".to_string()) }.words();
+    assert_eq!(against(gitops::Scope::BranchBase), ["diff", "--against", "develop", "--context", "5001", "--", "a.rs"]);
+    assert_eq!(against(gitops::Scope::Staged), ["diff", "--staged", "--context", "5001", "--", "a.rs"]);
     // A name that begins with a dash is a name, as in the other readings.
     assert_eq!(words("-diff.rs", gitops::Scope::Head), ["diff", "--head", "--context", "5001", "--", "./-diff.rs"]);
 }

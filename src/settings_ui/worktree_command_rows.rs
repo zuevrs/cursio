@@ -1,6 +1,6 @@
 //! The two commands of a Worktree, at the end of the Worktrees rows of the Projects page (`worktree_made_command`, `worktree_removed_command`): the one that
-//! runs in a new Worktree once it is made, after the project's own setup, and the one that runs in a Worktree just before Archive task or Remove worktree takes it
-//! away. Each is a field with `Use` and `Reset` and one quiet line under it that says what it does now. What is typed is written as it is, trimmed
+//! runs in a new Worktree once it is made, after the project's own setup, and the one that runs in a Worktree just before it is taken away (by Archive task, Remove
+//! worktree, `cursio worktree archive` or the clean-up). Each is a field with `Use` and `Reset` and one quiet line under it that says what it does now. What is typed is written as it is, trimmed
 //! (`Pick::WorktreeMadeCommand`, `Pick::WorktreeRemovedCommand`); nothing typed takes the key out, which is no command, and what a Worktree always did.
 //! What runs it, in which folder and for how long is `worktree::run_own`; the window that calls it is `workspace/isolation.rs` and `workspace/tasks.rs`.
 
@@ -72,7 +72,7 @@ impl Which {
             (Which::Made, false) => tr!("Nothing of yours runs when a Worktree is made."),
             (Which::Made, true) => tr!("Runs in each new Worktree, after the project's own setup. The Worktree is kept if it does not end well."),
             (Which::Removed, false) => tr!("Nothing of yours runs before a Worktree is removed."),
-            (Which::Removed, true) => tr!("Runs in the Worktree just before Archive task or Remove worktree takes it away. It is taken away if the command does not end well."),
+            (Which::Removed, true) => tr!("Runs in the Worktree just before it is taken away, by you or by the clean-up. It is taken away if the command does not end well."),
         }
     }
 

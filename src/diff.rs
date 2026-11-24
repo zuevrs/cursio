@@ -638,10 +638,13 @@ pub fn all_added(text: &str, most: usize) -> Diff {
 }
 
 /// What `git diff --numstat -z` said: for each file, how many lines were put in
-/// and taken out, by its path.
+/// and taken out, by its path. A file that git was asked to look for renames of
+/// (`-M`) and found one is a record with no path, and the two paths after it
+/// (the one it had, the one it has): its lines are by the second, and once.
 pub fn parse_numstat(bytes: &[u8]) -> HashMap<String, Count> {
     let mut counts = HashMap::new();
-    for record in bytes.split(|byte| *byte == 0).filter(|record| !record.is_empty()) {
+    let mut records = bytes.split(|byte| *byte == 0).filter(|record| !record.is_empty());
+    while let Some(record) = records.next() {
         let record = String::from_utf8_lossy(record);
         let mut parts = record.trim_start_matches('\n').splitn(3, '\t');
         let (Some(added), Some(removed), Some(path)) = (parts.next(), parts.next(), parts.next()) else { continue };
@@ -650,6 +653,13 @@ pub fn parse_numstat(bytes: &[u8]) -> HashMap<String, Count> {
             // `-` and `-`: not text.
             _ => Count { added: 0, removed: 0, binary: true },
         };
+        if path.is_empty() {
+            let (_was, now) = (records.next(), records.next());
+            if let Some(now) = now {
+                counts.insert(String::from_utf8_lossy(now).into_owned(), count);
+            }
+            continue;
+        }
         counts.insert(path.to_string(), count);
     }
     counts

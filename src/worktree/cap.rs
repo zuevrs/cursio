@@ -51,6 +51,8 @@ pub struct Ask {
     pub caps: Caps,
     /// The folders that the panes of the window have as their working folder: a Worktree that one is in (or in a folder of) stays.
     pub open: Vec<PathBuf>,
+    /// What the person gave to run in a Worktree just before it goes (`worktree_removed_command`): run as Archive Task runs it, in the folder of each Worktree that a cap takes away.
+    pub removed_command: Option<String>,
 }
 
 /// Which cap took a Worktree away.
@@ -161,7 +163,7 @@ fn take(held: &Held, ask: &Ask) -> Option<bool> {
     if held.entry.locked || clean::open_in(&held.entry.path, &ask.open) {
         return None;
     }
-    match clean::remove(&held.project, &held.entry, Mode::Remove)? {
+    match clean::remove(&held.project, &held.entry, Mode::Remove, ask.removed_command.as_deref())? {
         What::Cleaned { branch_kept } => Some(branch_kept),
         What::Stays(_) => None,
     }

@@ -169,12 +169,12 @@ fn the_look_again_at_the_removal_does_not_go_on_a_status_that_did_not_come_back_
     let (_, task, _) = standing(&top, "own");
 
     // `Force` takes what is not committed too, so the removal looks again first: with the status unread it stays, and says so.
-    assert_eq!(clean::remove(&top, &task, Mode::Force), Some(What::Stays(Why::Unread)));
+    assert_eq!(clean::remove(&top, &task, Mode::Force, None), Some(What::Stays(Why::Unread)));
     assert!(folder.is_dir(), "the folder is where it was");
 
     // And the pass as a whole, with the pull request that GitHub merged eight days ago.
     let merged = crate::gitops::Merged { number: 12, head: task.branch.clone().unwrap(), base: "main".to_string(), head_sha: tip, at: NOW - 8 * clean::DAY };
-    let found = clean::clean_project(&top, &[merged], &clean::Ask { now: NOW, days: 7, open: Vec::new() }).unwrap();
+    let found = clean::clean_project(&top, &[merged], &clean::Ask { now: NOW, days: 7, open: Vec::new(), removed_command: None }).unwrap();
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].what, What::Stays(Why::Unread));
     assert!(clean::words_of(&found[0]).contains("stays: its changes could not be checked."), "{}", clean::words_of(&found[0]));

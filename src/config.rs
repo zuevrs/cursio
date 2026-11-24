@@ -146,6 +146,20 @@ pub fn data_dir() -> PathBuf {
     }
 }
 
+/// The name of the file of the marks of the Sessions panel (names, pins, groups, what was archived) in the state folder (`data_dir`).
+#[cfg(feature = "gui")]
+pub const SESSION_MARKS_FILE: &str = "session-marks.json";
+
+/// The marks of the Sessions panel that an earlier window test left are gone: the state folder of a test process is one for all of its tests (`data_dir`), and a group that one made is a head
+/// in the list of every window that is drawn after it. `probe::lock_window` does it as the window lock is taken, so each window test begins with none. A folder that `CURSIO_HOME` names is a
+/// person's choice and is not emptied.
+#[cfg(all(test, feature = "offscreen"))]
+pub fn forget_test_marks() {
+    if std::env::var_os("CURSIO_HOME").is_none() {
+        let _ = std::fs::remove_file(data_dir().join(SESSION_MARKS_FILE));
+    }
+}
+
 #[cfg(unix)]
 pub fn socket_path() -> PathBuf {
     crate::os_paths::runtime_dir().join("cursio.sock")
@@ -4835,8 +4849,9 @@ pub struct Config {
     /// A command that runs in a new Worktree once it is made (`worktree_made_command`), after the project's own setup when it has one: in the window's New worktree and in
     /// `cursio worktree new --setup`. None (the default) runs nothing; it is the person's own, and a file of a project can never say it. Settings, Projects has the same row.
     pub worktree_made_command: Option<String>,
-    /// A command that runs in a Worktree just before it is taken away (`worktree_removed_command`), once the checks that could keep it have passed: in Archive task and in
-    /// Remove worktree. None (the default) runs nothing. The Worktree goes whether it ends well or not. Settings, Projects has the same row.
+    /// A command that runs in a Worktree just before it is taken away (`worktree_removed_command`), once the checks that could keep it have passed: in Archive task, in
+    /// Remove worktree, in `cursio worktree archive`, and in the clean-up of merged Tasks and of what a cap takes away. None (the default) runs nothing. The Worktree goes whether it
+    /// ends well or not. Settings, Projects has the same row.
     pub worktree_removed_command: Option<String>,
     /// How many days after its pull request is merged a Task's Worktree is cleaned away (`worktree_clean_days`, b872): `0` (the default) is
     /// off, and nothing is ever cleaned by itself. It cleans only what Archive Task calls safe (`worktree::clean`), only while a window of
@@ -7435,8 +7450,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # worktree_dir = "~/Projects/tasks"
 # worktree_cow = true
 # Your own command for a Worktree: one that runs in the new folder once it is made (after the project's own setup, if it
-# has one), and one that runs in it just before Archive task or Remove worktree takes it away. Nothing runs by default. The
-# Worktree is made and is taken away whether the command ends well or not; what it said is kept in a log that the window names.
+# has one), and one that runs in it just before it is taken away, by Archive task, Remove worktree, `cursio worktree archive`
+# or the clean-up. Nothing runs by default. The Worktree is made and is taken away whether the command ends well or not; what
+# it said is kept in a log that the window names (the clean-up, which runs by itself, says none).
 # CURSIO_WORKTREE, CURSIO_ROOT and CURSIO_TASK say where it is. Settings, Projects has the same rows.
 # worktree_made_command = "npm install"
 # worktree_removed_command = "docker compose down"

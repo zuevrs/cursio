@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// The name of the file in Cursio's state folder.
-pub(super) const FILE: &str = "session-marks.json";
+pub(super) const FILE: &str = crate::config::SESSION_MARKS_FILE;
 /// The most sessions that keep a mark: when there are more, the pinned ones stay, and of the others the oldest changes go.
 const MOST: usize = 2000;
 /// The longest a name is, in characters.

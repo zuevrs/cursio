@@ -2409,17 +2409,9 @@ fn new_task_in(config: &Config, rest: &[String]) -> Result<i32, String> {
             said.push(format!("setup   {command}: stopped (what it said: {})", log.display()));
         }
     }
-    match &made.own {
-        Setup::Nothing => {}
-        Setup::Done { command, log } => said.push(format!("command {command}: done (what it said: {})", log.display())),
-        Setup::Failed { command, why, log } => {
-            failed = true;
-            said.push(format!("command {command}: {why} (what it said: {})", log.display()));
-        }
-        Setup::Stopped { command, log } => {
-            failed = true;
-            said.push(format!("command {command}: stopped (what it said: {})", log.display()));
-        }
+    if let Some((line, bad)) = own_command_line(&made.own) {
+        failed |= bad;
+        said.push(line);
     }
     let mut started = None;
     if let Some(agent) = agent {
@@ -2473,6 +2465,16 @@ fn new_task_in(config: &Config, rest: &[String]) -> Result<i32, String> {
         }
     }
     Ok(i32::from(failed))
+}
+
+/// What a command of the person's own (`worktree_made_command`, `worktree_removed_command`) came to, as a line of the command line, and whether it ended badly: none where none ran.
+fn own_command_line(own: &Setup) -> Option<(String, bool)> {
+    match own {
+        Setup::Nothing => None,
+        Setup::Done { command, log } => Some((format!("command {command}: done (what it said: {})", log.display()), false)),
+        Setup::Failed { command, why, log } => Some((format!("command {command}: {why} (what it said: {})", log.display()), true)),
+        Setup::Stopped { command, log } => Some((format!("command {command}: stopped (what it said: {})", log.display()), true)),
+    }
 }
 
 /// The panes of the session server; none where no server runs (a list of tasks does not start one).
@@ -2538,6 +2540,14 @@ fn list_tasks(rest: &[String]) -> Result<i32, String> {
 }
 
 fn archive_task(rest: &[String]) -> Result<i32, String> {
+    let (config, problem) = Config::load();
+    if let Some(problem) = problem {
+        eprintln!("cursio: {problem}");
+    }
+    archive_task_in(&config, rest)
+}
+
+fn archive_task_in(config: &Config, rest: &[String]) -> Result<i32, String> {
     let args = crate::control::Args::read(rest, &["--force", "--json"], &["--repo", "--pane"])?;
     let json = args.flag(&["--json"]);
     let [name] = args.words.as_slice() else {
@@ -2546,7 +2556,11 @@ fn archive_task(rest: &[String]) -> Result<i32, String> {
     let entries = list(&repo_of(&args)?)?;
     let entry = find_made(&entries, name)?;
     let mode = if args.flag(&["--force"]) { Mode::Force } else { Mode::Remove };
-    let done = archive(&repo_of(&args)?, &entry.path, mode)?;
+    // What the person gave to run before a task goes (`worktree_removed_command`) is run as the window's removal runs it (`archive_with`): after the last check that could keep
+    // the task, in its folder. A command that ends badly does not keep the task; it makes this a failed run, as the command of a new task does.
+    let done = archive_with(&repo_of(&args)?, &entry.path, mode, config.worktree_removed_command.as_deref())?;
+    let own = own_command_line(&done.before);
+    let command_failed = own.as_ref().is_some_and(|(_, bad)| *bad);
     if let Some(why) = &done.kept {
         if json {
             // What a program is told does not offer --force: whoever asked has not got it to give.
@@ -2555,6 +2569,9 @@ fn archive_task(rest: &[String]) -> Result<i32, String> {
             return Ok(1);
         }
         println!("{}: kept: {why}", entry.name);
+        if let Some((line, _)) = &own {
+            println!("{line}");
+        }
         if done.state.at_risk() {
             println!("(--force takes it away anyway; its commits stay on {})", entry.branch.as_deref().unwrap_or("its branch"));
         }
@@ -2564,9 +2581,9 @@ fn archive_task(rest: &[String]) -> Result<i32, String> {
         let words = done.state.words();
         println!(
             "{}",
-            serde_json::json!({"ok": true, "task": entry.name, "archived": true, "state": words, "branch": entry.branch, "branch_deleted": done.branch_deleted})
+            serde_json::json!({"ok": true, "task": entry.name, "archived": true, "state": words, "branch": entry.branch, "branch_deleted": done.branch_deleted, "command_failed": command_failed})
         );
-        return Ok(0);
+        return Ok(i32::from(command_failed));
     }
     println!("{}: archived ({})", entry.name, done.state.words());
     match (&entry.branch, done.branch_deleted) {
@@ -2574,7 +2591,10 @@ fn archive_task(rest: &[String]) -> Result<i32, String> {
         (Some(branch), false) => println!("branch {branch} is kept"),
         _ => {}
     }
-    Ok(0)
+    if let Some((line, _)) = &own {
+        println!("{line}");
+    }
+    Ok(i32::from(command_failed))
 }
 
 /// The task of `entries` that `name` says: by its folder, else by its name or its branch; the names of the others when there is none. The
