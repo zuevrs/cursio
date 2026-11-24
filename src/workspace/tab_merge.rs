@@ -13,7 +13,7 @@ const MOST_SHARE: f32 = 0.66;
 /// a tab of four is not given half the room.
 pub(super) fn merged(front: &Node, joining: &Node) -> Node {
     let (mine, theirs) = (front.leaves().len() as f32, joining.leaves().len() as f32);
-    Node::Split { axis: Axis::Columns, ratio: (mine / (mine + theirs)).clamp(LEAST_SHARE, MOST_SHARE), first: Box::new(front.clone()), second: Box::new(joining.clone()) }
+    Node::Split { axis: Axis::Columns, ratio: (mine / (mine + theirs)).clamp(LEAST_SHARE, MOST_SHARE), first: Box::new(front.clone()), second: Box::new(joining.clone()), placed: false }
 }
 
 impl Workspace {
