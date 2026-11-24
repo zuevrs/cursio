@@ -66,6 +66,30 @@ pub(super) fn own_slot(groups: &[Listed], carried: &[u64], anchor: u64) -> Optio
     Some(next.map_or_else(|| HoleAt::EndOf(group.key.clone()), HoleAt::Before))
 }
 
+/// Where the carried rows stood, as the places that a hole has in the frame in which they are picked up, and how much of the whole hole each place has. The place of a carried row is where `own_slot`
+/// puts the hole for it (right over the next row of its group that stays, or at the end of the group), and a place has the share of the height that the rows which stood in it had (`heights`: each
+/// carried tab and how high its row is, with the lines of its pane under it). One row, or rows that stood side by side, have ONE place and all of the hole in it. A block of rows that were not
+/// neighbours has a place for each stretch of them, so that the rows between them stay where they are when the block is picked up (`ListGap::standing_in`), and the hole is made one by gliding.
+/// None where no height is known or a carried row has no place.
+pub(super) fn own_places(groups: &[Listed], carried: &[u64], heights: &[(u64, f32)]) -> Option<Vec<(HoleAt, f32)>> {
+    let total: f32 = heights.iter().filter(|(tab, _)| carried.contains(tab)).map(|(_, height)| *height).sum();
+    if total <= 0.0 {
+        return None;
+    }
+    let mut places: Vec<(HoleAt, f32)> = Vec::new();
+    for (tab, height) in heights.iter().filter(|(tab, _)| carried.contains(tab)) {
+        let slot = own_slot(groups, carried, *tab)?;
+        match places.iter_mut().find(|(known, _)| *known == slot) {
+            Some((_, high)) => *high += *height,
+            None => places.push((slot, *height)),
+        }
+    }
+    for (_, high) in &mut places {
+        *high /= total;
+    }
+    Some(places)
+}
+
 /// Where the hole stands for a drop above the row of `tab` (`after` false) or under it: the rows that stay are counted without the carried ones. None for a row that is
 /// carried itself and for one that is not a row of its own.
 pub(super) fn slot_for(groups: &[Listed], carried: &[u64], tab: u64, after: bool) -> Option<HoleAt> {
@@ -133,6 +157,12 @@ pub(super) struct ListGap {
 impl ListGap {
     pub(super) fn new(carried: Vec<u64>, order: Vec<u64>, own: HoleAt, now: Instant) -> Self {
         ListGap { carried, order, at: own.clone(), from: vec![(own.clone(), 1.0)], own, drop: None, closing: false, since: now }
+    }
+
+    /// The carried rows stood in these `places` when they were picked up (`own_places`): the hole begins in each of them, as high as the rows that stood there, and the list closes it to the one at `own`
+    /// by gliding, as it does for a hole that moves. The rows between two that are carried and are not neighbours keep their places in the first frame.
+    pub(super) fn standing_in(self, places: Vec<(HoleAt, f32)>) -> Self {
+        ListGap { from: places, ..self }
     }
 
     /// How far along its way the last change is: 0 at its start, 1 at its end, and 1 at once where motion is not wanted.
@@ -338,7 +368,15 @@ impl Workspace {
         if cell.as_ref().is_some_and(|gap| gap.carried != carried || gap.order != order) {
             *cell = None;
         }
-        let gap = cell.get_or_insert_with(|| ListGap::new(carried.clone(), order.clone(), own.clone(), now));
+        let gap = cell.get_or_insert_with(|| {
+            let gap = ListGap::new(carried.clone(), order.clone(), own.clone(), now);
+            // Each carried row's place is a place of the hole in the first frame (`own_places`): the rows between two that were not neighbours do not jump when the block is picked up.
+            let heights: Vec<(u64, f32)> = rows.iter().filter(|row| carried.contains(&row.tab)).map(|row| (row.tab, self.side_row_height(row, cx) + self.side_each_height(row))).collect();
+            match own_places(&listed, &carried, &heights) {
+                Some(places) => gap.standing_in(places),
+                None => gap,
+            }
+        });
         gap.own = own.clone();
         gap.closing = false;
         let covers = match self.hole_wanted(carry, hook, &listed, &carried, &gap.at, in_list) {
