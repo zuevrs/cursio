@@ -41,9 +41,10 @@ fn the_head_menu_of_a_thread_has_mark_as_unread_where_its_last_turn_has_work_tha
     let line = rows(cx, &workspace, thread).into_iter().find(|(_, key, _, _)| key == LINE).expect("the line is in the head menu of the Thread");
     assert!(!line.0.trim().is_empty(), "the line has a label");
     assert_eq!((line.2, line.3), (HeaderMenuDo::MarkThreadUnread, true));
-    // It stands in the group of the lines that carry a session on, after the line for the document.
+    // It stands in the group of the lines that carry a session on, after the lines for the document. MENDED to the new fact: the Export lines of the Sessions pack a (`Export Thread...` and `Export Thread as markdown...`)
+    // came into the menu after the Copy line while this pack was built, so the last of the three is the one that the mark follows.
     let keys = keys_of(cx, &workspace, thread);
-    let (document, mark) = (keys.iter().position(|key| key == "copy-thread-markdown"), keys.iter().position(|key| key == LINE));
+    let (document, mark) = (keys.iter().position(|key| key == "export-thread-markdown"), keys.iter().position(|key| key == LINE));
     assert!(mark.is_some() && document.is_some_and(|at| Some(at + 1) == mark), "{keys:?}");
     // A Terminal in front has its own menu and no Thread to mark.
     show(cx, handle, &workspace, 0);
