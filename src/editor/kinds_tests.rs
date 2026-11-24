@@ -97,7 +97,7 @@ fn the_preview_goes_through_the_doors_for_a_kind_that_names_an_editor_of_the_tab
     let found = has(&[Editor::Zed]);
     let kinds = kinds_of("[editor_kinds]\nrust = \"zed\"\n");
     // The one editor is an app of the Mac, which the head of a file keeps opening by itself; a Rust file has an editor of its own and goes through the doors.
-    let ask = |kind| Ask { word: Some("BBEdit"), kind, kinds: Some(&kinds), ..Ask::default() };
+    let ask = |kind| Ask { word: Some("CotEditor"), kind, kinds: Some(&kinds), ..Ask::default() };
     assert!(!wants_door_for(&ask(Some(FileKind::Python)), false, &found), "a kind that names none keeps what the word did");
     assert!(!wants_door_for(&ask(None), false, &found), "and so does a file of no kind");
     assert!(wants_door_for(&ask(Some(FileKind::Rust)), false, &found), "a kind that names an installed editor goes through the doors");

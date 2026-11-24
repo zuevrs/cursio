@@ -81,13 +81,13 @@ fn a_choice_picks_the_editor_for_the_kind_and_same_as_editor_takes_it_out(cx: &m
 #[gpui_kit::test]
 fn an_editor_that_the_file_names_for_a_kind_and_is_not_here_is_told_under_the_kind(cx: &mut TestAppContext) {
     // The stand-in Mac of these tests has Cursor, VS Code and Zed.
-    let config = Config::parse("[editor_kinds]\nrust = \"xcode\"\nmarkdown = \"zed\"\nswift = \"BBEdit\"\n").unwrap();
+    let config = Config::parse("[editor_kinds]\nrust = \"xcode\"\nmarkdown = \"zed\"\nswift = \"CotEditor\"\n").unwrap();
     let (_guard, handle, view) = settings_window(cx, Page::Projects, &config);
     let items = items_of(cx, handle, &view);
     let fold = fold_of(&items).expect("the fold");
     let detail_of = |kind: FileKind| rows_of(fold).into_iter().find(|row| row.title == kind.name()).and_then(|row| row.detail.as_ref().map(|(text, _)| text.to_string()));
     assert!(detail_of(FileKind::Rust).is_some_and(|line| line.contains("Xcode")), "a named editor that is not installed is told by its name");
-    assert!(detail_of(FileKind::Swift).is_some_and(|line| line.contains("BBEdit")), "a word that is no editor's is told as it was written");
+    assert!(detail_of(FileKind::Swift).is_some_and(|line| line.contains("CotEditor")), "a word that is no editor's is told as it was written");
     assert_eq!(detail_of(FileKind::Markdown), None, "one that is here has nothing under its name: the choice says it");
     assert_eq!(detail_of(FileKind::Go), None, "a kind that names none has nothing under its name");
 }

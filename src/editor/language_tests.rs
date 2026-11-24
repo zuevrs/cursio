@@ -56,7 +56,7 @@ fn by_word() -> Vec<String> {
 #[test]
 fn what_the_config_knows_an_editor_by_is_the_same_in_every_language() {
     let english = by_word();
-    assert_eq!(english.len(), 18);
+    assert_eq!(english.len(), Editor::ALL.len());
     assert!(english.iter().all(|line| line.matches("Some(").count() == 2), "each editor is found by its name and by its word: {english:?}");
     let _speaking = i18n::forced::speak(Lang::Ru);
     assert_eq!(by_word(), english, "the names, the words and the launchers of the table are no text of the window");

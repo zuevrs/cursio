@@ -552,11 +552,23 @@ pub struct Editor {
     pub app: &'static str,
 }
 
-const EDITORS: [Editor; 4] = [
+/// An editor whose name in the menu is also the name of its app: one text, not two that could drift apart.
+const fn same(name: &'static str) -> Editor {
+    Editor { name, app: name }
+}
+
+const EDITORS: [Editor; 11] = [
     Editor { name: "Cursor", app: "Cursor" },
     Editor { name: "VS Code", app: "Visual Studio Code" },
     Editor { name: "Zed", app: "Zed" },
+    same(tr_const!("VSCodium")),
+    same(tr_const!("Trae")),
+    same(tr_const!("Positron")),
+    same(tr_const!("Void")),
     Editor { name: "Sublime Text", app: "Sublime Text" },
+    same(tr_const!("Lapce")),
+    same(tr_const!("BBEdit")),
+    same(tr_const!("TextMate")),
 ];
 
 /// Those of the editors that are among the apps in these folders.
@@ -1320,6 +1332,17 @@ mod tests {
         assert_eq!(found.iter().map(|editor| editor.name).collect::<Vec<_>>(), ["VS Code", "Zed"]);
         assert_eq!(found[0].app, "Visual Studio Code");
         assert!(editors_in(&[]).is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_editors_that_came_later_are_found_by_their_apps_in_the_order_of_the_list_and_one_that_is_not_there_is_left_out() {
+        let dir = folder("editors-later");
+        for app in ["TextMate", "BBEdit", "Lapce", "VSCodium", "Trae", "Positron"] {
+            fs::create_dir_all(dir.join(format!("{app}.app"))).unwrap();
+        }
+        let found = editors_in(&[dir.clone()]);
+        assert_eq!(found.iter().map(|editor| editor.app).collect::<Vec<_>>(), ["VSCodium", "Trae", "Positron", "Lapce", "BBEdit", "TextMate"], "Void is not here and does not show");
         let _ = fs::remove_dir_all(&dir);
     }
 

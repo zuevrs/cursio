@@ -1566,7 +1566,10 @@ mod translations {
         // Raised by 8 with the eight looks of Cursio's own (b3359): the names of the looks (`theme/schemes.rs`: Ember, Moss, Graphite, Amethyst, Rosewood, Lagoon, Wisteria, Pebble) stand bare as the twenty-five
         // before them do, and the picker, the cards and the sheet show a look's name as it is and never ask for it through `tr!`: 778 to 786 (the scanner of this file said so).
         // The two raises meet here (the stacked batch of 2026-11-24, the eight looks on a base that had lowered the count): 736 and 8 more.
-        ("Other window files", 744),
+        // Raised by 19 with the seven editors that the table of `Open in` gained (`editor/table.rs`): the name of each row (`VSCodium`, `Trae`, `Positron`, `Void`, `Lapce`, `BBEdit`, `TextMate`: 7), the path of its program
+        // inside the Mac's app folder (7) and the path of its program on Windows (5, as `Lapce/lapce.exe`) are names for the system's calls and no text of the window, so no `tr!` can hold them; the rows beside them stand bare in the
+        // same way, and the capitals in them are what make the scanner read them as English: 744 to 763 (the scanner of this file said so).
+        ("Other window files", 763),
         ("Palette", 24),
         // MENDED to the new fact (design58_rail_modern_look over b1663): the card's old caption (`hint_of`), the line of facts and the glyph buttons' tips went out with the new head, chips and foot; the eight texts of the old caption that b1663 had moved to the table of keys leave only once, so the row is the pick's own count, 360 to 356, which is 4 above the 352 that stood before it.
         // Lowered by 7 with the one folded row over what stands under an agent (his A991g, 2026-11-18): the block `Agents`, its rows and the line of the subagents that a turn started went out of the card, and what the

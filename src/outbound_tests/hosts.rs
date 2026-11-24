@@ -159,7 +159,7 @@ const HOSTS: &[(&str, &str)] = &[
     ("docs.x.ai", "a homepage of the catalogue (`catalogue.rs`, Grok's row): the documentation of Grok Build, shown, opened by a click, never fetched"),
     // Windows (build183, t5): where Git for Windows is got. The address is in the words that say git is missing, and nothing is sent to it.
     ("git-scm.com", "the page of Git for Windows (`win_git.rs`, `worktree.rs`): its address is SHOWN in the words that say Git is missing, never fetched or opened by Cursio"),
-    // build261: where each editor is got (`editor/table.rs`, one page for each of the eighteen). The Editor row of Settings, Projects, links the first editor of the table
+    // build261: where each editor is got (`editor/table.rs`, one page for each of the twenty-five, seven of them added since: VSCodium, Trae, Positron, Void, Lapce, BBEdit and TextMate). The Editor row of Settings, Projects, links the first editor of the table
     // (`cursor.com`, above) when none is installed; the other addresses are the table's data and no row shows them yet. Shown or opened by a click, never fetched.
     ("code.visualstudio.com", "the download pages of VS Code and of VS Code Insiders (`editor/table.rs`): data of the table of editors, opened in the person's own browser only by a click, never fetched"),
     ("windsurf.com", "the download page of Windsurf (`editor/table.rs`; as `code.visualstudio.com`)"),
@@ -170,6 +170,13 @@ const HOSTS: &[(&str, &str)] = &[
     ("www.jetbrains.com", "the download pages of the JetBrains editors: IntelliJ IDEA, WebStorm, PyCharm, GoLand, RustRover and CLion (`editor/table.rs`; as `code.visualstudio.com`)"),
     ("developer.android.com", "the download page of Android Studio (`editor/table.rs`; as `code.visualstudio.com`)"),
     ("nova.app", "the page of Nova (`editor/table.rs`; as `code.visualstudio.com`)"),
+    ("vscodium.com", "the download page of VSCodium (`editor/table.rs`; as `code.visualstudio.com`)"),
+    ("www.trae.ai", "the download page of Trae (`editor/table.rs`; as `code.visualstudio.com`)"),
+    ("positron.posit.co", "the download page of Positron (`editor/table.rs`; as `code.visualstudio.com`)"),
+    ("voideditor.com", "the download page of Void (`editor/table.rs`; as `code.visualstudio.com`)"),
+    ("lap.dev", "the download page of Lapce (`editor/table.rs`; as `code.visualstudio.com`)"),
+    ("www.barebones.com", "the download page of BBEdit (`editor/table.rs`; as `code.visualstudio.com`)"),
+    ("macromates.com", "the download page of TextMate (`editor/table.rs`; as `code.visualstudio.com`)"),
     ("developer.apple.com", "the page of Xcode (`editor/table.rs`; as `code.visualstudio.com`)"),
     // Windows (build264, item 2): where Node.js is got, for the Thread of Claude Code, Codex and pi. Shown like the page of Git, and nothing is sent to it.
     ("nodejs.org", "the page of Node.js (`welcome/plan.rs`): its address is SHOWN in the words that say Node.js was not found, never fetched or opened by Cursio"),

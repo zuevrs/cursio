@@ -1,4 +1,4 @@
-//! Open the project's folder, or a file at a line, in the editor the person works in: Cursor, VS Code, Zed and fifteen more (the
+//! Open the project's folder, or a file at a line, in the editor the person works in: Cursor, VS Code, Zed and twenty-two more (the
 //! table of what each is called, where it lives and how it is asked is `editor/table.rs`), on this Mac or on another computer that
 //! Cursio reaches over ssh.
 //!
@@ -32,6 +32,10 @@ pub enum Editor {
     ZedPreview,
     Kiro,
     Antigravity,
+    VsCodium,
+    Trae,
+    Positron,
+    Void,
     SublimeText,
     IntelliJIdea,
     WebStorm,
@@ -41,11 +45,14 @@ pub enum Editor {
     CLion,
     AndroidStudio,
     Nova,
+    Lapce,
+    BbEdit,
+    TextMate,
     Xcode,
 }
 
 impl Editor {
-    pub const ALL: [Editor; 18] = [
+    pub const ALL: [Editor; 25] = [
         Editor::Cursor,
         Editor::VsCode,
         Editor::VsCodeInsiders,
@@ -54,6 +61,10 @@ impl Editor {
         Editor::ZedPreview,
         Editor::Kiro,
         Editor::Antigravity,
+        Editor::VsCodium,
+        Editor::Trae,
+        Editor::Positron,
+        Editor::Void,
         Editor::SublimeText,
         Editor::IntelliJIdea,
         Editor::WebStorm,
@@ -63,6 +74,9 @@ impl Editor {
         Editor::CLion,
         Editor::AndroidStudio,
         Editor::Nova,
+        Editor::Lapce,
+        Editor::BbEdit,
+        Editor::TextMate,
         Editor::Xcode,
     ];
 
@@ -917,14 +931,8 @@ mod tests {
 
     #[test]
     fn the_editors_have_a_name_for_the_window_and_a_word_for_the_config_that_names_them_back() {
-        // Mended to the new fact: eighteen editors, in the order that Auto takes the first that is installed (it was Cursor, Zed, VS Code).
-        assert_eq!(
-            Editor::ALL.map(Editor::name),
-            [
-                "Cursor", "VS Code", "VS Code Insiders", "Windsurf", "Zed", "Zed Preview", "Kiro", "Antigravity", "Sublime Text", "IntelliJ IDEA", "WebStorm",
-                "PyCharm", "GoLand", "RustRover", "CLion", "Android Studio", "Nova", "Xcode"
-            ]
-        );
+        // The list of every name in the order of the table stood here: it pinned the words of the window, and went when seven editors came into the table. What a row must hold is `table_tests`.
+        assert_eq!(Editor::ALL.len(), TABLE.len(), "a row for each editor");
         // The words of the first three are the ones the config has always had; the rest are new and, once written anywhere, stay.
         assert_eq!(Editor::ALL.map(Editor::word)[..5], ["cursor", "vscode", "vscode-insiders", "windsurf", "zed"]);
         for editor in Editor::ALL {
@@ -945,7 +953,7 @@ mod tests {
             assert_eq!(Editor::from_word(word), Some(Editor::VsCode), "{word}");
         }
         // Mended: `Sublime Text` and `zed preview` are editors of the table now, and name them (`table_tests`).
-        for word in ["", "nvim", "TextEdit", "BBEdit", "cursor-agent"] {
+        for word in ["", "nvim", "TextEdit", "CotEditor", "cursor-agent"] {
             assert_eq!(Editor::from_word(word), None, "{word}");
         }
     }
@@ -1259,7 +1267,7 @@ mod tests {
         // An app or a program that the config names is left to what it did before the doors.
         assert!(!wants_door(Some("nvim"), false, &some));
         // Mended: Sublime Text is an editor of the table now; an app that is not one stays what it was.
-        assert!(!wants_door(Some("BBEdit"), false, &some));
+        assert!(!wants_door(Some("CotEditor"), false, &some));
         assert!(wants_door(Some("Sublime Text"), false, &some));
         assert!(wants_door(None, false, &some));
         assert!(!wants_door(None, true, &some));
