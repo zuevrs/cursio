@@ -454,6 +454,15 @@ impl Pending {
             _ => cancelled(),
         }
     }
+
+    /// The question of a set, or the field of a form, that this ask is at now: what an input that says its place (`Input::Placed`) is read against.
+    /// None for an ask that has no places.
+    fn place(&self) -> Option<usize> {
+        match self.what {
+            What::Questions { at, .. } | What::Form { at, .. } => Some(at),
+            _ => None,
+        }
+    }
 }
 
 /// What an answer of the user is for.
@@ -1711,8 +1720,19 @@ impl Engine {
         if !self.chat.on {
             return;
         }
-        let Ok(input) = serde_json::from_str::<chat::Input>(json) else {
+        let Some(input) = chat::input_of(json) else {
             return;
+        };
+        // What a window says for a question of a set (or a field of a form) that is not the one asked now is no answer to the one that is: another window gave
+        // the first answer to that question and the set has gone on. Nothing is told of it, as of any second answer.
+        let input = match input {
+            chat::Input::Placed { at, input } => {
+                if self.asks.front().and_then(Pending::place).is_some_and(|now| now != at) {
+                    return;
+                }
+                *input
+            }
+            input => input,
         };
         match input {
             chat::Input::Say { text, files } => self.said(text, files, out),
@@ -1869,6 +1889,8 @@ impl Engine {
             chat::Input::Wake => self.wake(out),
             chat::Input::StopRun { pid } => self.stop_run(pid, out),
             chat::Input::SignInAtTerminal => self.sign_in_escape(out),
+            // A place that holds another place says nothing more (a window makes none).
+            chat::Input::Placed { .. } => {}
         }
     }
 

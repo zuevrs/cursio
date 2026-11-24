@@ -99,7 +99,11 @@ fn the_agent_alone_is_asked_to_end_before_what_it_started() {
     wait_ready(&rx);
     let cli::Agent { pid, to, .. } = agent;
     drop(to);
-    cli::end_group(pid, &rx);
+    // What is held is the ORDER of the requests, not how long each step is given: the agent answers its request after a pause and a few programs of a shell, which a machine that is busy
+    // makes longer than the two seconds that an agent is given, and the group was then asked while the agent was still looking whether it had been (`child_first`). The steps that wait for
+    // a state are given deadlines that are a hang and not a stall, and the end is over when the group is gone, as soon as that is so. The stand-in ignores its input, so the first has nothing to wait for.
+    let times = cli::EndTimes { alone: Duration::from_millis(300), leader: crate::testkit::slack_for(Duration::from_secs(20)), group: crate::testkit::slack_for(Duration::from_secs(20)) };
+    cli::end_group_within(pid, &rx, times);
     let (verdict_said, child_said) = (said_in(&verdict), said_in(&child_asked));
     for path in [&up, &child_asked, &verdict] {
         let _ = std::fs::remove_file(path);

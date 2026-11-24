@@ -116,7 +116,8 @@ fn the_last_field_sends_what_it_has_and_the_form_is_answered_there_and_not_befor
         view.update(cx, |view, cx| view.ask_act(Act::Row(0), window, cx));
         assert!(said_so().is_empty(), "the pick of the last field answers nothing by itself: {:?}", said_so());
         view.update(cx, |view, cx| view.ask_act(Act::Send, window, cx));
-        assert_eq!(said_so(), [chat::Input::Answer { ask: 31, choice: Some(0) }], "the last field is the answer of the form: told once, with its row");
+        // Mended to the new fact (b3928): the answer of a field of a paged form says which field it is for, the second.
+        assert_eq!(said_so(), [chat::Input::Placed { at: 1, input: Box::new(chat::Input::Answer { ask: 31, choice: Some(0) }) }], "the last field is the answer of the form: told once, with its row");
         click_on(window, cx, "chat-ask-31-prev");
         assert_eq!(said_so().len(), 1, "a card whose answer went takes no step");
     })

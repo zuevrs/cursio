@@ -155,9 +155,10 @@ fn what_the_log_keeps_of_its_items_is_what_reading_them_would_say_after_every_ev
                 Event::Ask { id, what: AskKind::Permission, title, details, shape, .. } if shape.call.is_none() => call_by_reading(&log.items, *id, title, details),
                 _ => None,
             };
+            // The last question of this number: whether it was answered, the call it had, and whether it was asked in the words that the event says.
             let before = match &event {
-                Event::Ask { id, .. } => log.items.iter().rev().find_map(|item| match item {
-                    Item::Ask(ask) if ask.id == *id => Some((ask.answer.is_some(), ask.shape.call.clone())),
+                Event::Ask { id, title, details, offers, .. } => log.items.iter().rev().find_map(|item| match item {
+                    Item::Ask(ask) if ask.id == *id => Some((ask.answer.is_some(), ask.shape.call.clone(), ask.title == *title && ask.details == *details && ask.offers == *offers)),
                     _ => None,
                 }),
                 _ => None,
@@ -187,9 +188,12 @@ fn what_the_log_keeps_of_its_items_is_what_reading_them_would_say_after_every_ev
                 });
                 let expected = match before {
                     // The question is told again while it waits: the call that it says or is paired with, and else the one it had.
-                    Some((false, had)) => Some(told_call.or(paired).or(had)),
-                    Some((true, had)) => Some(had),
-                    None => Some(told_call.or(paired)),
+                    Some((false, had, _)) => Some(told_call.or(paired).or(had)),
+                    // Told again in the same words after it was answered, it is the same question and has what it had.
+                    Some((true, had, true)) => Some(had),
+                    // Told in other words with the number of one that was answered (a program that is run again counts from 1), or told for the first time: a new question, with the call
+                    // that it says or is paired with. It was dropped as the old one told again before, and its call was the old one's.
+                    Some((true, _, false)) | None => Some(told_call.or(paired)),
                 };
                 assert_eq!(now, expected, "{at}: the call of question {id}; items {items}");
             }

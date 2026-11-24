@@ -1323,7 +1323,18 @@ mod tests {
         hang_up_group(group).expect("a group that is there can be hung up");
         let _ = kill_hard_group(group);
         leader.wait().unwrap();
-        assert!(within(crate::testkit::slack_for(Duration::from_secs(10)), || !is_group_alive(group)), "nobody of the group is left");
+        // A shell that a busy machine starts late forks its program as the signals arrive, and a program that is born after them is of the group and was asked nothing: while anyone of the group is
+        // there it is ended hard again (never once the group is empty, whose number may be another group's by then), so the test waits for the group to be gone and not for one kill to have reached all.
+        assert!(
+            within(crate::testkit::slack_for(Duration::from_secs(10)), || {
+                if !is_group_alive(group) {
+                    return true;
+                }
+                let _ = kill_hard_group(group);
+                false
+            }),
+            "nobody of the group is left"
+        );
 
         let mut alone = sleeper();
         terminate_child(&mut alone).expect("a child can be asked to end");

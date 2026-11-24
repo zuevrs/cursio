@@ -132,6 +132,7 @@ mod room;
 mod first_session_wait;
 // What a start that gave no session offers under its words: not a line of the agent's own log of what it was doing, and our own sentence where that was all it printed.
 mod start_chatter;
+mod ask_second_answer;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {

@@ -84,8 +84,9 @@ fn the_files_of_a_question_are_told_just_before_the_step_that_leaves_it_and_the_
         view.update(cx, |view, cx| view.ask_act(Act::Send, window, cx));
         let told = said_so();
         // One row and no words is the answer by its offer, as it is for a question asked alone.
+        // (Mended to the new fact, b3928: the answer of a card of a set says which question it is for, the second.)
         assert!(
-            matches!(told.as_slice(), [chat::Input::Attach { ask: 31, files }, chat::Input::Answer { ask: 31, choice: Some(0) }] if files == &[said(&last)]),
+            matches!(told.as_slice(), [chat::Input::Attach { ask: 31, files }, chat::Input::Placed { at: 1, input }] if files == &[said(&last)] && **input == chat::Input::Answer { ask: 31, choice: Some(0) }),
             "the files of the last question go with its answer, and only they: {told:?}"
         );
     })
