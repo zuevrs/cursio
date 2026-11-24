@@ -141,7 +141,7 @@ impl Workspace {
         let theme = self.theme;
         // A panel is a card as a pane is (`one_surface.rs`): a line on all four sides and a round corner at all four corners, in either style and on a ground. In the Glass the line is the
         // hairline that Rex has round a card in Dark and none in Light (`card_line`: a card is a fill one step off the ground there), and the panel is no lifted tone either.
-        let (glass_cards, outlined) = (self.glass_cards(), self.card_has_outline());
+        let outlined = self.card_has_outline();
         div()
             .id(id)
             // What the quiet icons of the head of Files wait for (`FILES_CARD`).
@@ -157,8 +157,9 @@ impl Workspace {
             .rounded(px(CARD_RADIUS))
             .flex()
             .flex_col()
-            // The Glass of a Mac fills a panel as it fills a pane, with no point of lift under it in a Light look; any other look is a raised tone with what that casts.
-            .map(|card| if glass_cards { card.bg(crate::design::fill(&theme, Tone::Panel)) } else { card.tone(&theme, Tone::Panel) })
+            // A panel is filled as a pane is and casts what a pane's card casts (`controls::card_lift`: Classic's soft shadow, none for the Glass of a Mac).
+            .bg(crate::design::fill(&theme, Tone::Panel))
+            .shadow(controls::card_lift(&theme))
             // The line round a panel is the design's one rim (`design::edge`: 7 per cent of the text mixed into the panel's own fill, one point inside the box) as the line round a pane is, where
             // a card has one at all (`card_has_outline`). The Glass of a Mac had it and Classic had none (design65, his A949j: one rim, one look for the panes and both panels).
             .when(outlined, |card| card.edge(&theme, Tone::Panel))

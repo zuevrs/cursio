@@ -114,7 +114,7 @@ pub(super) fn landing(root: &Node, area: Rect, carried: PaneId, target: PaneId, 
     } else {
         return None;
     };
-    tree.layout(area, GAP).rect_of(carried)
+    tree.layout(area, pane_gap()).rect_of(carried)
 }
 
 /// The box for a drop against a side: the room that the carried pane would have afterwards, less `SIDE_INSET` all round, so that the box

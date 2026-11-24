@@ -21,11 +21,13 @@ use super::continuous::{Area, Radii, plan};
 #[cfg(test)]
 use gpui_kit::{BorderStyle, Edges, quad};
 use gpui_kit::{Bounds, FillOptions, Hsla, IntoElement, PathBuilder, PathStyle, Pixels, Point, Styled, Window, canvas, point, px};
+#[cfg(test)]
+use gpui_kit::Corners;
 
 /// What a surface lays over its box: a fill, a ring, or both.
 #[derive(Clone, Copy, Debug)]
 pub struct Skin {
-    radius: Pixels,
+    radii: Radii,
     grow: Pixels,
     fill: Option<Hsla>,
     ring: Option<(Hsla, Pixels)>,
@@ -34,7 +36,13 @@ pub struct Skin {
 impl Skin {
     /// A skin whose corners have `radius` (the same at all four).
     pub fn new(radius: Pixels) -> Skin {
-        Skin { radius, grow: px(0.0), fill: None, ring: None }
+        Skin::with_radii(Radii::all(f32::from(radius)))
+    }
+
+    /// A skin whose corners have these radii, each its own (a pane of a sheet is round at the corners that are the sheet's and square at the rest): in pixels as `new` takes
+    /// its one, so a radius that is a number of points of the window is taken through `scale::px` first.
+    pub fn with_radii(radii: Radii) -> Skin {
+        Skin { radii, grow: px(0.0), fill: None, ring: None }
     }
 
     /// The skin is to cover the box's border as well as the room inside it: it is laid in the box's padding box, so it is made bigger by the width
@@ -73,7 +81,7 @@ impl Skin {
         let area = Area::new(f32::from(bounds.origin.x), f32::from(bounds.origin.y), f32::from(bounds.size.width), f32::from(bounds.size.height));
         let fill = self.fill.filter(|fill| fill.a > 0.0);
         let ring = self.ring.filter(|(colour, width)| colour.a > 0.0 && f32::from(*width) > 0.0);
-        let drawn = plan(area, Radii::all(f32::from(self.radius)), ring.map_or(0.0, |(_, width)| f32::from(width)), scale);
+        let drawn = plan(area, self.radii, ring.map_or(0.0, |(_, width)| f32::from(width)), scale);
         if drawn.outer.is_empty() {
             return;
         }
@@ -96,11 +104,13 @@ impl Skin {
     /// middle) after it. They are what the tests that read a frame see of a skin.
     #[cfg(test)]
     fn lay_quads(self, bounds: Bounds<Pixels>, window: &mut Window) {
+        let radii = self.radii;
+        let corners = Corners { top_left: px(radii.top_left), top_right: px(radii.top_right), bottom_right: px(radii.bottom_right), bottom_left: px(radii.bottom_left) };
         if let Some(fill) = self.fill.filter(|fill| fill.a > 0.0) {
-            window.paint_quad(quad(bounds, self.radius, fill, Edges::default(), Hsla { a: 0.0, ..fill }, BorderStyle::default()));
+            window.paint_quad(quad(bounds, corners, fill, Edges::default(), Hsla { a: 0.0, ..fill }, BorderStyle::default()));
         }
         if let Some((colour, width)) = self.ring.filter(|(colour, width)| colour.a > 0.0 && f32::from(*width) > 0.0) {
-            window.paint_quad(quad(bounds, self.radius, Hsla { a: 0.0, ..colour }, Edges::all(width), colour, BorderStyle::default()));
+            window.paint_quad(quad(bounds, corners, Hsla { a: 0.0, ..colour }, Edges::all(width), colour, BorderStyle::default()));
         }
     }
 }

@@ -2,7 +2,7 @@
 //! next (item t3 of `build107_rex_p1a_panes_focus_and_fade`).
 //!
 //! The line that was there before anything about it could be chosen is the pane's own border of `Theme::pane_focus`, one point, drawn in a tab that has more than one pane, and it moves at once. The choice
-//! `thin`, in the theme's colour, with no movement and all of its colour, keeps exactly that and the pane's element is not touched. Any other choice, and the two points that a window has when the file says nothing,
+//! `thin`, in the theme's colour, with no movement and all of its colour, keeps exactly that and the pane's element is not touched (on a sheet of panes, `sheet_look`, a pane has no border of its own, so the line is drawn over the panes at every choice, `thin` too, in the corners that the pane has there). Any other choice, and the two points that a window has when the file says nothing,
 //! is drawn as a sibling of the panes, over them, as the
 //! rings of `pane_ring` are: a stronger line takes no room from what the pane holds (the pane keeps its one point of border,
 //! in the colour of any pane that has not the keyboard), and a line that glides or fades may be on its way between two panes, which no border of one pane
@@ -163,13 +163,13 @@ pub(super) fn rim_of(colour: Hsla) -> Hsla {
     crate::theme::mix(colour, Hsla { a: colour.a, ..gpui_kit::white() }, RIM_WHITE)
 }
 
-/// One line, `width` points thick, inside `rect` (a pane's box, as the pane's own border is), with the corners the card has (`CARD_RADIUS`, all four: `one_surface.rs`) and the bend
-/// that the card's corners have (`design::skin`). The box keeps the line's place and its thickness as a border with no colour, which is what the probe name measures from, and the line
+/// One line, `width` points thick, inside `rect` (a pane's box, as the pane's own border is), with the corners the card has (`CARD_RADIUS`, all four: `one_surface.rs`; on a sheet only
+/// the ones that are the sheet's, `radii`) and the bend that the card's corners have (`design::skin`). The box keeps the line's place and its thickness as a border with no colour, which is what the probe name measures from, and the line
 /// is a skin laid over that border. With a `rim` the skin is a ring that goes from `colour` to the rim's colour (`paint_rim`) in place of a ring of one colour.
-fn line(rect: Rect, width: f32, colour: Hsla, rim: Option<Hsla>) -> gpui_kit::Div {
-    let line = div().absolute().left(px(rect.x)).top(px(rect.y)).w(px(rect.w)).h(px(rect.h)).rounded(px(CARD_RADIUS)).border(px(width));
+fn line(rect: Rect, width: f32, colour: Hsla, rim: Option<Hsla>, radii: Radii) -> gpui_kit::Div {
+    let line = sheet_look::rounded_by(div().absolute().left(px(rect.x)).top(px(rect.y)).w(px(rect.w)).h(px(rect.h)), radii).border(px(width));
     match rim {
-        None => line.child(Skin::new(px(CARD_RADIUS)).over_the_border(px(width)).ring(colour, px(width)).element()),
+        None => line.child(Skin::with_radii(sheet_look::scaled(radii)).over_the_border(px(width)).ring(colour, px(width)).element()),
         Some(rim) => {
             // The canvas is no parent for a probe's mark, so the box that holds it carries the name. It lies over the border as well as the room inside it, as the skin does.
             let ring = div()
@@ -178,17 +178,17 @@ fn line(rect: Rect, width: f32, colour: Hsla, rim: Option<Hsla>) -> gpui_kit::Di
                 .right(px(-width))
                 .bottom(px(-width))
                 .left(px(-width))
-                .child(canvas(|_, _, _| {}, move |bounds, (), window, _| paint_rim(bounds, width, colour, rim, window)).absolute().size_full());
+                .child(canvas(|_, _, _| {}, move |bounds, (), window, _| paint_rim(bounds, width, colour, rim, radii, window)).absolute().size_full());
             line.child(probe::named(ring, || "pane-focus-sheen".into()))
         }
     }
 }
 
-/// Paints the ring of a line in `bounds`, the pane's box: the outline of the card's corners and the ring just inside it (`continuous::plan`, what the plain line's skin fills), filled
+/// Paints the ring of a line in `bounds`, the pane's box: the outline of the card's corners (`radii`) and the ring just inside it (`continuous::plan`, what the plain line's skin fills), filled
 /// with a gradient from `from` at the top left to `to` at the bottom right.
-fn paint_rim(bounds: Bounds<Pixels>, width: f32, from: Hsla, to: Hsla, window: &mut Window) {
+fn paint_rim(bounds: Bounds<Pixels>, width: f32, from: Hsla, to: Hsla, radii: Radii, window: &mut Window) {
     let area = Area::new(f32::from(bounds.origin.x), f32::from(bounds.origin.y), f32::from(bounds.size.width), f32::from(bounds.size.height));
-    let drawn = plan(area, Radii::all(CARD_RADIUS), width, window.scale_factor());
+    let drawn = plan(area, sheet_look::scaled(radii), width, window.scale_factor());
     if drawn.outer.is_empty() {
         return;
     }
@@ -210,8 +210,16 @@ fn line_colour(look: Look, theme: &Theme, strength: f32) -> Hsla {
 }
 
 /// The elements that draw the line over the panes: the line at the pane that has the keyboard, and, while a fade is on its way, the one that goes out at
-/// the pane that had it. `panes` are where the panes are drawn now, `cue` is what `Memory::look` said.
-pub(super) fn elements(look: Look, focused: PaneId, panes: &[(PaneId, Rect)], cue: Option<Cue>, theme: &Theme, strength: f32) -> Vec<gpui_kit::AnyElement> {
+/// the pane that had it. `panes` are where the panes are drawn now, `cue` is what `Memory::look` said, `radii` says what corners a pane has.
+pub(super) fn elements(
+    look: Look,
+    focused: PaneId,
+    panes: &[(PaneId, Rect)],
+    cue: Option<Cue>,
+    theme: &Theme,
+    strength: f32,
+    radii: &dyn Fn(PaneId) -> Radii,
+) -> Vec<gpui_kit::AnyElement> {
     // `strength` is how much of the line's own colour is drawn: all of it, or the part that a window that is not in front keeps (`pane_fade::AWAY_LINE`).
     let base = theme.focus_line(look.colour);
     let colour = line_colour(look, theme, strength);
@@ -232,7 +240,7 @@ pub(super) fn elements(look: Look, focused: PaneId, panes: &[(PaneId, Rect)], cu
         (FocusBorderAnimation::Glide, Some(cue)) if cue.glide.target() == zoom::quad(rect) => {
             let time = cue.glide.run().max(Duration::from_millis(1));
             drawn.push(
-                widgets::eased(moves, named(line(rect, width, colour, rim)), ("pane-focus-glide", cue.run), time, move |line: gpui_kit::Div, done| {
+                widgets::eased(moves, named(line(rect, width, colour, rim, radii(focused))), ("pane-focus-glide", cue.run), time, move |line: gpui_kit::Div, done| {
                     let at = zoom::rect_of(cue.glide.after(time.mul_f32(done.clamp(0.0, 1.0))));
                     line.left(px(at.x)).top(px(at.y)).w(px(at.w)).h(px(at.h))
                 })
@@ -242,7 +250,7 @@ pub(super) fn elements(look: Look, focused: PaneId, panes: &[(PaneId, Rect)], cu
         (FocusBorderAnimation::Fade, Some(cue)) => {
             let time = fade_time();
             drawn.push(
-                widgets::eased(moves, named(line(rect, width, colour, rim)), ("pane-focus-in", cue.run), time, move |line: gpui_kit::Div, done| {
+                widgets::eased(moves, named(line(rect, width, colour, rim, radii(focused))), ("pane-focus-in", cue.run), time, move |line: gpui_kit::Div, done| {
                     line.opacity(springs::FADE.ease(done).min(1.0))
                 })
                 .into_any_element(),
@@ -252,7 +260,7 @@ pub(super) fn elements(look: Look, focused: PaneId, panes: &[(PaneId, Rect)], cu
             drawn.push(
                 widgets::eased(
                     moves,
-                    probe::named(line(old, width, colour, rim), || "pane-focus-line-out".into()),
+                    probe::named(line(old, width, colour, rim, radii(cue.from)), || "pane-focus-line-out".into()),
                     ("pane-focus-out", cue.run),
                     time,
                     move |line: gpui_kit::Div, done| line.opacity((1.0 - springs::FADE.ease(done)).max(0.0)),
@@ -260,7 +268,7 @@ pub(super) fn elements(look: Look, focused: PaneId, panes: &[(PaneId, Rect)], cu
                 .into_any_element(),
             );
         }
-        _ => drawn.push(named(line(rect, width, colour, rim)).into_any_element()),
+        _ => drawn.push(named(line(rect, width, colour, rim, radii(focused))).into_any_element()),
     }
     drawn
 }
@@ -273,10 +281,10 @@ impl Workspace {
         let look = Look::of(&self.config);
         let tab = self.tabs[self.active].id;
         let cue = self.focus_edge.look(tab, focused, panes, widgets::now());
-        if !look.on || look.is_today() || panes.len() < 2 {
+        if !look.on || (look.is_today() && !crate::design::sheet::on()) || panes.len() < 2 {
             return Vec::new();
         }
-        elements(look, focused, panes, cue, &self.theme, self.fades.line_strength())
+        elements(look, focused, panes, cue, &self.theme, self.fades.line_strength(), &|id| self.card_radii(id))
     }
 }
 

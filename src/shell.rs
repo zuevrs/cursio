@@ -470,6 +470,7 @@ impl Shell {
         crate::scale::set(config.ui_scale, config.density);
         crate::code_look::set(config.font.code_size);
         crate::design::set_pane_style(config.pane_style);
+        crate::design::sheet::set_surface(config.pane_surface);
         crate::limits::set_showing_left(config.limits_left);
         // Which marks a tab may wear is the notification grid's Mark column.
         notify::marks::set(&config);

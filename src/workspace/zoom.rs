@@ -9,7 +9,6 @@
 //! begin from where the first move was meant to end. Without motion the pane is as large as the tab on the frame after the key.
 
 use super::*;
-use crate::design::skin::Skin;
 use crate::design::springs::{self, Glide};
 
 /// How long a split, a close and the snap of a float take, on the curve of `eased_rect`: a quarter of a second, and a pane on
@@ -207,7 +206,7 @@ impl Workspace {
         if let Some(zoomed) = layout::keep_zoom(tab.zoomed, &tab.root)
             && let Some(area) = self.layout.rect_of(zoomed)
         {
-            out.push_str(&format!("tree: {}\n", rects(&tab.root.layout(area, GAP))));
+            out.push_str(&format!("tree: {}\n", rects(&tab.root.layout(area, pane_gap()))));
         }
         out
     }
@@ -246,7 +245,9 @@ impl Workspace {
         let carried: Vec<PaneId> = moving.iter().map(|(id, ..)| *id).chain(sliding.iter().map(|slide| slide.pane)).collect();
         self.place_pane_glass(panes, &carried, window);
         let theme = self.theme;
-        let mut layer = Vec::with_capacity(panes.len());
+        // On a sheet (`sheet_look`) the lift of the whole of it lies under every card, as each card's own does on cards.
+        let mut layer = self.sheet_under(panes);
+        layer.reserve(panes.len());
         for (id, rect) in panes {
             if moving.iter().all(|(moves, ..)| moves != id) && sliding.iter().all(|slide| slide.pane != *id) {
                 layer.push(self.render_pane_card(*id, *rect, *id == focused, window, cx));
@@ -262,24 +263,21 @@ impl Workspace {
         } else {
             Vec::new()
         };
+        // The seams of a sheet wait while any pane is in a box on its way, as the rings do (`sheet_look`).
+        let at_rest = moving.is_empty() && sliding.is_empty();
         for (id, glide, to, run) in moving {
             // The card is laid out at the size it will have, at the corner of the box: a box that shrinks or grows round
             // it shows more or less of it, and the program in it is asked to be one size.
             let card = self.render_pane_card(id, Rect::new(0.0, 0.0, to.w, to.h), id == focused, window, cx);
+            // The box has the corners of the place the pane is going to: all four of a card, and on a sheet the ones that are the sheet's (`sheet_look`).
+            let shape = self.card_shape(id);
             // The box is where the move is now, which is where the last run left it when this one turns it half way; the animation is as long as
             // the move, and `done` of it is the same part of the move's time.
             let (from, time) = (rect_of(glide.at(widgets::now())), glide.run().max(Duration::from_millis(1)));
             layer.push(
-                div()
-                    .absolute()
-                    .left(px(from.x))
-                    .top(px(from.y))
-                    .w(px(from.w))
-                    .h(px(from.h))
-                    .overflow_hidden()
-                    .rounded(px(CARD_RADIUS))
+                sheet_look::rounded_by(div().absolute().left(px(from.x)).top(px(from.y)).w(px(from.w)).h(px(from.h)).overflow_hidden(), shape.radii)
                     // The colour of a card on the window's ground, as the card is at rest (`card_on_ground`), in the corner that the card has (`design::skin`).
-                    .child(Skin::new(px(CARD_RADIUS)).fill(theme.card_on_ground()).element())
+                    .child(shape.skin().fill(theme.card_on_ground()).element())
                     .child(card)
                     .with_animation(("pane-zooms", (run << 16) | u64::from(id)), Animation::new(time), move |boxed, done| {
                         let at = rect_of(glide.after(time.mul_f32(done.clamp(0.0, 1.0))));
@@ -288,6 +286,8 @@ impl Workspace {
                     .into_any_element(),
             );
         }
+        // On a sheet: the line on each seam, which a hand takes hold of, and the line of a card round the whole (`sheet_look`). Nothing on cards, which have the gap of each divider.
+        layer.extend(self.sheet_over(at_rest, cx));
         // A pane whose agent ended out of sight wears a ring until it is seen, over the panes (`pane_ring`).
         layer.extend(self.render_rings(&ring_panes, window, cx));
         // No strip comes to the pane that gets the keyboard: it did (`focus_cue`, 0.26 s along the top edge and 0.24 s of fade) and was taken out at his word (A669,

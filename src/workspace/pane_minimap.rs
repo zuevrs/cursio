@@ -79,7 +79,7 @@ impl Workspace {
     /// the room the zoomed pane fills (`rect`), which is the room all of them share.
     fn minimap_places(&self, rect: Rect) -> Vec<(PaneId, Rect)> {
         match self.tabs.get(self.active) {
-            Some(tab) if tab.zoomed.is_some() => tab.root.layout(Rect::new(0.0, 0.0, rect.w, rect.h), GAP).panes,
+            Some(tab) if tab.zoomed.is_some() => tab.root.layout(Rect::new(0.0, 0.0, rect.w, rect.h), pane_gap()).panes,
             _ => self.layout.panes.clone(),
         }
     }

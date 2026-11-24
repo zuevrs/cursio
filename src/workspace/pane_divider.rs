@@ -73,8 +73,9 @@ pub(super) fn dragged(parent: Rect, axis: Axis, position: f32, held: bool) -> (f
         Axis::Columns => parent.w,
         Axis::Rows => parent.h,
     };
-    let wanted = layout::ratio_for(parent, axis, GAP, position);
-    match snapped(wanted, (total - GAP).max(1.0), held) {
+    let gap = pane_gap();
+    let wanted = layout::ratio_for(parent, axis, gap, position);
+    match snapped(wanted, (total - gap).max(1.0), held) {
         Some(middle) => (middle, true),
         None => (wanted, false),
     }

@@ -202,7 +202,7 @@ impl Floats {
         let mut tiled = tab.root.leaves();
         for float in self.drawn(tab.id) {
             let owner = self.owner(tab, float);
-            let under = tree.layout(area, GAP).rect_of(owner);
+            let under = tree.layout(area, pane_gap()).rect_of(owner);
             let place = model::return_place(float, &tiled, Some((owner, under)));
             if let Some(Place::Beside(target, side)) = place {
                 tree = tree.insert_leaf(target, float.pane, side, 0.5);

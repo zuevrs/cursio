@@ -3,7 +3,6 @@ use super::panes::Running;
 use super::plugin_places::{PLACE_LETTERS, PlaceView};
 use super::*;
 use crate::design;
-use crate::design::skin::Skin;
 use crate::keymap::live::{keys_or, tip_keys};
 
 /// How much of a chip in the header of a pane is drawn when the pane is narrow:
@@ -2294,10 +2293,12 @@ impl Workspace {
         let ground = self.card_ground(id, cx);
         let ground_keys = crate::ground::Keys::of(&self.config.terminal);
         let head_keeps_card = ground.is_some_and(|colour| !crate::ground::head_wears(&ground_keys, &theme, colour));
+        // Round at all four corners, or on a sheet only at the corners that are the sheet's (`sheet_look`).
+        let shape = self.card_shape(id);
         let head_focus = self.card_stop_handle(&format!("pane-head-{id}"), cx);
         let header = probe::named(
             controls::key_stop(
-                header.when(head_keeps_card && in_row.is_none(), |header| header.rounded_tl(px(CARD_RADIUS)).rounded_tr(px(CARD_RADIUS)).bg(theme.card)).id(("pane-head", id)),
+                header.when(head_keeps_card && in_row.is_none(), |header| header.rounded_tl(px(shape.radii.top_left)).rounded_tr(px(shape.radii.top_right)).bg(theme.card)).id(("pane-head", id)),
                 &head_focus,
                 SharedString::from(format!("pane-head-{id}")),
                 &theme,
@@ -2323,16 +2324,19 @@ impl Workspace {
         // (`design::skin`), the fill as the first child, under what the card holds, and the line as the last, over it, as a box paints them. The box says its border and no colour for it, and no fill.
         // The card of the Glass lies on the window's ground, so it is filled with what the ground leaves of its share (`card_on_ground`), and a pane hides what the table says (`fix412`).
         // The line that was chosen (`focus_border`) is drawn over the panes; the pane's own border is the faint one of every pane then.
-        let skin = Skin::new(px(CARD_RADIUS)).over_the_border(gpui_kit::px(1.0));
-        let card = div().flex().flex_col().border_1().rounded(px(CARD_RADIUS))
+        // A pane of a sheet (`sheet_look`) has the corners that are the sheet's and neither a line nor a lift of its own: the sheet lays one of each round the whole.
+        let skin = shape.skin().over_the_border(gpui_kit::px(1.0));
+        let card = sheet_look::rounded_by(div().flex().flex_col().border_1(), shape.radii)
             // A card shows what is in it and nothing past its edge: a Thread that is given less room than its card and its field ask for (a sign-in card has its least height) is
             // cut at the card and is not drawn over the card below (fix390, A790). A glide's box clips the same way (`split_motion::slide_card`).
             .overflow_hidden()
             // A card of the Glass of a Mac casts nothing: Rex's is a fill and, in Dark, a line. Classic keeps its lift.
             .shadow(pane_fade::lift(&theme, fade.surface))
+            // A pane of a sheet has none of its own: the sheet lays the one lift under the whole of it (`sheet_look::sheet_under`).
+            .when(!shape.alone, |card| card.shadow(Vec::new()))
             .child(skin.fill(ground.unwrap_or(theme.card_on_ground()).opacity(clear)).element())
             .when_some(pane.flash, |this, flash| {
-                let glow = div().absolute().top_0().left_0().size_full().rounded(px(CARD_RADIUS))
+                let glow = sheet_look::rounded_by(div().absolute().top_0().left_0().size_full(), shape.radii)
                     .border_2()
                     // accent: transient — the edge of the flash or drop zone over a pane
                     .border_color(theme.accent)
@@ -2358,7 +2362,7 @@ impl Workspace {
             .children(self.session_drop_zone(id, cx))
             // The card that the pane's name is typed in, under its head (`pane_names.rs`).
             .children(self.pane_naming_card(id, rect, in_row.map_or(head_style.height, |_| 0.0), cx))
-            .child(skin.ring(self.card_edge(focused).opacity(clear), gpui_kit::px(1.0)).element());
+            .when(shape.alone, |card| card.child(skin.ring(self.card_edge(focused).opacity(clear), gpui_kit::px(1.0)).element()));
         let outer = match in_row {
             None => card.id(("pane", id)).absolute().left(px(rect.x)).top(px(rect.y)).w(px(rect.w)).h(px(rect.h)),
             // The head stands over the card, in the bar's row: the box that holds both is the row taller and begins at the window's top edge, and the card fills what is under the head.
@@ -2512,7 +2516,7 @@ impl Workspace {
         // The server there was made by another build: a new Cursio put there is the way out (it is used by the next connection).
         let build_differs = matches!(self.session.condition(), crate::session::Condition::Stuck { short, .. } if short == crate::remote::Needs::Build.short());
         let color = if stuck { theme.danger } else { theme.warn };
-        let veil = div().absolute().top_0().left_0().size_full().rounded(px(CARD_RADIUS)).bg(theme.card.opacity(0.55));
+        let veil = sheet_look::rounded_by(div().absolute().top_0().left_0().size_full(), self.card_radii(id)).bg(theme.card.opacity(0.55));
         let banner = div()
             .absolute()
             .left(px(12.0))

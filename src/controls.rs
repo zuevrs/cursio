@@ -417,12 +417,11 @@ pub fn hit_box(id: impl Into<ElementId>, drawn: (f32, f32)) -> Stateful<Div> {
         .my(px(-down / 2.0))
 }
 
-/// What every card of the window casts, the one rule: a point of lift on a paper scheme and nothing on a dark one (the shadow of a raised
-/// tone). The pane's card says it as the cards of the Board and the Manager do through `Surface::tone`, so that no card in Light has a
-/// halo wider than that point (S2-9 of the audit of 2026-10-19: the pane's was 6 per cent black at 18 points of blur, and the Board's
-/// had a second one of 10 points beside its point). What floats, a menu or a card that opens over the panes, keeps its own soft one.
+/// What a card of the window casts, the one rule for the panes and the two panels beside them (b3454): in Classic the one soft shadow of `design::card_cast`, in a dark look as in a light one, in
+/// the Glass none. The pane's card says it through the fade's `lift` and a panel's directly (`files_view::dock_card`). What is small and raised keeps its point of lift (`design::shadow`), and
+/// what floats, a menu or a card that opens over the panes, keeps its own tight one.
 pub fn card_lift(theme: &Theme) -> Vec<gpui_kit::BoxShadow> {
-    design::shadow(theme, Tone::Raised)
+    design::card_cast(theme)
 }
 
 /// `hit_box` for a control that is as wide as its words are and lower than `HIT` (a small button of words, 22 points): the box is `HIT` high at the least,

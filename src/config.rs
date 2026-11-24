@@ -5216,6 +5216,14 @@ pub struct Config {
     pub focus_border: bool,
     /// How much of its own colour that line is drawn with (`focus_border_opacity`, 0.1 to 1.0, 1.0 unless the file says); a number outside that is held to it, and one that is not a number is 1.0.
     pub focus_border_opacity: f32,
+    /// What the panes of a tab stand on (`pane_surface`): `cards` unless the file says `sheet`, one surface cut by thin lines with no ground between the panes. The window's
+    /// side is `workspace/sheet_look.rs`; Settings, Terminal has the row.
+    pub pane_surface: PaneSurface,
+    /// How far the lines of a sheet go (`sheet_lines`): `between_panes` unless the file says `top_and_bottom`. It does nothing while the panes are cards.
+    pub sheet_lines: SheetLines,
+    /// Which way the lines of a sheet are pushed from the surface (`sheet_line_tone`): `automatic` unless the file says `darker` or `lighter`. It does nothing while the
+    /// panes are cards.
+    pub sheet_line_tone: SheetLineTone,
     /// Whether a pane gets the keyboard when the pointer moves over it, without a click (`focus_follows_mouse`: off unless the file says on).
     pub focus_follows_mouse: bool,
     /// `off`, `option` or `always`: whether a swipe of two fingers on the trackpad puts the list of the vertical tabs away and brings it back
@@ -5614,6 +5622,9 @@ impl Default for Config {
             focus_border_sheen: false,
             focus_border: true,
             focus_border_opacity: LINE_OPACITY_DEFAULT,
+            pane_surface: PaneSurface::Cards,
+            sheet_lines: SheetLines::BetweenPanes,
+            sheet_line_tone: SheetLineTone::Automatic,
             focus_follows_mouse: false,
             sidebar_swipe: SidebarSwipe::Off,
             trackpad_gestures: true,
@@ -7569,6 +7580,15 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # focus_border = true
 # How much of its own colour the line is drawn with, from 0.1 to 1.0; a number outside that is held to it.
 # focus_border_opacity = 1.0
+# What the panes of a tab stand on: "cards" (every pane is a card, with the window's ground between them, as it has always been) or "sheet" (one surface cut by thin
+# lines, with no ground between the panes). Settings, Terminal has the same row.
+# pane_surface = "cards"
+# How far the lines of a sheet go: "between_panes" (each line ends where the two panes it parts end) or "top_and_bottom" (a line goes on, through the ground above and
+# below the sheet, to the edge of the window). It does nothing while the panes are cards.
+# sheet_lines = "between_panes"
+# Which way the lines of a sheet are pushed from the surface: "automatic" (the faint line of a card: lighter in a dark look, darker in a light one), "darker" or "lighter".
+# Each is one solid colour made from the surface. It does nothing while the panes are cards.
+# sheet_line_tone = "automatic"
 # Give a pane the keyboard when the pointer moves over it, without a click. It never takes the keyboard from a text field, a menu, a sheet or the palette
 # (only from another pane), while a menu or a drag is open, while the window is not in front, or from a pane that asks you for something.
 # focus_follows_mouse = false
@@ -11415,6 +11435,10 @@ pub use pane_look::{fade_amount_of, fade_step, line_opacity_of, line_opacity_ste
 #[cfg(feature = "gui")]
 pub use pane_look::FADE_STEPS;
 
+// What the panes of a tab stand on, and how a sheet draws its lines (b3440).
+mod pane_sheet;
+pub use pane_sheet::{PaneSurface, SheetLineTone, SheetLines};
+
 // A layout that does not agree with itself, or that was cut short, put right as it is read (b490, build107 t5).
 pub mod mend;
 #[cfg(test)]
@@ -11792,3 +11816,7 @@ mod editor_kinds_tests;
 // What a person says OF a project (pack_wv_set_rest_a, items 2 and 3): its name, its logo, whether it is taken out of the lists; read, told when wrong, written and taken out again.
 #[cfg(test)]
 mod project_about_tests;
+
+// `pane_surface`, `sheet_lines` and `sheet_line_tone` (b3440): the panes as cards or on one sheet cut by lines, how far the lines go and which way they are pushed.
+#[cfg(test)]
+mod pane_sheet_tests;

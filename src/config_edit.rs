@@ -533,6 +533,12 @@ pub enum Pick {
     FocusBorder(bool),
     /// How much of its own colour that line is drawn with (`focus_border_opacity`).
     FocusBorderOpacity(f32),
+    /// What the panes of a tab stand on (`pane_surface`).
+    PaneSurface(crate::config::PaneSurface),
+    /// How far the lines of a sheet go (`sheet_lines`).
+    SheetLines(crate::config::SheetLines),
+    /// Which way the lines of a sheet are pushed from the surface (`sheet_line_tone`).
+    SheetLineTone(crate::config::SheetLineTone),
     /// Whether a pane gets the keyboard when the pointer moves over it (`focus_follows_mouse`).
     FocusFollowsMouse(bool),
     /// What a new tab opens (`new_tab`: a Thread unless the file says `terminal`; the row `New tab opens` of the General page).
@@ -1210,6 +1216,9 @@ impl Pick {
             Pick::FocusBorderSheen(on) => one("", "focus_border_sheen", Setting::Bool(*on)),
             Pick::FocusBorder(on) => one("", "focus_border", Setting::Bool(*on)),
             Pick::FocusBorderOpacity(opacity) => one("", "focus_border_opacity", Setting::Float(tidy(*opacity))),
+            Pick::PaneSurface(surface) => one("", "pane_surface", Setting::Text(surface.word().to_string())),
+            Pick::SheetLines(lines) => one("", "sheet_lines", Setting::Text(lines.word().to_string())),
+            Pick::SheetLineTone(tone) => one("", "sheet_line_tone", Setting::Text(tone.word().to_string())),
             Pick::FocusFollowsMouse(on) => one("", "focus_follows_mouse", Setting::Bool(*on)),
             Pick::NewTab(opens) => one("", "new_tab", Setting::Text(opens.word().to_string())),
             Pick::ThreadCalls(calls) => one("", "thread_calls", Setting::Text(calls.word().to_string())),

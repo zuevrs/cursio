@@ -187,6 +187,9 @@ terminal	-	Opacity of the line
 terminal	-	Movement of the line
 terminal	-	Rim light on the line
 terminal	-	Focus follows mouse
+terminal	-	Panes stand on
+terminal	-	Lines of a sheet
+terminal	-	Tone of the lines
 terminal	-	Keep each pane’s history on disk
 terminal	-	Terminal command
 terminal	-	Code font

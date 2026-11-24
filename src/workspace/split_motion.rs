@@ -16,7 +16,6 @@
 
 use super::zoom::{ZOOM_TIME, eased_rect};
 use super::*;
-use crate::design::skin::Skin;
 
 /// How long a split or a close takes. The zoom's time and not a number of its own: a split, a close and a zoom are one kind of move of the
 /// same cards, and Tern's is a fifth of a second for all of them, so a change of the zoom's time is a change of this one.
@@ -198,10 +197,11 @@ impl Workspace {
     pub(super) fn slide_card(&self, slide: &Slide, focused: bool, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let Slide { pane, at, to } = *slide;
         let card = self.render_pane_card(pane, Rect::new(0.0, 0.0, to.w, to.h), focused, window, cx);
-        // The box is as round as the card will be where it ends: every card is round at all four corners (`one_surface.rs`).
+        // The box is as round as the card will be where it ends: every card is round at all four corners (`one_surface.rs`), and a pane of a sheet at the corners that are the sheet's (`sheet_look`).
+        let shape = self.card_shape(pane);
         probe::named(
-            div().absolute().left(px(at.x)).top(px(at.y)).w(px(at.w)).h(px(at.h)).overflow_hidden().rounded(px(CARD_RADIUS))
-                .child(Skin::new(px(CARD_RADIUS)).fill(self.theme.card_on_ground()).element())
+            sheet_look::rounded_by(div().absolute().left(px(at.x)).top(px(at.y)).w(px(at.w)).h(px(at.h)).overflow_hidden(), shape.radii)
+                .child(shape.skin().fill(self.theme.card_on_ground()).element())
                 .child(card),
             move || format!("pane-motion-{pane}"),
         )

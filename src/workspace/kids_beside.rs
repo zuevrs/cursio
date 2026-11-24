@@ -47,7 +47,7 @@ pub(super) fn beside(root: &Node, parent: PaneId, kid: PaneId, began: impl Fn(Pa
 /// Whether every pane of a tab laid out as `root` in `area` keeps `BESIDE_WIDTH` by `BESIDE_HEIGHT`: the room that a pane is made for, in a tab that
 /// shares it (`beside`), and the room that a row of panes asked for at once must have to stand in one tab (`Workspace::adopt_tab`).
 pub(super) fn keeps_its_least(root: &Node, area: Rect) -> bool {
-    root.layout(area, GAP).panes.iter().all(|(_, rect)| rect.w >= BESIDE_WIDTH && rect.h >= BESIDE_HEIGHT)
+    root.layout(area, pane_gap()).panes.iter().all(|(_, rect)| rect.w >= BESIDE_WIDTH && rect.h >= BESIDE_HEIGHT)
 }
 
 impl Workspace {
