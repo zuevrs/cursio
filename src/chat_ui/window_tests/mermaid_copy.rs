@@ -6,6 +6,9 @@ use super::*;
 use crate::chat::How;
 use gpui_kit::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput};
 
+// The diagram as a picture of its own: `Expand` and the line that copies it as an image, read in their own file.
+mod as_a_picture;
+
 const DIAGRAM: &str = "graph TD\n  A[Start] --> B{Done?}\n  B -->|yes| C[Ship]";
 
 fn thread() -> Vec<Event> {

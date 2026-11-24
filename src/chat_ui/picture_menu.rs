@@ -155,7 +155,7 @@ impl ChatView {
     }
 
     /// Says in the Thread why a picture was not copied or kept.
-    fn picture_note(&mut self, words: String, cx: &mut Context<Self>) {
+    pub(super) fn picture_note(&mut self, words: String, cx: &mut Context<Self>) {
         self.terminal.update(cx, |terminal, cx| terminal.chat_put(Item::Note { text: words, bad: true }, cx));
     }
 }
