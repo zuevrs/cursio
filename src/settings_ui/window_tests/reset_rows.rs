@@ -20,9 +20,14 @@ fn resets(cx: &mut TestAppContext, page: Page, config: &Config) -> Vec<String> {
     names
 }
 
-/// The controls whose own name ends in `-reset` and are not this one's: three buttons that put a thing of their own back, and the switch of the notice that a limit has reset.
+/// The controls whose own name ends in `-reset` and are not this one's: the buttons that put a thing of their own back (the selection colours, the fallback fonts, the browser's settings, and
+/// the three text fields of the Projects page, the branch prefix and the two commands of a Worktree, each of which has its Reset beside its Use), and the switch of the notice that a limit has reset.
+/// MENDED to the new fact (found by the lane's tests on 2026-11-24): the three fields were rows of other packs that this one's own tree did not have, so its list was three names short.
 fn is_old(name: &str) -> bool {
-    matches!(name, "selection-colours-reset" | "font-fallback-reset" | "settings-browser-reset" | "told-limit-reset")
+    matches!(
+        name,
+        "selection-colours-reset" | "font-fallback-reset" | "settings-browser-reset" | "told-limit-reset" | "branch-prefix-reset" | "worktree-made-reset" | "worktree-removed-reset"
+    )
 }
 
 #[gpui_kit::test]
