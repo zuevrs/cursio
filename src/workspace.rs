@@ -1214,6 +1214,9 @@ mod divider_zone_tests;
 // Split left and Split up: where the new pane goes in the tab's tree, and the three ways in.
 #[cfg(all(test, feature = "offscreen"))]
 mod split_toward_tests;
+// New Thread on computer...: the list of the computers, what a pick asks of the shell, the cell that the window of that computer answers, and the key (b3539).
+#[cfg(all(test, feature = "offscreen"))]
+mod thread_on_computer_tests;
 // The small picture of where a pane stands among the others of its tab, which the tile of its head shows when it is rested on.
 mod pane_minimap;
 #[cfg(all(test, feature = "offscreen"))]
@@ -3503,6 +3506,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_pin_tab))
             .on_action(cx.listener(Self::on_reopen_closed_tab))
             .on_action(cx.listener(Self::on_new_thread))
+            .on_action(cx.listener(Self::on_new_thread_on_computer))
             .on_action(cx.listener(Self::on_toggle_sessions))
             .on_action(cx.listener(Self::on_toggle_tab_layout))
             .on_action(cx.listener(Self::on_toggle_tab_list))

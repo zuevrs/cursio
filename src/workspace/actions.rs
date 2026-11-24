@@ -384,6 +384,7 @@ impl Workspace {
             Command::HandOff => self.open_front_hand_off_door(window, cx),
             Command::NewChat => self.new_chat(window, cx),
             Command::NewChatWith => self.open_chat_agents(window, cx),
+            Command::NewThreadOnComputer => self.open_thread_hosts(window, cx),
             Command::NewManager => self.new_manager(window, cx),
             Command::ContinueAllStopped => self.continue_all_stopped(cx),
             Command::ContinueAllCut => self.continue_all_cut(cx),
@@ -900,6 +901,11 @@ impl Workspace {
 
     pub(super) fn on_new_thread(&mut self, _: &NewThread, window: &mut Window, cx: &mut Context<Self>) {
         self.run_command(Command::NewChat, window, cx);
+    }
+
+    /// Option-Shift-Command-N and the Shell menu's New Thread on Computer: the list of the computers that a Thread can be started on (b3539).
+    pub(super) fn on_new_thread_on_computer(&mut self, _: &NewThreadOnComputer, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::NewThreadOnComputer, window, cx);
     }
 
     pub(super) fn on_toggle_sessions(&mut self, _: &ToggleSessions, window: &mut Window, cx: &mut Context<Self>) {

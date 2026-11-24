@@ -23,6 +23,7 @@ emoji-and-symbols | Terminal: ctrl-cmd-space | no key: Windows opens its own emo
 new-tab | Workspace: cmd-t | Workspace: ctrl-shift-t
 new-thread | Workspace: alt-cmd-n cmd-n | Workspace: ctrl-shift-n
 new-terminal | Workspace: alt-cmd-t | Workspace: alt-shift-n
+new-thread-on-computer | Workspace: alt-cmd-shift-n | no key: its mac chord has command in it and a chord that cursio took by itself on windows could be one that a program in a pane wants so the palette row and the shell menu are the way in
 close-pane | Workspace: cmd-w; Settings: cmd-w; Welcome: cmd-w; Import: cmd-w; QuickEntry: cmd-w | Workspace: ctrl-shift-w; Settings: ctrl-shift-w; Welcome: ctrl-shift-w; Import: ctrl-shift-w; QuickEntry: ctrl-shift-w
 close-tab | Workspace: cmd-shift-w alt-cmd-w | Workspace: alt-shift-w ctrl-f4
 reopen-closed-tab | Workspace: cmd-shift-t | Workspace: alt-shift-t

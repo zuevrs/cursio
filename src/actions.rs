@@ -236,6 +236,9 @@ actions!(
         // so that two presses toggle between the last two tabs. The palette's `Go to recent tab` did this with no key (`workspace/goto.rs`); it has none still, for Rex Beta's Command-apostrophe
         // is the key of the 4 on a French keyboard (`keymap/table.rs`).
         GoToRecentTab,
+        // The Shell menu's New Thread on Computer: the list of the computers that a Thread can be started on, and a pick starts it in that computer's window (b3539,
+        // `workspace/palette.rs`: `open_thread_hosts`). It has Option-Shift-Command-N (`keymap/table.rs`).
+        NewThreadOnComputer,
     ]
 );
 

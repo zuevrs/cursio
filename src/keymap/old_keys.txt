@@ -28,6 +28,7 @@ cmd-t	cursio::NewTab	Workspace
 alt-cmd-n	cursio::NewThread	Workspace
 cmd-n	cursio::NewThread	Workspace
 alt-cmd-t	cursio::NewTerminal	Workspace
+alt-cmd-shift-n	cursio::NewThreadOnComputer	Workspace
 cmd-w	cursio::ClosePane	Workspace
 cmd-w	cursio::ClosePane	Settings
 cmd-w	cursio::ClosePane	Welcome
@@ -221,6 +222,7 @@ cmd-shift-a	zed::NoAction	Palette
 cmd-shift-\	zed::NoAction	Palette
 cmd-shift-t	zed::NoAction	Palette
 alt-cmd-t	zed::NoAction	Palette
+alt-cmd-shift-n	zed::NoAction	Palette
 alt-cmd-p	zed::NoAction	Palette
 cmd-shift-enter	zed::NoAction	Palette
 alt-cmd-shift-t	zed::NoAction	Palette

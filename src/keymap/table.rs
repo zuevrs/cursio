@@ -162,6 +162,8 @@ pub static ROWS: &[Row] = &[
     // A plain shell, whatever `new_tab` says that New Tab opens (the order of 2026-10-27 asked for Shift-Command-T, which Reopen Closed Tab has held since the
     // browser's own key was taken: Option and Command is its pair with New Thread's Option and Command and N).
     row("new-terminal", "New Terminal", Group::Tabs, || Box::new(NewTerminal), &[at(WORKSPACE, &["alt-cmd-t"])]),
+    // Rex Beta's `session.new.on_host` has Command-Option-Shift-N: the list of the computers that a Thread can be started on (the palette's words for it, without the dots of its chevron).
+    row("new-thread-on-computer", tr_const!("New Thread on computer"), Group::Tabs, || Box::new(NewThreadOnComputer), &[at(WORKSPACE, &["alt-cmd-shift-n"])]),
     row(
         "close-pane",
         "Close pane",

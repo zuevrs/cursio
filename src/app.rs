@@ -756,6 +756,7 @@ pub(crate) fn set_menus(cx: &mut gpui_kit::App) {
             MenuItem::action(tr!("New Tab"), NewTab),
             MenuItem::action(tr!("New Thread"), NewThread),
             MenuItem::action(tr!("New Terminal"), NewTerminal),
+            MenuItem::action(tr!("New Thread on Computer…"), NewThreadOnComputer),
             MenuItem::action(tr!("Split Right"), SplitRight),
             MenuItem::action(tr!("Split Down"), SplitDown),
             MenuItem::action(tr!("Split Best Fit"), SplitBestFit),
