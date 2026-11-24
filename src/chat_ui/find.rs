@@ -75,6 +75,11 @@ impl Find {
         &self.matcher
     }
 
+    /// Whether the words of a line that is no item of the conversation (a step of the plan in the card over the field) say what the bar looks for: never while the bar is shut or asks nothing.
+    pub fn lights(&self, text: &str) -> bool {
+        self.open && !blank(&self.query) && self.matcher.says(text)
+    }
+
     /// Something is asked and it is a pattern that does not parse: nothing is looked for, and the bar says so.
     pub fn pattern_is_invalid(&self) -> bool {
         !blank(&self.query) && self.matcher.is_invalid()

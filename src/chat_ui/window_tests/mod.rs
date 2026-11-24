@@ -806,5 +806,7 @@ mod foot_card_press;
 mod key_steps;
 // The status bar of the Thread (the chain of where it works and where it runs) that the setting `show_status_bar` turns off (b3559).
 mod status_bar_off;
+// Find in the plan: the steps of the open plan that say what the Thread's find looks for are lit (b3569).
+mod plan_find;
 // The chip that says the branch is marked, and dims, while a switch of branch runs in the Thread's folder (b3413).
 mod branch_busy;
