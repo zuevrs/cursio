@@ -205,6 +205,7 @@ impl Workspace {
             .on_action(cx.listener(Self::on_open_projects))
             .on_action(cx.listener(Self::on_open_sessions))
             .on_action(cx.listener(Self::on_new_thread))
+            .on_action(cx.listener(Self::on_new_thread_on_computer))
             .on_action(cx.listener(Self::on_customize_view))
             .on_action(cx.listener(Self::on_place_tabs))
             .on_action(cx.listener(Self::on_pick_scheme))

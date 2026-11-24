@@ -942,6 +942,8 @@ impl Workspace {
             Choice::Schedule(name) => self.run_schedule(name, cx),
             Choice::Revision { path, rev } => self.preview_open_at(&path, &rev, window, cx),
             Choice::Machine(name) => cx.emit(WorkspaceEvent::OpenMachine(name)),
+            // `New Thread on computer...` (b3539): that computer comes to the front and the Thread is started in its window, as a cell of a new tab's page that was aimed at it is (`Shell::start_on`).
+            Choice::ThreadOn(computer) => cx.emit(WorkspaceEvent::StartOnComputer { computer, id: crate::chat_ui::agent_list::NEW_THREAD.to_string(), folder: None, words: String::new() }),
             // Written into the config first, and then gone to: the window takes the events in this order.
             Choice::SshHost(name) => {
                 cx.emit(WorkspaceEvent::Setting(Pick::AddMachine { name: name.clone(), host: name.clone() }));
@@ -1088,6 +1090,44 @@ impl Workspace {
         let nothing = no_agent_found_line(AgentKind::Thread, Host::ThisMac);
         let theme = self.theme;
         let palette = cx.new(|cx| Palette::chat_agents(entries, nothing, theme, window, cx).with_tips(tips));
+        self.show_palette(palette, window, cx);
+    }
+
+    /// The rows of `New Thread on computer...` (b3539): every computer that a Thread can be started on, the one in front first (it is where a New Thread goes), this Mac next when another computer is in
+    /// front, then the other computers, the ones that are open and the ones that are only known, in the order the person left them in Settings, Computers (`machine_order`), as the one search stands them.
+    pub(super) fn thread_host_entries(&self, cx: &gpui_kit::App) -> Vec<Entry> {
+        let machines = self.machines.read(cx);
+        let this_mac = self.this_mac_label();
+        let mut near: Vec<Entry> = Vec::new();
+        let mut computers: Vec<Entry> = Vec::new();
+        for (ix, chip) in machines.chips.iter().enumerate() {
+            let entry = Entry::thread_on(&chip.name, &chip.shown(&this_mac), chip.host.as_deref());
+            if ix == machines.active {
+                near.insert(0, entry);
+            } else if chip.is_remote() {
+                computers.push(entry);
+            } else {
+                near.push(entry);
+            }
+        }
+        computers.extend(machines.unopened().map(|known| Entry::thread_on(&known.name, &known.name, Some(&known.host))));
+        near.extend(crate::machine_order::sorted(computers, &self.config.machine_order, |entry| match &entry.choice {
+            Choice::ThreadOn(name) => name.as_str(),
+            _ => "",
+        }));
+        near
+    }
+
+    /// New Thread on computer...: the computers that a Thread can be started on, as a list of the palette (b3539, Rex Beta's `session.new.on_host`). A pick brings that computer to the front and starts the Thread
+    /// that its New Thread starts in its window (`WorkspaceEvent::StartOnComputer`, `Shell::start_on`): a computer that is not open is opened first, and the Thread starts when it is there.
+    pub(super) fn open_thread_hosts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.palette.is_some() {
+            self.close_palette(window, cx);
+        }
+        let entries = self.thread_host_entries(cx);
+        let nothing = tr!("No computer is known").to_string();
+        let theme = self.theme;
+        let palette = cx.new(|cx| Palette::thread_hosts(entries, nothing, theme, window, cx));
         self.show_palette(palette, window, cx);
     }
 }

@@ -48,6 +48,10 @@ pub(crate) const TERMINAL_NOTE: &str = tr_const!("a plain shell, no agent");
 pub(crate) const BROWSER: &str = "browser";
 /// The second line of the tile `Browser`: it is the one browser of the window, which an agent drives with its browser tool as well.
 pub(crate) const BROWSER_NOTE: &str = tr_const!("the web, in a tab that an agent can use too");
+
+/// What `New Thread on computer...` asks a window to start (b3539, `WorkspaceEvent::StartOnComputer`): no agent of the catalogue has this id. The window of that computer starts the Thread
+/// that its New Thread starts (`Workspace::start_choice`).
+pub(crate) const NEW_THREAD: &str = "new-thread";
 /// What the list says where no agent is here at all (and `Add an agent…` is the line under it).
 pub(crate) const NONE_HERE: &str = tr_const!("No agent is installed yet.");
 /// What a choice of the last line, `Add an agent…`, is told as (`PickAgent`): not the id of an agent, and no agent of the catalogue has it. The window opens

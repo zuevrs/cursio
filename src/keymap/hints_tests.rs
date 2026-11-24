@@ -31,7 +31,8 @@ use crate::palette::Command;
 /// The four ways back to a pane that had the keyboard (Go to recent pane and Focus back, in the window and in the tab) came with their keys too and are the last four of all: 83 + 4 = 87.
 /// Go to recent folder came with Command-G where a shell waits for a command: the same.
 /// Show keyboard shortcuts (b3579) came with its key, Control-Shift-/, and stands last here for the same reason: 88 + 1 = 89.
-const OLD: [(Command, &str); 89] = [
+/// New Thread on computer (Option-Shift-Command-N, b3539) came with its key, so it is no command that had none: 89 + 1 = 90.
+const OLD: [(Command, &str); 90] = [
     (Command::NewTab, "⌘T"),
     (Command::SplitRight, "⌘D"),
     (Command::SplitDown, "⇧⌘D"),
@@ -121,6 +122,7 @@ const OLD: [(Command, &str); 89] = [
     (Command::FocusBackInWindow, "⌃⌘B"),
     (Command::FocusBackInTab, "⌃⇧⌘B"),
     (Command::ShowKeyboardShortcuts, "⌃⇧/"),
+    (Command::NewThreadOnComputer, "⌥⇧⌘N"),
 ];
 
 #[test]

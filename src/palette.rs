@@ -271,6 +271,9 @@ pub enum Command {
     NewChat,
     /// The agents that can be chatted with, the ones that are ready first, to start a chat with one.
     NewChatWith,
+    /// The computers that a Thread can be started on, as a list (`New Thread on computer...`, b3539, Rex Beta's `session.new.on_host`): the one in front, this Mac and the others, the ones that are
+    /// open and the ones that are only known. A pick brings that computer to the front and starts the Thread that a New Thread starts in its window; one that is not open is opened first.
+    NewThreadOnComputer,
     /// The settings, at the Agents page, with the form of an agent of your own open.
     AddChatAgent,
     /// Toggle the hybrid bottom prompt bar on the terminal pane in front.
@@ -831,6 +834,7 @@ impl Command {
         Command::HandOff,
         Command::NewChat,
         Command::NewChatWith,
+        Command::NewThreadOnComputer,
         Command::NewManager,
         Command::ContinueAllStopped,
         Command::ContinueAllCut,
@@ -1092,6 +1096,7 @@ impl Command {
             Command::HandOff => tr_const!("Hand off this session..."),
             Command::NewChat => tr_const!("New Thread"),
             Command::NewChatWith => tr_const!("New Thread with..."),
+            Command::NewThreadOnComputer => tr_const!("New Thread on computer..."),
             Command::NewManager => tr_const!("New Manager"),
             Command::ContinueAllStopped => tr_const!("Continue all stopped Threads"),
             Command::ContinueAllCut => tr_const!("Continue all Threads that a restart cut"),
@@ -1336,6 +1341,7 @@ impl Command {
     pub(crate) fn key_id(self) -> Option<&'static str> {
         Some(match self {
             Command::NewTab => "new-tab",
+            Command::NewThreadOnComputer => "new-thread-on-computer",
             Command::SplitRight => "split-right",
             Command::SplitDown => "split-down",
             Command::SplitLeft => "split-left",
@@ -1661,6 +1667,7 @@ impl Command {
                 | Command::ChangeNoticePosition
                 | Command::ChangeFontStyle
                 | Command::ShowKeyboardShortcuts
+                | Command::NewThreadOnComputer
         )
     }
 
@@ -1799,6 +1806,7 @@ impl Command {
             Command::HandOff => tr_const!("hand off handoff fork continue carry on another agent switch transfer move session thread chat conversation brief claude codex omp pi cursor opencode"),
             Command::NewChat => tr_const!("thread chat newchat new agent conversation acp default start talk"),
             Command::NewChatWith => tr_const!("thread chat newchat newchatwith new agent conversation acp choose pick start talk catalogue ready"),
+            Command::NewThreadOnComputer => tr_const!("thread chat new agent start computer machine remote ssh server host elsewhere another choose pick"),
             Command::AddChatAgent => tr_const!("thread chat addachatagent agent acp add own custom catalogue program command register new"),
             Command::TeachAgents => {
                 tr_const!("teach skill skills cursio library install agents start subagents orchestration depth levels children limit cap family spawn how to")
@@ -2129,6 +2137,9 @@ pub enum Choice {
     /// A key of the page of the keys of the window (`Show keyboard shortcuts`): the id of its row of the table of keys. It is for reading: Return only closes the page. Never found by the one search and
     /// never kept among what was picked lately (`key` is none).
     KeyHelp(&'static str),
+    /// A computer in the list of `New Thread on computer...` (b3539): the Thread that a New Thread starts is started in that computer's window, which is opened first when it is not (`Shell::start_on`).
+    /// Never found by the one search and never kept among what was picked lately (`key` is none): the list is the place of this row, and a computer that was gone to is the window's state.
+    ThreadOn(String),
 }
 
 impl Choice {
@@ -2172,6 +2183,7 @@ impl Choice {
             | Choice::PromptOther
             | Choice::PromptDone
             | Choice::Pick { .. }
+            | Choice::ThreadOn(_)
             | Choice::KeyHelp(_) => return None,
         })
     }
@@ -2324,6 +2336,28 @@ impl Entry {
         Entry {
             choice: Choice::Machine(name.to_string()),
             keywords: found_by_title(keywords, &title, sentence, &[("shown", &shown)]),
+            title,
+            detail: Some(host.unwrap_or(crate::this_computer::in_a_sentence()).to_string()),
+            urgent: false,
+            tint: None,
+            show: Show::Nothing,
+            copy: None,
+            logo: None,
+        }
+    }
+
+    /// A computer in the list of `New Thread on computer...` (b3539): picking it starts a Thread in that computer's window, after opening the window when it is not open. `name` is what the computer is
+    /// found by and what the pick names, and `shown` what the row calls it: they differ for this Mac, as in `machine`; the detail says where the computer is.
+    pub fn thread_on(name: &str, shown: &str, host: Option<&str>) -> Entry {
+        let mut keywords = found_by(tr_const!("thread chat new agent start machine computer remote ssh server host"));
+        if name != shown {
+            keywords.push(' ');
+            keywords.push_str(name);
+        }
+        let title = tr_f!("New Thread on {shown}", shown = shown);
+        Entry {
+            choice: Choice::ThreadOn(name.to_string()),
+            keywords: found_by_title(keywords, &title, tr_const!("New Thread on {shown}"), &[("shown", &shown)]),
             title,
             detail: Some(host.unwrap_or(crate::this_computer::in_a_sentence()).to_string()),
             urgent: false,
@@ -3316,6 +3350,11 @@ impl Palette {
     /// A palette of the agents that can be chatted with, the ones that are ready first, to start a chat with one.
     pub fn chat_agents(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self::build(entries, tr!("New Thread with..."), None, Some(nothing), theme, window, cx)
+    }
+
+    /// A palette of the computers that a Thread can be started on, to pick one (`New Thread on computer...`, b3539). `nothing` is what is said when there are none, and why.
+    pub fn thread_hosts(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::build(entries, tr!("Start a Thread on"), None, Some(nothing), theme, window, cx)
     }
 
     /// A palette of the folders and files that the last commands were about, newest first, to pick one to type into the pane. `nothing` is what is said when
@@ -4430,6 +4469,8 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::RecentDirectory(_) => "recent-directory",
         // `ctl palette-join-0`: the rows of `Join a session...`, in the order they are listed.
         Choice::Join(_) => "join",
+        // `ctl palette-thread-on-0`: the rows of `New Thread on computer...`, in the order they are listed.
+        Choice::ThreadOn(_) => "thread-on",
         // `ctl palette-family-parent`: they are not counted among the commands, whose places stay as they were.
         Choice::Family { started: false, .. } => return "palette-family-parent".to_string(),
         Choice::Family { started: true, .. } => return "palette-family-started".to_string(),
@@ -4690,7 +4731,7 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::Agent(agent) => crate::mark::auto_logo(&agent.name).unwrap_or(assets::BOT),
         Choice::Command(_) | Choice::Rebind(_) | Choice::KeyHelp(_) => assets::ZAP,
         Choice::Tab(_) | Choice::History(_) | Choice::Closed(_) => assets::PROMPT,
-        Choice::Machine(_) | Choice::SshHost(_) => assets::SERVER,
+        Choice::Machine(_) | Choice::SshHost(_) | Choice::ThreadOn(_) => assets::SERVER,
         Choice::Schedule(_) => assets::PLAY,
         Choice::Revision { .. } => assets::HISTORY,
         Choice::Teach(_) | Choice::Switch { .. } => assets::BOT,
@@ -6109,7 +6150,9 @@ mod tests {
         // Twenty-two with the three of the commands that came with the palette's typed question and its lists of values (b3519, b3579): `Change Terminal font weight...` and `Change sound volume...` show the values of one setting, to pick one, and `Show keyboard shortcuts` shows the keys of the window, to read.
         // Twenty-four with `Recently used tabs, newest first` and `Recently used tabs, oldest first` (b3647, b3648): they show the open tabs by when they were in front, to pick one.
         // Twenty-six with `Change notification position...` and `Change Terminal font style...` (b3942): two more settings that are a choice from a few values.
-        assert_eq!(lists.len(), 26);
+        // Twenty-seven with `New Thread on computer...` (b3539): it shows the computers that a Thread can be started on, to pick one, as `Recently used tabs, newest first` and `Recently used tabs, oldest first`
+        // (b3647, b3648) show the open tabs by when they were in front.
+        assert_eq!(lists.len(), 27);
         for command in [
             Command::GoToTab,
             Command::RecentTabs,
@@ -6137,6 +6180,7 @@ mod tests {
             Command::ChangeNoticePosition,
             Command::ChangeFontStyle,
             Command::ShowKeyboardShortcuts,
+            Command::NewThreadOnComputer,
         ] {
             assert!(lists.contains(&command), "{command:?}");
         }

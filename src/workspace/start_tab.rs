@@ -306,6 +306,11 @@ impl Workspace {
     /// The tab that tile `id` names is made in `cwd`, and what was typed is in the field of its Thread: the way of the window with no tab, and of a page of this Mac that was aimed at this
     /// Computer, whose choice the shell brings here (`Shell::start_on`). A tab that cannot be made says so in the window's own line.
     pub(crate) fn start_choice(&mut self, id: &str, cwd: Option<PathBuf>, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        // `New Thread on computer...` (b3539) names no agent: the window of the computer starts the Thread that its own New Thread starts, with the agent that it takes.
+        if id == agent_list::NEW_THREAD {
+            self.new_chat(window, cx);
+            return;
+        }
         // The window of a Computer starts an agent THERE, so the agent is judged by the programs that Computer has and not by those of this Mac (`found` is what this Mac has, in every
         // window): the Computer is asked which it has (it is no question for the thread of the window), and the choice is made when it has said. A Computer that does not say, or whose
         // Cursio is older and does not know the word, leaves the choice to this Mac's own look, as it was.

@@ -114,6 +114,7 @@ pub static ENTRIES: &[Entry] = &[
     keys("new-tab", &[at(WORKSPACE, &["ctrl-shift-t"])]),
     keys("new-thread", &[at(WORKSPACE, &["ctrl-shift-n"])]),
     keys("new-terminal", &[at(WORKSPACE, &["alt-shift-n"])]),
+    no_key("new-thread-on-computer", "its mac chord has command in it and a chord that cursio took by itself on windows could be one that a program in a pane wants so the palette row and the shell menu are the way in"),
     keys(
         "close-pane",
         &[
