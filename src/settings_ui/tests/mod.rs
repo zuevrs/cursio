@@ -75,3 +75,5 @@ mod row_link;
 mod extended_palette_doors;
 // The carousel of looks on the Appearance page: its cards, its pages and its glide (b3478).
 mod theme_carousel;
+// The caption under the row `Animation style` (b3447): which of the style and Reduce motion say that animation is disabled.
+mod animation_caption;
