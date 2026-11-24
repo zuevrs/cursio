@@ -3117,7 +3117,8 @@ mod session_grouping_tests;
 mod session_mine_tests;
 
 // The state of the pull request of a session's branch: the word on its row and the funnel's lines that list the sessions in a state.
-#[cfg(all(test, feature = "offscreen"))]
+// The `gh` that the window asks is a shell script that the test makes (`stage::executable`), so the file is for a Unix; a Windows has no `.cmd` of the same for it yet.
+#[cfg(all(test, feature = "offscreen", unix))]
 #[path = "session_prs_tests.rs"]
 mod session_prs_tests;
 // The three dots at the end of a row at work that stands alone (b3706).
@@ -3171,7 +3172,8 @@ mod session_presence_tests;
 mod session_ring_tests;
 
 // The two lines of a session's menu that copy where its work stands: the branch and the link of its pull request (b3718).
-#[cfg(all(test, feature = "offscreen"))]
+// The `gh` that the window asks is a shell script that the test makes, so the file is for a Unix, as `session_prs_tests` is.
+#[cfg(all(test, feature = "offscreen", unix))]
 #[path = "session_copy_where_tests.rs"]
 mod session_copy_where_tests;
 
@@ -3186,6 +3188,7 @@ mod session_more_tests;
 mod session_keep_tests;
 
 // The five switches `Show` of the funnel and the line they put under a row's title (b3720).
-#[cfg(all(test, feature = "offscreen"))]
+// The `gh` that the window asks is a shell script that the test makes, so the file is for a Unix, as `session_prs_tests` is.
+#[cfg(all(test, feature = "offscreen", unix))]
 #[path = "session_show_tests.rs"]
 mod session_show_tests;

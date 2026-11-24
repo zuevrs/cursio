@@ -1,6 +1,9 @@
 //! The command that the person gave for a Worktree: the one that runs in a new Worktree once it is made (`worktree_made_command`) and the one that runs in a Worktree just before it is
 //! taken away (`worktree_removed_command`). Both are run as the project's setup is (`run_own`): in the folder, in the shell of the setup, with their words in a log. These run a real git
 //! and a real shell, and a command only writes the word `ran` to a file, which `sh`, PowerShell and cmd all say in one way; a test that finds no git says SKIPPED.
+//!
+//! What a line of a setup or of a command is on Windows: a line of PowerShell (of cmd where the computer has no PowerShell), which reads `>` as a redirection only where it stands as a
+//! word of its own. `echo ran>file` is `echo` given the word `ran>file` and writes nothing (the command still ends well), so every command here has a space before its `>`; `sh` and cmd read that the same.
 
 use super::*;
 use crate::testkit::scratch::Scratch;
@@ -55,9 +58,9 @@ fn a_task(project: &Project, name: &str) -> (Plan, Made) {
     (planned, made)
 }
 
-/// A command that writes the word `ran` to `file`: said in one way by `sh`, PowerShell and cmd.
+/// A command that writes the word `ran` to `file`: said in one way by `sh`, PowerShell and cmd, with the space before the `>` that PowerShell needs.
 fn writes(file: &Path) -> String {
-    format!("echo ran> \"{}\"", file.display())
+    format!("echo ran > \"{}\"", file.display())
 }
 
 /// What a file says as its letters and digits alone: a shell may write it as UTF-16 with a mark in front and the end of line of its system.
@@ -72,11 +75,11 @@ fn words(list: &[&str]) -> Vec<String> {
 #[test]
 fn the_command_runs_in_the_new_folder_after_the_projects_setup_and_both_are_told() {
     let Some((_scratch, mut project)) = project("made") else { return };
-    project.setup = Some("echo first> order.txt".to_string());
+    project.setup = Some("echo first > order.txt".to_string());
     let (planned, files) = a_task(&project, "fix");
-    let made = make_setup_with(&planned, files, Some("echo second>> order.txt"), &Stop::default());
+    let made = make_setup_with(&planned, files, Some("echo second >> order.txt"), &Stop::default());
     assert!(matches!(made.setup, Setup::Done { .. }), "{:?}", made.setup);
-    assert!(matches!(&made.own, Setup::Done { command, .. } if command == "echo second>> order.txt"), "{:?}", made.own);
+    assert!(matches!(&made.own, Setup::Done { command, .. } if command == "echo second >> order.txt"), "{:?}", made.own);
     // It ran in the new folder, and after the setup: the one file holds the setup's word, then its own.
     assert_eq!(letters(&made.path.join("order.txt")), "firstsecond");
 }
@@ -143,7 +146,7 @@ fn a_command_runs_in_the_folder_of_a_task_just_before_it_goes_and_what_it_came_t
     let (_, files) = a_task(&project, "fix");
     // Two folders up from the task is the folder of the test, where `app` and `app-worktrees` stand: a file that is written there from the task's own folder says where the command was.
     let up = if cfg!(windows) { r"..\..\ran.txt" } else { "../../ran.txt" };
-    let done = archive_with(&project.top, &files.path, Mode::Remove, Some(&format!("echo ran> {up}"))).unwrap();
+    let done = archive_with(&project.top, &files.path, Mode::Remove, Some(&format!("echo ran > {up}"))).unwrap();
     assert!(done.removed && done.kept.is_none(), "{done:?}");
     assert!(!files.path.exists(), "the folder is gone");
     assert!(scratch.path().join("ran.txt").is_file(), "it ran in the folder of the task, while the folder was there");
@@ -213,7 +216,7 @@ fn a_folder_that_is_gone_by_hand_has_nothing_to_run_the_command_in() {
 fn the_command_line_runs_the_command_of_the_person_with_setup_and_not_without_it() {
     let Some((_scratch, project)) = project("cli") else { return };
     let repo = project.top.to_string_lossy().into_owned();
-    let config = Config { worktree_made_command: Some("echo ran> own.txt".to_string()), ..Config::default() };
+    let config = Config { worktree_made_command: Some("echo ran > own.txt".to_string()), ..Config::default() };
     let folder = |name: &str| place(&project.main, name, None).unwrap();
     // As the project's own setup is not run by `cursio worktree new` until `--setup` says so, nothing of the person's is run without it either.
     assert_eq!(new_task_in(&config, &words(&["plain", "--repo", &repo])), Ok(0));

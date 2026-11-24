@@ -102,8 +102,19 @@ fn the_hooks_of(cx: &mut TestAppContext, agent: Agent) {
     super::agents_calm::press_into(cx, handle, &view, "agent-page-hooks-set-up");
     cx.run_until_parked();
     let after = Places::under(&home).look(agent);
-    assert_eq!(after.hooks, Some(Hooks::Done), "{key}: the hooks are in the agent's folder");
     let seen = said(cx, &view);
+    // What the press can do is what Cursio does on the system it is on: it writes no hooks of Hermes on a Windows (Hermes was never run there to see how it reads them, `hermes_hooks::command_at`), so there the press
+    // ends in the words that `command_at` gives and the folder of Hermes is as it was. The hooks of every other agent go in, there and elsewhere.
+    if agent.id() == VendorId::Hermes && cfg!(windows) {
+        let folder = agent.spec().default_home_in(&home);
+        let (_, why) = crate::vendors::hermes_hooks::command_at(&folder, "install", false);
+        let why = why.expect("on a Windows the install of the hooks of Hermes says why it writes nothing");
+        assert_eq!(after.hooks, Some(Hooks::Open), "{key}: no hooks are written on a Windows");
+        assert!(seen.contains(&format!("health {id} failed: ")) && seen.contains(&why), "{key}: the page says why\n{seen}");
+        assert_eq!(std::fs::read_to_string(folder.join("config.yaml")).unwrap(), "model:\n  default: glm-5.3-flash\n", "{key}: the keys of the person's own are as they were");
+        return;
+    }
+    assert_eq!(after.hooks, Some(Hooks::Done), "{key}: the hooks are in the agent's folder");
     assert!(!seen.contains(&format!("health {id} failed")), "{key}: nothing failed\n{seen}");
     let boxes = drawn(cx, handle);
     assert!(!boxes.has("agent-page-hooks-set-up"), "{key}: nothing is left to set up");

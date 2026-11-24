@@ -2644,14 +2644,12 @@ mod tests {
             fs::write(self.dir.join("gh-code"), code.to_string()).unwrap();
         }
 
-        /// The arguments of each time the stand-in was run, since `gh_forget`.
-        #[cfg(unix)]
+        /// The arguments of each time the stand-in was run, since `gh_forget`. The stand-in of a Windows ends its lines with `\r\n`.
         pub(super) fn gh_args(&self) -> Vec<Vec<String>> {
-            let text = fs::read_to_string(self.dir.join("gh-args")).unwrap_or_default();
+            let text = fs::read_to_string(self.dir.join("gh-args")).unwrap_or_default().replace("\r\n", "\n");
             text.split("---\n").filter(|call| !call.is_empty()).map(|call| call.lines().map(str::to_string).collect()).collect()
         }
 
-        #[cfg(unix)]
         pub(super) fn gh_forget(&self) {
             let _ = fs::remove_file(self.dir.join("gh-args"));
         }

@@ -5,12 +5,10 @@
 use super::gh::{self};
 #[cfg(unix)]
 use super::gh::Hold;
-#[cfg(unix)]
 use super::tests::Place;
 use super::*;
 #[cfg(unix)]
 use serde_json::Value;
-#[cfg(unix)]
 use std::fs;
 
 /// A check run of the pull request, in the shape that `gh pr view --json statusCheckRollup` prints.
@@ -62,8 +60,48 @@ fn verbs(place: &Place, view: &str, merge_err: &str, merge_code: i32) {
     says(place, view, merge_err, merge_code);
 }
 
+/// The stand-in of a Windows, which has no `sh`: a `.cmd` that does for the two verbs what the script above does, in the words of `cmd` (it has no `view-err`, `view-code` or `view-after`, which only the
+/// tests of a Unix use). Each argument is kept on a line of its own and the call ends with `---`, so `Place::gh_args` reads them as it reads those of the script. `cmd` splits a parameter at `,`, `;` and `=`;
+/// the program that runs the file puts quotes round each argument that has one of them (a list of fields has commas), and `%~1` takes the quotes away again. The redirection stands first on its line,
+/// because `echo 12>>file` reads the `2` as the number of a stream; and the lines end with `\r\n`, because `cmd` can miss the label of a `goto` in a file whose lines end with a bare `\n`.
+#[cfg(windows)]
+fn verbs(place: &Place, view: &str, merge_err: &str, merge_code: i32) {
+    let bin = place.dir.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let script = [
+        "@echo off",
+        "setlocal DisableDelayedExpansion",
+        "set \"D=%~dp0..\"",
+        "set \"VERB=%~1 %~2\"",
+        ":keep",
+        "if \"%~1\"==\"\" goto kept",
+        ">>\"%D%\\gh-args\" echo %~1",
+        "shift",
+        "goto keep",
+        ":kept",
+        ">>\"%D%\\gh-args\" echo ---",
+        "if \"%VERB%\"==\"pr view\" goto view",
+        "if \"%VERB%\"==\"pr merge\" goto merge",
+        ">&2 echo stand-in gh: not supported: %VERB%",
+        "exit /b 2",
+        ":view",
+        "type \"%D%\\view\"",
+        "exit /b 0",
+        ":merge",
+        "more > \"%D%\\merge-stdin\"",
+        "type \"%D%\\merge-err\" 1>&2",
+        "set /p CODE=<\"%D%\\merge-code\"",
+        "exit /b %CODE%",
+        "",
+    ]
+    .join("\r\n");
+    let program = bin.join("gh.cmd");
+    fs::write(&program, script).unwrap();
+    super::tests::set_gh(Some(Some(program)));
+    says(place, view, merge_err, merge_code);
+}
+
 /// What the verbs of the stand-in say from now on; the pull request is there, and the merge after it is not yet what it says.
-#[cfg(unix)]
 fn says(place: &Place, view: &str, merge_err: &str, merge_code: i32) {
     fs::write(place.dir.join("view"), view).unwrap();
     for gone in ["view-err", "view-code", "view-after"] {
@@ -88,12 +126,10 @@ fn after_the_merge(place: &Place, view: &str) {
 }
 
 /// The words of each call that the stand-in has had since the last `gh_forget`, one string for each call.
-#[cfg(unix)]
 fn calls(place: &Place) -> Vec<String> {
     place.gh_args().into_iter().map(|call| call.join(" ")).collect()
 }
 
-#[cfg(unix)]
 fn merges(place: &Place) -> Vec<String> {
     calls(place).into_iter().filter(|call| call.starts_with("pr merge")).collect()
 }
@@ -444,21 +480,19 @@ fn the_command_line_takes_the_commit_that_was_looked_at_and_refuses_what_is_not_
 // ---- the agent's line left out of the message (`merge_drop_agent_line`, pack_wv_set_links item 9) ---------------------------------------------
 
 /// The pull request and, with it, the commits that `gh pr view --json commits` prints: the stand-in prints the one file for every `pr view`.
-#[cfg(unix)]
 fn view_with_commits(body: &str) -> String {
     let commits = format!(r#""commits":[{{"messageBody":{body:?},"messageHeadline":"Fix the parser","oid":"{SEEN}"}}],"#);
     ready_at(12, SEEN).replacen('{', &format!("{{{commits}"), 1)
 }
 
-/// What the stand-in was given on its standard input by the last `pr merge`.
-#[cfg(unix)]
+/// What the stand-in was given on its standard input by the last `pr merge`. The stand-in of a Windows copies it with `more`, which ends the last line, so that line end is not part of what it was given.
 fn merge_input(place: &Place) -> String {
-    fs::read_to_string(place.dir.join("merge-stdin")).unwrap_or_default()
+    let given = fs::read_to_string(place.dir.join("merge-stdin")).unwrap_or_default();
+    if cfg!(windows) { given.trim_end_matches(['\r', '\n']).to_string() } else { given }
 }
 
 /// A merge that is asked to leave the agent's line out gives `gh` the message on its input (`--body-file -`) and asks it first what the commits are; a merge that is not asked, or that has no such line
 /// to leave out, is the merge it always was, with no message of ours.
-#[cfg(unix)]
 #[test]
 fn a_merge_that_leaves_the_agents_line_out_gives_gh_the_message_on_its_input_and_one_with_nothing_to_leave_out_is_the_merge_it_always_was() {
     let Some(place) = Place::new("merge_agent_line") else { return };
