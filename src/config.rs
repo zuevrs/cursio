@@ -2632,6 +2632,14 @@ impl UiScale {
     }
 }
 
+/// The word in the log when a `ui_scale` of the file is not a step of the scale and is moved to the nearest one (`UiScale::snapped`), as it is for the other numbers that are
+/// put right when a file is read: the number that the file has and the one that is used. Nothing for a number that is a step.
+fn ui_scale_said(asked: u32, used: UiScale) -> Option<String> {
+    (used.0 != asked).then(|| {
+        format!("config: ui_scale {asked} is not a step of {} to {} in steps of {}; {} is used", UiScale::LEAST, UiScale::MOST, UiScale::STEP, used.0)
+    })
+}
+
 /// How tight the lists of the interface are: `comfortable` (the default) or `compact`, which makes the rows of the
 /// sessions, the files, the changes, the tabs of the sidebar, the palette and the settings about a sixth lower.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -6207,7 +6215,11 @@ impl Config {
         if let Some(line) = disagree {
             note!("{line}");
         }
-        config.ui_scale = UiScale::snapped(i64::from(config.ui_scale.0));
+        let scale_asked = config.ui_scale.0;
+        config.ui_scale = UiScale::snapped(i64::from(scale_asked));
+        if let Some(line) = ui_scale_said(scale_asked, config.ui_scale) {
+            note!("{line}");
+        }
         config.glass_amount = GlassAmount::snapped(i64::from(config.glass_amount.0));
         config.tab_icon_count = TabIconCount::snapped(i64::from(config.tab_icon_count.0));
         config.terminal.scrollback = config.terminal.scrollback.min(100_000);
@@ -9522,6 +9534,9 @@ mod restore_odd_paths_tests;
 mod park_state_tests;
 #[cfg(test)]
 mod viewed_state_tests;
+
+#[cfg(test)]
+mod ui_scale_note_tests;
 
 #[cfg(test)]
 mod tests {
