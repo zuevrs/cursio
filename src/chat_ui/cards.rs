@@ -1602,10 +1602,12 @@ fn error_look(primary: bool, theme: &Theme, cx: &App) -> ButtonCustomVariant {
         .active(crate::design::press(theme))
 }
 
-/// `error_button`, filled as the one thing to do where `primary` (see `error_look`).
+/// `error_button`, filled as the one thing to do where `primary` (see `error_look`). The kit lays the colour of a custom button on what is under it at a fifth of its
+/// strength, so the fill of the one thing to do is given to the button itself as well, and its ink reads on it (it was a washed pill with ink of 1.5 to 1 in Light); the
+/// pointed and pressed fills are the variant's, and the kit draws them as they are given (`widgets::on_picked` does the same for a button on a picked card).
 pub(super) fn error_button_as(button: Button, primary: bool, theme: Theme, cx: &App) -> Button {
     let look = error_look(primary, &theme, cx);
-    button
+    let button = button
         .custom(look)
         .compact()
         .with_size(Size::XSmall)
@@ -1613,7 +1615,8 @@ pub(super) fn error_button_as(button: Button, primary: bool, theme: Theme, cx: &
         .px(px(S3))
         .rounded(px(crate::design::R_SMALL))
         .text_size(px(THREAD_META))
-        .tab_stop(true)
+        .tab_stop(true);
+    if primary { button.bg(crate::design::primary(&theme).fill) } else { button }
 }
 
 /// The mark of a turn that failed and its ink: the danger tone, and the amber of waiting where it is a limit, which ends by itself or another agent goes on with
