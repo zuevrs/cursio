@@ -56,6 +56,8 @@ mod session_drop;
 pub(in crate::workspace) use session_drop::DraggedSession;
 // The group `Running` over the earlier sessions: the sessions that run on this computer now, whoever started them (design41).
 mod running_group;
+// A row of the agents at work that comes to ask for the person, or to be done, is lit once (b3422).
+mod row_flash;
 // `Join a session...` (build273): the sessions that run, as a list of their own, and the agent's own screen joined to the one that is picked; and what it says.
 mod join;
 mod join_words;
@@ -329,6 +331,8 @@ pub(super) struct Card {
     pub(super) in_list: std::cell::Cell<bool>,
     /// The pane that was in front when the list was last drawn once it had a box: when another comes to the front, its row is brought into view, once.
     front_seen: std::cell::Cell<Option<PaneId>>,
+    /// What the list remembers of its rows of the agents at work between two frames, to light a row once when it comes to ask or to be done (`row_flash`, b3422).
+    flashes: row_flash::Flashes,
     /// The row that has the keyboard in the Changes panel (in visual order across groups).
     pub(super) change_pick: usize,
     /// Reusable `FocusHandle`s for controls and lists in the side panels, keyed by stop name.
@@ -2145,8 +2149,8 @@ impl Workspace {
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&self.files.card.scroll_sessions)
-            .pl(px(6.0))
-            .pr(px(6.0))
+            .pl(px(calm::LIST_EDGE))
+            .pr(px(calm::LIST_EDGE))
             .pb(px(8.0))
             .flex()
             .flex_col();
@@ -2158,6 +2162,7 @@ impl Workspace {
         let front = self.tabs.get(self.active).map(|tab| tab.focused);
         let front_came = bound_h > 0.0 && self.files.card.front_seen.replace(front) != front;
         let mut before = 0usize;
+        self.files.card.flashes.begin();
         for (ix, line) in running.iter().enumerate() {
             let row_focused = ringed && self.files.card.session_pick == ix;
             let keyed = self.files.card.bring_pick.get() == Some(ix);
@@ -2167,12 +2172,13 @@ impl Workspace {
             if keyed || (front_came && line.agent.key.0 == self.machine && Some(line.agent.key.1) == front) {
                 scroll.scroll_to_item(before);
             }
-            list = list.child(self.running_row(ix, line, row_focused, cx));
+            list = list.child(self.running_row(ix, line, row_focused, rect.w, window, cx));
             // A manager has what its panes did under its row, before the panes themselves.
             let feed = self.feed_section(ix, line, rect.w, window, cx);
             before += 1 + usize::from(feed.is_some());
             list = list.children(feed);
         }
+        self.files.card.flashes.end();
         // The sessions that run on this computer and that no pane of this window holds stand under those, in a group of their own: the word
         // `Running` and how many, then a row each. The earlier ones that follow have the word `Earlier` over them for as long as the group is
         // there (and no word over them when it is not, as before). Two children of the list, both over the section (`section_above`).
@@ -2210,7 +2216,7 @@ impl Workspace {
     /// An agent at work in this project: its tile (ringed while it works or waits), what it is doing in one line, and, at the end,
     /// the state and how long it has been in it. A click goes to its pane. While the row is pointed at, the slot of the state is
     /// the pencil that names its tab. A row of a family (`family_rows`) says more under its name, and has its menu.
-    fn running_row(&self, ix: usize, line: &family_rows::Line, row_focused: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn running_row(&self, ix: usize, line: &family_rows::Line, row_focused: bool, panel: f32, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let agent = &line.agent;
         let pane = agent.key.1;
@@ -2257,14 +2263,20 @@ impl Workspace {
         let words = match field {
             Some(field) => field,
             None => {
+                // What does not fit fades out at the end of the room the row leaves the name, in place of an ellipsis (`calm::faded`): the panel less the room of the list, the row, the tile and the gaps, the state at the end,
+                // and what stands before the name (the step in of a pane that another one began, a manager's crown).
+                let crown = agent.key.0 == self.machine && self.session.is_manager(pane);
+                let before = if matches!(line.role, family_rows::Role::Kid { .. }) { family_rows::INDENT } else { 0.0 } + if crown { controls::ICON_SMALL + 4.0 } else { 0.0 };
+                let room = calm::title_room(panel, calm::slot_width_dotted(window, &state), before);
                 let name = div()
                     .flex_1()
                     .min_w_0()
-                    .truncate()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
                     .text_size(px(13.0))
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(theme.text)
-                    .child(SharedString::from(title));
+                    .child(calm::faded(window, &title, room, 13.0, gpui_kit::FontWeight::MEDIUM, theme.text));
                 // A manager has its crown before its name, whether or not it began anything (not while it is being named).
                 if agent.key.0 == self.machine && self.session.is_manager(pane) {
                     div().flex_1().min_w_0().flex().items_center().gap(px(4.0)).child(self.session_crown(ix)).child(name).into_any_element()
@@ -2299,12 +2311,19 @@ impl Workspace {
         let kid = matches!(line.role, family_rows::Role::Kid { .. });
         let in_family = !matches!(line.role, family_rows::Role::Alone);
         let slot = calm::slot(meta, actions, group.clone());
+        // A row whose agent has just come to ask for the person, or to be done, is lit once and lets the light go (b3422): one quiet flash of the amber of a row that asks, drawn only while the row is
+        // on the screen and where the window may fade.
+        let flash = self.files.card.flashes.ask(pane as usize, agent.look, widgets::now()).and_then(|(since, serial)| {
+            let id = gpui_kit::ElementId::NamedInteger("session-running-flash".into(), ((pane as u64) << 32) | u64::from(serial));
+            widgets::lit(widgets::fades(), Some(since), gpui_kit::Hsla { a: row_flash::FLASH_ALPHA, ..theme.waiting }, calm::flash_shape(), id)
+        });
         let row = calm::list_row(("session-running", ix), calm::session_row_height() + taller, theme)
             .group(group)
             .when(front || chosen, |row| picked_row(row, theme))
             .when(row_focused, |row| session_rows::ringed_stop(row, theme))
             // A pane that another one began stands in a step from the edge, and nothing comes before its mark.
             .when(kid, |row| row.pl(px(crate::design::SM + family_rows::INDENT)))
+            .children(flash)
             .child(session_badge(agent.tint(), face, ring, theme));
         let row = match second {
             Some(second) => row.child(self.family_cell(words, slot, second)),
@@ -2340,8 +2359,8 @@ impl Workspace {
         // A script, and a test, tell the row of the agent in front by its name. It does not start with `session-running-`: what counts the rows at work by that
         // prefix (the tests of this panel, `layout/check.py`) would count this one twice.
         let shown = if front { probe::named(shown, || "front-agent-row".to_string()) } else { shown };
-        // An agent that has come to work arrives in the list: the row fades in, once, where motion is wanted.
-        widgets::eased(widgets::moves(), shown, ("session-running-in", pane as usize), widgets::FADE, |row, done| row.opacity(done))
+        // An agent that has come to work arrives in the list: the row fades in, once, where the window may fade (less motion keeps the fade).
+        widgets::eased(widgets::fades(), shown, ("session-running-in", pane as usize), widgets::FADE, |row, done| row.opacity(done))
     }
 
     /// How many sessions the read of the files kept when it stopped at its bound (the newest `READ_PROJECT`, or `READ_ALL` for All folders): the

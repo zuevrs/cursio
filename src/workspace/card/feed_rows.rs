@@ -13,7 +13,7 @@ const LINE: f32 = crate::controls::ROW;
 /// The room the feed has beside the rows of the list: the list's edge at each side, and the section's own, which stands in line with the
 /// words of the row above, past its tile (`card_sessions`, `feed_section`).
 fn room_of_a_line(panel: f32) -> f32 {
-    panel - 2.0 * calm::LIST_EDGE - (design::SM + calm::TILE + design::SM) - design::SM
+    panel - 2.0 * calm::LIST_EDGE - (design::SM + calm::TILE + calm::ROW_GAP) - design::SM
 }
 
 /// How wide the parts of a line of the feed are when they are set on one line, in points.
@@ -132,7 +132,7 @@ impl Workspace {
             .w_full()
             .flex_none()
             // In line with the words of the row, past its tile; the corners of the list are the row's own.
-            .pl(px(design::SM + calm::TILE + design::SM))
+            .pl(px(design::SM + calm::TILE + calm::ROW_GAP))
             .pr(px(design::SM))
             .pb(px(design::XS))
             .flex()

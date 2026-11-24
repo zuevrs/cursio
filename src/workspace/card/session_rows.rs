@@ -1850,12 +1850,16 @@ impl Workspace {
         let room = calm::title_room(rect.w, slot_pointed, lead);
         // The title is as big as the list's own rows say (`sidebar_text_size`).
         let (title_size, line_size) = self.list_text();
-        let cut = calm::text_width(window, &title, title_size, gpui_kit::FontWeight::MEDIUM) > room;
+        let title_width = calm::text_width(window, &title, title_size, gpui_kit::FontWeight::MEDIUM);
+        let cut = title_width > room;
+        // The room the title has at rest, which a title that does not fit takes whole (the head that is drawn may stop a letter short of it).
+        let rest_room = calm::title_room(rect.w, rest, lead);
         let group: SharedString = format!("session-row-{ix}").into();
         let row_buttons_held = self.row_buttons_held(window);
         let words = match field {
             Some(field) => field,
             None => {
+                let ink = if archived { theme.text_faint } else { theme.text };
                 let title_line = div()
                     .min_w_0()
                     .flex()
@@ -1865,11 +1869,14 @@ impl Workspace {
                     .child(probe::named(
                         div()
                             .min_w_0()
-                            .truncate()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
                             .text_size(px(title_size))
                             .font_weight(gpui_kit::FontWeight::MEDIUM)
-                            .text_color(if archived { theme.text_faint } else { theme.text })
-                            .child(SharedString::from(title.clone())),
+                            .text_color(ink)
+                            // A title that does not fit the room the row has at rest keeps the whole of it and fades out at the end of it, in place of an ellipsis (`calm::faded`).
+                            .when(title_width > rest_room, |line| line.w(px(rest_room)))
+                            .child(calm::faded(window, &title, rest_room, title_size, gpui_kit::FontWeight::MEDIUM, ink)),
                         move || format!("session-title-{ix}"),
                     ));
                 let subtitle = show.subtitle();

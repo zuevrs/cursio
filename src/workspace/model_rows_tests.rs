@@ -319,7 +319,8 @@ fn the_rows_at_work_and_the_group_earlier_have_the_line_where_they_know_the_mode
     });
     cx.run_until_parked();
     let room = crate::model_line::session_room();
-    let short = crate::scale::row_height(crate::scale::Row::Session);
+    // Mended to the new fact (b3719): a session's row is drawn a point shorter than its pitch, which `calm::ROW_SPACE` keeps under it, so the box of a row is that.
+    let short = crate::scale::row_height(crate::scale::Row::Session) - card::calm::ROW_SPACE;
     // At work in the panel (the strip's layout, where the panel stands beside the panes): the two Threads say their agent and model under their names, and are taller by
     // the room of the line; the third is as it was.
     layout(cx, &workspace, crate::config::TabsLayout::Horizontal);

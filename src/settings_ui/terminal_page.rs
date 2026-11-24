@@ -457,7 +457,7 @@ pub(super) const TABS_ABOUT: &str = tr_const!("Along the top, or in a list at th
 pub(super) const INTERFACE_SIZE_ABOUT: &str = tr_const!("Scales the whole window; panes keep their own text size");
 
 impl SettingsView {
-    pub(super) fn appearance_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
+    pub(super) fn appearance_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let config = &self.config;
         // The scheme in use is on the button that opens the list of them, with the window showing each as it is moved to.
         let scheme = named(
@@ -844,6 +844,9 @@ impl SettingsView {
             let at = items.iter().position(|item| matches!(item, Item::Row(row) if row.title == tr!("Empty Thread background"))).map_or(items.len(), |row| row + 1);
             items.splice(at..at, follow);
         }
+        // The looks of a person's own with the field that narrows them (b3509): the last of what is about the look, in the card of the rows before it and with the import still a group of its own after.
+        let at = items.iter().position(|item| matches!(item, Item::Break)).unwrap_or(items.len());
+        items.insert(at, self.own_themes_item(window, cx));
         items
     }
 

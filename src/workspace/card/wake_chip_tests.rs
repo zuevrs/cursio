@@ -62,7 +62,8 @@ fn a_helper_that_is_told_only_when_stuck_or_never_says_so_under_its_name_and_its
     let chip = stuck["session-wake-chip-1"];
     assert!(chip[0] >= row[0] && chip[0] + chip[2] <= row[0] + row[2] + 0.5, "the words stand inside the row and never past its end: {chip:?} in {row:?}");
     assert!(chip[1] >= row[1] + 14.0 && chip[1] + chip[3] <= row[1] + row[3] + 0.5, "under the name, on the second line of the row: {chip:?} in {row:?}");
-    assert!((row[3] - calm::session_row_height()).abs() < 0.5, "and the row is as tall as every row: {row:?}");
+    // Mended to the new fact (b3719): the box of a session's row is its pitch less the point of room that stands under it.
+    assert!((row[3] + calm::ROW_SPACE - calm::session_row_height()).abs() < 0.5, "and the row is as tall as every row: {row:?}");
     say(cx, &view, 2, WakeMode::Off);
     assert_eq!(at(cx).len(), 1, "never is said too");
     say(cx, &view, 2, WakeMode::End);

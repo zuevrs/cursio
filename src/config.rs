@@ -4904,7 +4904,8 @@ pub struct Config {
     /// also takes a version that is marked as a pre-release (`update_channel()` is the answer; `update_check/feed.rs`).
     pub update_channel: Option<UpdateChannel>,
     /// Whether the window moves less than it would: `auto` (the default) follows System Settings, Accessibility, Display, Reduce motion;
-    /// `on` and `off` are Cursio's own word over the system's (`access.rs`).
+    /// `on` and `off` are Cursio's own word over the system's (`access.rs`). Less motion keeps what only fades and drops what travels: a card comes up clear and does not rise, and a
+    /// busy mark pulses slowly where it stands (`widgets::fades`, `widgets/quiet.rs`).
     pub reduce_motion: ReduceMotion,
     /// How the panes, the line round the pane that has the keyboard and the list of tabs move (`animation_style`): `snappy` (the default, the way they always moved), `natural`
     /// (a little slower, with a slight swing past the end) or `off` (at once). `reduce_motion` is stronger than all three.
@@ -6102,7 +6103,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 
 # Whether the window moves less: "auto" follows System Settings (Accessibility,
 # Display, Reduce motion), "on" and "off" are Cursio's own word over it. Read
-# when Cursio starts or the file changes.
+# when Cursio starts or the file changes. Less motion keeps what only fades and drops
+# what travels: a card comes up clear and does not rise, and a busy mark pulses slowly
+# where it stands.
 # reduce_motion = "auto"
 
 # How the panes, the line round the pane in front and the list of tabs move: "snappy" (quick, no swing, as they always did), "natural" (a little

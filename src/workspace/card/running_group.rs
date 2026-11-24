@@ -534,7 +534,7 @@ impl Workspace {
             .px(px(design::SM))
             .flex()
             .items_center()
-            .gap(px(design::SM))
+            .gap(px(calm::ROW_GAP))
             .child(super::session_badge(crate::mark::auto_rgb(name), agent_face(name), None, theme))
             .child(div().flex_1().min_w_0().flex().items_center().child(probe::named(
                 div().w(px(WAIT_BAR_WIDTH)).max_w_full().h(px(WAIT_BAR_HEIGHT)).rounded_full().bg(design::quiet(&theme).hover),
@@ -572,11 +572,13 @@ impl Workspace {
             div()
                 .flex_1()
                 .min_w_0()
-                .truncate()
+                .overflow_hidden()
+                .whitespace_nowrap()
                 .text_size(px(13.0))
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
                 .text_color(theme.text)
-                .child(SharedString::from(title.clone())),
+                // What does not fit fades out at the end of the room that the chip and the end leave it, in place of an ellipsis (`calm::faded`).
+                .child(calm::faded(window, &title, calm::title_room(rect.w, rest, if chip { chip_w + design::SM } else { 0.0 }), 13.0, gpui_kit::FontWeight::MEDIUM, theme.text)),
             move || format!("sessions-running-title-{ix}"),
         );
         let chip_view = probe::named(

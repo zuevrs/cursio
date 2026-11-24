@@ -28,8 +28,9 @@ fn the_buttons_of_a_pointed_row_lie_over_the_end_of_its_title_and_the_title_keep
     assert!((cover[2] - session_buttons::width_of(3)).abs() < 0.5, "the piece is {} wide, three buttons are {}", cover[2], session_buttons::width_of(3));
     assert!((cover[3] - row[3]).abs() < 0.5, "the piece is {} tall and the row {}", cover[3], row[3]);
     // It lies over the END of the title: it begins inside the title's box, 28 points further in than the slot at rest, less the gap.
+    // Mended to the new fact (b3719): the gap between the title and the slot of a session's row is Cursor's 6 (`calm::ROW_GAP`) and no longer the 8 of `design::SM`.
     let over = title[0] + title[2] - cover[0];
-    assert!((over - (session_buttons::width_of(3) - calm::SLOT - design::SM)).abs() < 0.5, "the piece lies over {over} points of the title");
+    assert!((over - (session_buttons::width_of(3) - calm::SLOT - calm::ROW_GAP)).abs() < 0.5, "the piece lies over {over} points of the title");
     // The three buttons are in the piece, side by side, none smaller than a hit.
     for name in ["session-archive-0", "session-pin-0", "session-menu-0"] {
         let button = at[name];

@@ -334,13 +334,29 @@ pub fn follow_the_system(cx: &mut App) {
 /// motion. A scripted run takes its pictures a moment after, and wants them of how things end up, so there it
 /// does not either, unless `CURSIO_MOTION` is set (`1` or `step`) to see the motion itself.
 pub fn moves() -> bool {
+    shown_in_this_run() && !ASKED_FOR_LESS.load(Ordering::Relaxed) && !held_still()
+}
+
+/// Whether what comes up may FADE, which is more than `moves()` says (b3406): for someone who asked for less motion the window keeps its fades and takes away what travels (Cursor's rule for
+/// reduced motion keeps opacity and drops position), so a card comes up clear and does not rise, and a busy mark pulses slowly where it stands (`quiet`). It is false where `moves()` is false for
+/// another cause: a picture that is kept still (`still`) and a run that shows no motion (a scripted one, unless `CURSIO_MOTION` is set).
+pub fn fades() -> bool {
+    shown_in_this_run() && !held_still()
+}
+
+/// Whether this run shows motion at all (`CURSIO_SCRIPT`, `CURSIO_MOTION`), whatever the person asked for.
+fn shown_in_this_run() -> bool {
     static SHOWN: OnceLock<bool> = OnceLock::new();
-    let shown = *SHOWN.get_or_init(|| {
+    *SHOWN.get_or_init(|| {
         let scripted = std::env::var_os("CURSIO_SCRIPT").is_some();
         let mode = parse_motion_mode(std::env::var("CURSIO_MOTION").ok().as_deref());
         shows_motion(scripted, mode != MotionMode::Off)
-    });
-    shown && !ASKED_FOR_LESS.load(Ordering::Relaxed) && !HELD_STILL.with(std::cell::Cell::get)
+    })
+}
+
+/// Whether what is laid out and painted now is a picture that is kept still (`still`).
+fn held_still() -> bool {
+    HELD_STILL.with(std::cell::Cell::get)
 }
 
 std::thread_local! {
@@ -501,10 +517,13 @@ fn pulse() -> Animation {
     Animation::new(Motion::PULSE).repeat().with_max_fps(Motion::paced(Motion::PULSE_FPS))
 }
 
-/// A dot that breathes while something is going on, and sits still where motion is not wanted.
+/// A dot that breathes while something is going on. Where the window was asked for less motion it is a slow pulse of its opacity alone (`quiet`), and it sits still where nothing may fade.
 pub fn breathing(dot: Div, id: impl Into<ElementId>) -> AnyElement {
-    if !moves() || step_mode() {
+    if step_mode() {
         return dot.into_any_element();
+    }
+    if !moves() {
+        return quiet(dot, id);
     }
     dot.with_animation(id, pulse(), |dot, delta| {
         dot.opacity(0.3 + 0.7 * (1.0 - (delta * 2.0 - 1.0).abs()))
@@ -534,8 +553,7 @@ pub const FADE: Duration = Motion::FAST;
 /// How long what comes up (a dialog card) takes to arrive (`NORMAL`, 150 ms).
 pub const ARRIVAL: Duration = crate::design::motion::NORMAL;
 
-/// How long a row that has begun to ask for the user stays lit while it fades: twice `Motion::SLOW`.
-#[cfg(test)]
+/// How long the wash that lights a row once lasts while it fades (b3422): twice `Motion::SLOW`.
 pub const LIGHT: Duration = Duration::from_millis(600);
 
 /// An element that steps from `0.0` to `1.0` over `time` without putting its own id on GPUI's element stack, so that
@@ -664,13 +682,13 @@ pub fn eased<E: IntoElement + 'static>(
 
 /// A wash of `fill` over a row that fades away in `LIGHT`: what lights a row once, as its agent begins to ask for the user.
 /// `since` is how long ago it began; a row that began longer ago than the wash lasts, and a run where motion is not wanted
-/// (`on` is false), get nothing, so that the row is the plain one.
-#[cfg(test)]
-pub fn lit(on: bool, since: Option<Duration>, fill: Hsla, radius: f32, id: impl Into<ElementId>) -> Option<AnyElement> {
+/// (`on` is false), get nothing, so that the row is the plain one. `shape` is the wash's box: what it covers and the corner it has,
+/// which the row says (`calm::flash_shape`).
+pub fn lit(on: bool, since: Option<Duration>, fill: Hsla, shape: Div, id: impl Into<ElementId>) -> Option<AnyElement> {
     if !on || since.is_none_or(|since| since >= LIGHT) {
         return None;
     }
-    let wash = div().absolute().top_0().left_0().size_full().rounded(px(radius)).bg(fill);
+    let wash = shape.bg(fill);
     Some(eased(true, wash, id, LIGHT, move |wash: Div, done| wash.bg(design::fade(fill, 1.0 - settle(done)))))
 }
 
@@ -695,7 +713,11 @@ pub fn arrive(card: Div, id: &'static str) -> AnyElement {
     if id.ends_with("-menu") {
         return crate::controls::mount(card, id);
     }
-    eased(moves(), card, id, ARRIVAL, |card, done| {
+    // Less motion keeps the fade and drops the rise (b3406).
+    if !moves() {
+        return eased(fades(), card, id, ARRIVAL, |card, done| card.opacity(arriving(done).0));
+    }
+    eased(true, card, id, ARRIVAL, |card, done| {
         let (clear, below) = arriving(done);
         card.opacity(clear).mt(px(below))
     })
@@ -1893,10 +1915,14 @@ pub fn status_dot(size: f32, colour: gpui_kit::Hsla) -> Div {
 }
 
 /// A third of a ring that turns while something is at work (a tool that runs, an agent that thinks). Where motion is not
-/// wanted (see `moves`) it is a dot of the same colour in the same place, so that what is beside it does not move.
+/// wanted (see `moves`) it is a dot of the same colour in the same place, so that what is beside it does not move, and where the window was asked for less motion that dot pulses slowly in its opacity
+/// (`quiet`).
 pub fn spinner(size: f32, color: gpui_kit::Hsla, id: impl Into<ElementId>) -> AnyElement {
-    if !moves() || step_mode() {
+    if step_mode() {
         return still_dot(size, color);
+    }
+    if !moves() {
+        return quiet(still_dot_in(size, color), id);
     }
     gpui_kit::svg()
         .path(crate::assets::ARC)
@@ -1916,6 +1942,9 @@ pub const SHIMMER_SPREAD: f32 = 0.4;
 // `ShimmerText` asked for one at every refresh of the display, this asks for `SHIMMER_FPS` of the second.
 mod shimmer;
 pub use shimmer::{Shimmer, pace as shimmer_pace};
+// What pulses slowly where it stands in a window that was asked for less motion, in its opacity alone (`src/widgets/quiet.rs`, b3406).
+mod quiet;
+pub use quiet::quiet;
 // How often what never ends asks for a frame, by the machine's power and heat (F09).
 mod pace;
 // Where the words of a Shimmer were painted since the last call (a window test counts how many words shimmer in one frame, `workspace::one_working_window_tests`).
@@ -2013,7 +2042,12 @@ pub fn dot_grid(size: f32, colour: gpui_kit::Hsla, id: impl Into<ElementId>) -> 
 /// again and nothing beside it moves. It is what the grid is where motion is not wanted (see `moves`), and what a mark is while the Thread in front
 /// already tells the work by its one moving line (`work_motion`).
 pub fn still_dot(size: f32, colour: gpui_kit::Hsla) -> AnyElement {
-    div().size(px(size)).flex_none().flex().items_center().justify_center().child(dot(colour, (size * 0.45).round())).into_any_element()
+    still_dot_in(size, colour).into_any_element()
+}
+
+/// `still_dot` before it is an element, for what draws it pulsing (`quiet`).
+pub fn still_dot_in(size: f32, colour: gpui_kit::Hsla) -> Div {
+    div().size(px(size)).flex_none().flex().items_center().justify_center().child(dot(colour, (size * 0.45).round()))
 }
 
 /// The grid at the moment `elapsed` of its own cycle and asking for no frame: for a place that keeps a timer of its own (the rail's pill redraws
@@ -2375,7 +2409,7 @@ fn tip_placed(card: impl IntoElement, spot: Spot, corner: (f32, f32)) -> Div {
 /// and what moves with its edge have a move of their own (`MOTION`, `list_way`). What
 /// comes in eases out (quick, then settling) and what goes away eases in (slow, then quickening), so that it is seen to go.
 /// Everything that starts an animation asks `moves()` first: for someone who asked for less motion, and in a scripted
-/// run, nothing animates and the element is the plain one.
+/// run, nothing animates and the element is the plain one. What only fades asks `fades()`, which stays true for less motion (b3406).
 pub struct Motion;
 
 impl Motion {
@@ -2964,7 +2998,7 @@ mod tests {
 
     #[test]
     fn a_row_is_lit_once_for_a_while_and_only_where_motion_is_wanted() {
-        let wash = |on, since| lit(on, since, gpui_kit::white().opacity(0.18), 10.0, "a-test");
+        let wash = |on, since| lit(on, since, gpui_kit::white().opacity(0.18), div().absolute().size_full().rounded(px(10.0)), "a-test");
         let kind = |element: Option<AnyElement>| element.map(|mut element| element.downcast_mut::<Eased<Div>>().is_some());
         // Fresh, and wanted: a wash that is animated.
         assert_eq!(kind(wash(true, Some(Duration::ZERO))), Some(true));
@@ -3556,3 +3590,6 @@ mod button_text_tests;
 // How often what never ends asks for a frame by the machine's power and heat (F09).
 #[cfg(test)]
 mod pace_tests;
+// What pulses slowly in a window that was asked for less motion, and what fades in there without rising (b3406).
+#[cfg(all(test, feature = "offscreen"))]
+mod quiet_tests;

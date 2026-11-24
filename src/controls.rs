@@ -240,11 +240,38 @@ pub fn lit_on(
     window: &mut Window,
     cx: &mut App,
 ) -> Stateful<Div> {
-    lit_with(el, key, still, radius, (fill_on(State::Hover, theme, on), fill_on(State::Pressed, theme, on)), 0.0, window, cx)
+    lit_with(el, key, still, radius, (fill_on(State::Hover, theme, on), fill_on(State::Pressed, theme, on)), 0.0, 0.0, window, cx)
+}
+
+/// How much of its size a button or a chip keeps while it is pressed (b3417): 98 per cent, as Cursor draws a pressed control (a scale of .98 over 50 milliseconds). GPUI scales a drawn picture and
+/// no box, so the face that the press fills is painted that much smaller, by hand (`press_face`): at once, where Cursor eases it, and only where motion is wanted.
+pub const PRESS_SCALE: f32 = 0.98;
+
+/// How many points in, on each side, the face of a control that is `height` points tall is drawn while it is pressed: half of what `PRESS_SCALE` takes from its height.
+pub fn press_inset(height: f32) -> f32 {
+    height * (1.0 - PRESS_SCALE) / 2.0
+}
+
+/// `lit_on` for a button or a chip that is `height` points tall: the same fills, and while it is pressed the face that is filled is drawn `PRESS_SCALE` of its height, where motion is wanted. A row or a
+/// tab takes `lit_on` and does not shrink.
+#[allow(clippy::too_many_arguments)]
+pub fn lit_pressed_on(
+    el: Stateful<Div>,
+    key: ElementId,
+    still: bool,
+    radius: f32,
+    on: Tone,
+    height: f32,
+    theme: &Theme,
+    window: &mut Window,
+    cx: &mut App,
+) -> Stateful<Div> {
+    lit_with(el, key, still, radius, (fill_on(State::Hover, theme, on), fill_on(State::Pressed, theme, on)), 0.0, press_inset(height), window, cx)
 }
 
 /// The same with the two fills given: what is pointed at, and what is pressed. A button that is drawn smaller than it is found has a `pad`
-/// that is the points of its box that are not drawn: the box takes the pointer and the fills are painted on a face that is inset by it.
+/// that is the points of its box that are not drawn: the box takes the pointer and the fills are painted on a face that is inset by it. `squash` is how many points in, on each side, the face is drawn while
+/// the button is pressed (`press_inset`); none for what is not a button or a chip.
 #[allow(clippy::too_many_arguments)]
 fn lit_with(
     el: Stateful<Div>,
@@ -253,6 +280,7 @@ fn lit_with(
     radius: f32,
     fills: (Hsla, Hsla),
     pad: f32,
+    squash: f32,
     window: &mut Window,
     cx: &mut App,
 ) -> Stateful<Div> {
@@ -264,8 +292,10 @@ fn lit_with(
         return el.hover(|style| style);
     }
     let (hovered, pressed) = fills;
-    if pad > 0.0 {
-        return lit_face(el, key, radius, fills, pad, window, cx);
+    // A press draws the face a little smaller where motion is wanted (b3417); where it is not, the press is the fill alone.
+    let squash = if widgets::moves() { squash } else { 0.0 };
+    if pad > 0.0 || squash > 0.0 {
+        return lit_face(el, key, radius, fills, pad, squash, window, cx);
     }
     if !widgets::moves() {
         return el.hover(move |style| style.bg(hovered)).active(move |style| style.bg(pressed));
@@ -297,14 +327,20 @@ fn lit_with(
 
 /// `lit_with` for a button whose box is bigger than what is drawn: the fill of what is pointed at (faded in where motion is wanted) and that of
 /// what is pressed are painted on the face, inset by `pad`, and the box is pointed at and pressed over all its points, the ones that are
-/// not drawn as well. Call it before adding the picture: the face lies under what is added after it.
-fn lit_face(el: Stateful<Div>, key: ElementId, radius: f32, fills: (Hsla, Hsla), pad: f32, window: &mut Window, cx: &mut App) -> Stateful<Div> {
+/// not drawn as well. Call it before adding the picture: the face lies under what is added after it. Where motion is wanted and `squash` is not nothing, the press is painted
+/// by hand, that many points further in on every side (`press_face`).
+#[allow(clippy::too_many_arguments)]
+fn lit_face(el: Stateful<Div>, key: ElementId, radius: f32, fills: (Hsla, Hsla), pad: f32, squash: f32, window: &mut Window, cx: &mut App) -> Stateful<Div> {
     let (hovered, pressed) = fills;
     let group = SharedString::from(format!("{key}-box"));
     let pressing = face(pad, radius).id(ElementId::NamedChild(Arc::new(key.clone()), "face".into())).group_active(group.clone(), move |style| style.bg(pressed));
     let el = el.group(group.clone());
     if !widgets::moves() {
-        return el.child(pressing.group_hover(group, move |style| style.bg(hovered)));
+        let pressing = pressing.group_hover(group, move |style| style.bg(hovered));
+        // A window test reads where the face is drawn (inert outside a test).
+        #[cfg(test)]
+        let pressing = pressing.test_support();
+        return el.child(pressing);
     }
     let hover = window.use_keyed_state(ElementId::NamedChild(Arc::new(key.clone()), "lit".into()), cx, |_, _| Hover::default());
     let (on, serial, fading) = {
@@ -329,6 +365,15 @@ fn lit_face(el: Stateful<Div>, key: ElementId, radius: f32, fills: (Hsla, Hsla),
     } else {
         el
     };
+    if squash > 0.0 {
+        // The press draws the face a little smaller (b3417). GPUI lays every box on the device pixel, so a style cannot make a face 0.24 points smaller; the fill of the press is painted by hand over the
+        // fill of the pointer (`press_face`).
+        return el.child(press_face::pressed_face(pad, squash, radius, pressed));
+    }
+    // GPUI gives an element a hitbox, and with it the press that `group_active` reads, only when it has a pointer's style or handler: an empty style for the pointer on the group is that, and draws nothing.
+    let pressing = pressing.group_hover(group, |style| style);
+    #[cfg(test)]
+    let pressing = pressing.test_support();
     el.child(pressing)
 }
 
@@ -681,7 +726,7 @@ impl RenderOnce for IconButton {
             (fill_on(State::Hover, &theme, self.on), fill_on(State::Pressed, &theme, self.on))
         };
         let gate = self.list.filter(|_| self.tipped).map(|open| list_gate(&self.anchor, self.id.clone(), open, window, cx));
-        let el = lit_with(el, self.id, self.selected || self.disabled, self.radius, fills, self.pad, window, cx);
+        let el = lit_with(el, self.id, self.selected || self.disabled, self.radius, fills, self.pad, press_inset(ICON_BUTTON - 2.0 * self.pad), window, cx);
         let el = el.when_some(gate, pressed_gate);
         let mark = self.tipped.then(|| self.anchor.mark());
         // look-allow: the picture of an icon button is the size the caller gave `IconButton::size`, which is one of the three
@@ -790,6 +835,8 @@ pub struct Chip {
     after: Vec<AnyElement>,
     on: Tone,
     radius: f32,
+    /// How tall it is, which says how far in its face is drawn while it is pressed (`press_inset`).
+    height: f32,
     /// Where it was drawn, for its tooltip, and the words it shows (`widgets::Anchor`); the mark is drawn only when it has one.
     anchor: widgets::Anchor,
     tipped: bool,
@@ -822,6 +869,7 @@ pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, theme: The
         after: Vec::new(),
         on: Tone::Raised,
         radius: RADIUS,
+        height: ICON_BUTTON,
         anchor: widgets::Anchor::default(),
         tipped: false,
     }
@@ -869,6 +917,7 @@ impl Chip {
     pub fn boxed(mut self, height: f32) -> Self {
         self.el = self.el.h(px(height)).rounded(px(design::R_CONTROL));
         self.radius = design::R_CONTROL;
+        self.height = height;
         self
     }
 }
@@ -908,7 +957,7 @@ impl RenderOnce for Chip {
         let words = self.tint.unwrap_or(if self.selected || self.bright { theme.text } else { theme.text_dim });
         // A chevron says that it opens a list, and `selected` that the list is open.
         let gate = (self.chevron && self.tipped).then(|| list_gate(&self.anchor, self.id.clone(), self.selected, window, cx));
-        let el = lit_on(self.el, self.id, self.selected, self.radius, self.on, &theme, window, cx);
+        let el = lit_pressed_on(self.el, self.id, self.selected, self.radius, self.on, self.height, &theme, window, cx);
         el.when_some(gate, pressed_gate)
             .when(self.selected, |el| el.selected_tone(&theme, if self.on == Tone::Raised { Tone::Panel } else { self.on }).children(top_edge(&theme, self.radius)))
             .children(self.icon.map(|icon| glyph(icon, ICON_SMALL, colour)))
@@ -1412,20 +1461,24 @@ pub fn mounting(done: f32) -> (f32, f32) {
 }
 
 /// What comes up over the window (the palette, a sheet) arrives: it fades in, in a moment, in its place. `id` tells it
-/// from the other things that arrive. Where motion is not wanted it is the card as it is.
+/// from the other things that arrive. Where less motion was asked for it fades in and does not rise.
 pub fn arrive(card: Div, id: &'static str) -> AnyElement {
     come_up(card, id, FADE_SHEET, rising)
 }
 
 /// What opens beside the thing that asked for it (a popover, a menu) mounts: quicker and shorter than a sheet arrives. Where motion is
-/// not wanted it is there at once.
+/// not wanted it only fades in, and does not rise.
 pub fn mount<E: Styled + IntoElement + 'static>(card: E, id: &'static str) -> AnyElement {
     come_up(card, id, MOUNT, mounting)
 }
 
 /// What `arrive` and `mount` share: the card fades in and rises, along the way `way` says, over `time`. A card is a `Div` or a `Stateful<Div>`: the probe reads its motion off either.
 fn come_up<E: Styled + IntoElement + 'static>(card: E, id: &'static str, time: Duration, way: fn(f32) -> (f32, f32)) -> AnyElement {
-    widgets::eased(widgets::moves(), card, id, time, move |card, done| {
+    // Less motion keeps the fade and drops the rise: the card comes up clear and stays in its place (b3406).
+    if !widgets::moves() {
+        return widgets::eased(widgets::fades(), card, id, time, move |card, done| card.opacity(way(done).0));
+    }
+    widgets::eased(true, card, id, time, move |card, done| {
         let (clear, below) = way(done);
         card.opacity(clear).mt(px(below))
     })
@@ -2052,6 +2105,8 @@ mod segment_glide;
 // The fill of what is pointed at, eased in and out over the pointer's coming and going (`Surface::eased_hover_tone`).
 mod hover_fade;
 pub use hover_fade::fade_hover;
+// The fill of a pressed button or chip, painted a little smaller than the control by hand, as GPUI lays no box on a fraction of a point (b3417).
+mod press_face;
 #[cfg(test)]
 #[path = "controls/segment_glide_tests.rs"]
 mod segment_glide_tests;
@@ -2110,6 +2165,10 @@ mod page_keys_tests;
 #[cfg(test)]
 #[path = "controls/spoken_choice_tests.rs"]
 mod spoken_choice_tests;
+// A pressed chip or icon button is drawn a little smaller (b3417).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "controls/press_scale_tests.rs"]
+mod press_scale_tests;
 
 /// What the tests of the hit areas ask of a frame: the controls it drew under their names for the scripts (`probe::all`) that are under
 /// `HIT` in a side, as `name: width x height` lines, but the ones that `excused` names, each with the reason that it is not hit with

@@ -51,7 +51,8 @@ fn the_default_rows_are_the_one_line_they_always_were(cx: &mut TestAppContext) {
     let row_h = calm::session_row_height();
     for n in 0..4 {
         let row = boxes[&format!("session-earlier-{n}")];
-        assert!((row[3] - row_h).abs() < 0.5, "row {n} is one line, {row_h} points: {row:?}");
+        // Mended to the new fact (b3719): the box of a session's row is its pitch less the point of room that stands under it.
+        assert!((row[3] + calm::ROW_SPACE - row_h).abs() < 0.5, "row {n} is one line, {row_h} points with its room: {row:?}");
     }
     assert!(!boxes.keys().any(|name| name.starts_with("session-model-")), "no line is drawn: {:?}", boxes.keys());
     assert!(!described(cx, &view).contains("[model line"), "the report of the panel says nothing of a line");
@@ -73,7 +74,8 @@ fn with_the_choice_each_row_has_its_line_inside_it_under_the_title_and_is_taller
     let note_room = super::super::session_note_rows::NOTE_ROOM;
     for (n, row) in rows.iter().enumerate() {
         // The note stands under the row's own box, in the room the list keeps for it (see the spacing below), so a row's box is the same with or without one.
-        assert!((row[3] - (row_h + room)).abs() < 0.5, "row {n} is taller by the room: {row:?}");
+        // Mended to the new fact (b3719): the box is the pitch less the point of room under it.
+        assert!((row[3] + calm::ROW_SPACE - (row_h + room)).abs() < 0.5, "row {n} is taller by the room: {row:?}");
         let line = *boxes.get(&format!("session-model-{n}")).unwrap_or_else(|| panic!("row {n} has its line: {:?}", boxes.keys()));
         assert!(line[1] >= row[1] - 0.5 && line[1] + line[3] <= row[1] + row[3] + 0.5, "the line {line:?} is inside its row {row:?}");
         let title = boxes[&format!("session-title-{n}")];
@@ -91,7 +93,7 @@ fn with_the_choice_each_row_has_its_line_inside_it_under_the_title_and_is_taller
     settle(cx, handle);
     let boxes = spots(cx, handle, "session-");
     for n in 0..4 {
-        assert!((boxes[&format!("session-earlier-{n}")][3] - row_h).abs() < 0.5, "row {n} is one line again");
+        assert!((boxes[&format!("session-earlier-{n}")][3] + calm::ROW_SPACE - row_h).abs() < 0.5, "row {n} is one line again");
     }
     let (second, third) = (boxes["session-earlier-1"], boxes["session-earlier-2"]);
     assert!((third[1] - second[1] - (row_h + note_room)).abs() < 0.5, "the note under the second keeps its room: {second:?} {third:?}");
