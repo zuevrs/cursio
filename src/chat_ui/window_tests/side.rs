@@ -25,6 +25,8 @@ mod hides_mid_answer;
 mod add_to_thread;
 mod fork_from_a_side;
 mod link_in_a_side;
+// The head of the card says that the side may not have the newest words while the Thread works (b2430).
+mod stale_head;
 
 pub(super) type Boxes = std::collections::BTreeMap<String, (f32, f32, f32, f32)>;
 

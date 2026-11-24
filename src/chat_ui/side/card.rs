@@ -22,6 +22,8 @@ const FIELD_LINES: usize = 4;
 
 /// What the head says under the name of the card, in the one place it is said.
 pub(super) const USES: &str = tr_const!("Uses this Thread's context. Nothing is added to it.");
+/// What the head says under that while the Thread beside it is at work (b2430): a side is a fork of the session as the agent holds it, and what the agent is writing may not be in it yet.
+pub(super) const STALE: &str = tr_const!("The Thread is still writing: this side may not have its newest words.");
 /// What the card says to a question that begins with a slash: the side takes words, not the Thread's commands or the agent's.
 pub(super) const NO_COMMANDS: &str = tr_const!("Commands are not run on the side. Ask in words.");
 /// What the card says while a question that was asked before the side was open waits for it (`SideCard::ask`, `send_held`).
@@ -63,6 +65,8 @@ pub(in crate::chat_ui) struct SideCard {
     /// copy is no part of the person's work and is taken away when the side ends (`copies`). None for every other agent.
     copy_of: Option<String>,
     began: Instant,
+    /// Whether the Thread that the card is beside is at work: the head says that the side may lack the newest words while it is (`STALE`). The card is drawn again only when this turns.
+    parent_working: bool,
     /// The questions of the side's agent that were answered with no, by their number.
     refused: HashSet<u64>,
     /// What the card says of what was typed, when it was not sent, or of a door that is shut (`say`).
@@ -123,6 +127,7 @@ impl SideCard {
         cx: &mut Context<Self>,
     ) -> Self {
         let Made { terminal, mark } = made;
+        let parent_working = parent.read(cx).chat().is_some_and(|log| log.working.is_some());
         let view = cx.new(|cx| ChatView::new(terminal.clone(), theme, mono.clone(), true, window, cx));
         // The view of the rows knows the Thread that the side is beside: it is the Thread's field that `Add to the Thread` puts an answer in.
         view.update(cx, |view, _| view.set_beside(parent.clone(), thread));
@@ -142,10 +147,17 @@ impl SideCard {
                 }
             }),
             // The Thread that the card is beside ends, or its pane goes to the agent's own screen: the side ends with it.
-            cx.observe(&parent, |_, parent, cx| {
-                let parent = parent.read(cx);
-                if parent.chat().is_none() || parent.ended().is_some() {
+            cx.observe(&parent, |this, parent, cx| {
+                let (gone, working) = {
+                    let parent = parent.read(cx);
+                    (parent.chat().is_none() || parent.ended().is_some(), parent.chat().is_some_and(|log| log.working.is_some()))
+                };
+                if gone {
                     cx.emit(Closed);
+                }
+                if working != this.parent_working {
+                    this.parent_working = working;
+                    cx.notify();
                 }
             }),
             // Return asks; Shift and Return begin another line.
@@ -185,6 +197,7 @@ impl SideCard {
             details_open: false,
             copy_of: (plan.card.id == crate::vendors::VendorId::Omp).then(|| plan.session.clone()),
             began: Instant::now(),
+            parent_working,
             refused: HashSet::new(),
             said: None,
             waiting_since: None,
@@ -755,7 +768,9 @@ impl Render for SideCard {
             )),
         );
         let uses = named(anatomy::sub(theme.text_dim).child(tr!(USES)), || "chat-side-uses".to_string());
-        let title = named(anatomy::head(&theme, tr!("Ask on the side"), [uses]), || "chat-side-title".to_string());
+        // While the Thread works, a line under it says that the side may not have what the agent is writing (b2430).
+        let stale = self.parent_working.then(|| named(anatomy::sub(theme.text_dim).child(tr!(STALE)), || "chat-side-stale".to_string()));
+        let title = named(anatomy::head(&theme, tr!("Ask on the side"), [uses].into_iter().chain(stale)), || "chat-side-title".to_string());
         // The agent's own mark, while an answer is on its way: it breathes as a working dot does (and sits still where motion is not wanted), so that the
         // head of the card says who works. At rest the head has the two lines and the close button, as it had.
         let mark = busy.then(|| {
