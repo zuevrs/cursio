@@ -1548,6 +1548,10 @@ pub struct TerminalConfig {
     pub selection_bg: Option<ColourSetting>,
     /// The colour of selected text, `"#rrggbb"`; none keeps each cell's own. A colour that does not read on the fill is not used.
     pub selection_fg: Option<ColourSetting>,
+    /// Whether a selection takes the colours of the cells it covers (`selection_look`): the fill is the colour of each cell's text and the text is the colour
+    /// the cell stands on, as reverse video does it. A colour of the person's own (`selection_bg`, `selection_fg`) is kept for its part, and a cell where the
+    /// reversed pair would not read has the look's own selection. Off, the look's own selection is drawn, as it always was.
+    pub selection_reverse: bool,
     /// Which Option key is Alt (`OptionKey`), as `option_as_meta` says it in a word; `auto` where the file does not say. `option_as_meta` above stays the
     /// old yes or no (false for `special`), and `option()` is what a pane goes by.
     #[serde(skip)]
@@ -1761,6 +1765,7 @@ impl Default for TerminalConfig {
             selection_round: false,
             selection_bg: None,
             selection_fg: None,
+            selection_reverse: false,
             option_key: OptionKey::Auto,
             cursor_blink_speed: CursorBlinkSpeed::Normal,
             cursor_blink_interval: BLINK_USUAL_MS,
@@ -7102,6 +7107,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # read on the fill (2.5 to 1); Settings says so beside the field.
 # selection_bg = "#264f78"
 # selection_fg = "#ffffff"
+# Whether a selection is drawn in the colours of the cells under it: the fill is
+# the colour of each cell's text and the text is the colour that cell stands on,
+# the way reverse video does it. A colour given above is kept for its part, and
+# a cell where the reversed pair would not read has the look's own selection.
+# selection_reverse = false
 # Whether colours 16 to 255 of a program's 256-colour palette are made from the look in use, as Ghostty's
 # palette-generate makes them: the cube is a blend of the look's ground, its six colours and its text, and the
 # greys go from the ground to the text. Off keeps xterm's fixed colours. The sixteen of ANSI and a program's

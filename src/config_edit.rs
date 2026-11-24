@@ -487,6 +487,8 @@ pub enum Pick {
     SelectionBg(Option<config::ColourSetting>),
     /// The colour of selected text (`terminal.selection_fg`), as the fill's.
     SelectionFg(Option<config::ColourSetting>),
+    /// Whether a selection takes the cells' own colours, each cell reversed (`terminal.selection_reverse`: off unless the file says on).
+    SelectionReverse(bool),
     /// The look that `theme = "auto"` wears while the system is light (`theme_light`); `auto` takes the key out, which is Cursio's own look.
     ThemeLight(config::ThemeChoice),
     /// The same for a dark system (`theme_dark`).
@@ -1203,6 +1205,7 @@ impl Pick {
             Pick::SelectionBg(None) => vec![Change::Unset { table: "terminal", key: "selection_bg" }],
             Pick::SelectionFg(Some(colour)) => one("terminal", "selection_fg", Setting::Text(colour.hex())),
             Pick::SelectionFg(None) => vec![Change::Unset { table: "terminal", key: "selection_fg" }],
+            Pick::SelectionReverse(on) => one("terminal", "selection_reverse", Setting::Bool(*on)),
             Pick::ThemeLight(config::ThemeChoice::Auto) => vec![Change::Unset { table: "", key: "theme_light" }],
             Pick::ThemeLight(choice) => one("", "theme_light", Setting::Text(choice.word().to_string())),
             Pick::ThemeDark(config::ThemeChoice::Auto) => vec![Change::Unset { table: "", key: "theme_dark" }],

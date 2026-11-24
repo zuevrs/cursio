@@ -4975,6 +4975,7 @@ impl SettingsView {
                 (tr!("Extended palette in light themes"), tr!(terminal_page::EXTENDED_PALETTE_LIGHT.0).to_string(), terminal_page::EXTENDED_PALETTE_LIGHT.1, None),
                 (tr!("Use Display P3"), tr!(terminal_page::DISPLAY_P3.0).to_string(), terminal_page::DISPLAY_P3.1, None),
                 (tr!("Round selection corners"), selection_rows::SELECTION_ROUND.0.to_string(), selection_rows::SELECTION_ROUND.1, None),
+                (tr!("Reversed selection"), tr!(selection_rows::SELECTION_REVERSE_ABOUT).to_string(), selection_rows::SELECTION_REVERSE_WORDS, None),
                 (tr!("Selection colours"), String::new(), selection_rows::SELECTION_COLOURS_WORDS, None),
                 (tr!("Keep panes even"), pane_rows::AUTOBALANCE.0.to_string(), pane_rows::AUTOBALANCE.1, None),
                 (tr!("Pane buttons at rest"), tr!(pane_rows::PANE_BUTTONS_REST_ABOUT).to_string(), pane_rows::PANE_BUTTONS_REST_WORDS, None),

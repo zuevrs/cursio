@@ -12,6 +12,12 @@ pub(super) const SELECTION_ROUND: (&str, &str) = (
     "selection round rounded corners highlight selected text copy terminal pane square outline",
 );
 
+/// What the row `Reversed selection` says under its title (`selection_reverse`, b3361), one sentence with no full stop, and what a search for it goes by: the page's row and the
+/// search's table share them. The selection is drawn in the colours of the cells under it, each cell reversed, where a colour of the person's own (the two fields below) is not given.
+pub(super) const SELECTION_REVERSE_ABOUT: &str = tr_const!("The fill is the colour of the text and the text is the colour behind it");
+pub(super) const SELECTION_REVERSE_WORDS: &str =
+    "selection reverse reversed invert swap colours colors cell cells text fill ground background highlight selected terminal pane reverse video";
+
 /// The words a search for the colours goes by.
 pub(super) const SELECTION_COLOURS_WORDS: &str =
     "selection colours colour color fill background text foreground highlight selected hex rrggbb contrast read terminal pane look own";
@@ -56,9 +62,11 @@ impl SettingsView {
     /// The Selection rows: round corners and the two colours.
     pub(super) fn selection_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let round = self.switch("selection-round", self.config.terminal.selection_round, Pick::SelectionRound, cx);
+        let reverse = self.switch("selection-reverse", self.config.terminal.selection_reverse, Pick::SelectionReverse, cx);
         vec![
             Item::Heading("Selection"),
             self.row("Round selection corners", SELECTION_ROUND.0, SELECTION_ROUND.1, round),
+            self.row(tr!("Reversed selection"), tr!(SELECTION_REVERSE_ABOUT), SELECTION_REVERSE_WORDS, reverse),
             Item::Block {
                 label: "Selection colours",
                 words: SELECTION_COLOURS_WORDS,
@@ -71,12 +79,17 @@ impl SettingsView {
     pub(super) fn describe_selection(&self) -> String {
         let terminal = &self.config.terminal;
         let colour = |colour: Option<config::ColourSetting>, own: &str| colour.map(config::ColourSetting::hex).unwrap_or_else(|| own.to_string());
-        format!(
+        let mut said = format!(
             "  selection: corners {}, fill {}, text {}\n",
             if terminal.selection_round { "round" } else { "square" },
             colour(terminal.selection_bg, "the look's own"),
-            colour(terminal.selection_fg, "the cells' own")
-        )
+            colour(terminal.selection_fg, "the cells' own"),
+        );
+        // The line above is the one that a script reads, as it always was; a file that reverses the selection adds a line of its own, so that no script that reads the first has to know.
+        if terminal.selection_reverse {
+            said.push_str("  selection: reversed\n");
+        }
+        said
     }
 
     /// The fields of the two colours, what is said under each, and the buttons.
