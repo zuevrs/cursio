@@ -170,8 +170,8 @@ pub(super) fn resize(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle,
 pub(super) struct Edges {
     pub(super) card: String,
     pub(super) rect: Rect,
-    /// The ground between the side of the card and the next thing there. Where the ground runs on to the window's edge and a list stands there, the list's own width is
-    /// not counted (it is `list` below), so 0 is a card that is flush with the list, and 8 is the gutter.
+    /// The ground between the side of the card and the next thing there. Where the ground runs on to the window's edge, or to a row of the list inside its column, and a list
+    /// stands there, the list's own width is not counted (it is `list` below), so 0 is a card that is flush with the list, and 8 is the gutter.
     pub(super) ring: [f32; 4],
     /// Whether the ground on that side runs on to the window's own edge (a ring that is open at that side).
     pub(super) to_window: [bool; 4],
@@ -307,7 +307,14 @@ fn read_card(seen: &Picture, ground: [f32; 4], card: &str, rect: Rect, top: f32,
         } else {
             ground_run(seen, ground, from, toward, limit.max(0.0))
         };
-        to_window[ix] = run >= limit - SAME;
+        // A row of the list is no ground, but it stands in the list's column, which is ground too (below): what stops the run there is the list's own furniture and not a neighbour of
+        // the card, and the rim that the rows keep inside the column (`sidebar::INSET`, which is Rex Beta's 10 and no gutter) is not the gutter that the card keeps.
+        let in_the_list = match ix {
+            1 => list.1 > 0.0 && from.0 + run > width - list.1 + SAME,
+            3 => list.0 > 0.0 && from.0 - run < list.0 - SAME,
+            _ => false,
+        };
+        to_window[ix] = run >= limit - SAME || in_the_list;
         ring[ix] = run;
     }
     // A list that stands at the left or the right is ground too: what is left of the run is the ring proper.
