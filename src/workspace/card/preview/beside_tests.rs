@@ -356,3 +356,78 @@ fn a_path_pressed_in_a_tool_row_opens_the_file_beside_the_thread_without_opening
         over.of
     );
 }
+
+/// What a test that stands the panes on a sheet holds while it runs: the look is a flag of the thread that draws, and it goes back to cards when the test ends.
+struct OnASheet;
+
+impl Drop for OnASheet {
+    fn drop(&mut self) {
+        crate::design::sheet::set_surface(crate::config::PaneSurface::Cards);
+    }
+}
+
+/// Which corners of a card are round, clockwise from the top left.
+fn round_corners(radii: crate::design::continuous::Radii) -> [bool; 4] {
+    [radii.top_left > 0.0, radii.top_right > 0.0, radii.bottom_right > 0.0, radii.bottom_left > 0.0]
+}
+
+#[gpui_kit::test]
+fn on_a_sheet_the_ring_of_a_pane_and_the_file_beside_its_thread_follow_the_sheet_and_on_cards_they_are_round_at_all_four_with_the_gap_of_cards(cx: &mut TestAppContext) {
+    use crate::workspace::sheet_look::Shape;
+    for on_a_sheet in [false, true] {
+        let opened = open(cx, (1320.0, 900.0), &[1, 2], &[2]);
+        let _back = OnASheet;
+        if on_a_sheet {
+            step(cx, &opened, |ws, _, cx| {
+                let mut config = ws.config.clone();
+                config.pane_surface = crate::config::PaneSurface::Sheet;
+                ws.apply_config(&config, cx);
+            });
+        }
+        let view = opened.2.clone();
+        let look = if on_a_sheet { "sheet" } else { "cards" };
+        let alone = step(cx, &opened, nothing);
+        let (above, below) = (alone.pane(1), alone.pane(2));
+        let whole = view.read_with(cx, |ws, _| ws.card_radii(2));
+        let mut wrong: Vec<String> = Vec::new();
+
+        // The ring of a pane lies on the edge of its card: round at the corners where the card is round, square where it is square, and never rounder than the card.
+        for pane in [1, 2] {
+            let (card, ring) = view.read_with(cx, |ws, _| (ws.card_radii(pane), ws.ring_radii(pane)));
+            if round_corners(ring) != round_corners(card) {
+                wrong.push(format!("{look}: the ring of pane {pane} is round at {:?} and its card at {:?}", round_corners(ring), round_corners(card)));
+            }
+            if ring.top_left > card.top_left || ring.top_right > card.top_right || ring.bottom_right > card.bottom_right || ring.bottom_left > card.bottom_left {
+                wrong.push(format!("{look}: the ring of pane {pane} is rounder than its card: {ring:?} of {card:?}"));
+            }
+        }
+
+        // The file beside the Thread: the two are as far apart as two panes of the tab are, and together they wear the corners that the pane wore alone.
+        let beside = ask(cx, &opened, 2, "a.rs");
+        let seen = beside.seen.expect("a Thread that has the room reads the file beside it");
+        let (apart, panes_apart) = (seen.file.x - seen.thread.right(), below.y - above.bottom());
+        if (apart - panes_apart).abs() > 0.01 {
+            wrong.push(format!("{look}: the Thread and the file are {apart} apart and two panes of the tab {panes_apart}"));
+        }
+        let (thread, file) = view.read_with(cx, |ws, _| (ws.card_radii(2), ws.preview_shape(seen.file)));
+        if on_a_sheet {
+            if (thread.top_left, thread.bottom_left) != (whole.top_left, whole.bottom_left) || (file.radii.top_right, file.radii.bottom_right) != (whole.top_right, whole.bottom_right) {
+                wrong.push(format!("sheet: the Thread keeps the left corners of the pane and the file its right ones: {thread:?} and {:?} of {whole:?}", file.radii));
+            }
+            if (thread.top_right, thread.bottom_right, file.radii.top_left, file.radii.bottom_left) != (0.0, 0.0, 0.0, 0.0) {
+                wrong.push(format!("sheet: a corner is round where the Thread and the file meet: {thread:?} and {:?}", file.radii));
+            }
+            if file.alone {
+                wrong.push("sheet: the file has a line and a lift of its own, which a pane of a sheet has not".to_string());
+            }
+        } else if file != Shape::CARD || thread != whole {
+            wrong.push(format!("cards: the file is a card of its own, round at all four, as the Thread is: {file:?} and {thread:?}"));
+        }
+        // A file that covers the panes and is not beside a Thread is a card of the window on a sheet as well.
+        let covering = view.read_with(cx, |ws, _| ws.preview_shape(Rect::new(0.0, 0.0, 300.0, 300.0)));
+        if covering != Shape::CARD {
+            wrong.push(format!("{look}: a file that covers the panes is a card of its own: {covering:?}"));
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+}

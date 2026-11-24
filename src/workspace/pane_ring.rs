@@ -42,24 +42,30 @@ pub(super) fn ring_status(look: rail::Look, unseen: bool, limit: bool) -> Option
     crate::notify::marks::status_of_stop(look, true, limit).filter(|status| *status != Status::Working)
 }
 
-/// The outline of a rectangle `w` by `h` with the continuous corners of radius `r` that the card has (`design::continuous`), as the points of a line that goes clockwise
-/// from the end of its top left corner round to the same point: it is closed (the last point is the first). Sizes that are not finite or are not room for a line give
-/// nothing, and a radius that does not fit is made to.
-fn outline(w: f32, h: f32, r: f32) -> Vec<(f32, f32)> {
-    if !(w.is_finite() && h.is_finite() && r.is_finite()) || w < 1.0 || h < 1.0 {
+/// The outline of a rectangle `w` by `h` with the continuous corners of `radii` that the card has (`design::continuous`; a corner that has none is sharp), as the points of
+/// a line that goes clockwise from the end of its top left corner round to the same point: it is closed (the last point is the first). Sizes that are not finite or are not
+/// room for a line give nothing, and a radius that does not fit is made to.
+fn outline(w: f32, h: f32, radii: Radii) -> Vec<(f32, f32)> {
+    if !(w.is_finite() && h.is_finite()) || w < 1.0 || h < 1.0 {
         return Vec::new();
     }
-    let mut points = continuous::outline(Area::new(0.0, 0.0, w, h), Radii::all(r));
+    let mut points = continuous::outline(Area::new(0.0, 0.0, w, h), radii);
     if let Some(&first) = points.first() {
         points.push(first);
     }
     points
 }
 
+/// `trace_round` for a card that is round at all four corners by `r`.
+#[cfg(test)]
+pub(super) fn trace(w: f32, h: f32, r: f32, drawn: f32) -> Vec<(f32, f32)> {
+    trace_round(w, h, Radii::all(r), drawn)
+}
+
 /// The part of the ring that is drawn when `drawn` (0 to 1) of its way round is: the points of the outline from its start, the last of them where
 /// the way ends. Nothing for 0 (and for what is not a number), the closed outline for 1 and for more.
-pub(super) fn trace(w: f32, h: f32, r: f32, drawn: f32) -> Vec<(f32, f32)> {
-    let all = outline(w, h, r);
+pub(super) fn trace_round(w: f32, h: f32, radii: Radii, drawn: f32) -> Vec<(f32, f32)> {
+    let all = outline(w, h, radii);
     let drawn = if drawn.is_nan() { 0.0 } else { drawn.clamp(0.0, 1.0) };
     if all.len() < 2 || drawn <= 0.0 {
         return Vec::new();
@@ -191,10 +197,10 @@ pub(super) fn last_frame() -> Vec<Shape> {
     LAST_FRAME.with(|last| last.borrow().clone())
 }
 
-/// Paints the ring of `shape` inside `bounds`, the pane's rectangle.
-fn paint(bounds: Bounds<Pixels>, shape: Shape, colour: Hsla, window: &mut Window) {
+/// Paints the ring of `shape` inside `bounds`, the pane's rectangle, round at the corners `radii` (those of the ring, `Workspace::ring_radii`).
+fn paint(bounds: Bounds<Pixels>, shape: Shape, colour: Hsla, radii: Radii, window: &mut Window) {
     let (w, h) = (f32::from(bounds.size.width) - 2.0 * INSET, f32::from(bounds.size.height) - 2.0 * INSET);
-    let mut points = trace(w, h, CARD_RADIUS - INSET, shape.drawn);
+    let mut points = trace_round(w, h, radii, shape.drawn);
     let whole = shape.drawn >= 1.0;
     if whole {
         // The closed outline ends where it begins, and the path is closed by saying so, so that the line has no loose end there.
@@ -221,6 +227,12 @@ fn paint(bounds: Bounds<Pixels>, shape: Shape, colour: Hsla, window: &mut Window
 }
 
 impl Workspace {
+    /// The corners of the ring of the pane `id`: those of its card (`card_radii`: round at all four, or on a sheet only at the corners that are the sheet's), each less by the point
+    /// that the line lies inside the card's edge, so that the ring is on the card's own edge and bends where the card does.
+    pub(super) fn ring_radii(&self, id: PaneId) -> Radii {
+        self.card_radii(id).less(INSET)
+    }
+
     /// The panes that are to wear a ring: an agent's, with its turn ended and not looked at (`Pane::attention`), in the mark that the rail gives it.
     /// A shell that rang is not an agent that finished, and has none. The panes of every tab are looked at, so that a ring that comes while its tab
     /// is behind another is there, whole, when the tab comes to the front.
@@ -265,6 +277,7 @@ impl Workspace {
                 let rect = panes.iter().find(|(id, _)| *id == shape.pane)?.1;
                 let colour = shape.status.colour(theme).opacity(shape.clear);
                 let pane = shape.pane;
+                let radii = self.ring_radii(pane);
                 // No id and no listener: the ring has no hit box, and a press on it is a press on the pane.
                 let ring = div()
                     .absolute()
@@ -272,7 +285,7 @@ impl Workspace {
                     .top(px(rect.y))
                     .w(px(rect.w))
                     .h(px(rect.h))
-                    .child(canvas(|_, _, _| {}, move |bounds, (), window, _| paint(bounds, shape, colour, window)).absolute().size_full());
+                    .child(canvas(|_, _, _| {}, move |bounds, (), window, _| paint(bounds, shape, colour, radii, window)).absolute().size_full());
                 Some(probe::named(ring, move || format!("pane-done-ring-{pane}")).into_any_element())
             })
             .collect()

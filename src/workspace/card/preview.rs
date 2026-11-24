@@ -1641,6 +1641,10 @@ impl Workspace {
         // The bar that asks for a line, when it is open (`go_to`): a row of its own under the head.
         let go_bar = self.preview_go_to_bar(cx);
         let find_bar = self.page_find_bar(cx);
+        // With its line and its lift and round at all four corners, or, read beside a Thread on a sheet, with the corners that are the sheet's and neither of its own (`preview_shape`).
+        let shape = self.preview_shape(area);
+        let file_card = widgets::card_of(theme, crate::design::CARD);
+        let file_card = if shape.alone { file_card } else { crate::workspace::sheet_look::rounded_by(file_card, shape.radii).shadow(Vec::new()) };
         div()
             .id("preview")
             .absolute()
@@ -1655,7 +1659,7 @@ impl Workspace {
             .on_action(cx.listener(|this, _: &crate::actions::SelectAllText, _, cx| this.preview_select_all(cx)))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.preview_key(event, window, cx)))
             .child(widgets::arrive(
-                widgets::card_of(theme, crate::design::CARD).size_full().flex().flex_col().child(header).children(go_bar).children(find_bar).children(lines_find_bar).children(note).children(not_pdf).children(at_line).child(body),
+                file_card.size_full().flex().flex_col().child(header).children(go_bar).children(find_bar).children(lines_find_bar).children(note).children(not_pdf).children(at_line).child(body),
                 "preview-card",
             ))
             .into_any_element()
