@@ -1373,12 +1373,12 @@ mod branch_picker_key_tests;
 // The listening strip over a Thread's field follows dictation in the Thread that has the keyboard and in no other (`b3286`, `dictation_bar`).
 #[cfg(all(test, feature = "offscreen"))]
 mod dictation_bar_window_tests;
-// The order that the list stands its projects in (`project_order`: by hand, the one worked in last first, or the newest folder first).
-#[cfg(all(test, feature = "offscreen"))]
-mod project_order_tests;
 // What is dictated goes to the field of the Thread that is in front, and to the terminal of any other pane (`b3844`, `b3888`, `dictate`).
 #[cfg(all(test, feature = "offscreen"))]
 mod dictate_thread_window_tests;
+// The order that the list stands its projects in (`project_order`: by hand, the one worked in last first, or the newest folder first).
+#[cfg(all(test, feature = "offscreen"))]
+mod project_order_tests;
 // The faces of a pane at `font.bold_italic`: the ones the word names when the setting moves while the window is open, and both when it goes back.
 #[cfg(all(test, feature = "offscreen"))]
 mod font_bold_italic_window_tests;
@@ -1398,12 +1398,12 @@ mod tab_announce_tests;
 mod tab_words;
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_words_tests;
-// The window's own half of the plugins that are Luau code (b2711): started from this computer's folders, drawn as a program's chips and screens are, and no code of another Computer.
-mod luau_half;
-#[cfg(all(test, feature = "offscreen"))]
 // The room for that word is the width of the title and not the count of its letters (b3918).
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_words_room_tests;
+// The window's own half of the plugins that are Luau code (b2711): started from this computer's folders, drawn as a program's chips and screens are, and no code of another Computer.
+mod luau_half;
+#[cfg(all(test, feature = "offscreen"))]
 mod luau_half_window_tests;
 // The questions that plugins ask the person (`ui.input`, `ui.pick`, b2918): drawn in the one search, answered once for all the windows, and closed on the others.
 mod plugin_prompt;
@@ -1490,15 +1490,15 @@ mod list_gap_tests;
 // The hole in a window: a tab carried over the list, what the rows do and where a drop lands (`b3346`).
 #[cfg(all(test, feature = "offscreen"))]
 mod list_gap_window_tests;
+// A block of rows that are not neighbours is taken up: the rows between them glide to the one hole and do not jump at the pick-up (`b3999`).
+#[cfg(all(test, feature = "offscreen"))]
+mod list_gap_block_window_tests;
 // The tabs that are carried as one block over the strip: the one gap, the drop, the choice that stays (`b3347`).
 #[cfg(all(test, feature = "offscreen"))]
 mod block_drag_window_tests;
 // The tabs by when they were in front, and the key that is held over them (b3647, b3648), and the key of Go to recent tab (b3540).
 mod recent_tabs;
 #[cfg(all(test, feature = "offscreen"))]
-// A block of rows that are not neighbours is taken up: the rows between them glide to the one hole and do not jump at the pick-up (`b3999`).
-#[cfg(all(test, feature = "offscreen"))]
-mod list_gap_block_window_tests;
 mod recent_tabs_tests;
 // Control-R and Control-Shift-R in the list of recent paths, and Control-R left to the pane everywhere else (b3651).
 #[cfg(all(test, feature = "offscreen"))]
