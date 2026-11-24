@@ -240,6 +240,11 @@ pub static ENTRIES: &[Entry] = &[
     keys("archive-session", &[at(CHAT, &["alt-shift-e"])]),
     // Control-Shift-U is the Terminal's copy of the last output, so Alt-Shift-U (no Control with Alt and a letter).
     keys("install-update-when-idle", &[at(WORKSPACE, &["alt-shift-u"])]),
+    // The four ways back to a pane that had the keyboard: each Mac chord has Command in it, and the letters R and B with Control are a program's in a pane.
+    no_key("go-to-recent-pane", tr_const!("its Mac chord has Command in it, and a chord that Cursio took by itself on Windows could be one that a program in a pane wants")),
+    no_key("go-to-recent-pane-in-tab", tr_const!("its Mac chord has Command in it, and a chord that Cursio took by itself on Windows could be one that a program in a pane wants")),
+    no_key("focus-back-in-window", tr_const!("its Mac chord has Command in it, and a chord that Cursio took by itself on Windows could be one that a program in a pane wants")),
+    no_key("focus-back-in-tab", tr_const!("its Mac chord has Command in it, and a chord that Cursio took by itself on Windows could be one that a program in a pane wants")),
 ];
 
 /// What Windows does with the command that has this id.

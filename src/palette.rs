@@ -667,6 +667,20 @@ pub enum Command {
     /// Puts the link to the file that is looked at, on the page of the host that keeps the project's remote, on the clipboard, with the lines that are picked in it (Cursor's `copyRemoteFileLink`). It
     /// is listed while a file of this computer is looked at. A project with no remote, a host that has no way of writing a link here and a file that the remote does not have say so in its place.
     CopyRemoteLink,
+    /// Takes the keyboard to the pane that had it before this one, in any tab of the window (Rex's `pane.focus_recent`): a second press is back where the first began. It is listed
+    /// while there is such a pane (`workspace/pane_trail.rs`). Its key is Control-Command-R.
+    GoToRecentPane,
+    /// The same among the panes of the tab in front (Rex's `pane.focus_recent.in_tab`). Its key is Shift-Control-Command-R.
+    GoToRecentPaneInTab,
+    /// Takes the keyboard one pane further back through the panes that had it, in any tab, for each press (Rex's `pane.focus_back.in_session`, whose session is the window here).
+    /// Its key is Control-Command-B.
+    FocusBackInWindow,
+    /// The same among the panes of the tab in front (Rex's `pane.focus_back.in_tab`). Its key is Shift-Control-Command-B.
+    FocusBackInTab,
+    /// Asks for the name of the pane that has the keyboard, in a card under its head (`workspace/pane_names.rs`; Rex's `Rename Pane…`). It is listed where there is a pane to name, and has no key of its own.
+    RenamePane,
+    /// Makes the terminal of the pane that has the keyboard new: the screen and the lines above it, the modes and the scrolling region (`workspace/pane_reset.rs`; Rex's `Reset Terminal`). It has no key of its own.
+    ResetTerminal,
 }
 
 impl Command {
@@ -909,6 +923,12 @@ impl Command {
         Command::GoToLine,
         Command::ToggleGitBlame,
         Command::CopyRemoteLink,
+        Command::GoToRecentPane,
+        Command::GoToRecentPaneInTab,
+        Command::FocusBackInWindow,
+        Command::FocusBackInTab,
+        Command::RenamePane,
+        Command::ResetTerminal,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1155,6 +1175,12 @@ impl Command {
             Command::GoToLine => tr_const!("Go to line"),
             Command::ToggleGitBlame => tr_const!("Show git blame"),
             Command::CopyRemoteLink => tr_const!("Copy remote URL"),
+            Command::GoToRecentPane => tr_const!("Go to recent pane"),
+            Command::GoToRecentPaneInTab => tr_const!("Go to recent pane in tab"),
+            Command::FocusBackInWindow => tr_const!("Focus back in window"),
+            Command::FocusBackInTab => tr_const!("Focus back in tab"),
+            Command::RenamePane => tr_const!("Rename pane\u{2026}"),
+            Command::ResetTerminal => tr_const!("Reset terminal"),
         }
     }
 
@@ -1250,6 +1276,10 @@ impl Command {
             Command::SplitDown => "split-down",
             Command::SplitLeft => "split-left",
             Command::SplitUp => "split-up",
+            Command::GoToRecentPane => "go-to-recent-pane",
+            Command::GoToRecentPaneInTab => "go-to-recent-pane-in-tab",
+            Command::FocusBackInWindow => "focus-back-in-window",
+            Command::FocusBackInTab => "focus-back-in-tab",
             Command::ClosePane => "close-pane",
             Command::CloseTab => "close-tab",
             Command::PinTab | Command::UnpinTab => "pin-tab",
@@ -1450,6 +1480,8 @@ impl Command {
             | Command::CloseOtherPanes
             | Command::ToggleGitBlame
             | Command::CopyRemoteLink
+            | Command::RenamePane
+            | Command::ResetTerminal
             | Command::RestartShell => return None,
             Command::ToggleFullScreen => "toggle-full-screen",
             Command::ZenMode => "zen-mode",
@@ -1812,6 +1844,12 @@ impl Command {
             Command::GoToLine => tr_const!("line number jump goto go to row file text scroll find position"),
             Command::ToggleGitBlame => tr_const!("toggle blame annotate who wrote author gutter column line commit show hide"),
             Command::CopyRemoteLink => tr_const!("remote url link permalink share web page github gitlab bitbucket file line copy address"),
+            Command::GoToRecentPane => tr_const!("focus recent previous last toggle alternate swap switch back return pane any tab window"),
+            Command::GoToRecentPaneInTab => tr_const!("focus recent previous last toggle alternate swap switch back return pane this tab"),
+            Command::FocusBackInWindow => tr_const!("focus back history walk step undo previous earlier older pane any tab window session"),
+            Command::FocusBackInTab => tr_const!("focus back history walk step undo previous earlier older pane this tab"),
+            Command::RenamePane => tr_const!("rename pane name title label call head tab window"),
+            Command::ResetTerminal => tr_const!("reset terminal reinitialize garbled broken stuck mouse mode escape screen state scrollback clean new"),
         }
     }
 }

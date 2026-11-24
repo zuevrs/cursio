@@ -28,7 +28,8 @@ use crate::palette::Command;
 /// Install update when idle (b3538) came with its key, Option-Shift-Command-U, and stands last here for the same reason: 80 + 1 = 81.
 /// The one more, Open the branch picker (Option-Command-period, the list of branches of the Changes panel), came with its key the same way, so the pin is mended to that new fact.
 /// And Go to line (Control-G, the bar that asks for a line of the file in the viewer) came with its key too.
-const OLD: [(Command, &str); 83] = [
+/// The four ways back to a pane that had the keyboard (Go to recent pane and Focus back, in the window and in the tab) came with their keys too and are the last four of all: 83 + 4 = 87.
+const OLD: [(Command, &str); 87] = [
     (Command::NewTab, "⌘T"),
     (Command::SplitRight, "⌘D"),
     (Command::SplitDown, "⇧⌘D"),
@@ -112,6 +113,10 @@ const OLD: [(Command, &str); 83] = [
     (Command::GlanceAtBar, "⌥⌘B"),
     (Command::GlanceAtHeads, "⌥⇧⌘T"),
     (Command::InstallUpdateWhenIdle, "⌥⇧⌘U"),
+    (Command::GoToRecentPane, "⌃⌘R"),
+    (Command::GoToRecentPaneInTab, "⌃⇧⌘R"),
+    (Command::FocusBackInWindow, "⌃⌘B"),
+    (Command::FocusBackInTab, "⌃⇧⌘B"),
 ];
 
 #[test]

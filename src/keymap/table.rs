@@ -349,6 +349,12 @@ pub static ROWS: &[Row] = &[
     row("archive-session", "Archive session", Group::GoTo, || Box::new(ArchiveSession), &[at(CHAT, &["cmd-shift-e"])]),
     // The update that waits is installed as soon as no agent of the window is at work (`workspace/update_window.rs`, b3538; Rex's `client.update.accept_when_idle` is the same chord).
     row("install-update-when-idle", tr_const!("Install update when idle"), Group::App, || Box::new(InstallUpdateWhenIdle), &[at(WORKSPACE, &["alt-cmd-shift-u"])]),
+    // The panes that had the keyboard, newest first (`workspace/pane_trail.rs`): Go to recent pane toggles between the last two, Focus back walks further for each press; each in the window
+    // and in the tab. Rex's export names the four commands and gives no chords, so these are four that are free, Control-Command with R for "recent" and B for "back" and Shift for the tab.
+    row("go-to-recent-pane", tr_const!("Go to recent pane"), Group::Panes, || Box::new(GoToRecentPane), &[at(WORKSPACE, &["ctrl-cmd-r"])]),
+    row("go-to-recent-pane-in-tab", tr_const!("Go to recent pane in tab"), Group::Panes, || Box::new(GoToRecentPaneInTab), &[at(WORKSPACE, &["ctrl-cmd-shift-r"])]),
+    row("focus-back-in-window", tr_const!("Focus back in window"), Group::Panes, || Box::new(FocusBackInWindow), &[at(WORKSPACE, &["ctrl-cmd-b"])]),
+    row("focus-back-in-tab", tr_const!("Focus back in tab"), Group::Panes, || Box::new(FocusBackInTab), &[at(WORKSPACE, &["ctrl-cmd-shift-b"])]),
 ];
 
 /// The contexts that keep Tab for themselves: the window root binds Tab and Shift-Tab to move the focus, and a terminal needs them as plain keys,

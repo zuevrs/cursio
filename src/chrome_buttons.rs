@@ -38,18 +38,26 @@ pub struct Button {
     pub calm_hidden: bool,
     /// The keymap row whose key does the same, for the line of a menu (`keymap::live::shown`); empty when it has none.
     pub key: &'static str,
+    /// A tool that is OFF until a person turns it on, the other way round from the rest: a list of the file turns it on with `+` and its id (`TURNED_ON`), and no other list,
+    /// the calm set or a window that a script drives has it. Customize View has its row like any other, and a list that hides nothing hides nothing of it.
+    pub opt_in: bool,
 }
 
 const fn bar(id: &'static str, words: &'static str, key: &'static str, calm_hidden: bool) -> Button {
-    Button { id, words, place: Place::Bar, hideable: true, calm_hidden, key }
+    Button { id, words, place: Place::Bar, hideable: true, calm_hidden, key, opt_in: false }
 }
 
 const fn pane(id: &'static str, words: &'static str, key: &'static str, calm_hidden: bool) -> Button {
-    Button { id, words, place: Place::Pane, hideable: true, calm_hidden, key }
+    Button { id, words, place: Place::Pane, hideable: true, calm_hidden, key, opt_in: false }
+}
+
+/// A tool of a pane's head that is off until a person turns it on (`Button::opt_in`).
+const fn tool(id: &'static str, words: &'static str, key: &'static str) -> Button {
+    Button { id, words, place: Place::Pane, hideable: true, calm_hidden: false, key, opt_in: true }
 }
 
 const fn fixed(id: &'static str, words: &'static str, place: Place) -> Button {
-    Button { id, words, place, hideable: false, calm_hidden: false, key: "" }
+    Button { id, words, place, hideable: false, calm_hidden: false, key: "", opt_in: false }
 }
 
 /// Every button the model knows, in the order a list shows them (the bar's from the left, then the head's).
@@ -80,6 +88,9 @@ pub const BUTTONS: &[Button] = &[
     pane("pane-split-down", tr_const!("Split down"), "split-down", true),
     pane("pane-float", tr_const!("Picture in picture"), "pop-out-pane", true),
     pane("pane-switch", tr_const!("Switch Thread and Terminal"), "switch-form", true),
+    // The tools that are off until a person turns them on (`Button::opt_in`): the pencil that names the pane, and the one that makes a Terminal new.
+    tool("pane-rename", tr_const!("Rename pane"), ""),
+    tool("pane-reset", tr_const!("Reset terminal"), ""),
     fixed("pane-move", tr_const!("More"), Place::Pane),
     fixed("pane-close", tr_const!("Close pane"), Place::Pane),
 ];
@@ -87,6 +98,9 @@ pub const BUTTONS: &[Button] = &[
 /// What the probe name of a plugin's button in a head begins with (`ButtonView::pane_probe`): its id is `pane-plugin-PLUGIN-ACTION`, and
 /// a person may hide it like the head's own, though the plugin may not be running now.
 pub const PLUGIN_BUTTON: &str = "pane-plugin-";
+
+/// What stands before the id of a tool that is off until it is turned on, in the list of the file (`Button::opt_in`): `+pane-rename`.
+pub const TURNED_ON: &str = "+";
 
 /// The button with this id, when the model knows it.
 pub fn button(id: &str) -> Option<&'static Button> {
@@ -175,14 +189,27 @@ impl Hidden {
         }
     }
 
-    /// Whether the person hid the button with this id. A button that cannot be hidden is never hidden, whatever the file says.
+    /// Whether the person hid the button with this id. A button that cannot be hidden is never hidden, whatever the file says. A tool that is off until a person turns it on
+    /// (`Button::opt_in`) counts as hidden unless the list says `+` and its id.
     pub fn has(&self, id: &str) -> bool {
+        if button(id).is_some_and(|button| button.opt_in) {
+            return !self.ids.iter().any(|saved| saved.strip_prefix(TURNED_ON) == Some(id));
+        }
         can_hide(id) && self.ids.iter().any(|saved| saved == id)
     }
 
     /// The same set with this button hidden or shown. The ids that are none of ours stay where they were, and a button hidden now goes
     /// at the end.
     pub fn with(&self, id: &str, hide: bool) -> Hidden {
+        // A tool that is off until it is turned on is written the other way round: `+` and its id while it is on.
+        if button(id).is_some_and(|button| button.opt_in) {
+            let word = format!("{TURNED_ON}{id}");
+            let mut ids: Vec<String> = self.ids.iter().filter(|saved| **saved != word).cloned().collect();
+            if !hide {
+                ids.push(word);
+            }
+            return Hidden { ids };
+        }
         let mut ids: Vec<String> = self.ids.iter().filter(|saved| *saved != id).cloned().collect();
         if hide && can_hide(id) {
             ids.push(id.to_string());
@@ -797,3 +824,7 @@ mod tests {
         assert_eq!(offered(Place::Pane, false).count(), buttons(Place::Pane).filter(|button| button.hideable).count());
     }
 }
+
+#[cfg(test)]
+#[path = "chrome_buttons_tools_tests.rs"]
+mod tools_tests;

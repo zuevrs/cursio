@@ -28,6 +28,23 @@ impl Workspace {
             Command::SplitBestFit => self.split_best_fit(window, cx),
             Command::SplitLeft => self.split_before(Axis::Columns, window, cx),
             Command::SplitUp => self.split_before(Axis::Rows, window, cx),
+            // The panes that had the keyboard, newest first (`pane_trail.rs`).
+            Command::GoToRecentPane => self.go_to_recent_pane(false, window, cx),
+            Command::GoToRecentPaneInTab => self.go_to_recent_pane(true, window, cx),
+            Command::FocusBackInWindow => self.focus_back(false, window, cx),
+            Command::FocusBackInTab => self.focus_back(true, window, cx),
+            // The pane in front is asked for a name, in a card under its head (`pane_names.rs`).
+            Command::RenamePane => {
+                if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {
+                    self.start_pane_rename(id, window, cx);
+                }
+            }
+            // The terminal of the pane in front is made new (`pane_reset.rs`).
+            Command::ResetTerminal => {
+                if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {
+                    self.reset_pane_terminal(id, cx);
+                }
+            }
             Command::ClosePane => {
                 if self.front_is_chosen() {
                     // Tabs were chosen and the one in front is among them: the key is for the lot (`tab_select.rs`).

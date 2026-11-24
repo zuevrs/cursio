@@ -1216,26 +1216,32 @@ impl Workspace {
     // ---- dividers --------------------------------------------------------
 
     pub(super) fn drag_divider(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
-        let Some(drag) = &self.drag else {
+        if self.drag.is_none() {
             return;
-        };
+        }
         if event.pressed_button != Some(MouseButton::Left) {
             self.drag = None;
             self.touch(cx);
             return;
         }
-        let along = match drag.axis {
-            Axis::Columns => event.position.x,
-            Axis::Rows => event.position.y,
-        };
-        // Near the middle of its room a divider takes the middle, and keeps it a little farther out (`pane_divider.rs`).
-        let (ratio, at_middle) = pane_divider::dragged(drag.parent, drag.axis, f32::from(along), drag.at_middle);
-        let (path, held_before) = (drag.path.clone(), drag.at_middle);
-        // The move that takes it there, and moves it there, is one soft tap of the trackpad, where the rail's switch for the taps allows it (b3438, `pane_divider::takes_the_middle`).
-        let before = self.tabs.get(self.active).and_then(|tab| tab.root.ratio_at(&path)).unwrap_or(ratio);
-        let tap = pane_divider::takes_the_middle(held_before, at_middle, before, ratio) && self.config.rail.haptics;
+        // Each divider that is held goes where the pointer is along ITS way: a point that two meet at is pulled both ways at once.
+        let mut moved: Vec<(Vec<bool>, f32)> = Vec::new();
+        let mut tap = false;
         if let Some(drag) = &mut self.drag {
-            drag.at_middle = at_middle;
+            for held in &mut drag.holds {
+                let along = match held.axis {
+                    Axis::Columns => event.position.x,
+                    Axis::Rows => event.position.y,
+                };
+                // Near the middle of its room a divider takes the middle, and keeps it a little farther out (`pane_divider.rs`).
+                let (ratio, at_middle) = pane_divider::dragged(held.parent, held.axis, f32::from(along), held.at_middle);
+                // The move that takes it there, and moves it there, is one soft tap of the trackpad, where the rail's switch for the taps allows it (b3438, `pane_divider::takes_the_middle`);
+                // two dividers that take the middle in one move are one tap.
+                let before = self.tabs.get(self.active).and_then(|tab| tab.root.ratio_at(&held.path)).unwrap_or(ratio);
+                tap |= pane_divider::takes_the_middle(held.at_middle, at_middle, before, ratio) && self.config.rail.haptics;
+                held.at_middle = at_middle;
+                moved.push((held.path.clone(), ratio));
+            }
             drag.taps += u32::from(tap);
         }
         #[cfg(target_os = "macos")]
@@ -1245,7 +1251,9 @@ impl Workspace {
             }
         }
         if let Some(tab) = self.tabs.get_mut(self.active) {
-            tab.root.set_ratio(&path, ratio);
+            for (path, ratio) in &moved {
+                tab.root.set_ratio(path, *ratio);
+            }
             self.touch(cx);
             cx.notify();
         }

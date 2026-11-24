@@ -275,6 +275,10 @@ const LEFT_OUT_KEYS: &[(&str, &str)] = &[
     ("PreviousSearchResult", "shift-f4"),
     ("OpenGallery", "cmd-shift-'"),
     ("OpenBranchPicker", "cmd-alt-."),
+    ("GoToRecentPane", "ctrl-cmd-r"),
+    ("GoToRecentPaneInTab", "ctrl-cmd-shift-r"),
+    ("FocusBackInWindow", "ctrl-cmd-b"),
+    ("FocusBackInTab", "ctrl-cmd-shift-b"),
 ];
 
 #[gpui_kit::test]

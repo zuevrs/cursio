@@ -200,7 +200,7 @@ pub(super) fn lines(level: Level, facts: &Facts) -> Vec<Line> {
             // Only the buttons that the list beneath offers are counted: a door that moved into the list of tabs has no row to turn it back on (`chrome_buttons::offered`).
             let vertical = facts.tabs == TabsLayout::Vertical;
             let hidden_count = |place: Place, hidden: &Hidden| {
-                let count = chrome_buttons::offered(place, vertical).filter(|button| hidden.has(button.id)).count();
+                let count = chrome_buttons::offered(place, vertical).filter(|button| !button.opt_in && hidden.has(button.id)).count();
                 (count > 0).then(|| format!("{count} hidden"))
             };
             vec![
@@ -273,7 +273,7 @@ pub(super) fn lines(level: Level, facts: &Facts) -> Vec<Line> {
             }
             // A list with nothing hidden is a choice too (`pane_buttons_hidden = []` is what a person who turned everything on has in the file, and the
             // calm set is what a file with no key means): the line says it beside Reset, in the faint words that the first list uses for `2 hidden`.
-            let nothing_hidden = chrome_buttons::offered(place, vertical).all(|button| !hidden.has(button.id))
+            let nothing_hidden = chrome_buttons::offered(place, vertical).all(|button| button.opt_in || !hidden.has(button.id))
                 && (place == Place::Bar || facts.plugins.iter().all(|(id, _)| !hidden.has(id)));
             lines.push(Line {
                 rule: true,
@@ -780,6 +780,7 @@ mod tests {
         assert_eq!(again.iter().find(|line| line.key == "customize-button-pane-switch").unwrap().tick, Some(true), "with nothing hidden it is drawn");
         // It stands among the head's buttons in the table's order, after the picture in picture and not alone at the end.
         let order: Vec<&str> = again.iter().filter(|line| matches!(line.what, Do::Toggle(..))).map(|line| line.key.as_str()).collect();
+        // Mended to the new fact (the pencil that names the pane and the one that makes a Terminal new): their rows stand last, tools that are off until they are turned on (`Button::opt_in`).
         assert_eq!(
             order,
             [
@@ -788,7 +789,9 @@ mod tests {
                 "customize-button-pane-split-right",
                 "customize-button-pane-split-down",
                 "customize-button-pane-float",
-                "customize-button-pane-switch"
+                "customize-button-pane-switch",
+                "customize-button-pane-rename",
+                "customize-button-pane-reset"
             ]
         );
     }

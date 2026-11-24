@@ -868,6 +868,7 @@ impl Workspace {
     /// is met by the head's switch as in any other shell.
     fn replace_with_shell(&mut self, id: PaneId, cwd: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId> {
         let ix = self.tabs.iter().position(|tab| self.float.holds(tab, id))?;
+        let given_name = self.panes.get(&id).and_then(|pane| pane.given_name.clone());
         let (mark, project, dims) = {
             let pane = self.panes.get(&id)?;
             let terminal = pane.terminal.read(cx);
@@ -886,6 +887,7 @@ impl Workspace {
         let new = self.spawn_pane(cwd, None, window, cx);
         if let Some(created) = self.panes.get_mut(&new) {
             created.mark = mark;
+            created.given_name = given_name;
             created.project = project;
             created.terminal.update(cx, |terminal, _| terminal.copy_dimensions(dims));
         }

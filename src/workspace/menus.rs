@@ -144,6 +144,10 @@ pub(super) struct PaneFacts {
     pub link: Vec<MenuLine>,
     /// "Close other panes" (b1618), the line after "Close pane": only where the pane has company in its tab, the floats counted.
     pub close_others: Option<MenuLine>,
+    /// "Rename pane…": the card that names the pane (`pane_names.rs`), the last line of the group of what is done to the pane; every pane has it but the page of a new tab.
+    pub rename: Option<MenuLine>,
+    /// "Reset terminal": the terminal of the pane made new (`pane_reset.rs`), between Clear screen and Restart shell; a Terminal has it.
+    pub reset: Option<MenuLine>,
 }
 
 /// The lines of the menu of a pane: groups, with a line drawn between one and the next.
@@ -204,12 +208,12 @@ fn split_lines() -> [MenuLine; 2] {
     ]
 }
 
-/// What is done to the screen of a Terminal besides the text: find in it, read it as a file, clear it. (`scrollback` is the line that
+/// What is done to the screen of a Terminal besides the text: find in it, read it as a file, clear it, make it new. (`scrollback` is the line that
 /// `Workspace::pane_facts` made, greyed where this Mac has no editor.)
-fn screen_lines(scrollback: Option<MenuLine>, restart: Option<MenuLine>) -> Vec<MenuLine> {
+fn screen_lines(scrollback: Option<MenuLine>, reset: Option<MenuLine>, restart: Option<MenuLine>) -> Vec<MenuLine> {
     let find = MenuLine::pane("Find", "find", crate::keymap::live::shown("find"), PaneDo::Find).with_icon(assets::SEARCH);
     let clear = MenuLine::pane("Clear screen", "clear", crate::keymap::live::shown("clear-screen"), PaneDo::Clear).with_icon(assets::ERASER);
-    std::iter::once(find).chain(scrollback).chain(std::iter::once(clear)).chain(restart).collect()
+    std::iter::once(find).chain(scrollback).chain(std::iter::once(clear)).chain(reset).chain(restart).collect()
 }
 
 /// "Restart shell": the pane's shell ended and a fresh login shell started in the same folder, place and name, with the old lines kept above a quiet
@@ -221,6 +225,16 @@ fn restart_line(not_now: Option<restart::NotNow>) -> MenuLine {
         why_title: not_now.map_or("", |why| why.title),
         ..MenuLine::pane("Restart shell", "restart", "", PaneDo::Restart).with_icon(assets::RELOAD)
     }
+}
+
+/// "Reset terminal": the pane's terminal made new, with its modes and the lines above its screen (`pane_reset.rs`). It has no key of its own: the palette has the command.
+fn reset_line() -> MenuLine {
+    MenuLine::pane(tr!("Reset terminal"), "reset", "", PaneDo::Reset).with_icon(assets::UNDO)
+}
+
+/// "Rename pane…": the name that a person gives the pane (`pane_names.rs`). It has no key of its own: the palette has the command.
+fn rename_line() -> MenuLine {
+    MenuLine::pane(tr!("Rename pane\u{2026}"), "rename", "", PaneDo::Rename).with_icon(assets::PENCIL)
 }
 
 /// "Close pane": red, with its keys; where the pane is all its tab has the line says that the tab goes with it, as the lines of the list of
@@ -267,22 +281,22 @@ pub(super) fn link_lines(link: &crate::links::Link) -> Vec<MenuLine> {
 
 /// The lines of the menu `kind` of a pane, in the order of one list for both: the link or the path under the pointer, for the screen's menu only (Show in Finder for a
 /// path, Preview for a web address: b3453) | the text (Copy and Ask agent while something is selected,
-/// Paste, Select all) | the pane (Split right, Split down, Picture in picture or Return to split, New floating pane, Zoom, Move to) | the screen of a
-/// Terminal (Find, Open scrollback in editor, Clear screen, Restart shell) | Close pane and, where the pane has company, Close other panes at the very end. The menu of the head has all of that, and
+/// Paste, Select all) | the pane (Split right, Split down, Picture in picture or Return to split, New floating pane, Zoom, Move to, Rename pane…) | the screen of a
+/// Terminal (Find, Open scrollback in editor, Clear screen, Reset terminal, Restart shell) | Close pane and, where the pane has company, Close other panes at the very end. The menu of the head has all of that, and
 /// between the screen's lines and Close what the head alone has: Break pane out, what its head had no room for, Mark as read or as unread (b3705), what carries its session
 /// on and what is said to managers. Nothing is only in the right button's menu but the lines for a link under the pointer, and a Thread keeps the lines that apply to it. None of the bar's lines is in it: where a
 /// head carries them (`Workspace::window_groups_of`), its `bar-more` opens them as a menu of their own.
 pub(super) fn pane_menu_lines(kind: PaneMenuKind, facts: PaneFacts) -> PaneMenuLines {
-    let PaneFacts { shows_chat, selected, taker, zoom, float, new_float, tabs, break_out, head, carry, managers, scrollback, close, restart, read, link, close_others } = facts;
+    let PaneFacts { shows_chat, selected, taker, zoom, float, new_float, tabs, break_out, head, carry, managers, scrollback, close, restart, read, link, close_others, rename, reset } = facts;
     let move_to = || (!tabs.is_empty()).then(|| MenuLine::new("Move to\u{2026}", "move", "", LineDo::Tabs).with_icon(assets::SWAP));
     let mut groups = screen_groups(shows_chat, selected, taker);
     // What the right button is on stands first: the link or the path of the screen's text that is under it (`link_lines`), a group of its own.
     if kind == PaneMenuKind::Screen {
         groups.insert(0, link);
     }
-    groups.push(split_lines().into_iter().chain(float).chain(new_float).chain(zoom).chain(move_to()).collect());
+    groups.push(split_lines().into_iter().chain(float).chain(new_float).chain(zoom).chain(move_to()).chain(rename).collect());
     if !shows_chat {
-        groups.push(screen_lines(scrollback, restart));
+        groups.push(screen_lines(scrollback, reset, restart));
     }
     if kind == PaneMenuKind::Head {
         let shown: Vec<String> = groups.iter().flatten().map(|line| line.key.clone()).collect();
@@ -412,6 +426,8 @@ impl Workspace {
         // A Thread has no screen to read as a file.
         let scrollback = (!shows_chat).then(|| scrollback_line(self.scrollback_door_listed(id, &crate::editor::found())));
         let restart = (!shows_chat).then(|| restart_line(self.restart_not_now(id, cx)));
+        let rename = self.can_rename_pane(id).then(rename_line);
+        let reset = (!shows_chat && self.can_reset_terminal(id)).then(reset_line);
         PaneFacts {
             shows_chat,
             selected,
@@ -470,6 +486,8 @@ impl Workspace {
             // What is under the pointer is known where the menu is asked for (`link_lines_at`), not for a pane.
             link: Vec::new(),
             close_others,
+            rename,
+            reset,
         }
     }
 
@@ -795,6 +813,13 @@ impl Workspace {
             PaneDo::MarkUnread => self.mark_pane_unread(pane, cx),
             // The others of the tab are closed after the asks that closing a pane has (`tab_ops.rs`); this pane stays and keeps the keyboard.
             PaneDo::CloseOthers => self.close_other_panes(pane, window, cx),
+            // The card that names the pane, with the keyboard in its field (`pane_names.rs`).
+            PaneDo::Rename => self.start_pane_rename(pane, window, cx),
+            // The pane's terminal made new, with the keyboard in this pane first (`pane_reset.rs`).
+            PaneDo::Reset => {
+                self.focus_pane(pane, window, cx);
+                self.reset_pane_terminal(pane, cx);
+            }
         }
         cx.notify();
     }
@@ -1301,6 +1326,8 @@ mod tests {
             read: None,
             link: Vec::new(),
             close_others: None,
+            rename: None,
+            reset: None,
         }
     }
 
@@ -1328,6 +1355,8 @@ mod tests {
             read: None,
             link: Vec::new(),
             close_others: None,
+            rename: None,
+            reset: None,
         }
     }
 

@@ -72,6 +72,10 @@ pub(super) struct HeaderChips {
     pub place_chars: Option<usize>,
     /// The buttons the person hid (`chrome_buttons`): the head counts no room for them.
     pub hidden: PaneHide,
+    /// The pane can be renamed (`pane_names.rs`): with the pencil turned on (`hidden.rename_tool`) its head has the pencil.
+    pub rename: bool,
+    /// The pane has a terminal that can be made new (`pane_reset.rs`): with the tool turned on (`hidden.reset_tool`) its head has it.
+    pub reset: bool,
 }
 
 /// What the person hid of the head's own buttons, as the width arithmetic and the drawing ask it (`chrome_buttons::Hidden` is what the file
@@ -85,6 +89,9 @@ pub(super) struct PaneHide {
     pub split_down: bool,
     pub float: bool,
     pub switch: bool,
+    /// The tools that a person turned on (`chrome_buttons::Button::opt_in`): the other way round from the rest, which say what is hidden, so a head that was not asked for them draws none.
+    pub rename_tool: bool,
+    pub reset_tool: bool,
 }
 
 impl PaneHide {
@@ -96,6 +103,8 @@ impl PaneHide {
             split_down: hidden.has("pane-split-down"),
             float: hidden.has("pane-float"),
             switch: hidden.has("pane-switch"),
+            rename_tool: !hidden.has("pane-rename"),
+            reset_tool: !hidden.has("pane-reset"),
         }
     }
 }
@@ -732,7 +741,9 @@ pub(super) fn header_fit_with(width: f32, chips: HeaderChips, plugin_buttons: us
                 let hidden = chips.hidden;
                 let own = usize::from(!hidden.split_right) + usize::from(!hidden.split_down);
                 let company = if chips.zoomable { usize::from(!hidden.zoom) + usize::from(!hidden.float) } else { 0 };
-                2 + own + company
+                // The tools that a person turned on, where the pane can use them.
+                let tools = usize::from(chips.rename && hidden.rename_tool) + usize::from(chips.reset && hidden.reset_tool);
+                2 + own + company + tools
             }
         };
         count as f32 * controls::ICON_BUTTON + (count - 1) as f32 * crate::design::rhythm::BETWEEN_BUTTONS
@@ -901,6 +912,8 @@ impl Workspace {
                 shows_chat && terminal.chat().is_some_and(|log| log.asked().is_some() || crate::chat_states::did_not_open(log)),
             )
         };
+        // The name that a person gave the pane is what the head says, and the width arithmetic counts its letters (`pane_names.rs`).
+        let heading = self.given_name(id).map_or(heading, str::to_string);
         let silence = self
             .silence_of(process.as_deref(), status.is_some(), pane.seen.is_some())
             .filter(|_| exited.is_none() && !lost);
@@ -982,6 +995,8 @@ impl Workspace {
                 to_tab: doors == Some(Doors::ToTab),
                 place_chars: place.as_ref().map(PlaceView::letters),
                 hidden: PaneHide::of(&pane_hidden),
+                rename: self.can_rename_pane(id),
+                reset: self.can_reset_terminal(id),
             },
             plugin_buttons.len(),
         );
@@ -1333,7 +1348,28 @@ impl Workspace {
             }
             return;
         }
-        self.drag = Some(Drag { path, axis, parent, at_middle: false, taps: 0 });
+        self.drag = Some(Drag { holds: vec![Held::new(path, axis, parent)], taps: 0 });
+        cx.notify();
+    }
+
+    /// Handles a mouse-down on the point where dividers meet (`Layout::junctions`): a double-click gives every one of them the middle of its room again, a single click takes hold of all
+    /// of them, and the pointer then pulls each along its own way (`drag_divider`).
+    pub(super) fn junction_mouse_down(&mut self, held: Vec<Held>, click_count: usize, cx: &mut Context<Self>) {
+        if click_count >= 2 {
+            self.drag = None;
+            if let Some(tab) = self.tabs.get_mut(self.active) {
+                let mut moved = false;
+                for divider in &held {
+                    moved |= tab.root.reset_ratio(&divider.path);
+                }
+                if moved {
+                    self.touch(cx);
+                    cx.notify();
+                }
+            }
+            return;
+        }
+        self.drag = Some(Drag { holds: held, taps: 0 });
         cx.notify();
     }
 
@@ -1371,7 +1407,7 @@ impl Workspace {
         let (heading, dir, exited, lost, reconnecting, status, process, asking) = {
             let terminal = pane.terminal.read(cx);
             (
-                self.head_name(id, cx),
+                self.head_title(id, cx),
                 terminal.short_dir(),
                 terminal.exited,
                 terminal.lost,
@@ -1563,6 +1599,8 @@ impl Workspace {
                 to_tab: doors == Some(Doors::ToTab),
                 place_chars: place.as_ref().map(PlaceView::letters),
                 hidden: hide,
+                rename: self.can_rename_pane(id),
+                reset: self.can_reset_terminal(id),
             },
             plugin_buttons.len(),
         );
@@ -1616,7 +1654,14 @@ impl Workspace {
         }
         // Buttons that are not drawn (no room, or the person hid them) are not where they were: a script that looks for them by their names
         // finds nothing. Their lines are in the pane's menu (`header_menu_rows`). The close button is drawn at every width, so it is not one of them.
-        for (button, hid) in [("zoom", hide.zoom), ("split-right", hide.split_right), ("split-down", hide.split_down), ("float", hide.float)] {
+        for (button, hid) in [
+            ("zoom", hide.zoom),
+            ("split-right", hide.split_right),
+            ("split-down", hide.split_down),
+            ("float", hide.float),
+            ("rename", !(hide.rename_tool && self.can_rename_pane(id))),
+            ("reset", !(hide.reset_tool && self.can_reset_terminal(id))),
+        ] {
             if !buttons_full || hid {
                 probe::forget_exact(&format!("pane-{button}-{id}"));
             }
@@ -1663,6 +1708,10 @@ impl Workspace {
         });
         let (zoom_on, split_right_on, split_down_on, float_on) =
             (buttons_full && !hide.zoom, buttons_full && !hide.split_right, buttons_full && !hide.split_down, buttons_full && !hide.float);
+        // The pencil is a tool that a person turned on (Customize View): it is where the pane can be renamed.
+        let rename_on = buttons_full && hide.rename_tool && self.can_rename_pane(id);
+        // And the one that makes a Terminal new, where the pane is one.
+        let reset_on = buttons_full && hide.reset_tool && self.can_reset_terminal(id);
         // The window's own door: the head that carries the window's lines (the first head of a window in one row, which has no bar to have them) has a button of its own for them, first
         // in the group but for the door to Files and Changes (`files_door`; before the sign of Find), and the `...` of every head is the pane's menu (his A949k: one sign, one menu). It stands where the bar's `bar-more` stood and is
         // known to scripts by that name: the bar is not drawn in such a window, so the name is the head's alone.
@@ -1744,6 +1793,35 @@ impl Workspace {
                         }))
                         .on_mouse_down(MouseButton::Right, self.hide_on_right_press("pane-float", cx)),
                     move || format!("pane-float-{id}"),
+                ))
+            })
+            .when(rename_on, |this| {
+                this.child(probe::named(
+                    controls::icon_button(("pane-rename", id), assets::PENCIL, theme)
+                        .chrome()
+                        .shown_with(buttons.clone())
+                        .when(!menu_open, |btn| btn.tooltip(widgets::tip(tr!("Rename pane"), None, None, theme)))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.start_pane_rename(id, window, cx);
+                        }))
+                        .on_mouse_down(MouseButton::Right, self.hide_on_right_press("pane-rename", cx)),
+                    move || format!("pane-rename-{id}"),
+                ))
+            })
+            .when(reset_on, |this| {
+                this.child(probe::named(
+                    controls::icon_button(("pane-reset", id), assets::UNDO, theme)
+                        .chrome()
+                        .shown_with(buttons.clone())
+                        .when(!menu_open, |btn| btn.tooltip(widgets::tip(tr!("Reset terminal"), None, None, theme)))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.focus_pane(id, window, cx);
+                            this.reset_pane_terminal(id, cx);
+                        }))
+                        .on_mouse_down(MouseButton::Right, self.hide_on_right_press("pane-reset", cx)),
+                    move || format!("pane-reset-{id}"),
                 ))
             })
             .children(switch_button)
@@ -2278,6 +2356,8 @@ impl Workspace {
             .children(self.drop_zones(id, rect, cx))
             // While a row of an earlier session is carried: the pane takes it, and the session goes back here (`session_drop`).
             .children(self.session_drop_zone(id, cx))
+            // The card that the pane's name is typed in, under its head (`pane_names.rs`).
+            .children(self.pane_naming_card(id, rect, in_row.map_or(head_style.height, |_| 0.0), cx))
             .child(skin.ring(self.card_edge(focused).opacity(clear), gpui_kit::px(1.0)).element());
         let outer = match in_row {
             None => card.id(("pane", id)).absolute().left(px(rect.x)).top(px(rect.y)).w(px(rect.w)).h(px(rect.h)),
@@ -2634,6 +2714,8 @@ mod tests {
             // The chip that a plugin puts next to the title (b2701) is the first piece to give way and has its own table (`plugin_places_tests`): none here.
             place_chars: None,
             hidden: PaneHide::default(),
+            rename: false,
+            reset: false,
         };
         // The widest at which a piece is no longer whole, or None when it stays whole to the narrowest head.
         let mut gone: std::collections::BTreeMap<&str, f32> = std::collections::BTreeMap::new();
@@ -3013,6 +3095,8 @@ mod tests {
                 // The chip that a plugin puts next to the title (b2701) is the first piece to give way and has its own table (`plugin_places_tests`): none here.
                 place_chars: None,
                 hidden: PaneHide::default(),
+                rename: false,
+                reset: false,
             },
         ];
         for head in heads {
@@ -3070,6 +3154,8 @@ mod tests {
             // The chip that a plugin puts next to the title (b2701) is the first piece to give way and has its own table (`plugin_places_tests`): none here.
             place_chars: None,
             hidden: PaneHide::default(),
+            rename: false,
+            reset: false,
         }
     }
 

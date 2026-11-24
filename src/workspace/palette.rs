@@ -363,6 +363,8 @@ impl Workspace {
             // A tab is found by what is in it too: the agents, its folder and project, what its screen last said.
             // What it says of what it does now, and the word of how it stands, which a tab that works has no more in the first.
             let mut words: Vec<String> = badges.iter().flat_map(|badge| [badge.said.clone(), badge.look.word().to_string()]).collect();
+            // The names that a person gave the tab's panes find it too (`pane_names.rs`).
+            words.extend(self.float.panes(tab).into_iter().filter_map(|pane| self.given_name(pane)).map(str::to_string));
             if browser {
                 // The Browser is found by the page that is open, and what ⇧↵ copies is its address.
                 words.push(self.browser_page_url().to_string());
@@ -702,6 +704,13 @@ impl Workspace {
                     Command::ShowMoreLines => self.peek_can_show_more(),
                     // The file that is open in the viewer, on this Mac, is the one that is shown at a revision.
                     Command::OpenFileAtRevision => self.previewing() && self.machine.is_none(),
+                    // The four ways back to a pane that had the keyboard are listed while there is a pane to go to (`pane_trail.rs`); the ones for the tab count the tab's panes only.
+                    Command::GoToRecentPane | Command::FocusBackInWindow => self.trail_has_a_place(false),
+                    Command::GoToRecentPaneInTab | Command::FocusBackInTab => self.trail_has_a_place(true),
+                    // A pane is named where there is one to name: the one with the keyboard, and not the page of a new tab (`pane_names.rs`).
+                    Command::RenamePane => front.is_some_and(|tab| self.can_rename_pane(tab.focused)),
+                    // A Terminal is made new where the pane in front is one: not a Thread, a Browser or the page of a new tab (`pane_reset.rs`).
+                    Command::ResetTerminal => front.is_some_and(|tab| self.can_reset_terminal(tab.focused)),
                     // Back and Forward are listed while there is a place to go to (`nav_history.rs`).
                     Command::GoBack => self.nav_can(false),
                     Command::GoForward => self.nav_can(true),

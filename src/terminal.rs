@@ -32,6 +32,7 @@ use std::time::{Duration, Instant};
 
 mod across;
 mod early;
+mod reset;
 pub use early::PREVIEW_HOLD;
 
 /// How a quiet carry-on note tells the person where to find another session: in the one search (`⌘⇧S` on a Mac, `Command::GotoSessions`, and the keys that the
@@ -3148,6 +3149,11 @@ mod drew_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "terminal_images_release_tests.rs"]
 mod images_release_tests;
+
+/// What a reset does to the emulator: the screen and its history, the cursor and the modes (`terminal/reset.rs`).
+#[cfg(test)]
+#[path = "terminal_reset_tests.rs"]
+mod reset_tests;
 
 #[cfg(test)]
 mod tests {
