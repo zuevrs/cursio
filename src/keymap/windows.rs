@@ -232,6 +232,8 @@ pub static ENTRIES: &[Entry] = &[
     no_key("quick-look", "Quick Look is the Mac's own panel, so there is nothing to start on Windows"),
     // Control-Shift-E is the equalizing of the panes, so Alt-Shift-E; in the Thread's context, where Copy mode's Alt-Shift-E of the Terminal cannot meet it (`table.rs`).
     keys("archive-session", &[at(CHAT, &["alt-shift-e"])]),
+    // Control-Shift-U is the Terminal's copy of the last output, so Alt-Shift-U (no Control with Alt and a letter).
+    keys("install-update-when-idle", &[at(WORKSPACE, &["alt-shift-u"])]),
 ];
 
 /// What Windows does with the command that has this id.

@@ -105,6 +105,9 @@ mod program_doors_tests;
 /// What a branch adds to the one it goes into, for the window's "Write it for me" (a window is what asks; the headless server has no use for it).
 #[cfg(feature = "gui")]
 mod range;
+/// What GitHub says of a failing check, line by line (a file, a line, a message): the list under a failing check in the Branch view (b3396). A window is what asks; the headless server has no view to show it in.
+#[cfg(feature = "gui")]
+pub mod annotations;
 #[cfg(test)]
 mod unhappy_repos_tests;
 #[cfg(test)]

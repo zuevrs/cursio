@@ -205,6 +205,8 @@ impl Workspace {
             .on_action(cx.listener(Self::on_pick_scheme))
             .on_action(cx.listener(Self::on_style_panes))
             .on_action(cx.listener(Self::on_style_interface))
+            // The update that waits is the window's own, tabs or none (`update_window.rs`, b3538).
+            .on_action(cx.listener(Self::on_install_update_when_idle))
             // The ear of the pill (`chrome_pill.rs`): the pointer at the top right corner, a press, the pointer leaving; none unless the buttons are asked to show on hover, and none
             // on a Mac, whose buttons this window leaves where they are.
             .children(crate::caption::windows_window().then(|| self.chrome_ears(cx)).flatten())

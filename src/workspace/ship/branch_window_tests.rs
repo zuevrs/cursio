@@ -731,3 +731,6 @@ mod row_pr_window_tests;
 // The page of a commit in the Branch view and the base that the view is compared with (`b2766`).
 #[path = "commit_window_tests.rs"]
 mod commit_window_tests;
+// The notes of a failing check under the line about the checks (b3396), read from a `gh` of their own.
+#[path = "branch_notes_window_tests.rs"]
+mod notes_window_tests;

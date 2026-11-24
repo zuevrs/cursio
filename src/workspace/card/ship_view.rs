@@ -1251,7 +1251,15 @@ impl Workspace {
                             this.ship_toggle_branches(window, cx);
                         }
                     }))
-                }),
+                })
+                // The right button opens a menu of one line, `Copy name` (b3370), at any time: a name can be copied while something else is being done too.
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.open_branch_name_menu(event.position, window, cx);
+                    }),
+                ),
             || "ship-branch".to_string(),
         );
         let line = div()

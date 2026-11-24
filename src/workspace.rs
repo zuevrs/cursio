@@ -1333,6 +1333,9 @@ mod glance_heads_tests;
 // The glass under each pane: the plan of the layers, and what a window in the Glass asks of the system.
 #[cfg(all(test, feature = "offscreen"))]
 mod pane_glass_tests;
+// `Install update when idle` (b3538): the update that waits goes on once no agent of the window is at work.
+#[cfg(all(test, feature = "offscreen"))]
+mod update_idle_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -3170,6 +3173,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_toggle_full_screen))
             .on_action(cx.listener(Self::on_quick_look))
             .on_action(cx.listener(Self::on_archive_session))
+            .on_action(cx.listener(Self::on_install_update_when_idle))
             .on_action(cx.listener(Self::on_place_tabs))
             .on_action(cx.listener(Self::on_pick_scheme))
             .on_action(cx.listener(Self::on_style_panes))

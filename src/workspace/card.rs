@@ -58,6 +58,8 @@ mod branch_block;
 pub(in crate::workspace) mod branch_view;
 /// The sheet `Clean up branches`, as data: its rows, ticks, words and second question (the sheet itself is `tasks/sheet/cleanup.rs`).
 pub(in crate::workspace) mod branch_cleanup;
+/// What the Branch view keeps under its line about the checks: the notes of the failing ones, as data (b3396).
+pub(in crate::workspace) mod branch_notes;
 mod ship_view;
 // The button that starts a repository in a folder that has none, in the Changes panel (b3402).
 mod git_init;

@@ -102,6 +102,8 @@ pub(in crate::workspace) enum Line {
     /// A press on a tag (`ship_tags`): its name is copied, or it is deleted after the question.
     CopyTag(String),
     DeleteTag(String),
+    /// The line of the menu that a right press on the branch chip opens (b3370): the name of the branch is copied.
+    CopyBranch(String),
 }
 
 /// The lines of the menu of a stash: the words, the name that the scripts know it by, and whether it can be chosen now (one thing is done at a time).
@@ -110,6 +112,12 @@ pub(in crate::workspace) fn stash_lines(stash: &Stash, idle: bool) -> Vec<(Line,
         (Line::Apply(stash.oid.clone()), "Apply", "ship-stash-apply", idle),
         (Line::Drop(stash.oid.clone()), "Drop\u{2026}", "ship-stash-drop", idle),
     ]
+}
+
+/// The one line of the menu of the branch chip (b3370), as the menu of a tag has its `Copy name`: the name of the branch goes to the clipboard. A name can always be copied, so the line can be chosen
+/// at any time, while something else is being done too.
+pub(in crate::workspace) fn branch_name_lines(name: &str) -> Vec<(Line, &'static str, &'static str, bool)> {
+    vec![(Line::CopyBranch(name.to_string()), tr!("Copy name"), "ship-branch-copy", true)]
 }
 
 impl Workspace {
@@ -269,6 +277,15 @@ impl Workspace {
         self.open_depth_menu(lines, at, window, cx);
     }
 
+    /// A press with the right button on the branch chip of the foot's first line (b3370): its menu has one line, `Copy name`, and the name is the branch that the folder is on. A folder on no
+    /// branch has no name to copy, and the press does nothing. The picker of the other branches, when it stands open, is put away first: one menu at a time.
+    pub(in crate::workspace) fn open_branch_name_menu(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let ship = &mut self.files.card.ship;
+        let Some(name) = ship.read.as_ref().and_then(|read| read.status.branch.name.clone()) else { return };
+        ship.branch_menu = None;
+        self.open_depth_menu(branch_name_lines(&name), at, window, cx);
+    }
+
     /// The menu of one thing of the foot (a stash, a tag): the lines, as the words, the name that the scripts know each by and whether it can be chosen now. It
     /// is the menu of a session's row again, the panel's one popup, closed by a click beside it or by Esc.
     pub(in crate::workspace) fn open_depth_menu(&mut self, lines: Vec<(Line, &'static str, &'static str, bool)>, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
@@ -332,6 +349,12 @@ impl Workspace {
                 }
             }
             Line::DeleteTag(name) => self.depth_ask(|depth| depth.tags.deleting = Some(name), window, cx),
+            Line::CopyBranch(name) => {
+                cx.write_to_clipboard(ClipboardItem::new_string(name));
+                if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {
+                    self.say(id, tr!("Copied branch name to clipboard").to_string(), false, cx);
+                }
+            }
         }
     }
 
@@ -413,3 +436,8 @@ mod tests {
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "ship_depth_window_tests.rs"]
 mod ship_depth_window_tests;
+
+// The right button on the branch chip: `Copy name` (b3370).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "ship_branch_name_window_tests.rs"]
+mod ship_branch_name_window_tests;

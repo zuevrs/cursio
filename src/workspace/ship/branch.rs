@@ -37,6 +37,9 @@ pub(in crate::workspace) struct Folder {
     pub at: Option<Instant>,
     /// What the loop of the pull request (`pr_loop`) keeps of this run: switches and tries are in a file, this is the rest.
     pub looking: pr_loop::Looking,
+    /// What was read of the failing checks of the pull request (their notes), by the address of each check, and the read that is under way (`notes_look`, b3396).
+    pub notes: card::branch_notes::Reads,
+    noting: Option<Task<()>>,
     reading: Option<Task<()>>,
     timer: Option<Task<()>>,
     armed: Option<Instant>,
@@ -61,6 +64,8 @@ impl Folder {
             probed: Vec::new(),
             at: None,
             looking: pr_loop::Looking::default(),
+            notes: HashMap::new(),
+            noting: None,
             reading: None,
             timer: None,
             armed: None,
@@ -314,6 +319,7 @@ impl Workspace {
         // What `branch_fed` does after it hands a pull request down: the loop reads it (its line and its switches), and the card is drawn again.
         for root in seeded {
             self.loop_look(&root, cx);
+            self.notes_look(&root, cx);
             cx.notify();
         }
     }
@@ -391,6 +397,55 @@ impl Workspace {
             cx.notify();
         }
         self.loop_look(&root, cx);
+        self.notes_look(&root, cx);
+    }
+
+    /// Reads the notes of the failing checks of this folder's pull request (b3396), away from the window: one `gh api` call for each failing check that was not read yet, and for one whose read
+    /// failed a while ago (`branch_notes::to_read`), the first three checks at most. Only for a folder on this computer: the Cursio on another computer has no verb for it, and the Branch view of
+    /// a project there goes without the notes. What was read of a check that no longer fails is dropped.
+    fn notes_look(&mut self, root: &Path, cx: &mut Context<Self>) {
+        if self.machine.is_some() {
+            return;
+        }
+        let Some(folder) = self.files.card.ship.folders.get_mut(root) else { return };
+        let Some(Ok(Some(pr))) = folder.pr.as_ref() else { return };
+        card::branch_notes::forget_stale(pr, &mut folder.notes);
+        if folder.noting.is_some() {
+            return;
+        }
+        let wanted = card::branch_notes::to_read(pr, &folder.notes, Instant::now());
+        if wanted.is_empty() {
+            return;
+        }
+        let (asked, branch) = (root.to_path_buf(), folder.branch.clone());
+        folder.noting = Some(cx.spawn(async move |this, cx| {
+            let at = asked.clone();
+            let read = cx
+                .background_executor()
+                .spawn(async move { wanted.into_iter().map(|address| (address.clone(), gitops::annotations::check_annotations(&at, &address))).collect::<Vec<_>>() })
+                .await;
+            let _ = this.update(cx, |this, cx| this.notes_came(asked, branch, read, cx));
+        }));
+    }
+
+    /// The notes of the failing checks came back: they are kept, and the view is drawn again.
+    fn notes_came(&mut self, root: PathBuf, branch: Option<String>, read: Vec<(String, Result<gitops::annotations::Annotated, gitops::Error>)>, cx: &mut Context<Self>) {
+        let Some(folder) = self.files.card.ship.folders.get_mut(&root).filter(|folder| folder.branch == branch) else { return };
+        folder.noting = None;
+        let now = Instant::now();
+        for (address, said) in read {
+            folder.notes.insert(address, card::branch_notes::Read { at: now, said });
+        }
+        cx.notify();
+    }
+
+    /// What stands under the line about the checks of this folder's pull request: the notes of each failing check that was read (b3396).
+    pub(in crate::workspace) fn branch_notes_of(&self, root: &Path) -> Vec<card::branch_notes::Failing> {
+        let Some(folder) = self.files.card.ship.folders.get(root) else { return Vec::new() };
+        match folder.pr.as_ref() {
+            Some(Ok(Some(pr))) => card::branch_notes::section(pr, &folder.notes),
+            _ => Vec::new(),
+        }
     }
 
     /// The panel's own poll heard of the pull request of this folder: it is what the folder knows now, and it is not asked of GitHub again for
@@ -408,6 +463,7 @@ impl Workspace {
             cx.notify();
         }
         self.loop_look(root, cx);
+        self.notes_look(root, cx);
     }
 
     /// The person looked at the branch: what is known is asked again if it is not new (the watcher never lets two asks be less than 15

@@ -143,6 +143,7 @@ alt-f6	cursio::FocusNextArea	Terminal
 alt-shift-f6	cursio::FocusPreviousArea	Terminal
 cmd-y	cursio::QuickLook	Workspace
 cmd-shift-e	cursio::ArchiveSession	Chat
+alt-cmd-shift-u	cursio::InstallUpdateWhenIdle	Workspace
 cmd-1	cursio::SelectTab(0)	Workspace
 cmd-2	cursio::SelectTab(1)	Workspace
 cmd-3	cursio::SelectTab(2)	Workspace
@@ -224,6 +225,7 @@ alt-cmd-]	zed::NoAction	Palette
 f6	zed::NoAction	Palette
 shift-f6	zed::NoAction	Palette
 cmd-y	zed::NoAction	Palette
+alt-cmd-shift-u	zed::NoAction	Palette
 f6	zed::NoAction	Terminal
 shift-f6	zed::NoAction	Terminal
 ctrl-cmd-left	zed::NoAction	Palette

@@ -642,6 +642,9 @@ pub enum Command {
     /// The head of every pane of the tab in front is drawn whole for a few seconds, as it is while a menu of the pane hangs from it, and each is as it was at rest when the time is over
     /// (`workspace/glance.rs`). Its key is Option-Command-Shift-T on a Mac and it has none on Windows.
     GlanceAtHeads,
+    /// The update that waits is installed as soon as no agent of the window is at work (`workspace/update_window.rs`, b3538; Option-Shift-Command-U; Rex's `client.update.accept_when_idle`). Offered only where
+    /// the window can install an update itself (a Windows build that runs from the folders of the setup) and has one to install; where it cannot, the key says so.
+    InstallUpdateWhenIdle,
 }
 
 impl Command {
@@ -878,6 +881,7 @@ impl Command {
         Command::CopyThreadLink,
         Command::GlanceAtBar,
         Command::GlanceAtHeads,
+        Command::InstallUpdateWhenIdle,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1078,6 +1082,7 @@ impl Command {
             Command::OpenSshConfig => tr_const!("Open SSH config file"),
             Command::ArchiveSession => tr_const!("Archive session"),
             Command::UnarchiveSession => tr_const!("Unarchive session"),
+            Command::InstallUpdateWhenIdle => tr_const!("Install update when idle"),
             Command::SplitBestFit => tr_const!("Split pane best fit"),
             Command::CopySettingsPath => tr_const!("Copy settings path"),
             Command::CheckForUpdates => tr_const!("Check for updates"),
@@ -1435,6 +1440,7 @@ impl Command {
             Command::PreviousSearchResult => "previous-search-result",
             Command::OpenGallery => "open-gallery",
             Command::ArchiveSession => "archive-session",
+            Command::InstallUpdateWhenIdle => "install-update-when-idle",
             Command::ToggleDensity => return None,
         })
     }
@@ -1721,6 +1727,7 @@ impl Command {
             Command::QuickLook => tr_const!("quick look preview peek file files image picture pdf link links path paths screen output finder space"),
             Command::ArchiveSession => tr_const!("archive session thread agent chat put away hide fold tidy done finished close finish clear list sessions panel current open pane"),
             Command::UnarchiveSession => tr_const!("unarchive session thread agent chat bring back restore show fold undo archived archive list sessions panel current open pane"),
+            Command::InstallUpdateWhenIdle => tr_const!("install update when idle updates newer new version download restart relaunch upgrade later quiet agents working stop finished wait waiting accept cursio"),
             Command::SplitBestFit => tr_const!("split pane divide shape wide tall fit best auto automatic right down"),
             Command::CopySettingsPath => tr_const!("copy settings path config file toml where is the config folder location clipboard paste edit open find cursio"),
             Command::CheckForUpdates => tr_const!("check for updates update updates newer new version look now latest release github download available upgrade cursio"),

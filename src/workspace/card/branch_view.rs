@@ -169,6 +169,9 @@ pub(in crate::workspace) struct Plan {
     pub earlier: Option<String>,
     /// One line about the checks, only where something is not green.
     pub checks: Option<String>,
+    /// Under that line, for each failing check whose notes were read: its name, the first five notes (a file, a line and the words) and `More on GitHub` where there are more (b3396). The window
+    /// puts it in (`branch_plan_of`): the plan is made from what GitHub said of the pull request, and the notes come from another call.
+    pub failing: Vec<super::branch_notes::Failing>,
     pub foot: Option<Foot>,
     /// The two switches of the pull request that looks after itself and the one line under them: only where the pull request is open and
     /// the window can merge (`loop_section`). The window puts it in (`branch_plan_of`): the plan is made from what GitHub said.
@@ -421,6 +424,7 @@ fn with_pull_request(pr: &Pr, graph: Option<&Graph>, probe: Option<&Result<Probe
         rows: graph.map(|graph| lines(graph, probe, &pr.base, now)).unwrap_or_default(),
         earlier: graph.and_then(earlier_said),
         checks: checks_line(pr),
+        failing: Vec::new(),
         foot,
         looking: None,
         tone: pr_tone(pr),
@@ -468,6 +472,7 @@ fn without_pull_request(graph: &Graph, probe: Option<&Result<Probe, gitops::Erro
         rows: lines(graph, probe, &graph.base, now),
         earlier: earlier_said(graph),
         checks: None,
+        failing: Vec::new(),
         foot,
         looking: None,
         tone: Tone::Quiet,
@@ -586,6 +591,7 @@ fn parts(plan: &Plan, in_card: bool) -> f32 {
         + plan.rows.len() as f32 * ROW
         + if plan.earlier.is_some() { LINE } else { 0.0 }
         + if plan.checks.is_some() { LINE } else { 0.0 }
+        + super::branch_notes::rows(&plan.failing) as f32 * LINE
         + plan.looking.as_ref().map_or(0.0, |section| {
             2.0 * LOOP_ROW + section.line.as_ref().map_or(0.0, |line| loop_line_height(&line.words, in_card))
         })

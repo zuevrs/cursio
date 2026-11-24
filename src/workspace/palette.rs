@@ -675,6 +675,8 @@ impl Workspace {
                     // The fold of the Sessions list takes the session of the pane in front and gives it back (b3700): one line for each end, by where the session stands now.
                     Command::ArchiveSession => self.focused_session_archived(cx) == Some(false),
                     Command::UnarchiveSession => self.focused_session_archived(cx) == Some(true),
+                    // The update that waits goes on once no agent is at work: only where the window installs an update itself and has one (`update_window.rs`, b3538).
+                    Command::InstallUpdateWhenIdle => self.update_idle_offered(),
                     // More lines are opened in a change that is open over the panes and has some to open.
                     Command::ShowMoreLines => self.peek_can_show_more(),
                     // The file that is open in the viewer, on this Mac, is the one that is shown at a revision.
