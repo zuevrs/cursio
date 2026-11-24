@@ -821,6 +821,28 @@ fn an_agent_that_cannot_fork_is_not_asked_to_and_one_that_fails_it_is_shown_fail
 }
 
 #[test]
+fn an_empty_id_in_the_answer_to_a_fork_is_no_session_made_and_is_met_as_an_answer_with_no_id_is() {
+    // An agent that finds no such session may answer the fork with an empty id (Hermes does). That names no session: it is not gone back to (`session/load` of nothing), and the fork is met as
+    // one that made no session is. A Thread with no words to begin with says that the agent made none.
+    let mut talk = Talk::new(Options { fork: Some("sess-9".into()), ..chatty() });
+    up_with(&mut talk, forkable());
+    let asked = talk.sent[1]["id"].clone();
+    talk.hears(json!({"jsonrpc": "2.0", "id": asked, "result": {"sessionId": ""}}));
+    assert_eq!(talk.sent_methods(), ["initialize", "session/fork"], "an empty id is not gone back to: {:?}", talk.sent);
+    let told = talk.heard();
+    assert!(bad_notes(&told).iter().any(|words| words.contains("made no session of the one it was asked to fork")), "{told:?}");
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::Hello { ready: true, .. })), "no chat is up on an id that is none: {told:?}");
+
+    // An agent that forks in its own word is met as it is when it names no session: a Thread begins a new session in the fork's place.
+    let caps = json!({"loadSession": true, "sessionCapabilities": {"unstable_forkSession": {}}});
+    let mut talk = Talk::new(Options { fork: Some("sess-9".into()), ..chatty() });
+    up_with(&mut talk, caps);
+    let asked = talk.sent[1]["id"].clone();
+    talk.hears(json!({"jsonrpc": "2.0", "id": asked, "result": {"sessionId": ""}}));
+    assert_eq!(talk.sent_methods(), ["initialize", "unstable_forkSession", "session/new"], "{:?}", talk.sent);
+}
+
+#[test]
 fn a_line_the_window_wants_kept_is_kept_with_the_conversation_and_told_again_to_a_window_that_comes_later() {
     let mut talk = Talk::new(chatty());
     talk.up();
