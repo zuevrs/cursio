@@ -89,7 +89,7 @@ impl Pane {
     }
 
     /// The middle of a cell of the screen, in points of the window.
-    fn centre(&self, cx: &mut TestAppContext, row: usize, column: usize) -> gpui_kit::Point<gpui_kit::Pixels> {
+    pub(super) fn centre(&self, cx: &mut TestAppContext, row: usize, column: usize) -> gpui_kit::Point<gpui_kit::Pixels> {
         cx.update(|cx| {
             let geometry = &self.view.read(cx).geometry;
             point(geometry.bounds.origin.x + geometry.cell.width * (column as f32 + 0.5), geometry.bounds.origin.y + geometry.cell.height * (row as f32 + 0.5))

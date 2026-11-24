@@ -106,6 +106,13 @@ pub(super) const OPTION_KEY: (&str, &str) = (
     "alt escape keyboard shells expect meta option special characters accents left right side one auto layout sign",
 );
 
+/// What the row of the click that moves the cursor says under its title, and the words a search for it goes by (`alt_click_moves_cursor`, b3631). The sentence names no key, which a Mac calls
+/// Option and a PC Alt (only the title goes through `os_words::system_words`), and says where the click does nothing, so that a click that seems to be ignored is explained.
+pub(super) const ALT_CLICK: (&str, &str) = (
+    tr_const!("Moves the cursor of the line you are typing to where you click, with the arrow keys. Only at a shell prompt, not in a program that has its own screen or takes the mouse"),
+    "option alt click cursor move moves reposition position prompt line typing arrow keys shell mouse caret edit command line readline zsh bash fish",
+);
+
 /// What each of the scrolling rows says under its title, and the words a search for it goes by (as the cursor's: the page and its search read the same).
 pub(super) const SMOOTH_SCROLL: (&str, &str) = (
     tr_const!("Moves the text by the pixel and glides the steps of a wheel"),
@@ -1111,6 +1118,7 @@ impl SettingsView {
             Pick::OptionKey,
             cx,
         );
+        let alt_click = self.switch("alt-click-moves-cursor", config.terminal.alt_click_moves_cursor, Pick::AltClickMovesCursor, cx);
         let secure = self.switch("secure-keyboard-entry", config.secure_keyboard_entry, Pick::SecureKeyboardEntry, cx);
         let secure_auto = self.switch("auto-secure-input", config.auto_secure_input, Pick::AutoSecureInput, cx);
         let bell = self.switch("visual-bell", config.terminal.visual_bell, Pick::VisualBell, cx);
@@ -1273,6 +1281,8 @@ impl SettingsView {
                 "password prompt sudo ssh passphrase automatic secure keyboard entry protect echo off tmux screen multiplexer limit",
                 || secure_auto,
             ),
+            // The click is a Mac's Option and a PC's Alt like the key above it, and stands after the two rows that must follow Option as Meta (`secure_input_rows`).
+            self.row(tr!(crate::os_words::system_words(tr_const!("Option-click moves the cursor"))), tr!(ALT_CLICK.0), ALT_CLICK.1, alt_click),
             Item::Heading(tr!("Display")),
             self.row(tr!("Prefer generated titles"), tr!(TAB_TITLE.0), TAB_TITLE.1, generated),
             self.row(

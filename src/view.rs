@@ -52,6 +52,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+mod alt_click;
 mod app_link;
 mod copy_mode_pane;
 mod echo;
@@ -305,6 +306,10 @@ pub struct TerminalView {
     pub(crate) web_links: crate::config::WebLinks,
     /// A link to another program that was pressed while the setting is `Ask first` and waits for the person's answer: the card `app_link_sheet` draws.
     pub(crate) pending_link: Option<app_link::PendingLink>,
+    /// Whether an Option-click at a prompt takes the cursor of the line to the cell that was clicked (`alt_click_moves_cursor`, b3631): the pane's own copy of the setting.
+    pub(crate) alt_click_moves_cursor: bool,
+    /// The press of Option and the left button that may become a move of the cursor when the button is let go (`alt_click::alt_click_begins`).
+    alt_press: Option<alt_click::AltPress>,
     /// Whether the rest of a command is shown, in grey, after what is typed at
     /// a prompt.
     pub suggest: bool,
@@ -498,6 +503,8 @@ impl TerminalView {
             app_links: crate::config::AppLinks::default(),
             web_links: crate::config::WebLinks::default(),
             pending_link: None,
+            alt_click_moves_cursor: true,
+            alt_press: None,
             suggest: true,
             history: None,
             typing: Typing::default(),
@@ -1963,6 +1970,8 @@ impl TerminalView {
             MouseButton::Right => Button::Right,
             _ => return,
         };
+        // An earlier press that was never let go of (the pointer left the pane) is no click any more.
+        self.alt_press = None;
 
         // ⌘-click opens a link (Ctrl-click on a PC, as in Windows Terminal), even in a program that takes the mouse. A path of a file is the window's to open (in the viewer, at its
         // line): it is never given to `open`, which would hand a plain word to the system, and nothing of the click goes to the program.
@@ -1997,6 +2006,8 @@ impl TerminalView {
         }
         if button == Button::Left {
             let (point, side) = self.grid_point(event.position, cx);
+            // An Option-click at a prompt begins a block selection as it always did and takes the cursor of the line to the cell when the button is let go (`alt_click.rs`).
+            self.alt_press = self.alt_click_begins(event, point, cx);
             // Shift with a click takes what is selected on to the click, as in every editor; a double or a triple
             // click has its own idea of what to select.
             let extended = event.modifiers.shift
@@ -2089,6 +2100,11 @@ impl TerminalView {
         if let Some(button) = self.reported_button.take() {
             self.report(MouseAction::Release(button), event.position, &event.modifiers, cx);
             self.last_reported_cell = None;
+        }
+        if event.button == MouseButton::Left
+            && let Some(press) = self.alt_press.take()
+        {
+            self.alt_click_release(press, event, cx);
         }
     }
 
@@ -4489,3 +4505,6 @@ mod command_scroll_window_tests;
 // The links of a pane's screen for `Open a link on the screen...` (b3628), and what a pick of one does.
 #[cfg(all(test, feature = "offscreen"))]
 mod screen_links_window_tests;
+// An Option-click at a prompt moves the cursor of the line (`alt_click_moves_cursor`, b3631): what is sent, and where nothing is.
+#[cfg(all(test, feature = "offscreen"))]
+mod alt_click_window_tests;

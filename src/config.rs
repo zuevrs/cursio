@@ -1602,6 +1602,9 @@ pub struct TerminalConfig {
     /// Whether a program is told the size of its pane only once the size has stood still for a moment (`smooth_resize`, b3500; Rex Beta's `Smooth terminal resizing`), in place of every
     /// size that a drag of a divider or of the window's edge passes. The text that the window shows follows the edge at each frame either way. Off unless the file says on.
     pub smooth_resize: bool,
+    /// Whether an Option-click (Alt-click on a PC) at a shell prompt takes the cursor of the line being typed to the cell that was clicked, by the arrow keys that would take it there
+    /// (`alt_click_moves_cursor`, b3631; Cursor's `terminal.integrated.altClickMovesCursor`). On unless the file says off.
+    pub alt_click_moves_cursor: bool,
     /// Where the text of a pane stands when the pane is not a whole number of rows tall (`grid_anchor`, b3505, experimental): `top` keeps the spare height under the last row, as it always was,
     /// and `bottom` puts it above the first, so that the last row keeps its place against the foot of the pane. The program is told no other size for it.
     pub grid_anchor: GridAnchor,
@@ -1785,6 +1788,7 @@ impl Default for TerminalConfig {
             resize_rewrap: ResizeRewrap::default(),
             display_p3: true,
             smooth_resize: false,
+            alt_click_moves_cursor: true,
             grid_anchor: GridAnchor::Top,
         }
     }
@@ -7148,6 +7152,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # at once. On, the program in it is told the size once the size has stood still for a moment, not every size on the
 # way, so that a prompt or a full-screen program draws itself once and not at each step.
 # smooth_resize = false
+# Option-click moves the cursor (Alt-click on a PC). At a shell prompt, a click with the key held takes the cursor of the
+# line you are typing to the place you clicked, by pressing the arrow keys for you. Not in a program that has its own
+# screen or takes the mouse, and never past the end of the text.
+# alt_click_moves_cursor = true
 # Where the text of a pane stands when the pane is not a whole number of rows tall (experimental): "top" leaves the spare height under the
 # last row, as it always was; "bottom" puts it above the first row, so that the last row keeps its place against the foot of the pane.
 # grid_anchor = "top"
@@ -12018,3 +12026,7 @@ mod grid_anchor_tests;
 // `show_status_bar` (his A1065, b3559): the status bar of the Thread (where it works and where it runs), on unless the file says `false`; the key, what Settings writes, the template and the reference.
 #[cfg(test)]
 mod show_status_bar_tests;
+
+// `terminal.alt_click_moves_cursor` (b3631): an Option-click at a prompt moves the cursor of the line, on unless the file says `false`; the key, the template and what a word instead of a yes or a no does.
+#[cfg(test)]
+mod alt_click_moves_cursor_tests;

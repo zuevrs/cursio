@@ -74,6 +74,7 @@ fn the_switches() -> Vec<Switch> {
         boolean("selection_round", Pick::SelectionRound, |config| config.terminal.selection_round),
         boolean("display_p3", Pick::DisplayP3, |config| config.terminal.display_p3),
         boolean("smooth_resize", Pick::SmoothResize, |config| config.terminal.smooth_resize),
+        boolean("alt_click_moves_cursor", Pick::AltClickMovesCursor, |config| config.terminal.alt_click_moves_cursor),
         boolean("extended_palette_dark", Pick::ExtendedPaletteDark, |config| config.terminal.extended_palette_for(true)),
         boolean("extended_palette_light", Pick::ExtendedPaletteLight, |config| config.terminal.extended_palette_for(false)),
         boolean("selection_reverse", Pick::SelectionReverse, |config| config.terminal.selection_reverse),
