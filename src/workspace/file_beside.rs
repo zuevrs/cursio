@@ -65,17 +65,18 @@ pub(super) fn has_room(pane: Rect) -> bool {
 /// How wide the file is in a pane `room` wide: as the person made it, or else its share, and never so narrow that it is under its least
 /// nor so wide that the Thread is under its.
 pub(super) fn file_width(room: f32, made: Option<f32>) -> f32 {
-    let most = (room - GAP - THREAD_LEAST).max(FILE_LEAST);
+    let most = (room - pane_gap() - THREAD_LEAST).max(FILE_LEAST);
     made.unwrap_or_else(|| (room * FILE_SHARE).round()).clamp(FILE_LEAST, most)
 }
 
-/// How the pane is shared: the Thread's rectangle and the file's, or none when the pane has not the room.
+/// How the pane is shared: the Thread's rectangle and the file's, or none when the pane has not the room. The two are as far apart as two panes of the tab are (`pane_gap`): the
+/// gutter of the cards, and nothing on a sheet, where the line between them takes no room.
 pub(super) fn split(pane: Rect, made: Option<f32>) -> Option<(Rect, Rect)> {
     if !has_room(pane) {
         return None;
     }
-    let file = file_width(pane.w, made);
-    Some((Rect::new(pane.x, pane.y, pane.w - GAP - file, pane.h), Rect::new(pane.right() - file, pane.y, file, pane.h)))
+    let (file, gap) = (file_width(pane.w, made), pane_gap());
+    Some((Rect::new(pane.x, pane.y, pane.w - gap - file, pane.h), Rect::new(pane.right() - file, pane.y, file, pane.h)))
 }
 
 /// How wide the file is made when the divider that was taken with the file `taken` wide and the pointer at `from` is now at `to`: it
@@ -115,15 +116,47 @@ impl Workspace {
     /// The divider between the Thread and the file: a hairline in the gap, which thickens when it is pointed at, over a grip of
     /// 24 points (the gap and what the file has of padding at its left). Taken, it follows the pointer; pressed twice, it gives the file
     /// its share back.
+    ///
+    /// On a sheet there is no gap, and the divider is a line of the sheet on the seam, there all the while and in the colour of a hand on it when it is pointed at, as the seam between
+    /// two panes is. The card of the file lies over the lines that the sheet laid under the panes (the line round the whole, the seams that end against the pane), so they are laid
+    /// again over the file's box and cut at its edge, the very lines of `sheet_over`.
     pub(super) fn render_viewer_edge(&self, beside: &Beside, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let group = SharedString::from("viewer-edge");
         let (x, file) = (beside.thread.right(), beside.file.w);
         let line = (beside.thread.h - 2.0 * CARD_RADIUS).max(0.0);
-        probe::named(
+        let sheet = crate::design::sheet::on();
+        let again = sheet.then(|| {
+            let lines = self.sheet_over(true, cx);
+            div()
+                .absolute()
+                .left(px(beside.file.x))
+                .top(px(beside.file.y))
+                .w(px(beside.file.w))
+                .h(px(beside.file.h))
+                .overflow_hidden()
+                .child(div().absolute().left(px(-beside.file.x)).top(px(-beside.file.y)).children(lines))
+        });
+        let hairline = if sheet {
+            let seam = crate::layout::Divider { path: Vec::new(), axis: crate::layout::Axis::Columns, rect: Rect::new(x, beside.thread.y, pane_gap(), beside.thread.h), parent: beside.room };
+            let at = crate::design::sheet::line_rect(&seam, self.surface.get().panes, self.config.sheet_lines, crate::design::GLASS_GUTTER);
+            div()
+                .absolute()
+                .left(px(at.x - x))
+                .top(px(at.y - beside.thread.y))
+                .w(px(at.w))
+                .h(px(at.h))
+                .bg(crate::design::sheet::line_colour(&theme, self.config.sheet_line_tone))
+                .group_hover(group.clone(), move |style| style.bg(theme.text_faint))
+        } else {
+            div().absolute().left(px(GAP / 2.0 - 1.5)).top(px(CARD_RADIUS)).w(px(3.0)).h(px(line)).flex().justify_center().child(
+                div().w(px(1.0)).h_full().rounded_full().bg(gpui_kit::transparent_black()).group_hover(group.clone(), move |style| style.w(px(3.0)).bg(theme.text_faint)),
+            )
+        };
+        let edge = probe::named(
             div()
                 .id("viewer-edge")
-                .group(group.clone())
+                .group(group)
                 .absolute()
                 .left(px(x))
                 .top(px(beside.thread.y))
@@ -149,26 +182,23 @@ impl Workspace {
                 .on_drag_move::<DraggedEdge>(cx.listener(|this, event: &gpui_kit::DragMoveEvent<DraggedEdge>, _, cx| {
                     this.drag_viewer(f32::from(event.event.position.x), cx)
                 }))
-                .child(
-                    div()
-                        .absolute()
-                        .left(px(GAP / 2.0 - 1.5))
-                        .top(px(CARD_RADIUS))
-                        .w(px(3.0))
-                        .h(px(line))
-                        .flex()
-                        .justify_center()
-                        .child(
-                            div()
-                                .w(px(1.0))
-                                .h_full()
-                                .rounded_full()
-                                .bg(gpui_kit::transparent_black())
-                                .group_hover(group, |style| style.w(px(3.0)).bg(theme.text_faint)),
-                        ),
-                ),
+                .child(hairline),
             || "viewer-edge".to_string(),
-        )
+        );
+        // A box that has no size and stands at the window's corner, which is where the rest of the window's pieces are placed from.
+        div().absolute().top_0().left_0().children(again).child(edge)
+    }
+
+    /// How the card of the file that is looked at at `area` is made: round at all four corners, with its line and its lift, as a card of the window is. The one that is read beside
+    /// its Thread on a sheet is the right of that pane: it has the corners that the pane would have there on the sheet (round only where they are the sheet's), and neither a line
+    /// nor a lift of its own, as a pane of a sheet has none (`render_viewer_edge` lays the lines of the sheet over it).
+    pub(super) fn preview_shape(&self, area: Rect) -> sheet_look::Shape {
+        match self.files.beside_seen.get() {
+            Some(beside) if crate::design::sheet::on() && beside.file == area => {
+                sheet_look::Shape { radii: crate::design::sheet::corners(beside.file, self.surface.get().panes, CARD_RADIUS), alone: false }
+            }
+            _ => sheet_look::Shape::CARD,
+        }
     }
 
     /// What the harness says of where the file is read when it is beside the Thread of a pane: the widths, and whether the person made
