@@ -12,6 +12,10 @@ use crate::cursor_kit;
 use crate::echo_ahead;
 use crate::theme::to_hsla;
 use crate::view::{Geometry, TerminalView};
+use crate::resize_look::{ResizeLook, ResizeRewrap};
+use crate::view::dissolve::{Cells, Picture};
+use crate::view::resize_glide::Seen;
+use std::rc::Rc;
 use std::time::Instant;
 use alacritty_terminal::grid::{Dimensions, Grid, Indexed};
 use alacritty_terminal::index::{Column, Line, Point as GridPoint};
@@ -20,7 +24,7 @@ use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor};
 use crate::termfont::{self, Look};
 use gpui_kit::{
-    App, Bounds, ContentMask, CursorStyle, DispatchPhase, Element, ElementId,
+    AnyElement, App, AvailableSpace, Bounds, ContentMask, CursorStyle, DispatchPhase, Element, ElementId,
     ElementInputHandler, Entity, FocusHandle, Font, FontFallbacks, FontFeatures, FontWeight, GlobalElementId, Hitbox, HitboxBehavior,
     Hsla, InspectorElementId, IntoElement, LayoutId, MouseMoveEvent, MouseUpEvent, Pixels, Point,
     ShapedLine, SharedString, StrikethroughStyle, Style, TextAlign, TextRun, UnderlineStyle,
@@ -140,6 +144,8 @@ pub struct Layout {
     by_hand: Vec<ByHand>,
     /// How far the second stroke of a bold made by hand lies to the right of the first.
     bold_offset: Pixels,
+    /// The picture of the frame before, painted over the cells while a re-wrap dissolves (`dissolve`): none at rest.
+    old: Option<AnyElement>,
 }
 
 #[derive(PartialEq, Eq, Clone, Copy, Debug)]
@@ -507,7 +513,7 @@ impl Element for TerminalElement {
                 view.look.clone(),
                 view.min_contrast,
                 view.cursor.keys,
-                view.shift(),
+                view.scroll_shift(),
                 view.force_palette,
             )
         };
@@ -563,8 +569,16 @@ impl Element for TerminalElement {
         let text_dx = px(cell.shift);
         let strokes: Vec<Pixels> = look.thicken.strokes().iter().map(|device| px(device / scale)).collect();
 
-        let cols = termfont::cells::columns(f32::from(bounds.size.width), cell_w);
+        let fits = termfont::cells::columns(f32::from(bounds.size.width), cell_w);
         let rows = ((f32::from(bounds.size.height) / cell_h).floor() as i64).max(1) as usize;
+        // A pane whose size is being dragged takes its width in steps, and keeps its last line where it is (`resize_glide`), where the window wants
+        // motion; for any other the grid is the size that fits, on the frame it fits.
+        let now = crate::widgets::now();
+        let (resize, cols) = self.view.update(cx, |view, _| {
+            let resize = if crate::widgets::moves() { view.resize_look } else { ResizeLook::OFF };
+            view.glide.set_look(resize);
+            (resize, view.glide.columns(fits, f32::from(bounds.size.width), now).cols)
+        });
         let resized = terminal.update(cx, |terminal, _| {
             terminal.set_size(cols as u16, rows as u16, cell_w, cell_h)
         });
@@ -572,6 +586,21 @@ impl Element for TerminalElement {
             // Whoever looks at the text (the find bar) has to look again.
             terminal.update(cx, |_, cx| cx.notify());
         }
+        // The rows are drawn lower or higher than their lines by what the grid did with them when it took the size, so that the picture is the one of
+        // the frame before (`resize_glide`): none for a program's own screen, a scrolled pane or a pane with a fold, and none when nothing is on.
+        let seen = {
+            let terminal = terminal.read(cx);
+            let folded = !terminal.shown_folds().is_empty();
+            let term = terminal.term.lock();
+            let live = !folded && term.grid().display_offset() == 0 && !term.mode().contains(TermMode::ALT_SCREEN);
+            Seen {
+                rows: term.screen_lines(),
+                height: f32::from(bounds.size.height),
+                cell_h,
+                cursor: live.then(|| term.grid().cursor.point.line.0.max(0) as usize),
+            }
+        };
+        let shift = (shift + self.view.update(cx, |view, _| view.glide.offset(seen, now))).min(cell_h - 0.01);
         // Whether another window holds the pane at a size that is not this window's: the view says so in a note (`size_note`), and is drawn again when
         // that changes.
         let ceded = terminal.read(cx).ceded();
@@ -1362,6 +1391,41 @@ impl Element for TerminalElement {
             false => self.view.read(cx).copy_flash.strength(crate::widgets::now()),
         };
 
+        // What a re-wrap dissolves from: this frame's cells are kept for the next, and a dissolve that is going has the frame before painted over them,
+        // fainter by the frame (`dissolve`).
+        let old = if resize.rewrap != ResizeRewrap::Off {
+            let picture = Rc::new(Picture::of(
+                bounds.origin,
+                Cells {
+                    ground: to_hsla(palette.bg),
+                    rects: &rects,
+                    lines: &lines,
+                    underlines: &underlines_out,
+                    fitted: &fitted,
+                    blocks: &blocks_out,
+                    cell_h: px(cell_h),
+                    text_dx,
+                    strokes: &strokes,
+                },
+            ));
+            self.view.update(cx, |view, _| {
+                let old = view.glide.dissolving(now);
+                view.glide.keep(picture);
+                old
+            })
+        } else {
+            None
+        };
+        let old = old.map(|(picture, left)| {
+            let mut layer = picture.layer(bounds.size, left);
+            layer.prepaint_as_root(bounds.origin, bounds.size.map(AvailableSpace::Definite), window, cx);
+            layer
+        });
+        // The window draws a frame for a drag that may go on, an offset that is being paid back, a width that is held and a dissolve; and for no other reason.
+        if !crate::widgets::step_mode() && self.view.read(cx).glide.active(now) {
+            window.request_animation_frame();
+        }
+
         Layout {
             cell_h: px(cell_h),
             hitbox,
@@ -1392,6 +1456,7 @@ impl Element for TerminalElement {
             strokes,
             by_hand: hand_lines,
             bold_offset,
+            old,
         }
     }
 
@@ -1485,8 +1550,10 @@ impl Element for TerminalElement {
             }
 
             // A block cursor goes under the text, which is redrawn in the
-            // cursor's contrasting colour below.
-            if let Some(cursor) = &layout.cursor {
+            // cursor's contrasting colour below. While the old lines dissolve it goes over them instead, so that it is a part of the new picture
+            // and is not dimmed under the old one.
+            let dissolving = layout.old.is_some();
+            if !dissolving && let Some(cursor) = &layout.cursor {
                 cursor.drawn.paint_under(window);
             }
 
@@ -1548,6 +1615,14 @@ impl Element for TerminalElement {
             }
             for (origin, line) in &layout.hint {
                 let _ = line.paint(moved(origin), layout.cell_h, TextAlign::Left, None, window, cx);
+            }
+
+            // The old lines, fading, over everything that is the new picture's (`dissolve`); the cursor and what stands over the text come after them.
+            if let Some(old) = layout.old.as_mut() {
+                old.paint(window, cx);
+                if let Some(cursor) = &layout.cursor {
+                    cursor.drawn.paint_under(window);
+                }
             }
 
             if let Some(cursor) = &layout.cursor {

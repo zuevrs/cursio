@@ -551,12 +551,20 @@ fn the_asks_of_a_window_of_terminals_after_it_comes_up_are_the_scrollbars_of_its
         let scene_began = std::time::Instant::now();
         let (guard, handle, workspace) = a_window_of_tabs(cx, 7, 5, 125);
         let _ = strip_reports(cx, handle, &workspace, 1100.0, 6);
-        cx.update(|cx| cx.set_reduce_motion(reduced));
+        // Reduce motion reaches the library's animations and Cursio's own together, as the window takes it when it is brought up (`follow_the_system`): a pane
+        // whose width changes as the window comes up dissolves its old lines into the new, and under reduced motion it does not (`resize_glide`).
+        cx.update(|cx| {
+            cx.set_reduce_motion(reduced);
+            crate::widgets::follow_the_system(cx);
+        });
         let lead = scene_began.elapsed();
         let seen = run(cx, handle, &workspace, 60, None, true);
         cx.update_window(handle, |_, window, _| window.remove_window()).expect("the window is open");
         let _ = park(cx);
-        cx.update(|cx| cx.set_reduce_motion(false));
+        cx.update(|cx| {
+            cx.set_reduce_motion(false);
+            crate::widgets::follow_the_system(cx);
+        });
         crate::scale::set(crate::config::UiScale(crate::config::UiScale::WHOLE), crate::config::Density::Comfortable);
         drop(guard);
         let seen = seen.unwrap_or_else(|why| panic!("{label}: {why}"));

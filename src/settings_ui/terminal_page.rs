@@ -63,6 +63,20 @@ pub(super) const RECENT_PATHS: (&str, &str) = (
     "recent recently used paths insert path folders files commands history list palette cd vim",
 );
 
+/// What the three rows of a pane's size being dragged say under their titles, and the words a search for each goes by (`resize_look`).
+pub(super) const RESIZE_ANCHOR: (&str, &str) = (
+    tr_const!("The last line stays against the lower edge while a pane's height changes, and the history comes in at the top"),
+    "resize resizing anchor anchors bottom last line lower edge pane height divider drag history jump smooth terminal resize-anchors-bottom",
+);
+pub(super) const RESIZE_SLIDE: (&str, &str) = (
+    tr_const!("Lines glide to their new places where a change of height moves them, instead of jumping"),
+    "resize resizing slide slides rows lines glide animate animation motion smooth jump divider drag height terminal resize-slides-rows",
+);
+pub(super) const RESIZE_REWRAP: (&str, &str) = (
+    tr_const!("What the text does when a pane's width changes: wrap at once, or dissolve into its new lines while you drag"),
+    "resize resizing rewrap re-wrap wrap reflow width fade cross-fade crossfade dissolve transition divider drag window edge smooth text terminal resize-rewrap",
+);
+
 /// What the row of the tab titles says under its title, and the words a search for it goes by.
 pub(super) const TAB_TITLE: (&str, &str) = (
     tr_const!("Show the running program and its folder instead of the titles that programs set"),
@@ -1111,6 +1125,16 @@ impl SettingsView {
         let pulled = self.switch("overscroll", config.terminal.overscroll, Pick::Overscroll, cx);
         let pulled = if self.overscroll_matters() { pulled } else { Switched { el: pulled.el.opacity(controls::DISABLED), flip: pulled.flip } };
         let echo = self.switch("remote-echo", config.terminal.remote_echo, Pick::RemoteEcho, cx);
+        // What a pane does while its size is dragged: the last line held at the lower edge, the lines that glide, and what a change of width does to the text.
+        let anchored = self.switch("resize-anchors", config.terminal.resize_anchors_bottom, Pick::ResizeAnchorsBottom, cx);
+        let slides = self.switch("resize-slides", config.terminal.resize_slides_rows, Pick::ResizeSlidesRows, cx);
+        let rewrap = self.segments(
+            "resize-rewrap",
+            &[(tr!("Off"), config::ResizeRewrap::Off), (tr!("Cross-fade"), config::ResizeRewrap::CrossFade)],
+            config.terminal.resize_rewrap,
+            Pick::ResizeRewrap,
+            cx,
+        );
         let speed = self.segments(
             "scroll-speed",
             &SCROLL_SPEED_CHOICES,
@@ -1232,6 +1256,10 @@ impl SettingsView {
                 "history lines buffer scroll back memory output each pane keeps more lines use more memory",
                 scrollback,
             ),
+            Item::Heading(tr!("Resizing")),
+            self.row(tr!("Anchor the last line while resizing"), tr!(RESIZE_ANCHOR.0), RESIZE_ANCHOR.1, anchored),
+            self.row(tr!("Slide lines while resizing"), tr!(RESIZE_SLIDE.0), RESIZE_SLIDE.1, slides),
+            self.row(tr!("Re-wrap while resizing"), tr!(RESIZE_REWRAP.0), RESIZE_REWRAP.1, rewrap),
             Item::Heading(tr!("Commands")),
             // The `cursio` command on the PATH, which a terminal outside Cursio and the panes inside it run (`command_row`).
             self.command_line_item(cx),
@@ -1547,6 +1575,18 @@ impl SettingsView {
     /// What the rows about the room of a pane say, for tests and scripts.
     pub(super) fn describe_room(&self) -> String {
         format!("  pane room: padding {:.0} pt, vertical {:.0} pt\n", self.config.terminal.room_x().round(), self.config.terminal.room_y().round())
+    }
+
+    /// What the three rows about a pane whose size is dragged say, for tests and scripts.
+    pub(super) fn describe_resize(&self) -> String {
+        let terminal = &self.config.terminal;
+        let word = |on: bool| if on { "on" } else { "off" };
+        format!(
+            "  pane resize: last line held {}, lines slide {}, re-wrap {}\n",
+            word(terminal.resize_anchors_bottom),
+            word(terminal.resize_slides_rows),
+            terminal.resize_rewrap.word()
+        )
     }
 
     /// What the Scrollbar row says, for tests and scripts.

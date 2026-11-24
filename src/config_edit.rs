@@ -364,6 +364,12 @@ pub enum Pick {
     CommandBlocks(bool),
     /// Whether `Insert recent path...` also lists the paths that the commands that were run named (`terminal.recent_paths`).
     RecentPaths(bool),
+    /// Whether the last line of a shell's screen stays against the lower edge while a pane's height is dragged (`terminal.resize_anchors_bottom`).
+    ResizeAnchorsBottom(bool),
+    /// Whether the lines glide to their new places where a change of height moves them on the screen (`terminal.resize_slides_rows`).
+    ResizeSlidesRows(bool),
+    /// What a change of width does to the text (`terminal.resize_rewrap`): both words are written, `cross-fade` too, so that a file that says it stays as it says.
+    ResizeRewrap(config::ResizeRewrap),
     /// Whether the prompt of a command that has run is folded to one line (`terminal.transient_prompts`).
     TransientPrompts(bool),
     /// Whether a program in a pane may put text on the clipboard (`clipboard_osc52`: it may write, or it may not; reading is never allowed).
@@ -1105,6 +1111,9 @@ impl Pick {
             Pick::ShellIntegration(on) => one("terminal", "shell_integration", Setting::Bool(*on)),
             Pick::CommandBlocks(on) => one("terminal", "command_blocks", Setting::Bool(*on)),
             Pick::RecentPaths(on) => one("terminal", "recent_paths", Setting::Bool(*on)),
+            Pick::ResizeAnchorsBottom(on) => one("terminal", "resize_anchors_bottom", Setting::Bool(*on)),
+            Pick::ResizeSlidesRows(on) => one("terminal", "resize_slides_rows", Setting::Bool(*on)),
+            Pick::ResizeRewrap(how) => one("terminal", "resize_rewrap", Setting::Text(how.word().to_string())),
             Pick::TransientPrompts(on) => one("terminal", "transient_prompts", Setting::Bool(*on)),
             Pick::ClipboardOsc52(setting) => one(
                 "",

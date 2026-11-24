@@ -788,6 +788,7 @@ impl Workspace {
         let history = self.history.clone();
         let (padding, padding_y) = (self.config.terminal.room_x(), self.config.terminal.room_y());
         let lenses = crate::config::LensDoors::of(&self.config.terminal);
+        let resize_look = crate::resize_look::ResizeLook::of(&self.config.terminal);
         let scrollbar = self.config.terminal.scrollbar;
         let app_links = self.config.terminal.app_links;
         let web_links = self.config.terminal.web_links;
@@ -808,6 +809,7 @@ impl Workspace {
             view.padding = padding;
             view.padding_y = padding_y;
             view.lenses = lenses;
+            view.resize_look = resize_look;
             view.scrollbar = scrollbar;
             view.app_links = app_links;
             view.web_links = web_links;
