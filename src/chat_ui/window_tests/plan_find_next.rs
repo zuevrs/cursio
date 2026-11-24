@@ -13,9 +13,12 @@ pub(super) fn ringed(boxes: &Boxes, of: usize) -> Option<usize> {
 /// What the walk stands on: the row of the Thread that is looked at, the step of the card that has the ring, and the words of the count.
 pub(super) type Standing = (Option<usize>, Option<usize>, String);
 
-/// A key, the frames that follow it, and what the walk stands on after that.
+/// A key, the frames that follow it, and what the walk stands on after that. The clock goes on first, past the glide to a row (about 200 ms) and the card over the field that comes in once the
+/// plan's own row is out of sight: the steps are stops of the walk only while the card is drawn, so a press that follows at once would find none.
 pub(super) fn pressed(window: &mut Window, cx: &mut App, view: &Entity<ChatView>, keys: &str) -> (Standing, Boxes) {
     window.press(keys, cx);
+    crate::widgets::advance_clock(std::time::Duration::from_millis(600));
+    drawn_at(window, cx, 860.0);
     let boxes = drawn_at(window, cx, 860.0);
     let find = &view.read(cx).find;
     ((find.item(), ringed(&boxes, 4), find.label()), boxes)
