@@ -134,9 +134,10 @@ pub(super) enum Preview {
 /// A drawn picture, as the SVG that it is set from (and saved as), at the size that it is set at.
 pub(super) struct Figure {
     image: Arc<Image>,
-    svg: String,
-    width: f32,
-    height: f32,
+    /// The drawing itself: what `diagram_image` makes the picture of a diagram from.
+    pub(super) svg: String,
+    pub(super) width: f32,
+    pub(super) height: f32,
     /// What it is, in a few words, for the head: `flowchart · 9 nodes · 8 links`.
     about: String,
 }
@@ -165,23 +166,31 @@ thread_local! {
     static MADE: RefCell<Vec<(u64, Preview)>> = const { RefCell::new(Vec::new()) };
 }
 
+/// What a right press on the card of a diagram noted for the menu of its message.
+pub(super) struct Pressed {
+    /// The source that the card is of: the line that copies it.
+    pub(super) source: String,
+    /// The drawing, where the card shows it (a card turned to its source has none): the line that copies the diagram as an image (`diagram_image`).
+    pub(super) figure: Option<Arc<Figure>>,
+}
+
 thread_local! {
     /// The diagram that the last right press was on, with the place of that press: the card notes it as the press goes up through the row, and the row's
-    /// handler, which opens the message's menu at the same place, takes it (`take_press`) for the line that copies the diagram's source.
-    static PRESSED: RefCell<Option<((f32, f32), String)>> = const { RefCell::new(None) };
+    /// handler, which opens the message's menu at the same place, takes it (`take_press`) for the lines that copy the diagram.
+    static PRESSED: RefCell<Option<((f32, f32), Pressed)>> = const { RefCell::new(None) };
 }
 
-/// A right press on the card of a diagram, at `at`, with the source that the card is of.
-pub(super) fn note_press(at: gpui_kit::Point<gpui_kit::Pixels>, source: &str) {
-    PRESSED.with(|pressed| *pressed.borrow_mut() = Some(((f32::from(at.x), f32::from(at.y)), source.to_string())));
+/// A right press on the card of a diagram, at `at`, with the source that the card is of and the drawing that it shows.
+pub(super) fn note_press(at: gpui_kit::Point<gpui_kit::Pixels>, source: &str, figure: Option<Arc<Figure>>) {
+    PRESSED.with(|pressed| *pressed.borrow_mut() = Some(((f32::from(at.x), f32::from(at.y)), Pressed { source: source.to_string(), figure })));
 }
 
-/// The source of the diagram that the right press at `at` was on, once: a press that was not on a diagram, a press somewhere else than the one that
-/// was noted and a second ask all get none, so a message's menu has the line only when its press was on a diagram.
-pub(super) fn take_press(at: gpui_kit::Point<gpui_kit::Pixels>) -> Option<String> {
+/// What the right press at `at` noted of its diagram, once: a press that was not on a diagram, a press somewhere else than the one that
+/// was noted and a second ask all get none, so a message's menu has the lines only when its press was on a diagram.
+pub(super) fn take_press(at: gpui_kit::Point<gpui_kit::Pixels>) -> Option<Pressed> {
     PRESSED.with(|pressed| {
-        let (noted, source) = pressed.borrow_mut().take()?;
-        (noted == (f32::from(at.x), f32::from(at.y))).then_some(source)
+        let (noted, press) = pressed.borrow_mut().take()?;
+        (noted == (f32::from(at.x), f32::from(at.y))).then_some(press)
     })
 }
 
@@ -766,6 +775,39 @@ pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: boo
         div().flex_none().child(Clipboard::new(SharedString::from(format!("copy-visual-{id}"))).value(SharedString::from(code.to_string())).tooltip(copy_source_words(kind))),
         move || format!("chat-visual-copy-{id}"),
     );
+    // A diagram that is drawn can be opened as a picture of its own, in the viewer, to be zoomed and moved (`diagram_image`). A card turned to its source, or one that is not drawn, has none.
+    let figure = match &made {
+        Preview::Figure(figure) if kind == Visual::Mermaid && !source => Some(figure.clone()),
+        _ => None,
+    };
+    let expand = figure.clone().map(|figure| {
+        let view = view.clone();
+        let words = format!("{title} \u{b7} {}", figure.about);
+        named(
+            div()
+                .id(("visual-expand", id))
+                .flex_none()
+                .h(px(PILL - 6.0))
+                .px(px(S2))
+                .flex()
+                .items_center()
+                .rounded(px(crate::controls::RADIUS))
+                .text_size(px(THREAD_META))
+                .text_color(dim)
+                .cursor_pointer()
+                .hover(|style| style.bg(theme.pill_hover))
+                .tooltip(widgets::tip_with(tr!("Expand").to_string(), tr!("Open the diagram in the viewer").to_string(), theme))
+                .on_click(move |_: &ClickEvent, _, cx| {
+                    let (figure, words) = (figure.clone(), words.clone());
+                    view.update(cx, |this, cx| this.expand_diagram(figure, words, cx)).ok();
+                })
+                .child(tr!("Expand")),
+            move || format!("chat-visual-expand-{id}"),
+        )
+    });
+    if expand.is_none() {
+        crate::probe::forget_exact(&format!("chat-visual-expand-{id}"));
+    }
     let about = made.about();
     let head = div()
         .w_full()
@@ -781,6 +823,7 @@ pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: boo
         .child(glyph(kind.icon(), 12.0, dim))
         .child(div().flex_1().min_w_0().truncate().child(SharedString::from(format!("{title} \u{b7} {about}"))))
         .child(div().flex_none().flex().items_center().gap(px(S1)).child(source_pill).child(preview_pill))
+        .children(expand)
         .child(copy)
         .child(save);
 
@@ -818,7 +861,7 @@ pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: boo
     // has a line that copies the diagram's source (a diagram that is still being said is half of one: nothing to copy yet).
     let card = if kind == Visual::Mermaid && !writing {
         let source = code.to_string();
-        card.on_mouse_down(gpui_kit::MouseButton::Right, move |event: &gpui_kit::MouseDownEvent, _, _| note_press(event.position, &source))
+        card.on_mouse_down(gpui_kit::MouseButton::Right, move |event: &gpui_kit::MouseDownEvent, _, _| note_press(event.position, &source, figure.clone()))
     } else {
         card
     };

@@ -70,7 +70,7 @@ impl ChatView {
         let (theme, view) = (self.theme, cx.entity().downgrade());
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(196.0));
-            if let Some(source) = diagram {
+            if let Some(super::visual::Pressed { source, figure }) = diagram {
                 let on = view.clone();
                 menu = menu.item(
                     PopupMenuItem::element(move |_, _| {
@@ -84,6 +84,22 @@ impl ChatView {
                         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(source.clone()));
                     }),
                 );
+                // A diagram that is drawn can be copied as the picture that it is, too (`diagram_image`).
+                if let Some(figure) = figure {
+                    let on = view.clone();
+                    menu = menu.item(
+                        PopupMenuItem::element(move |_, _| {
+                            named(
+                                crate::controls::menu_line(tr!("Copy diagram as image"), crate::controls::MenuLook::default(), true, theme),
+                                move || format!("msg-menu-diagram-image-{ix}"),
+                            )
+                        })
+                        .on_click(move |_, window, cx| {
+                            on.update(cx, |this, cx| this.close_msg_menu(window, cx)).ok();
+                            super::diagram_image::copy_diagram(figure.clone(), on.clone(), cx);
+                        }),
+                    );
+                }
             }
             if can_edit {
                 let on = view.clone();
