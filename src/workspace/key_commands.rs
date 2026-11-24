@@ -27,7 +27,7 @@ impl Workspace {
 /// Whether the one of `panes` that has the keyboard (`holds`) is up (`is_up`); true where none has it, for there is nothing to wait for. What the other panes are is no matter. This is
 /// `keyboard_pane_is_up` without the window, so that a test can say which pane has the keyboard and which is up (`key_commands/pane_up_tests.rs`).
 fn holder_is_up<T>(panes: impl IntoIterator<Item = T>, holds: impl Fn(&T) -> bool, is_up: impl Fn(&T) -> bool) -> bool {
-    panes.into_iter().find(|pane| holds(pane)).is_none_or(|pane| is_up(&pane))
+    panes.into_iter().find(holds).is_none_or(|pane| is_up(&pane))
 }
 
 #[cfg(test)]
