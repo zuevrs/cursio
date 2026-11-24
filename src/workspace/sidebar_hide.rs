@@ -163,7 +163,7 @@ const DESKTOP_GREY_TINTED: f32 = 0.31;
 /// sidebar's fill at the glass's alpha, with the system's glass and the desktop showing through. So on the Glass a flat colour is the list's over the one desktop it was worked out for and not over any other: it
 /// was the look's `Ground` tone at alpha 1 (12 of 255 against 40 in his two pictures of 2026-11-19), then the fill over a middle grey (57 against 40 the same day), then over the grey that his list of that day came from
 /// (40, and over his desktop of 2026-11-20 the list read 22: his A1037c). That is why the Glass does not use it any more: its drawer lays no fill, shows the real glass as the list does, and the layer under it is cut
-/// away (`drawer_fill_of`, `Workspace::layer_beside_drawer`). It stays the fill of a window that has a native page of the Browser, which the cut does not reach, and of every solid ground.
+/// away (`drawer_fill_of`, `Workspace::layer_beside_drawer`). It stays the fill of a window in which a native page of the Browser is DRAWN now, which the cut does not reach (`native_page_drawn`: a window that merely has pages, with a Thread in front, shows the real glass), and of every solid ground.
 pub(super) fn drawer_ground(theme: &Theme) -> Hsla {
     let ground = theme.window_ground();
     if ground.a >= 1.0 {
@@ -177,7 +177,8 @@ pub(super) fn drawer_ground(theme: &Theme) -> Hsla {
 
 /// What the drawer is filled with, if anything. A solid ground (Classic) is laid as it is: the drawer is the list's own colour. On the Glass the drawer lays NOTHING, whatever the look, the platform and the tint: the
 /// real glass shows through it as it does through the list, over any desktop, and the panes under its strip are cut away so that none of them shows (`Workspace::layer_beside_drawer`). A native page of the Browser is
-/// the system's own view, laid over the window by the system and not by GPUI, so the cut does not reach it: a window that has one keeps the flat fill that it had (`drawer_ground`), with the page covered by it.
+/// the system's own view, laid over the window by the system and not by GPUI, so the cut does not reach it: a window in which one is drawn now (`native_page`, `Workspace::native_page_drawn`) keeps the flat
+/// fill that it had (`drawer_ground`), with the page covered by it. That is the one state in which the drawer is not the colour of the list that a hand opens over every desktop.
 pub(super) fn drawer_fill_of(theme: &Theme, native_page: bool) -> Option<Hsla> {
     (theme.window_ground().a >= 1.0 || native_page).then(|| drawer_ground(theme))
 }
@@ -516,9 +517,11 @@ impl Workspace {
         self.sidebar.hiding.drawn
     }
 
-    /// What this frame's drawer is filled with, if anything (`drawer_fill_of`): none on the Glass, the flat fill where the ground is solid or a native page of the Browser is in the window.
+    /// What this frame's drawer is filled with, if anything (`drawer_fill_of`): none on the Glass, the flat fill where the ground is solid or a native page of the Browser is drawn over the window
+    /// now. It asks whether a page is DRAWN (`native_page_drawn`) and not whether the window has native pages (`native_active`): the pages stay made for as long as the window lives, so a window in which a
+    /// Browser tab was once opened kept the flat fill for every Thread after it, and the drawer read 40 of 255 where the list that a hand opened read 33 to 35 (his A1085g, 2026-11-24, A1037c reopened).
     pub(super) fn drawer_fill(&self) -> Option<Hsla> {
-        drawer_fill_of(&self.theme, self.native_active())
+        drawer_fill_of(&self.theme, self.native_page_drawn())
     }
 
     /// The drawer over the panes: the column of the list at its width, `out` of the way out from the edge that the list stands at, with a hairline at the edge of it and a shadow. With a `fill` (a solid ground, or a native
@@ -528,7 +531,7 @@ impl Workspace {
         let theme = self.theme;
         let at_right = self.list_at_right();
         let column = self.side_column(width, true, window, cx);
-        // The drawer has an id of its own: the buttons of its first row (the panel sign) and its foot (the plus) are the buttons of the bar, or of the corner of a window in one row,
+        // The drawer has an id of its own: the buttons of its first row (the search) and its foot (the plus) are the buttons of the bar, or of the corner of a window in one row,
         // again, under the same names, and GPUI keeps what a press has begun under the path of ids a button stands at. Without a stateful parent the two paths
         // are one, the bar's button (which is not under the pointer) clears the press of the drawer's, and the click never comes.
         probe::named(
@@ -544,16 +547,21 @@ impl Workspace {
                 .when_some(fill, |this, fill| this.bg(fill).shadow(design::shadow(&theme, Tone::Floating)))
                 .occlude()
                 .child(column)
-                .child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .when(!at_right, |this| this.right_0())
-                        .when(at_right, |this| this.left_0())
-                        .w(px(1.0))
-                        .h_full()
-                        .bg(design::edge(&theme, Tone::Ground)),
-                ),
+                // The line is the card's own (`design::card_line`) and stands where the card's line stands when the list is docked: in the first column of what is beside the drawer, a point outside
+                // its box, so that a list put away by hand and one that the pointer brings end at one line (his A1085g). None where a card has none (`card_has_outline`, a Light look of the Glass).
+                .when(self.card_has_outline(), |this| {
+                    this.child(probe::named(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .when(!at_right, |this| this.right(px(-1.0)))
+                            .when(at_right, |this| this.left(px(-1.0)))
+                            .w(px(1.0))
+                            .h_full()
+                            .bg(design::card_line(&theme)),
+                        || "tabs-drawer-line".to_string(),
+                    ))
+                }),
             || "tabs-drawer".to_string(),
         )
         .into_any_element()

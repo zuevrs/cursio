@@ -243,6 +243,18 @@ impl Workspace {
         self.browser.native.is_some()
     }
 
+    /// The system's view of a page is over the window at this moment: a pane of the Browser is in front (`browser_shown`), it shows the person's own pages and not the agent's pictures, and
+    /// nothing of the window's own stands in the page's place (a card, a blank page, a page that failed), which is what `native_reconcile` calls drawn. `native_active` says less: the pages are
+    /// made once and kept, so it stays true for the rest of the life of a window in which a Browser tab was ever opened, whichever tab is in front, and no system view is over such a window while
+    /// a Thread is (the last frame's `native_sentinel` takes it out). The drawer of the list asks this one, because a layer's cut reaches everything of the window except a system view.
+    pub(in crate::workspace) fn native_page_drawn(&self) -> bool {
+        let Some(native) = self.browser.native.as_ref() else { return false };
+        native.source == Source::Person
+            && native.sheet.is_none()
+            && self.browser_shown()
+            && self.native_tab().is_some_and(|tab| !is_blank(&tab.page) && tab.page.failed.is_none())
+    }
+
     /// The pane shows the person's own pages, as the system draws them.
     pub(super) fn native_person(&self) -> bool {
         self.browser.native.as_ref().is_some_and(|native| native.source == Source::Person)
