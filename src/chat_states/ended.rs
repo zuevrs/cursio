@@ -397,6 +397,11 @@ pub fn install_line_of(who: &str, command: Option<&str>) -> Option<&'static str>
     crate::firstrun::install_line(Agent::from(vendor_of(who, command)?))
 }
 
+/// The one sentence that stands beside that line where the agent's card has it (dsh's npm line asks for a newer Node), by the same name or program. It is shown and nothing is typed from it.
+pub fn install_note_of(who: &str, command: Option<&str>) -> Option<&'static str> {
+    crate::firstrun::install_note(Agent::from(vendor_of(who, command)?))
+}
+
 /// The words that stand in the place of that line where the agent's card has none for this system and says where to look instead (Cursor Agent on
 /// Windows), by the name the Thread has for it or by the program its command starts. They are shown and nothing is typed from them.
 pub fn install_words_of(who: &str, command: Option<&str>) -> Option<&'static str> {

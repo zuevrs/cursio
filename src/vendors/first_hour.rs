@@ -72,10 +72,14 @@ pub struct FirstScreen {
     pub tells_by_itself: bool,
     /// What says that it is signed in.
     pub signed_in: SignedIn,
+    /// ONE plain sentence that stands beside the card's FIRST install line wherever that line is shown (the first screen, the band of a Thread whose agent is not
+    /// installed, the Agents page): what the line needs of the computer and does not say itself, as an npm line that asks for a newer Node than a computer may have.
+    /// Written with `tr_const!` where it is a text. Shown and never typed; empty where there is nothing to add.
+    pub install_note: &'static str,
 }
 
 impl FirstScreen {
-    /// What most cards are: its hooks are set up, it says when it asks, its folder says it is here, and nothing says it is signed in.
+    /// What most cards are: its hooks are set up, it says when it asks, its folder says it is here, nothing says it is signed in, and its install line needs nothing said.
     pub const STANDARD: FirstScreen = FirstScreen {
         gives: "Shows when it works, waits for you or asks",
         tells_when_it_asks: true,
@@ -83,5 +87,6 @@ impl FirstScreen {
         home_marks: &[],
         tells_by_itself: false,
         signed_in: SignedIn::NOTHING,
+        install_note: "",
     };
 }

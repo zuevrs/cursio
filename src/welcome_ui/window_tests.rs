@@ -1115,9 +1115,9 @@ fn no_control_is_over_another_or_beyond_the_side_of_the_card_at_either_size_in_a
 
 #[gpui_kit::test]
 fn every_control_that_is_pressed_is_at_least_a_hand_wide_and_high(cx: &mut TestAppContext) {
-    // What is not pressed: the marks (they say how an agent stands), the rows of the table, and the names over the install lines (the
-    // control beside each is what is pressed, `agent-install-terminal-AGENT`).
-    const NOT_PRESSED: [&str; 4] = ["welcome-mark-", "welcome-row-", "welcome-table", "first-tab-install-name-"];
+    // What is not pressed: the marks (they say how an agent stands), the rows of the table, and the names over the install lines and the
+    // sentence under one (the control beside each is what is pressed, `agent-install-terminal-AGENT`).
+    const NOT_PRESSED: [&str; 5] = ["welcome-mark-", "welcome-row-", "welcome-table", "first-tab-install-name-", "first-tab-install-note-"];
     let rows = vec![signed_out(Agent::Claude), ready(Agent::Codex), ready(Agent::Gemini)];
     let (_guard, handle, view) = welcome_window(cx, rows, None, WIDE);
     click(cx, handle, &view, "welcome-exactly");

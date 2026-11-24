@@ -152,8 +152,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     install: &[super::first_hour::InstallWay { label: "npm", line: "npm install -g @deepseek-ai/dsh" }],
     sign_in: "dsh",
     known_bad: &[],
+    // The Node that dsh runs on, as the notes of its release 0.2.3-alpha.2 name it: 24.22.3 or later within 24.x, or 26.13.1 or later. It is said beside its npm line, where a person with an older Node
+    // would otherwise first meet dsh's own refusal, under `Details` of the ended band. What dsh prints in that case has not been read, so no word of it is quoted here.
     first_screen: super::first_hour::FirstScreen {
         gives: "Shows when it works, waits for you or asks, and what it answered",
+        install_note: tr_const!("dsh needs Node 24.22.3 or later in 24.x, or 26.13.1 or later."),
         ..super::first_hour::FirstScreen::STANDARD
     },
     terminal_model_flag: None,

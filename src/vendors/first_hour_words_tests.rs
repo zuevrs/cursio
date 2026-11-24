@@ -85,3 +85,21 @@ fn the_cards_and_rows_of_claude_code_codex_and_pi_say_the_thread_needs_node_js_o
         assert!(through_node.contains(&id), "{id:?}: its Thread starts an npm adapter");
     }
 }
+
+/// dsh is a Node program, and its release 0.2.3-alpha.2 runs on Node 24.22.3 or later within 24.x, or 26.13.1 or later; its npm line says no Node, so a person with an older one met dsh's own
+/// refusal under `Details` of the ended band. The card holds ONE plain sentence for the line (`install_note`) that the first screen, the band and the Agents page put under it, on every system
+/// that is shown the line. No other card has one.
+#[test]
+fn the_npm_line_of_dsh_has_one_plain_sentence_under_it_that_names_both_nodes_and_no_other_card_has_one() {
+    let note = crate::firstrun::install_note_for(Agent::Dsh, false).expect("dsh's card says which Node its npm line needs");
+    assert!(note.contains("24.22.3") && note.contains("26.13.1"), "both numbers: {note:?}");
+    assert!(note.ends_with('.') && !note.trim_end_matches('.').contains(". "), "ONE plain sentence: {note:?}");
+    assert_eq!(crate::firstrun::install_note_for(Agent::Dsh, true), Some(note), "a PC is shown the same npm line, so it is told the same");
+    assert!(matches!(get_it_for(Agent::Dsh, false), Some(GetIt::Line(line)) if line.starts_with("npm ")), "the sentence is about the npm line");
+    for id in VendorId::ALL {
+        let agent = Agent::from(id);
+        for windows in [false, true] {
+            assert_eq!(crate::firstrun::install_note_for(agent, windows).is_some(), id == VendorId::Dsh, "{id:?}, windows {windows}");
+        }
+    }
+}

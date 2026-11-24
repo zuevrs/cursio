@@ -463,6 +463,20 @@ pub fn get_it(agent: Agent) -> Option<GetIt> {
     get_it_for(agent, cfg!(windows))
 }
 
+/// The one sentence that stands beside the line that gets `agent` (`FirstScreen::install_note`: the Node that dsh's npm line needs), on the system `windows` says. None where the card
+/// has nothing to add, and where no line is shown for that system (words stand there, or nothing), for the sentence is about the line. The text is English, as a card keeps it, and the
+/// place that draws it asks `tr!` for it. `windows` is given and not read, so that a test asks for both.
+pub fn install_note_for(agent: Agent, windows: bool) -> Option<&'static str> {
+    let spec = agent.spec();
+    let note = spec.first_screen.install_note;
+    (!note.is_empty() && !crate::vendors::windows::install_for(spec, windows).is_empty()).then_some(note)
+}
+
+/// The sentence beside the install line on this system (`install_note_for`).
+pub fn install_note(agent: Agent) -> Option<&'static str> {
+    install_note_for(agent, cfg!(windows))
+}
+
 /// What the first screen shows to get each agent that has a way, or words in the place of one, in the order the rows are in.
 pub fn get_its() -> Vec<(Agent, GetIt)> {
     Agent::all().iter().copied().filter_map(|agent| get_it(agent).map(|how| (agent, how))).collect()
