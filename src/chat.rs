@@ -2001,6 +2001,9 @@ pub struct ChatLog {
     pub swapped: Vec<Option<usize>>,
     /// What `tool_mut` has looked through (see `Scans`).
     pub(crate) scans: Scans,
+    /// The numbers of the asks that were among the items when the program began again (an `Event::Hello` that is not ready: what a program says first): it counts its asks from 1 on, so an
+    /// ask that comes with one of these numbers is a NEW ask, whatever its words are, and takes the number out of this set when it is put among the items (b4022).
+    pub(crate) ended_asks: std::collections::HashSet<u64>,
     /// What each call that started a child agent was sent to do, whole, by the call's id (`Event::Assigned`): the card that rests on its row.
     /// It is no part of the rows, so a preview that stands (`Preview`) does not hold it back: the ids are the same behind it. It is gone when the
     /// conversation is told again from its beginning, and it keeps at most `MOST_ASSIGNED` calls.
@@ -2475,6 +2478,10 @@ impl ChatLog {
                 self.waking = !on;
             }
             Event::Hello { who, cwd, ready, session } => {
+                // The program began again: what it asks from now on is asked of it afresh, and an ask of a number that was asked before is another ask, though it says the same words.
+                if !ready {
+                    self.ended_asks.extend(self.items.iter().filter_map(|item| if let Item::Ask(ask) = item { Some(ask.id) } else { None }));
+                }
                 // What was said about how it goes with starting (that it waits for a session to be let go of) is not of
                 // the conversation once the agent is up; what went wrong (`bad`) and what the window put itself stay. An agent that was
                 // woken from sleep has no start to forget: every quiet note of the Thread is of the conversation, and stays.
@@ -2746,6 +2753,8 @@ impl ChatLog {
                 if let Some(call) = shape.call.as_deref().filter(|call| !call.is_empty()) {
                     self.scans.ask_calls.insert(call.to_string());
                 }
+                // An ask of a number that the program before this run of it asked is a new ask whatever its words are: the number is this run's from here on.
+                let of_an_earlier_run = self.ended_asks.remove(&id);
                 match self.ask_mut(id) {
                     None => self.add(Item::Ask(Ask { id, what, title, details, offers, shape, answer: None })),
                     // Told again while it waits, it is the same ask: it has more or fewer behind it, or (a set of questions that the person
@@ -2757,7 +2766,7 @@ impl ChatLog {
                         *ask = Ask { id, what, title, details, offers, shape, answer: None };
                     }
                     // Told again after it was answered, it is the same ask and stays answered.
-                    Some(ask) if ask.is_told_again(what, &title, &details, &offers, &shape) => {}
+                    Some(ask) if !of_an_earlier_run && ask.is_told_again(what, &title, &details, &offers, &shape) => {}
                     // One that is not the same ask and has the number of an answered one is a NEW ask: the program that tells it was run again and counts from 1, and this window heard
                     // neither `Over` nor `Reset` (the link was cut), so it still holds what the old program asked. It is asked, and what was answered stays as it was.
                     Some(_) => self.add(Item::Ask(Ask { id, what, title, details, offers, shape, answer: None })),
