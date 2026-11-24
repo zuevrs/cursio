@@ -1,6 +1,6 @@
 //! The browser's card on the Tools page (build259): how the browser stands on this computer in ONE sentence, the buttons that state can use
-//! and none where nothing can be done, where the row stands on the page (on it when there is something to do, behind `More` when the browser
-//! works), what each button does, and that the search finds the card by what a person would type. Nothing is started and nothing is
+//! and none where nothing can be done, where the row stands on the page (the first row of the card, which is on the page whatever the browser says: it was behind `More` while the
+//! browser worked, until b3783), what each button does, and that the search finds the card by what a person would type. Nothing is started and nothing is
 //! opened: the standing is said by the test, `Test` answers what the test says, and the address of `Install Chrome` is only heard.
 
 use super::tools_calm::{press_on, tools_window};
@@ -55,10 +55,14 @@ fn a_choice_that_is_in_the_config_can_be_taken_back_and_one_of_the_variable_cann
 }
 
 #[gpui_kit::test]
-fn the_row_is_on_the_page_when_there_is_something_to_do_and_behind_more_when_the_browser_works(cx: &mut TestAppContext) {
+fn the_row_is_the_first_of_the_browsers_card_on_the_page_when_there_is_something_to_do_and_when_the_browser_works(cx: &mut TestAppContext) {
     let (_guard, handle, view) = tools_window(cx, &Config::default());
+    // Mended to the new fact (b3783): a browser that works has its row on the page too, first in the card of the browser and not behind `More`, with the buttons that state has.
     let at_rest = drawn(cx, handle);
-    assert!(!at_rest.has("settings-row-browser") && !at_rest.has("settings-browser-choose"), "a browser that works is behind More");
+    for name in ["settings-row-browser", "settings-browser-choose", "settings-browser-test", "settings-browser-panel-auto"] {
+        assert!(at_rest.has(name), "{name} is on the page when the browser works: {:?}", at_rest.0.keys().collect::<Vec<_>>());
+    }
+    assert!(at_rest.at("settings-row-browser").y < at_rest.at("settings-row-open-browser-panel").y, "how it stands is the first row of the card");
     assert!(said(cx, &view).contains("more shut"));
 
     stands(cx, handle, &view, Standing::NotFound);
@@ -82,11 +86,11 @@ fn the_row_is_on_the_page_when_there_is_something_to_do_and_behind_more_when_the
     }
     assert!(!boxes.has("settings-row-browsers-found"), "no chips of browsers where none can be run");
 
-    // Working again, it goes behind More with the other rows of the browser.
+    // Working again, it stays where it was, first in the card with the other rows of the browser, and the search still says that the card is on the page.
     stands(cx, handle, &view, ready());
-    assert!(!drawn(cx, handle).has("settings-row-browser"));
+    assert!(drawn(cx, handle).has("settings-row-browser"));
     let titles: Vec<_> = cx.update(|cx| view.read(cx).tools_searchable().into_iter().map(|(title, _, _, group)| (title, group)).collect());
-    assert_eq!(titles.iter().find(|(title, _)| *title == "Browser").map(|(_, group)| *group), Some(Some("tools")));
+    assert_eq!(titles.iter().find(|(title, _)| *title == "Browser").map(|(_, group)| *group), Some(None));
 }
 
 #[gpui_kit::test]

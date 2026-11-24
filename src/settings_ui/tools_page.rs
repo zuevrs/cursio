@@ -1,7 +1,8 @@
 //! The Tools page, as the owner chose it (`design6_settings_calm`, the way A): one sentence for a person who has never met the word
 //! "tools", the one decision (how much an agent may do) as three rows that each say what an agent can do and when that is what you
 //! want, then who has the tools (the Threads of Cursio first, then each agent that can be given them, with its state in a word and the
-//! one step that is left), and everything else behind `More`: pointing at the screen, the browser, Claude Code's limits.
+//! one step that is left), then the browser's card (how it stands, the panel, the engine, the zoom, the reset: since b3783 it is on the page and not behind `More`),
+//! and everything else behind `More`: pointing at the screen, Claude Code's limits.
 //!
 //! The levels' sentences are written by hand and guarded against what the level really gives (`ToolsSet::options`, `Options::can`) by
 //! the tests of `tests/tools_calm.rs`: a level that gains a power its sentence does not say fails there.
@@ -21,7 +22,7 @@ pub(super) const LEVELS_WORDS: &str = "mcp tools panes browser screen look read 
 /// The fold that holds the rest of the page: its name to the scripts is `settings-advanced-tools`, its stop of the Tab key `tools-fold`.
 pub(super) const ADVANCED_TOOLS: &str = "tools";
 const MORE: &str = "More";
-const MORE_ABOUT: &str = "Pointing at the screen, the browser, Claude Code\u{2019}s limits";
+const MORE_ABOUT: &str = "Pointing at the screen, Claude Code\u{2019}s limits";
 
 /// The size of the mark that every row of the list starts with. Its corner is the one rule of every mark, `widgets::tile_corner`.
 pub(super) const MARK: f32 = 28.0;
@@ -34,19 +35,12 @@ const POINTER_ABOUT: &str = "Its key, and talking after the frame, are set on th
 const TRY_WORDS: &str = "point screen frame picture region screenshot show agent button";
 
 /// Whether a row inside `More` is not as it is when nothing was chosen. That is what makes the fold start open (`advanced_set`, the one rule
-/// of every fold of the Settings pages), so that a person is never left with a setting turned on behind a line they have to find: the
-/// browser's panel comes up only when asked (`Auto` is how it starts), a browser was chosen by hand (`browser_path`), or Claude Code's limits are shown (`limits_on`: they are in Claude
+/// of every fold of the Settings pages), so that a person is never left with a setting turned on behind a line they have to find: Claude Code's limits are shown (`limits_on`: they are in Claude
 /// Code's own file and not in the config, so the page says what it read). The rest of what is inside says nothing that could be on or off:
-/// the pointer row is a way to the Shortcuts page, `Try it now` is a button, the browsers found are a list and the profile's reset is a
-/// press. The three levels, `Also the screen` among them, are in the card over the fold, which is always drawn.
-/// The address field's engine counts as set when it is not the first (`browser_search`).
-/// The zoom that a page opens at counts as set when it is not 100 (`browser_zoom`).
-pub(super) fn more_is_set(config: &Config, limits_on: bool) -> bool {
-    config.browser_panel != config::BrowserPanel::default()
-        || config.browser_path.is_some()
-        || config.browser_search != config::SearchEngine::default()
-        || config.browser_zoom != config::BROWSER_ZOOM_DEFAULT
-        || limits_on
+/// the pointer row is a way to the Shortcuts page, `Try it now` is a button. The browser's rows (the panel, the browser by hand, the engine, the zoom) were here
+/// and are the page's own card now (b3783), which is always drawn, as the three levels, `Also the screen` among them, are.
+pub(super) fn more_is_set(limits_on: bool) -> bool {
+    limits_on
 }
 
 /// Whether Claude Code's status line is Cursio's, as the page asks it when it opens. A test says its own (`set_test_limits`): the answer
@@ -369,11 +363,10 @@ enum Dot {
 }
 
 impl SettingsView {
-    /// The items of the Tools page: the sentence, the three levels, who has the tools, and the rest behind `More`. Where the browser needs
-    /// something done (none was found, the one that was chosen is not there, this system cannot run it yet) its row stands on the page, so that a
-    /// person is not left to look for it behind `More`; where it works the row is one of those inside.
+    /// The items of the Tools page: the sentence, the three levels, who has the tools, the browser's card, and the rest behind `More`. The browser's rows were behind `More`, with its status
+    /// row on the page only where something was left to do; they are one card under a head of their own now (b3783), so the status row, which is the first of them, is where the
+    /// rest of the browser is.
     pub(super) fn tool_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
-        let on_the_page = self.browser_needs_attention();
         let mut items = vec![
             Item::About(WHAT_IT_IS),
             Item::Card { label: LEVELS_LABEL, words: LEVELS_WORDS, body: self.tools_levels(cx).into_any_element() },
@@ -383,16 +376,13 @@ impl SettingsView {
                 body: self.tools_list(cx).into_any_element(),
             },
         ];
-        if on_the_page {
-            items.push(self.browser_status_item(cx));
-        }
-        items.push(self.tools_fold(self.tools_more(!on_the_page, cx), cx));
+        items.extend(self.browser_items(cx));
+        items.push(self.tools_fold(self.tools_more(cx), cx));
         items
     }
 
-    /// What `More` holds, as the page had it: the pointer to the key for pointing at the screen and the button to try it, the browser's
-    /// rows, and Claude Code's limits. (A fold shows rows: the words over the browser's rows are not carried into it.)
-    fn tools_more(&self, status_inside: bool, cx: &mut Context<Self>) -> Vec<Item> {
+    /// What `More` holds: the pointer to the key for pointing at the screen and the button to try it, Claude Code's limits, and the switch that says where the agent runs.
+    fn tools_more(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let theme = self.theme;
         let mut items = vec![
             // The key for pointing at the screen, and talking after the frame, are set where the shortcuts are.
@@ -408,10 +398,6 @@ impl SettingsView {
                 ),
             ),
         ];
-        if status_inside {
-            items.push(self.browser_status_item(cx));
-        }
-        items.extend(self.browser_items(cx).into_iter().filter(|item| !matches!(item, Item::Heading(_) | Item::About(_))));
         items.push(self.row_told(
             "Show Claude Code's limits",
             Some(match &self.limits_said {
@@ -435,45 +421,39 @@ impl SettingsView {
     /// what `tool_items` lays out (`search_queries_give_the_same_rows_in_order_including_library_and_automations`).
     pub(super) fn tools_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
         let inside = Some(ADVANCED_TOOLS);
-        let on_the_page = self.browser_needs_attention();
-        let status = ("Browser", self.browser_status_line().0, browser_card::BROWSER_WORDS, if on_the_page { None } else { inside });
         let limits_detail = match &self.limits_said {
             Some(problem) => problem.clone(),
             None => LIMITS_ABOUT.to_string(),
         };
+        // The browser's card stands on the page itself, so its rows are in no fold (b3783).
         let mut rows = vec![
             (LEVELS_LABEL, String::new(), LEVELS_WORDS, None),
             (page_words::AGENTS_WITH_THE_TOOLS, String::new(), agents_words(), None),
+            ("Browser", self.browser_status_line().0, browser_card::BROWSER_WORDS, None),
+            (
+                "Open browser panel",
+                "Auto makes a Browser tab when an agent opens a page".to_string(),
+                "browser panel auto manual open show agent page web chromium",
+                None,
+            ),
+            self.browser_search_searchable(None),
+            self.browser_zoom_searchable(None),
         ];
-        if on_the_page {
-            rows.push(status.clone());
-        }
-        rows.push(("Try it now", String::new(), TRY_WORDS, inside));
-        if !on_the_page {
-            rows.push(status);
-        }
-        rows.push((
-            "Open browser panel",
-            "Auto makes a Browser tab when an agent opens a page".to_string(),
-            "browser panel auto manual open show agent page web chromium",
-            inside,
-        ));
-        rows.push(self.browser_search_searchable(inside));
-        rows.push(self.browser_zoom_searchable(inside));
         if !self.browser_chips().is_empty() {
             rows.push((
                 "Browsers found",
                 browser_card::FOUND_ABOUT.to_string(),
                 "browser browsers found chrome chromium brave edge arc vivaldi detected installed",
-                inside,
+                None,
             ));
         }
         rows.push((
             "Browser profile",
             self.browser_reset_line().0,
             "browser reset profile cookies logins sign out clear forget cache stop",
-            inside,
+            None,
         ));
+        rows.push(("Try it now", String::new(), TRY_WORDS, inside));
         rows.push(("Show Claude Code's limits", limits_detail, LIMITS_WORDS, inside));
         rows.push((CLIENT_PROMPT, CLIENT_PROMPT_ABOUT.to_string(), CLIENT_PROMPT_WORDS, inside));
         rows
