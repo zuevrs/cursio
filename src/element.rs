@@ -601,6 +601,10 @@ impl Element for TerminalElement {
             }
         };
         let shift = (shift + self.view.update(cx, |view, _| view.glide.offset(seen, now))).min(cell_h - 0.01);
+        // A size that the program was not told yet, while `smooth_resize` holds it back, is told by a frame that comes when the size has stood still: this asks for that frame (b3500).
+        if let Some(wait) = terminal.read(cx).size_wait() {
+            self.view.update(cx, |view, cx| view.wake_ground(wait, cx));
+        }
         // Whether another window holds the pane at a size that is not this window's: the view says so in a note (`size_note`), and is drawn again when
         // that changes.
         let ceded = terminal.read(cx).ceded();

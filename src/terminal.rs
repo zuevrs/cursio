@@ -488,6 +488,10 @@ pub struct Terminal {
     cell_h: f32,
     /// The size the server was last told.
     sent: Option<(u16, u16, u16, u16)>,
+    /// A size that the pane has taken and the server has not been told, while the setting holds it back (`smooth_resize`, b3500).
+    settle: crate::resize_settle::Settle,
+    /// Whether the server is told only a size that stood still for a moment (`terminal.smooth_resize`): the copy of the screen that the window shows follows every frame either way.
+    smooth_resize: bool,
     sync_until: Option<Instant>,
     _sync_timer: Option<Task<()>>,
     /// Starts the shell of a pane nobody has looked at yet.
@@ -765,6 +769,8 @@ impl Terminal {
             cell_w: 8.0,
             cell_h: 16.0,
             sent: None,
+            settle: Default::default(),
+            smooth_resize: false,
             sync_until: None,
             _sync_timer: None,
             _grace: None,
@@ -2012,6 +2018,12 @@ impl Terminal {
     /// Gives the screen its size, which comes from the space the pane has.
     /// Whether the text had to be laid out again is the answer.
     pub fn set_size(&mut self, cols: u16, rows: u16, cell_w: f32, cell_h: f32) -> bool {
+        self.set_size_at(cols, rows, cell_w, cell_h, crate::widgets::now())
+    }
+
+    /// `set_size` at a time that is given, on the clock of the window's animations and waits (`widgets::now`), which a script can move; the time is what the setting `smooth_resize`
+    /// counts the stillness of a size on, so that a test walks it with no sleep.
+    pub(crate) fn set_size_at(&mut self, cols: u16, rows: u16, cell_w: f32, cell_h: f32, now: Instant) -> bool {
         let cols = cols.max(2);
         let rows = rows.max(1);
         let wanted = (cols, rows, cell_w as u16, cell_h as u16);
@@ -2088,7 +2100,8 @@ impl Terminal {
         }
         if matches!(self.link, Link::Waiting { .. }) {
             self.launch();
-        } else if self.sent != Some(wanted) {
+        } else if self.settle.frame(wanted, self.sent, self.smooth_resize, now) == crate::resize_settle::Say::Now {
+            // The text above has the size at this frame whatever the setting says; the setting is only whether the program is told it now or when it has stood still (b3500).
             self.session.request(&Request::Resize {
                 pane: self.id,
                 cols: wanted.0,
@@ -2099,6 +2112,24 @@ impl Terminal {
             self.sent = Some(wanted);
         }
         resized
+    }
+
+    /// The program is told only a size that stood still for a moment (`terminal.smooth_resize`), or every size as the pane takes it. A size that was held back when it is turned off is
+    /// told at the next frame.
+    pub fn set_smooth_resize(&mut self, on: bool) {
+        self.smooth_resize = on;
+    }
+
+    /// Whether the pane holds a size back until it has stood still (a test of the way the setting reaches the panes reads it).
+    #[cfg(test)]
+    pub(crate) fn smooth_resize(&self) -> bool {
+        self.smooth_resize
+    }
+
+    /// How long until the size that the program was not told yet has stood still long enough to be told, while the setting holds one back: the window draws the pane again then, because
+    /// a pane that is not drawn lays nothing out and tells nobody anything.
+    pub fn size_wait(&self) -> Option<Duration> {
+        self.settle.due(crate::widgets::now())
     }
 
     /// The server's picture of the pane at this size, put in by hand (what the other window's size looks like to this one in a test).
@@ -3082,6 +3113,10 @@ impl Drop for Terminal {
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "terminal_size_tests.rs"]
 mod size_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "terminal_smooth_resize_tests.rs"]
+mod smooth_resize_tests;
 
 /// What is typed into a pane whose shell has not been asked for yet is kept and sent once with its start (b510).
 #[cfg(all(test, feature = "offscreen"))]

@@ -767,6 +767,7 @@ impl Workspace {
         let flash_copies = self.config.terminal.copy_flash;
         let tab_title = self.config.terminal.tab_title;
         let force_palette = self.config.terminal.force_palette;
+        let smooth_resize = self.config.terminal.smooth_resize;
         let min_contrast = self.config.terminal.terminal_min_contrast;
         let paste_confirm = self.config.terminal.paste_confirm;
         let (wheel_speed, smooth_scroll, overscroll) =
@@ -830,6 +831,7 @@ impl Workspace {
             terminal.notify_commands = notify_commands;
             terminal.told_after = told_after;
             terminal.tab_title = tab_title;
+            terminal.set_smooth_resize(smooth_resize);
         });
         let subscriptions = vec![
             cx.subscribe_in(&terminal, window, move |this, _, event: &TerminalEvent, window, cx| {

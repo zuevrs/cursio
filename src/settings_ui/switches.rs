@@ -414,6 +414,16 @@ pub const SWITCHES: &[Switch] = &[
         hand: Hand::Made,
     },
     Switch {
+        id: "smooth-resize",
+        page: Page::Terminal,
+        named: tr_const!("smooth resizing"),
+        words: "resize resizing reflow text drag divider window edge program told size once redraw settle smooth terminal pane",
+        on: |config| config.terminal.smooth_resize,
+        pick: Pick::SmoothResize,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
         id: "selection-round",
         page: Page::Terminal,
         named: "round selection corners",
