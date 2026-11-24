@@ -2,7 +2,7 @@ use super::*;
 use crate::text_find::{Hits, Line as Said};
 
 fn hits(path: &str, lines: &[(usize, &str)], more: usize) -> Hits {
-    Hits { path: path.to_string(), lines: lines.iter().map(|(number, text)| Said { number: *number, text: text.to_string() }).collect(), more }
+    Hits { path: path.to_string(), lines: lines.iter().map(|(number, text)| Said { number: *number, text: text.to_string() }).collect(), more, more_at: Vec::new() }
 }
 
 fn look(words: &str, files: Vec<Hits>, cut: bool) -> Look {
@@ -123,4 +123,28 @@ fn a_look_that_is_let_go_of_tells_its_thread_to_stop() {
     assert!(!stop.load(Ordering::Relaxed));
     drop(held);
     assert!(stop.load(Ordering::Relaxed), "the files are not read on for words that nobody waits for");
+}
+
+/// F4 goes through every line that a file says the words in, and the list shows the first five (b3828): the lines that have no row are walked after the last listed line of their file.
+#[test]
+fn the_walk_of_f4_has_the_lines_with_no_row_after_the_last_listed_line_of_their_file_and_before_the_next_file() {
+    let place = here("/work/api");
+    let mut files = vec![hits("a.txt", &[(1, "needle"), (2, "needle")], 2), hits("b/c.txt", &[(7, "needle")], 0)];
+    files[0].more_at = vec![5, 9];
+    let one = look("needle", files, false);
+    let listed: Vec<(PathBuf, usize)> = rows(Some(&one), Some(&place), "needle")
+        .iter()
+        .filter_map(|row| match &row.entry.choice {
+            Choice::Text { path, line, head: false } => Some((path.clone(), *line)),
+            _ => None,
+        })
+        .collect();
+    let at = |path: &str, line| (PathBuf::from(path), line);
+    assert_eq!(listed, [at("/work/api/a.txt", 1), at("/work/api/a.txt", 2), at("/work/api/b/c.txt", 7)], "the list has a row for the listed lines only");
+    let walk = [at("/work/api/a.txt", 1), at("/work/api/a.txt", 2), at("/work/api/a.txt", 5), at("/work/api/a.txt", 9), at("/work/api/b/c.txt", 7)];
+    assert_eq!(walked(listed.clone(), Some(&one), Some(&place)), walk);
+    // With no look that came (it is being made, or it failed, or there is none) the walk is the listed lines as they were.
+    let reading = Look { words: "needle".into(), outcome: Outcome::Reading, stop: Arc::new(AtomicBool::new(false)) };
+    assert_eq!(walked(listed.clone(), Some(&reading), Some(&place)), listed);
+    assert_eq!(walked(listed.clone(), None, Some(&place)), listed);
 }

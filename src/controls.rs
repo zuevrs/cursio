@@ -1616,8 +1616,9 @@ pub fn stop_context(name: impl Into<SharedString>) -> gpui_kit::KeyContext {
 
 /// The name of the stop that has the keyboard (`stop_context`, `key_stop`), when it is on one, from the innermost.
 /// It is read from the last frame that was drawn, and a window's first frame has none (GPUI indexes a tree that has no node), so asked from a render in that frame it says `None`.
+/// GPUI has no way to ask whether a frame was drawn but the panic of this asking, which is caught here and which the window's log and crash file say nothing of (`window_log::catch_quietly`).
 pub fn stop_here(window: &Window) -> Option<String> {
-    let stack = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| window.context_stack())).ok()?;
+    let stack = crate::window_log::catch_quietly(std::panic::AssertUnwindSafe(|| window.context_stack())).ok()?;
     stack.iter().rev().find_map(|context| context.get("stop")).map(|name| name.to_string())
 }
 

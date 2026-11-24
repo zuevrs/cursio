@@ -2082,7 +2082,7 @@ mod tests {
     #[test]
     fn what_a_far_end_says_of_the_lines_of_its_files_is_not_taken_further_than_a_look_here_would_give_it() {
         use crate::text_find::{Found, Hits, Line};
-        let hits = |path: &str, text: &str| Hits { path: path.into(), lines: vec![Line { number: 1, text: text.into() }], more: 0 };
+        let hits = |path: &str, text: &str| Hits { path: path.into(), lines: vec![Line { number: 1, text: text.into() }], more: 0, more_at: (2..=10_000).collect() };
         let mut told = Told {
             text: Some(Found {
                 files: vec![
@@ -2102,5 +2102,8 @@ mod tests {
         let first = &found.files[0].lines[0].text;
         assert!(!first.chars().any(|ch| ch.is_control() || ch == '\u{202e}'), "no control and no turning of the text reaches a row: {first:?}");
         assert!(found.files[1].lines[0].text.chars().count() <= crate::text_find::MOST_SHOWN + 1, "a line is cut at the bound");
+        // The numbers of the lines that F4 walks past the listed ones are held to their bound too, and keep their order.
+        assert_eq!(found.files[1].more_at.len(), crate::text_find::MOST_WALK);
+        assert_eq!(found.files[1].more_at[..3], [2, 3, 4]);
     }
 }

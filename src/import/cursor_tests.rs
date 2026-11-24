@@ -72,9 +72,10 @@ fn the_blink_of_ghostty_comes_where_a_word_of_cursio_says_the_same_and_is_skippe
         assert!(!skipped(&imported).iter().any(|what| what.starts_with("cursor blink")), "{text}: {:?}", imported.skipped);
     }
     // It is no longer one of the settings that Cursio has no place for.
-    let others = ghostty("cursor-style-blink = false\nwindow-padding-x = 8\n");
+    // MENDED to the NEW fact (b3895): `window-padding-x` is no such setting either now (it comes as `terminal.padding_x`), so the one that is left for the count is `shell-integration`.
+    let others = ghostty("cursor-style-blink = false\nwindow-padding-x = 8\nshell-integration = zsh\n");
     assert_eq!(skipped(&others), ["1 other settings"], "{:?}", others.skipped);
-    assert!(why(&others, "1 other settings").contains("window-padding-x") && !why(&others, "1 other settings").contains("cursor"), "{:?}", others.skipped);
+    assert!(why(&others, "1 other settings").contains("shell-integration") && !why(&others, "1 other settings").contains("cursor"), "{:?}", others.skipped);
 }
 
 #[test]

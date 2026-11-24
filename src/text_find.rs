@@ -30,6 +30,9 @@ pub const LEAST_LETTERS: usize = 2;
 pub const MOST_FILES: usize = 30;
 /// Most lines of one file that a look tells (the rest are counted).
 pub const MOST_LINES: usize = 5;
+/// Most lines of one file, past the ones it tells, whose numbers a look carries so that F4 walks them too (`Hits::more_at`): the count says all of the rest, but a file of a million lines
+/// that all say the words does not make an answer of a million numbers.
+pub const MOST_WALK: usize = 200;
 /// Most letters of a line that a look tells.
 pub const MOST_SHOWN: usize = 160;
 /// A file bigger than this is not read.
@@ -63,6 +66,10 @@ pub struct Hits {
     /// How many more lines of the file say them.
     #[serde(default)]
     pub more: usize,
+    /// The numbers of the first of those lines, from 1 and in order, at most `MOST_WALK` of them: the list has no row for these lines, and F4 goes through them after the listed ones
+    /// (`palette::text_look::walked`). A far end that does not tell them sends none, and F4 walks the listed lines only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub more_at: Vec<usize>,
 }
 
 /// One line that says the words.
@@ -144,12 +151,13 @@ fn clean(text: &str) -> String {
 
 impl Found {
     /// What a far end told, without what a look never tells: a file that is not a path down from the root (`is_path` says), more files and
-    /// lines than the bounds have, and in a line the controls and the characters that turn text about, and the letters past the bound.
+    /// lines (and numbers of lines for F4) than the bounds have, and in a line the controls and the characters that turn text about, and the letters past the bound.
     pub fn tidy(&mut self, is_path: fn(&str) -> bool) {
         self.files.retain(|file| is_path(&file.path));
         self.files.truncate(MOST_FILES);
         for file in &mut self.files {
             file.lines.truncate(MOST_LINES);
+            file.more_at.truncate(MOST_WALK);
             for line in &mut file.lines {
                 line.text = clean(crate::graphemes::head(&line.text, MOST_SHOWN + 1));
             }
@@ -198,9 +206,10 @@ fn says(raw: &[u8], needle: &Needle) -> bool {
     crate::fold::lower(&String::from_utf8_lossy(raw)).contains(&needle.folded)
 }
 
-/// The lines of `bytes` that say the needle: the first `MOST_LINES` of them, and how many more there are. None when no line does.
-fn scan(bytes: &[u8], needle: &Needle) -> Option<(Vec<Line>, usize)> {
+/// The lines of `bytes` that say the needle: the first `MOST_LINES` of them, how many more there are, and the numbers of the first `MOST_WALK` of those (`Hits::more_at`). None when no line does.
+fn scan(bytes: &[u8], needle: &Needle) -> Option<(Vec<Line>, usize, Vec<usize>)> {
     let mut lines = Vec::new();
+    let mut more_at = Vec::new();
     let mut total = 0;
     // A file of plain ASCII is looked through whole as bytes; one with a letter that is not is looked through line by line (`says`).
     if needle.folded.is_ascii() && bytes.is_ascii() {
@@ -216,6 +225,8 @@ fn scan(bytes: &[u8], needle: &Needle) -> Option<(Vec<Line>, usize)> {
             total += 1;
             if lines.len() < MOST_LINES {
                 lines.push(Line { number, text: shown(&bytes[start..hit], &bytes[hit..end]) });
+            } else if more_at.len() < MOST_WALK {
+                more_at.push(number);
             }
             from = end + 1;
             if from >= bytes.len() {
@@ -232,6 +243,8 @@ fn scan(bytes: &[u8], needle: &Needle) -> Option<(Vec<Line>, usize)> {
                 let line = String::from_utf8_lossy(raw);
                 let at = find_letters(&line, &needle.letters).unwrap_or(0);
                 lines.push(Line { number: index + 1, text: shown(line[..at].as_bytes(), line[at..].as_bytes()) });
+            } else if more_at.len() < MOST_WALK {
+                more_at.push(index + 1);
             }
         }
     }
@@ -239,7 +252,7 @@ fn scan(bytes: &[u8], needle: &Needle) -> Option<(Vec<Line>, usize)> {
         return None;
     }
     let more = total - lines.len();
-    Some((lines, more))
+    Some((lines, more, more_at))
 }
 
 /// A file as bytes, when it is a file that is read: a named pipe that nobody writes to is not waited for (`O_NONBLOCK`), and a file
@@ -264,7 +277,7 @@ fn scan_file(root: &Path, name: &str, needle: &Needle) -> (u64, Option<Hits>) {
     if bytes.iter().take(8000).any(|byte| *byte == 0) {
         return (size, None);
     }
-    (size, scan(&bytes, needle).map(|(lines, more)| Hits { path: name.to_string(), lines, more }))
+    (size, scan(&bytes, needle).map(|(lines, more, more_at)| Hits { path: name.to_string(), lines, more, more_at }))
 }
 
 /// A run of files read by a few workers at once, the answers in the order of the names.

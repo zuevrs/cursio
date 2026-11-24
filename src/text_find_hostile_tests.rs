@@ -46,11 +46,11 @@ fn the_lines_that_are_told_are_those_that_say_the_words_in_the_one_form_whatever
                     let rule = numbers_by_the_rule(content.as_bytes(), &needle.folded);
                     apart += usize::from(numbers_by_the_bytes(content.as_bytes(), &needle.folded) != rule);
                     let found = scan(content.as_bytes(), &needle);
-                    let told: Vec<usize> = found.iter().flat_map(|(lines, _)| lines.iter().map(|line| line.number)).collect();
-                    let total = found.as_ref().map_or(0, |(lines, more)| lines.len() + more);
+                    let told: Vec<usize> = found.iter().flat_map(|(lines, ..)| lines.iter().map(|line| line.number)).collect();
+                    let total = found.as_ref().map_or(0, |(lines, more, _)| lines.len() + more);
                     let first: Vec<usize> = rule.iter().copied().take(MOST_LINES).collect();
                     assert_eq!((told, total), (first, rule.len()), "{name}: the words {words:?} in {content:?}");
-                    for line in found.iter().flat_map(|(lines, _)| lines) {
+                    for line in found.iter().flat_map(|(lines, ..)| lines) {
                         assert!(!line.text.chars().any(|ch| ch.is_control() || bends(ch)), "{name}: {words:?}: a row with a character that is not fit to be shown: {:?}", line.text);
                         assert!(line.text.chars().count() <= MOST_SHOWN + 1, "{name}: {words:?}: a row of {} letters", line.text.chars().count());
                     }

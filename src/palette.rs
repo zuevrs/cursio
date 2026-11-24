@@ -3479,13 +3479,14 @@ impl Palette {
     }
 
     /// The lines of the files that the list shows under `%`, in the order they stand: the file and the number of the line. The head row of a file is left out, because the first of
-    /// its lines is a row of its own.
+    /// its lines is a row of its own. After the last line that a file has a row for come the lines of it that say the words and have none (`text_look::walked`): F4 goes through
+    /// every line that the file says them in, and the list shows the first five.
     pub fn text_places(&self) -> Vec<(PathBuf, usize)> {
         let lines = self.rows.iter().filter_map(|row| match &row.entry.choice {
             Choice::Text { path, line, head: false } => Some((path.clone(), *line)),
             _ => None,
         });
-        lines.collect()
+        text_look::walked(lines.collect(), self.look.as_ref(), self.one.as_ref().and_then(|one| one.sources.text_in.as_ref()))
     }
 
     /// The search is narrowed to this: what was typed is replaced by its prefix.
