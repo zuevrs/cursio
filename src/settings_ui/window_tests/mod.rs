@@ -714,3 +714,5 @@ mod sheet_rows;
 mod resize_rows;
 // The row `Use Display P3` of the Terminal page (b3498): a Mac's switch, on until the file says `display_p3 = false`; a press picks the other end, and a Windows page has no row for it.
 mod display_p3_row;
+// The row `Smooth resizing` of the Terminal page (b3500): off until the file says `smooth_resize = true`, and a press picks the other end.
+mod smooth_resize_row;

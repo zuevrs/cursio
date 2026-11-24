@@ -548,6 +548,15 @@ impl Workspace {
             }
             cx.notify();
         }
+        if new.terminal.smooth_resize != old.terminal.smooth_resize {
+            // Whether a program is told each size that a drag passes, or only the one that stood still (b3500): from the next frame, with no restart. Each pane is drawn again, so that a size
+            // that was held back when the setting went off is told at once.
+            let smooth = new.terminal.smooth_resize;
+            for pane in self.panes.values() {
+                pane.terminal.update(cx, |terminal, _| terminal.set_smooth_resize(smooth));
+                pane.view.update(cx, |_, cx| cx.notify());
+            }
+        }
         if (new.terminal.room_x(), new.terminal.room_y()) != (old.terminal.room_x(), old.terminal.room_y()) {
             // The room round the text is laid out by the window at the next frame; the strip of a block lives in what there is of it.
             let (padding, padding_y) = (new.terminal.room_x(), new.terminal.room_y());

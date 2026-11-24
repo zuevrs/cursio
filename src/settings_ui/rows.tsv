@@ -181,6 +181,7 @@ terminal	-	Round selection corners
 terminal	-	Selection colours
 terminal	-	Keep panes even
 terminal	-	Pane buttons at rest
+terminal	-	Smooth resizing
 terminal	-	Fade panes that are not in front
 terminal	-	Amount of the fade
 terminal	-	Fade panes when the window is in the back

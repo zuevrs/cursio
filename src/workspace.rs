@@ -1510,6 +1510,9 @@ mod plugin_prompt_look_tests;
 // The window's side of `display_p3` (b3498): a window is in the screen's own gamut unless the file says off, takes the setting when it moves and tells the Mac's layer once.
 #[cfg(all(test, feature = "offscreen"))]
 mod display_p3_window_tests;
+// The way `smooth_resize` (b3500) reaches the panes of a window: the ones that are open when it moves, and the one that is made after it.
+#[cfg(all(test, feature = "offscreen"))]
+mod smooth_resize_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

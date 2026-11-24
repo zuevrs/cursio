@@ -586,6 +586,8 @@ pub enum Pick {
     ExtendedPaletteLight(bool),
     /// Whether the window is drawn in the screen's own wide gamut, Display P3, or matched as sRGB (`terminal.display_p3`: on unless the file says off; a Mac's).
     DisplayP3(bool),
+    /// Whether a program is told the size of its pane only once it has stood still (`terminal.smooth_resize`, b3500: off unless the file says on).
+    SmoothResize(bool),
     /// What a click on a link that opens another program does (`terminal.app_links`: `ask` unless the file says otherwise).
     AppLinks(config::AppLinks),
     /// Where a web link that a click in a pane opens goes (`terminal.web_links`: `system` unless the file says otherwise).
@@ -1256,6 +1258,7 @@ impl Pick {
             Pick::ExtendedPaletteDark(on) => one("terminal", "extended_palette_dark", Setting::Bool(*on)),
             Pick::ExtendedPaletteLight(on) => one("terminal", "extended_palette_light", Setting::Bool(*on)),
             Pick::DisplayP3(on) => one("terminal", "display_p3", Setting::Bool(*on)),
+            Pick::SmoothResize(on) => one("terminal", "smooth_resize", Setting::Bool(*on)),
             Pick::AppLinks(how) => one("terminal", "app_links", Setting::Text(how.word().to_string())),
             Pick::WebLinks(how) => one("terminal", "web_links", Setting::Text(how.word().to_string())),
             Pick::ActivityIdle(on) => one("", "activity_idle", Setting::Bool(*on)),

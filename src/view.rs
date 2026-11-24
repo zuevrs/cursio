@@ -564,8 +564,8 @@ impl TerminalView {
     }
 
     /// The pane is drawn again `after` from now, once, so that a change of what its screen's edge says that has to stand for a while is looked at
-    /// again even when the program prints nothing more. A wake that is due sooner is kept, and a stepped clock asks for none: the next frame is the
-    /// script's (`widgets::step_mode`).
+    /// again even when the program prints nothing more, and so is a size that the program is not told until it has stood still (`smooth_resize`, b3500).
+    /// A wake that is due sooner is kept, and a stepped clock asks for none: the next frame is the script's (`widgets::step_mode`).
     pub(crate) fn wake_ground(&mut self, after: Duration, cx: &mut Context<Self>) {
         if crate::widgets::step_mode() {
             return;
@@ -582,6 +582,12 @@ impl TerminalView {
             });
         });
         self.ground_wake = Some((due, wake));
+    }
+
+    /// Whether a wake that `wake_ground` asked for has not gone off yet (a window test of the held size reads it).
+    #[cfg(test)]
+    pub(crate) fn wake_pending(&self) -> bool {
+        self.ground_wake.is_some()
     }
 
     pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
