@@ -7,7 +7,11 @@ This page is for the person who writes one. It lists everything the code can use
 ## Where this stands
 
 - The engine, the limits and everything on this page are in Cursio, and `cursio plugin check` runs a plugin of this kind with them.
-- The window does not start Luau code yet. A plugin of this kind that you turn on stands `failed` with the words `this Cursio has no engine for Luau code yet, so the plugin cannot run`, and none of its code runs.
+- The window runs the code of a plugin of this kind that you turned on and approved. It reads the plugin's folder on the computer that the window is on, once, and runs the files that it read: a file that is edited, added or taken away after you approved the plugin is code that nobody approved, so the plugin needs approval again and the changed file never runs in place of the approved one. Nothing is sent from one computer to another. A window that shows another Computer runs none of that Computer's plugins, and their cards say so.
+- What the code draws comes to the window as what a program's does: a chip with `cursio.place`, a panel with `cursio.panel`. A button, a chip or a row of the search that names a command of the plugin calls the function of the same name in the code, with `-` written as `_` (`open-board` calls `open_board`), and gives it `{ pane = N }`, the pane it was pressed in. A command that has no function in the code is told to the person as a command that did not run.
+- A plugin whose code fails stands `failed` on its card with the words, and is started again after a second, then after two; after three failures within a minute it stays down until you turn it off and on. What it printed is in its log, which the button `Logs` on its card shows.
+- A build of Cursio that has no window, the session server of a computer that has none, cannot run the code: the plugin stands `failed` there with the words `this build of Cursio has no window to run Luau code in, so the plugin cannot run here`.
+- The code cannot ask the person a question. `ui.input` and `ui.pick`, the line and the list that a plugin may put in the one search, are for plugins that are programs; code that runs in the window has no call for them.
 - The scenes of a plugin, its `[[backgrounds]]`, are data. The window reads them from the folder itself, so they work today whether or not the code does.
 - A plugin of this kind names `0.1.0-alpha.6` in `engines.cursio`. A Cursio that is older refuses to turn it on and says which one it needs.
 
@@ -147,4 +151,4 @@ Project Grounds 0.1.0 (project-grounds): Luau code, which runs in the window and
 ok
 ```
 
-On a Cursio that reads this kind, install the folder with `cursio plugin install plugins/project-grounds`, turn it on with `cursio plugin enable project-grounds`, and pick one of its scenes in the row `Empty Thread background`. The choice by project is the code's part, and it waits for the window to start the code.
+On a Cursio that reads this kind, install the folder with `cursio plugin install plugins/project-grounds`, turn it on with `cursio plugin enable project-grounds`, and pick one of its scenes in the row `Empty Thread background`. The choice by project is the code's part: the window starts the code, and nothing in the window asks it for a ground yet, so the scene is the one that you pick in the row.

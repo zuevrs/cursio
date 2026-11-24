@@ -5,6 +5,9 @@
 //! (`canonicalize`) and is used only if the result is still inside the folder, is a plain file and is still named `*.luau`: a link that points out of the folder, or to a
 //! file of another kind, is refused. The text is read up to `Limits::source_bytes` and loaded as text only: a file that starts like compiled bytecode, which the engine
 //! does not check, is refused by the load. A module runs once and what it returns is kept; a module that asks for one that is still loading is an error that names the way round.
+//!
+//! The files are looked for in a `Source`: the folder as it is on the disk at the moment a module is asked for, or a `Bundle` that holds what was read from it once. The window starts every plugin
+//! from a bundle (b2711), so the code that runs is the code that the approval was judged against and a file that is written after is never what a `require` finds.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -18,6 +21,7 @@ use mlua::chunk::ChunkMode;
 use mlua::{Error, Function, Lua, Value};
 
 use super::{Shared, locked};
+use crate::plugin_host::luau_files::Bundle;
 
 /// The longest name of a module and of one part of it.
 const MOST_NAME: usize = 200;
@@ -96,8 +100,49 @@ impl Folder {
     }
 }
 
+/// Where `require` finds its files: the plugin's folder as it is on the disk when a module is asked for, or the files of a `Bundle`, which were read once and are never read again. A
+/// window starts every plugin from a bundle, so that the code that runs is the code that its approval was judged against (b2711); a name is checked and a refusal is worded the same
+/// for both, so a module that loads from one loads from the other.
+pub(super) enum Source {
+    Folder(Folder),
+    Bundle { bundle: Arc<Bundle>, most_bytes: usize },
+}
+
+impl Source {
+    pub(super) fn find(&self, name: &str) -> Result<Found, String> {
+        match self {
+            Source::Folder(folder) => folder.find(name),
+            Source::Bundle { bundle, .. } => {
+                check_name(name)?;
+                let shown = format!("{name}.luau");
+                if let Some(why) = bundle.refusal(&shown) {
+                    return Err(format!("module {name} {why}"));
+                }
+                if bundle.file(&shown).is_none() {
+                    return Err(format!("no module {name}: there is no {name}.luau in the plugin's folder"));
+                }
+                Ok(Found { real: PathBuf::new(), shown })
+            }
+        }
+    }
+
+    pub(super) fn read(&self, found: &Found) -> Result<Vec<u8>, String> {
+        match self {
+            Source::Folder(folder) => folder.read(found),
+            Source::Bundle { bundle, most_bytes } => {
+                let shown = &found.shown;
+                let bytes = bundle.file(shown).ok_or_else(|| format!("{shown} is not a file"))?;
+                if bytes.len() > *most_bytes {
+                    return Err(format!("{shown} is larger than {most_bytes} bytes"));
+                }
+                Ok(bytes.to_vec())
+            }
+        }
+    }
+}
+
 /// Puts `require` into the globals and returns it. Modules that have run are kept in a table of the VM's own, by the file they came from.
-pub(super) fn install(lua: &Lua, folder: Folder, shared: Arc<Shared>) -> mlua::Result<Function> {
+pub(super) fn install(lua: &Lua, source: Source, shared: Arc<Shared>) -> mlua::Result<Function> {
     let kept = lua.create_table()?;
     let running: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
     // The file each name has reached: a module that is asked for again is answered from `kept`, and the disk is not looked at a second time.
@@ -109,7 +154,7 @@ pub(super) fn install(lua: &Lua, folder: Folder, shared: Arc<Shared>) -> mlua::R
                 return Ok(earlier);
             }
         }
-        let found = folder.find(&name).map_err(Error::runtime)?;
+        let found = source.find(&name).map_err(Error::runtime)?;
         reached.borrow_mut().insert(name.clone(), found.shown.clone());
         let earlier: Value = kept.raw_get(found.shown.as_str())?;
         if !earlier.is_nil() {
@@ -119,7 +164,7 @@ pub(super) fn install(lua: &Lua, folder: Folder, shared: Arc<Shared>) -> mlua::R
             let way = running.borrow().iter().cloned().chain([found.shown.clone()]).collect::<Vec<_>>().join(" -> ");
             return Err(Error::runtime(format!("module {name} requires itself: {way}")));
         }
-        let text = folder.read(&found).map_err(Error::runtime)?;
+        let text = source.read(&found).map_err(Error::runtime)?;
         locked(&shared.modules).push(found.shown.clone());
         running.borrow_mut().push(found.shown.clone());
         let ran = lua.load(text).set_name(format!("={}", found.shown)).set_mode(ChunkMode::Text).call::<Value>(());

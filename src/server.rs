@@ -1850,6 +1850,8 @@ pub struct Server {
     last_focused_pane: AtomicU32,
     /// What the plugins' panels hold, and the fences that wait for an answer.
     plugin_surfaces: Mutex<PluginSurfaces>,
+    /// The windows that draw the questions of plugins, and the question that is open (`server_plugin_prompts`).
+    prompt_book: Mutex<plugin_prompts::PromptBook>,
     /// Number of the next tab group opened via `OpenTab`.
     next_tab: AtomicU32,
     /// Active tab groups (`OpenTab`), kept until their last pane ends so late-joining windows build one tab per group.
@@ -2066,6 +2068,19 @@ impl crate::plugin_host::HostBackend for ServerPluginBackend {
         }
     }
 
+    fn prompt_open(&self, plugin: &str, number: u64, spec: &crate::plugin_proto::prompt::PromptSpec) -> Result<(), crate::plugin_proto::prompt::PromptReason> {
+        match self.server.upgrade() {
+            Some(server) => server.plugin_prompt_open(plugin, number, spec),
+            None => Err(crate::plugin_proto::prompt::PromptReason::NoClient),
+        }
+    }
+
+    fn prompt_close(&self, number: u64) {
+        if let Some(server) = self.server.upgrade() {
+            server.plugin_prompt_close(number);
+        }
+    }
+
     fn place_set(&self, plugin: String, place: String, chip: Option<crate::plugin_proto::PlaceChip>) {
         if let Some(server) = self.server.upgrade() {
             // Kept, and the windows that are there counted, under one lock, so that a window that joins at this moment is told this chip once and
@@ -2128,6 +2143,7 @@ impl Server {
             plugins: Mutex::new(None),
             last_focused_pane: AtomicU32::new(0),
             plugin_surfaces: Mutex::new(PluginSurfaces::default()),
+            prompt_book: Mutex::new(plugin_prompts::PromptBook::default()),
             next_tab: AtomicU32::new(1),
             tabs: Mutex::new(Vec::new()),
             pending_replacements: Mutex::new(HashMap::new()),
@@ -5588,6 +5604,9 @@ impl Server {
                 };
             }
             Request::PluginInput { plugin, panel, input } => self.plugin_host().panel_input(&plugin, &panel, input),
+            // A window says that it draws the questions of plugins, and, later, what the person answered to one (`server_plugin_prompts`): neither is answered with a reply of its own.
+            Request::PluginPrompts => self.plugin_prompts_declared(client),
+            Request::PluginPromptAnswer { prompt, answer } => self.plugin_prompt_answered(client, prompt, answer),
             Request::PluginFence { plugin, lang, code, id } => {
                 // The answer finds its way back by a number of the server's own, so that two windows that give the same `id` do
                 // not meet; every way that the host cannot answer is said by it, and a host that is not running is said here.
@@ -5993,6 +6012,7 @@ impl Server {
         client.disconnect();
         self.clear_client_waits(client.id);
         self.forget_surfaces_of(client.id);
+        self.forget_prompts_of(client.id);
         lock(&self.clients).retain(|other| other.id != client.id);
         self.forget_presence(&client);
         let panes: Vec<Arc<Pane>> = lock(&self.panes).values().cloned().collect();
@@ -7651,6 +7671,15 @@ mod threads;
 #[cfg(test)]
 #[path = "server_followups_tests.rs"]
 mod followups_tests;
+
+/// How the server routes the questions that plugins ask (`ui.input`, `ui.pick`, b2918): who is asked, the first answer that counts, and the windows that go away.
+#[path = "server_plugin_prompts.rs"]
+mod plugin_prompts;
+
+/// That a question reaches only the windows that said they draw it, that the first answer wins and closes it on the others, and that the last window going away ends it.
+#[cfg(test)]
+#[path = "server_plugin_prompts_tests.rs"]
+mod plugin_prompts_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     #[cfg(unix)]

@@ -134,6 +134,23 @@ pub(super) fn file_digest(path: &Path, now: SystemTime, max_read: u64) -> String
     digest
 }
 
+/// The digest of bytes that are held in memory: what `read_digest` says of a file that holds these bytes, so that code that was read once is judged by the very bytes that it
+/// runs (`luau_files::Bundle`) and an approval that was pinned from the disk (`file_digest`) agrees with it.
+#[cfg(any(feature = "luau", test))]
+pub(super) fn bytes_digest(bytes: &[u8]) -> String {
+    let mut hashes = String::new();
+    // A file that holds nothing has one chunk, the empty one, as `read_digest` finds it.
+    let mut chunks: Vec<&[u8]> = bytes.chunks(CHUNK as usize).collect();
+    if chunks.is_empty() {
+        chunks.push(&[]);
+    }
+    for chunk in chunks {
+        hashes.push_str(&crate::sha256::hex(chunk));
+        hashes.push('\n');
+    }
+    crate::sha256::hex(hashes.as_bytes())
+}
+
 /// The digest of a file's bytes, taken a megabyte at a time: the hash of the list of the hashes of its chunks.
 fn read_digest(path: &Path) -> Option<String> {
     #[cfg(test)]
@@ -307,5 +324,19 @@ mod tests {
         std::fs::write(dir.join("big.bin"), &bytes).unwrap();
         assert_ne!(digest(&big, &dir), Some(first), "a byte in the last chunk is a change");
         assert!(digest(&words(&["./empty"]), &dir).is_some(), "an empty file is there, and is named");
+    }
+
+    #[test]
+    fn the_digest_of_bytes_in_memory_is_what_a_file_that_holds_them_has() {
+        let dir = folder("run-files-bytes");
+        let chunk = CHUNK as usize;
+        // Nothing, one byte, a chunk less one, a chunk, a chunk and one, two chunks, and two chunks and a few bytes: where `read_digest` ends a file's list of hashes changes at each.
+        for size in [0, 1, chunk - 1, chunk, chunk + 1, chunk * 2, chunk * 2 + 5] {
+            let bytes: Vec<u8> = (0..size).map(|at| (at % 251) as u8).collect();
+            let path = dir.join(format!("f{size}"));
+            std::fs::write(&path, &bytes).unwrap();
+            assert_eq!(Some(bytes_digest(&bytes)), read_digest(&path), "{size} bytes");
+        }
+        assert_ne!(bytes_digest(b"one"), bytes_digest(b"two"));
     }
 }

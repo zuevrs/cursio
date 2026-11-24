@@ -14,12 +14,18 @@
 //! it. A folder that is over a cap or has no entry is no Luau plugin's folder, and `pin` says why in words (the discovery makes the manifest invalid with them, and the install refuses the
 //! folder with them). Nothing here runs or loads code.
 //!
-//! What the loader must do with this, when there is one: read each file ONCE, and hash what it read; a file that is read again after the pin was made may hold other code than the person approved.
-//! And it refuses a path that leads out of the plugin's folder: a link out of it is pinned here by what it leads to, but the loader is the one that says where a plugin may read.
+//! What the loader does with this, in a window (`Bundle`, b2711): it reads each file ONCE, and hashes what it read; a file that is read again after the pin was made may hold other code than the
+//! person approved. And it refuses a path that leads out of the plugin's folder: a link out of it is pinned here by what it leads to, but the loader is the one that says where a plugin may read.
 
+#[cfg(feature = "luau")]
+use super::run_files::bytes_digest;
 use super::run_files::{MAX_READ, file_digest};
 use crate::plugin_proto::{LUAU_ENTRY, LUAU_EXTENSION, MAX_LUAU_BYTES, MAX_LUAU_ENTRIES, MAX_LUAU_FILES};
+#[cfg(feature = "luau")]
+use std::collections::BTreeMap;
 use std::collections::HashSet;
+#[cfg(feature = "luau")]
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -101,22 +107,34 @@ fn find(dir: &Path, caps: Caps) -> Result<Vec<(String, PathBuf)>, String> {
     Ok(found)
 }
 
-/// One digest of the Luau files of the folder `dir` at `now`, with each file read up to `max_read` bytes and the folder held to `caps`; the words that say why the folder is no Luau plugin's.
-fn pin_with(dir: &Path, now: SystemTime, max_read: u64, caps: Caps) -> Result<String, String> {
-    let found = find(dir, caps)?;
-    // The entry has to be a file that can be read, by the name that the loader asks for it: a folder of that name, or a link that leads nowhere, starts nothing.
+/// The entry has to be a file that can be read, by the name that the loader asks for it: a folder of that name, or a link that leads nowhere, starts nothing.
+fn check_entry(dir: &Path, found: &[(String, PathBuf)]) -> Result<(), String> {
     if !found.iter().any(|(rel, _)| rel == LUAU_ENTRY) || !std::fs::metadata(dir.join(LUAU_ENTRY)).is_ok_and(|meta| meta.is_file()) {
         return Err(format!("a Luau plugin starts from `{LUAU_ENTRY}` in its folder, and there is none"));
     }
+    Ok(())
+}
+
+/// The digest of Luau files that are given as (the name below the folder, the digest of what the file holds) in the order of the names. It is the one way that `pin` and a `Bundle` both write it,
+/// so that the digest of the code that was read is the digest of the code that an approval pinned.
+fn digest_of(files: &[(String, String)]) -> String {
     // A version of the way it is written, so that a later way is another digest and not a half-read one.
     let mut lines = String::from("luau-files 1\n");
-    for (rel, path) in &found {
+    for (rel, digest) in files {
         lines.push_str(rel);
         lines.push('\0');
-        lines.push_str(&file_digest(path, now, max_read));
+        lines.push_str(digest);
         lines.push('\n');
     }
-    Ok(crate::sha256::hex(lines.as_bytes()))
+    crate::sha256::hex(lines.as_bytes())
+}
+
+/// One digest of the Luau files of the folder `dir` at `now`, with each file read up to `max_read` bytes and the folder held to `caps`; the words that say why the folder is no Luau plugin's.
+fn pin_with(dir: &Path, now: SystemTime, max_read: u64, caps: Caps) -> Result<String, String> {
+    let found = find(dir, caps)?;
+    check_entry(dir, &found)?;
+    let files: Vec<(String, String)> = found.iter().map(|(rel, path)| (rel.clone(), file_digest(path, now, max_read))).collect();
+    Ok(digest_of(&files))
 }
 
 /// One digest of every Luau file of the folder `dir`, which an approval pins beside the manifest's hash; or the words that say why the folder is no Luau plugin's (no `init.luau`, more files than a
@@ -128,4 +146,108 @@ pub fn pin(dir: &Path) -> Result<String, String> {
 #[cfg(test)]
 pub(super) fn pin_small(dir: &Path, files: usize, bytes: u64, entries: usize) -> Result<String, String> {
     pin_with(dir, SystemTime::now(), MAX_READ, Caps { files, bytes, entries })
+}
+
+/// Why a file could not be taken into a bundle.
+#[cfg(feature = "luau")]
+enum ReadFault {
+    /// It could not be opened or read.
+    Unread,
+    /// It holds more than the folder's caps allow: it was written to since the folder was looked at.
+    Grew,
+}
+
+/// A file's bytes, read once, and no more of them than `most`.
+#[cfg(feature = "luau")]
+fn read_whole(path: &Path, most: u64) -> Result<Vec<u8>, ReadFault> {
+    let mut bytes = Vec::new();
+    std::fs::File::open(path).and_then(|file| file.take(most + 1).read_to_end(&mut bytes)).map_err(|_| ReadFault::Unread)?;
+    if bytes.len() as u64 > most {
+        return Err(ReadFault::Grew);
+    }
+    Ok(bytes)
+}
+
+/// The code of a Luau plugin as a window runs it (b2711): every `.luau` file of the plugin's folder, read ONCE, and the digest of the bytes that were read.
+///
+/// `pin` says what a person approved by reading the folder, and a loader that read it again could be handed other code, since a file may be written between the two reads. A window
+/// does not run the folder: it reads a bundle, judges the approval by `digest` of THAT read, and runs only the bytes that the bundle holds (`luau_host::Spec::bundle`), so the code
+/// that runs is the code that was approved, whatever happens to the folder after. The digest is written as `pin` writes it (`digest_of`, and `run_files::bytes_digest` for each file), so
+/// the two agree for a folder that is left alone.
+///
+/// A link that leads out of the folder is pinned by what it leads to, as `pin` pins it, and is never served: the loader refuses a file that is not inside the folder, and a bundle
+/// keeps that refusal beside the digest (`refusal`). It is the window's, which has the engine (the `luau` feature): the session server does not read a plugin's code to run it.
+#[cfg(feature = "luau")]
+pub struct Bundle {
+    /// What each file that may be loaded holds, by its name below the folder with its ending (`lib/util.luau`).
+    served: BTreeMap<String, Vec<u8>>,
+    /// The files that are pinned and not served, with the words that say why.
+    refused: BTreeMap<String, &'static str>,
+    digest: String,
+}
+
+#[cfg(feature = "luau")]
+impl Bundle {
+    /// Reads the folder `dir`, held to the same caps as `pin`, with the same words for a folder that is no Luau plugin's.
+    pub fn read(dir: &Path) -> Result<Bundle, String> {
+        Bundle::read_with(dir, CAPS)
+    }
+
+    fn read_with(dir: &Path, caps: Caps) -> Result<Bundle, String> {
+        let found = find(dir, caps)?;
+        check_entry(dir, &found)?;
+        let root = std::fs::canonicalize(dir).map_err(|err| format!("a Luau plugin's folder cannot be opened ({})", crate::io_words::why(&err)))?;
+        let (mut served, mut refused, mut pinned) = (BTreeMap::new(), BTreeMap::new(), Vec::with_capacity(found.len()));
+        for (rel, path) in found {
+            // What `file_digest` says of a file that is gone, or that cannot be read, is what the bundle pins for it too.
+            let (digest, bytes) = match std::fs::metadata(&path) {
+                Err(_) => ("gone".to_string(), None),
+                Ok(meta) if !meta.is_file() => ("unreadable".to_string(), None),
+                Ok(_) => match read_whole(&path, caps.bytes) {
+                    Ok(bytes) => (bytes_digest(&bytes), Some(bytes)),
+                    Err(ReadFault::Grew) => return Err(format!("{rel} grew while it was read, and a Luau plugin's Luau files weigh at most {} MiB together", caps.bytes >> 20)),
+                    Err(ReadFault::Unread) => ("unreadable".to_string(), None),
+                },
+            };
+            pinned.push((rel.clone(), digest));
+            match bytes {
+                None => {
+                    refused.insert(rel, "cannot be read");
+                }
+                Some(bytes) if std::fs::canonicalize(&path).is_ok_and(|real| real.starts_with(&root)) => {
+                    served.insert(rel, bytes);
+                }
+                Some(_) => {
+                    refused.insert(rel, "is outside the plugin's folder");
+                }
+            }
+        }
+        Ok(Bundle { served, refused, digest: digest_of(&pinned) })
+    }
+
+    /// The digest of what was read, which is `pin`'s for a folder that was not changed in between.
+    pub fn digest(&self) -> &str {
+        &self.digest
+    }
+
+    /// What the file called `name` (below the folder, with its ending) holds, when the loader may serve it.
+    pub fn file(&self, name: &str) -> Option<&[u8]> {
+        self.served.get(name).map(Vec::as_slice)
+    }
+
+    /// Why a file that is pinned is not served: it leads out of the folder, or cannot be read.
+    pub fn refusal(&self, name: &str) -> Option<&'static str> {
+        self.refused.get(name).copied()
+    }
+
+    /// The names of the files that are served, in order.
+    #[cfg(test)]
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.served.keys().map(String::as_str)
+    }
+
+    #[cfg(test)]
+    pub(super) fn read_small(dir: &Path, files: usize, bytes: u64, entries: usize) -> Result<Bundle, String> {
+        Bundle::read_with(dir, Caps { files, bytes, entries })
+    }
 }

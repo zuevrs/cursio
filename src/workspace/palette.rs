@@ -89,6 +89,8 @@ impl Workspace {
 
     /// Puts a palette in front, and hears what is picked in it.
     pub(super) fn show_palette(&mut self, palette: Entity<Palette>, window: &mut Window, cx: &mut Context<Self>) {
+        // A plugin's question that this card takes the place of has no card any more: the plugin is told that it was closed.
+        self.plugin_prompt_card_displaced(&palette);
         self.palette_events = Some(cx.subscribe_in(
             &palette,
             window,
@@ -122,6 +124,10 @@ impl Workspace {
                 }
                 PaletteEvent::Preview(id) => this.preview_scheme(id, window, cx),
                 PaletteEvent::Answer { what, state, text } => {
+                    // The line that a plugin asked for is sent to the server, and the card goes.
+                    if this.plugin_prompt_line_answered(what, state, text, window, cx) {
+                        return;
+                    }
                     this.close_palette(window, cx);
                     if !this.git_asks_answered(what, text, window, cx)
                         && !this.look_asks_answered(what, state, window, cx)
@@ -131,6 +137,8 @@ impl Workspace {
                     }
                 }
                 PaletteEvent::DeleteLook(id) => this.ask_delete_look(id, window, cx),
+                // The list that a plugin's question offers was answered.
+                PaletteEvent::Replied(answer) => this.plugin_prompt_replied(answer.clone(), window, cx),
             },
         ));
         self.palette = Some(palette);
@@ -272,6 +280,8 @@ impl Workspace {
         {
             self.goto.typed = palette.read(cx).typed(cx);
         }
+        // A plugin's question whose card closes with no answer is answered as closed.
+        self.plugin_prompt_card_closing();
         // A scheme the picker was only trying on goes back to the one in use.
         self.end_preview(window, cx);
         self.palette = None;
@@ -953,6 +963,8 @@ impl Workspace {
             Choice::Text { path, line, .. } => self.preview_open_found_line(&path, line, window, cx),
             // These narrow the search and are not run: the palette did it already.
             Choice::More { .. } | Choice::Prefix(_) => {}
+            // The rows of a plugin's list answer the question inside the palette (`PaletteEvent::Replied`) and are never run.
+            Choice::PromptItem(_) | Choice::PromptOther | Choice::PromptDone => {}
             // A switch of the Terminal or Notifications page, set to what the row said.
             Choice::Setting { id, to } => self.run_setting(&id, to, cx),
             // A row of a page of the settings: Settings open at it (`setting_commands.rs`).

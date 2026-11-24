@@ -91,9 +91,9 @@ fn the_page_names_each_place_with_how_it_is_filled_and_what_it_takes() {
 }
 
 #[test]
-fn the_page_says_the_words_the_window_shows_while_it_starts_no_code_and_the_build_a_plugin_names() {
+fn the_page_says_the_words_of_a_build_that_cannot_run_the_code_and_the_build_a_plugin_names() {
     let page = page();
-    assert!(page.contains(&format!("`{}`", luau_kind::NO_ENGINE)), "the words of a plugin that cannot run have changed: {}", luau_kind::NO_ENGINE);
+    assert!(page.contains(&format!("`{}`", luau_kind::NO_ENGINE)), "the words of a plugin in a build that cannot run it have changed: {}", luau_kind::NO_ENGINE);
     assert!(page.contains(&format!("cursio = \"{LUAU_SINCE}\"")) && page.contains(&format!("names `{LUAU_SINCE}` in `engines.cursio`")), "the build that reads this kind is {LUAU_SINCE}");
 }
 

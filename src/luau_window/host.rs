@@ -1,0 +1,208 @@
+//! The plugins that run in the window now: one VM for each, under the breaker, with an engine behind its calls (b2711).
+//!
+//! A host is a plain value. It is given a plan (`sync`) and the time (`tick`, `command`) and gives back what the code did to the window, as the effects of the engine that stands behind it
+//! (`EngineEffect`); it owns no thread and waits for no clock, so that its tests need neither. What starts a VM waits for its load (`Vm::start`): the thread that owns the host (`half`) is
+//! where that is done.
+//!
+//! A plugin runs until its plan says otherwise: it is stopped when it is off, taken away, or no longer what was approved (the digest of its code or its manifest changed), and what it drew
+//! (its chips, its documents) goes with it. A plugin that fails is held by the breaker, which waits and starts it again and gives up after three failures in a minute; the words of each
+//! failure are written to its log (`Effect::Log`) once. A plugin that cannot run at all stands `Failed` in `standings`, with the words, and so does one that the plan left out.
+
+use std::collections::{BTreeMap, HashSet};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Instant;
+
+use serde_json::{Value as Json, json};
+
+use super::plan::{LeftOut, Plan, Run};
+use crate::luau_host::runner::{Runner, Standing};
+use crate::luau_host::told::Told;
+use crate::luau_host::{Spec, api};
+use crate::plugin_host::luau_door::EngineDoor;
+use crate::plugin_host::{ApprovalStore, Budgets, Engine, EngineEffect};
+use crate::plugin_proto::{LUAU_ENTRY, PluginStatus};
+
+/// What a plugin was started from: the digest of its manifest and the digest of the code that was read. Another pair is another plugin, and the one that runs is stopped for it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Pinned {
+    manifest: Option<String>,
+    code: String,
+}
+
+impl Pinned {
+    fn of(run: &Run) -> Pinned {
+        Pinned { manifest: run.found.manifest_sha256.clone(), code: run.bundle.digest().to_string() }
+    }
+}
+
+/// One plugin that runs: its VM's keeper, the engine behind its calls, and what the host has already said of it.
+struct Live {
+    pinned: Pinned,
+    runner: Runner,
+    door: Arc<EngineDoor>,
+    /// How many VMs the log has been read from, and how many lines of the last one it has been given.
+    log_of: (u32, usize),
+    /// The start (by the runner's count) and the reason that were last written to the log for the plugin's standing: a start that failed is written once, and so is a failure that came while it ran.
+    said: Option<(u32, String)>,
+}
+
+/// Every plugin that the window runs.
+pub struct Host {
+    budgets: Budgets,
+    data_dir: PathBuf,
+    live: BTreeMap<String, Live>,
+    left_out: Vec<LeftOut>,
+}
+
+/// A line of a plugin's log that the window writes (not one of the code's own `print`).
+fn note(id: &str, words: &str) -> EngineEffect {
+    EngineEffect::Log { id: id.to_string(), line: format!("[window] {words}") }
+}
+
+impl Host {
+    pub fn new(budgets: Budgets) -> Host {
+        Host { budgets, data_dir: PathBuf::new(), live: BTreeMap::new(), left_out: Vec::new() }
+    }
+
+    /// Brings what runs to what `plan` says: a plugin that is not in it, or is there as other code, is stopped, and one that is in it and does not run is started (which waits for its
+    /// load). What the code drew in loading, and what stopping took away, are what is given back.
+    pub fn sync(&mut self, plan: Plan, now: Instant) -> Vec<EngineEffect> {
+        let mut out = Vec::new();
+        self.data_dir = plan.data_dir;
+        self.left_out = plan.left_out;
+        let stale: Vec<String> = self
+            .live
+            .iter()
+            .filter(|(id, live)| !plan.run.iter().any(|run| run.found.id == **id && Pinned::of(run) == live.pinned))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in stale {
+            if let Some(mut live) = self.live.remove(&id) {
+                live.runner.stop();
+                out.extend(live.door.clear());
+                out.push(note(&id, "stopped: it was turned off, taken away or changed"));
+            }
+        }
+        for run in plan.run {
+            if !self.live.contains_key(&run.found.id) {
+                self.start(run, &plan.approvals, now, &mut out);
+            }
+        }
+        out
+    }
+
+    fn start(&mut self, run: Run, approvals: &ApprovalStore, now: Instant, out: &mut Vec<EngineEffect>) {
+        let id = run.found.id.clone();
+        let pinned = Pinned::of(&run);
+        let mut engine = Engine::new(self.budgets.clone(), self.data_dir.clone(), None, false);
+        engine.sync(vec![run.found.clone()], &HashSet::from([id.clone()]), approvals, &BTreeMap::new(), now);
+        let door = Arc::new(EngineDoor::new(engine, &id, &self.data_dir.join("plugin-pictures")));
+        let make = {
+            let (door, budgets, dir, bundle, name) = (door.clone(), self.budgets.clone(), run.found.dir.clone(), run.bundle.clone(), format!("window {id}"));
+            move || {
+                let mut spec = Spec::new(name.clone(), dir.clone());
+                spec.bundle = Some(bundle.clone());
+                spec.entry = LUAU_ENTRY.strip_suffix(".luau").unwrap_or(LUAU_ENTRY).to_string();
+                spec.natives = api::natives(door.clone());
+                spec.limits = api::limits(&budgets);
+                spec
+            }
+        };
+        let mut runner = Runner::new(self.budgets.clone(), make);
+        let _ = runner.enable(now);
+        let mut live = Live { pinned, runner, door, log_of: (0, 0), said: None };
+        settle(&id, &mut live, now, out);
+        self.live.insert(id, live);
+    }
+
+    /// What the time brings: a plugin that waits to be started again is started when it is due, and what the code asked before and held back for its turn is let out.
+    pub fn tick(&mut self, now: Instant) -> Vec<EngineEffect> {
+        let mut out = Vec::new();
+        for (id, live) in &mut self.live {
+            live.runner.tick(now);
+            settle(id, live, now, &mut out);
+        }
+        out
+    }
+
+    /// When the host next has something to do by itself, so that whoever keeps it sleeps until then: a restart that waits, or a chip or a document that waits for its turn.
+    pub fn due(&self, now: Instant) -> Option<Instant> {
+        self.live
+            .values()
+            .flat_map(|live| {
+                let restart = match live.runner.standing() {
+                    Standing::Waiting { at, .. } => Some(at),
+                    _ => None,
+                };
+                restart.into_iter().chain(live.door.due(now))
+            })
+            .min()
+    }
+
+    /// A command of plugin `plugin` was asked for, for pane `pane` when there is one: its function of the same name (`-` as `_`) is called with `{ pane = N }`. The answer is the function's
+    /// own, or the words of why it was not given; the effects are what the code did in it, in the same order as for every other call.
+    pub fn command(&mut self, plugin: &str, command: &str, pane: Option<u32>, now: Instant) -> (Result<Json, Told>, Vec<EngineEffect>) {
+        let mut out = Vec::new();
+        let Some(live) = self.live.get_mut(plugin) else {
+            return (Err(Told::new("refused", format!("plugin {plugin} is not running in this window"))), out);
+        };
+        let answer = live.runner.call(&command.replace('-', "_"), json!({ "pane": pane }), now);
+        settle(plugin, live, now, &mut out);
+        (answer, out)
+    }
+
+    /// Stops everything that runs and takes away everything that it drew: the window is going, or its half is.
+    pub fn stop_all(&mut self) -> Vec<EngineEffect> {
+        let mut out = Vec::new();
+        for (id, mut live) in std::mem::take(&mut self.live) {
+            live.runner.stop();
+            out.extend(live.door.clear());
+            out.push(note(&id, "stopped: the window closed"));
+        }
+        out
+    }
+
+    /// How each plugin of this computer that is on stands, as the card of the plugin must say it: running, or failed with the words (the code's own failure, or why the plan left it out).
+    pub fn standings(&self) -> BTreeMap<String, PluginStatus> {
+        let mut all: BTreeMap<String, PluginStatus> = self.live.iter().map(|(id, live)| (id.clone(), live.runner.status())).collect();
+        for left in &self.left_out {
+            all.entry(left.id.clone()).or_insert_with(|| PluginStatus::Failed(left.why.clone()));
+        }
+        all
+    }
+}
+
+/// What one plugin has done since the host last looked: what it printed (to its log), what it asked of the window (the effects of its engine, with the calls the engine refused written
+/// to the log), and how it stands. The code that is down takes with it what it had drawn.
+fn settle(id: &str, live: &mut Live, now: Instant, out: &mut Vec<EngineEffect>) {
+    if live.runner.starts() != live.log_of.0 {
+        live.log_of = (live.runner.starts(), 0);
+    }
+    let (lines, total) = live.runner.printed_since(live.log_of.1);
+    live.log_of.1 = total;
+    out.extend(lines.into_iter().map(|line| EngineEffect::Log { id: id.to_string(), line: format!("[luau] {line}") }));
+    let heard = live.door.hear_at(now);
+    let up = live.runner.standing() == Standing::Running;
+    // A chip or a document that the code drew in a load that failed, or that came as it went down, is not shown: it would be gone again the next moment.
+    out.extend(heard.effects.into_iter().filter(|effect| up || !draws(effect)));
+    out.extend(heard.refused.into_iter().map(|refused| note(id, &format!("{} was refused: {}: {}", refused.call, refused.code, refused.words))));
+    if !up {
+        out.extend(live.door.clear());
+    }
+    let reason = match live.runner.standing() {
+        Standing::Waiting { reason, .. } | Standing::Failed { reason } => Some((live.runner.starts(), reason)),
+        _ => None,
+    };
+    if reason != live.said {
+        if let Some((_, reason)) = &reason {
+            out.push(note(id, &format!("stopped: {reason}")));
+        }
+        live.said = reason;
+    }
+}
+
+/// Whether `effect` puts something into the window that stays: a chip, or the document of a panel.
+fn draws(effect: &EngineEffect) -> bool {
+    matches!(effect, EngineEffect::PlaceSet { .. } | EngineEffect::PanelNews { .. } | EngineEffect::PanelClosed { .. })
+}

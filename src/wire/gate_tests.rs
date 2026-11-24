@@ -87,6 +87,9 @@ fn each_request_waits_at_its_listed_gate_and_the_welcome_says_each_word_and_no_o
     // `PluginRemove` is a plugin request, listed above at `plugins`, that ALSO asks for a word of its own (`needs_read`), so the welcome says `plugin_remove` too:
     // a request can wait at a flag and at a word. Spelled out as the others are (a server that is out says it already); `plugin_cmd_remove_tests.rs` pins the request's word.
     words.push("plugin_remove");
+    // `PluginPrompts` and `PluginPromptAnswer` (b2918, the questions that plugins ask) are the same: plugin requests, listed above at `plugins`, that also ask for a word of their own, `plugin_prompts`. The list
+    // of words that a server says was a pin of the words that the table above gives; a new request that asks for a word as well as a flag adds its word here, as `plugin_remove` did.
+    words.push("plugin_prompts");
     words.sort_unstable();
     let mut said = reads();
     said.sort_unstable();

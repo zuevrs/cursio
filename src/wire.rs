@@ -772,6 +772,14 @@ pub enum Request {
     /// A window says that it is away (`away`: it is not the one the person is using, or it is hidden) or back, and by saying it once says that it reads `Reply::Attached`: the server tells
     /// that to the windows that have said this and to no other, since a window of an older build cannot read it. Not answered. Only a server that said `away` in `Welcome::reads` can read it.
     Away { away: bool },
+    /// This window draws the questions that plugins ask (`ui.input`, `ui.pick`, b2918): from now on, and until the connection ends, the server asks it too (`Reply::PluginPrompt`). A window says it once
+    /// after the welcome, and again when it has mended the connection (the server keeps the word with the connection). If a question is open when it says so, the server tells it that one. Only a server
+    /// that said `plugin_prompts` in `Welcome::reads` can read it.
+    PluginPrompts,
+    /// The person's answer to the question `prompt` of a plugin, in a window that was asked it: what was typed, what was taken from the list, or that the question was closed (`PromptAnswer`). The first
+    /// answer that reaches the server is the answer, and the windows are told to close the question (`Reply::PluginPromptClosed`); one that comes after is dropped. Only a server that said `plugin_prompts` in
+    /// `Welcome::reads` can read it.
+    PluginPromptAnswer { prompt: u64, answer: crate::plugin_proto::prompt::PromptAnswer },
 }
 
 /// A request from the command line or a tool to start several programs at once as one tab.
@@ -814,6 +822,8 @@ impl Request {
                 | Request::PluginOutdated
                 | Request::PluginOpen { .. }
                 | Request::PluginRemove { .. }
+                | Request::PluginPrompts
+                | Request::PluginPromptAnswer { .. }
         )
     }
 }
@@ -842,6 +852,7 @@ impl Request {
             Request::WakeMode { .. } => Some(READS_WAKE_MODE),
             Request::PluginRemove { .. } => Some(READS_PLUGIN_REMOVE),
             Request::Away { .. } => Some(READS_AWAY),
+            Request::PluginPrompts | Request::PluginPromptAnswer { .. } => Some(READS_PLUGIN_PROMPTS),
             _ => None,
         }
     }
@@ -859,6 +870,8 @@ pub const READS_WAKE_MODE: &str = "wake_mode";
 pub const READS_PLUGIN_REMOVE: &str = "plugin_remove";
 /// A server that says this reads `Request::Away` (a window that is away or back) and tells the windows that said it `Reply::Attached`.
 pub const READS_AWAY: &str = "away";
+/// A server that says this reads `Request::PluginPrompts` and `Request::PluginPromptAnswer`, and asks the windows that said the first the questions of plugins (b2918).
+pub const READS_PLUGIN_PROMPTS: &str = "plugin_prompts";
 
 /// All of them: what a server of this build says.
 pub fn reads() -> Vec<String> {
@@ -869,6 +882,7 @@ pub fn reads() -> Vec<String> {
         READS_WAKE_MODE.to_string(),
         READS_PLUGIN_REMOVE.to_string(),
         READS_AWAY.to_string(),
+        READS_PLUGIN_PROMPTS.to_string(),
     ]
 }
 
@@ -1491,6 +1505,21 @@ pub enum Reply {
         away: u32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         away_for_ms: Option<u64>,
+    },
+    /// A plugin asks the person (`ui.input`, `ui.pick`, b2918): the question `prompt`, to be drawn in the one search. Unlike the replies above it is told only to a window that said
+    /// `Request::PluginPrompts`, so a window of an older build is never sent what it cannot read. The window answers with `Request::PluginPromptAnswer` for the same `prompt`.
+    PluginPrompt {
+        #[serde(default)]
+        prompt: u64,
+        #[serde(default)]
+        plugin: String,
+        #[serde(default)]
+        spec: crate::plugin_proto::prompt::PromptSpec,
+    },
+    /// The question `prompt` is over, answered in another window or timed out or gone with its plugin: the window that shows it closes it with no answer. Told to the windows that were told the question.
+    PluginPromptClosed {
+        #[serde(default)]
+        prompt: u64,
     },
 }
 
@@ -2561,6 +2590,13 @@ mod tests {
             Request::PluginRemove { id: "git-pulse".into(), from_pane: false },
             Request::PluginRemove { id: "git-pulse".into(), from_pane: true },
             Request::PluginOpen { plugin: "sqlite-peek".into(), opener: "tables".into(), path: "/p/a.db".into(), pane: None },
+            Request::PluginPrompts,
+            Request::PluginPromptAnswer { prompt: 7, answer: crate::plugin_proto::prompt::PromptAnswer::Text { value: "main".into() } },
+            Request::PluginPromptAnswer {
+                prompt: 8,
+                answer: crate::plugin_proto::prompt::PromptAnswer::Picked { ids: vec!["a".into(), "b".into()], text: Some("c".into()) },
+            },
+            Request::PluginPromptAnswer { prompt: 9, answer: crate::plugin_proto::prompt::PromptAnswer::Cancelled },
         ]
     }
 
@@ -2682,6 +2718,12 @@ mod tests {
                 }),
             },
             Reply::PluginPlace { plugin: "git-pulse".into(), place: "pane.chip".into(), chip: None },
+            Reply::PluginPrompt {
+                prompt: 7,
+                plugin: "git-pulse".into(),
+                spec: crate::plugin_proto::prompt::PromptSpec { title: "Branch?".into(), timeout: 300, ..Default::default() },
+            },
+            Reply::PluginPromptClosed { prompt: 7 },
         ];
         for rep in replies {
             let bytes = control(&rep);

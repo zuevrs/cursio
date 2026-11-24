@@ -82,6 +82,8 @@
 //!   - `kv.set { key, value }` -> `{ ok: true }` (persisted in `<data_dir>/plugins/<id>/kv.json`, capped at 1 MiB)
 //!   - `kv.delete { key }` -> `{ ok: true }`
 //!   - `settings.get` -> `{ settings: BTreeMap<String, Value> }` (values from `[plugin.<id>]` for keys declared in `plugin.toml`)
+//!   - `ui.input { title, placeholder?, value?, confirm?, timeout? }` -> `{ value }` and `ui.pick { title, items, multiple?, allow_other?, placeholder?, value?, confirm?, timeout? }` -> `{ ids, text? }`:
+//!     a question for the person, drawn in the one search of a window; the answer may be an error whose `code` is one of six reasons. See "Questions to the person" below.
 //! - Notifications:
 //!   - `log { level, message }`
 //!   - `ui.toast { level, title, sub?, action? }`: `action` is `{ label, command }`, a button on the message that runs that command of this plugin once and
@@ -109,6 +111,22 @@
 //! - A fence is a block in the chat's markdown whose language the plugin declared in `[[fences]]`. The host asks the plugin
 //!   `fence { lang, code }` (a request: the plugin answers `{ doc }`, a document as above, or an error) and passes the answer
 //!   to the window that asked. The host waits for one second; the window gives up sooner.
+//!
+//! ## Questions to the person (`ui.input` and `ui.pick`)
+//!
+//! - A plugin that needs a word from the person (a command that wants an argument, a choice of one thing among several) sends a request and waits for its answer, as it waits for any other (the SDK's
+//!   `ctx.call_raw("ui.input", ...)` returns when the answer comes). `ui.input` is one line of text: `title` (what is asked, required), `placeholder`, `value` (what the line holds to begin with) and `confirm` (what Enter
+//!   does, in a word or two). It answers `{ value }`. `ui.pick` is a list to choose from: `items` (at most 2,000, each a plain string or `{ id, title?, subtitle?, icon?, detail?, selected? }`), `multiple` and
+//!   `allow_other`. It answers `{ ids: [..], text? }`: the ids of the rows taken, and `text` when the person typed words of their own in place of a row and the question allowed it. The plugin is never given an
+//!   id that it did not offer. `timeout` is in seconds, 300 when it is not given and at most 3600.
+//! - The question is drawn in the one search (the palette) of every window that is attached and has said that it can draw one. One question is open at a time in the whole host, the first window that answers decides
+//!   and the others take theirs away, and Esc in any window closes it for all of them.
+//! - What is not an answer is an error whose `code` is one of six words: `cancelled` (the person closed it), `timeout`, `no_client` (no window is attached), `unsupported` (no attached window can draw a question,
+//!   or the plugin is Luau code that Cursio runs in a window, which cannot wait for a person), `busy` (a question is already open, by any plugin) and `failed` (a window sent an answer that does not fit). A question
+//!   that is not well made is `bad_params`, with the words that say what is wrong.
+//! - While the person is asked, the plugin's own clock stops: the command that was waiting is told to the window as done, and the calls that the plugin was given meanwhile (a tool, a CLI call, a command) have their whole
+//!   budget again from the moment the question ends. The callers of a tool and of a CLI command keep their own waits (the tool's `timeout_ms` and two seconds, five seconds): a question that is still open after
+//!   them is not waited for, and the caller is told that the call timed out.
 //!
 //! ## Buttons and openers (what a plugin puts in Cursio's own controls)
 //!
@@ -185,7 +203,9 @@
 //! `.luau` file of the folder is code that it may load). The manifest names `engines.cursio` of `LUAU_SINCE` or newer, so that an older Cursio refuses the plugin at the turn-on in words that say which Cursio it needs
 //! (`luau_kind::check`, `needs::turn_on_refusal`). The approval pins EVERY `.luau` file of the folder beside `plugin.toml` (`luau_files::pin`, held in `DiscoveredPlugin::run_sha256`): a file that is edited, added or taken away
 //! is `Needs approval`. An install refuses a folder that has no `init.luau` and builds nothing for one that has; the Turn on card and `cursio plugin enable` say that the code runs in the window and starts no program.
-//! Until an engine for the code is built in, a Luau plugin that is on and approved stands `Failed` and says so (`luau_kind::NO_ENGINE`).
+//! The code runs in the window, from the folder of the computer that the window is on, and is approved there (`luau_window`, b2711): the server starts nothing for it. It lists a Luau plugin that is on and approved
+//! as `Running` in a build that has the engine (the window lays over that what it knows of the code: one that failed stands `Failed` with the words), and as `Failed` with `luau_kind::NO_ENGINE` in a build that has
+//! none, the session server of a computer that has no window.
 //! The one permission that Cursio keeps, `places`, is asked at the door that every call of a plugin comes through (`handle_local_call`, then `PluginSlot::set_place`), whatever the plugin is made of: a call of Luau code
 //! that the host binds must come in by that door and not beside it, and `luau_places_tests` pins that the slot of the kind is refused as a program is. The bindings themselves are not built yet.
 //!
@@ -224,6 +244,7 @@ pub mod needs;
 pub mod places;
 pub mod remove;
 mod turn_asks;
+mod prompts;
 pub mod luau_files;
 pub mod luau_kind;
 // The door that the Luau code of a folder under check is given: the engine's own answer to its calls (b2709).
@@ -1341,6 +1362,17 @@ pub enum EngineEffect {
         place: String,
         chip: Option<PlaceChip>,
     },
+    /// A plugin asks a person (`ui.input`, `ui.pick`): the backend asks the windows that can draw a question, and says at once, when there is no one, why (`HostBackend::prompt_open`).
+    /// The answer comes back as `ControlMsg::PromptAnswered`.
+    PromptOpen {
+        plugin: String,
+        number: u64,
+        spec: crate::plugin_proto::prompt::PromptSpec,
+    },
+    /// Question `number` is over without an answer from a window (it timed out, its plugin stopped): the windows that show it close it.
+    PromptClose {
+        number: u64,
+    },
 }
 
 /// How long the host waits for a plugin to draw a fence.
@@ -1442,6 +1474,8 @@ pub struct PluginSlot {
     /// Where the pictures that this plugin sends are kept, when that is not `picture::kept_dir()`: a check of a folder keeps them in a folder of its own and takes it away
     /// (`plugin_check`), so that a check changes nothing of what the person has.
     pub kept: Option<PathBuf>,
+    /// The question that this plugin asked a person (`ui.input`, `ui.pick`) and that no one has answered; at most one in the whole host (`prompts`).
+    pub prompt: Option<prompts::OpenPrompt>,
 }
 
 /// Active 20-second post-update health watch on a restarted plugin.
@@ -1513,6 +1547,7 @@ impl PluginSlot {
             places: BTreeMap::new(),
             place_denial_logged: false,
             kept: None,
+            prompt: None,
         }
     }
 
@@ -1824,6 +1859,8 @@ pub struct Engine {
     next_run_id: u64,
     /// The turn ends that the plugins that check turns are being asked about, by the token the server gave them (`turn_asks`).
     turn_rounds: BTreeMap<u64, turn_asks::Round>,
+    /// The number that the next question of a plugin is given (`prompts`).
+    next_prompt: u64,
 }
 
 impl Engine {
@@ -1836,6 +1873,7 @@ impl Engine {
             slots: BTreeMap::new(),
             next_run_id: 1,
             turn_rounds: BTreeMap::new(),
+            next_prompt: 1,
         }
     }
 
@@ -2018,6 +2056,10 @@ impl Engine {
         }
         // The asks of a turn's end that waited for it: the engine's next look finds them gone and counts the plugin as a pass (`turn_tick`).
         slot.turn_checks.clear();
+        // A question that it asked and no one answered goes with it: the windows that show it close it, and there is no one left to answer.
+        if let Some(open) = slot.prompt.take() {
+            effects.push(EngineEffect::PromptClose { number: open.number });
+        }
         let pending = std::mem::take(&mut slot.pending_commands);
         for (_, (req_token, _, _)) in pending {
             effects.push(EngineEffect::CommandDone {
@@ -2049,9 +2091,9 @@ impl Engine {
             return;
         };
         if manifest.is_luau() {
-            // Luau code runs in the window and no program is started for it (b2707). Until an engine for it is built in, the plugin that is on and approved says that it cannot run, instead of
-            // standing `running` with nothing behind it; the engine's own start replaces this line.
-            slot.status = PluginStatus::Failed(luau_kind::NO_ENGINE.to_string());
+            // Luau code runs in the window and no program is started for it (b2707). A build that has the engine lists the plugin that is on and approved as running, as it lists a plugin of scenes:
+            // the window that has the code starts it, and says how it does (b2711). A build that has none says that it cannot, instead of standing `running` with nothing behind it.
+            slot.status = if cfg!(feature = "luau") { PluginStatus::Running } else { PluginStatus::Failed(luau_kind::NO_ENGINE.to_string()) };
             slot.restart_at = None;
             slot.init_deadline = None;
             return;
@@ -2800,6 +2842,10 @@ impl Engine {
         now: Instant,
         effects: &mut Vec<EngineEffect>,
     ) -> Option<Option<String>> {
+        // A question for a person is the engine's own business, but it looks at every plugin's slot (one question at a time), so it is taken before this one is borrowed.
+        if let HostCall::UiPrompt { spec } = call {
+            return self.prompt_asked(id, req_id, spec, now, effects);
+        }
         let slot = self.slots.get_mut(id)?;
         let respond_ok = |req_id: Option<Value>, val: Value| -> Option<String> {
             req_id.map(|rid| RpcFrame::Response(RpcResponse::ok(rid, val)).to_line())
@@ -3095,6 +3141,10 @@ impl Engine {
 
             // 2. Check pending command deadlines.
             let cmd_timed_out = self.slots.get(&id).and_then(|s| {
+                // While the plugin's question is open a person is being waited for, and the plugin's own clock stands still (`prompts`).
+                if s.prompt.is_some() {
+                    return None;
+                }
                 let run_id = s.run_id?;
                 let (&rpc_id, &(req_token, ref cmd_id, _deadline)) =
                     s.pending_commands.iter().find(|(_, (_, _, d))| now >= *d)?;
@@ -3120,6 +3170,9 @@ impl Engine {
 
             // 2b. Check pending tool deadlines (counts as a plugin failure on 2 consecutive timeouts).
             let tool_timed_out = self.slots.get(&id).and_then(|s| {
+                if s.prompt.is_some() {
+                    return None;
+                }
                 let run_id = s.run_id?;
                 let (&rpc_id, &(req_token, ref tool_name, _deadline)) =
                     s.pending_tools.iter().find(|(_, (_, _, d))| now >= *d)?;
@@ -3154,6 +3207,9 @@ impl Engine {
 
             // 2c. Check pending cli deadlines.
             let cli_timed_out = self.slots.get(&id).and_then(|s| {
+                if s.prompt.is_some() {
+                    return None;
+                }
                 let run_id = s.run_id?;
                 let (&rpc_id, &(req_token, ref cli_name, _deadline)) =
                     s.pending_cli.iter().find(|(_, (_, _, d))| now >= *d)?;
@@ -3254,6 +3310,8 @@ impl Engine {
         }
         // 7. The asks of a turn's end whose plugin is gone or late.
         effects.extend(self.turn_tick(now));
+        // 8. The questions that a person did not answer in time.
+        effects.extend(self.prompts_over(now));
         effects
     }
 
@@ -3268,9 +3326,15 @@ impl Engine {
         for slot in self.slots.values() {
             if slot.run_id.is_some() {
                 slot.init_deadline.into_iter().for_each(&mut note);
-                let calls = slot.pending_commands.values().chain(slot.pending_tools.values()).chain(slot.pending_cli.values());
-                for (_, _, deadline) in calls {
-                    note(*deadline);
+                // While a question is open the plugin's calls have no deadline (`tick` does not look at them): the question's own is the one to wake for.
+                match &slot.prompt {
+                    Some(open) => note(open.deadline),
+                    None => {
+                        let calls = slot.pending_commands.values().chain(slot.pending_tools.values()).chain(slot.pending_cli.values());
+                        for (_, _, deadline) in calls {
+                            note(*deadline);
+                        }
+                    }
                 }
                 for (due, _) in slot.coalesced_agent_state.values() {
                     note(*due);
@@ -3534,6 +3598,13 @@ pub trait HostBackend: Send + Sync + 'static {
     fn turn_checked(&self, _token: u64, _outcome: crate::turn_check::Outcome) {}
     /// Tells every window what a plugin put in a place of the window (`chip` of none: it took it away), and keeps it for a window that joins later.
     fn place_set(&self, _plugin: String, _place: String, _chip: Option<PlaceChip>) {}
+    /// A plugin asks a person (`ui.input`, `ui.pick`): shows question `number` in the windows that can draw one. `Err` says at once why there is no one to ask (no window is attached, or none is
+    /// new enough), and the plugin is answered with it. A backend that has no windows says it cannot. Called from the host's own thread: it sends and does not wait for an answer.
+    fn prompt_open(&self, _plugin: &str, _number: u64, _spec: &crate::plugin_proto::prompt::PromptSpec) -> Result<(), crate::plugin_proto::prompt::PromptReason> {
+        Err(crate::plugin_proto::prompt::PromptReason::Unsupported)
+    }
+    /// Question `number` ended with no answer from a window (it timed out, its plugin stopped, or no window could be asked): the windows that show it close it.
+    fn prompt_close(&self, _number: u64) {}
 }
 
 /// Configuration for starting a live plugin host supervisor thread.
@@ -3633,6 +3704,16 @@ enum ControlMsg {
         pane: u32,
         heirs: Vec<u32>,
     },
+    /// A window answered question `number` (`Engine::prompt_answered`); the server passes on the first answer only.
+    PromptAnswered {
+        number: u64,
+        answer: crate::plugin_proto::prompt::PromptAnswer,
+    },
+    /// Question `number` can have no answer from a window for a reason of the server's (the last window that could answer went away): the plugin is answered with `reason`.
+    PromptUnasked {
+        number: u64,
+        reason: crate::plugin_proto::prompt::PromptReason,
+    },
 }
 
 /// The end of `Handle::recording` that a test reads.
@@ -3645,6 +3726,16 @@ impl ClosesSent {
     pub(crate) fn closes(&self) -> Vec<(u32, Vec<u32>)> {
         self.0.try_iter().filter_map(|msg| match msg {
             ControlMsg::PaneClosed { pane, heirs } => Some((pane, heirs)),
+            _ => None,
+        }).collect()
+    }
+
+    /// What the server said of the questions that plugins ask since this was last asked, in order: the question's number with the answer that a window gave (`Ok`), or the reason that the
+    /// server gave for there being none (`Err`).
+    pub(crate) fn prompts(&self) -> Vec<(u64, Result<crate::plugin_proto::prompt::PromptAnswer, crate::plugin_proto::prompt::PromptReason>)> {
+        self.0.try_iter().filter_map(|msg| match msg {
+            ControlMsg::PromptAnswered { number, answer } => Some((number, Ok(answer))),
+            ControlMsg::PromptUnasked { number, reason } => Some((number, Err(reason))),
             _ => None,
         }).collect()
     }
@@ -3842,6 +3933,16 @@ impl Handle {
     /// host is not running, which is the one case where nothing will be said.
     pub fn fence(&self, id: &str, lang: &str, code: &str, token: u64) -> bool {
         self.tx.send(ControlMsg::Fence { id: id.to_string(), lang: lang.to_string(), code: code.to_string(), token }).is_ok()
+    }
+
+    /// A person answered question `number` of a plugin (`ui.input`, `ui.pick`), in a window; the plugin is answered with it. False when the host is not running.
+    pub fn prompt_answer(&self, number: u64, answer: crate::plugin_proto::prompt::PromptAnswer) -> bool {
+        self.tx.send(ControlMsg::PromptAnswered { number, answer }).is_ok()
+    }
+
+    /// Question `number` of a plugin cannot be answered by a window any more (`reason`: no window is attached): the plugin is answered with it. False when the host is not running.
+    pub fn prompt_unasked(&self, number: u64, reason: crate::plugin_proto::prompt::PromptReason) -> bool {
+        self.tx.send(ControlMsg::PromptUnasked { number, reason }).is_ok()
     }
 
     /// Asks a plugin to open a file by one of its openers; the answer, or why there is none, is `HostBackend::open_done(token, ..)`.
@@ -4469,6 +4570,14 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
                 apply_effects(effects, &mut engine, &mut procs, &mut pending_cmd_replies, &setup, &self_tx, now);
             }
             Ok(ControlMsg::PaneClosed { pane, heirs }) => engine.forget_pane(pane, &heirs),
+            Ok(ControlMsg::PromptAnswered { number, answer }) => {
+                let effects = engine.prompt_answered(number, &answer, now);
+                apply_effects(effects, &mut engine, &mut procs, &mut pending_cmd_replies, &setup, &self_tx, now);
+            }
+            Ok(ControlMsg::PromptUnasked { number, reason }) => {
+                let effects = engine.prompt_unasked(number, reason, now);
+                apply_effects(effects, &mut engine, &mut procs, &mut pending_cmd_replies, &setup, &self_tx, now);
+            }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
@@ -4877,6 +4986,13 @@ fn apply_effects(
             EngineEffect::ComposeInsert { plugin, pane, text } => setup.backend.compose_insert(plugin, pane, text),
             EngineEffect::TurnChecked { token, outcome } => setup.backend.turn_checked(token, outcome),
             EngineEffect::PlaceSet { plugin, place, chip } => setup.backend.place_set(plugin, place, chip),
+            // The windows are asked here, and if there is no one to ask the plugin is answered with the reason at once.
+            EngineEffect::PromptOpen { plugin, number, spec } => {
+                if let Err(reason) = setup.backend.prompt_open(&plugin, number, &spec) {
+                    follow_up.extend(engine.prompt_unasked(number, reason, now));
+                }
+            }
+            EngineEffect::PromptClose { number } => setup.backend.prompt_close(number),
             EngineEffect::BuildAndStart {
                 id,
                 dir,
@@ -5023,6 +5139,15 @@ mod luau_slots_tests;
 // The permission `places` at the door that a call of a plugin of kind `luau` comes through: refused as a program is, let through when declared (b2708).
 #[cfg(test)]
 mod luau_places_tests;
+// The code of a Luau plugin read once, with the digest of the bytes that were read (b2711).
+#[cfg(all(test, feature = "luau"))]
+mod luau_bundle_tests;
+// What the engine does with the question that a plugin asks a person (`ui.input`, `ui.pick`, b2918): one at a time, the plugin's own clock stopped while it waits, the six reasons.
+#[cfg(test)]
+mod prompt_tests;
+// The same through a real program: a stand-in plugin of `sh`, the supervisor and its pipes, and the clock that ends a question that no one answers (b2918).
+#[cfg(all(test, unix))]
+mod prompt_live_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

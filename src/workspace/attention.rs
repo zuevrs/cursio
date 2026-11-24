@@ -451,6 +451,8 @@ impl Workspace {
         self.session.tell_away(!notify::window_active(window));
         self.start_asking_for_runs(window, cx);
         self.plugins_ask();
+        self.plugin_prompts_declare();
+        self.luau_listen(window, cx);
         self.start_update_check(cx);
         self.start_clean_merged(cx);
         self.link_command_at_first_run(cx);
@@ -517,6 +519,8 @@ impl Workspace {
             News::PluginPlace { plugin, place, chip } => self.plugin_place(plugin, place, chip, cx),
             // Who else is attached to the server: one quiet line at the foot of the Sessions list (b3716).
             News::Attached { others, away, away_for } => self.attached_told(others, away, away_for, cx),
+            News::PluginPrompt { prompt, plugin, spec } => self.plugin_prompt_told(prompt, plugin, spec, window, cx),
+            News::PluginPromptClosed(prompt) => self.plugin_prompt_closed(prompt, window, cx),
             News::TabOpened { name, panes, layout, ratio, focus, .. } => {
                 self.adopt_tab(name, &panes, layout.as_deref(), ratio, focus, window, cx);
             }
