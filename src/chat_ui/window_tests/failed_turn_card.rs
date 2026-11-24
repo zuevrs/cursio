@@ -1,6 +1,7 @@
-//! The way out of a turn that failed is a card over the field (his A942, as Cursor and T3 Code have it): for the newest failed turn the card holds the buttons, and the line of
-//! the turn, which keeps the failure (its mark, its sentence, how long it ran, `more`), has none, as the line of an older failure has none. The cross puts the card away until
-//! the next failure; a message sent, and a press on the way out itself, take it away too; what the program said is three lines of it and `more`.
+//! The way out of a turn that failed is a card over the field (his A942, as Cursor and T3 Code have it): for the newest failed turn the card holds the buttons and says the failure
+//! (its sentence, how long it ran, `more`), and the line of the turn has none of it while the card stands (b3988: the failure is said once), as the line of an older failure has no
+//! button. The cross puts the card away until the next failure, and the line says the failure again; a message sent, and a press on the way out itself, take the card away too; what
+//! the program said is three lines of it and `more`.
 
 use super::*;
 use crate::chat::{Event, How};
@@ -46,9 +47,9 @@ fn the_way_out_of_the_failed_last_turn_is_a_card_over_the_field_and_its_line_has
             assert!(within(one, card), "{name} is in the card: {one:?} {card:?}");
             assert!(!within(one, line), "{name} is not on the line of the turn: {one:?} {line:?}");
         }
-        // The line keeps what it said besides the buttons.
-        for name in [format!("chat-error-after-{at}"), format!("chat-error-more-{at}")] {
-            assert!(wide.get(&name).is_some_and(|one| within(*one, line)), "{name} stays on the line: {:?} {line:?}", wide.get(&name));
+        // Mended to the new fact (b3988): the card says the failure, so the line keeps its place and says none of it (its sentence, how long the turn ran, `more`).
+        for name in [format!("chat-error-says-{at}"), format!("chat-error-after-{at}"), format!("chat-error-more-{at}")] {
+            assert!(!wide.contains_key(&name), "{name} is the card's while the card stands, not the line's: {:?}", wide.keys().filter(|name| name.starts_with("chat-error")).collect::<Vec<_>>());
         }
         assert!(card.1 + card.3 <= field.1 + 0.5, "the card stands over the field: {card:?} {field:?}");
         // `Copy request ID` is the quiet word at the left of the foot, the way out is at its right; the cross is at the right of the head and is a whole hit area.
@@ -59,6 +60,27 @@ fn the_way_out_of_the_failed_last_turn_is_a_card_over_the_field_and_its_line_has
         // The card follows the width of the pane, as the card of the queue does.
         let narrow = drawn(window, cx, 560.0);
         assert!(narrow["chat-error-card"].2 < card.2 - 50.0, "the card follows the pane: {:?} {card:?}", narrow["chat-error-card"]);
+    })
+    .unwrap();
+}
+
+/// How many places draw the sentence of the failure: the line of the turn (`chat-error-says-N`) and the card over the field, whose head is that sentence.
+fn places_that_say_it(boxes: &Boxes) -> usize {
+    boxes.keys().filter(|name| name.starts_with("chat-error-says-")).count() + usize::from(boxes.contains_key("chat-error-card"))
+}
+
+#[gpui_kit::test]
+fn a_failed_turn_draws_its_sentence_once_in_the_card_while_it_stands_and_on_its_line_when_it_is_away(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, failed(BAD));
+    cx.update_window(handle, |_, window, cx| {
+        let up = drawn(window, cx, 860.0);
+        assert_eq!(places_that_say_it(&up), 1, "the card says what the turn failed with and the line does not say it again: {:?}", up.keys().filter(|name| name.starts_with("chat-error")).collect::<Vec<_>>());
+        assert!(up.contains_key("chat-error-card"), "it is the card that says it, as it has the way out");
+        // The card is put away and the line takes the sentence back: it is the record of the turn that failed.
+        click_on(window, cx, "chat-error-card-dismiss");
+        let away = frames_of(window, cx);
+        assert_eq!(places_that_say_it(&away), 1, "the card is away and the line says it: {:?}", away.keys().filter(|name| name.starts_with("chat-error")).collect::<Vec<_>>());
+        assert!(!away.contains_key("chat-error-card"));
     })
     .unwrap();
 }
