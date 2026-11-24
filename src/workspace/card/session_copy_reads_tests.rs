@@ -33,7 +33,8 @@ fn panel_of(cx: &mut TestAppContext, app: &Path) -> (crate::probe::WindowGuard, 
         ws.files.following = ws.current_directory(cx);
         ws.files.tree = Some(files::Tree::far(app.to_path_buf()));
         ws.files.sessions.open = true;
-        ws.files.card.more = true;
+        // Mended to the new fact (b3722, the Sessions pack a part five): `more` is how many rows were asked for after the first ones, and every row is listed at `READ_ALL`.
+        ws.files.card.more = READ_ALL;
         ws.found.clear();
         ws
     })
