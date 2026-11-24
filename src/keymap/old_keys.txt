@@ -101,6 +101,7 @@ cmd-k	cursio::TogglePalette	Palette
 cmd-l	cursio::QuoteSelection	SelectionBar
 cmd-l	cursio::AddToPrompt	Peek
 cmd-shift-c	cursio::CopyThreadLink	Chat
+ctrl-shift-/	cursio::ShowKeyboardShortcuts	
 cmd-,	cursio::OpenSettings	Workspace
 cmd-,	cursio::OpenSettings	Settings
 cmd-shift-,	cursio::OpenDiagnostics	Workspace

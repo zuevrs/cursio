@@ -148,8 +148,10 @@ fn the_old_list_is_the_one_the_task_dumped() {
     // in the Workspace and the quiet line of each in the Palette, each put where the table binds it: 301 + 8 = 309 on the stack, and the last line is still the one that it always was, eight places later (line 302 of the file).
     // Mended again to the new fact of the stack (the e2e of tail f557, 2026-11-24; the pack_wv_terminalb_2 row b3627): one line more, `cmd-g` for Go to recent folder in the key context `Prompt` (the pane's, where a shell waits for a command
     // and no find bar is open), put after Insert recent path's where the table binds it: 309 + 1 = 310 on the stack, and the last line is still the one that it always was, one place later.
+    // Mended again to the new fact of the stack (b3579 on the stack of terminalb_2): one line more, `ctrl-shift-/` for Show keyboard shortcuts in no context (the window's own key; it is not quiet, so it has no quiet line in the Palette),
+    // put beside Copy link to this Thread's where the table binds it: 310 + 1 = 311 on the stack, and the last line is still the one that it always was, one place later.
     let lines: Vec<&str> = OLD_KEYS.lines().collect();
-    assert_eq!(lines.len(), 310);
+    assert_eq!(lines.len(), 311);
     assert_eq!(lines[0], "cmd-q\tcursio::Quit\t");
-    assert_eq!(lines[302], "escape\tcursio::OfferClose\tOffering > Input");
+    assert_eq!(lines[303], "escape\tcursio::OfferClose\tOffering > Input");
 }

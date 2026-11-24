@@ -362,6 +362,8 @@ pub static ROWS: &[Row] = &[
     row("go-to-recent-pane-in-tab", tr_const!("Go to recent pane in tab"), Group::Panes, || Box::new(GoToRecentPaneInTab), &[at(WORKSPACE, &["ctrl-cmd-shift-r"])]),
     row("focus-back-in-window", tr_const!("Focus back in window"), Group::Panes, || Box::new(FocusBackInWindow), &[at(WORKSPACE, &["ctrl-cmd-b"])]),
     row("focus-back-in-tab", tr_const!("Focus back in tab"), Group::Panes, || Box::new(FocusBackInTab), &[at(WORKSPACE, &["ctrl-cmd-shift-b"])]),
+    // Cursor's key for the list of its keys: Control-Shift-/ (`keybindingHelp`), free here. It is not quiet: pressed while the palette is open, it puts the page of the keys in the palette's place.
+    Row { quiet: false, ..row("show-keyboard-shortcuts", tr_const!("Show keyboard shortcuts"), Group::App, || Box::new(ShowKeyboardShortcuts), &[at(ANY, &["ctrl-shift-/"])]) },
 ];
 
 /// The contexts that keep Tab for themselves: the window root binds Tab and Shift-Tab to move the focus, and a terminal needs them as plain keys,

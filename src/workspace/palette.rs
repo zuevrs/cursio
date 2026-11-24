@@ -132,6 +132,7 @@ impl Workspace {
                     if !this.git_asks_answered(what, text, window, cx)
                         && !this.look_asks_answered(what, state, window, cx)
                         && !this.open_repo_answered(what, state, text, window, cx)
+                        && !this.setting_asks_answered(what, text, window, cx)
                     {
                         this.answered(what, state.clone(), text.clone(), window, cx);
                     }
@@ -957,6 +958,13 @@ impl Workspace {
             }
             // Kept already, as the palette was going away (see `show_palette`).
             Choice::Scheme(_) | Choice::Style(_) => {}
+            // A row of the page of keys is for reading: the palette closed as the row was picked, and that is all.
+            Choice::KeyHelp(_) => {}
+            // One value of a list that a command opened: written as the control of its page of Settings writes it, and said in a line.
+            Choice::Pick { pick, said } => {
+                cx.emit(WorkspaceEvent::Setting(pick));
+                self.notice(said, false, cx);
+            }
             Choice::History(command) => self.put_on_line(&command, alternate, cx),
             Choice::Project(root) => self.open_project(root, alternate, window, cx),
             Choice::Setup(setup) => {

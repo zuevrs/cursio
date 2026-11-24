@@ -1440,6 +1440,18 @@ mod recent_directory_window_tests;
 mod split_pop_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod split_pop_window_tests;
+// The palette's typed questions that set a number of a setting (Change line height...), the lists of the values of one setting and the page of the keys.
+mod setting_asks;
+#[cfg(all(test, feature = "offscreen"))]
+mod palette_scene_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod setting_asks_tests;
+mod setting_lists;
+#[cfg(all(test, feature = "offscreen"))]
+mod setting_lists_tests;
+mod key_help;
+#[cfg(all(test, feature = "offscreen"))]
+mod key_help_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -3372,6 +3384,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_toggle_files))
             .on_action(cx.listener(Self::on_toggle_files_fill))
             .on_action(cx.listener(Self::on_copy_thread_link))
+            .on_action(cx.listener(Self::on_show_keyboard_shortcuts))
             .on_action(cx.listener(Self::on_focus_sessions))
             .on_action(cx.listener(Self::on_focus_files))
             .on_action(cx.listener(Self::on_focus_changes))

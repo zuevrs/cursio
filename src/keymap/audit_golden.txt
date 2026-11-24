@@ -7,6 +7,7 @@ US	cmd-shift-\	twin cmd-|
 US	cmd-shift-]	twin cmd-}
 US	ctrl-shift-,	twin ctrl-<
 US	ctrl-shift-.	twin ctrl->
+US	ctrl-shift-/	twin ctrl-?
 French AZERTY	alt-cmd-+	shift
 French AZERTY	alt-cmd-.	twin alt-cmd-;
 French AZERTY	alt-cmd-0	twin alt-cmd-à
@@ -34,6 +35,7 @@ French AZERTY	ctrl-cmd-[	twin ctrl-cmd-^
 French AZERTY	ctrl-cmd-]	twin ctrl-cmd-$
 French AZERTY	ctrl-shift-,	twin ctrl-?
 French AZERTY	ctrl-shift-.	twin ctrl-.
+French AZERTY	ctrl-shift-/	twin ctrl-/
 Turkish Q	alt-cmd-+	shift
 Turkish Q	alt-cmd-=	twin alt-cmd-.
 Turkish Q	alt-cmd-[	twin alt-cmd-ğ
@@ -53,6 +55,7 @@ Turkish Q	ctrl-cmd-[	twin ctrl-cmd-ğ
 Turkish Q	ctrl-cmd-]	twin ctrl-cmd-ü
 Turkish Q	ctrl-shift-,	twin ctrl-;
 Turkish Q	ctrl-shift-.	twin ctrl-:
+Turkish Q	ctrl-shift-/	twin ctrl-?
 Russian	alt-cmd-+	shift
 Russian	cmd-+	shift
 Russian	cmd-shift-'	twin cmd-"
@@ -62,6 +65,7 @@ Russian	cmd-shift-\	twin cmd-|
 Russian	cmd-shift-]	twin cmd-}
 Russian	ctrl-shift-,	twin ctrl-<
 Russian	ctrl-shift-.	twin ctrl->
+Russian	ctrl-shift-/	twin ctrl-?
 German QWERTZ	alt-cmd-=	shift
 German QWERTZ	alt-cmd-[	twin alt-cmd-ö
 German QWERTZ	alt-cmd-]	twin alt-cmd-ä
@@ -79,6 +83,7 @@ German QWERTZ	ctrl-cmd-[	twin ctrl-cmd-ö
 German QWERTZ	ctrl-cmd-]	twin ctrl-cmd-ä
 German QWERTZ	ctrl-shift-,	twin ctrl-;
 German QWERTZ	ctrl-shift-.	twin ctrl-:
+German QWERTZ	ctrl-shift-/	twin ctrl-?
 Dvorak	alt-cmd-+	shift
 Dvorak	cmd-+	shift
 Dvorak	cmd-shift-'	twin cmd-"
@@ -88,6 +93,7 @@ Dvorak	cmd-shift-\	twin cmd-|
 Dvorak	cmd-shift-]	twin cmd-}
 Dvorak	ctrl-shift-,	twin ctrl-<
 Dvorak	ctrl-shift-.	twin ctrl->
+Dvorak	ctrl-shift-/	twin ctrl-?
 Colemak	alt-cmd-+	shift
 Colemak	cmd-+	shift
 Colemak	cmd-shift-'	twin cmd-"
@@ -97,6 +103,7 @@ Colemak	cmd-shift-\	twin cmd-|
 Colemak	cmd-shift-]	twin cmd-}
 Colemak	ctrl-shift-,	twin ctrl-<
 Colemak	ctrl-shift-.	twin ctrl->
+Colemak	ctrl-shift-/	twin ctrl-?
 Greek	alt-cmd-+	shift
 Greek	cmd-+	shift
 Greek	cmd-shift-'	twin cmd-"
@@ -106,6 +113,7 @@ Greek	cmd-shift-\	twin cmd-|
 Greek	cmd-shift-]	twin cmd-}
 Greek	ctrl-shift-,	twin ctrl-<
 Greek	ctrl-shift-.	twin ctrl->
+Greek	ctrl-shift-/	twin ctrl-?
 Hebrew	alt-cmd-+	shift
 Hebrew	cmd-+	shift
 Hebrew	cmd-shift-'	twin cmd-"
@@ -115,3 +123,4 @@ Hebrew	cmd-shift-\	twin cmd-|
 Hebrew	cmd-shift-]	twin cmd-}
 Hebrew	ctrl-shift-,	twin ctrl-<
 Hebrew	ctrl-shift-.	twin ctrl->
+Hebrew	ctrl-shift-/	twin ctrl-?

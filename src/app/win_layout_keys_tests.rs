@@ -4,7 +4,7 @@
 //! the input path of a window.
 //!
 //! The claim is the one of `layout_keys_tests` for a Mac: on that keyboard there is a key to press for every command of the window. The Windows table has twelve chords
-//! with Shift and a sign (`ctrl-shift-]` for the next pane, `alt-shift--` for the interface's zoom out), and on EVERY layout a press with Shift on a sign arrives as the sign,
+//! with Shift and a sign (`ctrl-shift-]` for the next pane, `ctrl-shift-/` for the page of keys, `alt-shift--` for the interface's zoom out), and on EVERY layout a press with Shift on a sign arrives as the sign,
 //! so before the twins no key made any of them: that is pinned first. A Russian keyboard has more: `ctrl-,` for Settings is a press of the key that types `б`.
 
 use super::layout_keys::install;
@@ -34,8 +34,9 @@ fn bound(cx: &mut TestAppContext) -> usize {
 
 /// The chords of the Windows table with Shift and a sign: no press arrives as one of them, whatever the layout.
 /// Mended to the new fact (b3537): `alt-shift-,` of Open diagnostics is the twelfth, and the checks below hold it to the rest.
-const SHIFT_SIGNS: [&str; 12] = [
-    "alt-shift-+", "alt-shift--", "alt-shift-,", "alt-shift-0", "alt-shift-=", "alt-shift-[", "alt-shift-]", "ctrl-shift-,", "ctrl-shift-.", "ctrl-shift-[", "ctrl-shift-\\", "ctrl-shift-]",
+// Mended to the new fact (b3579 on the stack): the page of keys (`Show keyboard shortcuts`) has the Mac's `ctrl-shift-/` there too, so the table has thirteen of these and not twelve.
+const SHIFT_SIGNS: [&str; 13] = [
+    "alt-shift-+", "alt-shift--", "alt-shift-,", "alt-shift-0", "alt-shift-=", "alt-shift-[", "alt-shift-]", "ctrl-shift-,", "ctrl-shift-.", "ctrl-shift-/", "ctrl-shift-[", "ctrl-shift-\\", "ctrl-shift-]",
 ];
 
 #[gpui_kit::test]
@@ -60,9 +61,15 @@ fn without_the_twins_a_chord_with_shift_and_a_sign_has_no_key_on_any_layout(cx: 
 /// The commands that have no key on a layout, as `every_command_has_a_key_on` words them. A twin never takes a chord that another binding of the context has, and
 /// on a German keyboard the comma with Shift is a semicolon: the press that was to be `ctrl-shift-,` (Move tab left) is `ctrl-;`, which Ask on the side has. Move tab left is
 /// still in the palette and in the menu, and a person can give it another key in the file. The list is exact: a row that is no longer true fails the test, as a new one does.
+///
+/// On a Dvorak keyboard the key of the slash arrives with Control and Shift as `ctrl-?`, which is also the twin by place of Previous pane (`ctrl-shift-[`: the key of the bracket
+/// on a US keyboard is where that keyboard has the slash). The keymap gives a chord to the later of two bindings at one depth, and with nothing deeper than the window in the focus
+/// (which is the stack that this test asks with) that is the twin of Previous pane. A binding with no context counts as the deepest, so with a pane in front the same key opens the
+/// page of keys, and Previous pane keeps the key at its own bracket either way. Both bindings of the page, the chord and its twin, are named here.
 fn stranded_on(who: &str) -> Vec<&'static str> {
     match who {
         "German" => vec![r#"ctrl-shift-, -> cursio::MoveTabLeft in "Workspace""#],
+        "Dvorak" => vec![r#"ctrl-shift-/ -> cursio::ShowKeyboardShortcuts in """#, r#"ctrl-? -> cursio::ShowKeyboardShortcuts in """#],
         _ => Vec::new(),
     }
 }

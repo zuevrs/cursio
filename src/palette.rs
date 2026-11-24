@@ -685,6 +685,17 @@ pub enum Command {
     RenamePane,
     /// Makes the terminal of the pane that has the keyboard new: the screen and the lines above it, the modes and the scrolling region (`workspace/pane_reset.rs`; Rex's `Reset Terminal`). It has no key of its own.
     ResetTerminal,
+    /// The terminal's line height set by a typed percentage (Rex Beta's `Change Line Height`): the palette asks for one number, 0 is the spacing the font gives, and Enter writes it as the stepper of
+    /// Settings, Terminal does (`workspace/setting_asks.rs`). It has no key of its own.
+    ChangeLineHeight,
+    /// The weight of the terminal's text, picked from a list (Rex Beta's `Change Terminal Font Style`, which this setting is the nearest thing to): Light, Regular or Medium, with the one in use
+    /// ticked, and a pick writes what the control of Settings, Terminal writes (`workspace/setting_lists.rs`). It has no key of its own.
+    ChangeFontWeight,
+    /// How loud Cursio's own sounds are, picked from a list: Quiet, Normal or Loud, with the one in use ticked (`workspace/setting_lists.rs`). It has no key of its own.
+    ChangeSoundVolume,
+    /// The keys of the window as one page to read (Cursor's `keybindingHelp`, Rex Beta's list of its keys): every command that has a key now, under the heading of its group on the Keyboard page of
+    /// Settings, with the keys it has; what is typed finds a row by its name or by its keys, and Return only closes the page (`workspace/key_help.rs`). Control-Shift-/.
+    ShowKeyboardShortcuts,
 }
 
 impl Command {
@@ -934,6 +945,10 @@ impl Command {
         Command::FocusBackInTab,
         Command::RenamePane,
         Command::ResetTerminal,
+        Command::ChangeLineHeight,
+        Command::ChangeFontWeight,
+        Command::ChangeSoundVolume,
+        Command::ShowKeyboardShortcuts,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1187,6 +1202,10 @@ impl Command {
             Command::FocusBackInTab => tr_const!("Focus back in tab"),
             Command::RenamePane => tr_const!("Rename pane\u{2026}"),
             Command::ResetTerminal => tr_const!("Reset terminal"),
+            Command::ChangeLineHeight => tr_const!("Change line height..."),
+            Command::ChangeFontWeight => tr_const!("Change Terminal font weight..."),
+            Command::ChangeSoundVolume => tr_const!("Change sound volume..."),
+            Command::ShowKeyboardShortcuts => tr_const!("Show keyboard shortcuts"),
         }
     }
 
@@ -1488,6 +1507,9 @@ impl Command {
             | Command::CopyRemoteLink
             | Command::RenamePane
             | Command::ResetTerminal
+            | Command::ChangeLineHeight
+            | Command::ChangeFontWeight
+            | Command::ChangeSoundVolume
             | Command::RestartShell => return None,
             Command::ToggleFullScreen => "toggle-full-screen",
             Command::ZenMode => "zen-mode",
@@ -1497,6 +1519,7 @@ impl Command {
             Command::CopyThreadLink => "copy-thread-link",
             Command::GlanceAtBar => "glance-at-bar",
             Command::GlanceAtHeads => "glance-at-heads",
+            Command::ShowKeyboardShortcuts => "show-keyboard-shortcuts",
             Command::ZoomPane | Command::UnzoomPane => "zoom-pane",
             Command::PopOutPane | Command::ReturnPaneToSplit => "pop-out-pane",
             Command::Quit => "quit",
@@ -1586,7 +1609,24 @@ impl Command {
                 | Command::ChangeKeybinding
                 | Command::JoinSession
                 | Command::GoToDirectory
+                | Command::ChangeFontWeight
+                | Command::ChangeSoundVolume
+                | Command::ShowKeyboardShortcuts
         )
+    }
+
+    /// The command opens the list of the values of one setting, to pick one of: how that page is worded. None for every other command; which values there are, and what a pick writes, is the
+    /// window's (`workspace/setting_lists.rs`).
+    pub fn values_page(self) -> Option<ValuesPage> {
+        match self {
+            Command::ChangeFontWeight => Some(ValuesPage {
+                placeholder: tr_const!("Select Font Weight..."),
+                chip: tr_const!("Weight"),
+                setting: tr_const!("Terminal font weight"),
+            }),
+            Command::ChangeSoundVolume => Some(ValuesPage { placeholder: tr_const!("Select Sound Volume..."), chip: tr_const!("Volume"), setting: tr_const!("Sound volume") }),
+            _ => None,
+        }
     }
 
     /// Other words someone might look for it by.
@@ -1859,6 +1899,10 @@ impl Command {
             Command::FocusBackInTab => tr_const!("focus back history walk step undo previous earlier older pane this tab"),
             Command::RenamePane => tr_const!("rename pane name title label call head tab window"),
             Command::ResetTerminal => tr_const!("reset terminal reinitialize garbled broken stuck mouse mode escape screen state scrollback clean new"),
+            Command::ChangeLineHeight => tr_const!("line height spacing leading percent percentage adjustment adjust lines rows gap taller shorter space terminal font"),
+            Command::ChangeFontWeight => tr_const!("font weight style face bold boldness thin light regular medium heavy thickness stroke typography text terminal"),
+            Command::ChangeSoundVolume => tr_const!("sound volume loud louder quiet quieter softer silent tone tones bell beep ding notification notifications level audio"),
+            Command::ShowKeyboardShortcuts => tr_const!("keyboard shortcuts shortcut keys key bindings keybindings chords hotkeys cheat sheet help reference list all show"),
         }
     }
 }
@@ -1917,6 +1961,17 @@ impl Setup {
             Setup::Doctor => "\"$CURSIO_BIN\" doctor --machines",
         }
     }
+}
+
+/// How the page of the values of one setting is worded (`Command::values_page`).
+#[derive(Clone, Copy)]
+pub struct ValuesPage {
+    /// What the field says while nothing is typed in it.
+    pub placeholder: &'static str,
+    /// The short name that the field wears on its chip.
+    pub chip: &'static str,
+    /// The name of the setting, for the line that says what a pick did.
+    pub setting: &'static str,
 }
 
 /// What picking a row does.
@@ -2009,6 +2064,12 @@ pub enum Choice {
     PromptOther,
     /// The row that ends a list of many in a plugin's question: the answer is the rows that are ticked.
     PromptDone,
+    /// One value of a setting, in the list that a command of the palette opens for it (`Change Terminal font weight...`): Return hands the pick on to be written, as the control of the page of
+    /// Settings does, and says `said` for a moment. Never found by the one search and never kept among what was picked lately (`key` is none).
+    Pick { pick: crate::config_edit::Pick, said: String },
+    /// A key of the page of the keys of the window (`Show keyboard shortcuts`): the id of its row of the table of keys. It is for reading: Return only closes the page. Never found by the one search and
+    /// never kept among what was picked lately (`key` is none).
+    KeyHelp(&'static str),
 }
 
 impl Choice {
@@ -2050,7 +2111,9 @@ impl Choice {
             | Choice::Revision { .. }
             | Choice::PromptItem(_)
             | Choice::PromptOther
-            | Choice::PromptDone => return None,
+            | Choice::PromptDone
+            | Choice::Pick { .. }
+            | Choice::KeyHelp(_) => return None,
         })
     }
 
@@ -2440,6 +2503,37 @@ impl Entry {
             urgent: false,
             tint: None,
             show: if worn { Show::On } else { Show::Nothing },
+            copy: None,
+            logo: None,
+        }
+    }
+
+    /// One value of a setting, as the list that a command opens for it shows it: its name, a tick when it is the one in use, found by its name and by `words`. Picking it hands `pick` on and
+    /// says `said`.
+    pub fn value(label: &str, pick: crate::config_edit::Pick, said: String, on: bool, words: &'static str) -> Entry {
+        Entry {
+            choice: Choice::Pick { pick, said },
+            title: label.to_string(),
+            detail: None,
+            keywords: found_by(words),
+            urgent: false,
+            tint: None,
+            show: if on { Show::On } else { Show::Nothing },
+            copy: None,
+            logo: None,
+        }
+    }
+
+    /// One key of the window, as the page of the keys lists it: what the command is called, found by its name and by the keys it has now (`⇧⌘D`, on a PC `Ctrl+Shift+D`).
+    pub fn key_help(id: &'static str, words: &str, keys: &str) -> Entry {
+        Entry {
+            choice: Choice::KeyHelp(id),
+            title: words.to_string(),
+            detail: None,
+            keywords: keys.to_string(),
+            urgent: false,
+            tint: None,
+            show: Show::Nothing,
             copy: None,
             logo: None,
         }
@@ -2997,9 +3091,19 @@ pub struct Palette {
     styles: bool,
     /// Set when the entries are the list that a plugin's question offers (`Palette::picking`): what is ticked and what is answered.
     picking: Option<plugin_pick::Picking>,
+    /// Set when the entries are the values of one setting (`Palette::values`).
+    listing: Option<Listing>,
     _subscription: Subscription,
     /// What hears the Tab key before any key binding does (`tab_taken`): it lives as long as the palette.
     _tab: Subscription,
+}
+
+/// What a page of the values of one setting, or of the keys of the window, is: what a script's `describe` calls it, the name that the field wears on its chip, and the heading that each
+/// of its entries stands under while nothing is typed (the page of the keys has them, the page of values has none).
+struct Listing {
+    kind: &'static str,
+    chip: &'static str,
+    groups: Vec<&'static str>,
 }
 
 /// What a list that has nothing at all in it offers to do: a line that says what the thing is, and a button, known to scripts as `name`,
@@ -3210,6 +3314,32 @@ impl Palette {
         palette
     }
 
+    /// A palette of the values of one setting (`Change Terminal font weight...`): a page of a few names with the one in use ticked by its row's own `Show::On` and the keys starting on it.
+    /// Picking one is `PaletteEvent::Run` with `Choice::Pick`.
+    pub fn values(entries: Vec<Entry>, page: ValuesPage, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut palette = Self::build(entries, tr!(page.placeholder), None, None, theme, window, cx);
+        palette.listing = Some(Listing { kind: "values", chip: tr!(page.chip), groups: Vec::new() });
+        if let Some(at) = palette.rows.iter().position(|row| row.entry.show == Show::On) {
+            palette.selected = at;
+        }
+        palette
+    }
+
+    /// The page of the keys of the window (`Show keyboard shortcuts`): each entry is a command that has a key, and `groups` is the heading it stands under while nothing is typed, as the Keyboard
+    /// page of Settings groups them. What is typed finds rows of every group, best first, and the headings are not wanted then. Return only closes it.
+    pub fn keys(entries: Vec<Entry>, groups: Vec<&'static str>, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut palette = Self::build(entries, tr!("Search the keys of the window"), None, None, theme, window, cx);
+        palette.listing = Some(Listing { kind: "keys", chip: tr!("Keys"), groups });
+        // The headings are put on the rows now that the page knows them.
+        palette.rank();
+        palette
+    }
+
+    /// Whether this is the page of the keys of the window.
+    pub fn is_keys(&self) -> bool {
+        self.listing.as_ref().is_some_and(|listing| listing.kind == "keys")
+    }
+
     /// A palette of the commands that were run before, newest first. `nothing`
     /// is what is said when there are none, and why.
     pub fn history(
@@ -3304,6 +3434,7 @@ impl Palette {
             tips: Vec::new(),
             styles: false,
             picking: None,
+            listing: None,
             _subscription: subscription,
             _tab: tab,
         };
@@ -3409,6 +3540,8 @@ impl Palette {
                 "themes"
             } else if self.styles {
                 "styles"
+            } else if let Some(listing) = &self.listing {
+                listing.kind
             } else {
                 "everything"
             },
@@ -3436,6 +3569,8 @@ impl Palette {
         }
         let shown = if self.one.is_some() { DESCRIBED } else { ROWS };
         let mut last = "";
+        // A row that is a name (a style of the text, a value that a setting is given) is told by it, and whether it is the one in use.
+        let named = |name: &str, on: bool| format!("  [{name}{}]", if on { ", in use" } else { "" });
         // The row the keys are on is told even when it is further down than the first screenful of the one search.
         let told = self.rows.iter().enumerate().filter(|(ix, _)| *ix < shown || (self.one.is_some() && *ix == self.selected));
         for (ix, row) in told {
@@ -3465,7 +3600,9 @@ impl Palette {
                     format!("  [{}{at_right}]", folder.as_ref().map(|folder| format!("{folder}, ")).unwrap_or_default())
                 }
                 (Choice::Scheme(id), _) => format!("  [{id}{}]", if self.themes == Some(id) { ", in use" } else { "" }),
-                (Choice::Style(style), _) => format!("  [{}{}]", style.word(), if entry.show == Show::On { ", in use" } else { "" }),
+                (Choice::Style(style), _) => named(style.word(), entry.show == Show::On),
+                (Choice::Pick { pick, .. }, _) => named(&format!("{pick:?}"), entry.show == Show::On),
+                (Choice::KeyHelp(id), _) => format!("  [{id}, {}]", crate::keymap::live::shown(id)),
                 (Choice::PromptItem(_), _) => self.pick_told(row).unwrap_or_default(),
                 _ => String::new(),
             };
@@ -3588,9 +3725,14 @@ impl Palette {
             }
             None => {
                 self.narrow = Narrow::All;
+                // A page that has headings (the page of the keys) shows them while nothing is typed; what is typed finds rows of every group, best first, under none.
+                let at_rest = query.trim().is_empty();
                 self.rows = rank(&self.entries, query)
                     .into_iter()
-                    .map(|hit| Row { matched: hit.matched, ..Row::plain(self.entries[hit.entry].clone()) })
+                    .map(|hit| {
+                        let group = self.listing.as_ref().filter(|_| at_rest).and_then(|listing| listing.groups.get(hit.entry)).copied().unwrap_or("");
+                        Row { matched: hit.matched, group, ..Row::plain(self.entries[hit.entry].clone()) }
+                    })
                     .collect();
                 // A plugin's list has its ticks, and the rows that take the typed words and end a list of many.
                 self.pick_rows(query);
@@ -3635,7 +3777,9 @@ impl Palette {
                         custom: (self.themes.is_some() && !id.is_empty() && schemes::is_custom(id)).then_some(*id),
                     },
                     // The tick of the style that is worn is the row's own: the same mark a mode that is on has.
-                    Choice::Style(_) => Trailing::Command { show: entry.show.clone(), keys: None, chevron: false },
+                    Choice::Style(_) | Choice::Pick { .. } => Trailing::Command { show: entry.show.clone(), keys: None, chevron: false },
+                    // The keys a command has now, at the right, as its row of the list of commands says them.
+                    Choice::KeyHelp(id) => Trailing::Command { show: Show::Nothing, keys: crate::keymap::live::hint(id).map(str::to_string), chevron: false },
                     // The switch of the pane in front says its key, as the head's button does (`build133` t5).
                     Choice::Switch { .. } => switch_trailing(),
                     // The number of a line of a file, or how many lines of the file say the words: quietly at the right (b1620).
@@ -4174,6 +4318,8 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::Command(Command::PreviousArea) => return "focus-previous-area".to_string(),
         Choice::Scheme(_) => "scheme",
         Choice::Style(_) => "style",
+        Choice::Pick { .. } => "value",
+        Choice::KeyHelp(_) => "key",
         Choice::Closed(_) => "closed",
         Choice::Prompt(_) => "prompt",
         Choice::Schedule(_) => "schedule",
@@ -4441,7 +4587,7 @@ fn icon_for(choice: &Choice) -> &'static str {
     match choice {
         // An agent that is known has its own logo.
         Choice::Agent(agent) => crate::mark::auto_logo(&agent.name).unwrap_or(assets::BOT),
-        Choice::Command(_) | Choice::Rebind(_) => assets::ZAP,
+        Choice::Command(_) | Choice::Rebind(_) | Choice::KeyHelp(_) => assets::ZAP,
         Choice::Tab(_) | Choice::History(_) | Choice::Closed(_) => assets::PROMPT,
         Choice::Machine(_) | Choice::SshHost(_) => assets::SERVER,
         Choice::Schedule(_) => assets::PLAY,
@@ -4458,7 +4604,7 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::Project(_) => assets::FOLDER,
         // A scheme is drawn as its colours (`Swatch`), not with an icon.
         Choice::Scheme(_) => assets::ZAP,
-        Choice::Style(_) => assets::SETTINGS,
+        Choice::Style(_) | Choice::Pick { .. } => assets::SETTINGS,
         Choice::Session(past) => crate::mark::auto_logo(past.product.key()).unwrap_or(assets::BOT),
         Choice::Words(hit) => crate::mark::auto_logo(hit.product.key()).unwrap_or(assets::BOT),
         // A session that runs wears its agent's mark, as the row of an earlier one does.
@@ -5024,6 +5170,8 @@ impl Palette {
             Choice::Prompt(_) | Choice::RecentPath(_) => vec![(ENTER, tr_const!("insert"))],
             Choice::GoToFolder(_) => vec![(ENTER, tr_const!("go there"))],
             Choice::RecentDirectory(_) => vec![(ENTER, tr_const!("go"))],
+            // The page is for reading: the one key it has is the one that leaves it.
+            Choice::KeyHelp(_) => vec![(ENTER, tr_const!("close"))],
             Choice::Command(command) if command.has_rebindable_key() => vec![(ENTER, tr_const!("run")), (with_command, tr_const!("change key"))],
             _ => vec![(ENTER, tr_const!("run"))],
         };
@@ -5112,6 +5260,8 @@ impl Render for Palette {
             })
         } else if self.styles {
             Some(tr!("Style"))
+        } else if let Some(listing) = &self.listing {
+            Some(listing.chip)
         } else if self.narrow != Narrow::All {
             Some(self.narrow.name())
         } else {
@@ -5855,7 +6005,8 @@ mod tests {
         // Sixteen since b3545: `Go to folder...` shows the folders that a shell may be taken to, to pick one to `cd` into.
         // Eighteen since b3360: `Change light theme...` and `Change dark theme...` show the looks, to pick the one of a side of the pair.
         // Nineteen with `Go to recent folder...`, which shows the folders of the panes and of the last commands, to pick one to go to.
-        assert_eq!(lists.len(), 19);
+        // Twenty-two with the three of the commands that came with the palette's typed question and its lists of values (b3519, b3579): `Change Terminal font weight...` and `Change sound volume...` show the values of one setting, to pick one, and `Show keyboard shortcuts` shows the keys of the window, to read.
+        assert_eq!(lists.len(), 22);
         for command in [
             Command::GoToTab,
             Command::GoToSession,
@@ -5876,6 +6027,9 @@ mod tests {
             Command::GoToRecentDirectory,
             Command::JoinSession,
             Command::GoToDirectory,
+            Command::ChangeFontWeight,
+            Command::ChangeSoundVolume,
+            Command::ShowKeyboardShortcuts,
         ] {
             assert!(lists.contains(&command), "{command:?}");
         }
@@ -6722,3 +6876,6 @@ mod tab_status_tests;
 // `Go to recent folder...`: the command's words, its key, and the rows of its list.
 #[cfg(test)]
 mod recent_directory_command_tests;
+// The commands that came with the palette's typed question, its lists of values and its page of keys: found by the words for them, and the chevron and the key that each has.
+#[cfg(test)]
+mod value_commands_tests;
