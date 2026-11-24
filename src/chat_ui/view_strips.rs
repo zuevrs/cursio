@@ -406,7 +406,8 @@ impl ChatView {
     /// field's seat, which follows the width of the pane as the card of the queue does. The head is the mark of the failure (the amber of waiting where it is a limit),
     /// the sentence, how long the turn ran in the quiet words, and the cross that puts the card away. Under it is what the program said, three lines of it in the quiet
     /// ink and `more` where it runs on. The foot is the way out as the line of the turn used to draw it (`failure_ways`): the first button raised, the second where the
-    /// failure has one, and `Copy request ID` as a quiet word at the left where the service gave an id. The line of the turn keeps the failure and has no button.
+    /// failure has one, and `Copy request ID` as a quiet word at the left where the service gave an id. The line of the turn has no button, and says none of this while the card
+    /// stands (b3988): the failure is said once, by the card.
     /// It is there for the newest failed turn only (`ChatLog::retry`: a message sent takes it away), is put away by its cross until the next failure
     /// (`error_dismissed`), and gives way to a card that a chip opens (`foot`).
     pub(super) fn error_card(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -467,8 +468,8 @@ impl ChatView {
         Some(card.element())
     }
 
-    /// The cross of the card of a failed turn: the card is put away for this failure (its row and the words it ended with), and the line of the turn, which does not
-    /// show what the program said while the card carries it, takes it back behind its `more`.
+    /// The cross of the card of a failed turn: the card is put away for this failure (its row and the words it ended with), and the line of the turn, which says nothing
+    /// of the failure while the card carries it, takes it back: its sentence, how long the turn ran and what the program said behind its `more`.
     pub(super) fn dismiss_error(&mut self, row: usize, cx: &mut Context<Self>) {
         let words = match self.terminal.read(cx).chat().and_then(|log| log.items.get(row)) {
             Some(Item::Footer { words, .. }) => words.clone(),

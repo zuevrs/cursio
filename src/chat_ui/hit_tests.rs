@@ -33,6 +33,7 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("chat-retry-line", "the sentence inside the working pill (chat-edge) while omp waits to ask the provider again: text to read, with a tooltip"),
     ("chat-live-*", "the quiet line under the last row of a Thread at work, its verb and its words: text to read, nothing in it is pressed"),
     ("chat-error-after-*", "how long the turn ran, in quiet words after the sentence of its failure (`after 3m 12s`, b2035): text to read, the line round it has the buttons"),
+    ("chat-error-says-*", "the sentence of a failure on the line of its turn, where the card over the field does not say it (b3988): text to read"),
     ("work-still-*", "a mark that tells work, as one dot that stands still (`work_motion::dots`: the pill's, a tab's, a head's), 12 across: a picture to look at, and what it stands in takes the press"),
     ("work-turning-*", "a mark that tells work, as the grid of dots that turns (`work_motion::dots`), the box of the dot that stands still: a picture to look at"),
     ("chat-head-*", "the mark and name of the agent over its turn (`chat-head-ROW-AGENT`, 20 high): words to read, so that a script can tell who said a turn"),
@@ -89,9 +90,9 @@ fn every_named_control_of_a_thread_is_24_points_each_way_to_hit_or_is_not_one_to
         window.resize(gpui_kit::size(px(860.0), px(760.0)));
         let mut misses = String::new();
 
-        // A turn that failed with a request id, and an answer with a block of code over it: the error line has its words, its "more", its
-        // buttons; the block has its copy.
-        look(window, cx, "a failed turn", &["chat-retry", "chat-error-copy-request-id", "chat-error-more-", "chat-code-copy-"], &mut misses);
+        // A turn that failed with a request id, and an answer with a block of code over it: the card of the failure has its "more" (b3988: the line of the turn does not say it
+        // while the card stands) and its buttons; the block has its copy.
+        look(window, cx, "a failed turn", &["chat-retry", "chat-error-copy-request-id", "chat-error-card-more-", "chat-code-copy-"], &mut misses);
 
         // A turn that was stopped offers to say it again.
         let stopped = [

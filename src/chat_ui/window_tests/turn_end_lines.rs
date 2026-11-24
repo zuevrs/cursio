@@ -25,12 +25,17 @@ fn the_line_of_a_failed_turn_says_after_how_long_it_ran_and_the_time_is_the_turn
         window.resize(gpui_kit::size(px(860.0), px(900.0)));
         window.bounds_changed(cx);
         let boxes = frames_of(window, cx);
+        // Mended to the new fact (his A942, b3988): the way out of the newest failure is the card over the field, which says the failure and how long the turn ran, and the line does not say it again while
+        // the card stands.
+        assert!(boxes.contains_key("chat-retry") && boxes.contains_key("chat-error-card"), "the card over the field offers Try again");
+        assert!(the_times_of(&boxes).is_empty(), "and the line does not say the time that the card says: {:?}", the_times_of(&boxes));
+        // The card put away, the line has the time of the turn.
+        click_on(window, cx, "chat-error-card-dismiss");
+        let boxes = frames_of(window, cx);
         let times = the_times_of(&boxes);
         assert_eq!(times.len(), 1, "one line ends the turn, and it has the time of the turn: {:?}", boxes.keys().filter(|name| name.starts_with("chat-error")).collect::<Vec<_>>());
         let after = boxes[&times[0]];
         assert!(after.2 > 20.0 && after.3 <= 24.0, "it is a few quiet words on the line, not a row of its own: {after:?}");
-        // Mended to the new fact (his A942): the way out of the newest failure is the card over the field, and the line keeps the failure only.
-        assert!(boxes.contains_key("chat-retry") && boxes.contains_key("chat-error-card"), "and the card over the field still offers Try again");
     })
     .unwrap();
 }
@@ -42,6 +47,9 @@ fn a_failed_turn_with_no_time_of_its_own_says_what_it_said_before(cx: &mut TestA
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(900.0)));
         window.bounds_changed(cx);
+        // Mended to the new fact (b3988): the card over the field says the time while it stands, so the card is put away and the line is read.
+        frames_of(window, cx);
+        click_on(window, cx, "chat-error-card-dismiss");
         let boxes = frames_of(window, cx);
         let read = crate::chat_ui::list_slots::footer_secs(0);
         assert_eq!(!the_times_of(&boxes).is_empty(), read > 0, "the time is told where the window reads one ({read} s): {:?}", the_times_of(&boxes));

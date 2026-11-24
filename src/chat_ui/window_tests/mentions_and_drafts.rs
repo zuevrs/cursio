@@ -585,7 +585,7 @@ fn stop_resolves_open_ask_as_not_answered_and_ends_with_stopped_and_try_again_ke
         assert!(all.contains("chat-stopped-line-2:"), "missing chat-stopped-line-2 in:\n{all}");
         assert!(all.contains("chat-retry:"), "stopped turn offers Try again in:\n{all}");
 
-        // Now fail a turn with a long error and verify `chat-error-more-4` and `Try again` preserving `Recall`.
+        // Now fail a turn with a long error and verify `chat-error-card-more-4` and `Try again` preserving `Recall`.
         let failed = [
             Event::User { text: "deploy to staging".into(), queued: false, files: Vec::new() },
             Event::Started,
@@ -606,7 +606,8 @@ fn stop_resolves_open_ask_as_not_answered_and_ends_with_stopped_and_try_again_ke
         window.render_frame(cx);
         let all = crate::probe::all();
         assert!(all.contains("chat-error-line-4:"), "missing chat-error-line-4 in:\n{all}");
-        assert!(all.contains("chat-error-more-4:"), "missing chat-error-more-4 in:\n{all}");
+        // Mended to the new fact (b3988): the card over the field holds the `more` of a failure while it stands, and the line of the turn has none.
+        assert!(all.contains("chat-error-card-more-4:"), "missing chat-error-card-more-4 in:\n{all}");
         assert!(all.contains("chat-retry:"), "missing chat-retry in:\n{all}");
         assert!(all.contains("chat-error-copy-request-id:"), "missing chat-error-copy-request-id in:\n{all}");
     })

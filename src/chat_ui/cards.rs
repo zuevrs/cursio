@@ -1863,8 +1863,9 @@ pub(super) fn line_ways(ix: usize, words: &str, theme: Theme, view: &WeakEntity<
 /// One line in the transcript for a turn that failed: a mark of the danger tone, what happened in plain words (`chat_states::plain_error`) and how long the turn
 /// ran. What the program said is behind `more`. It has no button: the way out of the newest failed turn is the card over the field (`failure_ways`,
 /// `ChatView::error_card`), and an older error keeps its line as the newest does; only a view with no foot to hold the card has its way out on the line (`ways`,
-/// `line_ways`). While the card is up (`carded`) it also carries what the program said, so the line shows it again only where there is no card (the cross put it
-/// away). Nothing is red but the mark, and the mark of a limit is the amber of waiting (`failure_mark`).
+/// `line_ways`). While the card is up (`carded`) it carries the failure whole (the sentence, how long the turn ran, what the program said), so the line says none of it and keeps its
+/// place and the buttons that come with the pointer (b3988); it says it where there is no card (the cross put it away, or the view has none). Nothing is red but the mark, and the
+/// mark of a limit is the amber of waiting (`failure_mark`).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn turn_error_line(
     ix: usize,
@@ -1880,6 +1881,12 @@ pub(super) fn turn_error_line(
     view: &WeakEntity<ChatView>,
     cx: &App,
 ) -> AnyElement {
+    // The card over the field carries the failure while it stands: its sentence, how long the turn ran and what the program said behind its `more`. The line keeps its place, with the
+    // buttons and the time of the answer that fade in with the pointer, and says none of it a second time (b3988); where the card is away it says all of it.
+    if carded {
+        let line = named(div().w_full().min_h(px(24.0)).flex().items_center().child(actions), move || format!("chat-error-line-{ix}"));
+        return div().w_full().flex().flex_col().gap(px(S1)).child(line).into_any_element();
+    }
     // The sentence and what was said do not depend on who could go on with what: that is the card's (`failure_ways`).
     let plain = chat_states::plain_error_for(words, None, None, crate::limits::now());
     let (icon, danger) = failure_mark(words, theme);
@@ -1906,7 +1913,7 @@ pub(super) fn turn_error_line(
                     .items_center()
                     .gap(px(S2))
                     .child(div().flex_none().child(glyph(icon, 12.0, danger)))
-                    .child(div().min_w_0().text_color(if again { theme.text } else { dim(theme) }).child(SharedString::from(plain.line)))
+                    .child(named(div().min_w_0().text_color(if again { theme.text } else { dim(theme) }).child(SharedString::from(plain.line)), move || format!("chat-error-says-{ix}")))
                     // How long the turn ran before it failed, in the quiet colour after the sentence (b2035): `after 3m 12s`. Named `chat-error-after-N`.
                     .children(chat_states::after_words(secs).map(|after| named(div().flex_none().text_color(dim(theme)).child(SharedString::from(after)), move || format!("chat-error-after-{ix}")))),
             )
@@ -1916,7 +1923,7 @@ pub(super) fn turn_error_line(
         move || format!("chat-error-line-{ix}"),
     );
     // What the program said, as it said it, under the line, where the card over the field is not carrying it.
-    let said = (expanded && !carded && !plain.details.is_empty()).then(|| {
+    let said = (expanded && !plain.details.is_empty()).then(|| {
         named(
             div()
                 .w_full()
