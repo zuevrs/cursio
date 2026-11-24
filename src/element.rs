@@ -119,6 +119,8 @@ pub struct Layout {
     cursor: Option<CursorPaint>,
     /// The cells that a cursor that jumped crossed, each in the cursor's ink at the strength the trail has now (`cursor_trail`): none at rest.
     trail: Vec<(Bounds<Pixels>, Hsla)>,
+    /// The shapes of that trail when it has one of the named looks (`cursor_trail_style`): none at rest and none for the cells.
+    effect: Vec<cursor_kit::effect::Piece>,
     /// The rest of a command that could follow what is typed, in pieces that
     /// are put where they go.
     hint: Vec<(Point<Pixels>, ShapedLine)>,
@@ -679,7 +681,8 @@ impl Element for TerminalElement {
                 // The cursor is never on the row above the pane.
                 let row_signed = if on_top { i32::MIN } else { row_signed };
                 let cell = indexed.cell;
-                let flags = cell.flags;
+                // The faces that the setting leaves out (`font.bold_italic`) are taken off here, so that text that asks for one is drawn as plain text.
+                let flags = look.drawn(cell.flags);
                 let build = &mut builds[row];
 
                 let (mut fg_color, mut bg_color) = (cell.fg, cell.bg);
@@ -888,7 +891,7 @@ impl Element for TerminalElement {
                             cursor.shape,
                             cursor_cluster_text(cell.c, cell.zerowidth()),
                             wide,
-                            cell.flags.contains(Flags::BOLD),
+                            look.drawn(cell.flags).contains(Flags::BOLD),
                         )
                     });
                 }
@@ -1188,6 +1191,21 @@ impl Element for TerminalElement {
             }
             _ => Vec::new(),
         };
+        // The named looks of that trail (`cursor_trail_style`): shapes between the cell the cursor left and the one it came to, in the same cases as the cells and under the text as they are.
+        // A jump between cells that the screen no longer has (a pane made smaller since) leaves none. The cursor's one task asks for the frames, as it does for the cells.
+        let effect: Vec<cursor_kit::effect::Piece> = match &cursor {
+            Some(shown) if !shown.drawn.paint.hollow => match self.view.read(cx).cursor.jump_at(cursor_kit::clock(cx)) {
+                Some(jump) if jump.from.0.max(jump.to.0) < rows && jump.from.1.max(jump.to.1) < cols => {
+                    let rect = |(row, column): (usize, usize)| {
+                        let at = cell_at(row, column);
+                        cursor_kit::effect::Rect { x: f32::from(at.x), y: f32::from(at.y), w: cell_w, h: cell_h }
+                    };
+                    cursor_kit::effect::pieces(jump.style, rect(jump.from), rect(jump.to), jump.age, &cursor_kit::effect::Inks::of(&palette))
+                }
+                _ => Vec::new(),
+            },
+            _ => Vec::new(),
+        };
 
         // The rest of a command, in grey, from the cursor on. Under a block
         // cursor its first letter is in the colour of the text of the cursor,
@@ -1364,6 +1382,7 @@ impl Element for TerminalElement {
             blocks: blocks_out,
             cursor,
             trail,
+            effect,
             hint,
             hint_cap,
             marked,
@@ -1459,6 +1478,10 @@ impl Element for TerminalElement {
             // for here: the cursor's one task is asleep until the next step of the fade, and none is after the last.
             for (rect, color) in &layout.trail {
                 window.paint_quad(fill(*rect, *color));
+            }
+            // The shapes of a named look of that trail go under the text with them, and ask for no frame either.
+            for piece in &layout.effect {
+                piece.paint(window);
             }
 
             // A block cursor goes under the text, which is redrawn in the

@@ -522,6 +522,15 @@ const ROWS: &[Row] = &[
         rate: Rate::Refresh,
         reason: "`busy` is false when no hop is on its way and a hop is over in 0.3 s; with the switch off, a stepped clock or no motion wanted no hop begins, so nothing asks",
     },
+    // The sample under the Cursor rows of the Terminal page (b3458): a cursor on a few commands that plays a named look of the trail.
+    Row {
+        file: "src/settings_ui/trail_preview.rs",
+        calls: 1,
+        what: "the trail of the cursor in the sample under `Trail style`, for the life of the look that is chosen",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "a look lives 160 to 500 ms and `Demo::running` is none after that, so no frame is asked for again and a page at rest asks for nothing; where motion is not wanted nothing is drawn and nothing asks",
+    },
 ];
 
 /// The calls in the text of a file. A comment may name a call (the doc of `widgets/shimmer.rs` does); only a line of code asks.

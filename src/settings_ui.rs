@@ -165,6 +165,8 @@ mod scene_rows;
 mod row_reset;
 // A link to one setting, and the offer of it in the menu of a found row (b3477).
 mod row_link;
+// The sample under the cursor rows of the Terminal page: a cursor on a few commands that plays the look chosen for its trail (`cursor_trail_style`, b3458).
+mod trail_preview;
 #[cfg(test)]
 mod pc_words_tests;
 #[cfg(test)]
@@ -1204,6 +1206,8 @@ pub struct SettingsView {
     last_editor: Option<crate::editor::Editor>,
     /// Whether the Editor row of a Mac with one editor was asked for the choice (`Choose another...`).
     editor_more: bool,
+    /// The sample under the cursor rows of the Terminal page: where its cursor is, and what the last frame of it drew (`trail_preview.rs`).
+    trail_demo: trail_preview::Preview,
 }
 
 impl SettingsView {
@@ -1384,6 +1388,7 @@ impl SettingsView {
             asks,
             last_editor: None,
             editor_more: false,
+            trail_demo: Default::default(),
         };
         window.focus(&view.focus, cx);
         let mut view = view;
@@ -1952,7 +1957,7 @@ impl SettingsView {
             + &self.command_line_describe()
             + &self.describe_keyboard()
             + &self.keys_describe()
-            + &self.describe_cursor()
+            + &self.describe_cursor(cx)
             + &self.describe_scope()
             + &self.describe_scrolling()
             + &self.describe_rail_and_tabs()
@@ -2205,6 +2210,11 @@ impl SettingsView {
         self.problem = None;
         if self.recording.is_some() {
             self.stop_recording(cx);
+        }
+        // A look of the cursor's trail that is picked is seen at work at once: the cursor of the sample hops, in the look that was picked.
+        if let Pick::CursorTrailStyle(style) = &pick {
+            self.trail_demo.hop(crate::cursor_kit::clock(cx), *style);
+            cx.notify();
         }
         // Where `This project` is chosen a setting that a project may say is the project's own, written in its table.
         if let Some(event) = self.project_event(&pick) {
@@ -4891,6 +4901,8 @@ impl SettingsView {
                 // Right after `Thicker text` (the page's order, `terminal_page.rs`).
                 (tr!("Thinner text"), tr!(terminal_page::THIN.0).to_string(), terminal_page::THIN.1, None),
                 (tr!("Force bold and italic styles"), tr!(terminal_page::FORCE_STYLES.0).to_string(), terminal_page::FORCE_STYLES.1, None),
+                // After the weight's rows (the page's order, `terminal_page.rs`).
+                (tr!("Bold and italic"), tr!(terminal_page::BOLD_ITALIC.0).to_string(), terminal_page::BOLD_ITALIC.1, None),
                 (
                     tr!("Fallback fonts"),
                     String::new(),
@@ -4907,7 +4919,9 @@ impl SettingsView {
                 (tr!("Blink interval"), tr!(terminal_page::CURSOR_BLINK_INTERVAL.0).to_string(), terminal_page::CURSOR_BLINK_INTERVAL.1, None),
                 (tr!("Fade"), self.fade_words().to_string(), terminal_page::CURSOR_FADE.1, None),
                 (tr!("Cursor trail"), tr!(terminal_page::CURSOR_TRAIL.0).to_string(), terminal_page::CURSOR_TRAIL.1, None),
+                (tr!("Trail style"), tr!(terminal_page::TRAIL_STYLE.0).to_string(), terminal_page::TRAIL_STYLE.1, None),
                 (tr!("Cursor glow"), tr!(terminal_page::CURSOR_GLOW.0).to_string(), terminal_page::CURSOR_GLOW.1, None),
+                (tr!("Cursor preview"), String::new(), "cursor preview sample trail style shape try press click terminal pane", None),
                 (tr!("Match the program's background"), tr!(terminal_page::MATCH_BACKGROUND.0).to_string(), terminal_page::MATCH_BACKGROUND.1, None),
                 (tr!("Match the head"), self.match_head_words().to_string(), terminal_page::MATCH_HEAD.1, None),
                 (tr!("Padding colour"), tr!(terminal_page::PADDING_COLOUR.0).to_string(), terminal_page::PADDING_COLOUR.1, None),

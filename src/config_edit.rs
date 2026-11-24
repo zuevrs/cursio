@@ -390,6 +390,8 @@ pub enum Pick {
     CursorFade(bool),
     /// Whether a cursor that jumped leaves a short trail of fading cells (`terminal.cursor_trail`: off unless the file says on).
     CursorTrail(bool),
+    /// The look of that trail: the cells, or one of the named looks (`terminal.cursor_trail_style`: the cells unless the file says another). The switch is not touched.
+    CursorTrailStyle(config::TrailStyle),
     /// Whether a cursor that is drawn solid has a soft glow behind it, which flashes when the keyboard comes to the pane (`terminal.cursor_glow`: off unless the file says on).
     CursorGlow(bool),
     /// Whether Secure Keyboard Entry is on all the time while Cursio has the keyboard (`secure_keyboard_entry`: off unless the file says it is on).
@@ -769,6 +771,8 @@ pub enum Pick {
     GlassAmount(i32),
     /// Whether the text of a pane is drawn one or two weights lighter than `font.weight` says (`font.thin`).
     FontThin(config::Thin),
+    /// Which of the bold and italic faces of the font a pane draws a program's bold and italic text in (`font.bold_italic`): all four words are written, `both` too, so that a file that says it stays as it says.
+    FontBoldItalic(config::BoldItalic),
     /// Whether the window hides an email address and the name of a model of the person's own, for a screen share (`hide_private`).
     HidePrivate(bool),
     /// The family that code, a diff and a previewed file are set in (`font.code_family`): empty is the family of the panes again.
@@ -1091,6 +1095,7 @@ impl Pick {
             Pick::CursorBlink(blink) => one("terminal", "cursor_blink", Setting::Text(blink.word().to_string())),
             Pick::CursorFade(on) => one("terminal", "cursor_fade", Setting::Bool(*on)),
             Pick::CursorTrail(on) => one("terminal", "cursor_trail", Setting::Bool(*on)),
+            Pick::CursorTrailStyle(style) => one("terminal", "cursor_trail_style", Setting::Text(style.word().to_string())),
             Pick::CursorGlow(on) => one("terminal", "cursor_glow", Setting::Bool(*on)),
             Pick::SecureKeyboardEntry(on) => one("", "secure_keyboard_entry", Setting::Bool(*on)),
             Pick::AutoSecureInput(on) => one("", "auto_secure_input", Setting::Bool(*on)),
@@ -1322,6 +1327,7 @@ impl Pick {
             Pick::DiffColours(choice) => one("", "diff_colours", Setting::Text(choice.word().to_string())),
             Pick::GlassAmount(steps) => one("", "glass_amount", Setting::Int(i64::from(config::GlassAmount::snapped(i64::from(*steps)).0))),
             Pick::FontThin(how) => one("font", "thin", Setting::Text(how.word().to_string())),
+            Pick::FontBoldItalic(how) => one("font", "bold_italic", Setting::Text(how.word().to_string())),
             Pick::HidePrivate(on) => one("", "hide_private", Setting::Bool(*on)),
             Pick::FontCodeFamily(family) => one("font", "code_family", Setting::Text(family.clone())),
             Pick::FontCodeSize(percent) => one("font", "code_size", Setting::Int(percent.round() as i64)),

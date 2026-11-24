@@ -690,3 +690,7 @@ mod sticky_cards_row;
 mod ask_words_row;
 // The row `Project order` of Appearance, after `Model under Threads`: how the projects stand in the tab list, what a press picks and writes, the place of the row and the words that find it.
 mod project_order_row;
+// The row `Trail style` of the Cursor rows of the Terminal page and the sample under them: ten looks, the one key, the cursor that hops when a look is picked (b3458).
+mod trail_style_row;
+// The row `Bold and italic` after `Thinner text`: which of the two faces a program's text is drawn in (b3496).
+mod font_bold_italic_row;

@@ -507,7 +507,7 @@ impl<'de> Deserialize<'de> for FontWeight {
 }
 
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
-pub use crate::font_cells::{CELL_WIDTH_PERCENT, CellWidth, Thicken, Thin};
+pub use crate::font_cells::{BoldItalic, CELL_WIDTH_PERCENT, CellWidth, Thicken, Thin};
 
 impl<'de> Deserialize<'de> for CellWidth {
     /// A width that is none (a word that is not one, a list, a ratio such as `1.1`) is the font's own with a note, and one that is outside
@@ -559,6 +559,22 @@ impl<'de> Deserialize<'de> for Thin {
     }
 }
 
+impl<'de> Deserialize<'de> for BoldItalic {
+    /// A word that is no setting, or a value that is no word, is `both` with a note: a face is not a reason to refuse the whole file. `true` and `false` are read as the switch they were.
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = toml::Value::deserialize(deserializer)?;
+        let read = match &value {
+            toml::Value::String(word) => BoldItalic::from_word(word),
+            toml::Value::Boolean(on) => Some(if *on { BoldItalic::Both } else { BoldItalic::Neither }),
+            _ => None,
+        };
+        Ok(read.unwrap_or_else(|| {
+            note!("config: font.bold_italic {value} is not both, bold, italic or neither; both is used");
+            BoldItalic::Both
+        }))
+    }
+}
+
 /// The shape of a pane's cursor, as `[terminal] cursor_shape` says it. `auto` is what the program asks for (a shell at its prompt may ask for
 /// a bar and an editor for a block: DECSCUSR), exactly as the panes have always drawn it; any other word is a shape that stays, whatever the
 /// program asks. A program that hides the cursor still hides it.
@@ -605,6 +621,73 @@ impl<'de> Deserialize<'de> for CursorShapeSetting {
         Ok(value.as_str().and_then(CursorShapeSetting::from_word).unwrap_or_else(|| {
             note!("config: terminal.cursor_shape {value} is not auto, block, rounded, bar or underline; auto is used");
             CursorShapeSetting::Auto
+        }))
+    }
+}
+
+/// The look of a cursor's trail while `[terminal] cursor_trail` is on, as `cursor_trail_style` says it. `cells` is the trail as it always was (the cells the cursor crossed, lit and fading together);
+/// the nine others are named looks, drawn as shapes between the cell the cursor left and the one it came to (`cursor_kit/effect.rs`): a smear, a wipe, a comet, a flame with and without its tail, a flare
+/// round the new cell, a band of colours, a ramp, and the old cell left standing for a moment.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TrailStyle {
+    #[default]
+    Cells,
+    Warp,
+    Sweep,
+    Comet,
+    Blaze,
+    BlazeTapered,
+    BlazeNoTrail,
+    Rainbow,
+    Gradient,
+    Frozen,
+}
+
+impl TrailStyle {
+    /// Every look, in the order the setting lists them.
+    pub const ALL: [TrailStyle; 10] = [
+        TrailStyle::Cells,
+        TrailStyle::Warp,
+        TrailStyle::Sweep,
+        TrailStyle::Comet,
+        TrailStyle::Blaze,
+        TrailStyle::BlazeTapered,
+        TrailStyle::BlazeNoTrail,
+        TrailStyle::Rainbow,
+        TrailStyle::Gradient,
+        TrailStyle::Frozen,
+    ];
+
+    /// The look a word names, in any case and with or without its dashes (`blaze-tapered`, `blaze tapered` and `BlazeTapered` are one word); what is not a look is none.
+    pub fn from_word(word: &str) -> Option<TrailStyle> {
+        let plain: String = word.chars().filter(|ch| !(ch.is_whitespace() || matches!(ch, '-' | '_'))).flat_map(char::to_lowercase).collect();
+        TrailStyle::ALL.into_iter().find(|style| style.word().replace('-', "") == plain)
+    }
+
+    /// How the file says it.
+    pub fn word(self) -> &'static str {
+        match self {
+            TrailStyle::Cells => "cells",
+            TrailStyle::Warp => "warp",
+            TrailStyle::Sweep => "sweep",
+            TrailStyle::Comet => "comet",
+            TrailStyle::Blaze => "blaze",
+            TrailStyle::BlazeTapered => "blaze-tapered",
+            TrailStyle::BlazeNoTrail => "blaze-no-trail",
+            TrailStyle::Rainbow => "rainbow",
+            TrailStyle::Gradient => "gradient",
+            TrailStyle::Frozen => "frozen",
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for TrailStyle {
+    /// A word that is no look, or a value that is no word, is `cells` with a note: a trail is not a reason to refuse the whole file.
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = toml::Value::deserialize(deserializer)?;
+        Ok(value.as_str().and_then(TrailStyle::from_word).unwrap_or_else(|| {
+            note!("config: terminal.cursor_trail_style {value} is not cells, warp, sweep, comet, blaze, blaze-tapered, blaze-no-trail, rainbow, gradient or frozen; cells is used");
+            TrailStyle::Cells
         }))
     }
 }
@@ -1079,6 +1162,8 @@ pub struct FontConfig {
     /// Whether a family that has no bold face, or no italic one, gets them drawn by hand (Rex Beta's `Force bold and italic styles`): the text laid twice a little apart for bold, the
     /// letters leaned in steps for italic. Off unless the file says so; a family that has the faces is not changed either way.
     pub force_styles: bool,
+    /// both, bold, italic or neither: which of the bold and italic faces of the font a pane draws a program's bold and italic text in. Both is what a pane has always drawn.
+    pub bold_italic: BoldItalic,
     /// The family that the code of a Thread, its diffs and the files that are previewed are set in. Left out, or empty, it is `family`: the code is set in
     /// the letters of the panes, as it always was.
     pub code_family: String,
@@ -1101,6 +1186,7 @@ impl Default for FontConfig {
             thicken: Thicken::default(),
             thin: Thin::default(),
             force_styles: false,
+            bold_italic: BoldItalic::default(),
             code_family: String::new(),
             code_size: 100.0,
         }
@@ -1337,6 +1423,8 @@ pub struct TerminalConfig {
     /// Whether a cursor that jumped (to another row, or more than three cells along its own) leaves a short trail of fading cells behind it for 160 ms
     /// (`cursor_trail`, `build186` l3): off unless the file says on. Where motion is not wanted it leaves none.
     pub cursor_trail: bool,
+    /// The look of that trail (`cursor_trail_style`): the cells, as it always was, or one of nine named looks. It does nothing while `cursor_trail` is off.
+    pub cursor_trail_style: TrailStyle,
     /// Whether a cursor that is drawn solid has a soft glow behind it in its own colour, which brightens for about half a second when the keyboard comes to the pane
     /// (`cursor_glow`, b2511): off unless the file says on. Where motion is not wanted the glow stays and does not flash.
     pub cursor_glow: bool,
@@ -1552,6 +1640,7 @@ impl Default for TerminalConfig {
             cursor_blink: CursorBlink::Off,
             cursor_fade: true,
             cursor_trail: false,
+            cursor_trail_style: TrailStyle::default(),
             cursor_glow: false,
             overscroll: false,
             remote_echo: true,
@@ -6665,6 +6754,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # gets them drawn by hand: the text laid twice a little apart for bold, the
 # letters leaned in steps for italic. A family that has the faces is unchanged.
 # force_styles = false
+# Which faces of the font a program's bold and italic text is drawn in: both, bold, italic or neither. Both is what has always been drawn;
+# a face that is left out leaves that text in the regular one.
+# bold_italic = "both"
 # The family that the code of a Thread, its diffs and the files that are previewed are set in. Left out, or empty, it is the family above.
 # code_family = ""
 # How large that code is drawn, as a share of what it has always been: 70 to 200 percent. 100 changes nothing.
@@ -6793,6 +6885,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Whether a cursor that jumped, to another row or more than three cells along its own, leaves a short trail of fading cells behind it for a moment
 # (160 ms). Off unless you turn it on; where the system is asked for less motion there is none.
 # cursor_trail = false
+# The look of that trail: "cells" (as it always was), "warp", "sweep", "comet", "blaze", "blaze-tapered", "blaze-no-trail", "rainbow",
+# "gradient" or "frozen". It does nothing while cursor_trail is false.
+# cursor_trail_style = "cells"
 # Whether the cursor has a soft glow in its own colour behind it while it is drawn solid, and the glow brightens for about half a second when
 # the keyboard comes to a pane. Off unless you turn it on; where the system is asked for less motion the glow stays and does not flash.
 # cursor_glow = false
@@ -11621,3 +11716,11 @@ mod project_order_tests;
 // `ask_words_of` and the picks of the words of the commit and pull request asks (`[prompts]`).
 #[cfg(test)]
 mod ask_words_tests;
+
+// `cursor_trail_style`: the named looks of the cursor's trail, read, written and carried by the template and the reference.
+#[cfg(test)]
+mod trail_style_tests;
+
+// `bold_italic`: which of the bold and italic faces a pane draws a program's text in.
+#[cfg(test)]
+mod bold_italic_tests;

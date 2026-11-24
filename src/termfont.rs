@@ -3,6 +3,7 @@
 //! how tall a cell is, when a shaped row has lost a cell, and how a symbol is made to fit its cell.
 
 use crate::config::{FontConfig, LINE_HEIGHTS};
+use alacritty_terminal::term::cell::Flags;
 
 /// The symbols that Cursio carries in its binary, the last of the families a pane draws a missing glyph from (build101 t2).
 pub mod symbols;
@@ -14,6 +15,9 @@ mod weight_tests;
 mod thin_tests;
 #[cfg(test)]
 mod style_tests;
+// Which of the bold and italic faces a cell is drawn in (`font.bold_italic`).
+#[cfg(test)]
+mod bold_italic_tests;
 pub(crate) use crate::font_cells as cells;
 
 /// What the panes have always used for a line, as a multiple of the font size; `font.line_height` multiplies it.
@@ -199,6 +203,9 @@ pub struct Look {
     /// How wide a cell is drawn, and how heavy the text is (`cells`).
     pub cell_width: cells::CellWidth,
     pub thicken: cells::Thicken,
+    /// Whether text that asks for bold, and text that asks for italic, is drawn in those faces (`font.bold_italic`): a face that is left out is the regular one.
+    pub draws_bold: bool,
+    pub draws_italic: bool,
 }
 
 impl Default for Look {
@@ -212,6 +219,8 @@ impl Default for Look {
             fallbacks: Vec::new(),
             cell_width: cells::CellWidth::default(),
             thicken: cells::Thicken::default(),
+            draws_bold: true,
+            draws_italic: true,
         }
     }
 }
@@ -230,7 +239,22 @@ impl Look {
             fallbacks: fallbacks(font, installed),
             cell_width: font.cell_width,
             thicken: font.thicken,
+            draws_bold: font.bold_italic.bold(),
+            draws_italic: font.bold_italic.italic(),
         }
+    }
+
+    /// The flags of a cell as a pane draws it: text that asks for a face that the setting leaves out is drawn as if it had not asked, and what else the cell says (an underline, a strike-through,
+    /// dim, inverse) stays as it is.
+    pub fn drawn(&self, flags: Flags) -> Flags {
+        let mut flags = flags;
+        if !self.draws_bold {
+            flags.remove(Flags::BOLD);
+        }
+        if !self.draws_italic {
+            flags.remove(Flags::ITALIC);
+        }
+        flags
     }
 }
 
