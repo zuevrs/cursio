@@ -38,7 +38,6 @@ pub(super) struct Zen {
 
 impl Zen {
     /// The Zen of a window that never leaves it.
-    #[cfg(test)]
     pub(super) fn locked() -> Zen {
         Zen { locked: true, ..Zen::default() }
     }

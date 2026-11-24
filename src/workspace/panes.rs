@@ -314,9 +314,7 @@ impl Workspace {
             last_editor: state.last_editor.as_deref().and_then(crate::editor::Editor::from_word),
             strip_scope: strip_scope::restored(state.strip_scope.clone(), persist, this_mac, still_there),
             zen: None,
-            #[cfg(test)]
             agent: None,
-            #[cfg(test)]
             moved: Vec::new(),
         }
     }

@@ -123,6 +123,8 @@ pub(super) struct PaneFacts {
     pub tabs: Vec<MenuLine>,
     /// "Break pane out to a tab".
     pub break_out: Option<MenuLine>,
+    /// "Move to window": an agent that runs in this window goes out into a window of its own (`Workspace::can_move_to_window`); the head's menu has it, after the line that breaks the pane out to a tab.
+    pub window: Option<MenuLine>,
     /// The chips of the head that had no room, and what the head does not carry at all.
     pub head: Vec<MenuLine>,
     /// What carries the session on.
@@ -287,7 +289,7 @@ pub(super) fn link_lines(link: &crate::links::Link) -> Vec<MenuLine> {
 /// on and what is said to managers. Nothing is only in the right button's menu but the lines for a link under the pointer, and a Thread keeps the lines that apply to it. None of the bar's lines is in it: where a
 /// head carries them (`Workspace::window_groups_of`), its `bar-more` opens them as a menu of their own.
 pub(super) fn pane_menu_lines(kind: PaneMenuKind, facts: PaneFacts) -> PaneMenuLines {
-    let PaneFacts { shows_chat, selected, taker, zoom, float, new_float, tabs, break_out, head, carry, managers, scrollback, close, restart, read, link, close_others, rename, reset } = facts;
+    let PaneFacts { shows_chat, selected, taker, zoom, float, new_float, tabs, break_out, window, head, carry, managers, scrollback, close, restart, read, link, close_others, rename, reset } = facts;
     let move_to = || (!tabs.is_empty()).then(|| MenuLine::new("Move to\u{2026}", "move", "", LineDo::Tabs).with_icon(assets::SWAP));
     let mut groups = screen_groups(shows_chat, selected, taker);
     // What the right button is on stands first: the link or the path of the screen's text that is under it (`link_lines`), a group of its own.
@@ -300,7 +302,7 @@ pub(super) fn pane_menu_lines(kind: PaneMenuKind, facts: PaneFacts) -> PaneMenuL
     }
     if kind == PaneMenuKind::Head {
         let shown: Vec<String> = groups.iter().flatten().map(|line| line.key.clone()).collect();
-        let mut pane_group: Vec<MenuLine> = break_out.into_iter().collect();
+        let mut pane_group: Vec<MenuLine> = break_out.into_iter().chain(window).collect();
         let mut session_group: Vec<MenuLine> = read.into_iter().collect();
         for line in head.into_iter().filter(|line| !shown.contains(&line.key)).map(pictured) {
             if matches!(line.what, LineDo::Head(HeaderMenuDo::CopySessionId(_) | HeaderMenuDo::CopyThreadMarkdown | HeaderMenuDo::ExportThread | HeaderMenuDo::ExportThreadMarkdown | HeaderMenuDo::MarkThreadUnread | HeaderMenuDo::OmpSettings)) {
@@ -437,6 +439,8 @@ impl Workspace {
             new_float: drawn(moves.new_float),
             tabs: moves.tabs,
             break_out: moves.break_out,
+            window: (kind == PaneMenuKind::Head && self.can_move_to_window(id, cx))
+                .then(|| MenuLine::pane(tr!("Move to window"), "move-to-window", crate::keymap::live::shown("move-to-window"), PaneDo::MoveToWindow).with_icon(assets::MAXIMIZE)),
             head: if kind == PaneMenuKind::Head {
                 self.header_menu_rows(id, cx)
                     .into_iter()
@@ -778,6 +782,9 @@ impl Workspace {
             // Chosen from the menu, a move of the only pane of a tab is the asking for it: the line says the tab goes.
             PaneDo::MoveTo(tab) => self.move_pane_to_tab(pane, tab, true, window, cx),
             PaneDo::BreakOut => self.break_pane_out(pane, window, cx),
+            PaneDo::MoveToWindow => {
+                self.move_pane_to_window(pane, window, cx);
+            }
             PaneDo::Float => {
                 self.toggle_float(pane, window, cx);
             }
@@ -1317,6 +1324,7 @@ mod tests {
             new_float: None,
             tabs: lines(&["move-1", "move-2"]),
             break_out: Some(line("break-out")),
+            window: None,
             head: lines(&["services", "processes"]),
             carry: Vec::new(),
             managers: lines(&["manager-make"]),
@@ -1342,6 +1350,7 @@ mod tests {
             new_float: None,
             tabs: lines(&["move-1"]),
             break_out: Some(line("break-out")),
+            window: None,
             head: vec![
                 line("form-screen"),
                 MenuLine::new("copy-session-id", "copy-session-id", "", LineDo::Head(HeaderMenuDo::CopySessionId("s1".into()))),
