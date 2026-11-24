@@ -343,6 +343,13 @@ impl CopyNames {
     }
 }
 
+/// Whether `cwd` belongs to `project` (either inside `project` itself, or inside a live or archived copy of `project`). One folder against one project: the copies are read for this
+/// call. A pass over many folders keeps a `CopyNames` and asks `holds`; this is for a caller that has one folder (the accounts' list of the folder's project, which came to main
+/// after the pass that moved the others to `holds`).
+pub fn belongs_to(project: &Path, cwd: &Path) -> bool {
+    contains(project, cwd) || copy_name_in(project, cwd).is_some()
+}
+
 /// A path as it is said to a person: the home folder is `~`.
 pub fn shown(path: &Path, home: Option<&Path>) -> String {
     if let Some(home) = home {
