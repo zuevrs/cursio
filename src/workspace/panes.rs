@@ -1105,13 +1105,25 @@ impl Workspace {
         }
     }
 
-    /// Types words that were dictated into the pane the keyboard is in. They
-    /// are not run unless `send` says Return follows.
-    pub fn dictate(&mut self, words: &str, send: bool, cx: &mut Context<Self>) {
+    /// Types words that were dictated into the pane the keyboard is in: into the field of the Thread when the pane shows one (the terminal under a Thread is not what the
+    /// person is looking at), and into its terminal otherwise. They are not run unless `send` says Return follows.
+    pub fn dictate(&mut self, words: &str, send: bool, window: &mut Window, cx: &mut Context<Self>) {
         // The Browser's pane has no screen to type on: the shell under it is nobody's (`browser_view::pane`).
         let Some(pane) = self.focused_pane().filter(|pane| pane.browser.is_none()) else {
             return;
         };
+        // A Thread in front has a field of its own: the words are written there as they would be typed there, with a space after them for what is said next, and a send word sends
+        // what is written, as Return does (b3844, b3888).
+        if let Some(chat) = pane.shows_chat().then(|| pane.chat.clone()).flatten() {
+            let typed = if words.is_empty() || send { words.to_string() } else { format!("{words} ") };
+            chat.update(cx, |chat, cx| {
+                chat.type_text(&typed, window, cx);
+                if send {
+                    chat.send_written(window, cx);
+                }
+            });
+            return;
+        }
         let terminal = pane.terminal.clone();
         terminal.update(cx, |terminal, cx| {
             // A space after, so that the next words do not run into these. A send word said alone leaves no words, and Return is all that goes.

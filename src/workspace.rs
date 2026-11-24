@@ -1376,6 +1376,9 @@ mod dictation_bar_window_tests;
 // The order that the list stands its projects in (`project_order`: by hand, the one worked in last first, or the newest folder first).
 #[cfg(all(test, feature = "offscreen"))]
 mod project_order_tests;
+// What is dictated goes to the field of the Thread that is in front, and to the terminal of any other pane (`b3844`, `b3888`, `dictate`).
+#[cfg(all(test, feature = "offscreen"))]
+mod dictate_thread_window_tests;
 // The faces of a pane at `font.bold_italic`: the ones the word names when the setting moves while the window is open, and both when it goes back.
 #[cfg(all(test, feature = "offscreen"))]
 mod font_bold_italic_window_tests;
