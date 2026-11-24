@@ -768,6 +768,7 @@ impl Workspace {
         let tab_title = self.config.terminal.tab_title;
         let force_palette = self.config.terminal.force_palette;
         let smooth_resize = self.config.terminal.smooth_resize;
+        let anchor = self.config.terminal.grid_anchor;
         let min_contrast = self.config.terminal.terminal_min_contrast;
         let paste_confirm = self.config.terminal.paste_confirm;
         let (wheel_speed, smooth_scroll, overscroll) =
@@ -811,6 +812,7 @@ impl Workspace {
             view.set_scrolling(wheel_speed, smooth_scroll, overscroll);
             view.padding = padding;
             view.padding_y = padding_y;
+            view.anchor = anchor;
             view.lenses = lenses;
             view.resize_look = resize_look;
             view.scrollbar = scrollbar;

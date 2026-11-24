@@ -654,3 +654,6 @@ mod trail_walk;
 mod glow_walk;
 // What the window paints for a jump in one of the named looks (`cursor_trail_style`, b3458).
 mod effect_walk;
+
+// Where the rows of a pane are painted for each anchor (b3505).
+mod anchor_walk;

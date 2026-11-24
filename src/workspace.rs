@@ -1513,6 +1513,9 @@ mod display_p3_window_tests;
 // The way `smooth_resize` (b3500) reaches the panes of a window: the ones that are open when it moves, and the one that is made after it.
 #[cfg(all(test, feature = "offscreen"))]
 mod smooth_resize_window_tests;
+// The way `grid_anchor` (b3505) reaches the panes of a window: the ones that are open when it moves, and the one that is made after it.
+#[cfg(all(test, feature = "offscreen"))]
+mod anchor_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

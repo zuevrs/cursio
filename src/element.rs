@@ -579,6 +579,11 @@ impl Element for TerminalElement {
             view.glide.set_look(resize);
             (resize, view.glide.columns(fits, f32::from(bounds.size.width), now).cols)
         });
+        // Where the rows stand when the pane is not a whole number of them tall (`grid_anchor`, b3505): the spare height is under the last row, or above the first. The program is told the
+        // rows, which this does not change; the grid is only drawn, and read for the pointer, from where it stands.
+        let anchor = self.view.read(cx).anchor;
+        let down = termfont::cells::anchor_drop(anchor, f32::from(bounds.size.height), rows, cell_h, scale);
+        let grid = Bounds::new(point(bounds.origin.x, bounds.origin.y + px(down)), size(bounds.size.width, bounds.size.height - px(down)));
         let resized = terminal.update(cx, |terminal, _| {
             terminal.set_size(cols as u16, rows as u16, cell_w, cell_h)
         });
@@ -616,7 +621,7 @@ impl Element for TerminalElement {
         });
         self.view.update(cx, |view, _| {
             view.geometry = Geometry {
-                bounds,
+                bounds: grid,
                 cell: size(px(cell_w), px(cell_h)),
                 shift,
             };
@@ -624,7 +629,7 @@ impl Element for TerminalElement {
             view.bar.measured(cell_h, f32::from(bounds.size.height));
         });
 
-        let origin = bounds.origin;
+        let origin = grid.origin;
         // A pane that scrolls by the pixel draws every row `shift` points lower than its line (`view::smooth`), and, when it has
         // one above to show in the strip that opens at the top, the row after the last (`row == rows`) as the one above the first.
         let cell_at = |row: usize, col: usize| -> Point<Pixels> {
@@ -1002,7 +1007,7 @@ impl Element for TerminalElement {
             let (side, foot) = (crate::config::padding_of(self.view.read(cx).padding), crate::config::padding_y_of(self.view.read(cx).padding_y));
             let cell_bg = |row: usize, col: usize| builds[row].bg[col];
             let carried = if extend == crate::ground::Extend::Always { crate::ground::carried(cols, rows, cell_bg) } else { crate::ground::carried_checked(cols, rows, cell_bg) };
-            crate::ground::band(&carried, bounds, (cell_w, cell_h), (cols, rows), shift, (side, foot))
+            crate::ground::band(&carried, grid, (cell_w, cell_h), (cols, rows), shift, (side, foot))
         } else {
             Vec::new()
         };

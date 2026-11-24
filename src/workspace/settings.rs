@@ -557,6 +557,13 @@ impl Workspace {
                 pane.view.update(cx, |_, cx| cx.notify());
             }
         }
+        if new.terminal.grid_anchor != old.terminal.grid_anchor {
+            // Where the text stands in a pane that is not a whole number of rows tall: the next frame draws the rows from there (b3505).
+            let anchor = new.terminal.grid_anchor;
+            for pane in self.panes.values() {
+                pane.view.update(cx, |view, cx| view.set_anchor(anchor, cx));
+            }
+        }
         if (new.terminal.room_x(), new.terminal.room_y()) != (old.terminal.room_x(), old.terminal.room_y()) {
             // The room round the text is laid out by the window at the next frame; the strip of a block lives in what there is of it.
             let (padding, padding_y) = (new.terminal.room_x(), new.terminal.room_y());
