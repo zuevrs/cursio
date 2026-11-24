@@ -177,8 +177,10 @@ const FILE_DOORS: [(&str, &str, usize, &str); 18] = [
     (
         "files::open(",
         "src/workspace/menus.rs",
-        2,
-        "the Files menu: Show in Finder (`Show`) and Open (`Default`: guarded by `open_arguments`)",
+        // MENDED to the new fact (b3453): a pane's menu has a third, `Show in Finder` over a path or a `file:` link of the Terminal that exists.
+        3,
+        "the Files menu: Show in Finder (`Show`) and Open (`Default`: guarded by `open_arguments`); a Terminal pane's menu: Show in Finder on a path or `file:` link under the pointer \
+         that exists (`Show`, `-R`: the Mac selects it and runs nothing)",
     ),
     (
         "files::open_told(",

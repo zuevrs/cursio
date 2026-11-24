@@ -74,6 +74,11 @@ fn near(a: [f32; 4], b: [f32; 4]) -> bool {
     a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1.0)
 }
 
+/// The middle of a box, as a box of no size: the plain line's mark is the room inside its border and the ring covers the border too, so the two boxes are not the same but share a middle.
+fn middle(at: [f32; 4]) -> [f32; 4] {
+    [at[0] + at[2] / 2.0, at[1] + at[3] / 2.0, 0.0, 0.0]
+}
+
 #[gpui_kit::test]
 fn the_ring_is_drawn_in_the_box_of_the_pane_that_has_the_keyboard_only_where_the_switch_is_on(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
@@ -85,7 +90,7 @@ fn the_ring_is_drawn_in_the_box_of_the_pane_that_has_the_keyboard_only_where_the
     let first = pane_box(cx, handle, &view, 1);
     let ring = found.get("pane-focus-sheen").copied().unwrap_or_else(|| panic!("with the switch on the line is a ring: {found:?}"));
     assert!(near(ring, first), "the ring is laid on the box of the pane that has the keyboard: {ring:?} against {first:?}");
-    assert!(near(found["pane-focus-line"], first), "and it stands where the plain line stood, for what moves the line moves it: {found:?}");
+    assert!(near(middle(found["pane-focus-line"]), middle(ring)), "and it stands where the plain line stood, for what moves the line moves it: {found:?}");
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |ws, cx| {
             ws.tabs[0].focused = 3;
