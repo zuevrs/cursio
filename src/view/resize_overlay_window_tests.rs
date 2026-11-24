@@ -11,6 +11,9 @@ use gpui_kit::test::TestWindowExt as _;
 /// The number the picture is stored by, and so the name that a script knows it by (`term-image-7`).
 const PICTURE: u32 = 7;
 
+/// How far a place that the probe read may be from the one worked out: the probe has the place in device pixels.
+const HALF_A_POINT: f32 = 0.5;
+
 /// The window made five points taller a frame after the last one, and ONE frame drawn: the frame in which the element works out the offset of the rows. (`Pane::draw` draws two, and the second
 /// of them finds in `render` the offset that the first one worked out, so a layer that follows the frame before is right by then.)
 fn grow_and_draw_once(cx: &mut TestAppContext, pane: &Pane) {
@@ -60,7 +63,9 @@ fn a_picture_on_a_row_stands_as_far_off_its_line_as_the_rows_are_in_the_same_fra
             grow_and_draw_once(cx, pane);
             let (lines, picture) = offsets(cx, pane);
             moved |= lines.abs() > 0.5;
-            if (picture - lines).abs() > 0.01 {
+            // The probe writes a place in device pixels (half a point at the scale of the test window), so the picture is read to within that: a picture that follows the rows of the frame before is
+            // off by the glide of one frame, which is more than that in the first frames of a drag.
+            if (picture - lines).abs() > HALF_A_POINT {
                 apart.push((step, lines, picture));
             }
         }
