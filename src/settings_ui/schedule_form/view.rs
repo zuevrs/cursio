@@ -96,7 +96,7 @@ impl SettingsView {
             .map(|(at, &(label, probe))| named(Tab::new().label(label).children(controls::chosen_lift(&theme, at, Some(chosen))), move || probe.to_string()));
         let count = words.len();
         let (pressed, keyed) = (set.clone(), set);
-        let (glass, rim) = (self.theme.glass, self.theme.glass_fills.rim);
+        let (glass, rim) = (self.theme.glass, crate::design::edge(&self.theme, crate::design::Tone::Well));
         let bar = TabBar::new(id)
             .segmented()
             .with_size(Size::Small)

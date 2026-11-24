@@ -77,7 +77,8 @@ fn a_well_or_a_panel_is_see_through_where_design_fills_it_and_what_floats_is_not
         assert_eq!(design::fill(&glass, Tone::Raised), glass.raised, "{name}: the raised tone stays solid, as it was");
         assert_eq!(design::fill(&glass, Tone::Sunken), glass.sunken, "{name}: the sunken tone stays solid, as it was");
         assert_eq!(design::fill(&glass, Tone::Floating), glass.overlay, "{name}");
-        assert_eq!(design::edge(&glass, Tone::Well), glass.glass_fills.rim, "{name}: a well's edge is its rim");
+        // Mended for his A1085c: this said a well's edge on the glass was its rim (3 : 1 over the worst desktop); the rim is gone and a well has the edge of the design on its own fill.
+        assert_eq!(design::edge(&glass, Tone::Well), design::edge_on(&glass, design::fill(&glass, Tone::Well)), "{name}: a well's edge is the edge of the design on its own fill");
         // A hovered panel is still a panel the desktop shows through, and the state of the ground is a solid pill.
         assert!(design::hover(&glass, Tone::Panel).a < 1.0 && design::selected(&glass, Tone::Well).a < 1.0, "{name}");
         assert_eq!(design::hover(&glass, Tone::Ground).a, 1.0, "{name}");
@@ -85,7 +86,7 @@ fn a_well_or_a_panel_is_see_through_where_design_fills_it_and_what_floats_is_not
 }
 
 #[test]
-fn the_words_and_the_rim_read_on_every_surface_of_the_calm_glass_over_both_desktops() {
+fn the_words_read_on_every_surface_of_the_calm_glass_over_both_desktops() {
     for scheme in schemes::all() {
         let glass = Theme::from_scheme(scheme).glassy_with(Strength::Calm);
         let name = scheme.name;
@@ -96,7 +97,6 @@ fn the_words_and_the_rim_read_on_every_surface_of_the_calm_glass_over_both_deskt
                 // Mended to the new fact (b2898, the owner's A1024, W1): over the worst two desktops the quiet words keep a mark's 3 to 1; their own floors are read over a typical desktop, below.
                 assert!(reads(glass.text_dim) >= QUIET_WORST_LEAST - 0.01, "{name}: dim words on surface {n} over {desktop_name}: {:.2}", reads(glass.text_dim));
                 assert!(reads(glass.text_faint) >= QUIET_WORST_LEAST - 0.01, "{name}: faint words on surface {n} over {desktop_name}: {:.2}", reads(glass.text_faint));
-                assert!(reads(glass.glass_fills.rim) >= RIM_LEAST - 0.01, "{name}: the rim on surface {n} over {desktop_name}: {:.2}", reads(glass.glass_fills.rim));
             }
         }
         for (n, surface) in glass.glass_surfaces(glass.held_desktop(typical_desktop())).into_iter().enumerate() {

@@ -232,23 +232,17 @@ pub struct GlassFills {
     pub side: Hsla,
     /// A panel beside the panes, the chosen choice of a row and a button at rest (`design::fill` of `Tone::Panel`): the `raised` tone.
     pub panel: Hsla,
-    /// A well, the field a text is typed in and the track of a row of choices (`Tone::Well`): the `sunken` tone.
+    /// A well, the field a text is typed in and the track of a row of choices (`Tone::Well`): the `sunken` tone. Its line is the edge of the design on this fill (`design::edge`), and
+    /// there is no line of its own for the glass any more: it was the text's colour at the alpha that reads 3 : 1 over the worst desktop, 146 of 255 round every field, pill and dropdown (his A1085c).
     pub well: Hsla,
-    /// The line round a well and a track: the text's colour at the alpha that reads `RIM_LEAST` to 1 where it is laid, over the worst desktop.
-    pub rim: Hsla,
     /// The one-point lighter line along the top edge of a raised control.
     pub top: Hsla,
 }
 
-/// The least that the line round a control reads against what it stands on, on the Glass: WCAG 1.4.11's 3 : 1 for "visual information
-/// required to identify user interface components", over the worst desktop there could be (a surface that is see-through has no fixed
-/// colour, so a soft line of 7 per cent that a solid surface may have is not enough here).
-pub const RIM_LEAST: f32 = 3.0;
-
 impl GlassFills {
     /// No glass: every fill clear. A `Theme` that is not glass has this, and nothing reads it there.
     pub fn none() -> GlassFills {
-        GlassFills { side: transparent_black(), panel: transparent_black(), well: transparent_black(), rim: transparent_black(), top: transparent_black() }
+        GlassFills { side: transparent_black(), panel: transparent_black(), well: transparent_black(), top: transparent_black() }
     }
 }
 
@@ -664,12 +658,11 @@ impl Theme {
         // The window of the Calm design is the one tone that lets the desktop through, as much as a card does.
         theme.ground = Hsla { a: theme.card.a, ..self.ground };
         theme.glass = true;
-        // The panels and the wells: the scheme's own tones with an alpha each. The lines and the lighter top edge come once the text is known.
+        // The panels and the wells: the scheme's own tones with an alpha each. The lighter top edge comes once the text is known.
         theme.glass_fills = GlassFills {
             side: Hsla { a: alphas.side, ..self.sidebar },
             panel: Hsla { a: alphas.panel, ..self.raised },
             well: Hsla { a: alphas.well, ..self.sunken },
-            rim: transparent_black(),
             top: transparent_black(),
         };
         // The worst desktop there could be behind the window, and the direction that words and marks are moved in to be read on it: towards the end of
@@ -737,9 +730,7 @@ impl Theme {
         theme.ok = readable(self.ok, &held, 4.5);
         theme.waiting = readable(self.waiting, &held, 3.0);
         theme.done = readable(self.done, &held, 3.0);
-        // The line round a well and a track, and the lighter line along the top of a raised control: the rim is the text's colour at the least
-        // alpha that reads `RIM_LEAST` to 1 on every surface it lies on, and the top is a light that is not asked to read.
-        theme.glass_fills.rim = firm(text, &surfaces, if dark { 0.30 } else { 0.40 }, RIM_LEAST);
+        // The lighter line along the top of a raised control is a light that is not asked to read (the line round a well is the edge of the design, `design::edge`).
         theme.glass_fills.top = if dark { Hsla { a: crate::glass_style::TOP_DARK, ..text } } else { Hsla { a: crate::glass_style::TOP_LIGHT, ..white() } };
         theme
     }

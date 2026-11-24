@@ -42,7 +42,6 @@ fn the_glass_of_windows_reads_on_every_surface_over_both_desktops_in_every_schem
                     ("waiting dot", glass.waiting, 3.0),
                     ("done dot", glass.done, 3.0),
                     ("keyboard ring", glass.focus, FOCUS_LEAST),
-                    ("rim of a control", glass.glass_fills.rim, RIM_LEAST),
                 ] {
                     let read = contrast(over(colour, surface), surface);
                     if read < least - SLACK {
@@ -64,7 +63,8 @@ fn the_glass_of_windows_reads_on_every_surface_over_both_desktops_in_every_schem
         }
     }
     assert!(under.is_empty(), "{} of {pairs} pairs of the Glass on Windows read under their number:\n{}", under.len(), under.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
-    assert_eq!(pairs, schemes::all().len() * (2 * (7 + 2 * 2 * 4) * 10 + (7 + 2 * 2 * 4) * 2), "pairs read: {pairs}");
+    // Mended to the new fact (his A1085c): nine colours are asked of each surface, not ten; the rim of a control that was the tenth is gone.
+    assert_eq!(pairs, schemes::all().len() * (2 * (7 + 2 * 2 * 4) * 9 + (7 + 2 * 2 * 4) * 2), "pairs read: {pairs}");
 }
 
 #[test]

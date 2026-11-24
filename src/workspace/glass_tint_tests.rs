@@ -48,7 +48,7 @@ fn a_scheme_or_a_mode_put_on_while_the_glass_is_on_keeps_the_glass_and_has_the_n
         assert!((worn.glass_fills.side.a - side).abs() < 1e-6, "{}: the sidebar", scheme.name);
         assert!((worn.glass_fills.panel.a - panel).abs() < 1e-6, "{}: the panels", scheme.name);
         assert_eq!(worn.tint[3], tint_alpha(dark), "{}: the tint of the glass is the table's for the mode", scheme.name);
-                assert!(worn.glass_fills.rim.a > 0.0 && worn.glass_fills.top.a > 0.0, "{}: the line of a control and the lighter top edge are made for the new look", scheme.name);
+                assert!(worn.glass_fills.top.a > 0.0, "{}: the lighter top edge is made for the new look", scheme.name);
         modes.push(dark);
     }
     assert!(modes.contains(&true) && modes.contains(&false), "the catalogue has both modes, and the walk went through both");

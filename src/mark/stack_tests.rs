@@ -121,7 +121,7 @@ fn a_card_behind_that_knows_nothing_of_its_pane_is_a_flat_card_that_deepens_with
 /// the look's quiet plate, each with a hairline rim, and each card behind a shade deeper than the one before it. No sheen, no gradient and no lift: those were the raised tile's.
 #[test]
 fn a_stack_of_three_in_plain_is_three_flat_cards_of_the_quiet_plate_each_with_a_rim_and_a_shade_deeper() {
-    use crate::theme::{Appearance, Theme, mix, schemes};
+    use crate::theme::{Appearance, Theme, schemes};
     use crate::widgets::{Face, Tint, quiet_tile, stack_card::DEEPER};
     let claude = crate::vendors::all().iter().map(|id| id.spec()).find(|spec| spec.key == "claude").expect("Claude has a card");
     let (tint, face) = (Tint::from(crate::mark::auto_rgb("claude")), Face::Logo(claude.logo));
@@ -129,8 +129,6 @@ fn a_stack_of_three_in_plain_is_three_flat_cards_of_the_quiet_plate_each_with_a_
     for appearance in [Appearance::Dark, Appearance::Light] {
         let theme = Theme::from_scheme(schemes::default_for(appearance));
         let quiet = quiet_tile(theme);
-        let towards = if appearance == Appearance::Dark { 0.28 } else { 0.30 };
-        let text = gpui_kit::Hsla { a: 1.0, ..theme.text };
         for slot in slots(STRIP, 3) {
             let depth = slot.depth;
             let paint = crate::widgets::card_painted(slot.place, tint, &face, true, theme);
@@ -143,39 +141,11 @@ fn a_stack_of_three_in_plain_is_three_flat_cards_of_the_quiet_plate_each_with_a_
             // A card behind that nothing is known of is the same card with no picture.
             let blank = super::stack::blank_paint(depth, theme);
             assert_eq!((blank.plate, blank.card), (paint.plate, paint.card), "{who}: the blank card of the list is the stack's card with no picture on it");
-            let rim = mix(paint.plate, text, towards);
-            assert!((card.rim.to_rgb().r - rim.to_rgb().r).abs() < 1e-3 && (card.rim.to_rgb().b - rim.to_rgb().b).abs() < 1e-3, "{who}: the rim is the plate {towards} of the way to the text");
-            assert!(crate::theme::contrast(card.rim, paint.plate) >= 1.2, "{who}: a hairline that is told from its card");
+            // Mended to the new fact (his A1085c): the rim was the plate 0.28 (Dark) or 0.30 (Light) of the way to the text and read at least 1.2 : 1 on it; it is the edge of the design on the plate now, and
+            // the pin of its ratio went with the line (a pin of the look: rule 8).
+            assert_eq!(card.rim, crate::design::edge_on(&theme, paint.plate), "{who}: the rim is the edge of the design on the plate");
         }
     }
-}
-
-/// The hairline of a flat card is told from the plate it is on, in every scheme the window can have and with its glass, and from the chip the tab's marks lie on
-/// (the selected one for the tab in front, the bare strip for the rest) at 1.2 : 1, under which a line is lost on a screen of a person who has the brightness down.
-#[test]
-fn the_rim_of_a_flat_card_is_told_from_its_plate_and_from_its_chip_in_every_scheme() {
-    use crate::design::{Tone, fill, selected};
-    use crate::theme::{Theme, contrast, schemes};
-    use crate::widgets::Painted;
-    let mut worst = (f32::MAX, String::new());
-    let mut note = |ratio: f32, what: String| if ratio < worst.0 { worst = (ratio, what) };
-    for scheme in schemes::all() {
-        for (glass, theme) in [("", Theme::from_scheme(scheme)), (" (glass)", Theme::from_scheme(scheme).glassy())] {
-            for depth in 0..shown(STRIP, 3) {
-                let paint = crate::widgets::stack_card::flat_card(Painted::muted(theme), depth, theme);
-                let card = paint.card.expect("a card");
-                let ratio = contrast(card.rim, paint.plate);
-                note(ratio, format!("{}{glass} depth {depth}, against its plate", scheme.name));
-                assert!(ratio >= 1.2, "{}{glass} depth {depth}: the rim is {ratio:.2} : 1 against its plate, and a line under 1.2 is not seen", scheme.name);
-                for (chip, ground) in [("selected", selected(&theme, Tone::Ground)), ("bare", fill(&theme, Tone::Ground))] {
-                    let ratio = contrast(card.rim, gpui_kit::Hsla { a: 1.0, ..ground });
-                    note(ratio, format!("{}{glass} depth {depth}, against the {chip} chip", scheme.name));
-                    assert!(ratio >= 1.2, "{}{glass} depth {depth}: the rim is {ratio:.2} : 1 against the {chip} chip", scheme.name);
-                }
-            }
-        }
-    }
-    println!("the rim of a flat card, the least ratio over every scheme: {:.2} : 1 ({})", worst.0, worst.1);
 }
 
 /// What a place draws for a tab: a stack of cards (one for each pane, or for each program the list counts) or the one card in front.
