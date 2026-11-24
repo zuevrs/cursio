@@ -87,9 +87,11 @@ fn grok_reads_its_rules_commands_and_subagents_from_the_folders_the_guide_names(
     assert!(list.here.contains(&VendorId::Grok), "{:?}", list.here);
 
     // A rule is called by its file as a person writes it (`customize/tests.rs`: `~/.claude/CLAUDE.md`, `CLAUDE.md`), so a folder of rules gives the person's path with `~` and the project's from its root.
-    assert_eq!(names(&list, Kind::Rules), ["~/.grok/rules/style.md", ".grok/rules/team.md"], "the person's first, then the project's; no folder, no `.txt`");
+    // The person's file has `/` after its `~` on every system (`tilde_form`), and a path under the project is told as the system writes one (`label` of `find_in`): with its own separator.
+    let team = format!(".grok{0}rules{0}team.md", std::path::MAIN_SEPARATOR);
+    assert_eq!(names(&list, Kind::Rules), ["~/.grok/rules/style.md", team.as_str()], "the person's first, then the project's; no folder, no `.txt`");
     assert_eq!(named(&list, Kind::Rules, "~/.grok/rules/style.md").scope, Scope::User);
-    assert_eq!(named(&list, Kind::Rules, ".grok/rules/team.md").scope, Scope::Project);
+    assert_eq!(named(&list, Kind::Rules, &team).scope, Scope::Project);
     assert_eq!(names(&list, Kind::Commands), ["ship", "local"]);
     assert_eq!(named(&list, Kind::Commands, "ship").about, "Ship the release");
     assert_eq!(named(&list, Kind::Commands, "local").scope, Scope::Project);
