@@ -10,8 +10,10 @@ use std::collections::HashSet;
 
 /// The rows that are a place for a key and have none until a person gives one. `Split pane up` is the one: Rex's chord for it, Command-Shift-Up, is the Terminal's `Select the output of
 /// the last command` here, and two places that can both be pressed may not share a chord. (`Insert recent path...`, which was the one before it (`build186`, l2), has Control-Command-I.)
+/// `Recently used tabs, newest first` and its pair are the same (b3647, b3648): Cursor's chord for them, Control-Tab, opens the list of the agents here (`recent-agents`), and a person who wants Cursor's for the tabs takes it from there and gives it.
+/// `Go to recent tab` is the same (b3540): Rex Beta's chord for it, Command-apostrophe, is the key of the 4 on a French keyboard, where it is how Go to tab 4 is heard.
 /// Every row has a chord in each of its contexts; a row is added here with the reason, never to excuse one that lost its chord by a slip.
-const WITHOUT_A_KEY: &[&str] = &["split-up"];
+const WITHOUT_A_KEY: &[&str] = &["split-up", "recent-tabs", "recent-tabs-oldest", "go-to-recent-tab"];
 
 /// The bindings as `chord TAB action TAB context` lines.
 fn lines(all: &[KeyBinding]) -> Vec<String> {

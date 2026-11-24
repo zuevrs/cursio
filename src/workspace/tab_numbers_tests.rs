@@ -1,4 +1,4 @@
-//! The numbers of the tabs while Cmd is held (`tab_numbers`, `build117` t6), in a window: off until asked for, a hold of 400 ms before they
+//! The numbers of the tabs while Cmd is held (`tab_numbers`, `build117` t6), in a window: on to begin with since b3335 (Rex Beta has no switch) and off with the switch, a hold of 700 ms (Rex Beta's) before they
 //! come, what takes them away (Cmd let go of, a key, another modifier, the window losing the keyboard), nine numbers whatever the number of
 //! tabs, the same numbers as the keys go to, in the strip and in the list at the side, and a number that covers no close button. The rules of a
 //! hold as data are `tab_numbers.rs`, the numbering as a number is `tabs/numbers_tests.rs`. A window of GPUI's test platform with stand-in panes.
@@ -141,8 +141,9 @@ fn overlap(a: [f32; 4], b: [f32; 4]) -> bool {
 }
 
 #[gpui_kit::test]
-fn the_switch_is_off_to_begin_with_and_with_it_off_cmd_held_shows_nothing(cx: &mut TestAppContext) {
-    assert!(!crate::config::Config::default().tab_numbers, "a new window has no numbers on its tabs");
+fn the_switch_is_on_to_begin_with_and_with_it_off_cmd_held_shows_nothing(cx: &mut TestAppContext) {
+    // Mended to the NEW fact (b3335): a new window shows the numbers (Rex Beta has no switch); this pin said a new window has none. The line below is the switch turned off.
+    assert!(crate::config::Config::default().tab_numbers, "a new window has the numbers on its tabs");
     let scene = open(cx, false, 3, 1200.0, TabsLayout::Horizontal);
     mods(cx, &scene, cmd());
     pass(cx, &scene, 1000);
@@ -155,10 +156,11 @@ fn cmd_held_alone_brings_the_number_of_each_tab_after_the_hold_and_not_before(cx
     let scene = open(cx, true, 3, 1200.0, TabsLayout::Horizontal);
     assert!(shown(cx, &scene).is_empty(), "no numbers before Cmd is held");
     mods(cx, &scene, cmd());
-    pass(cx, &scene, 300);
-    assert!(shown(cx, &scene).is_empty(), "300 ms is not yet a hold: {:?}", shown(cx, &scene));
+    pass(cx, &scene, 600);
+    assert!(shown(cx, &scene).is_empty(), "600 ms is not yet a hold: {:?}", shown(cx, &scene));
     pass(cx, &scene, 150);
-    assert_eq!(shown(cx, &scene), [0, 1, 2], "the three tabs wear a number after 450 ms");
+    // Mended to the NEW fact (b3335): the hold is Rex Beta's 0.7 s (it was 0.4 s: 300 ms, then 150 more, brought them).
+    assert_eq!(shown(cx, &scene), [0, 1, 2], "the three tabs wear a number after 750 ms");
     assert_eq!(map(cx, &scene), BTreeMap::from([(0, 1), (1, 2), (2, 3)]), "the tab at place 0 is 1, and so on");
 }
 
@@ -166,13 +168,13 @@ fn cmd_held_alone_brings_the_number_of_each_tab_after_the_hold_and_not_before(cx
 fn the_numbers_go_with_cmd_and_come_again_with_the_next_hold(cx: &mut TestAppContext) {
     let scene = open(cx, true, 3, 1200.0, TabsLayout::Horizontal);
     mods(cx, &scene, cmd());
-    pass(cx, &scene, 450);
+    pass(cx, &scene, 750);
     assert_eq!(shown(cx, &scene).len(), 3);
     mods(cx, &scene, Modifiers::none());
     pass(cx, &scene, 0);
     assert!(shown(cx, &scene).is_empty(), "Cmd let go of: no numbers");
     mods(cx, &scene, cmd());
-    pass(cx, &scene, 450);
+    pass(cx, &scene, 750);
     assert_eq!(shown(cx, &scene).len(), 3, "the next hold brings them again");
 }
 
@@ -182,18 +184,21 @@ fn a_cmd_let_go_of_before_the_hold_never_brings_the_numbers_when_its_timer_fires
     mods(cx, &scene, cmd());
     pass(cx, &scene, 200);
     mods(cx, &scene, Modifiers::none());
-    pass(cx, &scene, 600);
+    pass(cx, &scene, 100);
     assert!(shown(cx, &scene).is_empty(), "a tap of Cmd shows nothing: {:?}", shown(cx, &scene));
+    // The next press begins at 300 ms; the timer of the tap fires at 700 ms, with 400 ms of the new hold behind it, and must not bring the numbers.
     mods(cx, &scene, cmd());
-    pass(cx, &scene, 300);
+    pass(cx, &scene, 450);
     assert!(shown(cx, &scene).is_empty(), "and the timer of the tap does not cut the next hold short");
+    pass(cx, &scene, 300);
+    assert_eq!(shown(cx, &scene).len(), 3, "the next hold comes in its own time");
 }
 
 #[gpui_kit::test]
 fn a_key_with_cmd_held_answers_the_numbers_and_they_stay_away_while_cmd_is_down(cx: &mut TestAppContext) {
     let scene = open(cx, true, 3, 1200.0, TabsLayout::Horizontal);
     mods(cx, &scene, cmd());
-    pass(cx, &scene, 450);
+    pass(cx, &scene, 750);
     assert_eq!(shown(cx, &scene).len(), 3);
     cx.simulate_keystrokes(scene.handle, "cmd-2");
     pass(cx, &scene, 0);
@@ -207,7 +212,7 @@ fn a_key_with_cmd_held_answers_the_numbers_and_they_stay_away_while_cmd_is_down(
 fn another_modifier_with_cmd_takes_the_numbers_away_and_a_chord_that_began_with_it_never_shows_them(cx: &mut TestAppContext) {
     let scene = open(cx, true, 3, 1200.0, TabsLayout::Horizontal);
     mods(cx, &scene, cmd());
-    pass(cx, &scene, 450);
+    pass(cx, &scene, 750);
     assert_eq!(shown(cx, &scene).len(), 3);
     mods(cx, &scene, cmd_shift());
     pass(cx, &scene, 0);
@@ -222,7 +227,7 @@ fn another_modifier_with_cmd_takes_the_numbers_away_and_a_chord_that_began_with_
 fn a_window_that_loses_the_keyboard_forgets_the_cmd_it_held_and_hears_the_next_one(cx: &mut TestAppContext) {
     let scene = open(cx, true, 3, 1200.0, TabsLayout::Horizontal);
     mods(cx, &scene, cmd());
-    pass(cx, &scene, 450);
+    pass(cx, &scene, 750);
     assert_eq!(shown(cx, &scene).len(), 3);
     // Another program has the keyboard: nothing is drawn, and what the window held is let go of (a key-up that is not told to this window).
     crate::notify::pretend_active(Some(false));
@@ -234,7 +239,7 @@ fn a_window_that_loses_the_keyboard_forgets_the_cmd_it_held_and_hears_the_next_o
     assert!(shown(cx, &scene).is_empty(), "the window is back and Cmd is not held any more: no numbers");
     mods(cx, &scene, Modifiers::none());
     mods(cx, &scene, cmd());
-    pass(cx, &scene, 450);
+    pass(cx, &scene, 750);
     assert_eq!(shown(cx, &scene).len(), 3, "a new Cmd is a new hold");
 }
 
@@ -243,7 +248,7 @@ fn twelve_tabs_have_nine_numbers_and_the_ninth_is_the_last_tab_in_the_strip_and_
     for layout in [TabsLayout::Horizontal, TabsLayout::Vertical] {
         let scene = open(cx, true, 12, 1600.0, layout);
         mods(cx, &scene, cmd());
-        pass(cx, &scene, 450);
+        pass(cx, &scene, 750);
         let numbers = map(cx, &scene);
         assert_eq!(numbers.len(), 9, "{layout:?}: nine numbers for twelve tabs: {numbers:?}");
         assert_eq!(numbers.values().copied().collect::<Vec<_>>(), (1..=9).collect::<Vec<u8>>(), "{layout:?}: the numbers are one to nine");
@@ -260,7 +265,7 @@ fn the_key_for_each_number_goes_to_the_tab_that_wears_it_in_both_layouts(cx: &mu
     for layout in [TabsLayout::Horizontal, TabsLayout::Vertical] {
         let scene = open(cx, true, 12, 1600.0, layout);
         mods(cx, &scene, cmd());
-        pass(cx, &scene, 450);
+        pass(cx, &scene, 750);
         for (ix, number) in map(cx, &scene) {
             cx.update_window(scene.handle, |_, window, cx| {
                 scene.view.update(cx, |ws, cx| {
@@ -278,7 +283,7 @@ fn the_key_for_each_number_goes_to_the_tab_that_wears_it_in_both_layouts(cx: &mu
 fn the_number_hangs_at_the_corner_of_the_tile_and_covers_no_close_button_and_no_other_tab(cx: &mut TestAppContext) {
     let scene = open(cx, true, 3, 1200.0, TabsLayout::Horizontal);
     mods(cx, &scene, cmd());
-    pass(cx, &scene, 450);
+    pass(cx, &scene, 750);
     for ix in 0..3 {
         let chip = box_of(cx, &scene, &format!("tab-number-{ix}"));
         let tab = box_of(cx, &scene, &format!("tab-{ix}"));
@@ -299,7 +304,7 @@ fn the_list_at_the_side_numbers_its_rows_inside_the_rows_as_it_lists_them(cx: &m
     let scene = open(cx, true, 5, 1000.0, TabsLayout::Vertical);
     assert!(drawn(cx, scene.handle, "tab-strip").is_empty(), "the vertical layout has no strip");
     mods(cx, &scene, cmd());
-    pass(cx, &scene, 450);
+    pass(cx, &scene, 750);
     assert_eq!(shown(cx, &scene), [0, 1, 2, 3, 4], "each row of the list wears its number");
     for ix in 0..5 {
         let chip = box_of(cx, &scene, &format!("tab-number-{ix}"));
@@ -327,7 +332,7 @@ fn a_list_that_lists_by_what_goes_on_is_numbered_in_the_order_it_shows_not_in_th
     });
     pass(cx, &scene, 600);
     mods(cx, &scene, cmd());
-    pass(cx, &scene, 450);
+    pass(cx, &scene, 750);
     let listed = cx.update_window(scene.handle, |_, window, cx| order(scene.view.read(cx), window, cx)).expect("open");
     assert_ne!(listed, [0, 1, 2, 3], "this scene is only worth it if the list is not the tabs in order: {listed:?}");
     let numbers = map(cx, &scene);
@@ -339,7 +344,7 @@ fn a_list_that_lists_by_what_goes_on_is_numbered_in_the_order_it_shows_not_in_th
 fn a_list_scrolled_away_is_numbered_by_its_rows_and_not_by_where_the_window_cuts_it(cx: &mut TestAppContext) {
     let scene = open(cx, true, 30, 1000.0, TabsLayout::Vertical);
     mods(cx, &scene, cmd());
-    pass(cx, &scene, 450);
+    pass(cx, &scene, 750);
     let before = map(cx, &scene);
     let drawn_before = shown(cx, &scene);
     let list = box_of(cx, &scene, "side-list");
@@ -370,7 +375,7 @@ fn a_list_scrolled_away_is_numbered_by_its_rows_and_not_by_where_the_window_cuts
 fn a_tab_that_closes_while_the_numbers_are_up_gives_its_number_to_the_next(cx: &mut TestAppContext) {
     let scene = open(cx, true, 3, 1200.0, TabsLayout::Horizontal);
     mods(cx, &scene, cmd());
-    pass(cx, &scene, 450);
+    pass(cx, &scene, 750);
     assert_eq!(map(cx, &scene).len(), 3);
     cx.update(|cx| {
         scene.view.update(cx, |ws, cx| {
@@ -393,7 +398,7 @@ fn with_another_computer_open_its_rows_wear_the_numbers_after_the_rows_of_this_o
     let scene = open(cx, true, 2, 1000.0, TabsLayout::Vertical);
     add(cx, &scene.view, "studio", Status::Ready, vec![told("studio", 7, "api", Look::Working, None), told("studio", 9, "web", Look::Idle, None)]);
     mods(cx, &scene, cmd());
-    pass(cx, &scene, 600);
+    pass(cx, &scene, 750);
     assert_eq!(
         drawn(cx, scene.handle, "tab-number-"),
         ["tab-number-0", "tab-number-1", "tab-number-far-1-7", "tab-number-far-1-9"],

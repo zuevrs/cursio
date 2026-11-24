@@ -1477,6 +1477,13 @@ mod list_gap_window_tests;
 // The tabs that are carried as one block over the strip: the one gap, the drop, the choice that stays (`b3347`).
 #[cfg(all(test, feature = "offscreen"))]
 mod block_drag_window_tests;
+// The tabs by when they were in front, and the key that is held over them (b3647, b3648), and the key of Go to recent tab (b3540).
+mod recent_tabs;
+#[cfg(all(test, feature = "offscreen"))]
+mod recent_tabs_tests;
+// Control-R and Control-Shift-R in the list of recent paths, and Control-R left to the pane everywhere else (b3651).
+#[cfg(all(test, feature = "offscreen"))]
+mod recent_path_keys_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -2716,6 +2723,8 @@ pub struct Workspace {
     picture_gallery: Option<gpui_kit::Entity<crate::chat_ui::PictureGallery>>,
     /// The places the person has been in, for Back and Forward (`nav_history.rs`).
     nav: nav_history::Nav,
+    /// What a key held over the list of the recently used tabs keeps while it is open (`recent_tabs.rs`).
+    recent_tabs: recent_tabs::Recent,
     /// What F6 and the arrow keys of the list of the tabs keep: the ring of the area that got the keyboard, the tab that is picked (`focus_areas.rs`).
     areas: focus_areas::Areas,
     /// What the window knows of the room that Worktrees take and of a clearing of build output that goes on (`tasks/clear_build.rs`).
@@ -3309,6 +3318,8 @@ impl Render for Workspace {
             // Cmd held for a moment shows the numbers of the tabs (`tab_numbers.rs`); the root hears it wherever the keyboard is in the window.
             .on_modifiers_changed(cx.listener(Self::on_tab_numbers_modifiers))
             .on_modifiers_changed(cx.listener(Self::on_recent_agents_modifiers))
+            // The key that held the list of the recently used tabs open is let go of: the tab that is lit comes to the front (`recent_tabs.rs`).
+            .on_modifiers_changed(cx.listener(Self::on_recent_tabs_modifiers))
             // Escape puts the drawer of a hidden list away, and is not sent on to the program of the pane when it did (`sidebar_hide.rs`).
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.hide_key(event, window, cx)))
             // The same for the strip that hides (`strip_hide.rs`).
@@ -3441,6 +3452,9 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_next_search_result))
             .on_action(cx.listener(Self::on_previous_search_result))
             .on_action(cx.listener(Self::on_open_gallery))
+            .on_action(cx.listener(Self::on_recent_tabs))
+            .on_action(cx.listener(Self::on_recent_tabs_oldest))
+            .on_action(cx.listener(Self::on_go_to_recent_tab))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
                 this.drag_divider(event, cx);
                 this.drag_float(event, window, cx);

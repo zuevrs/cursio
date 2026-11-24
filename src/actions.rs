@@ -227,6 +227,15 @@ actions!(
         FocusBackInTab,
         // The keys of the window as one page to read (b3579): the palette's own list of every command that has a key. Its key is Control-Shift-/ (`keymap/table.rs`).
         ShowKeyboardShortcuts,
+        // The tabs by when they were in front, newest first (b3647, Cursor's `Ctrl+Tab`): the list opens on the tab before this one, and the same key again, with its modifier still held, goes on down
+        // it; the tab that is lit comes to the front when the modifier is let go of (`workspace/recent_tabs.rs`). It has no chord of its own: Control-Tab is Next tab here, as in Rex Beta.
+        RecentTabs,
+        // The same list from its other end, oldest first (b3648, Cursor's `Ctrl+Shift+Tab`): it opens with the tab that has been out of front the longest lit, and its key goes UP the list. It has no chord of its own either.
+        RecentTabsOldest,
+        // Go to recent tab (b3540, Rex Beta's `client.tab.recent.in_session`): the tab that was in front before this one comes to the front, and a second press goes back,
+        // so that two presses toggle between the last two tabs. The palette's `Go to recent tab` did this with no key (`workspace/goto.rs`); it has none still, for Rex Beta's Command-apostrophe
+        // is the key of the 4 on a French keyboard (`keymap/table.rs`).
+        GoToRecentTab,
     ]
 );
 

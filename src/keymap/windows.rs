@@ -142,6 +142,21 @@ pub static ENTRIES: &[Entry] = &[
     keys("previous-tab", &[at(WORKSPACE, &["ctrl-pageup"])]),
     keys("recent-agents", &[at(WORKSPACE, &["ctrl-tab"])]),
     keys("least-recent-agents", &[at(WORKSPACE, &["ctrl-shift-tab"])]),
+    no_key(
+        "recent-tabs",
+        #[cfg(test)]
+        "control-tab is the agents' list on windows too and a person who wants it for the recently used tabs takes it from there on the keyboard page",
+    ),
+    no_key(
+        "recent-tabs-oldest",
+        #[cfg(test)]
+        "control-shift-tab is the agents' list from its other end on windows too and a person who wants it for the recently used tabs takes it from there on the keyboard page",
+    ),
+    no_key(
+        "go-to-recent-tab",
+        #[cfg(test)]
+        "the apostrophe is the key of the 4 on a french keyboard which goes to tab 4 there so a person on another keyboard gives it one on the keyboard page",
+    ),
     keys("show-all-tabs", &[at(WORKSPACE, &["ctrl-shift-\\"])]),
     keys("next-pane", &[at(WORKSPACE, &["ctrl-shift-]"])]),
     keys("previous-pane", &[at(WORKSPACE, &["ctrl-shift-["])]),

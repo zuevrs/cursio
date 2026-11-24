@@ -191,6 +191,17 @@ pub static ROWS: &[Row] = &[
     // Next tab; the tabs keep `cmd-shift-]` and `cmd-shift-[` (and `ctrl-pagedown` and `ctrl-pageup` on a PC), and a person's file can give either row any key.
     row("recent-agents", tr_const!("Recent agents"), Group::Tabs, || Box::new(OpenRecentAgents), &[at(WORKSPACE, &["ctrl-tab"])]),
     row("least-recent-agents", tr_const!("Recent agents, from the one used longest ago"), Group::Tabs, || Box::new(OpenLeastRecentAgents), &[at(WORKSPACE, &["ctrl-shift-tab"])]),
+    // Cursor's `Ctrl+Tab`, the tabs by when they were in front (b3647). Control-Tab opens the list of the agents here (`recent-agents`), and two places that can both be pressed may not share a chord
+    // (`edit::overlap`), so this is a place for a key and has none until a person gives it one and takes Control-Tab from `recent-agents` (`recent-tabs = ["ctrl-tab"]`, `recent-agents = []`). The key is
+    // heard with the palette open (not quiet): pressed again it walks the list that it opened, with its modifier still held.
+    Row { quiet: false, ..row("recent-tabs", tr_const!("Recently used tabs, newest first"), Group::Tabs, || Box::new(RecentTabs), &[at(WORKSPACE, &[])]) },
+    // Cursor's `Ctrl+Shift+Tab` (b3648): the same list from its other end, and its key goes UP it. The same reasoning: Control-Shift-Tab opens the agents' list from its other end here (`least-recent-agents`),
+    // so a person who wants Cursor's way for the tabs gives this row the chord and takes it from that row.
+    Row { quiet: false, ..row("recent-tabs-oldest", tr_const!("Recently used tabs, oldest first"), Group::Tabs, || Box::new(RecentTabsOldest), &[at(WORKSPACE, &[])]) },
+    // Rex Beta has Command-apostrophe for this (`client.tab.recent.in_session`, b3540): the tab that was in front before this one, and again back. Here it is a place for a key and has none, because the
+    // apostrophe is the key of the 4 on a French AZERTY keyboard: Command and that key arrive as `cmd-'`, which is how Go to tab 4 is heard there (`audit_golden.txt`, `ctrl-4` for `ctrl-'` on a PC), and a
+    // twin is never given a chord that another binding of the context has, so a default `cmd-'` would take `cmd-4` away from that keyboard (`layout_tests::TAKEN`). A person on another keyboard gives it the chord.
+    row("go-to-recent-tab", tr_const!("Go to recent tab"), Group::Tabs, || Box::new(GoToRecentTab), &[at(WORKSPACE, &[])]),
     // The Board, on the key that a browser has for all its tabs at once; the id is what a person's keymap names, so it stays.
     row("show-all-tabs", "Show the board", Group::Tabs, || Box::new(ShowAllTabs), &[at(WORKSPACE, &["cmd-shift-\\"])]),
     row("next-pane", "Next pane", Group::Panes, || Box::new(FocusNextPane), &[at(WORKSPACE, &["cmd-]"])]),
