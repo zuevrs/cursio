@@ -513,6 +513,7 @@ impl SettingsView {
         let tab_icon_count = self.stepper(
             "tab-icon-count",
             config.tab_icon_count.shown(),
+            Some(Pick::TabIconCount(config.tab_icon_count.0)),
             (config.tab_icon_count.0 > config::TabIconCount::LEAST).then(|| Pick::TabIconCount(config.tab_icon_count.stepped(false).0)),
             (config.tab_icon_count.0 < config::TabIconCount::MOST).then(|| Pick::TabIconCount(config.tab_icon_count.stepped(true).0)),
             cx,
@@ -596,6 +597,7 @@ impl SettingsView {
                 None => tr!("System").to_string(),
                 Some(_) => points_shown(crate::sidebar_text::title(config.sidebar_text_size, system_size)),
             },
+            Some(Pick::SidebarTextSize(config.sidebar_text_size)),
             crate::sidebar_text::stepped(config.sidebar_text_size, system_size, false).map(Pick::SidebarTextSize),
             crate::sidebar_text::stepped(config.sidebar_text_size, system_size, true).map(Pick::SidebarTextSize),
             cx,
