@@ -17,6 +17,8 @@ mod windows_bar;
 mod marking;
 // The keys of bigger and smaller text zoom the picture while the sheet has the keyboard (b3606): read in its own file.
 mod zoom_keys;
+// A zoom that a button or a key sets glides, the wheel's does not (b3409).
+mod glide;
 
 /// A real PNG of this size, in a folder of this run's own.
 fn png(name: &str, width: u32, height: u32) -> PathBuf {
@@ -204,6 +206,8 @@ fn a_drag_pans_a_zoomed_picture_by_as_much_as_the_hand_moved_and_a_double_click_
     for _ in 0..4 {
         key(cx, handle, "+");
     }
+    // MENDED to the new fact (b3409): a zoom that a key sets takes 150 ms to arrive, and a hand that takes hold sooner takes hold of the picture where it is on the way, so the clock goes on first.
+    glide::later(cx, handle, &view, 200);
     let before = said(cx, &view);
     assert!(before.contains("zoomed"), "{before:?}");
     let (x, y) = middle_of_area(cx, handle);
@@ -238,6 +242,8 @@ fn the_keys_of_the_sheet_zoom_fit_pan_and_close_and_a_key_with_command_on_it_is_
     key(cx, handle, "+");
     key(cx, handle, "+");
     key(cx, handle, "+");
+    // MENDED to the new fact (b3409): the zoom has arrived before an arrow pans (an arrow in the middle of a glide stops it where it is, which `glide` pins).
+    glide::later(cx, handle, &view, 200);
     let zoomed = said(cx, &view);
     // The arrows pan: left shows more of the left, so the picture goes right.
     key(cx, handle, "left");
