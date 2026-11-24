@@ -613,16 +613,33 @@ fn status_line(limits: &Limits) -> String {
     [part("5h", limits.five_hour), part("7d", limits.week)].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ")
 }
 
+/// The profile of Cursio's store (`accounts`) that a Claude Code runs on, from the `CLAUDE_CONFIG_DIR` it was begun with (`config_dir`, which it hands on to the command of its status
+/// line): the folder of a profile that the store has, however the variable names it (a link, a closing separator, the letters of a path on Windows: both are looked up on disk). A
+/// Thread begins its Claude Code with that variable and keeps its limits in that folder (`acp::engine` `learn_allowance`); a Claude Code that a person runs in a Terminal pane on a
+/// profile has the same variable, and this is how its status line finds the same folder (b3797). A folder that is no profile of the store (the person's own, or none: Claude Code on its
+/// own login) is no account of the page of the accounts, and nothing is written into it.
+pub(crate) fn account_of(accounts: &Path, config_dir: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    let given = PathBuf::from(config_dir.filter(|dir| !dir.is_empty())?);
+    let name = crate::accounts::valid_profile_name(given.file_name()?.to_str()?).ok()?;
+    let profile = crate::accounts::profile_dir_in(accounts, Product::Claude, name);
+    (fs::canonicalize(&given).ok()? == fs::canonicalize(&profile).ok()?).then_some(profile)
+}
+
 /// What `cursio statusline` prints for what Claude Code gave it on standard input: what it says of the limits is kept
-/// (in `usage`), and then what the user's own status line prints when they had one (it is run with the same input, and
+/// (in `usage`, and in the folder of the account that Claude Code runs on, when it runs on one of the store's: `account_of`),
+/// and then what the user's own status line prints when they had one (it is run with the same input, and
 /// what it printed is passed on as it was), or else one short line of the limits. Whatever goes wrong, nothing is
 /// printed and nothing is raised: this is run by Claude Code, whose status line it must not spoil.
-pub fn statusline(input: &[u8], usage: &Path, now: i64) -> Vec<u8> {
+pub fn statusline(input: &[u8], usage: &Path, account: Option<&Path>, now: i64) -> Vec<u8> {
     // What a Windows program pipes in can begin with the mark of a UTF-8 file, which is no JSON: it is taken off, as the hook takes it off (`hooks::read_report`).
     let input = crate::os_fs::without_mark(input);
     let told = parse_claude_statusline(&String::from_utf8_lossy(input)).map(|limits| Limits { seen_at: now, ..limits });
     if let Some(told) = &told {
         let _ = save_claude(usage, told, now);
+        // The page of the accounts reads the bars of an account from its own folder (`accounts::probe_profile_limits`), where a Thread puts them too.
+        if let Some(account) = account {
+            let _ = save_claude(account, told, now);
+        }
     }
     if let Some(printed) = original_command(usage).and_then(|command| run_original(&command, input)) {
         return printed;
@@ -642,7 +659,10 @@ pub fn statusline_command() -> i32 {
     if !std::io::stdin().is_terminal() {
         let _ = std::io::stdin().take(1 << 20).read_to_end(&mut input);
     }
-    let printed = statusline(&input, &usage_dir(), now());
+    // The account is in the environment that Claude Code gave the command (`CLAUDE_CONFIG_DIR`): this is where a Terminal pane's run had lost it, with only the one folder for everything told.
+    let config_dir = crate::accounts::env_var(Product::Claude).and_then(std::env::var_os);
+    let account = account_of(&crate::accounts::accounts_dir(), config_dir);
+    let printed = statusline(&input, &usage_dir(), account.as_deref(), now());
     let mut out = std::io::stdout();
     let _ = out.write_all(&printed).and_then(|()| out.flush());
     0
@@ -1448,7 +1468,7 @@ mod tests {
     #[test]
     fn with_no_status_line_of_the_users_it_prints_one_short_line_and_keeps_what_it_was_told() {
         let dir = folder("line");
-        let printed = statusline(TOLD.as_bytes(), &dir, NOW);
+        let printed = statusline(TOLD.as_bytes(), &dir, None, NOW);
         assert_eq!(String::from_utf8(printed).unwrap(), "5h 23% \u{b7} 7d 41%");
         let kept = read_saved(&dir.join(CLAUDE_FILE)).unwrap();
         assert_eq!(kept.seen_at, NOW);
@@ -1461,7 +1481,7 @@ mod tests {
         // Nothing is left beside it.
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
         // A message with no limits prints nothing, and leaves what is known alone.
-        assert!(statusline(br#"{"session_id":"s"}"#, &dir, NOW + 60).is_empty());
+        assert!(statusline(br#"{"session_id":"s"}"#, &dir, None, NOW + 60).is_empty());
         assert_eq!(read_saved(&dir.join(CLAUDE_FILE)).unwrap().seen_at, NOW);
         let _ = fs::remove_dir_all(&dir);
     }
@@ -1469,23 +1489,55 @@ mod tests {
     #[test]
     fn whatever_goes_wrong_it_prints_nothing_and_raises_nothing() {
         let dir = folder("wrong");
-        assert!(statusline(b"", &dir, NOW).is_empty());
-        assert!(statusline(b"\xff\xfe not json", &dir, NOW).is_empty());
-        assert!(statusline(b"{\"rate_limits\": 4}", &dir, NOW).is_empty());
+        assert!(statusline(b"", &dir, None, NOW).is_empty());
+        assert!(statusline(b"\xff\xfe not json", &dir, None, NOW).is_empty());
+        assert!(statusline(b"{\"rate_limits\": 4}", &dir, None, NOW).is_empty());
         assert!(!dir.join(CLAUDE_FILE).exists(), "nothing was told, so nothing is kept");
         // A place that cannot be written: the line is still printed.
         let file = dir.join("a-file");
         fs::write(&file, "x").unwrap();
-        let printed = statusline(TOLD.as_bytes(), &file.join("under"), NOW);
+        let printed = statusline(TOLD.as_bytes(), &file.join("under"), None, NOW);
         assert_eq!(String::from_utf8(printed).unwrap(), "5h 23% \u{b7} 7d 41%");
         // A user's status line that is not a command is not run, nor is one that is Cursio's own (it would be a loop).
         fs::write(dir.join(ORIGINAL_FILE), r#"{"type":"static","command":"echo no"}"#).unwrap();
-        assert_eq!(String::from_utf8(statusline(TOLD.as_bytes(), &dir, NOW)).unwrap(), "5h 23% \u{b7} 7d 41%");
+        assert_eq!(String::from_utf8(statusline(TOLD.as_bytes(), &dir, None, NOW)).unwrap(), "5h 23% \u{b7} 7d 41%");
         fs::write(dir.join(ORIGINAL_FILE), r#"{"type":"command","command":"'/Applications/Cursio.app/Contents/MacOS/cursio' statusline"}"#).unwrap();
-        assert_eq!(String::from_utf8(statusline(TOLD.as_bytes(), &dir, NOW)).unwrap(), "5h 23% \u{b7} 7d 41%");
+        assert_eq!(String::from_utf8(statusline(TOLD.as_bytes(), &dir, None, NOW)).unwrap(), "5h 23% \u{b7} 7d 41%");
         fs::write(dir.join(ORIGINAL_FILE), "{ not json").unwrap();
-        assert_eq!(String::from_utf8(statusline(TOLD.as_bytes(), &dir, NOW)).unwrap(), "5h 23% \u{b7} 7d 41%");
+        assert_eq!(String::from_utf8(statusline(TOLD.as_bytes(), &dir, None, NOW)).unwrap(), "5h 23% \u{b7} 7d 41%");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A Claude Code that a person runs in a Terminal pane on a profile of the store has `CLAUDE_CONFIG_DIR` set to the profile's folder, and its status line is run with it (b3797): what it tells
+    /// reaches that folder as well as the shared one, which is where the page of the accounts reads the bars of an account from. Before, the command wrote the shared folder alone, and the
+    /// account of a Terminal pane had no bars until a Thread ran on it. The report is a stand-in's (the words Claude Code writes on the standard input of the command), never a real run.
+    #[test]
+    fn a_status_line_run_on_a_profile_of_the_store_gives_that_account_its_bars() {
+        let store = folder("account-store");
+        let work = crate::accounts::add_in(&store, Product::Claude, "work", NOW).unwrap();
+        crate::accounts::add_in(&store, Product::Claude, "spare", NOW).unwrap();
+        let usage = store.join("usage");
+        // The variable as a person's shell has it, with a separator at the end: the same folder.
+        let account = account_of(&store, Some(format!("{}{}", work.dir.display(), std::path::MAIN_SEPARATOR).into()));
+        assert_eq!(account.as_deref(), Some(work.dir.as_path()), "the folder of a profile is the account");
+        let printed = statusline(TOLD.as_bytes(), &usage, account.as_deref(), NOW);
+        assert_eq!(String::from_utf8(printed).unwrap(), "5h 23% \u{b7} 7d 41%", "what is printed does not change");
+        let bars = |name: &str| {
+            let listed = crate::accounts::list_in(&store, Some(Product::Claude), NOW);
+            listed.iter().find(|item| item.profile == name).map(|item| (item.five_hour_pct, item.seven_day_pct))
+        };
+        assert_eq!(bars("work"), Some((Some(24), Some(41))), "the account that the status line ran on has its bars");
+        assert_eq!(bars("spare"), Some((None, None)), "another account has none that it was not told");
+        assert!(read_saved(&usage.join(CLAUDE_FILE)).is_some(), "the shared folder has it still");
+        // A folder that is no profile of the store is no account, and none is written into it: the person's own, one that the store has not, none at all, nothing said.
+        let own = folder("account-own");
+        for given in [Some(own.clone().into_os_string()), Some(store.join("claude").join("gone").into_os_string()), Some(std::ffi::OsString::new()), None] {
+            assert_eq!(account_of(&store, given.clone()), None, "{given:?} is no account of the store");
+        }
+        statusline(TOLD.as_bytes(), &usage, account_of(&store, Some(own.clone().into_os_string())).as_deref(), NOW);
+        assert_eq!(fs::read_dir(&own).unwrap().count(), 0, "nothing is written into a folder that is the person's own");
+        let _ = fs::remove_dir_all(&store);
+        let _ = fs::remove_dir_all(&own);
     }
 
     /// What Windows PowerShell 5.1 pipes to a program (`$report | cursio statusline`, the way a person tries the line by hand) begins with the three bytes of the mark of a
@@ -1497,7 +1549,7 @@ mod tests {
         let dir = folder("marked");
         let mut piped = b"\xEF\xBB\xBF".to_vec();
         piped.extend_from_slice(TOLD.as_bytes());
-        let printed = statusline(&piped, &dir, NOW);
+        let printed = statusline(&piped, &dir, None, NOW);
         assert_eq!(String::from_utf8(printed).unwrap(), "5h 23% \u{b7} 7d 41%", "a report with the mark in front says its limits");
         let kept = read_saved(&dir.join(CLAUDE_FILE)).expect("what it said is kept");
         assert_eq!((kept.five_hour, kept.week), (Some(Window { used: 23.9, resets_at: 1_790_003_600 }), Some(Window { used: 41.2, resets_at: 1_790_400_000 })));
@@ -1515,17 +1567,17 @@ mod tests {
         fs::write(&script, "input=$(cat)\nprintf '\\033[1mmine\\033[0m <%s> %s' \"$input\" \"$1\"\n").unwrap();
         let original = json!({ "type": "command", "command": format!("sh {} arg", script.display()), "padding": 2 });
         fs::write(dir.join(ORIGINAL_FILE), original.to_string()).unwrap();
-        let printed = statusline(TOLD.as_bytes(), &dir, NOW);
+        let printed = statusline(TOLD.as_bytes(), &dir, None, NOW);
         assert_eq!(String::from_utf8(printed).unwrap(), format!("\u{1b}[1mmine\u{1b}[0m <{TOLD}> arg"));
         // What it was told was kept all the same.
         assert!(read_saved(&dir.join(CLAUDE_FILE)).is_some());
         // Its failing is its own: what it printed before is what is passed on, and nothing is raised.
         fs::write(&script, "printf 'partial'\nexit 3\n").unwrap();
-        assert_eq!(statusline(TOLD.as_bytes(), &dir, NOW), b"partial");
+        assert_eq!(statusline(TOLD.as_bytes(), &dir, None, NOW), b"partial");
         // A command that prints before it has read what it was given does not stop us writing to it (a big input).
         let big = format!(r#"{{"pad":"{}","rate_limits":{{"five_hour":{{"used_percentage":1,"resets_at":1790003600}}}}}}"#, "y".repeat(300_000));
         fs::write(&script, "printf 'quick'\n").unwrap();
-        assert_eq!(statusline(big.as_bytes(), &dir, NOW), b"quick");
+        assert_eq!(statusline(big.as_bytes(), &dir, None, NOW), b"quick");
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1537,14 +1589,14 @@ mod tests {
         let dir = folder("original-windows");
         let command = |script: &str| json!({ "type": "command", "command": format!("powershell.exe -NoProfile -NonInteractive -Command \"{script}\""), "padding": 2 });
         fs::write(dir.join(ORIGINAL_FILE), command("[Console]::Out.Write('<' + [Console]::In.ReadToEnd() + '> arg')").to_string()).unwrap();
-        let printed = statusline(TOLD.as_bytes(), &dir, NOW);
+        let printed = statusline(TOLD.as_bytes(), &dir, None, NOW);
         assert_eq!(String::from_utf8(printed).unwrap(), format!("<{TOLD}> arg"));
         assert!(read_saved(&dir.join(CLAUDE_FILE)).is_some(), "what it was told was kept all the same");
         fs::write(dir.join(ORIGINAL_FILE), command("[Console]::Out.Write('partial'); exit 3").to_string()).unwrap();
-        assert_eq!(statusline(TOLD.as_bytes(), &dir, NOW), b"partial");
+        assert_eq!(statusline(TOLD.as_bytes(), &dir, None, NOW), b"partial");
         let big = format!(r#"{{"pad":"{}","rate_limits":{{"five_hour":{{"used_percentage":1,"resets_at":1790003600}}}}}}"#, "y".repeat(300_000));
         fs::write(dir.join(ORIGINAL_FILE), command("[Console]::Out.Write('quick')").to_string()).unwrap();
-        assert_eq!(statusline(big.as_bytes(), &dir, NOW), b"quick");
+        assert_eq!(statusline(big.as_bytes(), &dir, None, NOW), b"quick");
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1555,7 +1607,7 @@ mod tests {
         let best = (0..8)
             .map(|_| {
                 let begun = Instant::now();
-                let printed = statusline(TOLD.as_bytes(), &dir, NOW);
+                let printed = statusline(TOLD.as_bytes(), &dir, None, NOW);
                 assert!(!printed.is_empty());
                 begun.elapsed()
             })
