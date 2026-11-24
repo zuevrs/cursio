@@ -509,6 +509,12 @@ impl Workspace {
     pub(super) fn hook_facts(&self, carried: u64, at: usize, cx: &gpui_kit::App) -> Option<Facts> {
         let from = self.tabs.iter().position(|tab| tab.id == carried)?;
         let row = self.tabs.get(at)?;
+        // Tabs carried together as a block only move (`block_of`): no agent of theirs is added under a Manager, and the place of the block is no one tab's, so every drop beside a row is
+        // a move (`from` is no place of the list for `hook_of`'s `landing`) and a row of the block itself is the block's own.
+        if self.block_of(carried).len() > 1 {
+            let itself = self.block_of(carried).contains(&row.id);
+            return Some(Facts { from: usize::MAX, at, itself, carried_agent: false, target: Target::Other, block: None });
+        }
         let child = self.tabs[from].focused;
         let carried_agent = self.has_agent(child, cx);
         let itself = from == at;
@@ -546,7 +552,7 @@ impl Workspace {
         let Some(carry) = self.sidebar.carry.as_ref() else { return looks };
         let Some(from) = self.tabs.iter().position(|tab| tab.id == carry.tab) else { return looks };
         let child = self.tabs[from].focused;
-        if self.has_agent(child, cx) {
+        if self.has_agent(child, cx) && self.block_of(carry.tab).len() == 1 {
             for (ix, row) in self.tabs.iter().enumerate() {
                 let takes = ix != from && self.lead_in(row).is_some_and(|lead| self.hook_block(child, lead, cx).is_none());
                 if takes {
@@ -597,10 +603,10 @@ impl Workspace {
         match hook {
             None => self.drop_tab_on(carried.id, ix, cx),
             Some(Hook::Idle) => {}
+            // Where the hole of the list stood beside the row is where the tab goes (`list_gap.rs`); with no hole the row's own half says it, as the line did.
             Some(Hook::Move { after } | Hook::Holds { after, .. } | Hook::HoldsMake { after, .. }) => {
-                if let Some(from) = self.tabs.iter().position(|tab| tab.id == carried.id) {
-                    self.drop_tab_on(carried.id, landing(from, ix, after).min(self.tabs.len().saturating_sub(1)), cx);
-                }
+                let after = over.and_then(|over| self.hole_side(over.tab)).unwrap_or(after);
+                self.drop_move(carried.id, ix, after, cx)
             }
             Some(Hook::Takes(manager, _)) => self.hook_adopt(carried.id, manager, false, cx),
             Some(Hook::Makes(plain, _)) => self.hook_make(carried.id, plain, cx),

@@ -1458,6 +1458,25 @@ mod chrome_head_room_tests;
 // A tab that is carried is held with the strip as it is while it is carried, a window made narrower in between included (b3873).
 #[cfg(all(test, feature = "offscreen"))]
 mod strip_ghost_follows_tests;
+// The menu of a computer's heading in the list: try again, ssh by hand, edit, remove (`b3339`).
+mod computer_menu;
+// Which rows a computer's menu has by how the computer stands: no window, no frame (`b3339`).
+#[cfg(test)]
+mod computer_menu_tests;
+// The menu in a window: the right press on a heading, its rows, and what each one asks for (`b3339`).
+#[cfg(all(test, feature = "offscreen"))]
+mod computer_menu_window_tests;
+// The hole that the list opens for the tabs that are carried: the rows in their working order while they are in the air (`b3346`).
+mod list_gap;
+// Where the hole stands and how it moves: no window, no frame (`b3346`).
+#[cfg(test)]
+mod list_gap_tests;
+// The hole in a window: a tab carried over the list, what the rows do and where a drop lands (`b3346`).
+#[cfg(all(test, feature = "offscreen"))]
+mod list_gap_window_tests;
+// The tabs that are carried as one block over the strip: the one gap, the drop, the choice that stays (`b3347`).
+#[cfg(all(test, feature = "offscreen"))]
+mod block_drag_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

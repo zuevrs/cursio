@@ -724,8 +724,14 @@ impl Workspace {
             let pinned: Vec<bool> = self.tabs.iter().map(|tab| tab.pinned).collect();
             tabs::grouped_order_pinned(&pinned, &projects)
         };
-        if order.iter().enumerate().all(|(now, was)| now == *was) {
-            return;
+        self.reorder_tabs(&order, cx);
+    }
+
+    /// The tabs stand in `order` (the old place of each, in the new order), and the tab in front stays in front. Whether anything moved: an order that is the one they have
+    /// (or that is not one of all of them) changes nothing.
+    pub(super) fn reorder_tabs(&mut self, order: &[usize], cx: &mut Context<Self>) -> bool {
+        if order.len() != self.tabs.len() || order.iter().enumerate().all(|(now, was)| now == *was) {
+            return false;
         }
         let front = self.tabs.get(self.active).map(|tab| tab.id);
         let mut old: Vec<Option<Tab>> = std::mem::take(&mut self.tabs).into_iter().map(Some).collect();
@@ -734,6 +740,7 @@ impl Workspace {
         self.scroll_to_tab(self.active);
         self.touch(cx);
         cx.notify();
+        true
     }
 
     /// Carries the tab with this id to the place `to`; the one in front stays
@@ -804,28 +811,88 @@ impl Workspace {
     /// A tab carried onto the tab at `to`: it goes there, and among the tabs of another project it is pinned to
     /// that one (carried back to its own, or to tabs that are in none, it is let go of).
     pub(super) fn drop_tab_on(&mut self, id: u64, to: usize, cx: &mut Context<Self>) {
+        let block = self.block_of(id);
+        if block.len() > 1 {
+            // The chip at `to` is passed on the way: a block carried forward stands after it, one carried back before it (`tabs::others_before`).
+            if let Some(from) = self.tabs.iter().position(|tab| tab.id == id) {
+                self.drop_block_among(&block, to + usize::from(to > from), to, cx);
+            }
+            return;
+        }
+        self.drop_tab_among(id, to, to, cx);
+    }
+
+    /// The tabs that are carried with the tab `id`: when it is one of the chosen tabs (`tab_select.rs`), every chosen tab of its kind (the pinned with the pinned, the others with the
+    /// others, so that the block stays among its own kind), in the order they stand in; any other tab goes alone. A drag does not let the choice go, so what is carried is the
+    /// choice as it was when the tab was taken up.
+    pub(super) fn block_of(&self, id: u64) -> Vec<u64> {
+        let Some(kind) = self.tabs.iter().find(|tab| tab.id == id).map(|tab| tab.pinned).filter(|_| self.chosen.has(id)) else {
+            return vec![id];
+        };
+        let block: Vec<u64> = self.tabs.iter().filter(|tab| tab.pinned == kind && self.chosen.has(tab.id)).map(|tab| tab.id).collect();
+        if block.len() > 1 { block } else { vec![id] }
+    }
+
+    /// What the ghost of the tab `id` says while it is carried: its name, and `+2` after it when two more go with it as a block (a number, so there is no word to translate).
+    pub(super) fn carried_label(&self, id: u64, name: &str) -> SharedString {
+        match self.block_of(id).len() {
+            1 => SharedString::from(name.to_string()),
+            more => SharedString::from(format!("{name} +{}", more - 1)),
+        }
+    }
+
+    /// The tabs of `block` (their ids) carried together to the boundary `boundary` (the line before the tab at that place, `tabs::others_before`) among the tabs of the row at
+    /// `among`: they stand there together in the order they had, and each joins the group of that row as a tab carried alone does (`kept_after_drop`).
+    pub(super) fn drop_block_among(&mut self, block: &[u64], boundary: usize, among: usize, cx: &mut Context<Self>) {
+        let places: Vec<usize> = self.tabs.iter().enumerate().filter(|(_, tab)| block.contains(&tab.id)).map(|(at, _)| at).collect();
+        if places.is_empty() {
+            return;
+        }
+        let kept: Vec<(u64, Option<PathBuf>)> = places.iter().map(|at| (self.tabs[*at].id, self.kept_after_drop(*at, among))).collect();
+        let flags: Vec<bool> = self.tabs.iter().map(|tab| tab.pinned).collect();
+        let at = tabs::block_at(&flags, &places, boundary);
+        self.reorder_tabs(&tabs::block_order(self.tabs.len(), &places, at), cx);
+        for (id, pin) in kept {
+            self.set_kept_with(id, pin, cx);
+        }
+    }
+
+    /// The project that the tab at `from` is kept with once it is carried to a place among the tabs of the row at `among`: that row's group, and none when it is carried back
+    /// to its own project or among tabs that are in none.
+    fn kept_after_drop(&self, from: usize, among: usize) -> Option<PathBuf> {
+        let carried = &self.tabs[from];
+        let natural = self.tab_project(carried).map(|found| found.root.as_path());
+        let target = self.tabs.get(among).and_then(|tab| self.tab_group(tab));
+        // Carried among the other kind of tab (a pinned one among the rest, or the reverse) it only moves: it
+        // cannot stand there, so it does not join that project.
+        if self.tabs.get(among).is_some_and(|other| other.pinned != carried.pinned) {
+            carried.kept_with.clone()
+        } else {
+            tabs::pin_after_drop(carried.kept_with.as_deref(), natural, target)
+        }
+    }
+
+    /// A tab carried to the place `to` among the tabs of the row at `among`: the group it joins is that row's, which is the group of the hole that was drawn there (`list_gap.rs`),
+    /// and not that of whichever tab the place `to` has been left beside (the first row of a group has the last one of the group above it there).
+    pub(super) fn drop_tab_among(&mut self, id: u64, to: usize, among: usize, cx: &mut Context<Self>) {
         let Some(from) = self.tabs.iter().position(|tab| tab.id == id) else {
             return;
         };
-        let pin = {
-            let carried = &self.tabs[from];
-            let natural = self.tab_project(carried).map(|found| found.root.as_path());
-            let target = self.tabs.get(to).and_then(|tab| self.tab_group(tab));
-            // Carried among the other kind of tab (a pinned one among the rest, or the reverse) it only moves: it
-            // cannot stand there, so it does not join that project.
-            if self.tabs.get(to).is_some_and(|other| other.pinned != carried.pinned) {
-                carried.kept_with.clone()
-            } else {
-                tabs::pin_after_drop(carried.kept_with.as_deref(), natural, target)
-            }
-        };
+        let pin = self.kept_after_drop(from, among);
         self.move_tab(id, to, cx);
         self.set_kept_with(id, pin, cx);
     }
 
+    /// A tab carried onto the chip of a project's folded tabs, or the tabs carried with it as a block: they join the folded tabs, after the last of them, pinned to the project.
+    pub(super) fn drop_tab_on_project(&mut self, id: u64, root: &Path, cx: &mut Context<Self>) {
+        for tab in self.block_of(id) {
+            self.drop_one_on_project(tab, root, cx);
+        }
+    }
+
     /// A tab carried onto the chip of a project's folded tabs: it joins them, after the last of them, pinned to
     /// the project.
-    pub(super) fn drop_tab_on_project(&mut self, id: u64, root: &Path, cx: &mut Context<Self>) {
+    fn drop_one_on_project(&mut self, id: u64, root: &Path, cx: &mut Context<Self>) {
         let Some(from) = self.tabs.iter().position(|tab| tab.id == id) else {
             return;
         };
