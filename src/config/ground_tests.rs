@@ -114,6 +114,7 @@ fn a_file_that_says_nothing_gives_the_selection_the_looks_own_square_one() {
     for config in [Config::default(), Config::parse("").unwrap(), Config::parse("[terminal]\nscrollback = 500\n").unwrap()] {
         assert!(!config.terminal.selection_round);
         assert_eq!((config.terminal.selection_bg, config.terminal.selection_fg), (None, None));
+        assert!(!config.terminal.selection_reverse, "a selection is reversed only where the file says so");
     }
 }
 
@@ -158,7 +159,7 @@ fn the_template_names_the_selection_keys_in_the_table_of_the_pane_and_each_line_
     let at = |key: &str| TEMPLATE.lines().position(|line| line.starts_with(key)).unwrap();
     assert!(at("# padding_colour") < at("# selection_round") && at("# selection_round") < at("# selection_bg") && at("# selection_bg") < at("# selection_fg"));
     assert!(at("# selection_fg") < at("# [window]"));
-    for key in ["selection_round", "selection_bg", "selection_fg"] {
+    for key in ["selection_round", "selection_bg", "selection_fg", "selection_reverse"] {
         let line = TEMPLATE.lines().find(|line| line.starts_with(&format!("# {key} = "))).unwrap_or_else(|| panic!("the template has no line for {key}"));
         assert!(Config::parse(&format!("[terminal]\n{}\n", &line[2..])).is_ok(), "{line}");
     }

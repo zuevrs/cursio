@@ -124,3 +124,36 @@ fn the_sentence_of_the_round_row_is_one_short_line_and_a_search_for_the_selectio
         assert!(hits.iter().any(|(page, found, _)| *page == Page::Terminal && *found == title), "searching for {query:?} finds {title:?} on Terminal: {hits:?}");
     }
 }
+
+#[gpui_kit::test]
+fn a_press_on_the_reversed_selection_row_picks_its_key_and_a_search_for_reverse_video_finds_it(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
+    let (picked, _listening) = listen(cx, &view);
+    let boxes = drawn(cx, handle);
+    for name in ["selection-reverse", "settings-row-reversed-selection"] {
+        assert!(boxes.has(name), "{name} is on the Terminal page; what is: {:?}", boxes.0.keys().filter(|name| name.contains("selection")).collect::<Vec<_>>());
+    }
+    into_view(cx, handle, &view, "selection-reverse");
+    click(cx, handle, "selection-reverse");
+    assert_eq!(*picked.borrow(), [Pick::SelectionReverse(true)], "a press on the switch of a row that is off turns it on");
+    assert!(!said(cx, &view).contains("reversed"), "nothing is reversed until the file says so: {}", said(cx, &view));
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.search.update(cx, |field, cx| field.clear(window, cx));
+            view.type_search("reverse video", window, cx);
+        })
+    })
+    .expect("the window is open");
+    drawn(cx, handle);
+    let hits = cx.update(|cx| view.read(cx).results_shown.clone());
+    assert!(hits.iter().any(|(page, found, _)| *page == Page::Terminal && *found == "Reversed selection"), "a search finds the row on Terminal: {hits:?}");
+}
+
+#[gpui_kit::test]
+fn a_file_that_reverses_the_selection_says_so_in_the_page_and_changes_nothing_else_it_says(cx: &mut TestAppContext) {
+    let config = Config::parse("[terminal]\nselection_round = true\nselection_reverse = true\n").unwrap();
+    let (_guard, _handle, view) = settings_window(cx, Page::Terminal, &config);
+    // The line that a script reads is the one it always was, and the key has a line of its own.
+    assert!(said(cx, &view).contains("selection: corners round, fill the look's own, text the cells' own\n"), "{}", said(cx, &view));
+    assert!(said(cx, &view).contains("selection: reversed\n"), "{}", said(cx, &view));
+}

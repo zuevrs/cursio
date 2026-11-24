@@ -434,6 +434,16 @@ pub const SWITCHES: &[Switch] = &[
         hand: Hand::Made,
     },
     Switch {
+        id: "selection-reverse",
+        page: Page::Terminal,
+        named: tr_const!("reversed selection"),
+        words: "selection reverse reversed invert swap colours colors cell text fill highlight selected",
+        on: |config| config.terminal.selection_reverse,
+        pick: Pick::SelectionReverse,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
         id: "autobalance-panes",
         page: Page::Terminal,
         named: "keeping panes even",

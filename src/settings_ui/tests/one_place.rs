@@ -76,6 +76,7 @@ fn the_switches() -> Vec<Switch> {
         boolean("smooth_resize", Pick::SmoothResize, |config| config.terminal.smooth_resize),
         boolean("extended_palette_dark", Pick::ExtendedPaletteDark, |config| config.terminal.extended_palette_for(true)),
         boolean("extended_palette_light", Pick::ExtendedPaletteLight, |config| config.terminal.extended_palette_for(false)),
+        boolean("selection_reverse", Pick::SelectionReverse, |config| config.terminal.selection_reverse),
         Switch {
             table: "terminal",
             key: "padding_colour",

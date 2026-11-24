@@ -180,6 +180,7 @@ terminal	-	Extended palette in dark themes
 terminal	-	Extended palette in light themes
 terminal	-	Use Display P3
 terminal	-	Round selection corners
+terminal	-	Reversed selection
 terminal	-	Selection colours
 terminal	-	Keep panes even
 terminal	-	Pane buttons at rest

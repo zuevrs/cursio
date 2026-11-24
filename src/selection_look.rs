@@ -1,9 +1,10 @@
-//! The look of a text selection: `[terminal] selection_round`, `selection_fg` and `selection_bg` (build108, t3).
+//! The look of a text selection: `[terminal] selection_round`, `selection_fg`, `selection_bg` (build108, t3) and `selection_reverse` (b3361).
 //!
 //! A selection is drawn as one fill for each run of selected cells on a row, under the text. With `selection_round` the corners of the whole
 //! figure are round: a run's top corners are round where no selected cell stands above them, and its bottom corners where none stands below
 //! (where one run meets a longer or a shorter one the corner is the inside of the figure's outline, and stays square). With `selection_bg` the
-//! fill is a colour of the person's own, and with `selection_fg` the selected text is.
+//! fill is a colour of the person's own, and with `selection_fg` the selected text is. With `selection_reverse` the colours are the cells' own,
+//! each cell reversed (`cell`): the fill is the colour of its text and the text is the colour it stands on, so a red word is selected in red.
 //!
 //! A colour that would not read is not used. The fill has to be told from the pane's ground at the floor of the theme's table
 //! (`SELECTION_LEAST`, "the selection on the terminal") and the words on it have to read at the floor of its row "text in the selection"
@@ -26,6 +27,8 @@ pub struct Keys {
     pub fill: Option<Hsla>,
     /// `selection_fg`: the colour of the selected text, as the person wrote it.
     pub text: Option<Hsla>,
+    /// `selection_reverse`: the cells' own colours, each reversed, for what the person did not give a colour to.
+    pub reverse: bool,
 }
 
 impl Keys {
@@ -35,7 +38,7 @@ impl Keys {
             let [red, green, blue] = colour.0;
             Hsla::from(rgb(u32::from(red) << 16 | u32::from(green) << 8 | u32::from(blue)))
         };
-        Keys { round: config.selection_round, fill: config.selection_bg.map(hsla), text: config.selection_fg.map(hsla) }
+        Keys { round: config.selection_round, fill: config.selection_bg.map(hsla), text: config.selection_fg.map(hsla), reverse: config.selection_reverse }
     }
 
     /// Whether the selection is drawn as the look has always drawn it (what the tests pin for a file that says nothing).
@@ -91,6 +94,17 @@ pub struct Verdict {
     pub fill_left_out: Option<LeftOut>,
     /// Why `selection_fg` is not used, when it was said and is not.
     pub text_left_out: Option<LeftOut>,
+    /// Whether the fill of a cell is the colour of its own text (`cell`): `selection_reverse` is on and the person gave no `selection_bg`.
+    pub reverse_fill: bool,
+    /// Whether the text of a selected cell is the colour that the cell stands on: `selection_reverse` is on and the person gave no `selection_fg`.
+    pub reverse_text: bool,
+}
+
+impl Verdict {
+    /// Whether a selected cell is looked at for its own colours (`cell`).
+    pub fn reverses(&self) -> bool {
+        self.reverse_fill || self.reverse_text
+    }
 }
 
 /// What a pane with these keys draws in this palette. Nothing said is the palette's own selection and the cells' own text.
@@ -98,7 +112,14 @@ pub fn verdict(keys: &Keys, palette: &TermPalette) -> Verdict {
     let own = palette.selection;
     let ground = to_hsla(palette.bg);
     let words = to_hsla(palette.fg);
-    let mut said = Verdict { fill: own, text: None, fill_left_out: None, text_left_out: None };
+    let mut said = Verdict {
+        fill: own,
+        text: None,
+        fill_left_out: None,
+        text_left_out: None,
+        reverse_fill: keys.reverse && keys.fill.is_none(),
+        reverse_text: keys.reverse && keys.text.is_none(),
+    };
     if let Some(person) = keys.fill {
         let under = over(person, ground);
         let on_pane = contrast(under, ground);
@@ -127,6 +148,32 @@ pub fn verdict(keys: &Keys, palette: &TermPalette) -> Verdict {
         }
     }
     said
+}
+
+/// What one selected cell is drawn with, as its fill and the colour of its text (none keeps the cell's own). `text` is the colour of the cell's text as it is drawn and
+/// `stands_on` is the colour behind it, the cell's own or the pane's where it has none. Where the selection is not reversed this is what `verdict` says for every cell.
+/// Where it is, the cell is reversed as reverse video draws it: the fill is the colour of its text and the text is the colour it stands on, so that a red word is selected in
+/// red and every colour that was in the selection is still in it. A part that the person gave a colour to is theirs and is not reversed. The pair has to read as the
+/// person's own colours do, the fill told from the pane's ground (`SELECTION_LEAST`) and the text read on the fill (`SELECTION_TEXT_LEAST`); a cell where it would not (dim
+/// text, a ground that is the colour of the text) has the look's own selection, so the selection is never lost on a cell.
+pub fn cell(said: &Verdict, palette: &TermPalette, text: Hsla, stands_on: Hsla) -> (Hsla, Option<Hsla>) {
+    let looks = (said.fill, said.text);
+    if !said.reverses() {
+        return looks;
+    }
+    let ground = to_hsla(palette.bg);
+    // A cell that is dim is drawn in less than its colour: the fill and the words are the colour itself.
+    let solid = |colour: Hsla| Hsla { a: 1.0, ..colour };
+    let fill = if said.reverse_fill { solid(text) } else { said.fill };
+    let under = over(fill, ground);
+    if contrast(under, ground) < SELECTION_LEAST {
+        return looks;
+    }
+    let words = if said.reverse_text { Some(solid(stands_on)) } else { said.text };
+    if contrast(words.unwrap_or_else(|| solid(text)), under) < SELECTION_TEXT_LEAST {
+        return looks;
+    }
+    (fill, words)
 }
 
 /// Which of the four corners of a run of selected cells `from..to` are round, as top left, top right, bottom right and bottom left: a top
@@ -370,5 +417,63 @@ mod tests {
             let said = verdict(&Keys::default(), &scheme.term);
             assert_eq!((said.fill, said.text), (scheme.term.selection, None), "{}: its letters keep their own colours", scheme.id);
         }
+    }
+
+    #[test]
+    fn a_reversed_selection_fills_a_cell_with_the_colour_of_its_text_and_reads_in_the_colour_it_stands_on() {
+        let keys = Keys { reverse: true, ..Keys::default() };
+        // The plain cell of every look, its text on its ground, is swapped whole: the fill is the text's colour and the words are the ground's.
+        for scheme in crate::theme::schemes::all() {
+            let (text, ground) = (to_hsla(scheme.term.fg), to_hsla(scheme.term.bg));
+            let said = verdict(&keys, &scheme.term);
+            assert!(said.reverse_fill && said.reverse_text && said.reverses(), "{}", scheme.id);
+            assert_eq!(cell(&said, &scheme.term, text, ground), (text, Some(ground)), "{}: the text's colour is the fill, the ground is the text", scheme.id);
+        }
+        // A yellow word on the ground of a dark look is selected in yellow, and a dim one is the colour it is at its full strength.
+        let dark = palette(Appearance::Dark);
+        let said = verdict(&keys, &dark);
+        let yellow = colour(0xf0c83c);
+        assert_eq!(cell(&said, &dark, yellow, to_hsla(dark.bg)), (yellow, Some(to_hsla(dark.bg))));
+        assert_eq!(cell(&said, &dark, yellow.opacity(0.62), to_hsla(dark.bg)).0, yellow, "a dimmed word is not a dimmed fill");
+    }
+
+    #[test]
+    fn a_cell_that_reversed_would_not_read_has_the_looks_own_selection_and_is_never_lost() {
+        let dark = palette(Appearance::Dark);
+        let said = verdict(&Keys { reverse: true, ..Keys::default() }, &dark);
+        let looks = (dark.selection, None);
+        // Text the colour of the pane: the fill could not be told from it.
+        assert_eq!(cell(&said, &dark, to_hsla(dark.bg), to_hsla(dark.bg)), looks, "text that is the pane's colour");
+        // Text that stands on a colour like its own: the words could not be read on the fill.
+        assert_eq!(cell(&said, &dark, colour(0x808080), colour(0x909090)), looks, "a grey word on a grey ground");
+    }
+
+    #[test]
+    fn a_colour_the_person_gave_is_kept_for_its_part_and_the_other_part_is_reversed_where_it_reads() {
+        let dark = palette(Appearance::Dark);
+        let blue = colour(0x264f78);
+        let said = verdict(&Keys { reverse: true, fill: Some(blue), ..Keys::default() }, &dark);
+        assert_eq!((said.reverse_fill, said.reverse_text, said.fill), (false, true, blue), "the fill is theirs; only the text is reversed");
+        // A pale ground reads on the blue and is the text; the ground of the pane is too dark to read on it, so the cell's own text stays.
+        assert_eq!(cell(&said, &dark, colour(0x303030), colour(0xf0f0f0)), (blue, Some(colour(0xf0f0f0))));
+        assert_eq!(cell(&said, &dark, colour(0xd0d0d0), to_hsla(dark.bg)), (blue, None));
+        // Their text colour is kept as well: with both given, nothing is reversed and every cell is as `verdict` says.
+        let both = verdict(&Keys { reverse: true, fill: Some(blue), text: Some(colour(0xffffff)), ..Keys::default() }, &dark);
+        assert!(!both.reverses());
+        assert_eq!(cell(&both, &dark, colour(0x303030), colour(0xf0f0f0)), (both.fill, both.text));
+    }
+
+    #[test]
+    fn nothing_is_reversed_unless_the_file_says_so_and_the_key_is_read_from_it() {
+        use crate::config::Config;
+        for scheme in crate::theme::schemes::all() {
+            let said = verdict(&Keys::default(), &scheme.term);
+            assert!(!said.reverses(), "{}", scheme.id);
+            assert_eq!(cell(&said, &scheme.term, to_hsla(scheme.term.fg), to_hsla(scheme.term.bg)), (scheme.term.selection, None), "{}: the look's own", scheme.id);
+        }
+        assert!(!Keys::of(&Config::default().terminal).reverse && !Keys::of(&Config::parse("").unwrap().terminal).reverse);
+        let keys = Keys::of(&Config::parse("[terminal]\nselection_reverse = true\n").unwrap().terminal);
+        assert!(keys.reverse && !keys.is_own(), "{keys:?}");
+        assert!(Config::parse("[terminal]\nselection_reverse = \"yes\"\n").is_err(), "a word is not a yes");
     }
 }

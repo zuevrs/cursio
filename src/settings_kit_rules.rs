@@ -104,7 +104,7 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     // of the text size, and a group of keys that runs over eight is a list to scan, not a card to count.
     ("Shortcuts", "Look", 0, KEYS_TO_SCAN),
     ("Shortcuts", "no head, from Restore all defaults", 1, "the act after the last group of keys, alone and with no word over it: the Shortcuts page's own item"),
-    ("Terminal", "Selection", 1, "one row and a block of colours under its head: the Terminal page's own item"),
+    // Mended to the new fact (b3361): the row `Reversed selection` is the second row of the card under `Selection`, which is a card that is right with two rows, so its line is out.
     // Mended to the new fact (b3494, b3497): the rows `Font style` (a face of the family by name) and `Force bold and italic styles` are the ninth and the tenth of the card `Terminal font`
     // (Family, Size, Line height, Ligatures, Weight, Cell width, Thicker text and Thinner text were eight). The card is to be cut into two when the page is looked at, and the exception says so until then.
     // Mended again to the new fact (b3496): the row `Bold and italic` (key `font.bold_italic`) stands after `Thinner text` too, with the rows of the weight: eleven rows of the card `Terminal font`.

@@ -101,8 +101,9 @@ pub struct Layout {
     rects: Vec<(Bounds<Pixels>, Hsla)>,
     /// What `padding_colour = "extend"` paints into the band round the cells: outside the box of the cells, so before the mask that keeps the rest in it.
     band: Vec<(Bounds<Pixels>, Hsla)>,
-    /// The runs of selected cells on a row, each with which of its corners are round (all square unless `selection_round`).
-    selection: Vec<(Bounds<Pixels>, [bool; 4])>,
+    /// The runs of selected cells on a row, each with which of its corners are round (all square unless `selection_round`) and the colour of its fill: the
+    /// same in every run unless the selection is reversed, where a run is the cells of one colour (`selection_look::cell`).
+    selection: Vec<(Bounds<Pixels>, [bool; 4], Hsla)>,
     selection_color: Hsla,
     /// How round a round corner is.
     selection_radius: Pixels,
@@ -360,6 +361,9 @@ struct RowBuild {
     key: Option<StyleKey>,
     bg: Vec<Option<Hsla>>,
     selected: Vec<bool>,
+    /// The fill of each selected cell where the selection is reversed (`selection_look::cell`); empty otherwise, so that a pane that is not asked for it
+    /// makes nothing. A cell that has none is filled with the verdict's own.
+    fills: Vec<Option<Hsla>>,
     /// Which of the four faces each run is in.
     kinds: Vec<u8>,
     /// Which of the two spellings of the font's features the last run has: neighbouring runs alternate, which is what
@@ -382,6 +386,7 @@ impl RowBuild {
             key: None,
             bg: vec![None; cols],
             selected: vec![false; cols],
+            fills: Vec::new(),
             kinds: Vec::new(),
             parity: false,
             chars: Vec::with_capacity(cols),
@@ -530,6 +535,8 @@ impl Element for TerminalElement {
             (keys.round, crate::selection_look::verdict(&keys, &palette))
         };
         let selection_text = verdict.text;
+        // `selection_reverse`: each selected cell is looked at for its own colours (`selection_look::cell`).
+        let reversing = verdict.reverses();
         #[cfg(test)]
         let mut text_changed = 0usize;
 
@@ -788,14 +795,31 @@ impl Element for TerminalElement {
 
                 // The colour that the person gave selected text, held to the fill (`selection_look::verdict`). A wide character is selected whole,
                 // so it has the colour when its second cell is the one that the selection reaches.
-                if let Some(text) = selection_text {
+                if selection_text.is_some() || reversing {
                     let spacer = flags.contains(Flags::WIDE_CHAR)
                         && selection.is_some_and(|range| range.contains(GridPoint::new(indexed.point.line, Column(col + 1))));
                     if build.selected[col] || spacer {
-                        fg = text;
-                        #[cfg(test)]
-                        {
-                            text_changed += 1;
+                        // A reversed selection (`selection_reverse`) looks at the cell itself: its fill is the colour of the cell's text and its text is the colour
+                        // it stands on, where the pair reads. The second cell of a wide character has the fill of the first, which is the cell that has the colours.
+                        let text = if reversing && !flags.contains(Flags::WIDE_CHAR_SPACER) {
+                            let (fill, text) = crate::selection_look::cell(&verdict, &palette, fg, build.bg[col].unwrap_or(default_bg));
+                            if build.fills.is_empty() {
+                                build.fills = vec![None; cols];
+                            }
+                            build.fills[col] = Some(fill);
+                            if flags.contains(Flags::WIDE_CHAR) && col + 1 < cols {
+                                build.fills[col + 1] = Some(fill);
+                            }
+                            text
+                        } else {
+                            selection_text
+                        };
+                        if let Some(text) = text {
+                            fg = text;
+                            #[cfg(test)]
+                            {
+                                text_changed += 1;
+                            }
                         }
                     }
                 }
@@ -969,10 +993,21 @@ impl Element for TerminalElement {
             };
             merge_runs(&selected, |start, end, _| {
                 let corners = if round { crate::selection_look::round_corners(above, below, start, end) } else { [false; 4] };
-                selection_rects.push((
-                    Bounds::new(cell_at(row, start), size(px((end - start) as f32 * cell_w), px(cell_h))),
-                    corners,
-                ));
+                // A reversed selection is filled in the colour of each cell, so a run of selected cells is cut where the colour changes: the cut edges are square and
+                // the ends of the run keep the corners that the outline gave them. A run of one colour, which is every run unless the selection is reversed, is whole.
+                let fill_of = |col: usize| build.fills.get(col).copied().flatten().unwrap_or(verdict.fill);
+                let mut from = start;
+                while from < end {
+                    let colour = fill_of(from);
+                    let to = (from + 1..end).find(|&col| fill_of(col) != colour).unwrap_or(end);
+                    let (first, last) = (from == start, to == end);
+                    selection_rects.push((
+                        Bounds::new(cell_at(row, from), size(px((to - from) as f32 * cell_w), px(cell_h))),
+                        [corners[0] && first, corners[1] && last, corners[2] && last, corners[3] && first],
+                        colour,
+                    ));
+                    from = to;
+                }
             });
         }
 
@@ -1020,7 +1055,7 @@ impl Element for TerminalElement {
         // What the tests read of the selection: the runs as drawn, with the colour of the fill, and how many cells took the person's text colour.
         #[cfg(test)]
         self.view.update(cx, |view, _| {
-            view.selection_drawn = selection_rects.iter().map(|(rect, corners)| (*rect, *corners, verdict.fill)).collect();
+            view.selection_drawn = selection_rects.iter().map(|(rect, corners, fill)| (*rect, *corners, *fill)).collect();
             view.selection_text_cells = text_changed;
         });
 
@@ -1534,7 +1569,7 @@ impl Element for TerminalElement {
                 ));
             }
             for run in &layout.selection {
-                paint_selection(window, run, layout.selection_radius, layout.selection_color);
+                paint_selection(window, run, layout.selection_radius, run.2);
             }
             // The cells that were just copied light up over the selection and fade, in the same layer, under the text. Where the clock is
             // stepped by hand (`CURSIO_MOTION=step`) the next frame is the script's, and nothing asks for one.
@@ -1662,8 +1697,8 @@ impl Element for TerminalElement {
 }
 
 /// Paints one run of a selection: a plain fill, or one with the round corners that `selection_round` asked for.
-fn paint_selection(window: &mut Window, run: &(Bounds<Pixels>, [bool; 4]), radius: Pixels, colour: Hsla) {
-    let (bounds, corners) = run;
+fn paint_selection(window: &mut Window, run: &(Bounds<Pixels>, [bool; 4], Hsla), radius: Pixels, colour: Hsla) {
+    let (bounds, corners, _) = run;
     if corners.iter().any(|round| *round) {
         let at = |round: bool| if round { radius } else { px(0.0) };
         let radii = gpui_kit::Corners { top_left: at(corners[0]), top_right: at(corners[1]), bottom_right: at(corners[2]), bottom_left: at(corners[3]) };

@@ -40,6 +40,7 @@ const LINES: &[(&str, &str, &[&str])] = &[
     ("display_p3", "| `[terminal]` |", &["`display_p3` (on unless turned off; a Mac only)", "wide Display P3 gamut", "sRGB", "`Use Display P3`", "`Disable Display P3`"]),
     ("smooth_resize", "| `[terminal]` |", &["`smooth_resize` (off unless asked for)", "stood still", "`Smooth resizing`", "`Disable smooth resizing`"]),
     ("grid_anchor", "| `[terminal]` |", &["`grid_anchor` (`top` unless", "experimental", "above the first row", "`Terminal anchoring`"]),
+    ("selection_reverse", "| `[terminal]` |", &["`selection_reverse` (off unless asked for)", "reverse video", "kept for its part", "has the look's own selection"]),
 ];
 
 fn row(start: &str) -> &'static str {

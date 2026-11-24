@@ -235,3 +235,32 @@ fn the_look_of_the_window_changing_does_not_change_what_the_person_chose(cx: &mu
     pane.draw(cx);
     assert_eq!(pane.runs(cx)[0].2, blue, "back in the dark look");
 }
+
+#[gpui_kit::test]
+fn a_reversed_selection_is_filled_in_the_colour_of_each_cells_text_and_is_cut_where_the_colour_changes(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let pane = Pane::open(cx, 119, false);
+    // Plain text, then a yellow word, then plain text again: `plain ` is columns 0 to 5, `yellow` 6 to 11, and the plain text after it begins at 12.
+    pane.print(cx, "plain \x1b[38;2;240;200;60myellow\x1b[0m plain\r\n");
+    pane.draw(cx);
+    let plain = cx.update(|cx| to_hsla(pane.view.read(cx).theme.term.fg));
+    let yellow = to_hsla(alacritty_terminal::vte::ansi::Rgb { r: 240, g: 200, b: 60 });
+    pane.look(cx, Keys { reverse: true, round: true, ..Keys::default() });
+    pane.drag(cx, (2, 0), (14, 0));
+    let runs = pane.runs(cx);
+    assert_eq!(runs.len(), 3, "the plain text, the yellow word and the plain text after it: {runs:?}");
+    assert_eq!(runs.iter().map(|run| run.2).collect::<Vec<_>>(), [plain, yellow, plain], "each is filled in the colour of its own text");
+    // The outline of the whole selection is round at its two ends; the edges where the colour changes are square.
+    assert_eq!(runs.iter().map(|run| run.1).collect::<Vec<_>>(), [[true, false, false, true], [false; 4], [false, true, true, false]]);
+    assert!(runs[0].0[0] + runs[0].0[2] <= runs[1].0[0] + 0.5 && runs[1].0[0] + runs[1].0[2] <= runs[2].0[0] + 0.5, "side by side, none over another: {runs:?}");
+    assert_eq!(pane.text_cells(cx), 13, "every selected cell took the colour it stands on for its text");
+    // The person's own fill is kept for its part: one fill for the whole row, whatever the words are coloured.
+    let blue = to_hsla(alacritty_terminal::vte::ansi::Rgb { r: 0x26, g: 0x4f, b: 0x78 });
+    pane.look(cx, Keys { reverse: true, fill: Some(blue), ..Keys::default() });
+    let runs = pane.runs(cx);
+    assert_eq!(runs.iter().map(|run| run.2).collect::<Vec<_>>(), [blue], "{runs:?}");
+    // And with the key off it is the look's own, in one run, as it was.
+    pane.look(cx, Keys::default());
+    let runs = pane.runs(cx);
+    assert_eq!((runs.len(), runs[0].2, pane.text_cells(cx)), (1, pane.own(cx), 0), "{runs:?}");
+}
