@@ -293,7 +293,8 @@ fn the_eye_stands_beside_the_search_and_over_no_other_button_of_the_bar(cx: &mut
     let seen = boxes(cx, handle);
     let eye = seen["bar-activity"];
     for (name, other) in &seen {
-        if (!name.starts_with("bar-") && name != "palette") || name == "bar-activity" {
+        // Mended to the new fact (b3302): a capsule of the bar's right end is the plate BEHIND the buttons of its group, and the eye is one of them, so it lies over the plate by design.
+        if (!name.starts_with("bar-") && name != "palette") || name == "bar-activity" || name.starts_with("bar-capsule-") {
             continue;
         }
         let apart = eye[0] + eye[2] <= other[0] + 0.5 || other[0] + other[2] <= eye[0] + 0.5 || eye[1] + eye[3] <= other[1] + 0.5 || other[1] + other[3] <= eye[1] + 0.5;

@@ -110,7 +110,7 @@ pub(super) fn page_names(boxes: &Drawn) -> Vec<String> {
 }
 
 /// What the page names, less the browser's card (b3783): it is on the page at rest as the three levels are, and the counts of what the calm page draws are of the rest of it.
-fn without_the_browsers_card(names: Vec<String>) -> Vec<String> {
+pub(super) fn without_the_browsers_card(names: Vec<String>) -> Vec<String> {
     names.into_iter().filter(|name| !name.starts_with("settings-browser-") && !name.starts_with("settings-row-")).collect()
 }
 
