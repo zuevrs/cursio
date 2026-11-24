@@ -163,8 +163,9 @@ fn the_card_that_lists_the_agents_has_no_heading_over_it_and_its_note_is_under_i
     let boxes = drawn(cx, handle);
     // the calm Tools page (build6_settings_pages2): one sentence stands over the two lists and says what to do with them, so no word is
     // drawn over either of them (the card's words were `Which agents have the tools`; a search lists it as the Threads and each agent now).
-    let headings: Vec<&String> = boxes.0.keys().filter(|name| name.starts_with("settings-header-")).collect();
-    assert!(headings.is_empty(), "the page draws a heading: {headings:?}");
+    // Mended to the new fact (b3783): the browser's rows are a card of their own under the two lists, with a head of its own; no word is over either list of agents.
+    let headings: Vec<&str> = boxes.0.keys().filter(|name| name.starts_with("settings-header-")).map(|name| name.as_str()).collect();
+    assert_eq!(headings, ["settings-header-browser"], "no word over either list, and the head of the browser's card: {headings:?}");
     let give = boxes.at("tools-give-claude-code");
     // The line about when an agent finds the tools is a note under the card (P3-15 of the third audit), and no heading over nothing.
     assert!(boxes.at("tools-restart-note").y >= give.bottom(), "the note is under the card");
