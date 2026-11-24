@@ -877,7 +877,7 @@ impl Engine {
 
     /// What the person gave to a question of a set (`cursor/ask_question`): rows, and words of their own with them. It is kept, and the
     /// next question is asked; when it was the last, all of the set is answered once, to the window and to the agent. Nothing given is
-    /// letting the set go.
+    /// letting the set go, except on a question of several rows, where it is the answer that none of them fits (`Query::nothing`: the empty list).
     pub(super) fn settle_questions_pick(&mut self, pending: Pending, chosen: &[usize], free_text: Option<&str>, out: &mut Vec<Out>) {
         let erase = pending.choice.erase();
         self.put(out, &erase);
@@ -890,7 +890,7 @@ impl Engine {
         // The files that were attached to this question go in its answer, once, whatever the answer is: what the window said last is what
         // this question has (a question that is come back to is said its files again, and says them again).
         let files = self.take_answer_files(chat_id);
-        let Some(given) = query.given(chosen, free_text) else {
+        let Some(given) = query.given(chosen, free_text).or_else(|| query.nothing()) else {
             self.window(out, chat::Event::Answered { id: chat_id, label: None, ok: false });
             out.push(Out::Agent(reply(&id, json!({"outcome": {"outcome": "skipped", "reason": "the user did not answer"}}))));
             let shown = format!("  {}", self.look.dim("\u{b7} not answered"));
