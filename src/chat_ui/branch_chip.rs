@@ -90,7 +90,12 @@ pub(super) struct ChainFacts<'a> {
     pub now: Option<&'a WhereNow>,
     /// How the pull request of the branch stands.
     pub pull_request: Option<&'a BranchChip>,
+    /// The agent of the Thread worked on another branch of the folder and has not worked on this one (`Record::unworked`): the tip says so.
+    pub unworked: bool,
 }
+
+/// What the tip says of a branch that the agent has not worked on (Cursor's status bar says it in the segment of the branch): one part more, the last of the tip.
+pub(super) const UNWORKED: &str = tr_const!("The agent hasn't worked on this branch yet");
 
 /// The third part of the chain: where the Thread's work is kept.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -108,7 +113,7 @@ pub(super) struct Chain {
     pub third: Option<Third>,
     /// The dot of the pull request, where there is one.
     pub tone: Option<BranchTone>,
-    /// The tip: the whole path first, then the computer, the branch as it is called and how the pull request stands.
+    /// The tip: the whole path first, then the computer, the branch as it is called, how the pull request stands and, where the agent has not worked on the branch, `UNWORKED`.
     pub path: String,
     pub more: String,
     /// A press has a repository to show (the Branch view): a folder that is no repository is a label.
@@ -165,6 +170,10 @@ pub(super) fn chain(facts: &ChainFacts) -> Option<Chain> {
     }
     if let Some(pull_request) = facts.pull_request {
         more.push(pull_request.words.clone());
+    }
+    // A branch is what it is said of: a folder that stands on none, and a Worktree whose branch is its own, have nothing to add it to.
+    if facts.unworked && named.is_some() && !now.worktree {
+        more.push(tr!(UNWORKED).to_string());
     }
     Some(Chain {
         computer: computer.map(|name| cut(name, COMPUTER_MOST)),
@@ -226,7 +235,8 @@ impl ChatView {
         let path = self.where_path(cx);
         let now = self.where_now(cx);
         let pull_request = self.branch_chip_now(cx);
-        chain(&ChainFacts { path: &path, computer: self.machine.as_deref(), this_mac: &self.this_mac, now: now.as_ref(), pull_request: pull_request.as_ref() })
+        let unworked = self.memory.branch.unworked(now.as_ref());
+        chain(&ChainFacts { path: &path, computer: self.machine.as_deref(), this_mac: &self.this_mac, now: now.as_ref(), pull_request: pull_request.as_ref(), unworked })
     }
 
     /// The tip of the chain as the Thread has it now: what it says of where the work runs (`On Studio` for a Thread on this Mac that the settings gave a name). A tip is no box, so a window test of

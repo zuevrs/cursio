@@ -285,7 +285,7 @@ fn the_access_chip_is_always_in_the_bar_for_an_agent_with_a_mode() {
 
 fn here(path: &str) -> ChainFacts<'static> {
     let path: &'static str = Box::leak(path.to_string().into_boxed_str());
-    ChainFacts { path, computer: None, this_mac: "MacBook Roman", now: None, pull_request: None }
+    ChainFacts { path, computer: None, this_mac: "MacBook Roman", now: None, pull_request: None, unworked: false }
 }
 
 fn on(branch: &str) -> WhereNow {

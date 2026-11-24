@@ -1515,6 +1515,10 @@ pub(super) enum ServerRow {
     /// line that the answered card leaves and of the rows next to it. `names` (the server, the tool and what it was given, which the row used to say
     /// as its words) is the first line of what the row opens to, and is said nowhere else.
     Question { verb: &'static str, names: String },
+    /// A call of computer use (`tools::computer_use`, b3377): the row says what the call IS, `Using computer` while it goes and `Used computer` after it, then the name of the tool where it
+    /// has one of its own (`screen_click` of Cursio's server; the tool that is the computer itself, `computer`, has none to say after the verb) and what it was given. Where the call carries a
+    /// picture its card says what the picture is and where the pointer was (`computer_notes`).
+    Computer { verb: &'static str, name: Option<String> },
     /// A tool of any server, and a tool of the name of the question tool on another server too: the server and the tool as two names.
     Tool { verb: &'static str, server: String, name: String },
     /// A title that names no server.
@@ -1533,14 +1537,40 @@ pub(super) fn server_row(title: &str, args: Option<&str>, state: ToolState) -> S
                 None => format!("{server} {name}"),
             },
         },
+        Some((_, name)) if tools::computer_use(title) => ServerRow::Computer {
+            verb: if state == ToolState::Running { tr!(tools::USING_COMPUTER) } else { tr!(tools::USED_COMPUTER) },
+            name: (!tools::is_the_computer(&name)).then_some(name),
+        },
         Some((server, name)) => ServerRow::Tool { verb: calling, server, name },
         None => ServerRow::Title { verb: calling },
     }
 }
 
+/// The quiet lines under what a call of computer use carries (b3377): what the picture is, and where the pointer was where the call was given a place. One line each, named for a script
+/// (`chat-computer-caption-N`, `chat-computer-position-N`), in the inset of the pictures above them; none where the call carries no picture.
+fn computer_notes(look: &Look) -> Option<AnyElement> {
+    let (tool, ix, theme) = (look.tool, look.ix, look.theme);
+    if !pictures::carries(&tool.details) {
+        return None;
+    }
+    let line = |words: String, name: String| named(div().text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(words)), move || name.clone());
+    let place = tool.args.as_deref().and_then(tools::pointer_of).map(tools::position_words);
+    Some(
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .px(px(S3))
+            .pb(px(S1))
+            .child(line(tools::screenshot_caption(tool.args.as_deref()).to_string(), format!("chat-computer-caption-{ix}")))
+            .when_some(place, |this, words| this.child(line(words, format!("chat-computer-position-{ix}"))))
+            .into_any_element(),
+    )
+}
+
 /// A call of a tool of a server: the server and the tool as two names, and what it was given in a few words; it opens to what came of it. A call of
 /// Cursio's own question tool says `Asking you` and `Asked you` instead (`server_row`), with the names and the words it was given as the first line
-/// of what it opens to.
+/// of what it opens to, and a call of computer use says `Using computer` and `Used computer`, with the picture that it carries and the lines under it.
 fn by_server(look: &Look, cx: &App) -> AnyElement {
     let tool = look.tool;
     let lines = lines_of(&tool.details);
@@ -1552,10 +1582,22 @@ fn by_server(look: &Look, cx: &App) -> AnyElement {
     let given = if look.view.read_with(cx, |this, _| this.is_open(&row_menu::input_key(ix), false)).unwrap_or(false) { None } else { tool.args.clone() };
     let row = server_row(&tool.title, tool.args.as_deref(), look.state);
     let names = if let ServerRow::Question { names, .. } = &row { Some(names.clone()) } else { None };
+    let computer = matches!(row, ServerRow::Computer { .. });
     let (verb, object) = match row {
         ServerRow::Question { verb, .. } => (
             verb.to_string(),
             named(div().min_w_0().truncate().text_size(px(THREAD_ROW)).child(tr!("you")), move || format!("chat-line-asked-{ix}")).into_any_element(),
+        ),
+        ServerRow::Computer { verb, name } => (
+            verb.to_string(),
+            div()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(px(S1))
+                .when_some(name, |this, name| this.child(named(name_el(&name, false, look.mono), move || format!("chat-line-name-{ix}"))))
+                .when_some(tool.args.clone(), |this, words| this.child(args(words)))
+                .into_any_element(),
         ),
         ServerRow::Tool { verb, server, name } => (
             verb.to_string(),
@@ -1596,7 +1638,12 @@ fn by_server(look: &Look, cx: &App) -> AnyElement {
             if let Some(names) = &names {
                 source.insert(0, Detail::Output(names.clone()));
             }
-            Some(lit(&source, room, look, None))
+            let body = lit(&source, room, look, None);
+            // A call of computer use that carries a picture says under it what the picture is and where the pointer was (`computer_notes`).
+            Some(match computer.then(|| computer_notes(look)).flatten() {
+                Some(notes) => div().w_full().flex().flex_col().child(body).child(notes).into_any_element(),
+                None => body,
+            })
         },
         all,
         cx,

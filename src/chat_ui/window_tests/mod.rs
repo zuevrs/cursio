@@ -779,3 +779,8 @@ mod suggest_switch;
 mod top_cards;
 // The size of the words of a Thread apart from the window (`thread_text`): the agent's words a step smaller or larger, their rows as tall as the words are.
 mod text_size;
+mod tips_line;
+// The tip of the chain in the foot says one part more where the folder is on a branch that the agent of the Thread never worked on (b3382).
+mod branch_unworked;
+// A call of computer use as a row of its own: the verb, the caption of its picture and where the pointer was (b3377).
+mod computer_row;

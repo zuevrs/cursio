@@ -24,7 +24,7 @@ agent = \"codex\"
 ";
 
 /// The Agents page with Claude Code that is here and Codex that is not, and these profiles in the file.
-fn the_page(cx: &mut TestAppContext, profiles: &str) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
+pub(super) fn the_page(cx: &mut TestAppContext, profiles: &str) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
     let config = Config::parse(profiles).expect("the profiles are right");
     let agents = entries_named(&["Claude Code", "Codex"])
         .into_iter()
@@ -37,12 +37,12 @@ fn the_page(cx: &mut TestAppContext, profiles: &str) -> (WindowGuard, AnyWindowH
 }
 
 /// A control of the card pressed where a script finds it: the page is taken down to it first, as a person scrolls, and then it is pressed.
-fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &'static str) {
+pub(super) fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &'static str) {
     scrolled_to(cx, handle, view, name);
     click(cx, handle, name);
 }
 
-fn type_profile(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, which: &str, text: &str) {
+pub(super) fn type_profile(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, which: &str, text: &str) {
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.type_catalogue(&format!("profile-{which}"), text, window, cx)))
         .expect("the window is open");
     drawn(cx, handle);

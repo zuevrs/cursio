@@ -222,3 +222,11 @@ mod calls_density;
 mod edit_session;
 // The permission that Cursor Agent asks before it calls Cursio's own question tool is worded as the tool, in plain words (b2993).
 mod own_question_tool_words;
+// A stream that has told nothing for three minutes is a connection that stalled: only the word is given, with the Stop beside it (b3384).
+mod live_line_stalled;
+// The tips of the quiet line under the field of the empty Thread: which have something to say, which stands as time goes by, how it fades, and the room that the line needs (b3395).
+mod tips_facts;
+// What the Thread remembers of the branches that its agent worked on, and the part more that the tip of the chain says of one that it has not (b3382).
+mod branch_unworked;
+// The words of a call of computer use: which calls are one, what its row and the line over the field say, the caption of its picture and the place of the pointer (b3377).
+mod computer_row;

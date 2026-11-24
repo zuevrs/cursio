@@ -1237,10 +1237,18 @@ impl ChatView {
             forget_named("chat-state-");
         }
         let agentless = self.terminal.read(cx).chat().is_some_and(|log| log.agentless);
+        // The empty room has the quiet line of tips under its field, where the setting is on and the pane has the room for it (`tips`); the states are held beside it, as they were.
+        let tips = if hanging { self.tips_line(window, cx) } else { None };
+        if tips.is_none() {
+            forget_named("chat-tips");
+        }
         let hang = if making.is_some() {
             making
         } else if hanging {
-            Some(self.states.clone().into_any_element())
+            Some(match tips {
+                Some(line) => div().flex().flex_col().child(self.states.clone()).child(line).into_any_element(),
+                None => self.states.clone().into_any_element(),
+            })
         } else if agentless {
             (starting && !covered && middle).then(|| cards::agentless_view(self.machine.as_deref(), theme))
         } else {

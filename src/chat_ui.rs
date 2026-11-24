@@ -418,6 +418,8 @@ mod edit_session;
 // The listening strip over the field while dictation is on, as Cursor's voice input has it: a live chart of the microphone, the words so far, and `Cancel recording`,
 // `Stop recording` and `Send voice input` (`b3286`).
 mod dictation_bar;
+// The quiet line of tips under the field of the empty Thread, and the cross that sends it away (b3395).
+mod tips;
 
 // Where a gap or an edge of the Thread may stand is written down once, with the reason of each number, in `tests/thread_set.rs`, and two lints read the drawing
 // of 24 states at 410, 700 and 1100 points against it (`window_tests/thread_gaps_lint.rs`, `thread_edges_lint.rs`): a number that moves in the table below or in
@@ -1156,6 +1158,9 @@ pub enum ChatEvent {
     /// The pencil on the thumbnail of a picture that goes along with what is being written (`media_row`): the window opens the sheet of the picture for drawing on it
     /// (`Workspace::open_markup`), and what is drawn goes in the field in the picture's place (`ChatView::replace_attached`).
     MarkUp(PathBuf),
+    /// The cross of the line of tips under the field of the empty Thread was pressed (`tips`): the window writes the setting `show_tips` off, as the switch of the settings does, and tells
+    /// the Threads that are open (`Workspace::tips_dismissed`). The Thread that was pressed has stopped showing the line already.
+    TipsOff,
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -1536,6 +1541,9 @@ pub struct ChatView {
     /// the top` of the settings: what the file says when the Thread is made, and what the settings say after that, `set_sticky_cards`).
     sticky_prompt: bool,
     sticky_todos: bool,
+    /// The quiet line of tips under the field of the empty Thread (the switch `Show tips in a new Thread` of the settings: what the file says when the Thread is made, and what the settings
+    /// say after that, `set_show_tips`), and what it keeps of its change from one tip to the next (`tips`).
+    tips: tips::Tips,
     /// The models that were starred for each agent the Thread has met (`model_stars`): what the config says when the Thread is made, and what the
     /// window says after that (`set_model_stars`).
     stars: model_stars::Book,
@@ -2184,6 +2192,7 @@ impl ChatView {
             suggest_next: config_of_the_thread().suggest_next(),
             sticky_prompt: config_of_the_thread().sticky_prompt(),
             sticky_todos: config_of_the_thread().sticky_todos(),
+            tips: tips::Tips::of(config_of_the_thread().show_tips),
             stars: model_stars::Book::of(&config_of_the_thread().model_stars),
             hidden: config_of_the_thread().model_hidden.clone(),
             glyphs: Default::default(),

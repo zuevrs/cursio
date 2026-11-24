@@ -5,7 +5,8 @@
 //! The Thread's branch is what it remembers (`Record`): the branch the folder was on when the Thread first looked, and again whenever the Thread moved on its own, that is while its
 //! agent works (an agent that switches branches itself is following its own work, not drifting) and when a message of the person was sent (the line said that sending moves the Thread,
 //! and it has). A Worktree has its own branch that nobody switches under it, so a Thread in one never has the line; neither has a folder that is no repository, or a Thread that
-//! was never given a source to ask (`set_where_source`). The rule (`notice`) and the memory (`Record::see`) are plain data, tested with no window.
+//! was never given a source to ask (`set_where_source`). The rule (`notice`) and the memory (`Record::see`) are plain data, tested with no window. The memory also keeps the branches of the
+//! folder on which the agent was at work, which is what the tip of the chain asks to say that the folder is on one where it has not (`Record::unworked`, b3382).
 
 use super::branch_chip::WhereNow;
 use super::*;
@@ -32,31 +33,55 @@ impl Notice {
     }
 }
 
+/// How many branches of a folder the Thread keeps as ones that its agent worked on: the last of them, so that a Thread that goes through many is a few names and not a log.
+const WORKED_MOST: usize = 16;
+
 /// What the Thread remembers of its branch.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Record {
     folder: String,
     branch: Option<String>,
     sent: usize,
+    /// The branches of this folder that the agent was at work on, oldest first (b3382). Of the folder alone: another folder is the start of the Thread's story again.
+    worked: Vec<String>,
 }
 
 impl Record {
     /// Looks at one frame: `folder` is the folder the Thread works in, `now` where it stands, `working` whether the agent is at work and `sent` how many messages of the person have
     /// gone to the agent. The branch is taken at the first sight of a folder, followed while the agent works, and taken again when a message was sent; at any other time it is kept,
-    /// which is what makes a branch that somebody switched under it show.
+    /// which is what makes a branch that somebody switched under it show. The branch of every frame in which the agent is at work is one that it has worked on (`unworked`); a frame that knows
+    /// nothing of the branch (no source yet, no repository) does not make the Thread forget where the agent worked in the same folder.
     pub(super) fn see(&mut self, folder: &str, now: Option<&WhereNow>, working: bool, sent: usize) {
+        let mut worked = if self.folder == folder { std::mem::take(&mut self.worked) } else { Vec::new() };
         let Some(branch) = now.filter(|now| !now.worktree).and_then(|now| now.branch.as_deref()).map(str::trim).filter(|branch| !branch.is_empty()) else {
-            *self = Record { folder: folder.to_string(), branch: None, sent };
+            *self = Record { folder: folder.to_string(), branch: None, sent, worked };
             return;
         };
+        if working && !worked.iter().any(|seen| seen == branch) {
+            if worked.len() == WORKED_MOST {
+                worked.remove(0);
+            }
+            worked.push(branch.to_string());
+        }
         if self.folder != folder || self.branch.is_none() || working || self.sent != sent {
-            *self = Record { folder: folder.to_string(), branch: Some(branch.to_string()), sent };
+            *self = Record { folder: folder.to_string(), branch: Some(branch.to_string()), sent, worked };
+        } else {
+            self.worked = worked;
         }
     }
 
     /// The branch the Thread is on.
     pub(super) fn branch(&self) -> Option<&str> {
         self.branch.as_deref()
+    }
+
+    /// Whether the folder stands on a branch that the agent has not worked on: it worked on another of this folder and never on this one. A Thread whose agent has worked nowhere yet has no such
+    /// branch (a new Thread is on one that it has not touched, and that says nothing), and neither has a Worktree, a folder that is no repository or a name that is blank.
+    pub(super) fn unworked(&self, now: Option<&WhereNow>) -> bool {
+        let Some(branch) = now.filter(|now| !now.worktree).and_then(|now| now.branch.as_deref()).map(str::trim).filter(|branch| !branch.is_empty()) else {
+            return false;
+        };
+        !self.worked.is_empty() && !self.worked.iter().any(|seen| seen == branch)
     }
 }
 

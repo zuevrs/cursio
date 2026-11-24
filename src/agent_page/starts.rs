@@ -248,17 +248,31 @@ pub(super) fn file_control_of(find: &dyn Fn(VendorId, &str) -> Option<&'static S
     Some(Control { part, writes: Writes::File(id), choices, lit, stands, source, editable: inputs.can_write, hint: None })
 }
 
-/// The Model row: the models that the agent listed, and what its file says of the model where its card names the key.
-fn model(inputs: &Inputs) -> Row {
-    let said = inputs.table.and_then(|table| table.model.as_deref());
+/// The entries of a Model menu: the agent's own default, and the models that the agent listed, each by its name (by its value where it has none), cut whole.
+fn model_choices(models: &[(String, String)]) -> Vec<Choice> {
     let mut choices = vec![own()];
-    for (value, name) in inputs.models {
+    for (value, name) in models {
         let words = if name.trim().is_empty() { value } else { name };
         choices.push(Choice { value: Some(value.clone()), shown: cut(words) });
     }
+    choices
+}
+
+/// The Model row: the models that the agent listed, and what its file says of the model where its card names the key.
+fn model(inputs: &Inputs) -> Row {
+    let said = inputs.table.and_then(|table| table.model.as_deref());
+    let choices = model_choices(inputs.models);
     let hint = inputs.models.is_empty().then(|| tr!("Start a Thread of it to list its models").to_string());
     let control = table_control(inputs, Part::Model, StartWord::Model, said, choices, "model", hint);
     Row { part: Part::Model, controls: vec![control] }
+}
+
+/// The entries of an Effort menu whose word goes into the table: the agent's own default and the levels that the card names for the agent's effort.
+fn level_choices(card: VendorId) -> Vec<Choice> {
+    let levels = card.spec().terminal_picks.effort.as_ref().map_or(&[][..], |flag| flag.levels);
+    let mut choices = vec![own()];
+    choices.extend(levels.iter().map(|level| Choice { value: Some((*level).to_string()), shown: first_capital(level) }));
+    choices
 }
 
 /// The Effort row: Codex's own key where its card has one that is written, else the levels that the card names for the agent's effort. None where the card names none and
@@ -268,12 +282,10 @@ fn effort(inputs: &Inputs) -> Option<Row> {
         return Some(Row { part: Part::Effort, controls: vec![control] });
     }
     let said = inputs.table.and_then(|table| table.effort.as_deref());
-    let levels = inputs.card.spec().terminal_picks.effort.as_ref().map_or(&[][..], |flag| flag.levels);
-    if levels.is_empty() && said.is_none() {
+    let choices = level_choices(inputs.card);
+    if choices.len() == 1 && said.is_none() {
         return None;
     }
-    let mut choices = vec![own()];
-    choices.extend(levels.iter().map(|level| Choice { value: Some((*level).to_string()), shown: first_capital(level) }));
     let control = table_control(inputs, Part::Effort, StartWord::Effort, said, choices, "effort", None);
     Some(Row { part: Part::Effort, controls: vec![control] })
 }
@@ -298,21 +310,17 @@ fn says_modes(card: VendorId) -> bool {
     card != VendorId::Dsh
 }
 
-/// The Mode row: Codex has two menus, its approval and its sandbox, which are keys of its file that the page writes; every other agent has one, the modes that its card names.
-fn mode(inputs: &Inputs) -> Option<Row> {
-    let both: Vec<Control> = [(Part::Approval, "approval"), (Part::Sandbox, "sandbox")].into_iter().filter_map(|(part, id)| file_control(part, id, inputs)).collect();
-    if !both.is_empty() {
-        return Some(Row { part: Part::Mode, controls: both });
-    }
-    let said = inputs.table.and_then(|table| table.mode.as_deref());
-    let modes = if says_modes(inputs.card) { offered_modes(inputs.card) } else { Vec::new() };
-    if modes.is_empty() && said.is_none() {
-        return None;
-    }
+/// The modes that a card offers to a start, by `offered_modes`, none for an agent that says none (`says_modes`).
+fn modes_of(card: VendorId) -> Vec<(&'static str, &'static str)> {
+    if says_modes(card) { offered_modes(card) } else { Vec::new() }
+}
+
+/// The entries of a Mode menu whose word goes into the table: the agent's own default, and `modes`, each in the words that the card's own page of settings has for it.
+fn mode_choices(card: VendorId, modes: &[(&'static str, &'static str)]) -> Vec<Choice> {
     // The words that the card's own page of settings has for its modes (`Ask`, `Accept edits`) are the ones a person knows them by.
-    let sheet_words: Vec<Word> = key_of(inputs.card, "mode").map(|key| key.kind.words()).unwrap_or_default();
+    let sheet_words: Vec<Word> = key_of(card, "mode").map(|key| key.kind.words()).unwrap_or_default();
     let mut choices = vec![own()];
-    for (id, name) in &modes {
+    for (id, name) in modes {
         let shown = sheet_words.iter().find(|word| word.value == *id).map_or_else(|| first_capital(name), |word| word.shown.to_string());
         // A mode that the agent words as `Default` (Gemini CLI's `default`) would stand twice under one word, beside the entry for the agent's own default, which is that mode
         // wherever its file does not say another: one entry is kept, and a word of the table that names the mode still shows, lit, as the word it is.
@@ -321,6 +329,21 @@ fn mode(inputs: &Inputs) -> Option<Row> {
         }
         choices.push(Choice { value: Some((*id).to_string()), shown });
     }
+    choices
+}
+
+/// The Mode row: Codex has two menus, its approval and its sandbox, which are keys of its file that the page writes; every other agent has one, the modes that its card names.
+fn mode(inputs: &Inputs) -> Option<Row> {
+    let both: Vec<Control> = [(Part::Approval, "approval"), (Part::Sandbox, "sandbox")].into_iter().filter_map(|(part, id)| file_control(part, id, inputs)).collect();
+    if !both.is_empty() {
+        return Some(Row { part: Part::Mode, controls: both });
+    }
+    let said = inputs.table.and_then(|table| table.mode.as_deref());
+    let modes = modes_of(inputs.card);
+    if modes.is_empty() && said.is_none() {
+        return None;
+    }
+    let choices = mode_choices(inputs.card, &modes);
     let control = table_control(inputs, Part::Mode, StartWord::Mode, said, choices, "mode", None);
     Some(Row { part: Part::Mode, controls: vec![control] })
 }
@@ -331,6 +354,53 @@ pub fn rows(inputs: &Inputs) -> Vec<Row> {
         return Vec::new();
     }
     std::iter::once(model(inputs)).chain(effort(inputs)).chain(mode(inputs)).collect()
+}
+
+/// One menu of the form of a profile (`Profiles`, Settings, Agents): the entries that the row of the same part has on the page of the agent, and the entry that stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProfileMenu {
+    pub part: Part,
+    /// The entries: the first is always the agent's own default.
+    pub choices: Vec<Choice>,
+    /// The entry that is lit.
+    pub lit: usize,
+}
+
+/// The menus of the form of a profile (b2925, design69 item 10, `d69_place = B`): the rows Model, Effort and Mode of the page of the agent `card`, one menu for each, with the entries
+/// that the page offers: the models that the agent listed (`models`), the levels of effort of its card (Codex's, the words of the key of its own file that its page writes) and the modes
+/// of its card that do not give the agent everything. A profile writes no file of the agent, so the Mode of Codex, which is two keys of its file on its page, is ONE menu here, the modes
+/// of its card as every other agent has them, which is a word of a profile as it always was. None where the page has no row: omp has none, and an agent whose card names no level has no
+/// Effort. Before an agent is chosen (`card` is none) the three menus have only the agent's own default.
+///
+/// `said` is what the form holds for the model, the effort and the mode, as they are written in a profile: the entry of the word is the one that is lit, and a word that the agent does
+/// not offer stays in its menu, lit, as on the page, so that it can be seen and taken out (a script may type one).
+pub fn profile_menus(card: Option<VendorId>, models: &[(String, String)], said: [Option<&str>; 3]) -> Vec<ProfileMenu> {
+    let [model_said, effort_said, mode_said] = said;
+    let menu = |part: Part, mut choices: Vec<Choice>, said: Option<&str>| {
+        if let Some(said) = said.filter(|said| position_of(&choices, said).is_none()) {
+            choices.push(Choice { value: Some(said.to_string()), shown: cut(said) });
+        }
+        let lit = said.and_then(|said| position_of(&choices, said)).unwrap_or(0);
+        ProfileMenu { part, choices, lit }
+    };
+    let Some(card) = card else {
+        return [(Part::Model, model_said), (Part::Effort, effort_said), (Part::Mode, mode_said)].into_iter().map(|(part, said)| menu(part, vec![own()], said)).collect();
+    };
+    if card == VendorId::Omp {
+        return Vec::new();
+    }
+    let mut menus = vec![menu(Part::Model, model_choices(models), model_said)];
+    // Codex's Effort on its page is the key of its own file; its words are the same menu's.
+    let page = Inputs { card, file: &[], label: None, can_write: false, unreadable: false, table: None, models: &[] };
+    let levels = file_control(Part::Effort, "effort", &page).map_or_else(|| level_choices(card), |control| control.choices);
+    if levels.len() > 1 || effort_said.is_some() {
+        menus.push(menu(Part::Effort, levels, effort_said));
+    }
+    let modes = modes_of(card);
+    if !modes.is_empty() || mode_said.is_some() {
+        menus.push(menu(Part::Mode, mode_choices(card, &modes), mode_said));
+    }
+    menus
 }
 
 /// The words under the rows. Where a row writes in the agent's own file and another gives its word to the start, the one sentence says the second; where no row writes a

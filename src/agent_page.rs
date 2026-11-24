@@ -278,3 +278,5 @@ mod starts_tests;
 mod starts_file_guard_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod profile_menus_tests;

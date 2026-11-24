@@ -136,6 +136,10 @@ pub(in crate::settings_ui) const OFFER_COMPACT_WORDS: &str =
 pub(in crate::settings_ui) const DRAW_VISUALS: &str = tr_const!("Draw visuals in replies");
 pub(in crate::settings_ui) const DRAW_VISUALS_ABOUT: &str = tr_const!("A chart, mockup or demo that an agent draws in a reply is shown in place, in a view with no network.");
 pub(in crate::settings_ui) const DRAW_VISUALS_WORDS: &str = "visual visuals draw drawn drawing chart charts graph diagram mockup demo html picture reply replies agent thread chat inline web view network sandbox";
+/// Whether the empty Thread has a quiet line of tips under its field (`show_tips`, b3395): the row says what it is and what off does.
+pub(in crate::settings_ui) const SHOW_TIPS: &str = tr_const!("Show tips in a new Thread");
+pub(in crate::settings_ui) const SHOW_TIPS_ABOUT: &str = tr_const!("One quiet line under the field of an empty Thread, changing by itself. Off: the field stands alone.");
+pub(in crate::settings_ui) const SHOW_TIPS_WORDS: &str = "tips tip hint hints line empty new thread chat field rotate rotating changing quiet suggestion suggestions help learn under screen cross dismiss";
 
 /// The three blocks at the end of the fold, by what a search lists them as.
 pub(in crate::settings_ui) const ADD_AGENT: &str = "Add a Thread agent";
@@ -186,6 +190,7 @@ pub(in crate::settings_ui) fn more_is_set(config: &Config) -> bool {
         || config.ask_before_cold_resume != start.ask_before_cold_resume
         || config.offer_compact != start.offer_compact
         || config.draw_visuals != start.draw_visuals
+        || config.show_tips != start.show_tips
         || config.orchestration.enabled != start.orchestration.enabled
         || config.orchestration.max_depth != start.orchestration.max_depth
         || config.orchestration.max_children != start.orchestration.max_children
@@ -343,6 +348,9 @@ impl SettingsView {
         // What a reply draws of what an agent wrote as a visual: off, the block stays code.
         let draw_visuals = self.switch("settings-draw-visuals", config.draw_visuals, Pick::DrawVisuals, cx);
         inside.push(self.row(tr!(DRAW_VISUALS), tr!(DRAW_VISUALS_ABOUT), DRAW_VISUALS_WORDS, draw_visuals));
+        // The quiet line of tips under the field of an empty Thread: on, as Cursor's empty screen has it; off, the field stands alone.
+        let show_tips = self.switch("settings-show-tips", config.show_tips, Pick::ShowTips, cx);
+        inside.push(self.row(tr!(SHOW_TIPS), tr!(SHOW_TIPS_ABOUT), SHOW_TIPS_WORDS, show_tips));
         // The form of an agent of your own, which programs are followed, and which the palette starts.
         inside.push(Item::Block { label: ADD_AGENT, words: ADD_AGENT_WORDS, body: self.catalogue_form(window, cx).into_any_element() });
         inside.push(Item::Block { label: PROGRAMS, words: PROGRAMS_WORDS, body: self.programs(window, cx).into_any_element() });

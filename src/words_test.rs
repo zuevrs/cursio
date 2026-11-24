@@ -1489,7 +1489,8 @@ mod translations {
         // rename of a computer (`config_edit/rename.rs`: they name the file's own `[[machine]]` entry and a person reads them under the rename box); the row is the true number (the scanner of this file said so).
         // Raised by 3 with the doors of the palette to the rows of Settings (b3180): the three titles of `settings_ui/rows.rs` (`HAS_ITS_OWN`: `Shape`, `Blink interval`, `Option as Meta`) are the names of
         // the rows that a command of the palette is the door to already, matched against the table `rows.tsv` and never said to a person, so no `tr!` can hold them: 1181 to 1184 on its own, 1184 to 1187 on the stack (the scanner of this file said so).
-        ("Settings", 1187),
+        // Lowered by 3 where the model, the effort and the mode of the form of a profile became the menus of the page of the agent (b2925): the three placeholders of the boxes they were (`A model, like opus ...`) are gone: 1184 to 1181 (the scanner of this file said so). On the stack with the doors of the palette (b3180) the same three fewer: 1187 to 1184.
+        ("Settings", 1184),
         // Lowered by 1 where the Q8 batch met main (the scanner of this file said so): 1293 to 1292; and by 5 more with the heads of the menu (b2593): 1287; by 1 more where the cards met the batches: 1280; and by 3 more with the tip of the send button (b2783): 1277.
         // Lowered by 44 where the body of the sheet of an agent's settings (`chat_ui/agent_sheet.rs`, which drew it in a window over the Thread) left (`agent_page_retire`): what it said in bare
         // English is gone, and what the page of an agent says in its place is asked for through `tr!`; the row is 1277 to 1233 (the scanner of this file said so).

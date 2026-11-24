@@ -496,7 +496,8 @@ impl Render for PictureViewer {
             crate::probe::named(
                 crate::controls::icon_button("viewer-close", assets::CLOSE, theme)
                     // A sheet for drawing is left by this button without the marks: the copy is made by `Done`.
-                    .tip(if marking { tr!("Cancel") } else { tr!("Close") }, Some(tr!("Esc")))
+                    // The plain preview says what it closes, as Cursor's does (b3377).
+                    .tip(if marking { tr!("Cancel") } else { tr!("Close preview") }, Some(tr!("Esc")))
                     .on_click(move |_: &ClickEvent, window, cx| close(window, cx)),
                 || "viewer-close".to_string(),
             )

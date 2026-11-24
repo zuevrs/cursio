@@ -270,6 +270,8 @@ impl Workspace {
                         this.open_markup(path.clone(), chat, window, cx);
                     }
                 }
+                // The cross of the line of tips under the field of the empty Thread: the setting that turns them off is written, and every Thread is told (`tips.rs`).
+                ChatEvent::TipsOff => this.tips_dismissed(cx),
             });
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat = Some(chat);
