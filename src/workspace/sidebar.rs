@@ -1383,18 +1383,20 @@ impl Workspace {
             // The name and, only where another tab has the same name, which of them this is: one line in one size (`name_and_rest`),
             // the place was 11.5 points beside a name of 13 and stood half a point off it. Not the name over again: a shell is named
             // after its folder, and the project of that folder is the same word.
-            None => super::name_and_rest::name_and_rest(
-                title_size,
-                controls::SM,
-                (
-                    SharedString::from(row.title.clone()),
-                    super::nest_rows::helper_ink(nest, row, title_ink(row, picked || selected, theme), picked || selected, theme),
-                    if picked { gpui_kit::FontWeight::MEDIUM } else { gpui_kit::FontWeight::NORMAL },
-                ),
-                after.map(|place| (SharedString::from(place.to_string()), theme.text_faint)),
-                ("side-title", ix),
-            )
-            .into_any_element(),
+            // A Thread's name changes in front of the eye when its agent names the session: the new words come in and the old go out together (`tab_title::crossing`).
+            None => {
+                let ink = super::nest_rows::helper_ink(nest, row, title_ink(row, picked || selected, theme), picked || selected, theme);
+                let weight = if picked { gpui_kit::FontWeight::MEDIUM } else { gpui_kit::FontWeight::NORMAL };
+                super::tab_title::crossing("side-title", (row.agents > 0).then_some(id), &SharedString::from(row.title.clone()), ix, |words, with_rest| {
+                    super::name_and_rest::name_and_rest(
+                        title_size,
+                        controls::SM,
+                        (words, ink, weight),
+                        after.filter(|_| with_rest).map(|place| (SharedString::from(place.to_string()), theme.text_faint)),
+                        ("side-title", ix),
+                    )
+                })
+            }
         };
         // The pin, where it can be seen without resting on the row.
         let pin = row.pinned.then(|| {
