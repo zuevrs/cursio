@@ -335,7 +335,8 @@ fn the_right_button_on_the_screen_opens_the_short_menu_and_move_to_opens_a_list_
     let drawn = super::popover_kit::drawn(cx, handle, "pane-menu-");
     // Mended in build81 (f5) to the new fact: the right button's menu is the picture's list (the text, the pane, the screen, Close), not the
     // five lines it had; `drawn` is in the order of the names. f6 adds Restart shell after Clear screen. Mended to the new fact (b1618): a pane with company has `Close other panes` after
-    // `Close pane` (the pane 61 shares its tab with 62).
+    // `Close pane` (the pane 61 shares its tab with 62). Mended to the new fact (b4003): a pane that is a Terminal also has `Rename pane` (`pane_names.rs`) and `Reset terminal` (`pane_reset.rs`), which
+    // sort between Paste and Restart shell.
     assert_eq!(
         drawn,
         [
@@ -348,6 +349,8 @@ fn the_right_button_on_the_screen_opens_the_short_menu_and_move_to_opens_a_list_
             "pane-menu-move",
             "pane-menu-open-scrollback",
             "pane-menu-paste",
+            "pane-menu-rename",
+            "pane-menu-reset",
             "pane-menu-restart",
             "pane-menu-select-all",
             "pane-menu-split-down",
