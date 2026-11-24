@@ -1962,8 +1962,10 @@ impl Workspace {
                 .into_any_element(),
             });
         }
-        // How far the row's own tone has come, for the piece of the buttons that lies over its end to be that colour at every step.
-        let shown = controls::LitNow::default();
+        // How far the row's own tone has come, over what the row is before the pointer comes (the tone of a row that is picked or has the ring, or else the panel's), for the piece of
+        // the buttons that lies over its end to be that colour at every step.
+        let (own, rest) = (chosen || row_focused, if chosen || row_focused { crate::design::selected(&theme, crate::design::Tone::Raised) } else { crate::design::fill(&theme, crate::design::Tone::Panel) });
+        let shown = controls::LitNow::over(rest, own);
         let row = calm::list_row_with_cover(("session-earlier", ix), calm::session_row_height() + self.session_quiet_room(), theme, &shown)
             .group(group.clone())
             .on_hover(cx.listener(move |this, on: &bool, _, _| this.row_pointed(ix, *on)))

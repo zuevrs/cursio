@@ -76,33 +76,41 @@ struct Kept {
     down: bool,
 }
 
-/// How much of the lit fill a thing shows now, and whether the button is down on it, as its own wash drew it in this frame (`fade_hover_telling`). A piece
-/// that lies over the thing and has to be the colour that the thing is at every step of the way (`cover_plate`, `cover_veil`) reads it when it is drawn, which
-/// is after the thing's wash, since the wash is the first of the thing's children. It is made anew by whoever draws the thing and the piece, for each frame's
-/// drawing of them, and keeps nothing from one frame to the next: what is kept is the wash's.
-#[derive(Clone, Debug, Default)]
-pub struct LitNow(Rc<Cell<(f32, bool)>>);
+/// How much of the lit fill a thing shows now, and whether the button is down on it, as its own wash drew it in this frame (`fade_hover_telling`), and the one whole colour that
+/// the fill comes up over. A piece that lies over the thing and has to be the colour that the thing is at every step of the way (`cover_plate`, `cover_veil`) reads it when it is
+/// drawn, which is after the thing's wash, since the wash is the first of the thing's children.
+///
+/// The wash of a thing that has this is laid whole, not see-through: the lit fill at its level taken over `rest` as one colour (`lit_over`), and the piece is that very colour. A piece that
+/// lies over the thing hides what is under it (the end of a title), and a fill that let it through would be laid twice where the piece is, once by the wash and once by the piece, and
+/// show brighter than the thing beside it. `rest` is what the thing is before the fill comes: its own fill when it has one (`own`: a row that is picked), and otherwise what it stands on.
+///
+/// It is made anew by whoever draws the thing and the piece, for each frame's drawing of them, and keeps nothing from one frame to the next: what is kept is the wash's.
+#[derive(Clone, Debug)]
+pub struct LitNow {
+    shown: Rc<Cell<(f32, bool)>>,
+    rest: Hsla,
+    own: bool,
+}
 
 impl LitNow {
+    /// A thing that is `rest` before the fill comes, a fill of its own when `own`. What is not whole in `rest` is made whole.
+    pub fn over(rest: Hsla, own: bool) -> LitNow {
+        LitNow { shown: Rc::default(), rest: Hsla { a: 1.0, ..rest }, own }
+    }
+
     fn tell(&self, level: f32, down: bool) {
-        self.0.set((level, down));
+        self.shown.set((level, down));
     }
 
     fn read(&self) -> (f32, bool) {
-        self.0.get()
+        self.shown.get()
     }
 }
 
-/// The colour of a piece that lies over a thing whose wash shows `level` of the lit fill: the colour that the thing has at that step, so that the piece is
-/// not told from it. It is the lit fill with the level as its alpha, which is what the wash lays; where the thing has a fill of its own that it was
-/// before the lit one came over it (`under`, as a row that has the keyboard's ring has), that is laid under it and the piece is whole, so that what lies
-/// beneath the piece does not show through. While the button is down it is the pressed tone, as the thing is.
-fn cover_colour(theme: &Theme, tone: Tone, under: Option<Hsla>, level: f32, down: bool) -> Hsla {
-    if down {
-        return design::pressed(theme, tone);
-    }
-    let lit = design::hover(theme, tone).opacity(level.clamp(0.0, 1.0));
-    under.map_or(lit, |under| crate::theme::over(lit, under))
+/// The lit fill at `level` of its strength taken over `rest` as one whole colour, which is what the wash of a thing shows over it. The whole fill is the colour itself, and not a colour that
+/// went through a mix and may differ from it in its last bit, so a thing that has come up is the colour of the recipe.
+fn lit_over(lit: Hsla, level: f32, rest: Hsla) -> Hsla {
+    if level >= 1.0 { lit } else { crate::theme::over(lit.opacity(level.max(0.0)), rest) }
 }
 
 /// A lit fill that was painted, for a test: its box, its colour and its corners.
@@ -128,9 +136,9 @@ fn pointer_on(hitbox: &gpui_kit::Hitbox, window: &gpui_kit::Window, cx: &gpui_ki
 }
 
 /// The first child of a thing: it lays `lit` over the thing's box with the level of the wash as its alpha, with the corners `radii` that the thing was
-/// given. `press` is whether the thing has a pressed fill of its own, which the lit fill must leave alone while the button is down on it. `shown`, when there is
-/// one, is told how much of the fill is showing, at every frame.
-fn under_the_content(lit: Hsla, radii: gpui_kit::CornersRefinement<gpui_kit::AbsoluteLength>, press: bool, shown: Option<LitNow>) -> AnyElement {
+/// given. `press` is whether the thing has a pressed fill of its own, which the lit fill must leave alone while the button is down on it. `handle`, when there is one, is told how much
+/// of the fill is showing, at every frame, and the fill is laid whole over the colour it holds (`LitNow`).
+fn under_the_content(lit: Hsla, radii: gpui_kit::CornersRefinement<gpui_kit::AbsoluteLength>, press: bool, handle: Option<LitNow>) -> AnyElement {
     canvas(
         move |bounds, window, cx| {
             let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
@@ -150,8 +158,8 @@ fn under_the_content(lit: Hsla, radii: gpui_kit::CornersRefinement<gpui_kit::Abs
                 }
                 (wash.level(now), kept.down && press)
             };
-            if let Some(shown) = &shown {
-                shown.tell(level, down);
+            if let Some(handle) = &handle {
+                handle.tell(level, down);
             }
             // A pointer that comes or goes is a frame: the thing's own hover style would have asked for it, and this thing has none.
             let view = window.current_view();
@@ -185,10 +193,10 @@ fn under_the_content(lit: Hsla, radii: gpui_kit::CornersRefinement<gpui_kit::Abs
                 let rem = window.rem_size();
                 let corner = |side: Option<gpui_kit::AbsoluteLength>| side.map_or(px(0.0), |length| length.to_pixels(rem));
                 let corners = Corners { top_left: corner(radii.top_left), top_right: corner(radii.top_right), bottom_right: corner(radii.bottom_right), bottom_left: corner(radii.bottom_left) };
-                let shown = lit.opacity(level);
-                window.paint_quad(fill(bounds, shown).corner_radii(corners));
+                let colour = handle.as_ref().map_or_else(|| lit.opacity(level), |handle| lit_over(lit, level, handle.rest));
+                window.paint_quad(fill(bounds, colour).corner_radii(corners));
                 #[cfg(all(test, feature = "offscreen"))]
-                PAINTED.with(|painted| painted.borrow_mut().push((bounds, shown, corners)));
+                PAINTED.with(|painted| painted.borrow_mut().push((bounds, colour, corners)));
             }
         },
     )
@@ -209,17 +217,17 @@ where
     faded(el, theme, tone, press, None)
 }
 
-/// `fade_hover` that also tells `shown` how much of the fill the thing shows at each frame, for a piece that lies over the thing and is to be the colour that
-/// it is (`cover_plate`, `cover_veil`). Where motion is not wanted the thing has the plain hover style and tells nothing, and the piece is to be given the
-/// plain style too (`widgets::moves` says which).
-pub fn fade_hover_telling<E>(el: E, theme: &Theme, tone: Tone, press: bool, shown: &LitNow) -> E
+/// `fade_hover` that also tells `handle` how much of the fill the thing shows at each frame, and lays the fill whole over the colour that `handle` holds (`LitNow`), for a piece that
+/// lies over the thing and is to be the colour that it is (`cover_plate`, `cover_veil`). Where motion is not wanted the thing has the plain hover style and tells nothing, and the piece
+/// is to be given the plain style too (`widgets::moves` says which).
+pub fn fade_hover_telling<E>(el: E, theme: &Theme, tone: Tone, press: bool, handle: &LitNow) -> E
 where
     E: Styled + ParentElement + StatefulInteractiveElement,
 {
-    faded(el, theme, tone, press, Some(shown.clone()))
+    faded(el, theme, tone, press, Some(handle.clone()))
 }
 
-fn faded<E>(el: E, theme: &Theme, tone: Tone, press: bool, shown: Option<LitNow>) -> E
+fn faded<E>(el: E, theme: &Theme, tone: Tone, press: bool, handle: Option<LitNow>) -> E
 where
     E: Styled + ParentElement + StatefulInteractiveElement,
 {
@@ -230,31 +238,32 @@ where
     let mut el = if press { el.pressed_tone(theme, tone) } else { el };
     let radii = el.style().corner_radii.clone();
     let lit = design::hover(theme, tone);
-    el.child(under_the_content(lit, radii, press, shown))
+    el.child(under_the_content(lit, radii, press, handle))
 }
 
-/// The plate of a piece that lies over a thing that fades (`fade_hover_telling`): the first child of the piece, filling it with the colour that the thing has
-/// at the step it is at (`cover_colour`), at every frame. `under` is the fill that the thing has of its own before the lit one comes over it, when it has one.
-pub fn cover_plate(shown: &LitNow, theme: &Theme, tone: Tone, under: Option<Hsla>) -> AnyElement {
-    cover(shown, theme, tone, under, false)
+/// The plate of a piece that lies over a thing that fades (`fade_hover_telling`): the first child of the piece, filling it with the colour that the thing has at the step it is at, at every
+/// frame, whole, so that what is under the piece is hidden. While the button is down it is the pressed tone, as the thing is. Before the fill has begun to come it is nothing, unless the thing
+/// has a fill of its own (`LitNow::over`), which it is then.
+pub fn cover_plate(handle: &LitNow, theme: &Theme, tone: Tone) -> AnyElement {
+    cover(handle, theme, tone, false)
 }
 
 /// The same for the strip of a piece that goes from clear at its left to the colour of the thing at its right, so that what is cut by the piece goes into it
 /// and is not cut off.
-pub fn cover_veil(shown: &LitNow, theme: &Theme, tone: Tone, under: Option<Hsla>) -> AnyElement {
-    cover(shown, theme, tone, under, true)
+pub fn cover_veil(handle: &LitNow, theme: &Theme, tone: Tone) -> AnyElement {
+    cover(handle, theme, tone, true)
 }
 
-fn cover(shown: &LitNow, theme: &Theme, tone: Tone, under: Option<Hsla>, veil: bool) -> AnyElement {
-    let (shown, theme) = (shown.clone(), *theme);
+fn cover(handle: &LitNow, theme: &Theme, tone: Tone, veil: bool) -> AnyElement {
+    let (handle, theme) = (handle.clone(), *theme);
     canvas(
         |_, _, _| {},
         move |bounds, (), window, _| {
-            let (level, down) = shown.read();
-            let colour = cover_colour(&theme, tone, under, level, down);
-            if colour.a <= 0.0 {
+            let (level, down) = handle.read();
+            if level <= 0.0 && !down && !handle.own {
                 return;
             }
+            let colour = if down { design::pressed(&theme, tone) } else { lit_over(design::hover(&theme, tone), level, handle.rest) };
             if veil {
                 window.paint_quad(fill(bounds, linear_gradient(90.0, linear_color_stop(design::fade(colour, 0.0), 0.0), linear_color_stop(colour, 1.0))));
             } else {

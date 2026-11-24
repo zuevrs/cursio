@@ -40,8 +40,8 @@ pub(super) fn list_row(id: impl Into<ElementId>, height: f32, theme: Theme) -> S
 }
 
 /// The row of `list_row` for a row that lays a piece of its own tone over its end while it is pointed at (`covering_slot`): its tone comes up and goes down with the pointer as
-/// that of every row does, and `shown` is told how far it has come at each frame, which the piece reads, so that the piece is the colour of the row at every step and is never
-/// a block against a row that is still coming up to it. Where motion is not wanted the tone comes at once, and the piece's with it.
+/// that of every row does, and `shown` is told how far it has come at each frame and holds the colour that it comes up over, which the piece reads, so that the piece is the colour
+/// of the row at every step and is never a block against a row that is still coming up to it. Where motion is not wanted the tone comes at once, and the piece's with it.
 pub(super) fn list_row_with_cover(id: impl Into<ElementId>, height: f32, theme: Theme, shown: &controls::LitNow) -> Stateful<gpui_kit::Div> {
     controls::fade_hover_telling(row_frame(id, height), &theme, Tone::Raised, true, shown)
 }
@@ -140,8 +140,9 @@ pub(super) const COVER_FADE: f32 = ROW_GAP;
 /// `slot` are (a script presses one by its name), and the piece is named `session-cover-N` for the tests and the scripts.
 ///
 /// The piece is the colour of the row at every step. Where the row eases (`widgets::moves`) that is what its wash is showing, which `shown` tells (`list_row_with_cover` made the
-/// row with it): the piece paints the same fill through the same function, with the same level, and the row's own fill under it when the row has the ring. Where it does not, the row's
-/// tone comes with the pointer at once, and so does the piece's.
+/// row with it): the row and the piece lay the same fill through the same function, with the same level, whole, over the colour that `shown` holds (the row's own fill when it is picked
+/// or has the ring, the panel's otherwise), so the piece hides the end of the title and is never brighter than the row. Where the row does not ease, its tone comes with the pointer at
+/// once, and so does the piece's.
 pub(super) fn covering_slot(
     meta: gpui_kit::AnyElement,
     actions: Vec<gpui_kit::AnyElement>,
@@ -157,19 +158,18 @@ pub(super) fn covering_slot(
     let picked = design::selected(&theme, Tone::Raised);
     let at_rest = if ringed { picked } else { pointed };
     let eased = crate::widgets::moves();
-    let under = ringed.then_some(picked);
     let veil = |tone: Hsla| {
         gpui_kit::linear_gradient(90.0, gpui_kit::linear_color_stop(design::fade(tone, 0.0), 0.0), gpui_kit::linear_color_stop(tone, 1.0))
     };
     let fade = div().id(("session-cover-fade", ix)).flex_none().w(px(COVER_FADE)).h_full();
     let fade = if eased {
-        fade.child(controls::cover_veil(shown, &theme, Tone::Raised, under))
+        fade.child(controls::cover_veil(shown, &theme, Tone::Raised))
     } else {
         fade.bg(veil(at_rest)).group_hover(group.clone(), move |style| style.bg(veil(pointed))).group_active(group.clone(), move |style| style.bg(veil(pressed)))
     };
     let buttons = div().id(("session-cover", ix)).flex_none().h_full().flex().items_center().gap(px(design::XS));
     let buttons = if eased {
-        buttons.child(controls::cover_plate(shown, &theme, Tone::Raised, under))
+        buttons.child(controls::cover_plate(shown, &theme, Tone::Raised))
     } else {
         buttons.bg(at_rest).group_hover(group.clone(), move |style| style.bg(pointed)).group_active(group.clone(), move |style| style.bg(pressed))
     };
