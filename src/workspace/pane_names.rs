@@ -157,7 +157,8 @@ impl Workspace {
                             .items_center()
                             .rounded(px(crate::design::R_SMALL))
                             .border_1()
-                            .border_color(crate::design::edge_on(&theme, crate::theme::over(theme.chip, theme.overlay)))
+                            // The keyboard is in this field for as long as the card stands, so its line is the keyed edge (his A1085c), as every field that has the keyboard.
+                            .border_color(crate::design::keyed_edge(&theme, crate::theme::over(theme.chip, theme.overlay)))
                             .bg(theme.chip)
                             .child(field),
                     ),

@@ -1470,7 +1470,7 @@ impl Ctx<'_> {
             .gap(px(SM))
             .rounded(px(R_CONTROL))
             .tone(&theme, well)
-            .when(focused, |well| well.shadow(design::focus_ring(&theme)))
+            .when(focused, |this| this.keyed(&theme, well))
             .children(prompt.map(|prompt| div().flex_none().h(line).flex().items_center().child(prompt)))
             .child(body);
         probe::named(well, move || name).into_any_element()

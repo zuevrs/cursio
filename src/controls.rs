@@ -1184,23 +1184,23 @@ pub fn destructive_button(id: impl Into<ElementId>, label: &'static str, confirm
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FieldState {
     Rest,
-    /// It has the keyboard: the ring is drawn, and only now.
+    /// It has the keyboard: the edge is one step firmer (`design::keyed_edge`, one point), and only now.
     Focused,
     /// What is in it is refused: the well takes a little of the red, and the line that says why is written under it.
     Refused,
-    /// The text of a head that is a field only while it is typed in: no well and no edge, in the box that `Focused` has, so that the ring comes without a letter moving (b2357).
+    /// The text of a head that is a field only while it is typed in: no well and no edge, in the box that `Focused` has, so that the edge comes without a letter moving (b2357).
     Quiet,
 }
 
 /// The well a text is typed in: sunken, a control tall, with the corners of one and the edge of the design round it (`design::edge`: one
 /// solid point of the text mixed into the well's own fill, so that a field is found on a pane and on a card). The text field of the library
-/// goes in it bare (`field.rs`). The edge takes no room. The ring takes the edge's place while the keyboard is in the field; a refused well
-/// has its own fill and the edge of that.
+/// goes in it bare (`field.rs`). The edge takes no room. While the keyboard is in the field the edge is the keyed one (`design::keyed_edge`, one step firmer, still one point
+/// and no ring: his A1085c, as the writing field of a Thread has had since A1037a); a refused well has its own fill and the edge of that.
 pub fn field_well(theme: &Theme, state: FieldState) -> Div {
     let well = div().h(px(CONTROL)).px(px(MD)).flex().items_center().gap(px(SM)).rounded(px(RADIUS_CARD)).text_size(px(12.5));
     match state {
         FieldState::Rest => well.tone(theme, Tone::Well).edge(theme, Tone::Well),
-        FieldState::Focused => well.tone(theme, Tone::Well).shadow(focus_ring(theme)),
+        FieldState::Focused => well.tone(theme, Tone::Well).keyed(theme, Tone::Well),
         FieldState::Refused => well.bg(design::refused(theme)).edged(design::edge_on(theme, design::refused(theme))),
         FieldState::Quiet => well,
     }
@@ -1236,7 +1236,7 @@ pub fn refusal_flash_when(motion: bool, id: &'static str, theme: &Theme) -> Opti
     }))
 }
 
-/// The well a shortcut is shown in, and recorded by: a field's own well (the ring while the keys that are pressed are for it, the
+/// The well a shortcut is shown in, and recorded by: a field's own well (the keyed edge while the keys that are pressed are for it, the
 /// red of a refusal when what it holds is not a shortcut), the key in it, and a step of tone under the pointer. What a click does
 /// is for the caller to add.
 pub fn key_well(id: impl Into<ElementId>, theme: &Theme, recording: bool, on: bool, valid: bool, shown: String) -> Stateful<Div> {
@@ -2137,6 +2137,10 @@ mod corner_tests;
 #[cfg(test)]
 #[path = "controls/select_tests.rs"]
 mod select_tests;
+// The line round a text field that has the keyboard, and round one that has not (his A1085c).
+#[cfg(test)]
+#[path = "controls/field_edge_tests.rs"]
+mod field_edge_tests;
 #[cfg(test)]
 #[path = "controls/keys_tests.rs"]
 mod keys_tests;
@@ -2335,19 +2339,20 @@ mod tests {
     }
 
     /// The owner's sentence as a test: no field is drawn in the accent when it has the keyboard. The well is read as it is built, in
-    /// every scheme: the ring it carries is `Theme::focus`, and the accent is nowhere in what it draws.
+    /// every scheme: the line it carries is the keyed edge (`design::keyed_edge`, mended for his A1085c: it was the ring `Theme::focus`, 158 of 255 round the address field), and the accent is
+    /// nowhere in what it draws.
     #[test]
     fn a_field_well_that_has_the_keyboard_is_not_drawn_in_the_accent_in_any_scheme() {
         for theme in themes() {
             let mut well = field_well(&theme, FieldState::Focused);
             let drawn = well.style().box_shadow.clone().unwrap_or_default();
-            assert!(!drawn.is_empty(), "{}: a field that has the keyboard has its ring", theme.scheme);
+            assert!(!drawn.is_empty(), "{}: a field that has the keyboard has its edge", theme.scheme);
             for shadow in &drawn {
-                assert_ne!(shadow.color, theme.accent, "{}: the ring of a field is not the accent", theme.scheme);
-                assert_eq!(shadow.color, theme.focus, "{}: it is the focus colour", theme.scheme);
+                assert_ne!(shadow.color, theme.accent, "{}: the edge of a field is not the accent", theme.scheme);
+                assert_eq!(shadow.color, design::keyed_edge(&theme, design::fill(&theme, Tone::Well)), "{}: it is the keyed edge of the well's own fill", theme.scheme);
             }
             let rest = field_well(&theme, FieldState::Rest).style().box_shadow.clone().unwrap_or_default();
-            assert!(rest.iter().all(|shadow| shadow.color != theme.focus), "{}: a field at rest has no ring", theme.scheme);
+            assert!(rest.iter().all(|shadow| shadow.color != design::keyed_edge(&theme, design::fill(&theme, Tone::Well))), "{}: a field at rest has no keyed edge", theme.scheme);
         }
     }
 
