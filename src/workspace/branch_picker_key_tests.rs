@@ -94,6 +94,8 @@ fn the_row_of_the_palette_opens_the_same_list_and_is_listed_only_where_the_panel
     assert!(!listed(cx, &bare), "no project, no row");
     press(cx, bare.1, "alt-cmd-.");
     assert_eq!(picker(cx, &bare), (false, false), "and the key opens nothing");
+    // One window at a time: the lock of the windows is taken again by the next `open`, so the first is let go of before it.
+    drop(bare);
 
     let scratch = Scratch::new("branch-picker-row");
     let root = scratch.create().to_path_buf();

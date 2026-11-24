@@ -44,10 +44,17 @@ fn on_a_windows_the_row_says_what_cursio_doctor_says_of_its_path_and_has_nothing
 
 #[gpui_kit::test]
 fn the_two_windows_are_told_apart_by_the_row_and_by_what_a_script_reads_of_it(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = on_terminal(cx, Made::Windows);
-    let (without, _, said_without) = the_row(cx, handle, &view);
-    let (_guard, handle, view) = on_terminal(cx, Made::WindowsOnPath);
-    let (with, _, said_with) = the_row(cx, handle, &view);
+    // One window at a time: the lock of the windows is taken again by the next `on_terminal`, so the first window and its guard are let go of before it (two guards of one thread wait for each other for ever).
+    let (without, said_without) = {
+        let (_guard, handle, view) = on_terminal(cx, Made::Windows);
+        let (words, _, said) = the_row(cx, handle, &view);
+        (words, said)
+    };
+    let (with, said_with) = {
+        let (_guard, handle, view) = on_terminal(cx, Made::WindowsOnPath);
+        let (words, _, said) = the_row(cx, handle, &view);
+        (words, said)
+    };
     assert_ne!(without, with, "the row of a PATH that has a cursio is not the row of one that has none");
     assert_ne!(said_without, said_with, "a script tells them apart");
 }
