@@ -7,14 +7,15 @@
 //! and a card can hold (`MOST_SIDE`, `MOST_PIXELS`): a drawing of 20,000 by 20,000 pixels is never decoded, and the sheet says so, with a
 //! way to open the file in the program that the system keeps for it. A picture of more than one frame (a GIF that moves) shows its first
 //! frame, and the sheet says that. It is painted with `paint_image` at the very place and size that the zoom says, over a clip of the
-//! area, so that at 100% a pixel of the picture is a pixel of the screen. Nothing here moves by itself: a window that asks for less motion
-//! is asked nothing, and the zoom jumps from one size to the next.
+//! area, so that at 100% a pixel of the picture is a pixel of the screen. A zoom that a button or a key sets glides to its size in `GLIDE` (b3409); the wheel's zoom, a drag and the arrows do not
+//! glide, and a window that asks for less motion has the whole step of a zoom in the next frame. Nothing else here moves by itself.
 
 use super::picture_menu::{Of, ThreadPicture};
 use super::*;
 use gpui_kit::{Bounds, Corners, CursorStyle, RenderImage, ScrollEvent};
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 // Drawing on the picture before it goes with a message: the sheet's second mode (`markup`).
 mod markup;
@@ -40,6 +41,9 @@ const NUDGE: f32 = 48.0;
 const SLACK: f32 = 48.0;
 /// A line of a wheel that turns by lines, in points.
 const LINE: f32 = 40.0;
+/// How long a zoom that a button or a key sets takes to arrive (b3409): the picture glides from the size it is drawn at to the new one. Cursor's takes 200 ms; the wheel's zoom, a drag and an arrow have
+/// no glide, since what a hand moves is not waited for.
+const GLIDE: Duration = Duration::from_millis(150);
 /// The room the bar over the picture takes, and the room it leaves at its left for the traffic lights of a Mac's window.
 pub(super) const BAR_H: f32 = 44.0;
 const LIGHTS: f32 = 84.0;
@@ -134,6 +138,47 @@ pub(crate) struct Place {
 
 impl Place {
     pub(crate) const FIT: Place = Place { zoom: None, shift: (0.0, 0.0) };
+}
+
+/// The size (points for a pixel) and the shift that are drawn when `done` of the time of a glide from `from` to `to` is gone: quick at first and settling (`widgets::settle`), the start at 0 and
+/// exactly the end from 1 on. A size is a factor and not a length, so it goes by that factor (from 50% to 100% takes as long as from 100% to 200%); the shift goes along a straight line. A size
+/// that is no size (none to be a factor of) is the end.
+pub(crate) fn glided(from: (f32, (f32, f32)), to: (f32, (f32, f32)), done: f32) -> (f32, (f32, f32)) {
+    if done >= 1.0 || !(from.0 > 0.0 && to.0 > 0.0) {
+        return to;
+    }
+    if done <= 0.0 {
+        return from;
+    }
+    let way = widgets::settle(done);
+    let shift = (from.1.0 + (to.1.0 - from.1.0) * way, from.1.1 + (to.1.1 - from.1.1) * way);
+    (from.0 * (to.0 / from.0).powf(way), shift)
+}
+
+/// A zoom on its way: the size and the shift that the picture was drawn at when a button or a key set the new place, and when that was.
+#[derive(Clone, Copy, Debug)]
+struct Glide {
+    from: (f32, (f32, f32)),
+    began: Instant,
+}
+
+impl Glide {
+    /// How much of its time is gone at `now`.
+    fn done(&self, now: Instant) -> f32 {
+        now.saturating_duration_since(self.began).as_secs_f32() / GLIDE.as_secs_f32()
+    }
+}
+
+/// The place that is drawn at `now`: the one that was set, or, while a glide is on its way to it, where the picture is on that way.
+fn drawn_place(frame: &Frame, set: Place, glide: Option<Glide>, now: Instant) -> Place {
+    let set = frame.reached(set);
+    let Some(glide) = glide else { return set };
+    let done = glide.done(now);
+    if done >= 1.0 {
+        return set;
+    }
+    let (scale, shift) = glided(glide.from, (frame.scale(set), set.shift), done);
+    Place { zoom: Some(scale), shift }
 }
 
 /// The pointer's place and the picture's when a drag began.
@@ -244,6 +289,8 @@ pub struct PictureViewer {
     back_to: Option<FocusHandle>,
     load: Load,
     place: Place,
+    /// A zoom that a button or a key set, on its way to `place` (b3409). What is SAID of the sheet (`describe`) is `place`; what is drawn is `drawn_place`.
+    glide: Option<Glide>,
     drag: Option<Drag>,
     seen: Rc<Cell<Seen>>,
     /// Set while the sheet is for drawing on the picture (`PictureViewer::for_marking`): a drag draws and does not pan.
@@ -277,7 +324,7 @@ impl PictureViewer {
                 .ok();
             })
         };
-        PictureViewer { picture, theme, focus: cx.focus_handle(), back_to, load: Load::Reading, place: Place::FIT, drag: None, seen: Rc::new(Cell::new(Seen::default())), marking: None, _reading: reading }
+        PictureViewer { picture, theme, focus: cx.focus_handle(), back_to, load: Load::Reading, place: Place::FIT, glide: None, drag: None, seen: Rc::new(Cell::new(Seen::default())), marking: None, _reading: reading }
     }
 
     pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
@@ -316,13 +363,47 @@ impl PictureViewer {
         }
     }
 
+    /// The size and the shift that are drawn now, for a glide to begin from: where the picture is on its way, if it is on one. None before the first paint.
+    fn drawn_now(&self) -> Option<(f32, (f32, f32))> {
+        let frame = self.frame()?;
+        let place = drawn_place(&frame, self.place, self.glide, widgets::now());
+        Some((frame.scale(place), place.shift))
+    }
+
+    /// A glide from `from` to the place that was just set, where a window shows motion; none where it does not, and the next frame has the whole step.
+    fn begin_glide(&mut self, from: Option<(f32, (f32, f32))>) {
+        self.glide = from.filter(|_| widgets::moves()).map(|from| Glide { from, began: widgets::now() });
+    }
+
+    /// A glide that is on its way stops where the picture is, and what a hand does next (the wheel, a drag, an arrow) goes on from there and not from the place the glide was going to.
+    fn freeze(&mut self) {
+        let Some(glide) = self.glide.take() else { return };
+        if let Some(frame) = self.frame() {
+            self.place = drawn_place(&frame, self.place, Some(glide), widgets::now());
+        }
+    }
+
+    /// A zoom that a button or a key sets: one step about the middle, and the picture glides to its new size (b3409).
+    fn zoom_step(&mut self, factor: f32, cx: &mut Context<Self>) {
+        let (from, before) = (self.drawn_now(), self.place);
+        self.zoom_by(factor, (0.0, 0.0), cx);
+        if self.place != before {
+            self.begin_glide(from);
+        }
+    }
+
     fn fit(&mut self, cx: &mut Context<Self>) {
+        let (from, before) = (self.drawn_now(), self.place);
         self.place = Place::FIT;
         self.drag = None;
+        if self.place != before {
+            self.begin_glide(from);
+        }
         cx.notify();
     }
 
     fn pan_by(&mut self, (x, y): (f32, f32), cx: &mut Context<Self>) {
+        self.freeze();
         if let Some(frame) = self.frame() {
             let place = Place { zoom: self.place.zoom, shift: (self.place.shift.0 + x, self.place.shift.1 + y) };
             self.place = frame.reached(place);
@@ -349,8 +430,8 @@ impl PictureViewer {
         }
         match (key, typed) {
             ("escape", _) => self.close(window, cx),
-            ("=" | "+", _) | (_, "+") => self.zoom_by(STEP, (0.0, 0.0), cx),
-            ("-" | "_", _) | (_, "-") => self.zoom_by(1.0 / STEP, (0.0, 0.0), cx),
+            ("=" | "+", _) | (_, "+") => self.zoom_step(STEP, cx),
+            ("-" | "_", _) | (_, "-") => self.zoom_step(1.0 / STEP, cx),
             ("0", _) => self.fit(cx),
             ("left", _) => self.pan_by((NUDGE, 0.0), cx),
             ("right", _) => self.pan_by((-NUDGE, 0.0), cx),
@@ -362,6 +443,7 @@ impl PictureViewer {
     }
 
     fn on_wheel(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) {
+        self.freeze();
         let delta = event.delta.pixel_delta(px(LINE));
         let up = f32::from(delta.y);
         if up != 0.0 {
@@ -372,6 +454,7 @@ impl PictureViewer {
     }
 
     fn on_press(&mut self, event: &gpui_kit::MouseDownEvent, cx: &mut Context<Self>) {
+        self.freeze();
         // A sheet for drawing does not pan with a drag, and a double click draws a dot and does not fit.
         if self.marking.is_some() {
             self.pen_press(event, cx);
@@ -436,6 +519,13 @@ impl PictureViewer {
         }
     }
 
+    /// How large the picture is drawn now, in percent of the screen's pixels: what the next paint uses, which is not the size that the sheet has set while a zoom is on its way.
+    #[cfg(test)]
+    pub fn painted_percent(&self) -> Option<f32> {
+        let (scale, _) = self.drawn_now()?;
+        Some(scale * self.seen.get().ratio.max(1.0) * 100.0)
+    }
+
     /// The name of what is shown, for the bar: the file's own name, or the words that the picture was given.
     fn title(&self) -> String {
         let name = match &self.picture.of {
@@ -451,6 +541,14 @@ impl Render for PictureViewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let narrow = f32::from(window.viewport_size().width) < 520.0;
+        // A zoom on its way asks for the next frame; one that is over is let go of.
+        if self.glide.is_some_and(|glide| glide.done(widgets::now()) >= 1.0) {
+            self.glide = None;
+        }
+        if self.glide.is_some() && !widgets::step_mode() {
+            window.request_animation_frame();
+        }
+        let glide = self.glide;
         let this = cx.entity();
         let close = {
             let this = this.clone();
@@ -527,14 +625,14 @@ impl Render for PictureViewer {
                 ))
             })
             .when(narrow, |bar| bar.child(div().flex_1()))
-            .child(button("viewer-zoom-out", assets::MINUS, tr!("Zoom out"), |this, cx| this.zoom_by(1.0 / STEP, (0.0, 0.0), cx)))
+            .child(button("viewer-zoom-out", assets::MINUS, tr!("Zoom out"), |this, cx| this.zoom_step(1.0 / STEP, cx)))
             .children(zoom_words.map(|zoom| {
                 crate::probe::named(
                     div().w(px(44.0)).flex_none().text_center().text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(zoom)),
                     || "viewer-zoom".to_string(),
                 )
             }))
-            .child(button("viewer-zoom-in", assets::PLUS, tr!("Zoom in"), |this, cx| this.zoom_by(STEP, (0.0, 0.0), cx)))
+            .child(button("viewer-zoom-in", assets::PLUS, tr!("Zoom in"), |this, cx| this.zoom_step(STEP, cx)))
             .child(fit_chip)
             .children(open_chip)
             .children(marking_controls)
@@ -585,7 +683,7 @@ impl Render for PictureViewer {
                     move |_, bounds, window, _| {
                         let ratio = window.scale_factor();
                         let frame = Frame { area: (f32::from(bounds.size.width), f32::from(bounds.size.height)), ratio, pixels };
-                        let place = frame.reached(place);
+                        let place = drawn_place(&frame, place, glide, widgets::now());
                         let (width, height) = frame.size_in_points(place);
                         let (x, y) = (
                             f32::from(bounds.origin.x) + frame.area.0 / 2.0 + place.shift.0 - width / 2.0,
@@ -793,6 +891,35 @@ mod tests {
         let mut empty = b"GIF89a".to_vec();
         empty.extend([2, 0, 2, 0, 0, 0, 0, 0x21, 0xF9, 4, 0, 10, 0, 0, 0, 0x3B]);
         assert_eq!(first_frame_of(&empty), None);
+    }
+
+    #[test]
+    fn a_glide_starts_where_the_picture_was_ends_where_it_goes_and_never_goes_back_on_the_way() {
+        let (from, to) = ((0.5, (0.0, 0.0)), (1.0, (40.0, -20.0)));
+        assert_eq!(glided(from, to, 0.0), from);
+        assert_eq!(glided(from, to, 1.0), to);
+        assert_eq!(glided(from, to, 1.7), to, "past the end is the end");
+        assert_eq!(glided(from, to, -0.3), from, "before the start is the start");
+        let mut last = from.0;
+        for step in 1..=20 {
+            let (scale, shift) = glided(from, to, step as f32 / 20.0);
+            assert!(scale >= last && scale <= to.0, "a size that goes up only goes up: {last} then {scale}");
+            assert!((0.0..=40.0).contains(&shift.0) && (-20.0..=0.0).contains(&shift.1), "the shift stays between its ends: {shift:?}");
+            last = scale;
+        }
+        // Down is the same way the other way: it never goes under where it is going.
+        let mut last = to.0;
+        for step in 1..=20 {
+            let (scale, _) = glided(to, from, step as f32 / 20.0);
+            assert!(scale <= last && scale >= from.0, "a size that goes down only goes down: {last} then {scale}");
+            last = scale;
+        }
+        // A size is a factor: from 50% to 100% and from 100% to 200% are the same share of the way at the same moment.
+        let (a, _) = glided((0.5, (0.0, 0.0)), (1.0, (0.0, 0.0)), 0.3);
+        let (b, _) = glided((1.0, (0.0, 0.0)), (2.0, (0.0, 0.0)), 0.3);
+        assert!((a / 0.5 - b).abs() < 1e-4, "the same factor at the same moment: {a} and {b}");
+        // A size that is no size cannot be a factor of anything: it is the end.
+        assert_eq!(glided((0.0, (0.0, 0.0)), to, 0.5), to);
     }
 
     #[test]

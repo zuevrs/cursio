@@ -316,6 +316,15 @@ const ROWS: &[Row] = &[
         rate: Rate::Refresh,
         reason: "`Page::pill` says `Waits` for one frame under a page, and for at most `SETTLE` (250 ms) where none owns the end, counted from the frame in which the end went out of sight; then it says `Offered` or `Held`, so a Thread at rest asks nothing",
     },
+    // A NEW row (b3409): the sheet of a picture glides to a zoom that a button or a key set.
+    Row {
+        file: "src/chat_ui/picture_viewer.rs",
+        calls: 1,
+        what: "the glide of the picture to the zoom that a button or a key set, in 150 ms (b3409)",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "`render` asks only while `glide` is set: it is let go of when its time has come to 1, and it is never set with reduced motion, in a still picture or in a run that shows no motion (`widgets::moves`), and a stepped clock asks nothing, so a sheet at rest asks nothing",
+    },
     Row {
         file: "src/chat_ui/prompt_walk.rs",
         calls: 1,

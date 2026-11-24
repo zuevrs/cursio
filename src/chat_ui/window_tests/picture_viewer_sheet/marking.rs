@@ -81,6 +81,8 @@ fn a_drag_lays_a_mark_and_pans_nothing_a_press_beside_the_picture_draws_nothing_
     assert_eq!(marks_of(cx, &view), 0);
     // A press where there is no picture (the dark beside it) draws nothing.
     key(cx, handle, "0");
+    // MENDED to the new fact (b3409): the picture glides back to the fit in 150 ms, and the dark beside it is there when the glide is over.
+    super::glide::later(cx, handle, &view, 200);
     let area = boxes(cx, handle)["viewer-picture"];
     down(cx, handle, (area.0 + 8.0, y), 1);
     drag_to(cx, handle, (area.0 + 12.0, y));
