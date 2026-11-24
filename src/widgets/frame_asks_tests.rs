@@ -530,6 +530,14 @@ const ROWS: &[Row] = &[
         when: When::Moving,
         rate: Rate::Refresh,
         reason: "a look lives 160 to 500 ms and `Demo::running` is none after that, so no frame is asked for again and a page at rest asks for nothing; where motion is not wanted nothing is drawn and nothing asks",
+        },
+    Row {
+        file: "src/workspace/strip_landing.rs",
+        calls: 1,
+        what: "the plate of a pane's card comes down into the place of its new tab on the strip (0.3 s: 0.2 s down, 0.1 s to fill)",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "`landing_frame` asks only while a landing is on its way (it waits at most 0.4 s for the strip to say where the chip stands), never with a stepped clock or where motion is not wanted; a window with no landing asks nothing",
     },
 ];
 

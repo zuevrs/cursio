@@ -589,6 +589,8 @@ pub enum Pick {
     TabBounce(bool),
     /// Whether a tab draws the mark of how its agent stands (`tab_status`, b3179: on unless the file says `false`).
     TabStatus(bool),
+    /// Whether a tab that is not in front says what its agent asks, in place of its title (`tab_words`: off unless the file says on).
+    TabWords(bool),
     /// One cell of the notification grid: whether a state of an agent is told the way the column says (`notifications.STATE_WAY`,
     /// `config::grid`).
     NotifyCell(config::grid::State, config::grid::Way, bool),
@@ -1212,6 +1214,7 @@ impl Pick {
             Pick::TabNumbers(on) => one("", "tab_numbers", Setting::Bool(*on)),
             Pick::TabBounce(on) => one("", "tab_bounce", Setting::Bool(*on)),
             Pick::TabStatus(on) => one("", "tab_status", Setting::Bool(*on)),
+            Pick::TabWords(on) => one("", "tab_words", Setting::Bool(*on)),
             Pick::NotifyCell(state, way, on) => one("notifications", config::grid::key(*state, *way), Setting::Bool(*on)),
             Pick::TabsHide(mode) => one("", "tabs_hide", Setting::Text(mode.word().to_string())),
             Pick::EyeGroup(group) => one("", "eye_group", Setting::Text(group.word().to_string())),

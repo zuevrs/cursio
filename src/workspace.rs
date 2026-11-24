@@ -1366,6 +1366,22 @@ mod project_order_tests;
 // The faces of a pane at `font.bold_italic`: the ones the word names when the setting moves while the window is open, and both when it goes back.
 #[cfg(all(test, feature = "offscreen"))]
 mod font_bold_italic_window_tests;
+// A whole tab put into the tab in front: the line of a tab's menu, and the offer over the panes while a tab is carried.
+mod tab_merge;
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_merge_tests;
+// The landing of a pane that was let go on the strip: its card comes down into the place of the new tab's chip (b3338).
+mod strip_landing;
+#[cfg(all(test, feature = "offscreen"))]
+mod strip_landing_tests;
+// A tab behind says the line its agent waits with in the place of its title, for five seconds (`tab_words`, b3318).
+mod tab_announce;
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_announce_tests;
+// The capsule after a tab's title that says how its agent stands in a word (`tab_words`, b3317).
+mod tab_words;
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_words_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -2380,6 +2396,10 @@ pub struct Workspace {
     pub(super) strip_expanded: bool,
     /// The tab that was opened last: it arrives (fades in) rather than appears.
     arrived: Option<u64>,
+    /// A pane that was let go on the strip, on its way down into the place of its new tab's chip (`strip_landing.rs`): the chip is not drawn until the plate is down.
+    landing: Option<strip_landing::Landing>,
+    /// The lines that tabs behind say in the place of their titles while their agents wait for the person, and what was said lately (`tab_announce.rs`): in memory, never saved.
+    announcing: tab_announce::Announcing,
     /// The tabs that were closed lately, the latest first (see `tabs::remember`): "Reopen Closed Tab" brings one back.
     closed: Vec<crate::config::ClosedTab>,
     /// A pinned tab that was asked to be closed, and when: asking again soon enough closes it.
@@ -3090,6 +3110,8 @@ impl Render for Workspace {
         self.note_head_row(!one_row && self.heads_in_the_bar(f32::from(viewport.width)), over, &self.layout.panes, cards.files, top);
         // A tab that went by a way that does not know of the choice (parked, moved into another tab) is let go of.
         self.forget_gone_chosen();
+        // Where the plate of a pane that landed on the strip is in this frame, before the strip is drawn (`strip_landing.rs`).
+        self.landing_frame(window);
         // A header that was carried is let go of when the drag is over, whichever way it ended.
         if !cx.has_active_drag() {
             self.put_down_pane();
@@ -3359,6 +3381,8 @@ impl Render for Workspace {
         layer.extend(self.render_floats(area, window, cx));
         // While a pane is carried: where it would land, said by one box over the panes.
         layer.extend(self.drop_preview(window));
+        // While a tab is carried: the panes offer to take it in (`Move into current tab`).
+        layer.extend(self.render_tab_offer(area, cx));
         // The pocket that a carried pane parks in, and the pile of the parked ones, or the hand that fans them.
         layer.extend(self.render_park(area, window, cx));
         // While a divider is held, the layer that keeps its cursor wherever the pointer goes (`pane_divider.rs`).
@@ -3470,6 +3494,10 @@ impl Render for Workspace {
         // The form of a task is under the palette, which is the one that is always on top.
         if let Some(task) = self.render_task(window, cx) {
             root = root.child(task);
+        }
+        // The plate of a pane that is coming down into the place of its tab comes over the strip and the panes.
+        if let Some(plate) = self.render_landing() {
+            root = root.child(plate);
         }
         // The note that says a program opened a tab stands over the panes, above the messages of plugins.
         if let Some(pill) = self.render_tab_pill(area, cx) {

@@ -96,6 +96,11 @@ impl PanePlace {
     pub(super) fn list_gap(&self) -> Option<usize> {
         self.at.get().filter(|place| place.row == Row::List).map(|place| place.boundary)
     }
+
+    /// Which child of the strip the chip of the tab at `ix` was in the last frame, when it had one: a pinned tab, one that a folded chip holds and one in a row that was cut short have none.
+    pub(super) fn chip_slot(&self, ix: usize) -> Option<usize> {
+        self.chips.borrow().iter().find(|chip| chip.tab == ix).map(|chip| chip.slot)
+    }
 }
 
 impl Workspace {

@@ -5091,6 +5091,7 @@ impl SettingsView {
             .chain(Self::pack_searchable(&[rail_page::FILL_ROW]))
             .chain(Self::pack_searchable(&[rail_page::numbers_row()]))
             .chain(Self::pack_searchable(&[rail_page::BOUNCE_ROW]))
+            .chain(std::iter::once((tr!(rail_page::WORDS_TITLE), tr!(rail_page::WORDS_ABOUT).to_string(), rail_page::WORDS_WORDS, None)))
             .collect(),
             Page::Customize => self.customize_searchable(),
             Page::Tools => self.tools_searchable(),

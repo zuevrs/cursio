@@ -55,6 +55,11 @@ pub(super) const BOUNCE_ROW: (&str, &str, &str) = (
     "A tab that is not in front hops once when its agent finishes or asks",
     "tab icon bounce hop jump move agent finished done asks waiting turn ends not in front once ten seconds motion calm attention",
 );
+/// The row of the words on tabs (`tab_words`, b3317 and b3318): a capsule after a tab's name says how its agent stands, and a tab that is not in front says what its agent asks, in place of its
+/// name, for a few seconds. The title and the line under it are asked for through `tr!` where the row and the search use them.
+pub(super) const WORDS_TITLE: &str = tr_const!("Words on tabs");
+pub(super) const WORDS_ABOUT: &str = tr_const!("Tabs say in words how their agents stand, and what one that waits asks");
+pub(super) const WORDS_WORDS: &str = "tab words announce announcement capsule says line agent asks waiting working needs you done state attention title name seconds strip not in front";
 pub(super) const COLOUR_ROW: (&str, &str, &str) = (
     "Tab icon colour",
     "Plain icons have no colour to take away",
@@ -87,6 +92,7 @@ impl SettingsView {
         said += &format!("  tab numbers: {}\n", word(config.tab_numbers));
         said += &format!("  tab bounce: {}\n", word(config.tab_bounce));
         said += &format!("  tab status: {}\n", word(config.tab_status));
+        said += &format!("  tab words: {}\n", word(config.tab_words));
         said
     }
 
@@ -131,6 +137,7 @@ impl SettingsView {
         let tabs_fill = self.switch("tabs-fill", config.tabs_fill, Pick::TabsFill, cx);
         let tab_numbers = self.switch("tab-numbers", config.tab_numbers, Pick::TabNumbers, cx);
         let tab_bounce = self.switch("tab-bounce", config.tab_bounce, Pick::TabBounce, cx);
+        let tab_words = self.switch("tab-words", config.tab_words, Pick::TabWords, cx);
         let numbers = numbers_row();
         let middle = named(
             widgets::button("rail-position-middle", "Middle", Kind::Secondary, self.theme)
@@ -169,6 +176,7 @@ impl SettingsView {
             self.row(FILL_ROW.0, FILL_ROW.1, FILL_ROW.2, tabs_fill),
             self.row(numbers.0, numbers.1, numbers.2, tab_numbers),
             self.row(BOUNCE_ROW.0, BOUNCE_ROW.1, BOUNCE_ROW.2, tab_bounce),
+            self.row(tr!(WORDS_TITLE), tr!(WORDS_ABOUT), WORDS_WORDS, tab_words),
         ]
     }
 }

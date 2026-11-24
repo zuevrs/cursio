@@ -540,6 +540,16 @@ impl Workspace {
                 let pinned_width = tabs::pinned_width(mark::stack::width(mark::stack::STRIP, panes_in_tab));
                 // The icon of a tab behind whose agent just ended its turn or asked is up a little while it hops (`tab_bounce`).
                 let lift = self.tab_lift(tab.id);
+                // The line that a tab behind says, in the place of its title, when its agent just started to wait for the person (`tab_words`, `tab_announce.rs`).
+                let announced = (!active && !compact && !renaming).then(|| self.tab_announcement(tab.id)).flatten();
+                // The word of how the tab stands, after its title (`tab_words`, `tab_words.rs`): not on a tab that says a line in the place of its title, which says it already, nor where it has no room.
+                let capsule = (!compact && !renaming && announced.is_none())
+                    .then(|| {
+                        let letters = name.chars().count() + suffix.as_ref().map_or(0, |folder| 1 + folder.chars().count());
+                        self.tab_capsule(tab, status, super::tab_words::has_room(cell, letters))
+                    })
+                    .flatten()
+                    .map(|capsule| super::tab_words::capsule_of(&capsule, ix, tab.id, theme));
                 let number = numbers.get(&ix).copied();
                 // The `+N` after the marks: quiet, and a probe of its own.
                 let more_label = move |more: String| probe::named(super::tab_stack::more_label(more, theme), move || format!("tab-more-{ix}"));
@@ -766,20 +776,35 @@ impl Workspace {
                             .items_center()
                             .gap(px(CLOSE_GAP))
                             .when(cell.is_some(), |this| this.flex_1().justify_between())
-                            .child(
-                                super::tab_title::title(
+                            .child(match announced {
+                                Some(told) => super::tab_announce::title_of(&told, ix, theme),
+                                None => super::tab_title::title(
                                     13.0,
                                     6.0,
                                     (SharedString::from(name), if active { theme.text } else { theme.text_dim }, gpui_kit::FontWeight::MEDIUM),
                                     suffix.map(|folder| (SharedString::from(folder), theme.text_faint)),
                                     ("tabs-title", ix),
                                 )
-                                .flex_shrink(1.0),
-                            )
+                                .flex_shrink(1.0)
+                                .into_any_element(),
+                            })
                             // The x is in a box of its own: the button has a negative margin all round (its hit box is wider than its face), and a
                             // negative margin straight in the row makes the row measure the x as nothing, so the tab was as narrow as its least
                             // width and the title was cut for the x.
-                            .children(close.map(|close| div().flex_none().child(close)))
+                            .children(match capsule {
+                                // The word and the x are one group at the end of the row, one `CLOSE_GAP` apart.
+                                Some(capsule) => Some(
+                                    div()
+                                        .flex_none()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(CLOSE_GAP))
+                                        .child(capsule)
+                                        .children(close.map(|close| div().flex_none().child(close)))
+                                        .into_any_element(),
+                                ),
+                                None => close.map(|close| div().flex_none().child(close).into_any_element()),
+                            })
                             .into_any_element(),
                     }));
                 let chip = probe::named(chip, move || format!("tab-{ix}"));
@@ -790,6 +815,10 @@ impl Workspace {
                     chip
                 };
                 let chip = probe::named(chip, move || format!("drop-tab-{ix}"));
+                // A pane that was let go on the strip comes down into the place of its tab as a plate (`strip_landing.rs`): the chip holds that place, undrawn, until the plate is down.
+                if self.landing_holds(tab.id) {
+                    return chip.opacity(0.0).into_any_element();
+                }
                 // A tab that the gap of a carried tab just passed slides to its place (`tab_gap`); where motion is not wanted it is there.
                 let slide = live_gap
                     .as_ref()

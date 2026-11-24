@@ -210,6 +210,9 @@ impl Workspace {
             && let Some(made) = self.tabs.get(self.active).map(|tab| tab.id)
         {
             self.move_tab(made, at.min(before), cx);
+            // The card that was in the hand lands in the place of the new chip, when it was let go on the strip (`strip_landing.rs`).
+            let on_the_strip = self.in_strip_row(window.mouse_position());
+            self.begin_landing(made, park::ghost::take_box(), on_the_strip);
         }
     }
 
@@ -381,7 +384,7 @@ impl Workspace {
         self.after_move(window, cx);
     }
 
-    fn after_move(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn after_move(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.focus_current(window, cx);
         self.touch(cx);
         cx.notify();
