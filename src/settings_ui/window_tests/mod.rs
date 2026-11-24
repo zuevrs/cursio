@@ -724,3 +724,5 @@ mod theme_import_row;
 mod theme_carousel_row;
 // The banner at the top of the Keyboard page while the file's keys have a problem (b3525): the title counts, the words name the slip, the link opens the file.
 mod banner;
+// The caption under the row `Animation style` (b3447): the row says that animation is disabled while the style is Off or the window moves less, and the search's copy says the same.
+mod animation_caption;

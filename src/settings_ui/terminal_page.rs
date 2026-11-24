@@ -476,8 +476,26 @@ pub(super) fn reduce_motion_about() -> &'static str {
 /// What the row `Animation style` says under its title (`animation_style`): what the two words that are not Snappy do, in the page's one short sentence with no full stop. The row and the search's
 /// table share it. It is about the panes, the line round the pane in front and the list of tabs; Reduce motion is stronger.
 pub(super) const ANIMATION_STYLE_ABOUT: &str = tr_const!("Natural swings a little; Off moves panes and the list at once");
+/// The second line of the row `Animation style` while nothing moves (b3447, the way Rex Beta says it): a person who picks Natural and sees no swing is told why. It has no full stop, as the
+/// page's other sentences have none.
+pub(super) const ANIMATION_DISABLED: &str = tr_const!("Animation is currently disabled");
 pub(super) const ANIMATION_STYLE_WORDS: &str = "animation style snappy natural off bounce spring overshoot swing motion panes pane line border sidebar list tabs glide slide speed quick slow instant none";
 pub(super) const REDUCE_MOTION_WORDS: &str = "reduce motion animations animation animate tabs panels panes glide gliding slide hop fade movement less motion still instant off on automatic system accessibility";
+/// Whether the panes, the line round the pane in front and the list of tabs stand still now: the style is Off, or the window moves less (`access::motion_reduced`: the file's word for Reduce motion over what the
+/// system asks for). Reduce motion is stronger than the style, so a style that moves is disabled all the same where the window moves less.
+pub(super) fn animation_disabled(style: config::AnimationStyle, reduce: config::ReduceMotion, system_asks_for_less: bool) -> bool {
+    style == config::AnimationStyle::Off || crate::access::motion_reduced(reduce, system_asks_for_less)
+}
+/// What the row `Animation style` says under its title: the sentence it always said and, while the animation is disabled, a second line that says so. The row and the search's table share it, so
+/// that a search finds the row by the words the row has; `motion_less` is what the window was told of motion when it opened and when the file was taken up (`SettingsView::motion_less`).
+pub(super) fn animation_style_words(config: &Config, motion_less: bool) -> String {
+    let about = tr!(ANIMATION_STYLE_ABOUT);
+    if animation_disabled(config.animation_style, config.reduce_motion, motion_less) {
+        format!("{about}\n{}", tr!(ANIMATION_DISABLED))
+    } else {
+        about.to_string()
+    }
+}
 /// What the row `Diff colours` says under its title (`diff_colours`), one short line as the rows beside it have: what the two other choices are for. The page's row and the search's table
 /// share them, and the words are those a person who cannot tell a green from a red, or wants the marks louder, looks for them by.
 pub(super) fn diff_colours_about() -> &'static str {
@@ -900,7 +918,7 @@ impl SettingsView {
             // How much the window moves (`reduce_motion`, a key that only the file had): beside the other row that is for a person who finds the window hard on the eyes, after the rows that a script clicks.
             self.row(tr!("Reduce motion"), reduce_motion_about(), REDUCE_MOTION_WORDS, reduce_motion),
             // How the panes, the line round the pane in front and the list of tabs move, under the row that says whether things move at all.
-            self.row(tr!("Animation style"), tr!(ANIMATION_STYLE_ABOUT), ANIMATION_STYLE_WORDS, animation_style),
+            self.row_told(tr!("Animation style"), Some((animation_style_words(config, self.motion_less).into(), self.theme.text_dim)), ANIMATION_STYLE_WORDS, animation_style),
             // What a line that was added and a line that was taken away are drawn in (`diff_colours`): beside the other rows for a person who has trouble with the window's colours, after the rows that a script clicks.
             self.row(tr!("Diff colours"), diff_colours_about(), DIFF_COLOURS_WORDS, diff_colours),
             // When the head of a pane is drawn (`pane_head`): after the rows that a script clicks without scrolling and before the import, as `Text contrast` stands.

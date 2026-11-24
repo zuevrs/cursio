@@ -1238,6 +1238,11 @@ pub struct SettingsView {
     editor_more: bool,
     /// The sample under the cursor rows of the Terminal page: where its cursor is, and what the last frame of it drew (`trail_preview.rs`).
     trail_demo: trail_preview::Preview,
+    /// Whether the window moves less now, as the app has it (`cx.reduce_motion()`: the system's word with the file's `reduce_motion` over it), read when the settings open and each time the file is
+    /// taken up. The row `Animation style` says that animation is disabled by it (`terminal_page::animation_style_words`), and the search's table is made without a `cx`, so it is kept here.
+    motion_less: bool,
+    /// The look whose menu is open on its card (`theme_cards.rs`), if any: one at a time.
+    look_menu: Option<&'static str>,
 }
 
 impl SettingsView {
@@ -1421,6 +1426,8 @@ impl SettingsView {
             last_editor: None,
             editor_more: false,
             trail_demo: Default::default(),
+            motion_less: cx.reduce_motion(),
+            look_menu: None,
         };
         window.focus(&view.focus, cx);
         let mut view = view;
@@ -1487,6 +1494,8 @@ impl SettingsView {
         if let Some(front) = &mut self.front {
             front.name = config.project_label(&front.root);
         }
+        // The window that took up the file has put its word for Reduce motion over the system's already (`Shell::apply_config`), so this is what the app does now.
+        self.motion_less = cx.reduce_motion();
         for group in self.groups_set(self.page) {
             if !before.contains(&group) {
                 self.expanded_advanced.insert(group);
@@ -4653,7 +4662,7 @@ impl SettingsView {
                 (tr!("Tint with theme"), tr!(terminal_page::TINT_WITH_THEME_ABOUT).to_string(), terminal_page::TINT_WITH_THEME_WORDS, None),
                 // After `Text contrast` and before the import (the page's order, `terminal_page.rs`).
                 (tr!("Reduce motion"), terminal_page::reduce_motion_about().to_string(), terminal_page::REDUCE_MOTION_WORDS, None),
-                (tr!("Animation style"), tr!(terminal_page::ANIMATION_STYLE_ABOUT).to_string(), terminal_page::ANIMATION_STYLE_WORDS, None),
+                (tr!("Animation style"), terminal_page::animation_style_words(&self.config, self.motion_less), terminal_page::ANIMATION_STYLE_WORDS, None),
                 // After `Reduce motion` and before the import (the page's order, `terminal_page.rs`).
                 (tr!("Diff colours"), terminal_page::diff_colours_about().to_string(), terminal_page::DIFF_COLOURS_WORDS, None),
                 // After `Text contrast` and before the import (the page's order, `terminal_page.rs`).
