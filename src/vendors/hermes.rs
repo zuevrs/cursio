@@ -174,14 +174,14 @@ pub const SPEC: VendorSpec = VendorSpec {
         source: "Lobe Icons' hermesagent.svg at commit 9752d967494e48d8f83f2808feb2b0207bf70997 (MIT), the portrait that the project uses as its own icon, its three paths joined into one; it has no hue of its own, so none is written",
     },
     settings_sheet: None,
-    // Rose, a choice of this table (no icon of Hermes was sampled, see `mark`): a trail of cells that runs to the handle, for a messenger. It is the
-    // eleventh card and there are nine shows, so it plays the comet that dsh plays; the palette and the field of strokes tell them apart. Its `session/new` says an option
+    // Rose, a choice of this table (no icon of Hermes was sampled, see `mark`): a messenger. It plays a show of its own since b2795 (`Show::Courier`: a line of light that races along the track and lays a
+    // letter down at the handle), where it played the comet that dsh plays before; the palette and the field of strokes are as they were. Its `session/new` says an option
     // `reasoning_effort` (SEEN: category `thought_level`, current `medium`; `--reasoning LEVEL` is the flag of its start line), but the stops that it offers are not in hand, so no
     // stop has a word of its own and the row waits for the day they are.
     effort_look: EffortLook {
         word: None,
         rainbow: false,
-        show: Show::Comet,
+        show: Show::Courier,
         handle: Handle::Disc,
         dark: Hue { base: 0xF43F5E, glow: 0xFFC1CC },
         light: Hue { base: 0xBE123C, glow: 0xE04468 },

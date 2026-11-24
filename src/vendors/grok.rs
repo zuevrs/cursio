@@ -36,9 +36,10 @@ pub static HOOKS: GrokHooks = GrokHooks;
 use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
 /// What Grok keeps of the seven kinds of the Customize view (`customize.rs`), as the pages of its own user guide say it (`docs/user-guide/`, which the program ships into its home; each line names
 /// its page). No place of these was tried on a real run: only its hooks were SEEN (above), and `grok inspect --json` named `skills`, `agents` and `hooks` among what it discovers. Rules, commands and
-/// subagents are read from the folders the guide names, and its hooks from the card (the hooks slice); skills, MCP servers and plugins stay `Unknown`, which is drawn as a line that says Cursio does
-/// not read it, never as none, each for the reason in its own line. The guide reads the same kinds out of `.agents/`, `.claude/` and `.cursor/` too, by default and configurably (`compat`), and no
-/// place of those is listed: each is the folder of an agent whose own cell reads it, and a mark of Grok on a thing found there is a choice that is not made here.
+/// subagents are read from the folders the guide names, its hooks from the card (the hooks slice) and its MCP servers from the file that the card's MCP group names (`mcp_config_rel`, SEEN in a private
+/// home); skills and plugins stay `Unknown`, which is drawn as a line that says Cursio does not read it, never as none, each for the reason in its own line. The guide reads the same kinds out of
+/// `.agents/`, `.claude/` and `.cursor/` too, by default and configurably (`compat`), and no place of those is listed: each is the folder of an agent whose own cell reads it, and a mark of Grok on a
+/// thing found there is a choice that is not made here.
 const CUSTOMIZE: super::customize::Customize = {
     use super::customize::{Base, Cell, Customize, MD, Place, Spot};
     Customize {
@@ -47,9 +48,9 @@ const CUSTOMIZE: super::customize::Customize = {
         // own folder (`library_skills.rs`) and the first screen's Continue link the Cursio skill there (`welcome/plan.rs`). The guide says nothing of whether Grok follows a link that leaves `skills/`, and
         // `09-plugins.md` (Troubleshooting) says it does NOT load a plugin's skill that links outside the plugin: so that is a question for one real run and for the owner, not a side effect of a cell.
         skills: Cell::Unknown,
-        // `07-mcp-servers.md`: TOML in `~/.grok/config.toml` and `.grok/config.toml`, which `grok mcp add` writes (SEEN, `mcp_config_rel` below). Unknown still, though the view reads a servers file as TOML now where a card's shape
-        // says so (`customize::servers_of`): a cell that reads is tied to the card's `mcp_config_rel` (`customize_tests.rs`), and giving the card a file changes what the Tools page says of it (`mcp_setup::apart`).
-        servers: Cell::Unknown,
+        // `07-mcp-servers.md`: TOML in `~/.grok/config.toml` and `.grok/config.toml`, which `grok mcp add` writes (SEEN, `mcp_config_rel` below). The cell reads what the card's MCP group names (the file, the
+        // project's file and the shape), and the view reads that file as TOML (`customize::servers_of`); `customize_tests.rs` ties a cell that reads to the card's `mcp_config_rel`.
+        servers: Cell::Has(Place::FROM_CARD),
         // `12-project-rules.md`: each `*.md` directly in `rules/` of `$GROK_HOME` (`~/.grok/rules/`) and in `.grok/rules/` of every folder from the repository root to the working folder (a subfolder is
         // not scanned), and the instruction files `CLAUDE.md` ... of each folder, of which the shared rules file of a project is the one that no agent owns.
         rules: Cell::Has(Place::of(&[Spot::new(Base::Agent, "rules", MD), Spot::new(Base::Project, ".grok/rules", MD)]).shared()),
@@ -165,28 +166,28 @@ pub const SPEC: VendorSpec = VendorSpec {
     link_keeps_address: true,
     elicit_other_suffix: None,
     logo: "cursio/logo-grok.svg",
-    // The MCP group stays empty, and the reasons are code, not a doubt about the file. SEEN (`grok mcp add|disable|remove|list`, a private home, 2026-11-21): MCP is TOML, `~/.grok/config.toml` (`-s user`)
-    // or `./.grok/config.toml` (`-s project`): `[mcp_servers.NAME]` with `command`, `args = [...]` and `enabled = true`, a `[mcp_servers.NAME.env]` table for `-e K=v`, and for a URL `url = "..."` (`-t sse`
-    // for SSE) with a `[mcp_servers.NAME.headers]` table for `-H`; `disable` writes `enabled = false` AND a top-level `disabled_mcp_servers = ["NAME"]`; `remove` leaves the file as it was. The two things outside
-    // this card that stood in the way of filling the group are mended: `customize::servers_of` reads a servers file as TOML where the card's shape says so, and `VendorSpec::mcp_headers_key` gives the headers
-    // of a remote server as `headers` for this card, where Codex's TOML says `http_headers`. What is left is a choice and no longer a fault of code: a card that names its file is no longer told apart on the
-    // Tools page by the sentence for a card with no place (`mcp_setup::apart`), and the Library, which gives servers to the agents of its own list (`library::Agent`), does not list Grok. `mcp_remote_url_key`
-    // and `mcp_entry_has_type` below are the facts that were SEEN and are all that is written.
-    mcp_config_rel: None,
+    // The MCP group (b3781). SEEN (`grok mcp add|disable|remove|list`, a private home, 2026-11-21): MCP is TOML, `~/.grok/config.toml` (`-s user`) or `./.grok/config.toml` (`-s project`): `[mcp_servers.NAME]` with
+    // `command`, `args = [...]` and `enabled = true`, a `[mcp_servers.NAME.env]` table for `-e K=v`, and for a URL `url = "..."` (`-t sse` for SSE) with a `[mcp_servers.NAME.headers]` table for `-H`; `disable`
+    // writes `enabled = false` AND a top-level `disabled_mcp_servers = ["NAME"]`; `remove` leaves the file as it was. So the file is the card's, the shape is the table of tables that Codex's file has
+    // (`CodexToml`; `customize::servers_of` reads it as TOML), the headers are `headers` (`VendorSpec::mcp_headers_key`), and a server that the Library writes takes `enabled = true` as `grok mcp add` writes it
+    // (`VendorSpec::mcp_entry_enabled`). A card that names its file is told on the Tools page by the sentence for a card with a file and no way in (`mcp_setup::apart`: `mcp_install` is false below), and the
+    // Library, which gives servers to the agents of its own list (`library::Agent`), lists Grok for its servers and says why it gives it no skills (`no_skills_reason`).
+    mcp_config_rel: Some("config.toml"),
     mcp_config_alt_rels: &[],
     mcp_config_in_home_root: false,
-    mcp_shape: None,
+    mcp_shape: Some(super::McpConfigShape::CodexToml),
     mcp_entry_has_type: false,
     mcp_remote_url_key: "url",
     mcp_cli_setup: None,
-    mcp_project_discovery_rels: &[],
+    mcp_project_discovery_rels: &[".grok/config.toml"],
     mcp_home_discovery_rels: &[],
     mcp_has_embedded_projects_table: false,
     // None: the guide names the folder (`08-skills.md`, see `CUSTOMIZE` above), and a folder here makes the Library give a skill to it as a symlink, which no page says Grok follows (it refuses one for a
     // plugin), makes the first screen's Continue link the Cursio skill there (`welcome/plan.rs`) and changes the agents that the docs name (`docs_tests/teaching_page_tests.rs` reads them from the cards).
-    // Owed to one real run with a linked skill, then the owner's word; `vendors/mod.rs` pins it (`Grok has no folder of skills that Cursio knows`).
+    // Owed to one real run with a linked skill, and a decision after it; `grok_mcp_group_tests.rs` pins it (the Library gives Grok no skills and says why). The reason is what makes Grok an agent of the Library
+    // (`library::Agent` takes a card that has a folder of skills or a reason for none): it is given servers there, and no skills.
     skills_subdir: None,
-    no_skills_reason: None,
+    no_skills_reason: Some("its guide names a folder of skills, but Cursio has not seen it follow a link into that folder"),
     parent_dir_marks_presence: false,
     // False, and `grok_real_hooks_tests.rs` holds it there. The hint is text that a `SessionStart` hook hands to the agent, and the guide's page of hooks makes `SessionStart` a passive event: only a
     // top-level `systemMessage` of its reply is read ("Passive Hooks"), and no page says that this reaches the model. A real `SessionStart` was SEEN (screen and ACP) and no reply was tried on it, so
@@ -278,7 +279,8 @@ pub const SPEC: VendorSpec = VendorSpec {
         wire: "grok",
         in_a_thread: super::session_facts::InAThread::Never,
     },
-    // False: Cursio writes no `[mcp_servers.NAME]` table for Grok (the reasons are at `mcp_config_rel`); `grok mcp add` is the way in.
+    // False: the Tools page puts Cursio's own tools on the list of an agent whose card says how (`mcp_setup`), and for Grok that is not written: whether Grok starts the program that a server of its list names and
+    // talks to it was not seen (`tools_door` above). The page says so in the sentence for a card with a file and no way in, and `grok mcp add` is the way in for a person.
     mcp_install: false,
     extension: None,
     hook_words: super::hook_words::HookWords { runs_hook_command: true, ..super::hook_words::HookWords::NONE },

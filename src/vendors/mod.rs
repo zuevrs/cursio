@@ -342,6 +342,9 @@ mod power_hidden_tests;
 // What the first screen promises of Grok, whose hooks are not run in a folder until it is trusted (b3249).
 #[cfg(test)]
 mod grok_gives_tests;
+// What the Grok card says of its servers (the file, the shape), and what the Tools page and the Library make of them (b3781).
+#[cfg(test)]
+mod grok_mcp_group_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
@@ -1705,6 +1708,13 @@ impl VendorSpec {
         }
     }
 
+    /// Whether the entry of a server that the Library writes says `enabled = true` where the file's shape does not say it itself (OpenCode's always does): Grok's `grok mcp add` writes the key with every new
+    /// server, so the Library's entry is the one that Grok itself would write, and the Library finds a server that a person added by hand to be the one it would give. A fact of the agent and not of the
+    /// file's shape, and a method and not a field so that no other card is touched.
+    pub const fn mcp_entry_enabled(&self) -> bool {
+        matches!(self.id, VendorId::Grok)
+    }
+
     /// How a Stop is typed into this agent's own screen. An agent that ends its turn on one Escape has `TerminalStop::ONE`; one that needs
     /// more says so in its own file (`opencode::TERMINAL_STOP`) and has its line here. It is a method and not a field of the card so that
     /// no other agent's card is touched by it.
@@ -2225,16 +2235,14 @@ mod tests {
         use crate::library::{Agent as LibAgent, Folders, Library, Server};
         use serde_json::{Value, json};
 
-        // Vendors without MCP support have no shape or config path.
-        for vendor in [VendorId::Grok, VendorId::Dsh] {
-            let spec = vendor.spec();
-            assert_eq!(spec.mcp_shape, None, "{vendor:?}");
-            assert_eq!(spec.mcp_config_rel, None, "{vendor:?}");
-            // Grok has no folder of skills that Cursio knows; dsh reads `~/.dsh/skills` (its own docs; `p3_11_dsh_skills`, this pin said none for both).
-            assert_eq!(spec.skills_subdir, (vendor == VendorId::Dsh).then_some("skills"), "{vendor:?}");
-            assert_eq!(spec.can_take_session_start_hint, vendor == VendorId::Dsh, "{vendor:?}");
-            assert!(spec.prompt_folders.is_empty(), "{vendor:?}");
-        }
+        // A vendor without MCP support has no shape or config path. Mended to the new fact (b3781): Grok has them now (`grok_mcp_group_tests.rs` holds its card), so dsh is the one that has none.
+        let dsh = VendorId::Dsh.spec();
+        assert_eq!(dsh.mcp_shape, None, "dsh");
+        assert_eq!(dsh.mcp_config_rel, None, "dsh");
+        // dsh reads `~/.dsh/skills` (its own docs; `p3_11_dsh_skills`, this pin said none for both it and Grok, which has no folder of skills that Cursio knows).
+        assert_eq!(dsh.skills_subdir, Some("skills"), "dsh");
+        assert!(dsh.can_take_session_start_hint, "dsh");
+        assert!(dsh.prompt_folders.is_empty(), "dsh");
 
         let temp = std::env::temp_dir().join(format!("cursio-vendors-mcp-lib-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&temp);

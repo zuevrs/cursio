@@ -40,7 +40,8 @@ fn rows_said(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> Vec<String
 #[gpui_kit::test]
 fn the_page_draws_a_row_for_every_card_and_one_line_of_why_for_each_agent_that_is_here_and_cannot_be_given_tools(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Tools, &Config::default());
-    // Claude Code and Droid can be given tools; Grok and dsh are here and their cards say no place for Cursio's tools; everything else is not on this Mac.
+    // Claude Code and Droid can be given tools; Grok and dsh are here and their cards say no way to put Cursio's tools on their lists (dsh's card names no file for the list, Grok's names its file since b3781 and no way
+    // in); everything else is not on this Mac.
     let here = |vendor: VendorId| matches!(vendor, VendorId::Claude | VendorId::Droid | VendorId::Grok | VendorId::Dsh);
     mac_with(cx, handle, &view, here, |_| false);
     let boxes = drawn(cx, handle);

@@ -170,6 +170,17 @@ const ROWS: &[Row] = &[
                  the fill is whole or clear; a row with the pointer at rest on it or away from it, a run under reduced motion, a scripted run and a stepped clock ask nothing, and where motion \
                  is not wanted the row has the plain hover style and no such child at all",
     },
+    // New with the fade of a button, a chip or a tab that is read at the motion clock (b3826): it was GPUI's animation, which ran by the wall's clock and began again from the first frame when the pointer turned.
+    Row {
+        file: "src/controls.rs",
+        calls: 1,
+        what: "the fill of a button, a chip or a tab comes up when the pointer arrives on it and goes down when the pointer leaves it (`lit_on`, `lit_pressed_on`: the one helper `fading_wash`)",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "one fade of `FADE_HOVER` (a tenth of a second), asked for from the frame in which the pointer comes or goes until the fade is over, and read at the motion clock for each frame so that a fade the \
+                 pointer turns goes on from the colour it had; an element with the pointer at rest on it or away from it, a drag, a run under reduced motion, a scripted run and a stepped clock ask nothing, and \
+                 where motion is not wanted the element has the plain hover style and no such child at all",
+    },
     Row {
         file: "src/rail_ui.rs",
         calls: 1,

@@ -57,7 +57,7 @@ fn shape_of(agent: Agent) -> Result<McpConfigShape, String> {
 /// What the agent is given for a server: the entry as that agent writes it. Claude Code and omp say `type`; Gemini
 /// CLI calls the address of a server it reaches `httpUrl`; OpenCode puts the program and its args in one list and
 /// calls the environment `environment`; Codex writes its list in TOML and calls the headers `http_headers`; Cursor
-/// and pi take a `command` and `args`, or a `url`.
+/// and pi take a `command` and `args`, or a `url`; Grok's TOML is Codex's with `headers` for the headers and an `enabled = true` in every entry.
 pub fn entry_for(agent: Agent, server: &Server) -> Value {
     entry_of(agent.spec(), server)
 }
@@ -102,6 +102,10 @@ fn entry_of(spec: &VendorSpec, server: &Server) -> Value {
         if !server.headers.is_empty() {
             entry.insert(spec.mcp_headers_key().into(), strings(&server.headers));
         }
+    }
+    // The card says whether a new entry carries `enabled = true` of its own (`grok mcp add` writes it), so a server the Library gives is switched on in the file as well as by default.
+    if spec.mcp_entry_enabled() {
+        entry.insert("enabled".into(), json!(true));
     }
     Value::Object(entry)
 }
@@ -875,6 +879,9 @@ mod windows_text_tests;
 mod disk_failure_line_ends_tests;
 #[cfg(test)]
 mod toml_headers_tests;
+// What the Library writes for Grok: its TOML, with each new server switched on (b3781).
+#[cfg(test)]
+mod grok_enabled_tests;
 
 #[cfg(test)]
 mod tests {

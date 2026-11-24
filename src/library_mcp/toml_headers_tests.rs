@@ -13,9 +13,10 @@ fn wiki() -> Server {
 
 #[test]
 fn a_toml_list_of_another_agent_than_codex_is_given_its_headers_under_headers() {
-    // Grok's card as it would be with a list of servers in a TOML file, the shape that Codex's is in.
-    let grok = VendorSpec { mcp_config_rel: Some("config.toml"), mcp_shape: Some(McpConfigShape::CodexToml), ..*VendorId::Grok.spec() };
-    assert_eq!(entry_of(&grok, &wiki()), json!({ "url": "https://w.example/mcp", "headers": { "Authorization": "t" } }));
+    // Grok's card: a list of servers in a TOML file, the shape that Codex's is in. Mended to the new fact (b3781): the card has the file and the shape itself now, and an entry that the Library gives Grok
+    // carries `enabled = true`, as `grok mcp add` writes it (`grok_enabled_tests.rs`).
+    let grok = VendorId::Grok.spec();
+    assert_eq!(entry_of(grok, &wiki()), json!({ "url": "https://w.example/mcp", "headers": { "Authorization": "t" }, "enabled": true }));
     // Codex's own, in the same shape, keeps its key.
     assert_eq!(entry_of(VendorId::Codex.spec(), &wiki()), json!({ "url": "https://w.example/mcp", "http_headers": { "Authorization": "t" } }));
     assert_eq!(entry_for(Agent::Codex, &wiki()), entry_of(VendorId::Codex.spec(), &wiki()), "the agent's door and the card's give the same entry");

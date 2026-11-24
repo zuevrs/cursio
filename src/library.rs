@@ -52,7 +52,7 @@ impl TryFrom<crate::vendors::VendorId> for Agent {
 }
 
 /// The order the library lists its agents in, by key; a card that is not named stands after these, in the order of the registry.
-const ORDER: &[&str] = &["claude", "codex", "cursor", "gemini", "opencode", "omp", "pi", "dsh"];
+const ORDER: &[&str] = &["claude", "codex", "cursor", "gemini", "opencode", "omp", "pi", "dsh", "grok"];
 
 static LIST: crate::vendors::views::Derived<Agent> = crate::vendors::views::Derived::new();
 

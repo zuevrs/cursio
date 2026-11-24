@@ -1123,3 +1123,6 @@ mod library_link_tests;
 mod locked_file_tests;
 #[cfg(test)]
 mod toml_servers_tests;
+// What the view lists of Grok's servers, read through its own card (b3781).
+#[cfg(test)]
+mod grok_servers_tests;
