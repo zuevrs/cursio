@@ -496,10 +496,35 @@ fn colours_of(entries: &[(Option<String>, Value)], colours: &mut Colours) {
     }
 }
 
+/// What `window_padding` says: a table of `left`, `right`, `top` and `bottom`. Cursio has the room at the sides and the room under the last row, as Ghostty's two paddings are, so each axis is read as
+/// Ghostty's is (`ghostty::padding`): its two sides are one number, or the axis is skipped with its reason. A side that the table leaves out is nothing, as it is for WezTerm, and an axis of which
+/// the table names no side says nothing.
+fn window_padding(out: &mut Imported, entries: &[(Option<String>, Value)]) {
+    let pair = |first: &str, second: &str| {
+        if entry(entries, first).is_none() && entry(entries, second).is_none() {
+            return None;
+        }
+        let said = |side: &str| match entry(entries, side) {
+            None => "0".to_string(),
+            Some(Value::Num(number)) => number.to_string(),
+            Some(Value::Str(text)) => text.clone(),
+            Some(_) => String::new(),
+        };
+        Some(format!("{},{}", said(first), said(second)))
+    };
+    if let Some(sides) = pair("left", "right") {
+        out.padding_x = super::ghostty::padding(out, "window_padding at the sides", &sides).or(out.padding_x);
+    }
+    if let Some(sides) = pair("top", "bottom") {
+        out.padding_y = super::ghostty::padding(out, "window_padding above and below", &sides).or(out.padding_y);
+    }
+}
+
 /// The settings `parse` has a place for.
 const READ: &[&str] = &[
     "font",
     "font_size",
+    "window_padding",
     "color_scheme",
     "color_schemes",
     "colors",
@@ -563,6 +588,7 @@ pub fn parse(text: &str) -> Imported {
             }
             ("scrollback_lines", Value::Num(number)) if number.is_finite() && *number >= 0.0 => out.set_scrollback(*number as usize),
             ("window_background_opacity", Value::Num(number)) if number.is_finite() => out.opacity = Some(*number as f32),
+            ("window_padding", Value::Table(entries)) => window_padding(&mut out, entries),
             ("default_prog", Value::Table(entries)) => out.shell = entries.first().and_then(|(_, value)| text_of(value)).map(str::to_string),
             ("default_cwd", Value::Str(dir)) => out.working_dir = Some(dir.clone()),
             ("default_cursor_style", Value::Str(word)) => cursor_style = Some(word.clone()),
@@ -915,7 +941,10 @@ return config
         let skipped: Vec<&str> = imported.skipped.iter().map(|skipped| skipped.what.as_str()).collect();
         assert!(skipped.iter().any(|what| what.starts_with("window opacity")), "{skipped:?}");
         assert!(skipped.iter().any(|what| what.starts_with("shell (/bin/zsh)")), "{skipped:?}");
-        assert!(skipped.iter().any(|what| what.starts_with("2 other settings")), "{skipped:?}");
+        // Mended to the NEW fact: `window_padding` is read now (its two sides are the room at the sides, and the table names none for the top and the bottom), so the one setting that Cursio has no
+        // place for is the tab bar.
+        assert!(skipped.iter().any(|what| what.starts_with("1 other settings")), "{skipped:?}");
+        assert_eq!((imported.padding_x, imported.padding_y), (Some(4.0), None));
     }
 
     #[test]

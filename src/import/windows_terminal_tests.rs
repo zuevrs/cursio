@@ -241,7 +241,8 @@ fn a_changed_file_gives_its_font_colours_history_cursor_and_copying_and_says_wha
     assert_eq!(imported.cursor_shape, Some(CursorShapeSetting::Bar));
     assert_eq!(imported.opacity, Some(0.85));
     assert_eq!(imported.keybinds_note, ["3 key bindings: Cursio's keys are in Settings, Shortcuts"]);
-    // What the dialog shows.
+    // What the dialog shows. Mended to the NEW fact: the `"padding": "8"` that the profiles have in common is read now (one number is the room on all four sides), and comes as the two numbers of the room,
+    // where it was dropped without a word.
     assert_eq!(
         imported.comes(),
         vec![
@@ -250,6 +251,8 @@ fn a_changed_file_gives_its_font_colours_history_cursor_and_copying_and_says_wha
             ("Scrollback", "20,000 lines".to_string()),
             ("Copy on select", "on".to_string()),
             ("Cursor shape", "bar".to_string()),
+            ("Horizontal padding", "8 pt".to_string()),
+            ("Vertical padding", "8 pt".to_string()),
         ]
     );
     // What was left, each with its reason: the folder that PowerShell starts in, the translucency, and the two profiles that do not open by default.

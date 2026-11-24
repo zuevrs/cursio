@@ -122,7 +122,8 @@ fn cell_width(value: &str) -> Option<CellWidth> {
 /// What `window-padding-x` or `window-padding-y` (`word`) says, in points: a number, or a pair (`left,right`, `top,bottom`) that is one number twice, held to what Cursio takes
 /// (`config::PADDING_RANGE`, and a note where it was held). Cursio has one number for the room at the sides and one for the room under the last row, so a pair of two that differ has
 /// no twin, and a value that is no number is none that can come: each of those is skipped with its reason. An empty value is Ghostty's own room again, and says nothing.
-fn padding(out: &mut Imported, word: &str, value: &str) -> Option<f32> {
+/// WezTerm's `window_padding` and the `padding` of a Windows Terminal profile are read the same way, each side of an axis as a number of its own (`wezterm::window_padding`, `windows_terminal::padding`).
+pub(super) fn padding(out: &mut Imported, word: &str, value: &str) -> Option<f32> {
     if value.is_empty() {
         return None;
     }
