@@ -76,6 +76,8 @@ mod network_tests;
 mod probe;
 #[cfg(test)]
 mod branch_changes_tests;
+#[cfg(test)]
+mod branch_renames_tests;
 /// A `gh` of a test's own for the tests of the window, which are outside this module (`Place::fake_gh` does the same for the tests in it): the
 /// calls of the test's thread run it in the place of the first `gh` on the path, and `None` says there is none. A merge (`pr_merge`) is
 /// never run by a test that names none, so the real `gh` is not asked to merge.
@@ -1538,28 +1540,13 @@ fn merge_base_against(root: &Path, base: &str) -> Result<Oid, Error> {
 
 /// The files that changed since `merge_base`, with the base's name as the answer says it.
 fn branch_changes_since(root: &Path, base: String, merge_base: Oid, most: usize) -> Result<BranchChanges, Error> {
-    let ran = git_ok(root, &["diff", "--name-status", "-z", "--no-renames", &merge_base], QUICK, true, None)?;
-    let out = ran.out();
-    let parts: Vec<&str> = out.split('\0').filter(|s| !s.is_empty()).collect();
-    let mut files = Vec::new();
-    let mut ix = 0;
-    while ix + 1 < parts.len() {
-        let code = parts[ix];
-        let path = parts[ix + 1].to_string();
-        ix += 2;
-        let kind = match code.chars().next() {
-            Some('A') => Some(Kind::Added),
-            Some('D') => Some(Kind::Deleted),
-            Some('T') => Some(Kind::TypeChanged),
-            _ => Some(Kind::Modified),
-        };
-        files.push(File { path, index: None, worktree: kind, from: None, conflict: None, untracked: false });
-        if files.len() >= most {
-            break;
-        }
-    }
+    // Renames are looked for (`-M`, which a person's `diff.renames` does not decide): a file that the branch moved is ONE row, with the name it had and the name it has, as on the page of a commit
+    // (`commit::parse_said`), and not a deleted file and a new one.
+    let ran = git_ok(root, &["diff", "--name-status", "-z", "-M", &merge_base], QUICK, true, None)?;
+    let said = commit::parse_said(&ran.out());
+    let mut files: Vec<File> = said.iter().take(most).map(|(path, kind, from)| File { path: path.clone(), index: None, worktree: Some(*kind), from: from.clone(), conflict: None, untracked: false }).collect();
     // What the list was cut short of: the files git named that were not read, and the new ones that did not fit.
-    let mut more = parts.len().saturating_sub(ix) / 2;
+    let mut more = said.len().saturating_sub(most);
     // Whether every new file is in the list (git's own answer about them was whole, and none was left out): the lines are told only then.
     let mut all_new = false;
     if let Ok(st) = status(root) {
@@ -1587,7 +1574,8 @@ fn branch_changes_since(root: &Path, base: String, merge_base: Oid, most: usize)
 /// whole of it: git did not say, said more than is kept, a new file is a folder (its files are not read), or there are more new files
 /// than are read.
 fn branch_counts(root: &Path, merge_base: &str, files: &[File]) -> Option<crate::diff::Count> {
-    let args = ["diff", "--numstat", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", merge_base];
+    // A file that was moved is counted once, under the name it has (`diff::parse_numstat`), by the lines that changed in it: the list says it as one row (`-M`).
+    let args = ["diff", "--numstat", "-z", "-M", "--no-ext-diff", "--no-textconv", merge_base];
     let ran = git_ok(root, &args, QUICK, true, None).ok().filter(|ran| !ran.cut)?;
     let mut total = crate::diff::Count::default();
     for count in crate::diff::parse_numstat(&ran.stdout).values() {
@@ -1644,7 +1632,14 @@ fn diff_from(root: &Path, path: Option<&str>, scope: Scope, lines: usize, picked
         _ => None,
     };
     let unified = format!("--unified={lines}");
-    let mut args = vec!["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", PREFIXES[0], PREFIXES[1], unified.as_str()];
+    // The part that differs from the base looks for renames, as the list of the Branch view does (`branch_changes_since`): a file that the branch moved is its move and the lines that changed in it, read with
+    // the name it had as well as the name it has (git sees a rename only where it is shown both ends of it). Every other scope has none.
+    let before = match (&base_oid, path) {
+        (Some(oid), Some(path)) => name_in_base(root, oid, &clean(path)?)?.map(|before| format!(":(top,literal){before}")),
+        _ => None,
+    };
+    let renames = if base_oid.is_some() { "-M" } else { "--no-renames" };
+    let mut args = vec!["diff", "--no-color", "--no-ext-diff", "--no-textconv", renames, PREFIXES[0], PREFIXES[1], unified.as_str()];
     if scope == Scope::Staged {
         args.push("--cached");
     } else if scope == Scope::Head {
@@ -1654,8 +1649,15 @@ fn diff_from(root: &Path, path: Option<&str>, scope: Scope, lines: usize, picked
     }
     if let Some(spec) = &spec {
         args.extend(["--", spec]);
+        args.extend(before.as_deref());
     }
     git_ok(root, &args, QUICK, true, None).map(|ran| ran.out())
+}
+
+/// The name that the file `path` had at `base` when the branch renamed it to `path`: none for a file that was not renamed.
+fn name_in_base(root: &Path, base: &str, path: &str) -> Result<Option<String>, Error> {
+    let ran = git_ok(root, &["diff", "--name-status", "-z", "-M", base], QUICK, true, None)?;
+    Ok(commit::parse_said(&ran.out()).into_iter().find(|(now, _, _)| now == path).and_then(|(_, _, from)| from))
 }
 
 /// The numbers of a hunk's head, `@@ -10,6 +12,8 @@ fn foo()`: where it starts in the file that was and in the file that is, and what
