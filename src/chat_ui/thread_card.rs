@@ -175,6 +175,7 @@ pub(super) struct Row {
     press: Option<Press>,
     stop: Option<(FocusHandle, SharedString)>,
     marks: Vec<String>,
+    name_mark: Option<String>,
     under: Option<AnyElement>,
 }
 
@@ -197,6 +198,7 @@ impl Row {
             press: None,
             stop: None,
             marks: Vec::new(),
+            name_mark: None,
             under: None,
         }
     }
@@ -283,6 +285,13 @@ impl Row {
         self
     }
 
+    /// A name that a script knows the place of the row's words by: the box that holds the name (and the folder before it), which begins where the words of the row begin, so that the
+    /// words of one row are read against the words of another (the rows of a card keep their words in one column).
+    pub(super) fn name_mark(mut self, name: impl Into<String>) -> Self {
+        self.name_mark = Some(name.into());
+        self
+    }
+
     /// What opens under the row: the lines of a file's diff.
     pub(super) fn under(mut self, body: impl IntoElement) -> Self {
         self.under = Some(body.into_any_element());
@@ -291,7 +300,7 @@ impl Row {
 
     /// The row, drawn on a card of this seat. `grow` makes it take the room that is left in a row of its parent and not the whole width, and never less than `MORE_MIN`.
     pub(super) fn element(self, seat: Seat, theme: Theme, grow: bool) -> AnyElement {
-        let Row { id, sign, folder, name, quiet, wraps, medium, lit, figures, shown, ways, kept_by, press, stop, marks, under } = self;
+        let Row { id, sign, folder, name, quiet, wraps, medium, lit, figures, shown, ways, kept_by, press, stop, marks, name_mark, under } = self;
         let wash = design::hover_over(&theme, seat.ground(theme));
         let group: SharedString = format!("{}-{}-row", id.0, id.1).into();
         let ink = if quiet { dim(theme) } else { theme.text };
@@ -332,6 +341,10 @@ impl Row {
             .when(!wraps, |this| this.overflow_hidden())
             .children(folder.map(|folder| div().flex_none().text_color(dim(theme)).child(SharedString::from(folder))))
             .child(div().min_w_0().when(!wraps, |this| this.truncate()).when(medium, |this| this.font_weight(FontWeight::MEDIUM)).child(name));
+        let name_part = match name_mark {
+            Some(mark) => named(name_part, move || mark),
+            None => name_part,
+        };
         let shown_part = (!shown.is_empty()).then(|| div().flex_none().flex().items_center().gap(px(CLOSE)).children(shown));
         let ways_part = (!ways.is_empty()).then(|| {
             let ways_id: SharedString = format!("{}-{}-ways", id.0, id.1).into();

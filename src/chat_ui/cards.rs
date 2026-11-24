@@ -2867,6 +2867,7 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
                 toggle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
             })
             .stop(stop_of(&name), name.clone())
+            .name_mark(format!("chat-changed-name-{ix}-{at}"))
             .mark(name);
         if diff {
             let body = div().w_full().px(px(S2)).pb(px(S2)).child(details_most(&file.lines, MOST_DETAIL, theme, mono));
@@ -2881,7 +2882,8 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
     let more = if more_open { listed.more } else { first.more };
     let more_row = more.map(|more| {
         if more_open {
-            return Row::new(("edits-left", ix)).name(turn::more_words(more));
+            // Words and no thing: no mark stands before them, but the room that a mark has does, so that they begin where the names of the files above them begin (b3795).
+            return Row::new(("edits-left", ix)).sign(div()).name(turn::more_words(more)).name_mark(format!("chat-edits-more-left-{ix}"));
         }
         let toggle = view.clone();
         let key = more_key.clone();
