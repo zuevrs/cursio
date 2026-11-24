@@ -1006,6 +1006,8 @@ impl Workspace {
             waits: alerts.total() > 0,
         });
         let carried = doors.more == chrome_buttons::Home::Foot;
+        // The right end's two groups stand in a capsule each unless the bar's buttons are over the heads (`bar_capsules.rs`, b3302) or the strip hides, where the buttons are one capsule (b3314).
+        let in_capsules = self.right_buttons_in_capsules() && !capsules;
         // The clock of the Sessions panel is the strip's button (`build_horizontal_sessions_door`, his A983c): the plan gives it to the bar where the tabs are along the top, first after the
         // traffic lights, unless the person hid it (then it is a line of the one menu, `away` below). A window whose list is away has the plus and the way back in its capsule instead
         // (his A914c), and the list's own group `Earlier` is the door while the list stands in the layout, so the plan gives the bar none there.
@@ -1406,29 +1408,26 @@ impl Workspace {
                     .items_center()
                     // In a capsule the two groups stand as buttons of one, a button's gap apart.
                     .gap(px(if capsules { design::rhythm::BETWEEN_BUTTONS } else { design::rhythm::BETWEEN_GROUPS }))
-                    // A group with nothing in it (the search hidden, and no new task or board) is not there, with its gap.
-                    .when(draws.palette || draws.board, |this| {
-                        this.child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(design::rhythm::BETWEEN_BUTTONS))
-                                .when(draws.palette, |this| this.child(self.search_button("palette", cx)))
-                                .when(draws.board, |this| this.child(self.cockpit_strip(alerts, window, cx))),
-                        )
-                    })
+                    // A group with nothing in it (the search hidden, and no new task or board) is not there, with its gap. Each group stands in a capsule of its own (`bar_capsules.rs`, b3302),
+                    // unless the whole right end is one capsule already (a strip that hides, `capsules`, b3314).
+                    .children(self.bar_group(
+                        "bar-capsule-actions",
+                        in_capsules,
+                        [
+                            draws.palette.then(|| self.search_button_in("palette", in_capsules, cx).into_any_element()),
+                            draws.board.then(|| self.cockpit_strip(alerts, in_capsules, window, cx).into_any_element()),
+                        ],
+                    ))
                     // The panel of files and changes and the one menu. The menu is in the foot of the list while the list stands in the layout (`carried`), and a group with neither
                     // is not there, with its gap.
-                    .when(draws.files || !carried, |this| {
-                        this.child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(design::rhythm::BETWEEN_BUTTONS))
-                                .when(draws.files, |this| this.child(self.files_button(false, cx)))
-                                .when(!carried, |this| this.child(self.more_button("bar-more", cx))),
-                        )
-                    });
+                    .children(self.bar_group(
+                        "bar-capsule-window",
+                        in_capsules,
+                        [
+                            draws.files.then(|| self.files_button_in(false, in_capsules, cx).into_any_element()),
+                            (!carried).then(|| self.more_button_in("bar-more", in_capsules, cx).into_any_element()),
+                        ],
+                    ));
                 if capsules {
                     probe::named(strip_capsules::capsule(&theme, capsule_h).flex_none().child(groups), || "strip-capsule-buttons".to_string()).into_any_element()
                 } else {
@@ -1444,8 +1443,14 @@ impl Workspace {
     /// everywhere else (`chrome_buttons::plan`, his A858); `name` is its probe name in the place that draws it (`palette` in the bar, `side-search` in the head). A right press
     /// offers to hide it, as it always did.
     pub(super) fn search_button(&self, name: &'static str, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        self.search_button_in(name, false, cx)
+    }
+
+    /// `search_button`, and whether it stands in a capsule of the bar's right end (`bar_capsules.rs`), where its corner is the plate's less the room.
+    pub(super) fn search_button_in(&self, name: &'static str, in_plate: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         probe::named(
             controls::bar_button(name, assets::SEARCH, self.theme)
+                .in_plate(in_plate)
                 // Where the bar's own search lies over a head it comes with that head, as the Files button does (`reveal_over_the_head`); the list's `side-search` never lies over one.
                 .when_some(self.reveal_over_the_head().filter(|_| name == "palette"), |btn, group| btn.shown_with(group))
                 .tooltip(widgets::tip(tr!("Search"), None, tip_keys("command-palette", "\u{2318}P"), self.theme))
@@ -1461,6 +1466,11 @@ impl Workspace {
     /// stands at the left of them (the list is at the right, `tabs_side::FilesAt`, build314, his A914e). It follows its panel and wears the sign of a panel at that edge, as the list's own buttons
     /// do (`panel_sign`); its probe name, its key, its right press and its line of the one menu are the same at either end. At the left its tip says what a press does, as the list's do.
     pub(super) fn files_button(&self, at_left: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        self.files_button_in(at_left, false, cx)
+    }
+
+    /// `files_button`, and whether it stands in a capsule of the bar's right end (`bar_capsules.rs`).
+    pub(super) fn files_button_in(&self, at_left: bool, in_plate: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let theme = self.theme;
         let open = self.files.open;
         let tip = files_tip(at_left, open);
@@ -1468,6 +1478,7 @@ impl Workspace {
         let over_the_head = !at_left && self.head_under_the_buttons().is_some();
         probe::named(
             controls::bar_button("files", files_sign(at_left), theme)
+                .in_plate(in_plate)
                 .selected(open && !over_the_head)
                 // Over a head it comes with that head while the panel is closed and is drawn whenever the panel is open (`reveal_over_the_head`, his A949f); at the left end it lies over none.
                 .when_some(self.reveal_over_the_head().filter(|_| !at_left), |btn, group| btn.shown_with(group))
@@ -1482,8 +1493,10 @@ impl Workspace {
     /// colour of what it is, and no fill. The key `Show the Board` and its palette line open the same Board. The browser, the
     /// schedules and the rest are in the bar's one menu (`bar_menu.rs`). A new task has no button here
     /// (fix417, his A852): its key, the palette's row and the Tasks door open it.
-    fn cockpit_strip(&self, alerts: Alerts, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::Div {
+    fn cockpit_strip(&self, alerts: Alerts, in_plate: bool, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::Div {
         let theme = self.theme;
+        // In a capsule of the bar's right end the button's states run round as a disc does (`IconButton::in_plate`, which the other buttons of the capsule take).
+        let radius = if in_plate { crate::design::inner_radius(crate::design::capsule_corner(crate::design::rhythm::PLATE), crate::design::rhythm::PLATE_ROOM) } else { design::R_CONTROL };
         let open = self.overview.is_some();
         let count = alerts.badge().map(|text| {
             probe::named(
@@ -1508,10 +1521,10 @@ impl Workspace {
             .items_center()
             .justify_center()
             .gap(px(controls::XS))
-            .rounded(px(design::R_CONTROL))
+            .rounded(px(radius))
             .cursor_pointer()
             .when(open, |this| this.selected_tone(&theme, Tone::Ground));
-        let board = controls::lit_on(board, ElementId::from("bar-board"), open, design::R_CONTROL, Tone::Ground, &theme, window, cx);
+        let board = controls::lit_on(board, ElementId::from("bar-board"), open, radius, Tone::Ground, &theme, window, cx);
         let board = probe::named(
             board
                 .child(controls::chrome_picture("bar-board", BOARD_ICON, open, "bar-board-box", &theme))

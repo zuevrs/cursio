@@ -138,6 +138,11 @@ impl Workspace {
     /// of the bar, `side-more` in the foot of the list while the list stands in the layout (`chrome_buttons::plan`, his A858). A press opens the same menu under the bar's button
     /// and over the foot's.
     pub(super) fn more_button(&self, name: &'static str, cx: &mut Context<Self>) -> gpui_kit::Div {
+        self.more_button_in(name, false, cx)
+    }
+
+    /// `more_button`, and whether it stands in a capsule of the bar's right end (`bar_capsules.rs`).
+    pub(super) fn more_button_in(&self, name: &'static str, in_plate: bool, cx: &mut Context<Self>) -> gpui_kit::Div {
         let theme = self.theme;
         let menu_open = self.sidebar.menu.as_ref().is_some_and(|menu| menu.layer == "bar-menu");
         // What the schedules have to say is one quiet dot on the menu's button: the menu has the number.
@@ -146,6 +151,7 @@ impl Workspace {
         let in_foot = name == "side-more";
         div().relative().flex_none().child(probe::named(
             controls::bar_button(name, assets::MORE, theme)
+                .in_plate(in_plate)
                 .selected(menu_open)
                 .opens_list(menu_open)
                 .tooltip(widgets::tip(tr!("More"), None, None, theme))

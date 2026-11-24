@@ -1516,6 +1516,10 @@ mod smooth_resize_window_tests;
 // The way `grid_anchor` (b3505) reaches the panes of a window: the ones that are open when it moves, and the one that is made after it.
 #[cfg(all(test, feature = "offscreen"))]
 mod anchor_window_tests;
+// The two capsules of the bar's right end, one behind each group of buttons (b3302).
+mod bar_capsules;
+#[cfg(all(test, feature = "offscreen"))]
+mod bar_capsules_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
