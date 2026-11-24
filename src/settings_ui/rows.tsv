@@ -4,7 +4,9 @@
 general	-	New tab opens
 general	-	Show app icon
 general	-	Open Cursio at login
+general	-	Show window on launch
 general	-	Keep the Mac awake
+general	-	Use trackpad gestures
 general	-	Display language
 general	-	Ask before archiving a session
 general	-	Ask before closing a running terminal
@@ -22,19 +24,25 @@ appearance	-	Agent icons
 appearance	-	Tab icon colour
 appearance	-	Shell icons
 appearance	-	File icons
+appearance	-	Show activity in tabs
+appearance	-	Tab icon tint
+appearance	-	Tab icon count
 appearance	-	Tab details
 appearance	-	Tab position
 appearance	-	Tab list
 appearance	-	Resize the window with the tab list
+appearance	-	Switch tabs with the wheel
 appearance	-	Bar when the list is away
 appearance	-	Model under Threads
 appearance	-	Interface style
 appearance	-	Buttons
 appearance	-	Scheme editor
 appearance	-	Empty Thread background
+appearance	-	Pane glass
 appearance	-	Text contrast
 appearance	-	Import from another terminal
 appearance	-	Button order
+appearance	-	Sidebar text size
 appearance	-	Diff colours
 appearance	-	Glass amount
 appearance	-	Interface font
@@ -62,6 +70,7 @@ notifications	-	Sound when done
 notifications	-	Sound when it needs you
 notifications	-	Sound when working
 notifications	-	Test notification
+notifications	-	Notice position
 shortcuts	-	Show Cursio
 shortcuts	-	Quick Entry
 shortcuts	-	Click on the menu bar icon
@@ -87,6 +96,8 @@ projects	-	Project folders
 projects	-	Editor
 projects	-	Worktree for each new Task
 projects	-	Clean up merged Tasks
+projects	-	Most Worktrees for each Project
+projects	-	Most room for all Worktrees, in GB
 projects	-	Branch prefix
 projects	-	Commands of a Worktree
 projects	-	Remove agent Co-Authored-By line
@@ -147,6 +158,7 @@ terminal	-	Extended palette
 terminal	-	Round selection corners
 terminal	-	Selection colours
 terminal	-	Keep panes even
+terminal	-	Pane buttons at rest
 terminal	-	Fade panes that are not in front
 terminal	-	Amount of the fade
 terminal	-	Fade panes when the window is in the back
@@ -154,6 +166,7 @@ terminal	-	Line round the pane in front
 terminal	-	Palette colour for the line
 terminal	-	Strength of the line
 terminal	-	Movement of the line
+terminal	-	Rim light on the line
 terminal	-	Focus follows mouse
 terminal	-	Keep each pane’s history on disk
 terminal	-	Terminal command

@@ -51,13 +51,26 @@ pub(crate) fn has_a_system_key_row(command: Command) -> bool {
     matches!(command, Command::AnswerAgents | Command::PointAtScreen)
 }
 
+/// The command of a switch whose row stands on a page of Settings under the very same name (`Show activity in tabs`, b3179: the palette and the Appearance page both say it so, as Rex Beta does).
+/// A row made for it would be a second row of that name, on the Keyboard page, for one setting, and a setting has one control (`settings_ui::window_tests::one_place`, which the two packs
+/// met at in the stack of 2026-11-24, rule 8): the palette still runs the command, and it has no key.
+pub(crate) fn has_a_row_in_settings(command: Command) -> bool {
+    matches!(command, Command::ToggleTabStatus)
+}
+
 /// The rows made for the commands that the palette lists on this system and that have no row written, in the palette's order. `table::all` joins them to the written ones.
 pub(super) fn rows() -> Vec<Row> {
     let windows = crate::os_words::windows_words();
     Command::ALL
         .iter()
         .copied()
-        .filter(|command| command.key_id().is_none() && command.listed_when(windows) && !has_a_row_written(*command) && !has_a_system_key_row(*command))
+        .filter(|command| {
+            command.key_id().is_none()
+                && command.listed_when(windows)
+                && !has_a_row_written(*command)
+                && !has_a_system_key_row(*command)
+                && !has_a_row_in_settings(*command)
+        })
         .map(|command| Row {
             id: Box::leak(id_of_command(command).into_boxed_str()),
             words: command.title(),
