@@ -585,13 +585,6 @@ pub(crate) trait Typed {
     fn quote(&self, text: &str) -> Option<String>;
     /// The line that goes into a folder that is already quoted.
     fn enter(&self, folder: &str) -> String;
-    /// The line that a person types at a prompt to go to a folder that is already quoted: `cd`, which PowerShell and the POSIX shells read as a change of drive as well as of folder.
-    /// (`enter` is for a folder that must not be read as a pattern.) Only the window types it (`recent_paths::cd_input`), so it stands behind the window's `cfg`: a build that has no call of
-    /// it would be told that it is never used.
-    #[cfg(feature = "gui")]
-    fn cd(&self, folder: &str) -> String {
-        format!("cd {folder}")
-    }
     /// The line that runs `first`, and `second` only when `first` went well.
     fn and_then(&self, first: &str, second: &str) -> String;
     /// The line that runs `command` with the variable `name` set to `value`. A POSIX shell sets it for that one program (`env`); PowerShell and
@@ -695,12 +688,6 @@ impl Typed for Cmd {
 
     fn enter(&self, folder: &str) -> String {
         format!("cd /d {folder}")
-    }
-
-    /// A plain `cd` in `cmd` sets the folder that the other drive keeps and leaves the shell on the drive it was on: `/d` goes there.
-    #[cfg(feature = "gui")]
-    fn cd(&self, folder: &str) -> String {
-        self.enter(folder)
     }
 
     fn and_then(&self, first: &str, second: &str) -> String {

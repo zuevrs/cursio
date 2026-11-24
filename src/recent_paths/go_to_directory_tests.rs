@@ -5,10 +5,11 @@ use super::*;
 use crate::os_shell::form_of;
 use crate::testkit::whole;
 
-/// What the line is made of apart from the folder: the key that puts the typed line away, the word that goes to a folder in the shell that is typed into (`cd`, or `cd /d` in `cmd`:
-/// mended to say what that shell is given), and Return.
+/// What the line is made of apart from the folder: the key that puts the typed line away, the words that the shell of a new pane has for going into a folder, and Return. The words are the
+/// shell's own (`os_shell::Typed::enter`): `cd ` for a POSIX shell, which is all that a Unix types into, `cd /d ` for `cmd` and `Set-Location -LiteralPath ` for PowerShell, which a window on
+/// Windows types into by the shell that its panes start with. (This was `cd ` for every shell; it is mended to the shell's spelling.)
 fn around(folder: &str) -> String {
-    format!("\u{15}{}\r", crate::os_shell::typed_form().cd(folder))
+    format!("\u{15}{}\r", crate::os_shell::typed_form().enter(folder))
 }
 
 #[test]
@@ -38,17 +39,18 @@ fn a_name_that_holds_a_key_gives_no_line() {
 }
 
 #[test]
-fn a_folder_on_another_drive_is_gone_to_in_cmd_with_the_switch_that_changes_the_drive_and_the_other_shells_keep_their_plain_cd() {
-    // `cd` alone in `cmd` sets the folder that the other drive keeps and leaves the shell on the drive it was on, so the line says `/d`. PowerShell and the POSIX shells change drive with `cd`
-    // itself, and PowerShell has no `/d`: a switch there is read as a name.
+fn a_folder_on_another_drive_is_gone_to_in_cmd_with_the_switch_that_changes_the_drive_and_powershell_reads_the_folder_as_a_literal_path() {
+    // `cd` alone in `cmd` sets the folder that the other drive keeps and leaves the shell on the drive it was on, so the line says `/d`. PowerShell has no `/d` (a switch there is read as a name),
+    // and a plain `cd` there reads `[` and `]` of a folder's name as a wildcard: it is given the folder as a literal path. The POSIX shells change drive and folder with `cd` itself.
+    // (Mended with the hunt's `Typed::enter` for this line: this was the line of `Typed::cd`, which said a plain `cd` for PowerShell, and `Typed::cd` is gone.)
     let folder = r"D:\work app";
     let line = |shell: &str| {
         let form = form_of(Path::new(shell));
-        form.cd(&form.quote(folder).expect("a name with no control character"))
+        form.enter(&form.quote(folder).expect("a name with no control character"))
     };
     assert_eq!(line("C:\\Windows\\System32\\cmd.exe"), "cd /d \"D:\\work app\"");
-    assert_eq!(line("pwsh"), "cd 'D:\\work app'", "PowerShell 7 has no switch");
-    assert_eq!(line("powershell.exe"), "cd 'D:\\work app'", "Windows PowerShell has no switch");
+    assert_eq!(line("pwsh"), "Set-Location -LiteralPath 'D:\\work app'", "PowerShell 7 has no switch and reads the folder as it is");
+    assert_eq!(line("powershell.exe"), "Set-Location -LiteralPath 'D:\\work app'", "Windows PowerShell has no switch and reads the folder as it is");
     assert_eq!(line("/bin/zsh"), "cd 'D:\\work app'", "a POSIX shell has no switch");
     assert!(!line("/bin/bash").contains("/d "), "and no other shell is given one");
 }
