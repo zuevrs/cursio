@@ -7,7 +7,8 @@
 //! told in a file of Cursio's, which is read like the Codex files are; and its adapter tells it to a Thread with each
 //! turn (`parse_claude_rate_limit`), which the engine keeps in the same file, so that a Thread shows it where the hook is
 //! not installed. Nothing is asked of a network, and no credential is read: when an agent has not told, there is no
-//! data, and that is what is shown (nothing).
+//! data, and that is what is shown (nothing). Antigravity tells nothing by itself: its quotas are asked of its own CLI,
+//! once, when a person presses the sign on its card (`antigravity_ask`, as `codex_ask` does for Codex).
 //!
 //! Everything here works without a window, so that the parsers are plain functions of text, and the parts that touch
 //! the disk take the place they work in. Times are Unix seconds throughout.
@@ -675,6 +676,8 @@ pub fn statusline_command() -> i32 {
 pub struct Shown {
     pub claude: Option<Limits>,
     pub codex: Option<Limits>,
+    /// What Antigravity said when it was asked (`antigravity_ask`): it tells nothing of itself.
+    pub antigravity: Option<Limits>,
 }
 
 impl Shown {
@@ -683,6 +686,7 @@ impl Shown {
         match Product::named(name)? {
             Product::Claude => self.claude.as_ref(),
             Product::Codex => self.codex.as_ref(),
+            Product::Antigravity => self.antigravity.as_ref(),
             _ => None,
         }
     }
@@ -702,7 +706,7 @@ pub fn read(now: i64) -> Shown {
     let claude = read_claude(&usage_dir(), now);
     let from_files = crate::sessions::Homes::here().and_then(|homes| newest_codex(&homes.codex.join("sessions"), now));
     let codex = newer(from_files, codex_ask::asked(now));
-    Shown { claude, codex }
+    Shown { claude, codex, antigravity: antigravity_ask::asked(now) }
 }
 
 /// Of two readings of one agent's limits, the one that was told later (the second, where they were told at the same time: it is the one that was asked for).
@@ -727,7 +731,7 @@ struct Feed {
 
 /// What was read last, for whoever shows it, and when: the sessions' panel and the rail read it from here, and whichever of them
 /// asks first in a minute has it read.
-static FEED: Mutex<Feed> = Mutex::new(Feed { shown: Shown { claude: None, codex: None }, last: None, reading: false });
+static FEED: Mutex<Feed> = Mutex::new(Feed { shown: Shown { claude: None, codex: None, antigravity: None }, last: None, reading: false });
 /// Whether Cursio is the app in front: the rail, which has to know, says it (see `rail_ui`).
 static FRONT: AtomicBool = AtomicBool::new(false);
 
@@ -743,11 +747,11 @@ pub fn in_front() -> bool {
     FRONT.load(Ordering::Relaxed)
 }
 
-/// What was read last (and, in a build for a test, what a test asked Codex for beside it: `codex_ask::beside`).
+/// What was read last (and, in a build for a test, what a test asked Codex or Antigravity for beside it: `codex_ask::beside`).
 pub fn shown() -> Shown {
     let shown = feed().shown.clone();
     #[cfg(test)]
-    let shown = codex_ask::beside(shown);
+    let shown = antigravity_ask::beside(codex_ask::beside(shown));
     shown
 }
 
@@ -1782,7 +1786,7 @@ mod tests {
 
     #[test]
     fn the_limits_of_an_agent_are_found_by_the_name_the_card_and_the_rail_call_it() {
-        let shown = Shown { claude: Some(told(1.0, 2.0, NOW)), codex: Some(told(3.0, 4.0, NOW)) };
+        let shown = Shown { claude: Some(told(1.0, 2.0, NOW)), codex: Some(told(3.0, 4.0, NOW)), antigravity: None };
         assert_eq!(shown.of("Claude Code").unwrap().five_hour.unwrap().used, 1.0);
         assert_eq!(shown.of("claude").unwrap().week.unwrap().used, 2.0);
         assert_eq!(shown.of("Codex").unwrap().five_hour.unwrap().used, 3.0);
@@ -1965,13 +1969,40 @@ mod tests {
 
 // The earlier line of a limit: which windows of a plan are near their end, and which were told (`workspace/limit_near.rs` puts the line in the Thread).
 pub mod near;
+// Antigravity's quotas, which a person asks its CLI for (`antigravity_ask.rs`).
+mod antigravity_ask;
 mod codex_ask;
 // The window's cards ask and say; the headless server has no card.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
-pub use codex_ask::{Ask, ask_now, ask_state, can_ask};
+pub use codex_ask::{Ask, ask_state};
 // What a window test of the Thread's limit line answers with (`chat_ui/window_tests/left_card.rs`).
 #[cfg(all(test, feature = "offscreen"))]
 pub(crate) use codex_ask::{Failure, answer_in_test};
+// The same for the card of Antigravity's quotas, and for a page that has Antigravity on the computer.
+#[cfg(all(test, feature = "offscreen"))]
+pub(crate) use antigravity_ask::{Failure as AntigravityFailure, answer_in_test as answer_antigravity_in_test, present_in_test as antigravity_present_in_test};
+
+/// Whether the agent of this name can be asked for its limits again: Codex (its server answers) and Antigravity (its CLI answers a slash command). Claude Code has nothing to ask: its status line tells it, and a
+/// sign there would only make a person wait for what he already has. OpenCode tells none, and omp's way is later.
+pub fn can_ask(name: &str) -> bool {
+    codex_ask::can_ask(name) || antigravity_ask::can_ask(name)
+}
+
+/// Whether the agent of this name can be asked and the program that asks it is on this computer: only then has its card on the Subscriptions page anything to press (Codex needs no program of its own
+/// here: its card is there when its session files have told).
+pub fn can_ask_here(name: &str) -> bool {
+    antigravity_ask::can_ask(name) && antigravity_ask::installed()
+}
+
+/// Starts asking the agent of this name, in a thread of its own so that the window goes on. False when it cannot be asked or a question of its own is already out.
+pub fn ask_now(name: &str) -> bool {
+    codex_ask::ask_now(name) || antigravity_ask::ask_now(name)
+}
+
+/// Where asking the agent of this name stands: each of the two that can be asked has its own question, and the card of one says nothing of the other's.
+pub fn ask_state_for(name: &str) -> Ask {
+    if antigravity_ask::can_ask(name) { antigravity_ask::ask_state() } else { codex_ask::ask_state() }
+}
 
 #[cfg(test)]
 mod link_tests;

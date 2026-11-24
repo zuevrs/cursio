@@ -17,7 +17,7 @@ mod models;
 mod used;
 
 /// The page's one sentence: what the page is, in the words of a person who has never met a limit.
-pub(super) const WHAT_IT_IS: &str = "What each agent says of its plan: how much of every window is used and when it resets. It is read from the agents\u{2019} own files on this computer; nothing is asked over the network, except that Codex is asked when you press its refresh sign.";
+pub(super) const WHAT_IT_IS: &str = "What each agent says of its plan: how much of every window is used and when it resets. It is read from the agents\u{2019} own files on this computer; nothing is asked over the network, except that Codex and Antigravity are asked when you press their refresh signs.";
 /// What the page says while no agent has told: how an agent comes to tell.
 pub(super) const NOTHING_TOLD: &str = "No agent has told its plan yet. Codex tells it in its sessions, and Claude Code once \u{201c}Show Claude Code\u{2019}s limits\u{201d} is on (Tools, under More).";
 /// What a search lists the Used card as, and the words that find it.
@@ -41,6 +41,10 @@ pub(super) const AWAY: &str = "That computer is not reached just now, so what it
 
 /// The agents whose plans Cursio reads, in the order of their cards (`limits::Shown` holds these two, which a test pins).
 pub(super) const PLAN_AGENTS: [&str; 2] = ["Claude Code", "Codex"];
+
+/// The agents that tell nothing of themselves and are asked when a person presses the sign of their card (`limits::can_ask`, `antigravity_ask`). Their card stands after the others': with what they said
+/// once they were asked, and before that as a card of its own that says it has not been asked (`unasked_card`).
+pub(super) const ASKED_AGENTS: [&str; 1] = [tr_const!("Antigravity")];
 
 /// What the agents used lately, and when that was read.
 pub(super) struct Spent {
@@ -75,7 +79,16 @@ pub(super) struct Subs {
 
 /// An agent that has told: its name and what it said, with the windows that are over already left out (`limits::said_for`).
 fn told_agents() -> Vec<(&'static str, limits::Said)> {
-    PLAN_AGENTS.iter().filter_map(|name| Some((*name, limits::said_for(name)?))).collect()
+    PLAN_AGENTS.iter().chain(ASKED_AGENTS.iter()).filter_map(|name| Some((*name, limits::said_for(name)?))).collect()
+}
+
+/// The agents that are asked, have said nothing (or what they said has reset) and are on this computer: each has a card with the sign that asks it. An agent that is not installed has nothing to ask.
+fn unasked_agents(told: &[&str]) -> Vec<&'static str> {
+    ASKED_AGENTS
+        .iter()
+        .copied()
+        .filter(|name| !told.contains(name) && limits::can_ask_here(name))
+        .collect()
 }
 
 /// What an agent used in the days that are told of, alone: none when it used nothing, or is not one whose use is counted by name.
@@ -152,8 +165,12 @@ impl SettingsView {
         if told.is_empty() {
             items.push(Item::About(NOTHING_TOLD));
         }
+        let said_names: Vec<&str> = told.iter().map(|(name, _)| *name).collect();
         for (name, said) in told {
             items.push(Item::Card { label: name, words: PLAN_WORDS, body: self.plan_card(name, said).into_any_element() });
+        }
+        for name in unasked_agents(&said_names) {
+            items.push(Item::Card { label: name, words: PLAN_WORDS, body: self.unasked_card(name).into_any_element() });
         }
         if self.subs.source.place.is_some() {
             items.push(Item::About(HERE_ONLY));
@@ -179,8 +196,14 @@ impl SettingsView {
         // The figures as the bars say them; where they say what is left the line says so once at its end.
         let percent = |part: &Option<limits::Part>| part.as_ref().map_or_else(|| "-".to_string(), |part| format!("{}%", part.shown_percent()));
         let left = if limits::showing_left() { " shown-as-left" } else { "" };
-        for (name, said) in told_agents() {
-            let _ = writeln!(out, "  subscription: {name}: 5h {}, week {}, month {}{left}", percent(&said.five), percent(&said.week), percent(&said.month));
+        let told = told_agents();
+        let said_names: Vec<&str> = told.iter().map(|(name, _)| *name).collect();
+        let unasked = unasked_agents(&said_names);
+        // An agent that has not been asked has no figure to give: it has the line of a told one, with a dash for each window.
+        let nothing: Option<limits::Part> = None;
+        let told_figures = told.iter().map(|(name, said)| (*name, [&said.five, &said.week, &said.month]));
+        for (name, [five, week, month]) in told_figures.chain(unasked.iter().map(|name| (*name, [&nothing; 3]))) {
+            let _ = writeln!(out, "  subscription: {name}: 5h {}, week {}, month {}{left}", percent(five), percent(week), percent(month));
         }
         let Some(spent) = &self.subs.spent else { return out };
         let spend = spent.of(self.subs.month);
@@ -211,8 +234,10 @@ impl SettingsView {
 
     /// What a search looks through on this page: the cards' words.
     pub(super) fn subscriptions_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
+        let told = told_agents();
+        let said_names: Vec<&str> = told.iter().map(|(name, _)| *name).collect();
         let mut found: Vec<(&'static str, String, &'static str, Option<&'static str>)> =
-            told_agents().into_iter().map(|(name, _)| (name, String::new(), PLAN_WORDS, None)).collect();
+            told.iter().map(|(name, _)| *name).chain(unasked_agents(&said_names)).map(|name| (name, String::new(), PLAN_WORDS, None)).collect();
         found.push((SHOW_LEFT, SHOW_LEFT_ABOUT.to_string(), SHOW_LEFT_WORDS, None));
         found.push((tr!(IN_LIST), tr!(IN_LIST_ABOUT).to_string(), IN_LIST_WORDS, None));
         found.push((USED_LABEL, String::new(), USED_WORDS, None));
@@ -227,7 +252,7 @@ impl SettingsView {
         let told = shown.of(name);
         let updated = told.and_then(|told| limits_card::updated_words(told.seen_at, limits::now()));
         let plan = told.and_then(|told| told.plan.clone());
-        let ask = limits::can_ask(name).then(limits::ask_state);
+        let ask = limits::can_ask(name).then(|| limits::ask_state_for(name));
         let stem = format!("card-subscriptions-{}", probe::slug(name, || "agent".to_string()));
         let tail: Vec<AnyElement> = ask.iter().map(|ask| limits_card::sign(&stem, name, *ask == limits::Ask::Asking, Tone::Card, theme)).collect();
         let used = self.subs.spent.as_ref().and_then(|spent| {
@@ -237,6 +262,18 @@ impl SettingsView {
         });
         let mark = crate::welcome_ui::agent_tile(theme, name, card_kit::TILE, None).into_any_element();
         let body = limits_card::body(limits_card::Facts { name, said: &said, updated, ask, plan, used }, mark, tail, &stem, Tone::Card, &theme);
+        controls::settings_card(&theme).p(px(controls::MD)).child(named(body, move || stem))
+    }
+
+    /// The card of an agent that is asked and has said nothing: its head with the sign that asks it, and one line that says what the sign does. While it is asked, and when asking went wrong, the head says
+    /// so as the head of any card does; once it has said something the card is `plan_card` as the others are.
+    fn unasked_card(&self, name: &'static str) -> gpui_kit::Div {
+        let theme = self.theme;
+        let ask = limits::ask_state_for(name);
+        let stem = format!("card-subscriptions-{}", probe::slug(name, || "agent".to_string()));
+        let sign = limits_card::sign(&stem, name, ask == limits::Ask::Asking, Tone::Card, theme);
+        let mark = crate::welcome_ui::agent_tile(theme, name, card_kit::TILE, None).into_any_element();
+        let body = limits_card::unasked(name, &ask, mark, vec![sign], &stem, &theme);
         controls::settings_card(&theme).p(px(controls::MD)).child(named(body, move || stem))
     }
 

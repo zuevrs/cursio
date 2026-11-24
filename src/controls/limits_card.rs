@@ -4,9 +4,9 @@
 //! of the Usage panel and the list beside the plan's row of the Thread's menu draw the same card, and a number is said in one place.
 //!
 //! The bar is a fill, so its colour is a DOT token (`done`, `waiting`, `danger`, by the same level as the rail's bars: `rail::Level`), never the accent. The card reaches no
-//! network: the agent told these numbers a while ago and the card says how long (`Updated 4m ago`). The one agent that can be asked again, Codex (`limits::can_ask`), has a refresh
-//! sign at the head's right end (`sign`): a press asks Codex's own server once, and the head says that it is asking, or why it could not (`head_note`). Claude Code tells its limits
-//! in its status line and has nothing to ask, so its card has no sign.
+//! network: the agent told these numbers a while ago and the card says how long (`Updated 4m ago`). The agents that can be asked again, Codex and Antigravity (`limits::can_ask`), have a refresh
+//! sign at the head's right end (`sign`): a press asks Codex's own server, or Antigravity's own CLI, once, and the head says that it is asking, or why it could not (`head_note`). Claude Code tells its limits
+//! in its status line and has nothing to ask, so its card has no sign. An agent that is asked and has said nothing yet has the head and the sign alone (`unasked`).
 
 use super::card_kit::{self, Lead, Row};
 use crate::design::{self, Tone};
@@ -115,8 +115,9 @@ fn ask_again(who: &str, window: &mut gpui_kit::Window, cx: &mut gpui_kit::App) {
         return;
     }
     window.refresh();
+    let who = who.to_string();
     cx.spawn(async move |cx| {
-        while crate::limits::ask_state() == Ask::Asking {
+        while crate::limits::ask_state_for(&who) == Ask::Asking {
             cx.background_executor().timer(std::time::Duration::from_millis(200)).await;
         }
         cx.update(|cx| cx.refresh_windows());
@@ -263,6 +264,33 @@ pub fn body(facts: Facts<'_>, mark: AnyElement, tail: Vec<AnyElement>, stem: &st
                 ),
             )
         })
+}
+
+/// The card of an agent that can be asked and has said nothing yet (Antigravity tells nothing of itself): its head with the sign at the right end, and one quiet line under it that says what the sign does.
+/// While it is asked, and when asking went wrong, the head says so as it does on any card. `mark`, `tail` and `stem` are as `body` has them; the line is named `{stem}-unasked`.
+pub fn unasked(name: &str, ask: &Ask, mark: AnyElement, tail: Vec<AnyElement>, stem: &str, theme: &Theme) -> Div {
+    let mut head = Row::new(Lead::Mark(mark), tr_f!("{name} usage", name = name)).parts(format!("{stem}-head"));
+    if let Some(note) = head_note(name, None, None, Some(ask)) {
+        head = head.note(note);
+    }
+    if !tail.is_empty() {
+        head = head.tail(div().flex().items_center().gap(px(design::XS)).children(tail));
+    }
+    let line = crate::probe::named(
+        div()
+            .w_full()
+            .min_w_0()
+            .truncate()
+            .text_size(px(card_kit::NOTE))
+            .line_height(px(card_kit::NOTE_LINE))
+            .text_color(theme.text_faint)
+            .child(SharedString::from(tr_f!("Press the sign to ask {name} for what is left of its quotas.", name = name))),
+        {
+            let name = format!("{stem}-unasked");
+            move || name
+        },
+    );
+    div().w_full().flex().flex_col().gap(px(design::SM)).child(head.build(theme)).child(line)
 }
 
 /// The windows that the agent told, in the order the card draws them.

@@ -1,0 +1,745 @@
+//! Asking Antigravity for its quotas (a refresh sign for Antigravity, as `codex_ask` is one for Codex). Antigravity writes its quotas into no file that Cursio reads, so nothing is known of them until a person
+//! presses the sign on its card; then `agy -p /usage` is run once, with no terminal. That is a slash command that the CLI answers itself, and it prints a text report of what is left of each model's quota
+//! (the CLI's own words for running one of those in a script: "run it as its own `--print /usage` invocation"). The report is read for the lines that say how much is used and when it resets, and what it said goes
+//! where `limits::read` takes what the agents said, so the card, the rail and the chip all show it.
+//!
+//! What it is NOT: no network of Cursio's own (it is Antigravity that asks its account), no credential read or kept here (the CLI reads its own), nothing written to disk, nothing started until a person presses the
+//! sign. Never in a test: a build for a test starts no program (`ask` there answers what the test said, or that Antigravity is not installed), the report is read by plain functions of its text (`quotas_in`, `read_report`),
+//! and `run` is tried with a stand-in that is a few lines of `sh`.
+//!
+//! What a line of the report must hold to be read: a percentage (`42%`) with the word `used` or `remaining` (or `left`) near it, and a reset after the words `resets in` (or `refreshes in`, `renews in`) written as
+//! days, hours, minutes and seconds (`3h 12m`, `2 days 4 hours`). A line that holds less is not a quota that can be put in a window, and is skipped; a report with no such line is told as "no quotas", never as a
+//! number that was guessed. The quotas of the models are folded into the windows of the card by when they reset: what resets within five hours is the five-hour window, within a week the week, later the month, and
+//! of the quotas in one window the most used one is the window's.
+
+use super::codex_ask::Launch;
+use super::{Ask, FIVE_HOURS, Limits, WEEK, Window};
+use std::io::{BufRead as _, BufReader, Read as _};
+use std::path::PathBuf;
+use std::process::{Child, Stdio};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+#[cfg(not(test))]
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+/// How long the whole question may take: the start of the CLI and its answer, which it asks of its account.
+#[cfg(not(test))]
+const WITHIN: Duration = Duration::from_secs(30);
+/// How much of what the CLI prints is read: a report is a few lines, and what comes before it (notices) is short.
+const MOST_PRINTED: u64 = 256 * 1024;
+/// How long what went wrong is said after it: the card says it where its age stands, and it is not for ever (a person who signed in meanwhile presses again).
+const FAILURE_STAYS: Duration = Duration::from_secs(30);
+/// How much later than five hours or a week a reset may be and still be of that window: the CLI counts to the minute, and a quota that was just renewed says a little more than the span.
+const SLACK: i64 = 600;
+const DAY: i64 = 86_400;
+
+/// Why the answer did not come, in the words the card says in the place of its age.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Failure {
+    /// There is no `agy` where Cursio looks for programs.
+    NotInstalled,
+    /// Antigravity said that there is no account signed in, or that its sign-in is no good.
+    SignIn,
+    /// It did not answer in time, or ended without a word.
+    Silent,
+    /// It answered, and no line of the answer says how much of a quota is used and when it resets.
+    NoQuotas,
+    /// It ended with an error, in these words (its own, cut).
+    Refused(String),
+}
+
+impl Failure {
+    /// The words of the card: short, for one quiet line of the head.
+    pub(crate) fn words(&self) -> String {
+        match self {
+            Failure::NotInstalled => tr!("Antigravity is not installed").to_string(),
+            Failure::SignIn => tr!("Sign in to Antigravity to refresh").to_string(),
+            Failure::Silent => tr!("Antigravity did not answer").to_string(),
+            Failure::NoQuotas => tr!("Antigravity told no quotas").to_string(),
+            Failure::Refused(said) if said.trim().is_empty() => tr!("Antigravity would not say").to_string(),
+            Failure::Refused(said) => tr_f!("Antigravity said: {said}", said = crate::graphemes::head(said.trim(), 40)),
+        }
+    }
+}
+
+enum Standing {
+    Idle,
+    Asking,
+    Failed(String, Instant),
+}
+
+/// Where asking stands and what Antigravity last said.
+struct Book {
+    standing: Standing,
+    asked: Option<Limits>,
+}
+
+impl Book {
+    const fn new() -> Book {
+        Book { standing: Standing::Idle, asked: None }
+    }
+}
+
+// Where asking stands and what was said are the process's own, and a test's own thread's in a build for a test: a test that asks must not put words on the card of another one that draws
+// an Antigravity card at the same time (the shared feed and this book are never written by a test).
+#[cfg(not(test))]
+static BOOK: Mutex<Book> = Mutex::new(Book::new());
+
+#[cfg(test)]
+thread_local! {
+    static BOOK: std::cell::RefCell<Book> = const { std::cell::RefCell::new(Book::new()) };
+}
+
+#[cfg(not(test))]
+fn with_book<R>(what: impl FnOnce(&mut Book) -> R) -> R {
+    what(&mut BOOK.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
+}
+
+#[cfg(test)]
+fn with_book<R>(what: impl FnOnce(&mut Book) -> R) -> R {
+    BOOK.with(|book| what(&mut book.borrow_mut()))
+}
+
+/// Whether the agent of this name can be asked for its quotas: Antigravity.
+pub fn can_ask(name: &str) -> bool {
+    matches!(crate::vendors::by_name(name), Some(crate::vendors::VendorId::Antigravity))
+}
+
+/// Whether the `agy` that the sign starts is on this computer: only then has the card of Antigravity anything to press. A build for a test is told by the test (`present_in_test`), so that a page that is
+/// drawn is the same on a computer that has Antigravity and on one that has not.
+#[cfg(not(test))]
+pub fn installed() -> bool {
+    crate::agents::find("agy", &crate::agents::search_dirs()).is_some()
+}
+
+#[cfg(test)]
+pub fn installed() -> bool {
+    PRESENT.with(|present| present.get())
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Whether a test has said that Antigravity is here: the test's own thread only.
+    static PRESENT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// What `present_in_test` hands back: while it is held, `installed` says yes.
+#[cfg(test)]
+pub(crate) struct Present;
+
+#[cfg(test)]
+impl Drop for Present {
+    fn drop(&mut self) {
+        PRESENT.with(|present| present.set(false));
+    }
+}
+
+/// For a test of a page that has Antigravity on this computer: `installed` is true while what this returns is held.
+#[cfg(test)]
+pub(crate) fn present_in_test() -> Present {
+    PRESENT.with(|present| present.set(true));
+    Present
+}
+
+/// Where asking stands now. A failure is said for `FAILURE_STAYS`, and then the sign is as it was.
+pub fn ask_state() -> Ask {
+    with_book(|book| match &book.standing {
+        Standing::Idle => Ask::Idle,
+        Standing::Asking => Ask::Asking,
+        Standing::Failed(words, at) if at.elapsed() < FAILURE_STAYS => Ask::Failed(words.clone()),
+        Standing::Failed(..) => {
+            book.standing = Standing::Idle;
+            Ask::Idle
+        }
+    })
+}
+
+/// What Antigravity said when it was asked, while it has not reset: what `limits::read` takes for it.
+pub(super) fn asked(now: i64) -> Option<Limits> {
+    with_book(|book| book.asked.clone()).and_then(|told| told.live(now))
+}
+
+/// What Antigravity said when it was asked, beside what is shown from the feed: in a build for a test the feed is never written, so what a test asked for is put on top of it here, for that test's own thread.
+#[cfg(test)]
+pub(super) fn beside(shown: super::Shown) -> super::Shown {
+    let said = with_book(|book| book.asked.clone());
+    super::Shown { antigravity: said.or(shown.antigravity.clone()), ..shown }
+}
+
+/// Starts asking Antigravity, in a thread of its own so that the window goes on; the card reads `ask_state` at each frame and says what it finds. False when the agent cannot be asked or a
+/// question is already out.
+pub fn ask_now(name: &str) -> bool {
+    if !can_ask(name) {
+        return false;
+    }
+    let out = with_book(|book| {
+        let out = matches!(book.standing, Standing::Asking);
+        if !out {
+            book.standing = Standing::Asking;
+        }
+        out
+    });
+    if out {
+        return false;
+    }
+    in_the_background(|| settle(ask(), super::now()));
+    true
+}
+
+#[cfg(not(test))]
+fn in_the_background(job: impl FnOnce() + Send + 'static) {
+    std::thread::spawn(job);
+}
+
+/// A test is answered where it stands: its `answer_in_test` is of its own thread, and the job is short.
+#[cfg(test)]
+fn in_the_background(job: impl FnOnce() + Send + 'static) {
+    job();
+}
+
+/// What follows an answer: what Antigravity said goes where `read` and the feed take it from, and what went wrong is kept for the card to say.
+fn settle(outcome: Result<Limits, Failure>, now: i64) {
+    match outcome {
+        Ok(told) => {
+            let told = Limits { seen_at: if told.seen_at > 0 { told.seen_at } else { now }, ..told };
+            with_book(|book| {
+                book.asked = Some(told.clone());
+                book.standing = Standing::Idle;
+            });
+            put_in_the_feed(told);
+        }
+        Err(failure) => with_book(|book| book.standing = Standing::Failed(failure.words(), Instant::now())),
+    }
+}
+
+/// The shared feed (the rail, the card and the chips read it) takes it at once, so that nothing waits for the next read.
+#[cfg(not(test))]
+fn put_in_the_feed(told: Limits) {
+    super::feed().shown.antigravity = Some(told);
+}
+
+/// A test never writes the shared feed (`beside` puts what it asked for on top of it, for its own thread).
+#[cfg(test)]
+fn put_in_the_feed(_: Limits) {}
+
+/// The question, as the CLI is asked it: its print mode, with the slash command that it answers itself.
+fn asking(program: PathBuf) -> Launch {
+    Launch { program, args: vec!["-p".to_string(), "/usage".to_string()] }
+}
+
+/// The question, on the Antigravity that this computer has.
+#[cfg(not(test))]
+fn ask() -> Result<Limits, Failure> {
+    run(&asking(crate::agents::on_path("agy")), WITHIN, super::now())
+}
+
+/// A build for a test starts nothing: the question is answered what the test said (`answer_in_test`), or that there is no Antigravity.
+#[cfg(test)]
+fn ask() -> Result<Limits, Failure> {
+    ANSWER.with(|answer| answer.borrow().clone()).unwrap_or(Err(Failure::NotInstalled))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// What `ask` says in a test, in the place of a program that is run: the test's own thread only.
+    static ANSWER: std::cell::RefCell<Option<Result<Limits, Failure>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// What `answer_in_test` hands back: while it is held, a press of the sign is answered as the test said; when it is dropped, Antigravity is "not installed" again, and the state of asking and what was
+/// asked are as they were at the start.
+#[cfg(test)]
+pub(crate) struct Answering {
+    before: Option<Limits>,
+}
+
+#[cfg(test)]
+impl Drop for Answering {
+    fn drop(&mut self) {
+        ANSWER.with(|answer| *answer.borrow_mut() = None);
+        with_book(|book| {
+            book.asked = self.before.take();
+            book.standing = Standing::Idle;
+        });
+    }
+}
+
+/// For a test of the sign: `ask_now("Antigravity")` finds `outcome` while what this returns is held, and starts no program.
+#[cfg(test)]
+pub(crate) fn answer_in_test(outcome: Result<Limits, Failure>) -> Answering {
+    let before = with_book(|book| {
+        book.standing = Standing::Idle;
+        book.asked.clone()
+    });
+    ANSWER.with(|answer| *answer.borrow_mut() = Some(outcome));
+    Answering { before }
+}
+
+/// Starts the program with no terminal and in a group of its own, reads what it prints (what it says to its error stream too: where it says that no account is signed in is its own choice) and ends it with what it
+/// started, whatever the answer was. Gives up after `within`.
+pub(crate) fn run(launch: &Launch, within: Duration, now: i64) -> Result<Limits, Failure> {
+    let deadline = Instant::now() + within;
+    let mut command = crate::os_exec::command(&launch.program);
+    command
+        .args(&launch.args)
+        .current_dir(std::env::temp_dir())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .env("TERM", "dumb")
+        .env("NO_COLOR", "1")
+        .env("PATH", crate::catalogue::path_for_agents());
+    // A program with no terminal of its own cannot disturb ours, and its group can be ended whole.
+    crate::os_process::lead_session(&mut command);
+    let mut child = match crate::catalogue::spawn_until(&mut command, deadline) {
+        Ok(child) => child,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Err(Failure::NotInstalled),
+        Err(error) => return Err(Failure::Refused(crate::io_words::why(&error))),
+    };
+    let pid = child.id() as crate::os_process::Pid;
+    let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(Failure::Silent);
+    };
+    // Both streams are read into one list of lines: the report is on the first, and what a CLI says of a sign-in that is missing may be on the second.
+    let (tx, heard) = mpsc::channel::<Option<String>>();
+    for stream in [Box::new(stdout) as Box<dyn std::io::Read + Send>, Box::new(stderr)] {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stream.take(MOST_PRINTED)).lines() {
+                let Ok(line) = line else { break };
+                if tx.send(Some(line)).is_err() {
+                    break;
+                }
+            }
+            let _ = tx.send(None);
+        });
+    }
+    drop(tx);
+    let (text, ended) = listen(&heard, deadline);
+    // The exit is looked at once the streams are closed: a program that closes them and goes on running is ended below, and its exit is not known.
+    let success = if ended { exit_of(&mut child, deadline.min(Instant::now() + Duration::from_secs(2))) } else { None };
+    let _ = crate::os_process::kill_hard_group(pid);
+    let _ = child.kill();
+    let _ = child.wait();
+    answer_of(&text, success, now)
+}
+
+/// What the program printed until both its streams closed (true), or until the time was out (false).
+fn listen(heard: &Receiver<Option<String>>, deadline: Instant) -> (String, bool) {
+    let (mut text, mut open) = (String::new(), 2);
+    while open > 0 {
+        let Some(left) = deadline.checked_duration_since(Instant::now()) else { return (text, false) };
+        match heard.recv_timeout(left) {
+            Ok(Some(line)) => {
+                text.push_str(&line);
+                text.push('\n');
+            }
+            Ok(None) => open -= 1,
+            Err(RecvTimeoutError::Timeout) => return (text, false),
+            Err(RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    (text, true)
+}
+
+/// Whether the program ended well, when it has ended by the deadline; none when it has not (it is ended by the caller).
+fn exit_of(child: &mut Child, deadline: Instant) -> Option<bool> {
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Some(status.success()),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+            _ => return None,
+        }
+    }
+}
+
+/// What the CLI printed, as an answer: the quotas it names, or why there are none. `success` is how the program ended, when that is known.
+pub(crate) fn answer_of(text: &str, success: Option<bool>, now: i64) -> Result<Limits, Failure> {
+    if let Some(told) = read_report(text, now) {
+        return Ok(told);
+    }
+    let lower = text.to_lowercase();
+    let wants_signing_in = ["sign in", "signed in", "log in", "login", "not authenticated", "authentication", "unauthorized"].iter().any(|word| lower.contains(word));
+    if wants_signing_in {
+        return Err(Failure::SignIn);
+    }
+    let first = text.lines().map(str::trim).find(|line| !line.is_empty());
+    match (first, success) {
+        (None, _) => Err(Failure::Silent),
+        (Some(line), Some(false)) => Err(Failure::Refused(line.to_string())),
+        (Some(_), _) => Err(Failure::NoQuotas),
+    }
+}
+
+/// A report read as the card's windows: none when no line of it is a quota.
+pub(crate) fn read_report(text: &str, now: i64) -> Option<Limits> {
+    let quotas = quotas_in(text);
+    let mut windows: [Option<Quota>; 3] = [None; 3];
+    for quota in quotas {
+        let at = if quota.resets_in <= FIVE_HOURS + SLACK {
+            0
+        } else if quota.resets_in <= WEEK + DAY {
+            1
+        } else {
+            2
+        };
+        // The quota of the window that is nearer to being used up is the window's; of two that are as used, the one that resets sooner.
+        let better = |held: &Quota| quota.used > held.used || (quota.used == held.used && quota.resets_in < held.resets_in);
+        if windows[at].as_ref().is_none_or(better) {
+            windows[at] = Some(quota);
+        }
+    }
+    let window = |quota: Option<Quota>| quota.map(|quota| Window { used: quota.used, resets_at: now + quota.resets_in });
+    let [five_hour, week, month] = windows.map(window);
+    let told = Limits { five_hour, week, month, seen_at: now, plan: None };
+    told.live(now)
+}
+
+/// One quota of the report: how much is used, from 0 to 100, and in how many seconds it resets.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Quota {
+    pub used: f32,
+    pub resets_in: i64,
+}
+
+/// The quotas that the lines of a report say, in their order.
+pub(crate) fn quotas_in(text: &str) -> Vec<Quota> {
+    text.lines().filter_map(quota_of).collect()
+}
+
+/// A line as one quota: a percentage with `used` or `remaining` near it, and a reset after `resets in`. Nothing where the line says less.
+fn quota_of(line: &str) -> Option<Quota> {
+    let line = plain(line);
+    let (percent, from, to) = percent_in(&line)?;
+    let used = if left_is_said(&line, from, to)? { 100.0 - percent } else { percent };
+    let resets_in = reset_in(&line)?;
+    Some(Quota { used: used.clamp(0.0, 100.0), resets_in })
+}
+
+/// The line as plain lower-case words: no colour codes, and the bars and boxes that a report is drawn with (block and box-drawing characters) are blanks.
+fn plain(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut chars = line.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            // A colour or cursor code: `ESC [` up to its final byte, and `ESC ]` up to a bell or `ESC \`.
+            '\u{1b}' => match chars.peek() {
+                Some('[') => {
+                    chars.next();
+                    for next in chars.by_ref() {
+                        if ('\u{40}'..='\u{7e}').contains(&next) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    chars.next();
+                    while let Some(next) = chars.next() {
+                        if next == '\u{7}' || (next == '\u{1b}' && chars.next_if_eq(&'\\').is_some()) {
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            },
+            '\u{2500}'..='\u{259f}' | '\u{25cf}' | '\u{25cb}' | '\u{2022}' | '\u{b7}' => out.push(' '),
+            _ => out.extend(ch.to_lowercase()),
+        }
+    }
+    out
+}
+
+/// The first percentage of a line: its value and where it stands (the bytes from the first digit to the sign).
+fn percent_in(line: &str) -> Option<(f32, usize, usize)> {
+    for (sign, _) in line.match_indices('%') {
+        let before = line[..sign].trim_end_matches(' ');
+        let digits = before.len() - before.trim_end_matches(|ch: char| ch.is_ascii_digit() || ch == '.').len();
+        if digits == 0 {
+            continue;
+        }
+        let from = before.len() - digits;
+        if let Ok(value) = before[from..].parse::<f32>() {
+            return Some((value, from, sign + 1));
+        }
+    }
+    None
+}
+
+/// Whether the line says what is LEFT of the quota (`remaining`, `left`) and not what is used, by the word that stands nearest the percentage; none where it holds neither.
+fn left_is_said(line: &str, from: usize, to: usize) -> Option<bool> {
+    let mut nearest: Option<(usize, bool)> = None;
+    for (at, word) in words_of(line) {
+        let left = match word {
+            "used" | "consumed" | "spent" => false,
+            "remaining" | "remains" | "left" | "available" => true,
+            _ => continue,
+        };
+        let end = at + word.len();
+        let away = if at >= to { at - to } else if end <= from { from - end } else { continue };
+        if nearest.is_none_or(|(held, _)| away < held) {
+            nearest = Some((away, left));
+        }
+    }
+    nearest.map(|(_, left)| left)
+}
+
+/// The words of a line (runs of letters and digits) with where each begins.
+fn words_of(line: &str) -> Vec<(usize, &str)> {
+    let mut words = Vec::new();
+    let mut begin = None;
+    for (at, ch) in line.char_indices() {
+        match (ch.is_alphanumeric(), begin) {
+            (true, None) => begin = Some(at),
+            (false, Some(from)) => {
+                words.push((from, &line[from..at]));
+                begin = None;
+            }
+            _ => {}
+        }
+    }
+    if let Some(from) = begin {
+        words.push((from, &line[from..]));
+    }
+    words
+}
+
+/// In how many seconds the line says the quota resets: the length of time after `resets in` (or `refreshes in`, `renews in`). Nothing where the line names no such length.
+fn reset_in(line: &str) -> Option<i64> {
+    let words = words_of(line);
+    let at = words.iter().position(|(_, word)| matches!(*word, "reset" | "resets" | "refresh" | "refreshes" | "renew" | "renews" | "replenishes"))?;
+    let mut rest = words[at + 1..].iter().map(|(_, word)| *word).peekable();
+    // The words go `in` and then the length; a line that says `at 3:45 pm` or `on monday` is not one that is read.
+    rest.next_if_eq(&"in")?;
+    let (mut total, mut waiting, mut any) = (0i64, None::<i64>, false);
+    for word in rest {
+        let digits: String = word.chars().take_while(char::is_ascii_digit).collect();
+        let unit = &word[digits.len()..];
+        match (digits.is_empty(), unit.is_empty(), waiting) {
+            (true, false, None) if matches!(word, "and") => {}
+            // `3h`, and `3` that waits for its `hours`.
+            (false, false, _) => {
+                let Some(seconds) = unit_seconds(unit) else { break };
+                total += digits.parse::<i64>().ok()?.checked_mul(seconds)?;
+                any = true;
+                waiting = None;
+            }
+            (false, true, _) => waiting = Some(digits.parse().ok()?),
+            (true, false, Some(count)) => {
+                let Some(seconds) = unit_seconds(unit) else { break };
+                total += count.checked_mul(seconds)?;
+                any = true;
+                waiting = None;
+            }
+            _ => break,
+        }
+    }
+    (any && total > 0).then_some(total)
+}
+
+/// How many seconds a unit of time written in a report stands for.
+fn unit_seconds(unit: &str) -> Option<i64> {
+    match unit {
+        "d" | "day" | "days" => Some(DAY),
+        "h" | "hr" | "hrs" | "hour" | "hours" => Some(3_600),
+        "m" | "min" | "mins" | "minute" | "minutes" => Some(60),
+        "s" | "sec" | "secs" | "second" | "seconds" => Some(1),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NOW: i64 = 1_790_000_000;
+
+    /// A report as the CLI could word it: a heading, the quotas of three models (one with a bar drawn of blocks, one in colour), and a line that is no quota.
+    const REPORT: &str = "Model quota usage\n\
+        \n\
+        Gemini 3.8 Pro       \u{2588}\u{2588}\u{2588}\u{2588}\u{2588}\u{2591}\u{2591}\u{2591}\u{2591}\u{2591}  45% used  resets in 3h 12m\n\
+        \u{1b}[32mGemini 3.8 Flash\u{1b}[0m     80% remaining, resets in 4h 5m\n\
+        Claude Sonnet 5.5    10% used - resets in 2 days 4 hours\n\
+        Context window: 12% used\n";
+
+    #[test]
+    fn a_line_with_a_percentage_a_word_of_use_and_a_reset_is_a_quota_and_any_line_with_less_is_not() {
+        let quota = |line: &str| quota_of(line).map(|quota| (quota.used, quota.resets_in));
+        assert_eq!(quota("Gemini 3.8 Pro   45% used  resets in 3h 12m"), Some((45.0, 3 * 3600 + 12 * 60)));
+        assert_eq!(quota("Gemini 3.8 Flash  80% remaining, resets in 4h 5m"), Some((20.0, 4 * 3600 + 5 * 60)), "what is left is turned to what is used");
+        assert_eq!(quota("remaining: 58%  resets in 2d"), Some((42.0, 2 * 86_400)), "the word may stand before the figure");
+        assert_eq!(quota("Pro: 12.5% used (resets in 45 minutes)"), Some((12.5, 45 * 60)), "a fraction, a length in words and a bracket");
+        assert_eq!(quota("QUOTA 7% LEFT, RESETS IN 1 HOUR 30 MINUTES"), Some((93.0, 5400)), "capitals are no matter");
+        assert_eq!(quota("5-hour quota: 42%, resets in 3h"), None, "a figure with no word of use or of what is left is not read");
+        assert_eq!(quota("Context window: 12% used"), None, "no reset: it cannot be a window of the card");
+        assert_eq!(quota("45% used, resets at 3:45 PM"), None, "a clock time is not a length");
+        assert_eq!(quota("45% used, resets on Monday"), None);
+        assert_eq!(quota("45% used, resets in soon"), None);
+        assert_eq!(quota("Model quota usage"), None);
+        assert_eq!(quota(""), None);
+    }
+
+    #[test]
+    fn the_nearest_word_of_use_to_the_figure_says_what_it_is() {
+        // Both words stand in the line, and the one beside the first figure is the figure's.
+        assert_eq!(quota_of("42% used (58% remaining) resets in 1h").map(|quota| quota.used), Some(42.0));
+        assert_eq!(quota_of("remaining 58% (42% used) resets in 1h").map(|quota| quota.used), Some(42.0));
+        // A figure that is out of range is what the CLI meant at its end.
+        assert_eq!(quota_of("140% used resets in 1h").map(|quota| quota.used), Some(100.0));
+    }
+
+    #[test]
+    fn colours_bars_and_boxes_are_no_part_of_a_line() {
+        let drawn = "\u{2502} \u{1b}[1mPro\u{1b}[0m \u{2503}\u{2588}\u{2588}\u{2588}\u{2588}\u{2591}\u{2591}\u{2591}\u{2591} 50% used \u{b7} resets in 2h \u{2502}";
+        assert_eq!(quota_of(drawn).map(|quota| (quota.used, quota.resets_in)), Some((50.0, 7200)));
+        assert_eq!(plain("\u{1b}]0;title\u{7}ok \u{1b}[2K"), "ok ");
+    }
+
+    #[test]
+    fn the_quotas_of_the_models_are_folded_into_the_windows_by_when_they_reset_and_the_most_used_is_the_windows() {
+        let told = read_report(REPORT, NOW).expect("a report with quotas");
+        // 3h 12m (45% used) and 4h 5m (20% used) are both of the five hours: the 45 is the window's. 2 days 4 hours is of the week.
+        assert_eq!(told.five_hour, Some(Window { used: 45.0, resets_at: NOW + 3 * 3600 + 12 * 60 }));
+        assert_eq!(told.week, Some(Window { used: 10.0, resets_at: NOW + 2 * 86_400 + 4 * 3600 }));
+        assert_eq!(told.month, None);
+        assert_eq!((told.seen_at, told.plan), (NOW, None), "it is told when it was asked, and Antigravity says no plan");
+        // A reset beyond a week and a day is of the month.
+        let monthly = read_report("Pro  30% used, resets in 20 days", NOW).expect("a quota");
+        assert_eq!((monthly.five_hour, monthly.week, monthly.month), (None, None, Some(Window { used: 30.0, resets_at: NOW + 20 * 86_400 })));
+        // Of two that are as used, the one that resets sooner.
+        let tie = read_report("A 50% used resets in 4h\nB 50% used resets in 2h", NOW).expect("two quotas");
+        assert_eq!(tie.five_hour.map(|window| window.resets_at), Some(NOW + 7200));
+    }
+
+    #[test]
+    fn a_report_with_no_quota_in_it_is_no_limits_and_not_a_guess() {
+        assert_eq!(read_report("", NOW), None);
+        assert_eq!(read_report("Model quota usage\nContext window: 12% used\nAll quotas are fine.\n", NOW), None);
+    }
+
+    #[test]
+    fn what_the_cli_printed_is_an_answer_or_the_reason_for_none() {
+        assert!(answer_of(REPORT, Some(true), NOW).is_ok());
+        // A word of signing in, wherever it stands, is the sign-in being missing or no good.
+        assert_eq!(answer_of("Error: you are not signed in. Run `agy login`.\n", Some(false), NOW), Err(Failure::SignIn));
+        assert_eq!(answer_of("Please sign in to continue", Some(true), NOW), Err(Failure::SignIn));
+        assert_eq!(answer_of("", Some(true), NOW), Err(Failure::Silent));
+        assert_eq!(answer_of("  \n\n", None, NOW), Err(Failure::Silent));
+        // Words that hold no quota: an error that the program ended with is said in its words, and a program that ended well says that it told none.
+        assert_eq!(answer_of("error: could not reach the service\nmore\n", Some(false), NOW), Err(Failure::Refused("error: could not reach the service".to_string())));
+        assert_eq!(answer_of("Quota is unlimited for this plan\n", Some(true), NOW), Err(Failure::NoQuotas));
+        assert_eq!(answer_of("Quota is unlimited for this plan\n", None, NOW), Err(Failure::NoQuotas), "an exit that is not known is not an error");
+    }
+
+    #[test]
+    fn what_goes_wrong_is_said_in_the_words_of_the_card() {
+        for (failure, words) in [
+            (Failure::NotInstalled, "Antigravity is not installed"),
+            (Failure::SignIn, "Sign in to Antigravity to refresh"),
+            (Failure::Silent, "Antigravity did not answer"),
+            (Failure::NoQuotas, "Antigravity told no quotas"),
+            (Failure::Refused(String::new()), "Antigravity would not say"),
+        ] {
+            assert_eq!(failure.words(), words);
+        }
+        let long = Failure::Refused("x".repeat(200)).words();
+        assert!(long.chars().count() <= "Antigravity said: ".len() + 40, "what it said is cut: {long}");
+    }
+
+    #[test]
+    fn only_antigravity_can_be_asked_and_it_is_asked_with_its_print_mode() {
+        assert!(can_ask("Antigravity"));
+        for other in ["Codex", "Claude Code", "OpenCode", "Cursor Agent", "omp", "Gemini CLI", "Pi", "dsh", "nobody"] {
+            assert!(!can_ask(other), "{other} has no sign of this kind");
+        }
+        let launch = asking(PathBuf::from("/x/agy"));
+        assert_eq!((launch.program, launch.args), (PathBuf::from("/x/agy"), vec!["-p".to_string(), "/usage".to_string()]), "the slash command is run as its own print");
+    }
+
+    /// A program of the test's own that says what Antigravity's print mode says, from a few lines of `sh`; it is run as `sh script -p /usage`, and it is as strict about its words as the CLI is.
+    #[cfg(unix)]
+    fn stand_in(dir: &std::path::Path, body: &str) -> Launch {
+        let script = format!("[ \"$1\" = \"-p\" ] && [ \"$2\" = \"/usage\" ] || {{ echo 'unknown arguments' >&2; exit 2; }}\n{body}\n");
+        let path = dir.join("stand-in.sh");
+        std::fs::write(&path, format!("#!/bin/sh\n{script}")).unwrap();
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut launch = asking(PathBuf::from("/bin/sh"));
+        launch.args.insert(0, path.to_string_lossy().to_string());
+        launch
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_that_prints_a_report_is_asked_read_and_ended() {
+        let dir = crate::testkit::scratch::Scratch::new("antigravity_ask_stand_in");
+        let report = "echo 'Model quota usage'\necho 'Gemini 3.8 Pro   45% used  resets in 3h 12m'\necho 'Claude Sonnet 5.5   90% remaining, resets in 3d'\n";
+        let told = run(&stand_in(dir.create(), report), crate::testkit::slack_for(Duration::from_secs(20)), NOW).expect("the stand-in answers");
+        assert_eq!(told.five_hour.map(|window| window.used), Some(45.0));
+        assert_eq!(told.week.map(|window| window.used), Some(10.0));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_that_says_it_is_not_signed_in_on_its_error_stream_is_a_sign_in_and_one_that_prints_no_quota_is_none() {
+        let dir = crate::testkit::scratch::Scratch::new("antigravity_ask_errors");
+        let within = crate::testkit::slack_for(Duration::from_secs(20));
+        let signed_out = stand_in(dir.create(), "echo 'error: not signed in' >&2\nexit 1");
+        assert_eq!(run(&signed_out, within, NOW), Err(Failure::SignIn));
+        let failing = stand_in(dir.create(), "echo 'error: the service is down' >&2\nexit 1");
+        assert_eq!(run(&failing, within, NOW), Err(Failure::Refused("error: the service is down".to_string())));
+        let none = stand_in(dir.create(), "echo 'Quota is unlimited'\nexit 0");
+        assert_eq!(run(&none, within, NOW), Err(Failure::NoQuotas));
+        let quiet = stand_in(dir.create(), "exit 0");
+        assert_eq!(run(&quiet, within, NOW), Err(Failure::Silent));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_that_is_not_there_is_not_installed_and_one_that_says_nothing_is_given_up_on() {
+        let missing = asking(PathBuf::from("/nonexistent/agy"));
+        assert_eq!(run(&missing, Duration::from_secs(5), NOW), Err(Failure::NotInstalled));
+        let quiet = Launch { program: PathBuf::from("/bin/sh"), args: vec!["-c".to_string(), "sleep 30".to_string()] };
+        let began = Instant::now();
+        assert_eq!(run(&quiet, Duration::from_millis(400), NOW), Err(Failure::Silent));
+        assert!(began.elapsed() < Duration::from_secs(10), "it gave up when its time was out, and did not wait for the program");
+    }
+
+    #[test]
+    fn a_press_is_answered_once_and_what_antigravity_said_stands_beside_the_feed() {
+        let told = Limits { five_hour: Some(Window { used: 61.0, resets_at: NOW + 3000 }), week: None, month: None, seen_at: NOW, plan: None };
+        let _answering = answer_in_test(Ok(told));
+        assert_eq!(ask_state(), Ask::Idle);
+        assert!(!ask_now("Codex"), "only Antigravity has this sign");
+        assert!(ask_now("Antigravity"));
+        assert_eq!(ask_state(), Ask::Idle, "the answer came, and the sign is as it was");
+        assert_eq!(asked(NOW).and_then(|limits| limits.five_hour).map(|window| window.used), Some(61.0));
+        assert_eq!(asked(NOW + 4000), None, "a window that has reset is not said");
+        assert_eq!(beside(crate::limits::Shown::default()).antigravity.and_then(|limits| limits.five_hour).map(|window| window.used), Some(61.0));
+    }
+
+    #[test]
+    fn what_went_wrong_is_kept_for_the_card_and_a_press_again_asks_again() {
+        let _answering = answer_in_test(Err(Failure::SignIn));
+        assert!(ask_now("Antigravity"));
+        assert_eq!(ask_state(), Ask::Failed("Sign in to Antigravity to refresh".to_string()));
+        assert_eq!(asked(NOW), None, "nothing was said, so nothing is kept");
+        assert!(ask_now("Antigravity"), "asked again, it is asked again");
+        with_book(|book| book.standing = Standing::Failed("old".to_string(), Instant::now() - FAILURE_STAYS - Duration::from_secs(1)));
+        assert_eq!(ask_state(), Ask::Idle, "a failure does not stay for ever");
+    }
+
+    #[test]
+    fn a_question_that_is_out_is_not_asked_twice() {
+        let _answering = answer_in_test(Err(Failure::Silent));
+        with_book(|book| book.standing = Standing::Asking);
+        assert!(!ask_now("Antigravity"));
+        assert_eq!(ask_state(), Ask::Asking);
+    }
+
+    #[test]
+    fn with_no_answer_given_a_build_for_a_test_starts_no_program() {
+        ANSWER.with(|answer| assert!(answer.borrow().is_none()));
+        assert_eq!(ask(), Err(Failure::NotInstalled));
+    }
+}

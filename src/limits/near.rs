@@ -297,7 +297,7 @@ mod tests {
     #[test]
     fn only_the_two_agents_that_tell_their_plan_have_something_to_be_near() {
         let limits = told(Some((90.0, 3600)), None, NOW);
-        let shown = Shown { claude: Some(limits.clone()), codex: None };
+        let shown = Shown { claude: Some(limits.clone()), codex: None, antigravity: None };
         assert_eq!(told_by(&shown, "Claude Code").map(|(agent, _)| agent), Some("claude"));
         assert!(told_by(&shown, "Codex").is_none(), "Codex has told nothing");
         assert!(told_by(&shown, "Cursor Agent").is_none(), "Cursor Agent tells no limits that are read here");

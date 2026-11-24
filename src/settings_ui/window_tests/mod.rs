@@ -71,6 +71,8 @@ mod command_line_row;
 mod subscriptions;
 // What the Used block of that page says and how it answers: the lists, the money line, the words a script reads, a computer that cannot tell, the hits (`build280_subscriptions_place`).
 mod subscriptions_used;
+// The card of Antigravity, which tells nothing of itself and is asked by the sign on its card.
+mod subscriptions_antigravity;
 mod project_choice;
 mod rex_rail;
 mod mac_only_rows;

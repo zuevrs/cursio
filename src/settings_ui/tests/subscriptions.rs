@@ -25,12 +25,25 @@ fn an_agent_that_has_a_plan_is_given_its_own_use_and_none_of_another_agents() {
 fn the_cards_of_the_plans_are_claude_codes_and_codexs_in_that_order_and_the_feed_knows_both_by_those_names() {
     assert_eq!(subscriptions_page::PLAN_AGENTS, ["Claude Code", "Codex"]);
     // `limits::Shown` is where the plans of these two are kept, by the names that the rail and the sessions' panel call the agents by: a third agent that learns to tell is a change here too.
-    let shown = limits::Shown { claude: None, codex: None };
+    let shown = limits::Shown { claude: None, codex: None, antigravity: None };
     for name in subscriptions_page::PLAN_AGENTS {
         assert!(shown.of(name).is_none(), "{name}");
         assert!(sessions::Product::named(name).is_some(), "{name} is a name that the sessions know an agent by");
     }
-    assert!(limits::can_ask("Codex") && !limits::can_ask("Claude Code"), "the refresh sign is Codex's alone");
+    // Mended to the new fact: Antigravity has a sign too (its CLI answers a command), so the sign is no longer Codex's alone; Claude Code still has none, its status line tells its limits.
+    assert!(limits::can_ask("Codex") && !limits::can_ask("Claude Code"), "the refresh sign is not Claude Code's");
+}
+
+#[test]
+fn the_agent_that_is_asked_and_not_read_is_antigravity_alone_and_it_is_known_by_the_name_the_sessions_use() {
+    assert_eq!(subscriptions_page::ASKED_AGENTS, ["Antigravity"]);
+    let shown = limits::Shown::default();
+    for name in subscriptions_page::ASKED_AGENTS {
+        assert!(shown.of(name).is_none(), "{name}: nothing is known of its quotas until it is asked");
+        assert!(sessions::Product::named(name).is_some(), "{name} is a name that the sessions know an agent by");
+        assert!(limits::can_ask(name), "{name} has the sign that asks it");
+        assert!(!subscriptions_page::PLAN_AGENTS.contains(&name), "the plans that are read from files are the other two");
+    }
 }
 
 #[test]

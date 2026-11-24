@@ -82,6 +82,8 @@ const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     ("src/limits.rs", 1, "root+named", "`run_original` runs `/bin/sh -c` with the status line command that the person's own agent settings had before Cursio's"),
     // design39 (a new row, the table is mended to the new fact): the refresh sign on Codex's plan card asks Codex itself, once, when a person presses it.
     ("src/limits/codex_ask.rs", 1, "find", "`run` starts the `codex` that `agents::on_path` names with `app-server`, once, when a person presses the refresh sign on Codex's plan card, to ask `account/rateLimits/read`, and ends it with what it started (a build for a test starts none)"),
+    // The refresh sign on Antigravity's card asks its CLI for its quotas, once, when a person presses it.
+    ("src/limits/antigravity_ask.rs", 1, "find", "`run` starts the `agy` that `agents::on_path` names with `-p /usage`, once, when a person presses the refresh sign on Antigravity's card, to print the report of its quotas, and ends it with what it started (a build for a test starts none)"),
     ("src/mcp.rs", 1, "own+named", "`Spawner::run` runs this program (`Spawner::here` is `current_exe`), or the command of a tool server entry whose arguments say `mcp` (`Spawner::of`, from omp's list, as a way that `agents::way_to` found)"),
     ("src/mcp_setup.rs", 1, "find", "`run` runs an agent's program that `agents::find` found, to add Cursio's tool server to it or take it off"),
     // build322 (a new row, the table is mended to the new fact): the first menu's tab of an agent that no Thread has run reads its models with the card's own command.
