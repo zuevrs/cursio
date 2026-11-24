@@ -951,12 +951,12 @@ mod tests {
             env.get("CARGO_TARGET_DIR").map(String::as_str),
             Some(format!("/tmp/plugins/demo{slash}target").as_str())
         );
-        // The folders of the PATH that was given follow `~/.cargo/bin`. `/usr/bin:/bin` is no folder on Windows (a name that begins with a slash is a folder of the current
-        // drive, and the PATH of a plugin has none), and the two places of a Unix are not added there, so there nothing follows it.
+        // The folders of the PATH that was given follow `~/.cargo/bin`. The two of the Windows PATH above are kept (each has a drive) and the two places of a Unix are not added to them;
+        // `/usr/bin:/bin` is no folder on Windows (a name that begins with a slash is a folder of the current drive, and the PATH of a plugin has none), which is why the PATH is another there.
         let cargo_bin = format!("/Users/alice/.cargo{slash}bin");
         let path = env.get("PATH").unwrap();
         assert!(
-            if cfg!(windows) { *path == cargo_bin } else { path.starts_with(&format!("{cargo_bin}{list}")) },
+            if cfg!(windows) { *path == format!("{cargo_bin}{list}C:\\Windows\\system32{list}C:\\Windows") } else { path.starts_with(&format!("{cargo_bin}{list}")) },
             "expected ~/.cargo/bin prepended to PATH, got: {path:?}"
         );
 
