@@ -10,7 +10,7 @@
 use super::layout_keys::install;
 use super::layout_keys_tests::{commands, held, keystroke_of, runs, some_press_runs};
 use super::*;
-use crate::keymap::chord::Mods;
+use crate::keymap::chord::{Chord, Mods};
 use crate::keymap::layout::{Layout, POSITIONS};
 use crate::keymap::win_layout_fixtures_tests::layouts;
 use gpui_kit::{Action, Keystroke, Modifiers, TestAppContext};
@@ -131,6 +131,43 @@ fn every_command_has_a_key_on_the_polish_layout(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn every_command_has_a_key_on_the_dvorak_layout(cx: &mut TestAppContext) {
     every_command_has_a_key_on("Dvorak", cx);
+}
+
+/// The twins that a layout has for a chord of the window and the keymap does not bind, one row for each as `(layout, what the keymap does instead)`. A twin is a chord that a press arrives as, and it is
+/// left out (`layout_keys::twins`, which says nothing of it) when the press would run another command of the context: the twin is a chord that another command has itself, or the twin of an earlier command
+/// of the table took it first (the table is read in its order, and the first twin of each command is bound before the second of any). The command whose twin it was has its chord as it is written, and often
+/// another key of the layout, but a key that a person looks for on the layout is not where the twin said, and nothing told them. The list is exact: a row that is no longer true fails the test, as a new one does,
+/// so two commands that come to want one twin are told here and never left to the order of the table alone.
+const REFUSED: &[(&str, &str)] = &[];
+
+/// The twins that the layouts of the fixtures have for the chords of the window and the keymap does not bind, as the rows of `REFUSED` word them: the chord and its command in the context it is bound in, the
+/// twin, and the command that the keymap runs by the twin in that context.
+fn refused_twins(cx: &mut TestAppContext) -> Vec<String> {
+    let library = bound(cx);
+    // The window's own commands as they are bound, before any twin is.
+    let own = commands(cx, library);
+    let mut refused = Vec::new();
+    for (who, _, layout) in layouts() {
+        cx.update(|cx| install(cx, library, Some(&layout)));
+        let all = commands(cx, library);
+        for (chord, action, context) in &own {
+            for twin in layout.twins_of(chord) {
+                let here = |other: &Chord, there: &String| *other == twin && there == context;
+                if all.iter().any(|(other, what, there)| here(other, there) && what.partial_eq(action.as_ref())) {
+                    continue;
+                }
+                let instead = all.iter().find(|(other, _, there)| here(other, there)).map_or("nothing", |(_, what, _)| what.name());
+                refused.push(format!("{who}: {} -> {} in {context:?}: {} runs {instead} there", chord.unparse(), action.name(), twin.unparse()));
+            }
+        }
+    }
+    refused
+}
+
+#[gpui_kit::test]
+fn a_twin_that_would_run_another_command_is_left_out_as_the_list_says_and_never_in_silence(cx: &mut TestAppContext) {
+    let told: Vec<String> = REFUSED.iter().map(|(who, row)| format!("{who}: {row}")).collect();
+    assert_eq!(refused_twins(cx), told, "the twins that no key is bound to on the layouts of the fixtures");
 }
 
 #[gpui_kit::test]
