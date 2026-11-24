@@ -15,7 +15,7 @@ fn listed_off(text: &str, name: &str) -> bool {
 #[test]
 fn a_server_that_grok_switched_off_is_on_again_once_the_library_gives_it() {
     let place = Scratch::new("library-grok-switched-off");
-    let home = crate::os_fs::canonical(&place.create()).unwrap().join("home");
+    let home = crate::os_fs::canonical(place.create()).unwrap().join("home");
     let file = home.join(".grok/config.toml");
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, "[cli]\ninstaller = \"npm\"\n").unwrap();
