@@ -65,7 +65,9 @@ fn return_is_said_by_the_button_the_keyboard_is_on_and_by_none_before_that(cx: &
         let on_allow = drawn_again(window, cx);
         let cap = *on_allow.get("chat-key-ask-1-return").unwrap_or_else(|| panic!("Allow says Return: {:?}", names_with(&on_allow, "chat-key-ask-")));
         assert!(inside(cap, on_allow["chat-ask-1-0"]), "the cap is inside Allow: {cap:?} in {:?}", on_allow["chat-ask-1-0"]);
-        assert_eq!(caps_of(&on_allow), ["chat-key-ask-1-esc", "chat-key-ask-1-return"], "Reject still says Escape, and nothing else says Return");
+        // MENDED to the new fact (b3605): `Always allow` says its own key, Shift and Return, wherever the ring is but on it; it said none then.
+        assert_eq!(caps_of(&on_allow), ["chat-key-ask-1-esc", "chat-key-ask-1-return", "chat-key-ask-1-shift-return"], "Reject still says Escape, and nothing else says Return");
+        assert!(inside(on_allow["chat-key-ask-1-shift-return"], on_allow["chat-ask-session-1"]), "the key of Always allow stands inside it");
         // The ring goes on to `Always allow`, and Return is said there and no longer on Allow.
         press(window, cx, "tab");
         let on_always = drawn_again(window, cx);
@@ -75,7 +77,7 @@ fn return_is_said_by_the_button_the_keyboard_is_on_and_by_none_before_that(cx: &
         // words were given), so no other button says Return either; and the Return pressed there does what Reject does.
         press(window, cx, "tab");
         let on_reject = drawn_again(window, cx);
-        assert_eq!(caps_of(&on_reject), ["chat-key-ask-1-esc"], "Reject says Escape and nothing says Return while the ring is round it");
+        assert_eq!(caps_of(&on_reject), ["chat-key-ask-1-esc", "chat-key-ask-1-shift-return"], "Reject says Escape, Always allow says its own key, and nothing says Return while the ring is round Reject");
         assert!(inside(on_reject["chat-key-ask-1-esc"], on_reject["chat-ask-1-2"]), "and the cap stands inside Reject");
         press(window, cx, "enter");
     })

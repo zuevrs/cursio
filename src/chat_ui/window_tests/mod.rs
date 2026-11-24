@@ -818,3 +818,5 @@ mod plan_find_next;
 mod plan_find_previous;
 // The plan of the card that asks to approve it, as the Markdown it was written in: the word in the head of the card and its key (b3657).
 mod plan_source;
+// Shift and Return on the card of a permission is `Always allow`, once the keyboard was used in the card, and its button says the key (b3605).
+mod ask_shift_return;

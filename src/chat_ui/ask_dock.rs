@@ -1023,6 +1023,11 @@ impl ChatView {
                 self.permit_press(&spec, event.is_held, window, cx);
                 true
             }
+            // Shift and Return on a permission that has `Always allow` is that button, wherever the ring is: the command runs and its kind stays allowed (b3605).
+            "enter" if modifiers.shift && spec.permit_acts().contains(&Act::Always) => {
+                self.permit_always(event.is_held, window, cx);
+                true
+            }
             "enter" => {
                 match &spec.foot {
                     Foot::Permit { .. } => self.permit_press(&spec, event.is_held, window, cx),
@@ -1085,6 +1090,15 @@ impl ChatView {
         let acts = spec.permit_acts();
         let act = self.ask.draft.cursor.and_then(|at| acts.get(at).copied()).unwrap_or(Act::Allow);
         self.ask_act(act, window, cx)
+    }
+
+    /// Shift and Return on a permission: `Always allow`, whatever button the keyboard is on, under the same two guards as `permit_press` (a key that was meant for something else
+    /// as the card came up, and one that is held down, never let a command run, and never for good).
+    fn permit_always(&mut self, held: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.ask.draft.keys || held {
+            return;
+        }
+        self.ask_act(Act::Always, window, cx)
     }
 
     /// Tab (or Shift-Tab) with a permission waiting and the keyboard elsewhere in the chat: the keyboard goes into the card, to the
