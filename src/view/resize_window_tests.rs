@@ -86,7 +86,8 @@ fn fading(cx: &mut TestAppContext, pane: &Pane) -> Option<f32> {
 fn with_resize_pane(cx: &mut TestAppContext, first_id: u32, look: ResizeLook, test: impl Fn(&mut TestAppContext, &Pane)) {
     let _guard = crate::probe::lock_window();
     let _clock = crate::widgets::step_clock_in_test();
-    for attempt in 0..40 {
+    // 2400 turns of 25 ms: a wait of a minute for the system's motion setting, which only ends a hang (`clock_rules`: a bare time bound of a poll is debt).
+    for attempt in 0..2400 {
         let pane = Pane::open(cx, first_id + attempt);
         cx.update(|cx| pane.view.update(cx, |view, cx| view.set_resize_look(look, cx)));
         if motion(cx, true) {
@@ -265,7 +266,8 @@ fn where_the_system_wants_no_motion_nothing_is_held_or_shifted_whatever_the_sett
     let _guard = crate::probe::lock_window();
     let _clock = crate::widgets::step_clock_in_test();
     let _quiet = Quiet;
-    for attempt in 0..40 {
+    // 2400 turns of 25 ms: a wait of a minute for the system's motion setting, which only ends a hang (`clock_rules`: a bare time bound of a poll is debt).
+    for attempt in 0..2400 {
         let pane = Pane::open(cx, 1180 + attempt);
         cx.update(|cx| pane.view.update(cx, |view, cx| view.set_resize_look(ALL, cx)));
         if motion(cx, false) {
