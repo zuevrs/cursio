@@ -376,16 +376,16 @@ fn sort_by(heard: mpsc::Receiver<Heard>, wake: UnboundedSender<()>, mut hears: i
             }
             Err(RecvTimeoutError::Timeout) => {}
         }
-        if let (Some(at), Some(revive)) = (retry_at, revive.as_mut()) {
-            if Instant::now() >= at {
-                retry_at = None;
-                if (revive.start)() {
-                    // What changed while nothing listened was not heard: the panel looks once more.
-                    debounce.event(Instant::now());
-                } else {
-                    let now = Instant::now();
-                    retry_at = Some(now + revive.backoff.failed(now));
-                }
+        if let (Some(at), Some(revive)) = (retry_at, revive.as_mut())
+            && Instant::now() >= at
+        {
+            retry_at = None;
+            if (revive.start)() {
+                // What changed while nothing listened was not heard: the panel looks once more.
+                debounce.event(Instant::now());
+            } else {
+                let now = Instant::now();
+                retry_at = Some(now + revive.backoff.failed(now));
             }
         }
         if debounce.take(Instant::now()) && wake.unbounded_send(()).is_err() {

@@ -75,7 +75,7 @@ fn the_listening_is_started_again_after_the_pause_and_not_before_and_the_panel_l
     };
     let began = Instant::now();
     // Long enough for three tries, with what the machine's load adds to the pauses.
-    let wakes = wakes_after(vec![Heard::Failed], Some(revive), Duration::from_millis(600) * crate::testkit::slack() as u32);
+    let wakes = wakes_after(vec![Heard::Failed], Some(revive), Duration::from_millis(600) * crate::testkit::slack());
     let tries = tries.lock().unwrap().clone();
     assert_eq!(tries.len(), 3, "it is tried again until the system listens, and not after: {tries:?}");
     assert!(tries[0] - began >= ms(30), "the first try waits for the first pause");
