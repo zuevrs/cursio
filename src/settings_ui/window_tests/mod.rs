@@ -676,9 +676,5 @@ mod focus_line_rows;
 mod animation_style_row;
 // The row `App icon artwork` of General, right after `Show app icon`: Automatic, Light and Dark pick `app_icon_art`, the dump says it, the search finds it, and a Windows page has none.
 mod app_icon_art_row;
-// The switch `Use glass for panes` after `Tint with theme` (b3481): whether the panes of a glass window are glass too.
-mod glass_panes_row;
-// The row `Opacity of the line` after `Strength of the line` (b3488): how much of the line round the pane in front is drawn.
-mod focus_opacity_row;
 // The list `Your schemes` and the field over it (b3509): the looks of a person's own, narrowed by what is typed.
 mod own_themes_window_tests;

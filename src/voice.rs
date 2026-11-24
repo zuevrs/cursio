@@ -439,7 +439,7 @@ mod tests {
     }
 
     /// What would be typed for these words, and whether Return follows.
-    fn typed(voice: &Voice, words: &str) -> (String, bool) {
+    fn typed(voice: &mut Voice, words: &str) -> (String, bool) {
         let typing = voice.typing(words);
         (typing.text, typing.send)
     }
@@ -447,13 +447,13 @@ mod tests {
     #[test]
     fn a_send_word_that_ends_the_words_sends_them_and_the_switch_sends_everything() {
         let mut voice = voice(allowed, open);
-        assert_eq!(typed(&voice, "run it send"), ("run it send".to_string(), false), "no send word and no switch: every word is typed");
+        assert_eq!(typed(&mut voice, "run it send"), ("run it send".to_string(), false), "no send word and no switch: every word is typed");
         voice.reconfigure(VoiceConfig { send_words: vec!["send".to_string()], ..voice.config.clone() });
-        assert_eq!(typed(&voice, "run it. Send"), ("run it.".to_string(), true), "the send word is not typed and Return follows");
-        assert_eq!(typed(&voice, "run it"), ("run it".to_string(), false));
+        assert_eq!(typed(&mut voice, "run it. Send"), ("run it.".to_string(), true), "the send word is not typed and Return follows");
+        assert_eq!(typed(&mut voice, "run it"), ("run it".to_string(), false));
         voice.reconfigure(VoiceConfig { send: true, ..voice.config.clone() });
-        assert_eq!(typed(&voice, "run it"), ("run it".to_string(), true), "the switch still presses Return after every dictation");
-        assert_eq!(typed(&voice, "run it send"), ("run it".to_string(), true));
+        assert_eq!(typed(&mut voice, "run it"), ("run it".to_string(), true), "the switch still presses Return after every dictation");
+        assert_eq!(typed(&mut voice, "run it send"), ("run it".to_string(), true));
     }
 
     #[test]
