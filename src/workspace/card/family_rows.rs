@@ -389,13 +389,19 @@ impl Workspace {
         if !filter.narrows() {
             return lines;
         }
-        let hits: Vec<bool> = lines.iter().map(|line| self.running_hit(&line.agent, &filter)).collect();
+        // The agent whose tab is in front keeps its row whatever is typed (b3723): it is the one that is open, as Cursor's list keeps the row of the agent just opened.
+        let hits: Vec<bool> = lines.iter().map(|line| self.agent_in_front(&line.agent) || self.running_hit(&line.agent, &filter)).collect();
         let shape: Vec<(rail::Key, Option<rail::Key>)> = lines
             .iter()
             .map(|line| (line.agent.key.clone(), if let Role::Kid { head, .. } = &line.role { Some(head.clone()) } else { None }))
             .collect();
         let kept = kept_lines(&shape, &hits);
         lines.into_iter().zip(kept).filter_map(|(line, kept)| kept.then_some(line)).collect()
+    }
+
+    /// Whether the tab in front is the pane of `agent`, which is what a row marks as the open one (`running_row`).
+    fn agent_in_front(&self, agent: &rail::Agent) -> bool {
+        agent.key.0 == self.machine && self.tabs.get(self.active).is_some_and(|tab| tab.focused == agent.key.1)
     }
 
     /// Whether an agent at work is what the filter asks for, by what its row says: its title (the name of its tab or what it is doing),

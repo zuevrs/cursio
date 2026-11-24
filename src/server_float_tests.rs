@@ -84,7 +84,8 @@ fn a_server_says_in_its_greeting_that_it_reads_float_and_the_request_needs_that_
     // Mended in build81 (f6) to the new fact: the list of words gained `restart` after `float` (`server_restart_tests.rs` pins that word on its own).
     // Mended again in build109 (t5): it gained `notify` after `restart`; and in build214 (t3) `wake_mode` after `notify` (`server_wake_mode_tests.rs` pins that word on its own).
     // And for taking a plugin away: it gained `plugin_remove` after `wake_mode` (`plugin_cmd_remove_tests.rs` pins that word on its own).
-    assert_eq!(wire::reads(), vec!["float".to_string(), "restart".to_string(), "notify".to_string(), "wake_mode".to_string(), "plugin_remove".to_string()]);
+    // And for who else is attached (b3716): it gained `away` last (`wire/away_tests.rs` and `wire/gate_tests.rs` pin that word on their own).
+    assert_eq!(wire::reads(), vec!["float".to_string(), "restart".to_string(), "notify".to_string(), "wake_mode".to_string(), "plugin_remove".to_string(), "away".to_string()]);
     assert_eq!(Request::Float { pane: 1, on: true }.needs_read(), Some(wire::READS_FLOAT));
     assert_eq!(Request::Park { pane: 1, on: true }.needs_read(), None, "what came before is not asked for by a word");
     assert_eq!(Request::List.needs_read(), None);
@@ -103,8 +104,8 @@ fn a_server_says_in_its_greeting_that_it_reads_float_and_the_request_needs_that_
         build: None,
     };
     let said = serde_json::to_string(&welcome).unwrap();
-    // Mended in build109 (t5) to the new fact: the greeting says `notify` after `restart`; and in build214 (t3): `wake_mode` after `notify`; and `plugin_remove` last.
-    assert!(said.contains("\"reads\":[\"float\",\"restart\",\"notify\",\"wake_mode\",\"plugin_remove\"]"), "{said}");
+    // Mended in build109 (t5) to the new fact: the greeting says `notify` after `restart`; and in build214 (t3): `wake_mode` after `notify`; and `plugin_remove` after it; and `away` last (b3716).
+    assert!(said.contains("\"reads\":[\"float\",\"restart\",\"notify\",\"wake_mode\",\"plugin_remove\",\"away\"]"), "{said}");
     assert_eq!(serde_json::from_str::<Reply>(&said).unwrap(), welcome);
     // A welcome from before has no `reads`, and reads as a server that says no word.
     let before = br#"{"Welcome":{"version":2,"server_id":7,"pid":1,"panes":[],"chat_tokens":true,"parent_panes":[],"manager":true,"park":true}}"#;

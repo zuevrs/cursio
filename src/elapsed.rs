@@ -1,6 +1,6 @@
 //! How long, in the one way the window writes it. Three things are said and each has one function: a SPAN is a length (`running 20s`,
 //! `waiting for 4m`), AGO is how long since (`just now`, `5m ago`, `yesterday`) and TOOK is how long something ran (`<1s`, `2.3s`,
-//! `1m 15s`). All of them read the same ladder of units, `s m h d w mo y`: a number and a letter or two, no space between them, never `min`
+//! `1m 15s`); a row of the Sessions list says its time SHORT (`3h`, no `ago`: `short`, Cursor's own ladder). All of them read the same ladder of units, `s m h d w mo y`: a number and a letter or two, no space between them, never `min`
 //! and never `2 h`, so that the same moment reads the same in the search, the Sessions panel, the Board, the Automations page and the
 //! limits. A caller that has two instants takes `ago_at`; a caller that has a count of seconds hands that over, of any whole type (a count
 //! below zero is none: a time ahead of this clock is `just now`, a plan that is past is `0s`). A picture to keep hands over zero
@@ -106,6 +106,28 @@ pub fn ago_at(now: SystemTime, then: SystemTime) -> String {
     ago(now.duration_since(then).map_or(0, |gone| gone.as_secs()))
 }
 
+/// How long since, as the end of a row of Cursor's list says it (b3721; the ladder was read in its bundle and not copied): a number and a unit and no word after it, minutes
+/// under an hour (a minute that has not passed is `1m` too, there is no `just now`), then hours under a day, days under a month of thirty, months (`30d` is `1mo`) under a year
+/// of 365 days, and years. Weeks and seconds are not on this ladder: a short row has no room for a second word. Only the row of the Sessions list says it so; every other
+/// place says `ago`.
+pub fn short(secs: impl Into<i128>) -> String {
+    let secs = whole(secs);
+    match secs {
+        0..HOUR => format!("{}m", (secs / MINUTE).max(1)),
+        HOUR..DAY => format!("{}h", secs / HOUR),
+        _ => match secs / DAY {
+            days @ 0..30 => format!("{days}d"),
+            days @ 30..365 => format!("{}mo", days / 30),
+            days => format!("{}y", days / 365),
+        },
+    }
+}
+
+/// `short` of the whole seconds from `then` to `now`; a time that is ahead of this clock is `1m`, as every time under a minute is.
+pub fn short_at(now: SystemTime, then: SystemTime) -> String {
+    short(now.duration_since(then).map_or(0, |gone| gone.as_secs()))
+}
+
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]
@@ -179,6 +201,46 @@ mod tests {
     fn a_count_below_zero_is_none_and_any_whole_type_is_taken() {
         assert_eq!((span(-5), span_fine(-5), ago(-5)), ("0s".to_string(), "0s".to_string(), "just now".to_string()));
         assert_eq!((span(90_i64), span(90_u32), span(90_u64)), ("1m".to_string(), "1m".to_string(), "1m".to_string()));
+    }
+
+    /// (seconds, how the end of a row says them): the ladder of Cursor's list, which has no seconds, no weeks, no `ago` and no `just now`.
+    const SHORT: &[(u64, &str)] = &[
+        (0, "1m"),
+        (59, "1m"),
+        (60, "1m"),
+        (119, "1m"),
+        (120, "2m"),
+        (3_599, "59m"),
+        (3_600, "1h"),
+        (86_399, "23h"),
+        (86_400, "1d"),
+        (14 * DAY, "14d"),
+        (29 * DAY + 86_399, "29d"),
+        (30 * DAY, "1mo"),
+        (59 * DAY, "1mo"),
+        (60 * DAY, "2mo"),
+        (364 * DAY, "12mo"),
+        (365 * DAY, "1y"),
+        (800 * DAY, "2y"),
+        (u64::MAX, "584942417355y"),
+    ];
+
+    #[test]
+    fn the_end_of_a_row_says_its_time_on_cursors_ladder_with_no_word_after_the_number() {
+        for (secs, said) in SHORT {
+            assert_eq!(short(*secs), *said, "short of {secs} s");
+            assert!(!said.contains("ago") && !said.contains(' '), "{said}");
+        }
+        assert_eq!((short(-5), short(90_i64), short(90_u32)), ("1m".to_string(), "1m".to_string(), "1m".to_string()), "a count below zero is none, and any whole type is taken");
+    }
+
+    #[test]
+    fn the_short_time_between_two_instants_is_whole_seconds_and_a_time_ahead_is_a_minute() {
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+        assert_eq!(short_at(now, now - Duration::from_secs(5 * 60 + 59)), "5m");
+        assert_eq!(short_at(now, now - Duration::from_millis(59_900)), "1m", "a part of a second is not counted, and a minute that has not passed is a minute");
+        assert_eq!(short_at(now, now - Duration::from_secs(30 * 3_600)), "1d");
+        assert_eq!(short_at(now, now + Duration::from_secs(500)), "1m", "a time ahead of this clock is now");
     }
 
     #[test]

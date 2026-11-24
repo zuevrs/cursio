@@ -14,7 +14,8 @@ pub(super) fn seed_panel(ws: &mut Workspace, count: usize) {
     let root = PathBuf::from("/tmp/panel-foot-test");
     ws.files.tree = Some(files::Tree::far(root.clone()));
     ws.files.sessions.open = true;
-    ws.files.card.more = true;
+    // All that were read are listed (b3722: `more` is how many rows were asked for, so it is as many as can be read).
+    ws.files.card.more = session_rows::READ_ALL;
     let base = SystemTime::UNIX_EPOCH + Duration::from_secs(1_791_800_000);
     let mut list = Vec::with_capacity(count);
     for ix in 0..count {

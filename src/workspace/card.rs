@@ -38,6 +38,12 @@ mod session_group_rows;
 mod session_groups;
 // The state of the pull request of the branch each session ran on: a word on the row and lines of the funnel (`session_prs`).
 mod session_prs;
+// What a row says besides its title, and the five switches `Show` of the funnel that put it there (b3720).
+mod session_show;
+// Who else is attached to the server that holds this window's panes: one quiet line at the foot of the list (b3716).
+mod session_presence;
+// The ring round the dot of a running row that says how far the agent has come (b3717).
+mod progress_ring;
 // A run of the Sessions list put away, or marked read, with one press: `Archive older sessions`, `Archive all` and `Mark all as read` (b3703, b3704).
 mod session_bulk;
 // `Copy session as markdown`: what an earlier session said, read from the file of its agent, put on the clipboard as the document of a Thread (b3702).
@@ -228,12 +234,15 @@ pub(super) struct Card {
     prs: session_prs::Prs,
     /// The states of pull request that the list is cut to, chosen in the funnel: none is every session.
     pr_picks: std::collections::BTreeSet<session_prs::Pick>,
+    /// Who else is attached to the server that holds this window's panes, as it last told (`session_presence`): none while no other window is.
+    attached: Option<session_presence::Told>,
     /// The sessions that were archived are listed too, dimmed (the fold at the foot of the list is open).
     show_archived: bool,
     /// The sessions with no title are listed too, among the others by time (the fold `No title (N)` is open; `design26_sessions_door` s2).
     show_untitled: bool,
-    /// The sessions under the first rows of the days are listed.
-    more: bool,
+    /// How many rows are listed under the first of the days beyond what shows at first: each press of `More sessions` adds a batch (`session_rows::MORE_STEP`), and `Show fewer`
+    /// puts it back to none.
+    more: usize,
     /// The menu of a session, and where the keyboard was before it.
     menu: Option<session_rows::SessionMenu>,
     menu_focus: Option<FocusHandle>,
@@ -2268,7 +2277,7 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(5.0))
-            .child(widgets::dot(color, 5.0))
+            .child(progress_ring::dot(color, progress_ring::fraction(agent), ix))
             .child(calm::meta_words(state, state_ink))
             .into_any_element();
         let menu_open = self.files.card.has_menu() || self.pane_menu.is_some();
@@ -2411,6 +2420,10 @@ impl Workspace {
         }
         for (ix, asker) in askers.iter().filter(|asker| asker.on_click).enumerate() {
             notes.push(self.ask_row(ix, asker, root, ringed == Some(asker.name.as_str()), cx));
+        }
+        // Who else is attached to the server that holds these panes (b3716): a quiet line, only where another window is.
+        if let Some(words) = card.attached.and_then(|told| told.line(Instant::now())) {
+            notes.push(probe::named(said(words, theme), || "state-sessions-attached".to_string()).into_any_element());
         }
         notes
     }
@@ -2777,6 +2790,10 @@ impl Workspace {
                     out.push_str(&format!("sessions running: {}: {}\n", running.len(), told.join(", ")));
                     // How the rows stand among each other, for a script: who began whom, and whether they are listed or folded away.
                     for line in &running {
+                        // How far an agent has come, as the ring round its dot says it (b3717), said only for a row that has one so that every other report is what it was.
+                        if let Some(fraction) = progress_ring::fraction(&line.agent) {
+                            out.push_str(&format!("sessions progress: pane {} {}%\n", line.agent.key.1, (fraction * 100.0).round() as u32));
+                        }
                         match &line.role {
                             family_rows::Role::Alone => {}
                             family_rows::Role::Head { kids, folded } => {

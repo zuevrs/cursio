@@ -661,3 +661,6 @@ mod tab_icon_count_row;
 mod pane_glass_row;
 // The Command line row on a Windows (b3095): where the `cursio` of the PATH is, or that it has none, and no button.
 mod command_line_windows;
+
+// The row of an automation: the mark of the agent that it starts and the small chart of its last runs (b3714).
+mod schedule_runs;

@@ -7993,8 +7993,8 @@ pub struct ListTab {
 }
 
 /// How the list of sessions was put in groups: the way it is grouped by, whether the groups stand in the order the person gave them, that order for each way, and
-/// the groups that were folded to their head. What a group is made of is `workspace::card::session_groups`; here are only the words that are kept. A list that is
-/// as it begins keeps nothing.
+/// the groups that were folded to their head; and what its rows say besides the title (the switches `Show` of its funnel). What a group is made of is
+/// `workspace::card::session_groups`; here are only the words that are kept. A list that is as it begins keeps nothing.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct SessionGroups {
@@ -8010,6 +8010,10 @@ pub struct SessionGroups {
     /// The ids of the groups that are folded to their head. Its word is not `folded`: the layout has a list of that name for the tabs of the strip.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub collapsed: Vec<String>,
+    /// What the rows say: the keys of the pieces that are switched on under `Show` ("folder", "branch", "updated", "source", "pr"). None is the start, the time and the state
+    /// of the pull request; a key that this build does not know is let go of.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub show: Option<Vec<String>>,
 }
 
 impl SessionGroups {
@@ -10111,6 +10115,7 @@ mod tests {
                 by_hand: true,
                 order: [("agent".to_string(), vec!["agent:omp".to_string(), "agent:claude".to_string()])].into(),
                 collapsed: vec!["agent:claude".into()],
+                show: None,
             },
             folded: vec!["/Users/me/code/other".into()],
             strip_scope: Some("/Users/me/code/app".into()),
@@ -10304,6 +10309,12 @@ mod tests {
         assert!(!serde_json::to_string(&State { session_groups: SessionGroups::default(), ..state.clone() }).unwrap().contains("session_groups"));
         assert!(serde_json::from_str::<State>(r#"{"server_id":7,"active":0,"tabs":[]}"#).unwrap().session_groups.is_default());
         assert_eq!(serde_json::from_str::<State>(r#"{"server_id":7,"active":0,"tabs":[],"session_groups":{"by":"colour","later":1}}"#).unwrap().session_groups.by, "colour");
+        // What the rows say under `Show` (b3720): rows as they begin write no key, and the pieces that were switched on are written and read back.
+        let shown = State { session_groups: SessionGroups { show: Some(vec!["branch".into(), "pr".into()]), ..SessionGroups::default() }, ..state.clone() };
+        let written = serde_json::to_string(&shown).unwrap();
+        assert!(written.contains(r#""session_groups":{"show":["branch","pr"]}"#), "{written}");
+        assert_eq!(serde_json::from_str::<State>(&written).unwrap().session_groups.show, Some(vec!["branch".to_string(), "pr".to_string()]));
+        assert_eq!(serde_json::from_str::<State>(r#"{"server_id":7,"active":0,"tabs":[]}"#).unwrap().session_groups.show, None);
         // The projects that were folded likewise.
         assert!(text.contains(r#""folded":["/Users/me/code/other"]"#));
         // (`sessions_folded` has the word in it too, so the key is looked for with its quotes.)

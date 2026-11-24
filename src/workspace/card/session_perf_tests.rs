@@ -11,7 +11,9 @@ fn setup_workspace_with_300_sessions(ws: &mut Workspace) {
     let tree = files::Tree::far(root.clone());
     ws.files.tree = Some(tree);
     ws.files.sessions.open = true;
-    ws.files.card.more = true;
+    // All that were read are listed (b3722: `more` is how many rows were asked for, so it is as many as there are: the list of this test is longer than `READ_ALL`, which
+    // is what a window reads from the disk and not what the test puts into it).
+    ws.files.card.more = usize::MAX;
     let base = SystemTime::UNIX_EPOCH + Duration::from_secs(1_791_800_000);
     let mut list = Vec::with_capacity(300);
     for ix in 0..300 {

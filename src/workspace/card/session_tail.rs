@@ -78,13 +78,21 @@ impl Workspace {
     /// What a press does on a stop (the click of its row, and Enter and Space on it).
     pub(super) fn press_tail(&mut self, stop: &Tail, cx: &mut Context<Self>) {
         match stop {
-            Tail::More => self.files.card.more = !self.files.card.more,
+            Tail::More => self.press_more(cx),
             Tail::OnlyArchived => self.files.card.show_archived = true,
             Tail::Untitled => self.files.card.show_untitled = !self.files.card.show_untitled,
             Tail::Archived => self.files.card.show_archived = !self.files.card.show_archived,
             Tail::Ask(name) => self.press_ask(name, cx),
         }
         cx.notify();
+    }
+
+    /// A press on `More sessions` lists another batch of the rows that are left out (`MORE_STEP`); a press on `Show fewer`, the line that stands where all of them are
+    /// listed, folds the list back to its first rows. Which of the two it is, is what the list is now: the one stop is both lines.
+    fn press_more(&mut self, cx: &mut Context<Self>) {
+        let hidden = self.sessions_root().and_then(|root| self.cached_sessions(&root, cx)).map_or(0, |cached| self.hidden_rest(&cached));
+        let card = &mut self.files.card;
+        card.more = if hidden > 0 { card.more.saturating_add(session_rows::MORE_STEP) } else { 0 };
     }
 
     /// The ring stays on the row that a key pressed after the press changed the list: the fold of the archived ones lists its rows among the

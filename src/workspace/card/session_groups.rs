@@ -15,6 +15,7 @@
 //! (`Where`) is read from the disk once for each folder, by the caller.
 
 use super::session_rows::agent_key;
+use super::session_show::Show;
 use crate::config::SessionGroups;
 use crate::projects;
 use std::collections::{BTreeMap, BTreeSet};
@@ -85,7 +86,8 @@ impl GroupBy {
     }
 }
 
-/// How the groups of a list are ordered, and which are folded: what the window keeps of grouping (`SessionGroups` in the layout file).
+/// How the groups of a list are ordered, and which are folded: what the window keeps of grouping (`SessionGroups` in the layout file), and with it what the rows say under
+/// `Show` (`session_show`), which is kept in the same place.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct View {
     pub by: GroupBy,
@@ -95,12 +97,20 @@ pub(super) struct View {
     pub order: BTreeMap<String, Vec<String>>,
     /// The ids of the groups that are folded to their head.
     pub folded: BTreeSet<String>,
+    /// Which of the five things a row can say are switched on.
+    pub show: Show,
 }
 
 impl View {
     /// What the layout file kept.
     pub(super) fn from_saved(saved: &SessionGroups) -> Self {
-        View { by: GroupBy::from_key(&saved.by), by_hand: saved.by_hand, order: saved.order.clone(), folded: saved.collapsed.iter().cloned().collect() }
+        View {
+            by: GroupBy::from_key(&saved.by),
+            by_hand: saved.by_hand,
+            order: saved.order.clone(),
+            folded: saved.collapsed.iter().cloned().collect(),
+            show: Show::from_saved(saved.show.as_deref()),
+        }
     }
 
     /// What the layout file keeps: nothing for a list that is as it begins.
@@ -110,6 +120,7 @@ impl View {
             by_hand: self.by_hand,
             order: self.order.iter().filter(|(_, ids)| !ids.is_empty()).map(|(way, ids)| (way.clone(), ids.clone())).collect(),
             collapsed: self.folded.iter().cloned().collect(),
+            show: self.show.saved(),
         }
     }
 

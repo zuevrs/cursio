@@ -7,9 +7,9 @@ use super::gh::{VIEW, failure, gh};
 use serde::Deserialize;
 use std::path::Path;
 
-/// What is asked of `gh pr list`: the number, the branch it came from, where it stands, whether it is a draft, and whether it comes from another repository
-/// (a fork).
-const FIELDS: &str = "number,headRefName,state,isDraft,isCrossRepository";
+/// What is asked of `gh pr list`: the number, the branch it came from, where it stands, whether it is a draft, whether it comes from another repository
+/// (a fork), and where it is on GitHub (its link, for the line of a session's menu that copies it).
+const FIELDS: &str = "number,headRefName,state,isDraft,isCrossRepository,url";
 
 /// How many of the newest pull requests, of any state, are read. A branch whose pull request is older than these has no state to show.
 const NEWEST: &str = "200";
@@ -32,6 +32,8 @@ pub struct Pull {
     /// The branch it came from.
     pub head: String,
     pub state: PullState,
+    /// Where it is on GitHub, as `gh` printed it: none where `gh` did not say (an older one) or said nothing.
+    pub url: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -42,6 +44,7 @@ struct RawPull {
     state: Option<String>,
     is_draft: bool,
     is_cross_repository: bool,
+    url: Option<String>,
 }
 
 /// What `gh pr list --state all --json ...` printed, as the pull requests it says. One that lacks its branch, or says a state that is not one of the four, is
@@ -67,7 +70,7 @@ pub fn parse_pulls(printed: &str) -> Result<Vec<Pull>, Error> {
                 "CLOSED" => PullState::Closed,
                 _ => return None,
             };
-            Some(Pull { number: one.number, head, state })
+            Some(Pull { number: one.number, head, state, url: one.url.map(|url| url.trim().to_string()).filter(|url| !url.is_empty()) })
         })
         .collect())
 }
@@ -138,6 +141,19 @@ mod tests {
         assert_eq!(pull_of(&list, "feat/agai"), None, "the whole name, never a part of it");
     }
 
+    #[test]
+    fn the_link_of_a_pull_request_is_kept_as_gh_printed_it_and_a_missing_or_empty_one_is_none() {
+        let printed = r#"[
+            {"number":1,"headRefName":"a","state":"OPEN","url":" https://github.com/o/r/pull/1 "},
+            {"number":2,"headRefName":"b","state":"OPEN"},
+            {"number":3,"headRefName":"c","state":"OPEN","url":"  "}
+        ]"#;
+        let list = parse_pulls(printed).unwrap();
+        assert_eq!(list[0].url.as_deref(), Some("https://github.com/o/r/pull/1"), "trimmed, and nothing made of it");
+        assert_eq!(list[1].url, None, "an older gh, or a field that is not there");
+        assert_eq!(list[2].url, None, "an empty link is none");
+    }
+
     #[cfg(unix)]
     #[test]
     fn the_question_to_gh_is_one_list_of_the_newest_of_every_state_and_a_gh_that_says_no_is_told_in_its_own_words() {
@@ -151,8 +167,9 @@ mod tests {
         assert_eq!(calls.len(), 1, "one question for the whole project: {calls:?}");
         assert_eq!(
             calls[0],
-            ["pr", "list", "--state", "all", "--limit", "200", "--json", "number,headRefName,state,isDraft,isCrossRepository"],
-            "every state, the newest 200, and nothing else"
+            ["pr", "list", "--state", "all", "--limit", "200", "--json", "number,headRefName,state,isDraft,isCrossRepository,url"],
+            // Mended to the new fact (b3718): the link is asked for too, in the same one question.
+            "every state, the newest 200, and the link of each, in one question"
         );
         place.gh_says("", "To get started with GitHub CLI, please run:  gh auth login", 4);
         assert!(matches!(project_pulls(&repo), Err(Error::GhNotSignedIn)), "not signed in is told as it is everywhere");

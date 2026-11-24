@@ -8,7 +8,7 @@
 //! again for a while.
 
 use super::session_groups::Env;
-use super::session_rows::{Item, filter_line, funnel_caption};
+use super::session_rows::{Item, SessionDo, filter_line, funnel_caption};
 use super::*;
 use crate::gitops::{self, Pull, PullState};
 use std::cell::RefCell;
@@ -138,10 +138,10 @@ impl Prs {
         self.asked.get(project).is_some_and(|answer| answer.at.elapsed() < PRS_FOR)
     }
 
-    /// The state of the pull request of `branch` in the project, when the project was asked and the branch has one.
-    fn state_of(&self, project: &Path, branch: &str) -> Option<PullState> {
+    /// The newest pull request of `branch` in the project, when the project was asked and the branch has one.
+    fn pull_of(&self, project: &Path, branch: &str) -> Option<&Pull> {
         let pulls = self.asked.get(project)?.pulls.as_ref()?;
-        gitops::pull_of(pulls, branch).map(|pull| pull.state)
+        gitops::pull_of(pulls, branch)
     }
 
     /// The branch that the folder is on, from its HEAD file, believed for a little while: a row is drawn at every frame.
@@ -163,9 +163,9 @@ impl Prs {
 }
 
 impl Workspace {
-    /// The state of the pull request of the branch that a session's folder is on: none where the project was not asked, `gh` said nothing, the folder is on no
-    /// branch or the branch has no pull request.
-    pub(super) fn session_pr(&self, cwd: &Path) -> Option<PullState> {
+    /// The pull request of the branch that a session's folder is on: none where the project was not asked, `gh` said nothing, the folder is on no branch or the
+    /// branch has no pull request.
+    pub(super) fn session_pull(&self, cwd: &Path) -> Option<&Pull> {
         let card = &self.files.card;
         if !card.prs.known() {
             return None;
@@ -175,7 +175,21 @@ impl Workspace {
             return None;
         }
         let branch = card.prs.branch_of(cwd)?;
-        card.prs.state_of(Path::new(&place.project), &branch)
+        card.prs.pull_of(Path::new(&place.project), &branch)
+    }
+
+    /// The state of the pull request of the branch that a session's folder is on (`session_pull`).
+    pub(super) fn session_pr(&self, cwd: &Path) -> Option<PullState> {
+        self.session_pull(cwd).map(|pull| pull.state)
+    }
+
+    /// The branch that a session's folder is on now, read from the folder's HEAD (the file of the session does not say which branch it began on): none for a session of
+    /// another computer, whose folder is not here to be read, and for a folder that is on no branch.
+    pub(super) fn session_branch(&self, cwd: &Path) -> Option<String> {
+        if self.machine.is_some() {
+            return None;
+        }
+        self.files.card.prs.branch_of(cwd)
     }
 
     /// Asks, in the background, for the pull requests of the projects of the listed sessions: one question for each project that was not asked lately. It does
@@ -302,4 +316,17 @@ pub(super) fn pr_funnel(mut menu: PopupMenu, this: gpui_kit::WeakEntity<Workspac
         );
     }
     menu
+}
+
+/// The lines of the menu of a session that copy where its work stands (b3718; Cursor's Copy list has both after the ids): the branch its folder is on and the link of that
+/// branch's pull request, each only where there is one to copy. What each is named in the harness is `copy-branch` and `copy-pull`.
+pub(super) fn copy_where_lines(branch: bool, pull: bool) -> Vec<(String, String, SessionDo)> {
+    let mut lines = Vec::new();
+    if branch {
+        lines.push((tr!("Copy branch").to_string(), "copy-branch".to_string(), SessionDo::CopyBranch));
+    }
+    if pull {
+        lines.push((tr!("Copy pull request link").to_string(), "copy-pull".to_string(), SessionDo::CopyPull));
+    }
+    lines
 }
