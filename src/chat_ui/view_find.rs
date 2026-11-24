@@ -224,6 +224,12 @@ impl ChatView {
         self.find.is_open() && self.find_field.read(cx).focus.is_focused(window)
     }
 
+    /// Whether Escape is the bar's to take: it is open and no sheet is over the Thread (the sheet of omp's settings and the picker have a search of their own, which Escape leaves
+    /// first, as the key of the find leaves the bar to them: `find_by_key`).
+    pub(super) fn escape_is_the_finds(&self) -> bool {
+        self.find.is_open() && self.omp_sheet.is_none() && self.picker_sheet.is_none()
+    }
+
     /// Command-F for this Thread, whoever asks: the key with the keyboard in the Thread (`render`), or the window's own Find with the keyboard
     /// anywhere else in the window (the palette's row, the key with the keyboard on a panel). The sheet of omp's settings has a search of its
     /// own, and so has the picker (and the find of the Thread behind either is not for the person); else it is the Thread's bar.
