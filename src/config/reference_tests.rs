@@ -20,11 +20,14 @@ const LINES: &[(&str, &str, &[&str])] = &[
     ("lens_long", "| `[terminal]` |", &["`lens_long`", "palette's command", "folds a long output"]),
     ("scrollbar", "| `[terminal]` |", &["`scrollbar`", "`automatic`", "`always`", "`never`", "there is history to scroll"]),
     // Mended to the NEW range (pack_zone_s04, S4-IF18): the row says 0 to 48 now, as the key does; it said 0 to 24.
-    ("padding", "| `[terminal]` |", &["`padding`", "0 to 48", "12 as it always was", "6 points"]),
-    ("padding_x", "| `[terminal]` |", &["`padding_x`", "`padding_y`", "10 as it always was", "is still read"]),
+    // Mended to the NEW fact (b3455, b3486, b3487): the usual room is 10 and 6 where nothing is said, and the older key has no default of its own to name.
+    ("padding", "| `[terminal]` |", &["`padding`", "0 to 48", "the bottom 2 less", "6 points"]),
+    ("padding_x", "| `[terminal]` |", &["`padding_x`", "`padding_y`", "where nothing is said", "is still read", "Reset padding"]),
     ("match_program_head", "| `[terminal]` |", &["`match_program_head` (on unless turned off)", "does nothing while `match_program_background` is off"]),
     ("remote_echo", "| `[terminal]` |", &["`remote_echo` (on unless turned off)", "80 ms", "dim and underlined", "password", "never in a pane on this Mac"]),
     ("cell_width", "| `[font]` |", &["`cell_width`", "80 to 130 percent", "`\"100%\"` as it always was", "middle of its cell"]),
+    ("force_styles", "| `[font]` |", &["`force_styles` (off unless turned on)", "no face of its own", "`Force bold and italic styles`"]),
+    ("style", "| `[font]` |", &["`style` is the name of a face of the family", "it wins over `weight`", "`Font style`"]),
     ("thicken", "| `[font]` |", &["`thicken`", "`off`, `light` or `strong`", "a quarter or a half of a device pixel"]),
     (
         "match_program_background",

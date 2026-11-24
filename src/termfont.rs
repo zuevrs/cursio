@@ -6,11 +6,14 @@ use crate::config::{FontConfig, LINE_HEIGHTS};
 
 /// The symbols that Cursio carries in its binary, the last of the families a pane draws a missing glyph from (build101 t2).
 pub mod symbols;
+pub mod faux;
 #[cfg(test)]
 mod weight_tests;
 // What `font.thin` takes off the weight that a pane is drawn at.
 #[cfg(test)]
 mod thin_tests;
+#[cfg(test)]
+mod style_tests;
 pub(crate) use crate::font_cells as cells;
 
 /// What the panes have always used for a line, as a multiple of the font size; `font.line_height` multiplies it.
@@ -188,6 +191,10 @@ pub struct Look {
     pub line_height: f32,
     pub ligatures: bool,
     pub weight: crate::config::FontWeight,
+    /// Whether the letters of the face that `font.style` names lean: the text of the pane is drawn in the leaning face of the family, and bold in its bold leaning one.
+    pub italic: bool,
+    /// Whether the bold and the italic that the family has no face for are drawn by hand (`font.force_styles`, `faux`).
+    pub force_styles: bool,
     pub fallbacks: Vec<String>,
     /// How wide a cell is drawn, and how heavy the text is (`cells`).
     pub cell_width: cells::CellWidth,
@@ -200,6 +207,8 @@ impl Default for Look {
             line_height: 1.0,
             ligatures: false,
             weight: crate::config::FontWeight::Regular,
+            italic: false,
+            force_styles: false,
             fallbacks: Vec::new(),
             cell_width: cells::CellWidth::default(),
             thicken: cells::Thicken::default(),
@@ -209,11 +218,15 @@ impl Default for Look {
 
 impl Look {
     pub fn of(font: &FontConfig, installed: &[String]) -> Look {
+        let face = crate::font_face::parse(&font.style);
         Look {
             line_height: font.line_height,
             ligatures: ligatures_on(font),
-            // The weight the text is drawn at: the one the file says, and `thin` lighter than that (nothing at `off`).
-            weight: font.weight.lighter(font.thin.steps()),
+            // The weight the text is drawn at: the one the file says, and `thin` lighter than that (nothing at `off`). A face that the file names (`font.style`) says its own
+            // weight in place of the weight row's, and whether it leans.
+            weight: face.map_or(font.weight, |face| face.weight).lighter(font.thin.steps()),
+            italic: face.is_some_and(|face| face.italic),
+            force_styles: font.force_styles,
             fallbacks: fallbacks(font, installed),
             cell_width: font.cell_width,
             thicken: font.thicken,

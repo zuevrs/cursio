@@ -624,6 +624,23 @@ pub fn server_of(title: &str) -> Option<(String, String)> {
     (!server.is_empty() && !tool.is_empty()).then(|| (server.trim().to_string(), tool.trim().to_string()))
 }
 
+/// Whether the title of a call names Cursio's own question tool (the tool `ask_user_question` of the server `cursio`), in the ways that agents word
+/// the name of a tool of a server: the two that `server_of` reads, and the one name that Cursor Agent puts in the title of the permission it asks
+/// before it calls an MCP tool, the server and the tool joined by a colon, a hyphen, a dot or a slash (`cursio: ask_user_question`). It is a
+/// NAME and no proof of whose server it is, so the card uses it to say the call in plain words and never to answer for the person, who is still asked.
+pub fn is_own_question_tool(title: &str) -> bool {
+    let (server, tool) = (crate::mcp_setup::NAME, crate::mcp::ask::NAME);
+    let title = title.trim().trim_end_matches(['?', '.']).trim();
+    if let Some((named, called)) = server_of(title) {
+        return named == server && called == tool;
+    }
+    let title = title.strip_prefix("MCP:").or_else(|| title.strip_prefix("Tool:")).map_or(title, str::trim);
+    let Some(after) = title.strip_prefix(server).map(str::trim_start).and_then(|rest| rest.strip_prefix([':', '-', '.', '/'])) else {
+        return false;
+    };
+    after.trim() == tool
+}
+
 // ---- the tree of child agents ---------------------------------------------------------------------------------------------
 
 /// How the calls of the conversation belong to each other: a call of a child agent is a step of the call that began the child, which

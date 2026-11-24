@@ -78,6 +78,14 @@ fn the_switches() -> Vec<Switch> {
             is_on: |config| config.terminal.padding_colour == config::PaddingColour::Extend,
         },
         Switch {
+            table: "font",
+            key: "force_styles",
+            pick: Pick::FontForceStyles,
+            on: toml::Value::Boolean(true),
+            off: toml::Value::Boolean(false),
+            is_on: |config| config.font.force_styles,
+        },
+        Switch {
             table: "",
             key: "clipboard_osc52",
             pick: |on| Pick::ClipboardOsc52(if on { ClipboardOsc52::Write } else { ClipboardOsc52::Off }),

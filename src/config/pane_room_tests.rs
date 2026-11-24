@@ -1,23 +1,24 @@
-//! The room round the text of a pane, `[terminal] padding`: what a file that says nothing gets (the 12 points at the sides and 10 at the bottom that
-//! the panes have always had), a number held to its range, a number that is none (`nan` and `inf` are numbers in TOML), and a value of the wrong type
-//! that costs that key and not the file.
+//! The room round the text of a pane, the older key `[terminal] padding` (an optional key since b3455: the two newer keys are what a file that says
+//! nothing has the usual room from): what a file that says nothing leaves of it, a number held to its range, a number that is none (`nan` and `inf` are
+//! numbers in TOML), and a value of the wrong type that costs that key and not the file.
 
 use super::*;
 use crate::atomic_file::kit;
 
 fn padding_in(text: &str) -> f32 {
-    Config::parse(&format!("[terminal]\npadding = {text}\n")).unwrap().terminal.padding
+    Config::parse(&format!("[terminal]\npadding = {text}\n")).unwrap().terminal.padding.expect("the file says the key")
 }
 
 #[test]
-fn a_file_that_says_nothing_has_the_room_the_panes_always_had() {
+fn a_file_that_says_nothing_leaves_the_older_key_unsaid_and_has_the_usual_room() {
+    // Mended to the NEW fact (b3455): the older key had a default of 12 (and 10 under the last row) that the test counted, and has none now: it is said or it is
+    // not, and a file that does not say it has the usual room. The numbers of that room are not counted here.
     for text in ["", "[terminal]\nscrollback = 500\n", TEMPLATE] {
         let config = Config::parse(text).unwrap();
-        assert_eq!(config.terminal.padding, 12.0, "{text:?}");
-        assert_eq!(padding_of(config.terminal.padding), 12.0, "{text:?}");
-        assert_eq!(bottom_room(padding_of(config.terminal.padding)), 10.0, "the bottom has the 10 it always had: {text:?}");
+        assert_eq!(config.terminal.padding, None, "{text:?}");
+        assert_eq!((config.terminal.room_x(), config.terminal.room_y()), (PADDING_USUAL, PADDING_Y_USUAL), "{text:?}");
     }
-    assert_eq!(Config::default().terminal.padding, PADDING_USUAL);
+    assert_eq!(Config::default().terminal.padding, None);
 }
 
 #[test]
@@ -55,7 +56,7 @@ fn a_value_of_the_wrong_type_costs_that_key_and_not_the_rest_of_the_file() {
         std::fs::write(&path, format!("[terminal]\npadding = {wrong}\ncopy_on_select = true\n")).unwrap();
         let (config, problem) = Config::load_from(&path);
         let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(config.terminal.padding, 12.0, "padding = {wrong}: the key has its default");
+        assert_eq!(config.terminal.padding, None, "padding = {wrong}: the key is as if it were not said");
         assert!(config.terminal.copy_on_select, "padding = {wrong}: the key beside it is used");
         assert!(problem.is_some_and(|line| line.contains("terminal.padding")), "padding = {wrong}: the mistake is told");
     }
@@ -65,5 +66,5 @@ fn a_value_of_the_wrong_type_costs_that_key_and_not_the_rest_of_the_file() {
 fn the_line_of_the_template_is_valid_when_it_is_turned_on() {
     let line = TEMPLATE.lines().find(|line| line.starts_with("# padding = ")).expect("padding is in the template");
     let config = Config::parse(&format!("[terminal]\n{}\n", &line[2..])).unwrap();
-    assert_eq!(config.terminal.padding, 12.0, "{line}");
+    assert_eq!(config.terminal.padding, Some(12.0), "{line}");
 }

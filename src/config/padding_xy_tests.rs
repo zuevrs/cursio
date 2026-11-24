@@ -1,7 +1,7 @@
 //! The room round the text of a pane as two numbers (b3174): `[terminal] padding_x` at the two sides and `padding_y` under the last row, with the older
 //! key `padding` read as both where they are not said (the sides as it says, the bottom 2 less, as it always was). What a file that says nothing gets
-//! (12 and 10, what the panes have always had), what each key does beside the older one, a number held to its range, a number that is none, a value of
-//! the wrong type that costs that key and not the file, and the template that names the keys.
+//! (the usual room: Rex Beta's 10 and 6 since b3455, b3486 and b3487; the numbers are not counted here), what each key does beside the older one, a
+//! number held to its range, a number that is none, a value of the wrong type that costs that key and not the file, and the template that names the keys.
 
 use super::*;
 use crate::atomic_file::kit;
@@ -13,15 +13,18 @@ fn room_of(table: &str) -> (f32, f32) {
 }
 
 #[test]
-fn a_file_that_says_nothing_has_twelve_at_the_sides_and_ten_under_the_last_row() {
+fn a_file_that_says_nothing_has_the_usual_room_and_none_of_the_three_keys_is_said() {
+    // deleted pin a_file_that_says_nothing_has_twelve_at_the_sides_and_ten_under_the_last_row: it fixed the look (the 12 and 10 of the panes, and that the
+    // usual bottom is `bottom_room` of the usual sides, which the new usual room of Rex Beta does not keep); what is held now is that the room is the usual
+    // one and that no key is said.
     for text in ["", "[terminal]\nscrollback = 500\n", TEMPLATE] {
         let config = Config::parse(text).unwrap();
-        assert_eq!((config.terminal.room_x(), config.terminal.room_y()), (12.0, 10.0), "{text:?}");
-        assert_eq!((config.terminal.padding_x, config.terminal.padding_y), (None, None), "neither of the new keys is said: {text:?}");
+        assert_eq!((config.terminal.room_x(), config.terminal.room_y()), (PADDING_USUAL, PADDING_Y_USUAL), "{text:?}");
+        assert_eq!((config.terminal.padding_x, config.terminal.padding_y, config.terminal.padding), (None, None, None), "none of the keys is said: {text:?}");
+        assert!(!config.terminal.room_is_changed(), "the usual room is not a changed one: {text:?}");
     }
     let usual = Config::default().terminal;
     assert_eq!((usual.room_x(), usual.room_y()), (PADDING_USUAL, PADDING_Y_USUAL));
-    assert_eq!(PADDING_Y_USUAL, bottom_room(PADDING_USUAL), "the usual bottom is what the older key's rule gives the usual sides");
 }
 
 #[test]
@@ -29,16 +32,18 @@ fn the_older_key_is_read_as_both_numbers_the_sides_as_it_says_and_the_bottom_two
     for (said, sides, bottom) in [("0", 0.0, 0.0), ("1", 1.0, 0.0), ("2", 2.0, 0.0), ("3", 3.0, 1.0), ("12", 12.0, 10.0), ("20", 20.0, 18.0), ("48", 48.0, 46.0), ("7.5", 7.5, 5.5)] {
         assert_eq!(room_of(&format!("padding = {said}")), (sides, bottom), "padding = {said}");
     }
-    // Held to the range as it always was, and a number that is none is the usual room.
+    // Held to the range as it always was, and a number that is none is as if the key were not said: the usual room, both numbers of it.
     assert_eq!(room_of("padding = 99"), (48.0, 46.0));
     assert_eq!(room_of("padding = -4"), (0.0, 0.0));
-    assert_eq!(room_of("padding = nan"), (12.0, 10.0));
+    for none in ["nan", "+nan", "-nan", "inf", "-inf"] {
+        assert_eq!(room_of(&format!("padding = {none}")), (PADDING_USUAL, PADDING_Y_USUAL), "padding = {none}");
+    }
 }
 
 #[test]
 fn the_new_keys_win_each_for_its_own_number_in_whatever_order_the_file_has_them() {
-    assert_eq!(room_of("padding_x = 4"), (4.0, 10.0), "the sides alone: the bottom is the usual");
-    assert_eq!(room_of("padding_y = 6"), (12.0, 6.0), "the bottom alone: the sides are the usual");
+    assert_eq!(room_of("padding_x = 4"), (4.0, PADDING_Y_USUAL), "the sides alone: the bottom is the usual");
+    assert_eq!(room_of("padding_y = 3"), (PADDING_USUAL, 3.0), "the bottom alone: the sides are the usual");
     assert_eq!(room_of("padding = 20\npadding_x = 4"), (4.0, 18.0), "the older key still gives the number that the new one does not say");
     assert_eq!(room_of("padding = 20\npadding_y = 6"), (20.0, 6.0));
     assert_eq!(room_of("padding_x = 4\npadding = 20\npadding_y = 6"), (4.0, 6.0), "the older key before or after the new ones changes nothing");
@@ -81,7 +86,9 @@ fn a_value_of_the_wrong_type_costs_that_key_and_not_the_rest_of_the_file() {
 
 #[test]
 fn the_template_names_both_keys_at_their_usual_numbers_and_the_older_one_and_each_line_reads_back() {
-    for (line, want) in [("# padding_x = 12", (12.0, 10.0)), ("# padding_y = 10", (12.0, 10.0)), ("# padding = 12", (12.0, 10.0))] {
+    // The two new keys are named at the usual numbers, so that turning a line on changes nothing; the older key is named at the 12 that it always gave.
+    let (x, y) = (format!("# padding_x = {PADDING_USUAL}"), format!("# padding_y = {PADDING_Y_USUAL}"));
+    for (line, want) in [(x.as_str(), (PADDING_USUAL, PADDING_Y_USUAL)), (y.as_str(), (PADDING_USUAL, PADDING_Y_USUAL)), ("# padding = 12", (12.0, 10.0))] {
         assert_eq!(TEMPLATE.lines().filter(|template| *template == line).count(), 1, "{line}");
         let config = Config::parse(&format!("[terminal]\n{}\n", &line[2..])).unwrap();
         assert_eq!((config.terminal.room_x(), config.terminal.room_y()), want, "{line}");

@@ -2318,7 +2318,7 @@ impl Workspace {
         // The body of a pane that is carried is half as clear (its head, which is what is held, is not), and one that is faded (`pane_fade`) is as clear as
         // what is left of it.
         let lifted = self.drop_look.body_of(id, widgets::now(), widgets::moves()) * (1.0 - self.fades.of(id, widgets::now()).content);
-        // The room round a terminal's text is `terminal.padding_x` at the sides and `padding_y` at the bottom (12 and 10 as it always was); a Thread keeps those.
+        // The room round a terminal's text is `terminal.padding_x` at the sides and `padding_y` at the bottom; a Thread keeps the 12 and 10 that it always had.
         let (side, foot) = if shows_chat { (12.0, 10.0) } else { (self.config.terminal.room_x(), self.config.terminal.room_y()) };
         let body = probe::named(div(), move || format!("pane-body-{id}"))
             .flex_1()

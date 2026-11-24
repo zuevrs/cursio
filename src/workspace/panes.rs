@@ -1249,8 +1249,8 @@ impl Workspace {
         cx.notify();
     }
 
-    /// A press that reached the body of a pane and that nothing inside it took: the room round a screen or a Thread (a body keeps 12 points of padding
-    /// at its sides, a Terminal's `terminal.padding`) belongs to no view, so the press there made nobody the pane with the keyboard, and the words typed next
+    /// A press that reached the body of a pane and that nothing inside it took: the room round a screen or a Thread (a body keeps its padding
+    /// at its sides, a Terminal's `terminal.padding_x`) belongs to no view, so the press there made nobody the pane with the keyboard, and the words typed next
     /// went to the pane beside. A press that a view took (its screen, its field, a button that says `prevent_default`) is its own and is left alone.
     pub(super) fn press_on_body(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         if window.default_prevented() {
@@ -1410,9 +1410,10 @@ impl Workspace {
     }
 
     /// The lock that says Secure Keyboard Entry is on (`pane-secure-lock`), in the pane that has the keyboard. It is 12 points square and stands
-    /// in the pane's right padding (the body keeps 12 points at each side of the program's screen), 8 points under the head: there it can never
-    /// cover a letter of the first row. A Thread has none (its field is not a terminal's), a pane under 200 points has none (no room), and
-    /// the file can leave it out (`secure_input_indication = false`) with secure input as it was.
+    /// at the pane's right edge, 8 points under the head: in the pane's right padding where that is 12 points or more, where it can never cover a
+    /// letter of the first row (where the padding is less, as the usual 10 is, the lock reaches into the screen by the difference). A Thread has none
+    /// (its field is not a terminal's), a pane under 200 points has none (no room), and the file can leave it out (`secure_input_indication = false`)
+    /// with secure input as it was.
     fn secure_lock(&self, rect: Rect, focused: bool, shows_chat: bool) -> Option<gpui_kit::AnyElement> {
         if !(self.secure_on && self.config.secure_input_indication && focused) || shows_chat || rect.w < SECURE_LOCK_LEAST {
             return None;

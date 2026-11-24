@@ -57,6 +57,28 @@ fn a_press_on_one_number_leaves_the_other_where_it_was_and_the_older_key_in_the_
 }
 
 #[test]
+fn the_reset_takes_the_two_keys_and_the_older_one_out_and_the_room_is_the_usual_one_again() {
+    assert_eq!(
+        Pick::TerminalPaddingReset.changes(),
+        ["padding_x", "padding_y", "padding"].map(|key| Change::Unset { table: "terminal", key }),
+        "the three keys that say the room, and nothing else"
+    );
+    // From a file that says all three, from one that says only the older key, from the template and from a file with nothing: the usual room, and no key of the room left.
+    let all_three = crate::config_edit::apply(OWN, &Pick::TerminalPaddingX(30.0).changes()).unwrap();
+    let all_three = crate::config_edit::apply(&all_three, &Pick::TerminalPaddingY(0.0).changes()).unwrap();
+    for start in [all_three.as_str(), OWN, config::TEMPLATE, ""] {
+        let reset = crate::config_edit::apply(start, &Pick::TerminalPaddingReset.changes()).unwrap();
+        let config = Config::parse(&reset).unwrap();
+        assert_eq!((config.terminal.room_x(), config.terminal.room_y()), (config::PADDING_USUAL, config::PADDING_Y_USUAL), "{reset}");
+        let says = |key: &str| reset.lines().any(|line| line.trim_start().starts_with(key));
+        assert!(!says("padding_x") && !says("padding_y") && !says("padding ="), "no key of the room is left: {reset}");
+    }
+    // What a person wrote of their own stays.
+    let reset = crate::config_edit::apply(&all_three, &Pick::TerminalPaddingReset.changes()).unwrap();
+    assert!(reset.contains("# my own settings") && reset.contains("# I like it so") && reset.contains("# history") && reset.contains("scrollback = 5000"), "{reset}");
+}
+
+#[test]
 fn what_a_person_wrote_of_their_own_is_still_there_and_the_other_keys_are_as_they_were() {
     let text = crate::config_edit::apply(OWN, &Pick::TerminalPaddingX(16.0).changes()).unwrap();
     assert!(text.contains("# my own settings") && text.contains("# I like it so") && text.contains("# history") && text.contains("scrollback = 5000"), "{text}");

@@ -592,6 +592,8 @@ mod font_thin_row;
 mod hide_private_row;
 // The rows `Code font` and `Code size` in the card `Code, diffs and previews` under the font of the Terminal page: a choice of a family and the arrows of the size pick the keys of `font`, and the search finds them.
 mod code_font_row;
+mod font_style_row;
+mod font_force_styles;
 // The row `Interface font` after `Pane style` on the Appearance page: a choice of a family picks `ui_font`, the list ticks the one the file names, and the search finds it.
 mod interface_font_row;
 // The row `Button order`, the last of the card `Tab list` on the Appearance page: a press on one of its two words picks `list_buttons`, the readout says it, and the search finds the row.

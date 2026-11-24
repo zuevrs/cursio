@@ -134,6 +134,10 @@ pub struct Layout {
     text_dx: Pixels,
     /// Where a second stroke of the text is laid, to the right of the first (`font.thicken`): none when the text is as the font draws it.
     strokes: Vec<Pixels>,
+    /// The runs that the family has no face for and that are drawn by hand (`font.force_styles`): none unless the pane asks for it and a row has such a run.
+    by_hand: Vec<ByHand>,
+    /// How far the second stroke of a bold made by hand lies to the right of the first.
+    bold_offset: Pixels,
 }
 
 #[derive(PartialEq, Eq, Clone, Copy, Debug)]
@@ -282,6 +286,15 @@ struct Fit {
     span: usize,
 }
 
+/// The text of the runs of one row that are drawn by hand (`font.force_styles`): the row's line with only those runs showing, where it stands, and what is done with it.
+struct ByHand {
+    origin: Point<Pixels>,
+    line: ShapedLine,
+    /// Whether it is drawn leaning, in bands (an italic), and whether it is drawn twice a little apart (a bold).
+    lean: bool,
+    bold: bool,
+}
+
 /// The four faces of one setting of the font's features.
 struct Faces {
     regular: Font,
@@ -295,6 +308,10 @@ impl Faces {
         let mut regular = font(family.clone());
         // The words are 300, 400 and 500 (GPUI's LIGHT, NORMAL and MEDIUM), so that a file that says none of the numbers draws as it always did.
         regular.weight = FontWeight(f32::from(look.weight.number()));
+        // A face that leans (`font.style`) is the base of the four: the plain text and the italic stand leaning, the bold and the bold italic lean in bold.
+        if look.italic {
+            regular = regular.italic();
+        }
         regular.features = FontFeatures(std::sync::Arc::new(features.iter().map(|(tag, value)| (tag.to_string(), *value)).collect()));
         regular.fallbacks = (!look.fallbacks.is_empty()).then(|| FontFallbacks::from_fonts(look.fallbacks.clone()));
         let bold = regular.clone().bold();
@@ -528,6 +545,9 @@ impl Element for TerminalElement {
         // Cell size is snapped to whole device pixels so that rectangles of
         // neighbouring cells meet exactly.
         let scale = window.scale_factor();
+        // Bold and italic that the family has no face for, drawn by hand where the pane asks for it (`font.force_styles`): what each of the four kinds of run needs.
+        let made = look.force_styles.then(|| termfont::faux::made_by([0u8, 1, 2, 3].map(|kind| text_system.resolve_font(main.get(kind))), look.weight.number() >= 700, look.italic));
+        let bold_offset = px(termfont::faux::bold_offset(f32::from(font_size), scale));
         let advance = text_system
             .advance(font_id, font_size, 'm')
             .map(|size| f32::from(size.width))
@@ -941,7 +961,7 @@ impl Element for TerminalElement {
         // what is only a mark (`ground::carried_checked`) and `extend-always` carries all of it.
         let extend = self.view.read(cx).ground.keys.extend;
         let band = if extend.is_on() {
-            // The band is as wide as the room the pane has (`terminal.padding_x` and `padding_y`, 12 and 10 as it always was), the room that `pane_view.rs` laid
+            // The band is as wide as the room the pane has (`terminal.padding_x` and `padding_y`), the room that `pane_view.rs` laid
             // the body out with.
             let (side, foot) = (crate::config::padding_of(self.view.read(cx).padding), crate::config::padding_y_of(self.view.read(cx).padding_y));
             let cell_bg = |row: usize, col: usize| builds[row].bg[col];
@@ -1022,6 +1042,7 @@ impl Element for TerminalElement {
         // Text.
         let mut lines = Vec::new();
         let mut fitted = Vec::new();
+        let mut hand_lines: Vec<ByHand> = Vec::new();
         for (row, build) in builds.into_iter().enumerate() {
             // The glyphs that are drawn on their own: as wide as the font makes them, and no wider than the cell they are
             // in, or the two when the cell after is blank; a narrower one is centred; none spills into the next cell.
@@ -1062,27 +1083,42 @@ impl Element for TerminalElement {
                 continue;
             }
             let cells = build.chars.len();
-            let mut shaped = text_system.shape_line(
-                SharedString::from(build.text.clone()),
-                font_size,
-                &build.runs,
-                Some(px(cell_w)),
-            );
+            // The runs of this row that the family has no face for and that the pane draws by hand (`font.force_styles`): none unless the switch is on and a run needs it.
+            let by_hand: Vec<termfont::faux::Made> = match &made {
+                Some(made) => build.kinds.iter().map(|kind| made[usize::from(*kind)]).collect(),
+                None => Vec::new(),
+            };
+            let leaning = by_hand.iter().any(|made| made.italic);
+            let text = SharedString::from(build.text);
+            let mut runs = build.runs;
+            // The row's own line leaves the runs that lean to the lines that draw them leaning, so that they are not there twice.
+            let shape = |runs: &[TextRun]| {
+                if leaning {
+                    text_system.shape_line(text.clone(), font_size, &termfont::faux::without(runs, |at| by_hand[at].italic), Some(px(cell_w)))
+                } else {
+                    text_system.shape_line(text.clone(), font_size, runs, Some(px(cell_w)))
+                }
+            };
+            let mut shaped = shape(&runs);
             // A font that makes one glyph of several characters leaves the cells after it one place too far to the left
             // (the toolkit hands cells out by glyph): such a row is drawn again with no ligatures, in its own cells.
             if let Some(plain) = &plain {
                 let glyphs: usize = shaped.runs.iter().map(|run| run.glyphs.len()).sum();
                 if termfont::lost_cells(glyphs, cells) {
-                    let runs: Vec<TextRun> = build
-                        .runs
-                        .iter()
-                        .zip(&build.kinds)
-                        .map(|(run, kind)| TextRun { font: plain.get(*kind).clone(), ..run.clone() })
-                        .collect();
-                    shaped = text_system.shape_line(SharedString::from(build.text), font_size, &runs, Some(px(cell_w)));
+                    runs = runs.iter().zip(&build.kinds).map(|(run, kind)| TextRun { font: plain.get(*kind).clone(), ..run.clone() }).collect();
+                    shaped = shape(&runs);
                 }
             }
-            lines.push((cell_at(row, 0), shaped));
+            let origin = cell_at(row, 0);
+            // A line for each way a run is made: a bold alone, a lean alone, and both. The runs are the row's own, so that the glyphs stand where they stand in it.
+            for (lean, bold) in [(false, true), (true, false), (true, true)] {
+                let wanted = |at: usize| by_hand[at].italic == lean && by_hand[at].bold == bold;
+                if (0..by_hand.len()).any(wanted) {
+                    let line = text_system.shape_line(text.clone(), font_size, &termfont::faux::only(&runs, wanted), Some(px(cell_w)));
+                    hand_lines.push(ByHand { origin, line, lean, bold });
+                }
+            }
+            lines.push((origin, shaped));
         }
 
         // Cursor. How much of it is drawn is the blink's (`cursor_kit`): all of it unless it blinks and is at its dark.
@@ -1335,6 +1371,8 @@ impl Element for TerminalElement {
             ahead_frame,
             text_dx,
             strokes,
+            by_hand: hand_lines,
+            bold_offset,
         }
     }
 
@@ -1436,6 +1474,29 @@ impl Element for TerminalElement {
                 let _ = line.paint(at, layout.cell_h, TextAlign::Left, None, window, cx);
                 for stroke in &layout.strokes {
                     let _ = line.paint(point(at.x + *stroke, at.y), layout.cell_h, TextAlign::Left, None, window, cx);
+                }
+            }
+            // Bold and italic that are drawn by hand (`font.force_styles`): a bold is the text laid once more a little to the right, an italic is the row drawn in bands, each
+            // moved further to the right the higher it stands over the baseline.
+            for hand in &layout.by_hand {
+                let at = moved(&hand.origin);
+                if hand.lean {
+                    let (ascent, descent) = (hand.line.ascent, hand.line.descent);
+                    let baseline = f32::from((layout.cell_h - (ascent + descent)) / 2.0 + ascent);
+                    let room = px(termfont::faux::lean_room(baseline));
+                    let width = hand.line.width() + room + room;
+                    for band in termfont::faux::lean_bands(f32::from(layout.cell_h), baseline, termfont::faux::BAND) {
+                        let mask = Bounds::new(point(at.x - room, at.y + px(band.top)), size(width, px(band.height)));
+                        window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
+                            let leaned = point(at.x + px(band.shift), at.y);
+                            let _ = hand.line.paint(leaned, layout.cell_h, TextAlign::Left, None, window, cx);
+                            if hand.bold {
+                                let _ = hand.line.paint(point(leaned.x + layout.bold_offset, leaned.y), layout.cell_h, TextAlign::Left, None, window, cx);
+                            }
+                        });
+                    }
+                } else if hand.bold {
+                    let _ = hand.line.paint(point(at.x + layout.bold_offset, at.y), layout.cell_h, TextAlign::Left, None, window, cx);
                 }
             }
             for (rect, color) in &layout.underlines {

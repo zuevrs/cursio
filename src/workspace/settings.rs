@@ -447,6 +447,8 @@ impl Workspace {
             || new.font.line_height != old.font.line_height
             || new.font.ligatures != old.font.ligatures
             || new.font.weight != old.font.weight
+            || new.font.style != old.font.style
+            || new.font.force_styles != old.font.force_styles
             || new.font.fallback != old.font.fallback
             || new.font.cell_width != old.font.cell_width
             || new.font.thicken != old.font.thicken

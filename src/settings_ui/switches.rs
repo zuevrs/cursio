@@ -311,6 +311,16 @@ pub const SWITCHES: &[Switch] = &[
         hand: Hand::Made,
     },
     Switch {
+        id: "font-force-styles",
+        page: Page::Terminal,
+        named: "forcing of bold and italic styles",
+        words: "font force bold italic styles faux fake synthetic synthesize missing face oblique embolden lean slant",
+        on: |config| config.font.force_styles,
+        pick: Pick::FontForceStyles,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
         id: "scrollback-saved",
         page: Page::Terminal,
         named: "history on disk",

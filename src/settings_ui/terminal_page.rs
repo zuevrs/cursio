@@ -135,6 +135,32 @@ pub(super) const THIN: (&str, &str) = (
     tr_const!("Light and strong draw a lighter weight, where the font has one"),
     "font thin thinner lighter thin strokes smoothing antialiasing anti-aliasing text weight fine hairline retina screen light strong off font-thin iterm",
 );
+/// What the row `Force bold and italic styles` says under its title (`font.force_styles`), and what the search matches it against: a family that has no bold or no italic face gets them drawn by hand.
+pub(super) const FORCE_STYLES: (&str, &str) = (
+    tr_const!("A family with no bold or italic gets them drawn by hand"),
+    "font force bold italic styles faux fake synthetic synthesize synthesise missing face oblique embolden fatten lean slant terminal rex font-force-styles",
+);
+/// What the row `Font style` says under its title (`font.style`), and what the search matches it against: a face of the family by its name, which wins over the weight row.
+pub(super) const FONT_STYLE: (&str, &str) = (
+    tr_const!("A face of the family by name; it wins over the weight"),
+    "font style face italic oblique slant lean regular book light medium bold named typeface terminal weight font-style rex",
+);
+
+#[cfg(test)]
+std::thread_local! {
+    /// The faces a test says the family has: the real ones are what this machine has, which no test may count on.
+    pub(super) static FACES_TEST: std::cell::RefCell<Option<Vec<crate::font_face::Face>>> = const { std::cell::RefCell::new(None) };
+}
+/// The faces that a test says the family has, where one does; the window that is not a test never has any.
+#[cfg(test)]
+fn faces_a_test_says() -> Option<Vec<crate::font_face::Face>> {
+    FACES_TEST.with(|faces| faces.borrow().clone())
+}
+#[cfg(not(test))]
+fn faces_a_test_says() -> Option<Vec<crate::font_face::Face>> {
+    None
+}
+
 /// What the two rows of the code say under their titles (`font.code_family`, `font.code_size`), and what the search matches them against: the code of a Thread, its diffs and the files that are
 /// previewed, which are set in the panes' font and at the size they have always had until a person says otherwise. Each sentence is one line with no full stop, as the rows beside them have.
 pub(super) const CODE_FONT: (&str, &str) = (
@@ -159,12 +185,12 @@ const CELL_STEP: f32 = 5.0;
 /// What the two rows of the room round a pane's text say under their titles (b3174: the sides and the bottom are two numbers), and the words a
 /// search for them goes by.
 pub(super) const PADDING_X: (&str, &str) = (
-    tr_const!("The room at the two sides of the text of a pane; 12 is as it always was"),
-    "padding horizontal pane margin room space border gutter edge inset around the text terminal panes sides left right x how close the text is to the edge",
+    tr_const!("The room at the two sides of the text of a pane; 10 is the usual"),
+    "padding horizontal pane margin room space border gutter edge inset around the text terminal panes sides left right x how close the text is to the edge reset",
 );
 pub(super) const PADDING_Y: (&str, &str) = (
-    tr_const!("The room under the last row of the text; 10 is as it always was"),
-    "padding vertical pane margin room space border gutter edge inset around the text terminal panes bottom under last row y how close the text is to the edge",
+    tr_const!("The room under the last row of the text; 6 is the usual"),
+    "padding vertical pane margin room space border gutter edge inset around the text terminal panes bottom under last row y how close the text is to the edge reset",
 );
 /// How far a press on the padding's arrows moves it, in points.
 const PADDING_STEP: f32 = 2.0;
@@ -1090,6 +1116,15 @@ impl SettingsView {
             ),
             || "terminal-padding-y".to_string(),
         );
+        // The way back to the usual room is there while the room is not the usual one: it takes the two keys and the older one out of the file.
+        let room_reset = config.terminal.room_is_changed().then(|| {
+            named(
+                widgets::button("terminal-padding-reset", tr!("Reset padding"), Kind::Quiet, self.theme)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.pick(Pick::TerminalPaddingReset, cx))),
+                || "terminal-padding-reset".to_string(),
+            )
+        });
+        let room_y_control = div().flex_none().flex().items_center().gap(px(controls::SM)).children(room_reset).child(room_y_stepper);
         vec![
             Item::Heading(tr!("Copy and paste")),
             self.row(
@@ -1147,7 +1182,7 @@ impl SettingsView {
             self.row(tr!("Force theme palette for text"), tr!(FORCE_PALETTE.0), FORCE_PALETTE.1, force_palette),
             self.row(tr!("Visual bell"), "", "flash beep sound the pane flashes when a program rings the bell", bell),
             self.row(tr!("Horizontal padding"), tr!(PADDING_X.0), PADDING_X.1, room_x_stepper),
-            self.row(tr!("Vertical padding"), tr!(PADDING_Y.0), PADDING_Y.1, room_y_stepper),
+            self.row(tr!("Vertical padding"), tr!(PADDING_Y.0), PADDING_Y.1, room_y_control),
             Item::Heading(tr!("Scrolling")),
             self.row(tr!("Smooth scrolling"), tr!(SMOOTH_SCROLL.0), SMOOTH_SCROLL.1, smooth),
             self.row(tr!("Overscroll"), self.overscroll_words(), OVERSCROLL.1, pulled),
@@ -1576,6 +1611,9 @@ impl SettingsView {
             weights.push((tr_f!("Custom {number}", number = number).into(), font.weight));
         }
         let weight = self.choices("font-weight", weights, font.weight, Pick::FontWeight, cx);
+        let faces = self.faces_of_family(cx);
+        let style = self.style_select(&faces, cx);
+        let forced = self.switch("font-force-styles", font.force_styles, Pick::FontForceStyles, cx);
         // The cell's width is shown in per cent, also when the file says points (the nearest share at this size); a press writes per cent.
         let (least, most) = config::CELL_WIDTH_PERCENT;
         let share = font.cell_width.approx_percent(font.size).round();
@@ -1650,10 +1688,12 @@ impl SettingsView {
                 "font weight light medium regular thin heavy terminal",
                 weight,
             ),
+            self.row(tr!("Font style"), tr!(FONT_STYLE.0), FONT_STYLE.1, style),
             self.row(tr!("Cell width"), tr!(CELL_WIDTH.0), CELL_WIDTH.1, width_stepper),
             self.row(tr!("Thicker text"), tr!(THICKEN.0), THICKEN.1, thicken),
             // The other way, right after it: the text drawn lighter than its weight (`font.thin`).
             self.row(tr!("Thinner text"), tr!(THIN.0), THIN.1, thin),
+            self.row(tr!("Force bold and italic styles"), tr!(FORCE_STYLES.0), FORCE_STYLES.1, forced),
             Item::Block {
                 label: tr!("Fallback fonts"),
                 words: "font fallback symbols nerd powerline icons emoji missing glyph tofu terminal",
@@ -1664,6 +1704,46 @@ impl SettingsView {
             self.row(tr!("Code font"), tr!(CODE_FONT.0), CODE_FONT.1, code_font),
             self.row(tr!("Code size"), tr!(CODE_SIZE.0), CODE_SIZE.1, code_stepper),
         ]
+    }
+
+    /// The faces that the family of the panes has, as the text system tells them apart (`font_face::faces_by`): what the row `Font style` offers.
+    fn faces_of_family(&self, cx: &gpui_kit::App) -> Vec<crate::font_face::Face> {
+        if let Some(faces) = faces_a_test_says() {
+            return faces;
+        }
+        let family = SharedString::from(self.config.font.family.clone());
+        let system = cx.text_system();
+        crate::font_face::faces_by(|weight, italic| {
+            let mut face = gpui_kit::font(family.clone());
+            face.weight = gpui_kit::FontWeight(f32::from(weight));
+            if italic {
+                face = face.italic();
+            }
+            system.resolve_font(&face)
+        })
+    }
+
+    /// The choice of the face that the text of the panes is set in (`font.style`): the words that say the weight row decides come first, then the faces that the family has, and the one that the file
+    /// names when the family has no such face. The chip is `select-font-style` and each row of its list `font-style-WORD`.
+    fn style_select(&self, faces: &[crate::font_face::Face], cx: &mut Context<Self>) -> AnyElement {
+        let named = self.config.font.style.trim().to_string();
+        let mut names: Vec<(String, String)> = faces.iter().map(|face| (face_label(*face), crate::font_face::name_of(*face))).collect();
+        if !named.is_empty() && !names.iter().any(|(_, value)| *value == named) {
+            names.push((named.clone(), named.clone()));
+        }
+        let lit = if named.is_empty() { 0 } else { 1 + names.iter().position(|(_, value)| *value == named).unwrap_or(0) };
+        let labels: Vec<SharedString> =
+            std::iter::once(SharedString::from(tr!("By the weight"))).chain(names.iter().map(|(label, _)| SharedString::from(label.clone()))).collect();
+        let picks: Vec<Pick> = std::iter::once(Pick::FontStyle(String::new())).chain(names.iter().map(|(_, value)| Pick::FontStyle(value.clone()))).collect();
+        let this = cx.entity();
+        let on_pick = move |at: usize, _: &mut Window, cx: &mut gpui_kit::App| {
+            if let Some(pick) = picks.get(at) {
+                let pick = pick.clone();
+                this.update(cx, |this, cx| this.pick(pick, cx));
+            }
+        };
+        let select = controls::select("font-style", labels, Some(lit), self.theme, on_pick).within(self.scroll.bounds()).stop(self.stop("font-style", cx));
+        div().flex_none().child(select).into_any_element()
     }
 
     /// The choice of the family that code is set in (`font.code_family`): the words that say it is the panes' own come first, then the families of the Family row, and the one that the file names when it is
@@ -1809,6 +1889,7 @@ impl SettingsView {
             .font_family(SharedString::from(font.family.clone()))
             .font_features(features)
             .font_weight(weight)
+            .when(look.italic, |body| body.italic())
             .text_size(crate::scale::raw(size))
             .overflow_hidden()
             .child(sample("The quick brown fox -> => != == === >= <= :: |> <| ... www"))
@@ -1901,5 +1982,26 @@ impl SettingsView {
         self.history_file.update(cx, |field, cx| field.clear(window, cx));
         window.focus(&self.focus, cx);
         self.pick(Pick::HistoryFile(String::new()), cx);
+    }
+}
+
+/// A face as the list of the row `Font style` says it, in the words of the window: `Regular`, `Italic`, `Light`, `Light Italic` ...
+fn face_label(face: crate::font_face::Face) -> String {
+    let number = face.weight.number();
+    let word = match (number + 50) / 100 {
+        1 => tr!("Thin"),
+        2 => tr!("Extra Light"),
+        3 => tr!("Light"),
+        4 => tr!("Regular"),
+        5 => tr!("Medium"),
+        6 => tr!("Semibold"),
+        7 => tr!("Bold"),
+        8 => tr!("Extra Bold"),
+        _ => tr!("Black"),
+    };
+    match (face.italic, (number + 50) / 100) {
+        (false, _) => word.to_string(),
+        (true, 4) => tr!("Italic").to_string(),
+        (true, _) => tr_f!("{weight} Italic", weight = word),
     }
 }

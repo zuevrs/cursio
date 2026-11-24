@@ -1,5 +1,5 @@
 //! A press on the room round a pane's screen or Thread, which no view of the pane covers, makes that pane the one that has the keyboard, as a press on its
-//! screen or its head does. A body keeps 12 points of padding at each side (a Terminal's `terminal.padding`), and a press there was nobody's: with two panes
+//! screen or its head does. A body keeps its padding at each side (a Terminal's `terminal.padding_x`), and a press there was nobody's: with two panes
 //! in a tab the keyboard stayed in the other one, and the words typed next went to it. A control inside the pane that takes the press itself (a field, a
 //! button that says `prevent_default`) is left alone. The window is GPUI's test platform; a press goes through the real input path.
 use crate::workspace::door_tests::{quiet_workspace, tab_of};

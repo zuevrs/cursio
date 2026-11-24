@@ -272,7 +272,7 @@ fn a_lone_cell_at_the_edge_is_left_out_by_extend_and_carried_by_extend_always(cx
     let band = always.band(cx);
     assert_eq!(band.len(), 1, "extend-always carries it, as the band always carried a cell: {band:?}");
     assert_eq!(band[0].1, ink(60, 20, 20));
-    assert_eq!(numbers(&band[0].0)[2], ground::PAD_X, "a band as wide as the room at the side");
+    assert_eq!(numbers(&band[0].0)[2], crate::config::PADDING_USUAL, "a band as wide as the room at the side");
     // The same cell with its neighbour of the colour is a panel to both words.
     let pair = Pane::open_with(cx, 108, extend());
     pair.print(cx, "\x1b[?1049h\x1b[5;1H\x1b[48;2;60;20;20m  \x1b[0m");
@@ -291,11 +291,11 @@ fn an_editor_that_paints_all_its_cells_has_its_colour_carried_into_the_band_all_
     assert_eq!(band.len(), 3, "one colour all round is a strip at each side and one under: {band:?}");
     assert!(band.iter().all(|(_, colour)| *colour == ink(30, 30, 46)), "the colour of the edge cells: {band:?}");
     let [left, right, bottom] = [numbers(&band[0].0), numbers(&band[1].0), numbers(&band[2].0)];
-    assert_eq!(left[2], ground::PAD_X, "the left strip is the band at the side: {left:?}");
-    assert!(right[2] >= ground::PAD_X && right[2] < ground::PAD_X + 40.0, "the right strip is the band and what the cells do not fill of the width: {right:?}");
-    assert!(bottom[3] >= ground::PAD_BOTTOM && bottom[3] < ground::PAD_BOTTOM + 40.0, "the bottom strip is the band and what the cells do not fill of the height: {bottom:?}");
+    assert_eq!(left[2], crate::config::PADDING_USUAL, "the left strip is the band at the side: {left:?}");
+    assert!(right[2] >= crate::config::PADDING_USUAL && right[2] < crate::config::PADDING_USUAL + 40.0, "the right strip is the band and what the cells do not fill of the width: {right:?}");
+    assert!(bottom[3] >= crate::config::PADDING_Y_USUAL && bottom[3] < crate::config::PADDING_Y_USUAL + 40.0, "the bottom strip is the band and what the cells do not fill of the height: {bottom:?}");
     assert!((left[1] + left[3] - bottom[1]).abs() < 0.01, "the sides end where the bottom begins: {left:?} {bottom:?}");
-    assert!((bottom[0] + bottom[2] - (right[0] + right[2] - ground::PAD_X)).abs() < 0.01, "and the bottom stops short of the corners: {right:?} {bottom:?}");
+    assert!((bottom[0] + bottom[2] - (right[0] + right[2] - crate::config::PADDING_USUAL)).abs() < 0.01, "and the bottom stops short of the corners: {right:?} {bottom:?}");
     // The program leaves: the band is the pane's own colour again at the next frame.
     pane.print(cx, "\x1b[?1049l");
     pane.draw(cx);
