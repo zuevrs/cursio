@@ -810,3 +810,5 @@ mod status_bar_off;
 mod plan_find;
 // The chip that says the branch is marked, and dims, while a switch of branch runs in the Thread's folder (b3413).
 mod branch_busy;
+// Escape where the find is open over the plan: it shuts the bar, from the field and from the card that asks, and is then not the stop of the agent (b3570).
+mod plan_find_escape;

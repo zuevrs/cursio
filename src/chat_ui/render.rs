@@ -1385,6 +1385,13 @@ impl ChatView {
                         cx.stop_propagation();
                         return;
                     }
+                    // The bar of the find is open: Escape shuts it wherever the keyboard is in the Thread (the field of the message, the card that asks), and stops there. It is not the stop of
+                    // the agent, nor the way out of a question that waits: the bar is the thing to leave first (`ask_key` says the same where the card has the keyboard).
+                    if keys.key == "escape" && plain && this.find.is_open() {
+                        this.close_find(window, cx);
+                        cx.stop_propagation();
+                        return;
+                    }
                     // The keyboard is on a button or a row of the conversation (a stop of the Tab key): Escape is one step back, to the field,
                     // and it is not the stop of the agent yet.
                     if keys.key == "escape" && plain && this.step_back_to_field(window, cx) {
