@@ -11,12 +11,16 @@
   "copy_on_select": "bool",
   "cursor": {
     "blink": "string",
+    "blink_interval": "number",
     "shape": "string"
   },
   "dry_run": "bool",
+  "extended_palette": "bool",
   "font": {
+    "cell_width": "string",
     "family": "string",
-    "size": "number"
+    "size": "number",
+    "thicken": "string"
   },
   "keybinds": [
     "string"
@@ -25,6 +29,11 @@
     "string"
   ],
   "option_as_meta": "bool",
+  "option_key": "string",
+  "padding": {
+    "x": "number",
+    "y": "number"
+  },
   "path": "string",
   "scrollback": "number",
   "skipped": [
