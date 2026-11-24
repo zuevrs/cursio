@@ -18,7 +18,7 @@ fn wiki() -> Server {
 #[test]
 fn a_server_that_the_library_gives_to_grok_goes_into_its_toml_switched_on_and_what_was_there_stays() {
     let place = Scratch::new("library-grok-enabled");
-    let home = crate::os_fs::canonical(&place.create()).unwrap().join("home");
+    let home = crate::os_fs::canonical(place.create()).unwrap().join("home");
     let file = home.join(".grok/config.toml");
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     let before = "[cli]\ninstaller = \"npm\"\n\n[mcp_servers.native]\ncommand = \"native-server\"\nenabled = true\n";
