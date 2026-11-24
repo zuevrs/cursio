@@ -363,6 +363,8 @@ pub(crate) enum Act {
     /// The right button was let go on the picture at this place of the card, at this point of the window (rounded to whole points: an `Act`
     /// is compared): the menu of the picture opens there (`picture_menu`).
     PictureMenu(usize, i32, i32),
+    /// The plan of the card is shown as the Markdown it was written in (`true`), or as it is set again (b3657): the word in the head of the card, and Shift-Command-V with the keyboard on the card.
+    PlanSource(bool),
 }
 
 /// What a card sends once it is answered.
@@ -391,6 +393,8 @@ pub(crate) struct Draft {
     pub whole_question: bool,
     pub whole_code: bool,
     pub whole_plan: bool,
+    /// The plan is shown as the Markdown it was written in, its lines as they are, in place of the steps or the words it is set as (b3657; Cursor's `Markdown` and `Preview`).
+    pub plan_source: bool,
     /// The card is shut to its pill.
     pub shut: bool,
     /// The answer went, and the agent has not said it was taken: nothing in the card can be pressed.
@@ -1754,6 +1758,8 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
         .child(question)
         // The card of a plan that is answered in the field says its count in the words of its head (`plan_ready::head`), not in a chip of its own.
         .children(plan_rows.as_ref().filter(|_| spec.plan_at.is_none()).map(|rows| plan_body::count(id, theme, rows.steps.len())))
+        // The word that shows the plan as the Markdown it was written in, and back, where the card has a plan (b3657).
+        .children(spec.plan.is_some().then(|| plan_body::mode(id, theme, draft.plan_source, on.clone())))
         .child(shut_button(id, theme, on.clone()));
     // A command or a change, as lines in a sunken block, cut until it is asked for whole.
     let total = code_lines(&spec.code);
