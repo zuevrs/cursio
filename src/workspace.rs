@@ -3706,6 +3706,10 @@ impl Render for Workspace {
         if let Some(list) = self.render_notices_overlay((f32::from(viewport.width), f32::from(viewport.height)), window, cx) {
             root = root.child(list);
         }
+        // The card of what the agents do, from the eye of the tabs along the top (b3344): over the panes as the lists are, and over the bar while it hangs from it.
+        if let Some(card) = self.render_activity_card((f32::from(viewport.width), f32::from(viewport.height)), window, cx) {
+            root = root.child(card);
+        }
         // The question that the first run of a line of a key that runs a program asks (`key_run.rs`): over the panes, under the menus.
         if let Some(ask) = self.render_key_run_ask((f32::from(viewport.width), f32::from(viewport.height)), cx) {
             root = root.child(ask);

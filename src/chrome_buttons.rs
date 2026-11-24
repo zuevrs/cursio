@@ -77,6 +77,10 @@ pub const BUTTONS: &[Button] = &[
     bar("new-tab", tr_const!("New tab"), "new-tab", false),
     bar("projects-chip", tr_const!("Projects"), "go-to-project", false),
     bar("palette", tr_const!("Search"), "command-palette", false),
+    // The eye of the tabs along the top (b3344, Rex Beta's eye of its strip): a press opens the card with the list of what the agents do (`workspace/sidebar_activity.rs`). A window with its
+    // tabs in the vertical list HAS that list and its funnel (`side-eye`), so only the strip draws the eye and only the strip's Customize View has a row for it (`ONLY_IN_THE_STRIP`).
+    // It is a choice as the other bar buttons are, and no calm-set one: Rex draws it always.
+    bar("bar-activity", tr_const!("Activity"), "", false),
     bar("bar-board", tr_const!("Board"), "", true),
     bar("files", tr_const!("Files and changes"), "toggle-files", false),
     // The window's menu has ONE id wherever its button stands (his A949k): at the right end of the bar, and in a window in one row, which draws no bar, in the first head, first in its right
@@ -123,12 +127,16 @@ pub const MOVED_INTO_THE_LIST: &[&str] = &["sessions", "projects-chip"];
 /// (`build_horizontal_sessions_door`, his A983c): the strip draws it again, first after the traffic lights, and it is the person's to hide, so the strip has its row.
 pub const LEFT_OUT_OF_THE_STRIP: &[&str] = &["projects-chip"];
 
+/// The doors that only the strip along the top has (b3344): the eye that opens the card of what the agents do. The list of tabs has that activity itself (its funnel filters it), so a
+/// window with the list in the layout draws no eye and Customize View has no row for it there.
+pub const ONLY_IN_THE_STRIP: &[&str] = &["bar-activity"];
+
 /// The buttons of one place that a person may choose to hide in a window whose tabs are in the list (`vertical`) or along the top: the rows of Customize View. Neither layout has a row
 /// for a door it does not draw (`MOVED_INTO_THE_LIST` for the list, `LEFT_OUT_OF_THE_STRIP` for the strip), for there is no button there to hide; the clock of the Sessions is a row of
-/// the strip and of no list, and the pane's head is the same in both.
+/// the strip and of no list, so is the eye (`ONLY_IN_THE_STRIP`), and the pane's head is the same in both.
 pub fn offered(place: Place, vertical: bool) -> impl Iterator<Item = &'static Button> {
     let left_out = if vertical { MOVED_INTO_THE_LIST } else { LEFT_OUT_OF_THE_STRIP };
-    buttons(place).filter(move |button| button.hideable && !left_out.contains(&button.id))
+    buttons(place).filter(move |button| button.hideable && !left_out.contains(&button.id) && !(vertical && ONLY_IN_THE_STRIP.contains(&button.id)))
 }
 
 /// Whether a button of this id may be hidden: the ones the table says, and any plugin's button of a head. An id that is none of them is
@@ -267,9 +275,10 @@ impl Split {
     }
 }
 
-/// The order in which the bar's right side gives way when it is too narrow, the first step first: the project's chip, then the board, then the
-/// files' button. The search, the one menu, the new tab and the Sessions button never go: what they take is counted before the right side is judged.
-pub const BAR_ORDER: &[&[&str]] = &[&["projects-chip"], &["bar-board"], &["files"]];
+/// The order in which the bar's right side gives way when it is too narrow, the first step first: the project's chip, then the strip's eye (b3344: it goes before the board and the files
+/// do, so the room that those two need is what it was), then the board, then the files' button. The search, the one menu, the new tab and the Sessions button never go: what they take is
+/// counted before the right side is judged.
+pub const BAR_ORDER: &[&[&str]] = &[&["projects-chip"], &["bar-activity"], &["bar-board"], &["files"]];
 
 /// Which of the buttons that are there are drawn in `room` points: those the person did not hide, less the steps of `order` that the room
 /// asks for, each step taking all its buttons at once. A button that is in no step never goes. The ones that are not drawn are told apart
@@ -817,11 +826,27 @@ mod tests {
         assert_eq!(LEFT_OUT_OF_THE_STRIP, ["projects-chip"], "the strip gave up the chip and not the clock");
         assert!(LEFT_OUT_OF_THE_STRIP.iter().all(|id| MOVED_INTO_THE_LIST.contains(id)), "what the strip leaves out is a door that the list holds as well");
         let rows = |vertical| offered(Place::Bar, vertical).map(|button| button.id).collect::<Vec<_>>();
-        assert_eq!(rows(false), ["sessions", "new-tab", "palette", "bar-board", "files"], "the strip offers what it draws: the clock, and not the scope's chip, which is no button to hide");
-        assert_eq!(rows(true), ["new-tab", "palette", "bar-board", "files"], "the list offers those it has");
+        // MENDED to the new fact (b3344, rule 8): the strip has the eye that opens the card of what the agents do, so its list has a row for it between the search and the Board; the list of
+        // tabs has that activity itself (its funnel) and no eye.
+        assert_eq!(rows(false), ["sessions", "new-tab", "palette", "bar-activity", "bar-board", "files"], "the strip offers what it draws: the clock and the eye, and not the scope's chip, which is no button to hide");
+        assert_eq!(rows(true), ["new-tab", "palette", "bar-board", "files"], "the list offers those it has, and the eye of the strip is none of them");
         assert!(MOVED_INTO_THE_LIST.iter().all(|id| button(id).is_some_and(|button| button.hideable && button.place == Place::Bar)), "each is a bar button a person could hide");
         assert_eq!(offered(Place::Pane, true).count(), offered(Place::Pane, false).count(), "the head of a pane has all its rows in both");
         assert_eq!(offered(Place::Pane, false).count(), buttons(Place::Pane).filter(|button| button.hideable).count());
+    }
+
+    /// b3344: the eye of the strip is a bar button that a person may hide and the calm set leaves alone, it gives way after the project's chip and before the Board, and only the tabs
+    /// along the top have a row for it.
+    #[test]
+    fn the_eye_of_the_strip_is_a_bar_button_that_only_the_strip_offers() {
+        let eye = button("bar-activity").expect("the table has the eye");
+        assert!(eye.hideable && !eye.calm_hidden && eye.place == Place::Bar && eye.key.is_empty());
+        assert!(can_hide("bar-activity"));
+        assert!(ONLY_IN_THE_STRIP.contains(&"bar-activity"));
+        assert!(offered(Place::Bar, false).any(|button| button.id == "bar-activity"), "the strip has a row for it");
+        assert!(offered(Place::Bar, true).all(|button| button.id != "bar-activity"), "the list holds the activity itself and has no row for an eye");
+        let step = |id: &str| BAR_ORDER.iter().position(|step| step.contains(&id));
+        assert!(step("projects-chip") < step("bar-activity") && step("bar-activity") < step("bar-board"), "after the chip and before the Board");
     }
 }
 

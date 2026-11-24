@@ -259,6 +259,9 @@ pub(super) struct SidebarState {
     /// The tabs that were let go of last (a drop put them down, or a carry that was given up sent them home), and which let-go it was: their rows settle into their places
     /// by a short fade that begins again for each let-go (`list_gap.rs`). In memory, never saved.
     pub(super) settled: std::cell::RefCell<super::list_gap::Settled>,
+    /// The card of the eye of the tabs along the top (b3344): where it stands, how a hand holds it, where the eye is and the keyboard it takes while it hangs from the bar
+    /// (`sidebar_activity.rs`). In memory, never saved.
+    pub(super) popup: activity_card::Popup,
 }
 
 /// What the list keeps of its plate from one frame to the next. The list is drawn through `&self`, so it is kept in cells. The strip of tabs keeps one the same way (`strip_moves.rs`).
@@ -374,6 +377,7 @@ impl SidebarState {
             glances: Default::default(),
             list_gap: std::cell::RefCell::new(None),
             settled: Default::default(),
+            popup: Default::default(),
         }
     }
 
@@ -935,8 +939,18 @@ impl Workspace {
         cx: &gpui_kit::App,
         force: Option<FoldSaid<'_>>,
     ) -> (Vec<model::Section>, usize) {
+        self.sections_in_mode(self.sidebar.activity, rows, narrowed, cx, force)
+    }
+
+    /// The same for a list that is in the eye's mode (`activity`: only what the agents do, each with its lines) or is not, whatever mode the window's own list is in: the card of the eye of the
+    /// tabs along the top draws the rows of the eye's mode while the list itself is not drawn at all (`sidebar_activity.rs`, b3344).
+    pub(super) fn sidebar_sections_with(&self, activity: bool, rows: &[Row], narrowed: bool, cx: &gpui_kit::App) -> (Vec<model::Section>, usize) {
+        self.sections_in_mode(activity, rows, narrowed, cx, None)
+    }
+
+    fn sections_in_mode(&self, activity: bool, rows: &[Row], narrowed: bool, cx: &gpui_kit::App, force: Option<FoldSaid<'_>>) -> (Vec<model::Section>, usize) {
         // With the strip's scope on, the list that has its chip shows the tabs of that project only (`model::sections_in`): `narrowed` says this list has it.
-        let sections = model::sections_named(self.strip_scope.as_deref().filter(|_| narrowed), rows, self.sidebar.activity, &[], &|root| self.config.project_label(root));
+        let sections = model::sections_named(self.strip_scope.as_deref().filter(|_| narrowed), rows, activity, &[], &|root| self.config.project_label(root));
         // The projects in the order that the settings ask for (`project_order`), before the order of the eye: what stands alike there keeps this order.
         let sections = self.order_projects(rows, sections);
         let sort = self.list_sort_now();
@@ -945,7 +959,7 @@ impl Workspace {
             let places = model::places_by(rows, sort);
             let front = self.machines.read(cx).active;
             model::sorted(sections, sort, |at| u32::from(self.sidebar.hold.rank(&(front, rows[at].tab), model::place_rank(places[at]))))
-        } else if self.sidebar.activity && self.config.eye_group == crate::config::EyeGroup::NeedsYou {
+        } else if activity && self.config.eye_group == crate::config::EyeGroup::NeedsYou {
             // The ranks are what the rows said when the pointer came onto the list while it is on it (`hold_still`), and what they say now otherwise.
             let front = self.machines.read(cx).active;
             model::by_need_ranked(rows, sections, |row| self.sidebar.hold.rank(&(front, row.tab), model::urgency(row)))
@@ -953,9 +967,10 @@ impl Workspace {
             sections
         };
         // The sections of the person stand after the pinned group in the order that they gave; the list of what goes on has only the ones that have a tab in it (`list_sections.rs`).
-        let sections = model::in_section_order(sections, self.list.names(), !self.sidebar.activity);
+        let sections = model::in_section_order(sections, self.list.names(), !activity);
         // The words typed in the filter of the foot (`foot_filter.rs`) keep only the rows that have every one of them, before any fold counts what it puts away.
-        let typed = self.foot_text(cx);
+        // The filter is the list at the side's: a window with the tabs along the top has no such field to type in, and the card of the eye is not narrowed by what a field that is not drawn still holds.
+        let typed = if self.vertical() { self.foot_text(cx) } else { String::new() };
         let filtering = !typed.is_empty();
         let sections = if filtering { foot_narrow::narrowed_by(rows, sections, &typed, &self.foot_computer(cx)) } else { sections };
         // A project whose heading was pressed (`Workspace.folded`, the strip's own memory of it) keeps in the list only the tab in front and what waits. While words are typed
@@ -3583,3 +3598,11 @@ mod fade_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "sidebar_text_tests.rs"]
 mod text_tests;
+
+// The card of what the agents do, that the eye of the tabs along the top opens (b3344): its place, its pull off the bar, and the rows it draws.
+#[path = "sidebar_activity.rs"]
+mod activity_card;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "sidebar_activity_tests.rs"]
+mod activity_tests;

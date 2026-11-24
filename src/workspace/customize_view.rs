@@ -688,18 +688,26 @@ mod tests {
         // is drawn whenever the list is, no choice, so it has no line; the calm bar hides the board, which is a line that is not ticked. Mended again by fix417 (his A852,
         // rule 8): the layout button and a new task are no buttons, so they have no line. Mended again by `build311_horizontal_project_chip` (his A912a and A914c, rule 8): the strip
         // draws no clock and its chip names the scope and is no button to hide, so the strip's list had the four rows that the list's has. MENDED again to the new fact
-        // (`build_horizontal_sessions_door`, his A983c, rule 8): the clock is the strip's button again and the person's to hide, so its row stands first; the chip still has none.
+        // (`build_horizontal_sessions_door`, his A983c, rule 8): the clock is the strip's button again and the person's to hide, so its row stands first; the chip still has none. MENDED
+        // again to the new fact (b3344, rule 8): the strip has the eye of the card of what the agents do, a bar button like the search, so its row stands after the search's and is ticked.
         assert_eq!(
             toggles,
-            ["customize-button-sessions", "customize-button-new-tab", "customize-button-palette", "customize-button-bar-board", "customize-button-files"]
+            [
+                "customize-button-sessions",
+                "customize-button-new-tab",
+                "customize-button-palette",
+                "customize-button-bar-activity",
+                "customize-button-bar-board",
+                "customize-button-files"
+            ]
         );
         assert_eq!(
             ticked(&list),
-            ["customize-button-sessions", "customize-button-new-tab", "customize-button-palette", "customize-button-files"],
+            ["customize-button-sessions", "customize-button-new-tab", "customize-button-palette", "customize-button-bar-activity", "customize-button-files"],
             "the calm bar hides the board"
         );
         let none = Facts { bar: Hidden::default(), ..facts() };
-        assert_eq!(ticked(&lines(Level::TabButtons, &none)).len(), 5);
+        assert_eq!(ticked(&lines(Level::TabButtons, &none)).len(), 6);
         let pane = lines(Level::PaneButtons, &facts());
         assert_eq!(ticked(&pane), ["customize-button-chat-find-open"], "the calm head keeps its find and hides what arranges panes");
     }

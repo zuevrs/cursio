@@ -93,6 +93,8 @@ const KEEPS_TAIL: f32 = design::rhythm::CONTROL + design::rhythm::BETWEEN_GROUPS
 /// no button of the two in it (`KEEPS_TAIL` less 56).
 const KEEPS_RIM: f32 = design::rhythm::BETWEEN_GROUPS + INSET;
 const KEEPS_FILES: f32 = design::rhythm::CONTROL + design::rhythm::BETWEEN_BUTTONS;
+/// The eye of the tabs along the top (b3344): a button and its gap.
+const KEEPS_ACTIVITY: f32 = design::rhythm::CONTROL + design::rhythm::BETWEEN_BUTTONS;
 const KEEPS_BOARD: f32 = design::rhythm::CONTROL + design::rhythm::BETWEEN_BUTTONS + 16.0;
 const KEEPS_PROJECT: f32 = 104.0;
 
@@ -124,6 +126,8 @@ pub(super) struct BarDraws {
     pub(super) board: bool,
     pub(super) files: bool,
     pub(super) project: bool,
+    /// The eye of the tabs along the top (b3344), first of the buttons: where it was asked for (`bar_draws_for`) and there was room for it.
+    pub(super) activity: bool,
     /// The column of the list holds the search and the one menu (`chrome_buttons::plan`, his A858): the bar draws neither, keeps no room for them, and a search that the person
     /// hid is still a line of the menu.
     pub(super) carried: bool,
@@ -171,7 +175,15 @@ pub(super) fn files_tip(at_left: bool, open: bool) -> &'static str {
 /// `bar_draws_with` for a bar whose button of the files and changes stands at the LEFT end, after the traffic lights (`files_left`: the panel is at the left of the panes while the list is at the
 /// right, `tabs_side::FilesAt`, build314): that button is no part of the right side. It takes none of its room, never gives way there (the left side counts what it takes before the right side
 /// is judged, `render_bar`), and a person who hid it is not told here: its line of the menu is asked for where the button would stand, as the plus's is.
+#[cfg(test)]
 pub(super) fn bar_draws_at(files_left: bool, carried: bool, room: f32, hidden: &Hidden, waits: bool, project_asked: bool) -> BarDraws {
+    bar_draws_for(false, files_left, carried, room, hidden, waits, project_asked)
+}
+
+/// `bar_draws_at` for a bar that may have the eye of the tabs along the top (`activity`, b3344: the strip is the layout and there is a tab for the card to speak of): the eye takes a button's
+/// room and its gap, gives way after the project's chip and before the Board and the files (`chrome_buttons::BAR_ORDER`, so the room those need is what it was), and is a line of the one
+/// menu where the person hid it or the room took it. `bar_draws_at` is the same with no eye, which every window with its tabs in the list has.
+pub(super) fn bar_draws_for(activity: bool, files_left: bool, carried: bool, room: f32, hidden: &Hidden, waits: bool, project_asked: bool) -> BarDraws {
     let hidden = hidden.board_back_when(waits);
     // The search keeps its slot so that a hidden one is told apart (`Split::hidden`), at no width where the column draws it.
     let slots = [
@@ -181,7 +193,11 @@ pub(super) fn bar_draws_at(files_left: bool, carried: bool, room: f32, hidden: &
         Slot { id: "projects-chip", width: KEEPS_PROJECT },
     ];
     let slots = &slots[..if project_asked { slots.len() } else { slots.len() - 1 }];
-    let slots: Vec<Slot> = slots.iter().copied().filter(|slot| !(files_left && slot.id == "files")).collect();
+    let mut slots: Vec<Slot> = slots.iter().copied().filter(|slot| !(files_left && slot.id == "files")).collect();
+    // The eye stands first of the buttons after the search: the slot after the search's.
+    if activity {
+        slots.insert(1, Slot { id: "bar-activity", width: KEEPS_ACTIVITY });
+    }
     let slots = slots.as_slice();
     // What the one menu, the gap between the groups and the right margin take is counted before the buttons are judged.
     let tail = if carried { KEEPS_RIM } else { KEEPS_TAIL - design::rhythm::CONTROL };
@@ -192,6 +208,7 @@ pub(super) fn bar_draws_at(files_left: bool, carried: bool, room: f32, hidden: &
         board: split.draws("bar-board"),
         files: split.draws("files"),
         project: split.draws("projects-chip"),
+        activity: split.draws("bar-activity"),
         carried,
         away,
     }
@@ -999,8 +1016,11 @@ impl Workspace {
         // is in the layout (its head and its foot draw them, `side_column`), at the right end of this bar everywhere else.
         // While the drawer of the list is drawn it holds these doors in its own column, and this bar draws none of them (`drawn_column`).
         let drawer = self.drawer_is_drawn();
+        let column = self.drawn_column(chrome_buttons::Column::of(self.vertical(), listed, hides || put_away));
+        // The eye (b3344) is the door of the tabs along the top: it is drawn where the strip is the layout and while there is a tab for the card to speak of.
+        let in_the_strip = column == chrome_buttons::Column::Strip && !self.tabs.is_empty();
         let doors = chrome_buttons::plan(chrome_buttons::Facts {
-            column: self.drawn_column(chrome_buttons::Column::of(self.vertical(), listed, hides || put_away)),
+            column,
             hidden: &bar_hidden,
             update: self.update_mark_count() > 0,
             waits: alerts.total() > 0,
@@ -1067,7 +1087,7 @@ impl Workspace {
         // The project's chip is the bar's only where the list does not stand in the layout (its headings are the projects there), where no panel at the left tells the project, and where
         // the strip's chip is not drawn: that one names the project of the strip and is the chip of the row (`strip_scope.rs`, `build311_horizontal_project_chip`: one chip, not two).
         let project_asked = !matches!(doors.projects, chrome_buttons::Home::Rows | chrome_buttons::Home::Chip) && !self.dock_drawn(files_panel::Side::Left, window);
-        let mut draws = bar_draws_at(files_left, carried, room, &bar_hidden_now, waits_in_the_bar, project_asked);
+        let mut draws = bar_draws_for(in_the_strip, files_left, carried, room, &bar_hidden_now, waits_in_the_bar, project_asked);
         // Over a head that cannot spare the room for the search (a narrow card of Files, a narrow window with the list beside it) the search is a line of the one menu, as it is where a person
         // hid it, and the menu's own button stays: the buttons never lie over what a head needs, and the way to put a card away is never covered. (Where the column holds the search
         // there is nothing of it to take away, and the bar keeps only what is left of its tail, so this is the bar that has no column.)
@@ -1097,6 +1117,11 @@ impl Workspace {
                 // group (`side_column`), so while it is drawn the line is there, as it was in the bar's menu while the drawer was a second sidebar.
                 if *id == "sessions" {
                     return doors.sessions == chrome_buttons::Home::Menu || drawer;
+                }
+                // The eye of the strip (b3344) is the strip's door: a line of the menu where the person hid it or the room took it, and only where an eye could stand at all. A window that has
+                // no strip (the list is in the layout) or no tab has no line for it, whatever an older file says of it.
+                if *id == "bar-activity" {
+                    return in_the_strip && (bar_hidden.has(id) || draws.away.contains(id));
                 }
                 // The list's head asks the same table (`side_column`): a layout button that the person hid, or that the calm set hides, is a line here
                 // while the list stands at the left (`left > 0`). A list that is put away has no layout button anywhere.
@@ -1411,12 +1436,13 @@ impl Workspace {
                     .items_center()
                     // In a capsule the two groups stand as buttons of one, a button's gap apart.
                     .gap(px(if capsules { design::rhythm::BETWEEN_BUTTONS } else { design::rhythm::BETWEEN_GROUPS }))
-                    // A group with nothing in it (the search hidden, and no new task or board) is not there, with its gap. Each group stands in a capsule of its own (`bar_capsules.rs`, b3302),
+                    // A group with nothing in it (the search and the eye hidden, and no new task or board) is not there, with its gap. Each group stands in a capsule of its own (`bar_capsules.rs`, b3302),
                     // unless the whole right end is one capsule already (a strip that hides, `capsules`, b3314).
                     .children(self.bar_group(
                         "bar-capsule-actions",
                         in_capsules,
                         [
+                            draws.activity.then(|| self.activity_button(cx).into_any_element()),
                             draws.palette.then(|| self.search_button_in("palette", in_capsules, cx).into_any_element()),
                             draws.board.then(|| self.cockpit_strip(alerts, in_capsules, window, cx).into_any_element()),
                         ],
