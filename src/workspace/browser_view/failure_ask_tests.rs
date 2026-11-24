@@ -28,13 +28,6 @@ fn a_question_with_no_reason_or_no_address_still_reads_as_one() {
     assert!(!failure_for_agent("", "").trim().is_empty());
 }
 
-#[test]
-fn the_line_that_says_the_error_went_to_a_prompt_is_information_with_the_agents_name_after_it_and_not_a_refusal() {
-    let said = format!("{} (Claude Code)", super::annotating::FAILURE_ADDED);
-    assert!(super::is_info_notice(&said), "it is drawn as what is said of the element is, not as a trouble: {said}");
-    assert!(!super::is_info_notice("The agent could not be asked"), "a line of another kind is still a refusal");
-}
-
 #[gpui_kit::test]
 fn ask_agent_on_a_page_that_did_not_load_puts_the_question_where_an_agent_is_asked(cx: &mut TestAppContext) {
     let ((_guard, handle, ws), _pane) = native_browser(cx);
@@ -51,4 +44,6 @@ fn ask_agent_on_a_page_that_did_not_load_puts_the_question_where_an_agent_is_ask
     assert!(copied.contains("127.0.0.1:8939") && copied.contains(REFUSED), "{copied}");
     let said = cx.update(|cx| ws.read(cx).browser.said.as_ref().map(|(said, _)| said.clone())).expect("the foot says what happened");
     assert!(said.starts_with("No agent open"), "{said}");
+    // The line that says the error went to a prompt is information and no refusal, whatever its words are (the kind goes with it, `Notice`).
+    assert_eq!(cx.update(|cx| ws.read(cx).browser.said_kind), super::Notice::Info);
 }

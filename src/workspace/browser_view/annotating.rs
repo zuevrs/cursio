@@ -34,7 +34,7 @@ pub(super) const TITLE: &str = "Select an element";
 const HINT_READY: &str = tr_const!("Click an element to add it to the Thread");
 const HINT_READY_ALONE: &str = tr_const!("Click an element to copy it");
 const HINT_NEEDS_PAGE: &str = "Open a page first, then pick an element of it";
-/// What the foot says while the picker is on, and the tip says while the button is lit: what to do and how to stop. It is information, not a refusal (`is_info_notice`).
+/// What the foot says while the picker is on, and the tip says while the button is lit: what to do and how to stop. It is information, not a refusal (`Notice::Info`).
 pub(super) const ON_FOOT: &str = tr_const!("Click an element to add it to the Thread. Esc stops.");
 pub(super) const ON_FOOT_ALONE: &str = tr_const!("Click an element to copy it. Esc stops.");
 /// What the foot says after a click in a tab that has no Thread: the element's words are on the clipboard and nothing was added to a prompt.
@@ -42,13 +42,6 @@ pub(super) const COPIED_ALONE: &str = tr_const!("Copied the element: this tab ha
 /// What the foot says when the question about a page that did not load was put on the prompt of an agent (`Ask agent` on the page's failure): it is added and nothing is sent. The name of
 /// the agent follows it in brackets (`browser_deliver`).
 pub(super) const FAILURE_ADDED: &str = tr_const!("Added the page's error to the prompt");
-
-/// Whether a line of the foot is one of the picker's own: what a click does while it is on, and that a click copied the element, and the line that says the page's error went to a prompt
-/// (which has the agent's name after it). They are said in the window's language, so they are told by the words the window has for them and not by the beginning of the English text
-/// (`is_info_notice`: a line that is not information is drawn as a trouble).
-pub(super) fn is_notice(text: &str) -> bool {
-    [ON_FOOT, ON_FOOT_ALONE, COPIED_ALONE].into_iter().any(|own| text == tr!(own)) || text.starts_with(tr!(FAILURE_ADDED))
-}
 
 /// What the browser is doing for the button, kept in `Browser`.
 #[derive(Default)]
@@ -248,7 +241,7 @@ impl Workspace {
         }
         if !self.browser_page_ready() {
             self.browser_edit_address(window, cx);
-            self.browser_say("Open a page first, then select an element of it".to_string(), cx);
+            self.browser_say("Open a page first, then select an element of it".to_string(), Notice::Info, cx);
             return;
         }
         // A Thread of the tab takes the pick as a chip; a tab with none (a Browser opened by itself) still picks, and the click copies the element's words (`annotate_picked`).
@@ -256,7 +249,7 @@ impl Workspace {
         if let Some((_, chat)) = &thread
             && let Err(why) = chat.read(cx).takes_annotation()
         {
-            self.browser_say(why, cx);
+            self.browser_say(why, Notice::Trouble, cx);
             return;
         }
         self.browser.inspect_mode = false;
@@ -275,7 +268,7 @@ impl Workspace {
             self.browser_send(Cmd::AnnotateHover { x, y });
         }
         // The foot says what to do (and goes on saying it while the picker is on, `browser_status`): the page of a person's own is no picture that can show the pill of keys.
-        self.browser_say(on_foot(thread.is_some()).to_string(), cx);
+        self.browser_say(on_foot(thread.is_some()).to_string(), Notice::Info, cx);
     }
 
     /// The button and the picker must say the same thing: the picker is lit only while a page is there to pick from. A page that failed, went blank or was closed under a
@@ -379,7 +372,7 @@ impl Workspace {
             // that nothing was added to a prompt. No chip, so no number and no outline is kept.
             let alone = Annotation { n: 1, ..annotation.bounded() };
             cx.write_to_clipboard(ClipboardItem::new_string(crate::browser::annotate::block_of(&[alone])));
-            self.browser_say(tr!(COPIED_ALONE).to_string(), cx);
+            self.browser_say(tr!(COPIED_ALONE).to_string(), Notice::Info, cx);
             cx.notify();
             return;
         };
@@ -392,13 +385,13 @@ impl Workspace {
                 annotate.placed.push(Placed { n, outline: outline.bounded() });
                 self.annotate_prune(cx);
                 let said = format!("Added annotation {n} to the prompt ({})", self.annotate_agent_name(pane, cx));
-                self.browser_say(said.clone(), cx);
+                self.browser_say(said.clone(), Notice::Info, cx);
                 self.say_for(pane, said, false, SAID_FOR, cx);
                 self.annotate_measure_soon(cx);
             }
             Err(why) => {
                 self.browser.annotate.end();
-                self.browser_say(why, cx);
+                self.browser_say(why, Notice::Trouble, cx);
             }
         }
         cx.notify();
@@ -408,7 +401,7 @@ impl Workspace {
     /// told, and the picker stays as it was.
     pub(super) fn annotate_missed(&mut self, text: String, cx: &mut Context<Self>) {
         self.browser.annotate.asked = self.browser.annotate.asked.saturating_sub(1);
-        self.browser_say(text, cx);
+        self.browser_say(text, Notice::Trouble, cx);
     }
 
     /// The outlines of chips that are no longer on the message (taken off, or the message was sent) are let go of.
@@ -694,22 +687,6 @@ mod tests {
         assert_eq!(help(Stand::On, true).1, on_foot(true), "the tip of a lit button is what the foot says");
         assert_eq!(help(Stand::On, false).1, on_foot(false));
         assert!(COPIED_ALONE.starts_with("Copied the element"), "{COPIED_ALONE}");
-    }
-
-    /// The picker's own lines of the foot are information in every language: a window in Russian says them in Russian, and the foot still takes them for information (a line that it did not
-    /// take for it would be drawn in the colour of a trouble).
-    #[test]
-    fn the_lines_of_the_picker_are_information_in_a_window_in_russian_too() {
-        for own in [ON_FOOT, ON_FOOT_ALONE, COPIED_ALONE] {
-            assert!(is_notice(tr!(own)) && super::super::is_info_notice(tr!(own)), "{own}");
-        }
-        assert!(!is_notice("Open a page first, then select an element of it"), "a refusal is not one of them");
-        let _speaking = crate::i18n::forced::speak(crate::i18n::Lang::Ru);
-        for own in [ON_FOOT, ON_FOOT_ALONE, COPIED_ALONE] {
-            let said = tr!(own);
-            assert_ne!(said, own, "the table has words for it");
-            assert!(is_notice(said) && super::super::is_info_notice(said), "{said}");
-        }
     }
 
     #[test]
