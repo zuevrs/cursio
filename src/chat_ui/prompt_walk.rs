@@ -105,6 +105,22 @@ pub(super) fn beside(index: &PromptIndex, way: Toward, item: usize) -> Step {
     }
 }
 
+/// The message that `Edit the nearest message` opens (b3594), as its item, and whether its words are in sight. The first message whose words reach under the place where a message lands
+/// (`Here::landing`) is what stands at the top of the list, as Cursor takes the message at the top of what is visible. Where none of their words is in sight, an answer fills the list: the
+/// message that answer belongs to is the last one before the row at the top, and the key takes the list to it; where that one cannot be opened, the one before it, and where there is none
+/// before, the first after. A message that cannot be opened (`editable`) is passed over, and one that has no row (older than the cut) is not in the list to be opened. A Thread no frame has
+/// drawn yet is read from its end, so the last message is the one that was answered.
+pub(super) fn nearest(index: &PromptIndex, here: &Here, editable: impl Fn(usize) -> bool) -> Option<(usize, bool)> {
+    let prompts: Vec<&Prompt> = index.all().iter().filter(|prompt| prompt.row.is_some() && editable(prompt.item)).collect();
+    let reaches = |item: usize| here.rows.iter().any(|&(row, _, bottom)| row == item && bottom > here.landing);
+    if let Some(prompt) = prompts.iter().find(|prompt| reaches(prompt.item)) {
+        return Some((prompt.item, true));
+    }
+    let top = here.rows.iter().find(|&&(_, _, bottom)| bottom > here.landing).map_or(usize::MAX, |&(item, ..)| item);
+    let answered = prompts.iter().rev().find(|prompt| prompt.item < top);
+    answered.or_else(|| prompts.iter().find(|prompt| prompt.item >= top)).map(|prompt| (prompt.item, false))
+}
+
 /// The move of a glide: how long it takes and the curve it takes it on (the table's `FOLLOW_LONG`, the move of the rows that rise as an answer grows).
 const MOVE: Tempo = Tempo::FOLLOW_LONG;
 
@@ -232,7 +248,7 @@ impl ChatView {
     }
 
     /// Where the person is, as the last frame drew the list.
-    fn here(&self, cx: &App) -> Here {
+    pub(super) fn here(&self, cx: &App) -> Here {
         let spans = self.spans.borrow();
         let scrolled_up = self.list.read(cx).is_scrolled_up();
         let below = last_drawn(&self.slots).and_then(|last| spans.end_of(last)).map(|(below, _)| below);

@@ -385,6 +385,26 @@ impl ChatView {
         true
     }
 
+    /// `Edit the nearest message` (Shift-Command-I, Control-Alt-M on a PC; the key Cursor has for it, b3594): the message of the person that stands at the top of what is in sight
+    /// is opened as the box that edits it, and where none of their words is in sight (an answer fills the list) it is the message that answer belongs to, and the list is taken to it first
+    /// (`prompt_walk::nearest`). A box that is open already is the person's: the key opens no other. Whether a box was opened.
+    pub(crate) fn edit_nearest(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.editing.is_some() {
+            return false;
+        }
+        let picked = {
+            let (index, here) = (self.prompts(cx), self.here(cx));
+            let Some(log) = self.terminal.read(cx).chat() else { return false };
+            let now = chat_msgs::Now::of(log);
+            prompt_walk::nearest(&index, &here, |item| log.items.get(item).is_some_and(|row| edit_box::editable(row, &now)))
+        };
+        let Some((item, in_sight)) = picked else { return false };
+        if !in_sight {
+            self.go_to_message(item, cx);
+        }
+        self.open_edit(item, window, cx)
+    }
+
     /// The box lets go of its message, which is shown as it was said; if its words were changed (and not emptied on purpose),
     /// they stay as that message's edit draft for when it is edited again. Where a window is at hand the keyboard goes back to
     /// the field under the conversation.

@@ -822,3 +822,5 @@ mod plan_source;
 mod ask_shift_return;
 // Command and Return on the empty field keeps all the changes of the turn that ended, after the plan and the queue that the field already has (b3611).
 mod keep_all_key;
+// Shift-Command-I edits the message of the person that is nearest, where it is in sight or the answer in sight is its answer (b3594).
+mod edit_nearest;
