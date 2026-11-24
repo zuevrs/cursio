@@ -152,7 +152,8 @@ impl ListMemory {
         }
     }
 
-    /// Lets go of the tabs that are not there any more (closed, or moved into another tab). True when something went.
+    /// Lets go of the tabs that are not there any more (closed, or moved into another tab). True when something went. A tab that was closed and can be brought back takes its section
+    /// with it in its own record (`ClosedTab::section`): the tab that comes back is a new one, with a number of its own, so this memory could not name it.
     pub fn forget_gone(&mut self, alive: impl Fn(u64) -> bool) -> bool {
         let (before, stamped) = (self.section.len(), self.opened.len());
         self.section.retain(|tab, _| alive(*tab));

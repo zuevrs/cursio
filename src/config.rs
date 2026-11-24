@@ -8337,6 +8337,11 @@ pub struct ClosedTab {
     /// `Resource not found`. The inverse of `SavedAgent::spoken`, so that the derived `Default` and a record that a build before this one kept both read as a Thread that was spoken to.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub silent: bool,
+    /// The section of the list of tabs at the side that the tab stood in (`list_memory`), by its name: the list lets go of a tab that is closed, so the record keeps it and the tab
+    /// that comes back is put in the section again, where the section is still there (a section that was renamed meanwhile is followed, one that was taken away puts the tab in none).
+    /// None for a tab that stood in none, and for what a build before this one kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<String>,
 }
 
 /// One file of the Changes list that a person marked as viewed (`workspace::card::viewed` keeps and reads them): the folder of the
@@ -10684,6 +10689,7 @@ mod tests {
                 seam: None,
                 worn: None,
                 silent: false,
+                section: None,
             }],
             sidebar_split: Some(0.4),
             sessions_folded: true,
@@ -11280,6 +11286,7 @@ mod tests {
                 seam: None,
                 worn: None,
                 silent: false,
+                section: None,
                 mark: None,
                 pinned: false,
             }],
