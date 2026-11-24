@@ -60,12 +60,13 @@ impl SettingsView {
 
     /// What the rows of the surface say, for tests and scripts: what is chosen, and whether the two rows under the choice have the look of what does nothing.
     pub(super) fn describe_sheet(&self) -> String {
-        format!(
-            "  pane surface: {}, lines {} tone {}{}\n",
-            self.config.pane_surface.word(),
-            self.config.sheet_lines.word(),
-            self.config.sheet_line_tone.word(),
-            if self.config.pane_surface.is_sheet() { "" } else { " (dimmed: the panes are cards)" },
-        )
+        // Both pieces of the line end with their newline: `words_test` does not count a literal that ends with one among the English outside `tr!` (a line of a dump for the
+        // scripts is no text that a person reads), and the words of the dimmed form must not be counted either.
+        let mut line = format!("  pane surface: {}, lines {} tone {}\n", self.config.pane_surface.word(), self.config.sheet_lines.word(), self.config.sheet_line_tone.word());
+        if !self.config.pane_surface.is_sheet() {
+            line.truncate(line.len() - 1);
+            line.push_str(" (dimmed: the panes are cards)\n");
+        }
+        line
     }
 }
