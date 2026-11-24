@@ -150,6 +150,31 @@ impl Palette {
     }
 }
 
+/// The path of a file of a look as the list opens it. A Computer writes its paths its own way: the names of the path are put in its folder as it does (`join_git`).
+fn path_of(place: Option<&TextIn>, name: &str) -> PathBuf {
+    place.map_or_else(|| PathBuf::from(name), |place| crate::far_path::join_git(&place.root, name))
+}
+
+/// The lines that F4 and Shift-F4 walk after a pick of a line of the list: the `listed` lines (the ones that the list has a row for), and after the last listed line of each file the
+/// numbers of the lines of it that say the words and have no row (`Hits::more_at`), so that a file that says them in eight lines is walked in eight stops and the list still shows five.
+/// With no look that came, or one that has no such lines, it is the listed lines as they were.
+pub(super) fn walked(listed: Vec<(PathBuf, usize)>, look: Option<&Look>, place: Option<&TextIn>) -> Vec<(PathBuf, usize)> {
+    let Some(Look { outcome: Outcome::Found(found), .. }) = look else { return listed };
+    let mut places = Vec::with_capacity(listed.len());
+    let mut rest = listed.into_iter().peekable();
+    while let Some((path, line)) = rest.next() {
+        // The rows of a file stand together, so the last of them is the one that the next row is not of its file.
+        let last = rest.peek().is_none_or(|(next, _)| *next != path);
+        if last && let Some(file) = found.files.iter().find(|file| path_of(place, &file.path) == path) {
+            places.push((path.clone(), line));
+            places.extend(file.more_at.iter().map(|number| (path.clone(), *number)));
+        } else {
+            places.push((path, line));
+        }
+    }
+    places
+}
+
 /// The rows of the look that came, for `words`: for each file its own row and under it its lines. None while the files are read, and for
 /// words that the look was not made for (a look that is behind what is typed has no rows to show). A list that was cut (the look stopped at
 /// thirty files or after four seconds, or the list has no room for more files) ends with a row that says there may be more (b2656): a person
@@ -171,8 +196,7 @@ pub(super) fn rows(look: Option<&Look>, place: Option<&TextIn>, words: &str) -> 
             break;
         }
         shown += 1;
-        // A Computer writes its paths its own way: the names of the path are put in its folder as it does (`join_git`).
-        let path = place.map_or_else(|| PathBuf::from(&file.path), |place| crate::far_path::join_git(&place.root, &file.path));
+        let path = path_of(place, &file.path);
         let dir = file.path.rsplit_once('/').map_or("", |(dir, _)| dir);
         rows.push(Row::plain(Entry::text_file(&path, dir, first.number, file.lines.len() + file.more)));
         for line in &file.lines {

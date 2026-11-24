@@ -59,6 +59,23 @@ fn the_lines_past_the_fifth_are_counted_and_not_told() {
     assert_eq!(found.files[0].lines.len(), MOST_LINES);
     assert_eq!(found.files[0].lines[4], line(5, "line 4 says needle"));
     assert_eq!(found.files[0].more, 3);
+    // The list tells five, and the numbers of the other three are carried for F4 (b3828): it walks every line that says the words.
+    assert_eq!(found.files[0].more_at, [6, 7, 8]);
+}
+
+#[test]
+fn the_numbers_of_the_lines_that_f4_walks_past_the_listed_ones_are_held_to_a_bound_and_the_count_still_says_them_all() {
+    // The same in a file that is not plain ASCII, which is looked through line by line.
+    for letter in ["", "\u{e9}"] {
+        let text: String = (1..=1000).map(|n| format!("{letter}line {n} says needle\n")).collect();
+        let root = project(&[("many.txt", text.as_bytes())]);
+        let found = find(&root, "needle", &never);
+        let file = &found.files[0];
+        assert_eq!(file.lines.len(), MOST_LINES, "{letter:?}");
+        assert_eq!(file.more, 1000 - MOST_LINES, "the count says all the lines that are left: {letter:?}");
+        assert_eq!(file.more_at.len(), MOST_WALK, "{letter:?}");
+        assert!(file.more_at.iter().copied().eq(MOST_LINES + 1..=MOST_LINES + MOST_WALK), "the first of them, in order: {letter:?}");
+    }
 }
 
 #[test]

@@ -47,3 +47,37 @@ fn asked_while_the_first_frame_is_drawn_it_says_none_and_once_a_frame_stands_it_
     let told = told.borrow();
     assert_eq!(told.last(), Some(&Some("first-frame-stop".to_string())), "a frame stands: the stop that has the keyboard is named: {told:?}");
 }
+
+/// The panic that `stop_here` catches in a first frame is no fault of the window: the hook that `main` puts in place (`window_log::start`) writes nothing for it, no line of the log
+/// and, on Windows, no file of a crash, which a person who is asked to send it would take for a crash of a window that only opened.
+#[gpui_kit::test]
+fn the_catch_in_a_first_frame_is_no_crash_and_the_hook_of_the_window_writes_no_line_and_no_crash_file_for_it(cx: &mut TestAppContext) {
+    let _guard = crate::probe::lock_window();
+    let told = Rc::new(RefCell::new(Vec::new()));
+    // The folder of the log is the test's own (`data_dir` of a test is one); where the first line does not make it, it is made here.
+    std::fs::create_dir_all(crate::config::logs_dir()).expect("the folder of the logs");
+    let kept = std::panic::take_hook();
+    crate::window_log::start();
+    let opened = cx.update(|cx| {
+        gpui_kit::init(cx);
+        let told = told.clone();
+        gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|cx| Asks { focus: cx.focus_handle(), told }))
+    });
+    // The hook that was there is put back before anything is asked of what came, whatever it is.
+    std::panic::set_hook(kept);
+    opened.expect("a window");
+    assert!(!told.borrow().is_empty() && told.borrow().iter().all(Option::is_none), "the view asked in the first frame, and was told none: {:?}", told.borrow());
+    // The words of the panic are the library's own and its place is a file of the library, which is where the hook would have told it.
+    let log = std::fs::read_to_string(crate::window_log::path()).unwrap_or_default();
+    let written: Vec<&str> = log.lines().filter(|line| line.contains("gpui")).collect();
+    assert!(written.is_empty(), "the log has a line for the panic that `stop_here` caught: {written:?}");
+    let crashes: Vec<String> = std::fs::read_dir(crate::config::logs_dir())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|file| file.file_name().to_string_lossy().starts_with("crash-"))
+        .filter_map(|file| std::fs::read_to_string(file.path()).ok())
+        .filter(|text| text.contains("gpui"))
+        .collect();
+    assert!(crashes.is_empty(), "a file of a crash was written for the panic that `stop_here` caught: {crashes:?}");
+}

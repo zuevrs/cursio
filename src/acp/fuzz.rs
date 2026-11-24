@@ -320,8 +320,32 @@ fn omp_rpc_corpus() -> Vec<Vec<u8>> {
         r#"{"type":"prompt","id":"req_9","message":"fix bug","streamingBehavior":"steer"}"#,
         r#"{"jsonrpc":"2.0","id":1,"method":"session/prompt","params":{"sessionId":"s-1","prompt":[{"type":"text","text":"!cargo check"}]}}"#,
         r#"{"jsonrpc":"2.0","id":2,"method":"session/set_config_option","params":{"sessionId":"s-1","configId":"thinking","value":"xhigh"}}"#,
+        // Protocol 2: the first two pieces of a frame that omp cut in six (`rpc_chunk`), one line after the other as omp writes them. What the mutations cut and change of the numbers and
+        // of the base64 reaches the code that puts the pieces together (`Pieces::put`), which holds a piece that fits the ones before it and lets go of the one that does not.
+        concat!(
+            r#"{"type":"rpc_chunk","chunkId":"rpc-1","index":0,"count":6,"byteLength":1500000,"data":"eyJ0eXBlIjoibWVzc2FnZV91cGRhdGUiLCJtZXNzYWdlSWQiOiJtMSIsIm1lc3NhZ2UiOnsicm9sZSI6ImFzc2lzdGFudCJ9LCJhc3Npc3RhbnRNZXNzYWdlRXZlbnQiOnsidHlwZSI6InRleHRfZGVsdGEiLCJkZWx0YSI6Ig=="}"#,
+            "\n",
+            r#"{"type":"rpc_chunk","chunkId":"rpc-1","index":1,"count":6,"byteLength":1500000,"data":"YSBsb25nIGFuc3dlciB0aGF0IGdvZXMgb24gcGFzdCB0aGUgZmlyc3QgcGllY2Ug4pyTLCBhbmQgcGFzdCB0aGUgc2Vjb25k"}"#
+        ),
     ];
     lines.into_iter().map(|l| l.as_bytes().to_vec()).collect()
+}
+
+/// What omp writes in protocol 2 for a frame of more than 1 MiB is a frame in pieces (`rpc_chunk`), one after another: the corpus has the first two pieces of one, so that what is cut
+/// and changed of them reaches the code that puts the pieces together. The bridge holds pieces that fit the ones before them and tells nothing until the last has come.
+#[test]
+fn the_corpus_of_omp_has_two_pieces_of_a_frame_that_omp_cut_and_the_bridge_holds_them_and_tells_nothing() {
+    use super::omp_rpc::{OmpRpcBridge, RpcStdoutFrame, parse_stdout_frame};
+    let pieces = omp_rpc_corpus()
+        .into_iter()
+        .filter_map(|entry| String::from_utf8(entry).ok())
+        .find(|entry| entry.lines().count() > 1 && entry.lines().all(|line| matches!(parse_stdout_frame(line), Some(RpcStdoutFrame::Chunk(_)))))
+        .expect("the corpus has pieces of a frame that omp cut (`rpc_chunk`): two lines, each a piece of the same frame");
+    let mut bridge = OmpRpcBridge::new();
+    for line in pieces.lines() {
+        let (to_rpc, to_engine) = bridge.from_rpc(line);
+        assert!(to_rpc.is_empty() && to_engine.is_empty(), "a piece that fits the ones before it is held and nothing is told: {line}");
+    }
 }
 
 #[test]

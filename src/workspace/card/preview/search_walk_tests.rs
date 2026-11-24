@@ -128,3 +128,37 @@ fn a_later_search_replaces_the_lines_that_were_kept(cx: &mut TestAppContext) {
     press(cx, &opened, "f4");
     assert_eq!(viewing(cx, &opened), "b.txt L1", "one line is its own next");
 }
+
+/// A project of one file that says `needle` on eight of its lines, one to eight: the list of the search shows five of them (`text_find::MOST_LINES`) and counts the other three.
+fn project_of_many_hits(name: &str) -> (Scratch, PathBuf) {
+    let scratch = Scratch::new(name);
+    let root = scratch.create().to_path_buf();
+    let lines: String = (1..=8).map(|number| format!("hit {number} needle\n")).collect();
+    std::fs::write(root.join("many.txt"), lines).unwrap();
+    (scratch, root)
+}
+
+#[gpui_kit::test]
+fn f4_goes_through_every_line_that_a_file_says_the_words_on_and_not_only_the_five_that_the_list_shows(cx: &mut TestAppContext) {
+    let (_keep, root) = project_of_many_hits("search-walk-many");
+    let opened = open_in(cx, &root);
+    with(cx, &opened, |ws, window, cx| ws.open_one("%needle", window, cx));
+    let said = cx.update(|cx| opened.2.read(cx).palette.as_ref().map(|palette| palette.read(cx).describe(cx))).expect("the one search is open");
+    // The file's own row and five of its eight lines: the list is as short as it was.
+    assert!(said.contains("query \"%needle\", 6 results"), "{said}");
+    press(cx, &opened, "down");
+    press(cx, &opened, "enter");
+    assert_eq!(viewing(cx, &opened), "many.txt L1", "the first line that the list shows is picked");
+
+    // F4 from the first of the eight goes through the other seven, in the viewer at each, and the eighth press goes round to the first.
+    let walked: Vec<String> = (0..8)
+        .map(|_| {
+            press(cx, &opened, "f4");
+            viewing(cx, &opened)
+        })
+        .collect();
+    let wanted: Vec<String> = (2..=8).chain([1]).map(|number| format!("many.txt L{number}")).collect();
+    assert_eq!(walked, wanted, "F4 goes through the lines past the fifth too");
+    press(cx, &opened, "shift-f4");
+    assert_eq!(viewing(cx, &opened), "many.txt L8", "Shift-F4 from the first goes round to the last of the eight");
+}

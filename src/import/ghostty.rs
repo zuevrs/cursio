@@ -119,6 +119,34 @@ fn cell_width(value: &str) -> Option<CellWidth> {
     }
 }
 
+/// What `window-padding-x` or `window-padding-y` (`word`) says, in points: a number, or a pair (`left,right`, `top,bottom`) that is one number twice, held to what Cursio takes
+/// (`config::PADDING_RANGE`, and a note where it was held). Cursio has one number for the room at the sides and one for the room under the last row, so a pair of two that differ has
+/// no twin, and a value that is no number is none that can come: each of those is skipped with its reason. An empty value is Ghostty's own room again, and says nothing.
+fn padding(out: &mut Imported, word: &str, value: &str) -> Option<f32> {
+    if value.is_empty() {
+        return None;
+    }
+    let numbers: Vec<Option<f32>> = value.split(',').map(|part| part.trim().parse::<f32>().ok().filter(|room| room.is_finite() && *room >= 0.0)).collect();
+    let room = match numbers.as_slice() {
+        [Some(room)] => *room,
+        [Some(first), Some(second)] if (first - second).abs() <= f32::EPSILON => *first,
+        [Some(_), Some(_)] => {
+            out.skip(format!("{word} ({value})"), "Cursio has one number for this room, so a pair that says two different ones does not come: Settings, Terminal, Display");
+            return None;
+        }
+        _ => {
+            out.skip(format!("{word} ({value})"), "it is neither a number of points nor a pair of them");
+            return None;
+        }
+    };
+    let (least, most) = crate::config::PADDING_RANGE;
+    let kept = room.clamp(least, most);
+    if (kept - room).abs() > f32::EPSILON {
+        out.notes.push(format!("{word} {room} is outside what Cursio takes ({least} to {most} points); {kept} is used"));
+    }
+    Some(kept)
+}
+
 pub fn parse(text: &str, theme: &dyn Fn(&str) -> Option<String>) -> Imported {
     let mut out = Imported::new(Source::Ghostty);
     let mut own = Colours::default();
@@ -210,6 +238,9 @@ pub fn parse(text: &str, theme: &dyn Fn(&str) -> Option<String>) -> Imported {
             "command" => out.shell = Some(value).filter(|command| !command.is_empty()),
             "working-directory" => out.working_dir = Some(value).filter(|dir| !dir.is_empty()),
             "background-opacity" => out.opacity = value.parse::<f32>().ok().filter(|opacity| opacity.is_finite()),
+            // The room round the text, in points: the two numbers that Cursio has, `terminal.padding_x` at the sides and `terminal.padding_y` under the last row (Settings, Terminal, Display).
+            "window-padding-x" => out.padding_x = padding(&mut out, &key, &value).or(out.padding_x),
+            "window-padding-y" => out.padding_y = padding(&mut out, &key, &value).or(out.padding_y),
             "keybind" => keybinds += 1,
             other => {
                 if !others.iter().any(|name| name == other) {
@@ -491,7 +522,10 @@ shell-integration = zsh
         assert!(imported.notes.iter().any(|note| note.contains("shape stays as it is set")), "{:?}", imported.notes);
         assert!(skipped.iter().any(|what| what.starts_with("window opacity")), "{skipped:?}");
         assert!(skipped.iter().any(|what| what.starts_with("1 more font families")), "{skipped:?}");
-        assert!(skipped.iter().any(|what| what.starts_with("2 other settings")), "{skipped:?}");
+        // MENDED to the NEW fact (b3895): `window-padding-x` comes as `terminal.padding_x` now and is no longer one of the settings that Cursio has no place for, so the other
+        // settings are 1 (`shell-integration`) and were 2.
+        assert_eq!(imported.padding_x, Some(8.0));
+        assert!(skipped.iter().any(|what| what.starts_with("1 other settings")), "{skipped:?}");
         assert!(skipped.contains(&"1 colours"), "the palette entry 200 is past the 16: {skipped:?}");
     }
 

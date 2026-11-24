@@ -54,7 +54,7 @@ fn ten_thousand_lines_of_the_hostile_kinds_are_looked_through_in_a_bounded_time(
         for query in pairs::QUERIES {
             // One letter is not looked for (`ß`).
             let Some(needle) = Needle::new(query) else { continue };
-            if let Some((lines, more)) = scan(&text, &needle) {
+            if let Some((lines, more, _)) = scan(&text, &needle) {
                 assert!(lines.len() <= MOST_LINES, "{query:?}: {} lines and {more} more", lines.len());
             }
         }

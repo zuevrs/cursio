@@ -18,6 +18,7 @@
 //! already panicking, where a second panic ends the process.
 
 use crate::atomic_file;
+use std::cell::Cell;
 use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -255,6 +256,22 @@ pub(crate) fn start_words(version: &str, build: &str, system: Option<&str>, pid:
 /// Where the panic hook writes: set once, in a place that may panic, so that the hook, which may not, only reads it.
 static WRITES_TO: OnceLock<PathBuf> = OnceLock::new();
 
+thread_local! {
+    /// Whether this thread is inside a call whose panic the caller catches and looks for (`catch_quietly`): the hook leaves such a panic alone.
+    static EXPECTED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Runs `call` as `std::panic::catch_unwind` does and says its panic the same way, as the `Err`. The hook of the window (`start`) says nothing of a panic that comes in it: it is one
+/// that the caller looks for and takes (`controls::stop_here` asks GPUI for a frame that a window's first draw has not made, and GPUI has no way to ask whether it has, but to panic),
+/// not a crash, so it has no line in the log and no crash file (`crash_file`), which a person who sees one would take for a crash and send. Any panic outside such a call is told as before.
+#[cfg(feature = "gui")]
+pub fn catch_quietly<R>(call: impl FnOnce() -> R + std::panic::UnwindSafe) -> std::thread::Result<R> {
+    let outside = EXPECTED.replace(true);
+    let result = std::panic::catch_unwind(call);
+    EXPECTED.set(outside);
+    result
+}
+
 fn unix_now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs() as i64)
 }
@@ -290,6 +307,10 @@ pub fn start() {
     note(&start_words(env!("CARGO_PKG_VERSION"), crate::BUILD, system_version().as_deref(), std::process::id()));
     let before = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        // A panic that a caller catches and looks for (`catch_quietly`) is no crash: the window says nothing of it, here or in a file.
+        if EXPECTED.get() {
+            return;
+        }
         let words = panic_words(info);
         note(&words);
         // Windows: one file for the crash, beside the log (`crash_file`).

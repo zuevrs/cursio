@@ -239,6 +239,11 @@ pub struct Imported {
     /// Whether colours 16 to 255 are made from the look, where the other terminal says it (Ghostty's `palette-generate`: `terminal.extended_palette`).
     /// Not said is not set: Ghostty's own default is on, and an import never writes a setting that the file did not.
     pub extended_palette: Option<bool>,
+    /// The room at the two sides of the text of a pane, in points, where the other terminal says it and it is one number for both (Ghostty's `window-padding-x`:
+    /// `terminal.padding_x`, Settings, Terminal, Display, Horizontal padding), held to what Cursio takes (`config::PADDING_RANGE`).
+    pub padding_x: Option<f32>,
+    /// The room under the last row of the text of a pane, in points, where the other terminal says it (Ghostty's `window-padding-y`: `terminal.padding_y`, Vertical padding).
+    pub padding_y: Option<f32>,
 }
 
 impl Imported {
@@ -267,6 +272,8 @@ impl Imported {
             option_key: None,
             cursor_blink_interval: None,
             extended_palette: None,
+            padding_x: None,
+            padding_y: None,
         }
     }
 
@@ -429,6 +436,8 @@ impl Imported {
             && self.thicken.is_none()
             && self.cursor_blink_interval.is_none()
             && self.extended_palette.is_none()
+            && self.padding_x.is_none()
+            && self.padding_y.is_none()
     }
 
     /// The name the colours are given in Cursio's list of looks.
@@ -501,6 +510,12 @@ impl Imported {
                 "Extended palette",
                 if on { "colours 16 to 255 made from the look".into() } else { "colours 16 to 255 as xterm has them".into() },
             ));
+        }
+        if let Some(room) = self.padding_x {
+            lines.push(("Horizontal padding", format!("{room} pt")));
+        }
+        if let Some(room) = self.padding_y {
+            lines.push(("Vertical padding", format!("{room} pt")));
         }
         lines
     }
@@ -1085,6 +1100,12 @@ pub fn plan(imported: &Imported) -> Plan {
     if let Some(on) = imported.extended_palette {
         picks.push(Pick::ExtendedPalette(on));
     }
+    if let Some(room) = imported.padding_x {
+        picks.push(Pick::TerminalPaddingX(room));
+    }
+    if let Some(room) = imported.padding_y {
+        picks.push(Pick::TerminalPaddingY(room));
+    }
     let scheme = imported.colours.as_ref().map(|palette| {
         SchemeFile::from_palette(scheme_id(imported.source, imported.palette_name.as_deref()), imported.scheme_name(), palette)
     });
@@ -1301,6 +1322,7 @@ fn json_of(imported: &Imported, path: &Path) -> serde_json::Value {
         "option_key": imported.option_key.map(OptionKey::word),
         "copy_on_select": imported.copy_on_select,
         "extended_palette": imported.extended_palette,
+        "padding": { "x": imported.padding_x, "y": imported.padding_y },
         "cursor": { "shape": imported.cursor_shape.map(CursorShapeSetting::word), "blink": imported.cursor_blink.map(CursorBlink::word), "blink_interval": imported.cursor_blink_interval },
         "keybinds": imported.keybinds_note,
         "skipped": imported.skipped.iter().map(|skipped| serde_json::json!({ "what": skipped.what, "why": skipped.why })).collect::<Vec<_>>(),
@@ -1823,3 +1845,5 @@ mod rex_text_tests;
 mod palette_tests;
 #[cfg(test)]
 mod windows_terminal_tests;
+#[cfg(test)]
+mod padding_tests;
