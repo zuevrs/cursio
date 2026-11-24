@@ -1067,14 +1067,14 @@ impl Workspace {
     fn peek_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(peek) = self.files.card.peek.as_ref() else { return };
         let modifiers = event.keystroke.modifiers;
-        // The two moves that another editor's diff puts on Alt are the moves that `[` and `n` make here: `⌥H` is the file before this one and `⌥F5` the next piece
-        // (b3617, b3618). Only with Alt alone held, and not while a comment is typed (the field has the keys then, and Alt is how some keyboards type).
+        // The moves that another editor's diff puts on Alt are the moves that `[` and `n` make here: `⌥H` is the file before this one, and `⌥F5` and `⌥J` the next
+        // piece (b3617, b3618, b3615). Only with Alt alone held, and not while a comment is typed (the field has the keys then, and Alt is how some keyboards type).
         if modifiers.alt && !(modifiers.platform || modifiers.control || modifiers.shift) && peek.writing.is_none() {
             let kit = peek.kit.is_some();
             match event.keystroke.key.as_str() {
                 "h" => self.peek_file(false, window, cx),
-                "f5" if kit => self.kit_hop(true, cx),
-                "f5" => self.peek_hop(true),
+                "f5" | "j" if kit => self.kit_hop(true, cx),
+                "f5" | "j" => self.peek_hop(true),
                 _ => return,
             }
             cx.stop_propagation();

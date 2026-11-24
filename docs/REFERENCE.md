@@ -537,7 +537,7 @@ Every key below can be changed in Settings, Keyboard (`⌘,`): press a key to re
 | Search the text of the files of the project (the one search, at `%`; words selected in the pane are typed for you) | ⇧⌘F |
 | Next and previous line that the search found | F4, ⇧F4 |
 | The pictures of the Thread, side by side | ⇧⌘' |
-| Find in the pane, in the change that is open over the panes, or in a Markdown file that is open as a page (Enter goes to the next place, Shift Enter to the one before it, Esc puts the bar away) | ⌘F |
+| Find in the pane, in the change that is open over the panes, or in the file that is open over them (a Markdown page, or the lines of a file, where ⌥C, ⌥W and ⌥R turn the three switches of the bar); Enter goes to the next place, Shift Enter to the one before it, Esc puts the bar away | ⌘F |
 | Next and previous match | ⌘G, ⇧⌘G |
 | Go to folder (a shell at its prompt, no find open in the pane: the folders to `cd` into are listed) | ⇧⌘G |
 | History | ⌘R |
@@ -585,7 +585,7 @@ Every key below can be changed in Settings, Keyboard (`⌘,`): press a key to re
 | Scroll down and up a few lines | ↓ or J, and ↑ or K |
 | Scroll down and up a page | Space or PageDown, and PageUp |
 | Go to the top and to the end | Home and End |
-| Next piece, and the one before it | N or ⌥F5, and P |
+| Next piece, and the one before it | N, ⌥F5 or ⌥J, and P |
 | Show twenty more lines on each side of the piece being read (also a line of the palette: Show more lines) | Z |
 | Show every stretch whole | ⇧Z |
 | Hide the lines that differ only in the whitespace at their start or end (a moved indent, another line end), and show them again; the change says how many are hidden | W |
@@ -595,7 +595,7 @@ Every key below can be changed in Settings, Keyboard (`⌘,`): press a key to re
 | Pick every line of the file that is open (as clicking its first number and the last one with Shift does), or of the change that is read (the bar under the head says how many); Esc lets them go | ⌘A |
 | Go to a line of the file that is open (a bar with a field opens under the head: Enter picks the line and brings it into view, Esc puts the bar away; also a line of the palette: Go to line) | ⌃G |
 
-The scroll keys, W, Z and ⇧Z are for the usual view of a change; the kit's viewer (`diff_kit`, a prototype) scrolls by its own keys. ⌥F5 and ⌥H need Alt alone: they are not read while a comment is being typed.
+The scroll keys, W, Z and ⇧Z are for the usual view of a change; the kit's viewer (`diff_kit`, a prototype) scrolls by its own keys. ⌥F5, ⌥J and ⌥H need Alt alone: they are not read while a comment is being typed.
 
 **Size and look**
 

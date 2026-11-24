@@ -134,7 +134,8 @@ fn a_page_shown_as_its_lines_and_a_text_have_no_bar_and_the_page_has_it_again_wh
     let opened = open(cx, &root, &[]);
     let (_, handle, _) = &opened;
 
-    // The Markdown file as the text it is written in, and a text: Command-F is left to what is behind.
+    // The Markdown file as the text it is written in, and a text: no bar of a page, and nothing said of one. Mended to the new fact (b3562): Command-F is not left to what is behind any
+    // more, the lines have a find of their own (`find.rs`), which says `preview lines find` and draws `preview-find-bar`, so neither is what this reads.
     let page = root.join("page.md");
     with(cx, &opened, |ws, window, cx| ws.preview_open(&page, window, cx));
     cx.simulate_keystrokes(*handle, "cmd-f");

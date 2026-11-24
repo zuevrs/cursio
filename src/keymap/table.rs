@@ -324,7 +324,9 @@ pub static ROWS: &[Row] = &[
     // the keyboard, and nothing in a pane that has no other form.
     row("switch-form", "Switch Thread and Terminal", Group::Panes, || Box::new(SwitchForm), &[at(WORKSPACE, &["ctrl-cmd-t"])]),
     row("ask-on-the-side", "Ask on the side", Group::GoTo, || Box::new(AskOnTheSide), &[at(WORKSPACE, &["cmd-;"])]),
-    // The walk of a review: `⌥⌘V` opens the next file of the Changes list that is not viewed (V for viewed, beside C for Changes).
+    // The walk of a review: `⌥⌘V` opens the next file of the Changes list that is not viewed (V for viewed, beside C for Changes). The way back, `Previous file`
+    // (b3595), has no key written here (its row is the one made for the palette's command, `commands.rs`, with no chord until a person gives it one): the key that would
+    // pair with this one, `⌥⇧⌘V`, is the Mac's Paste and Match Style.
     row("next-unviewed-file", "Next unviewed file", Group::GoTo, || Box::new(NextUnviewed), &[at(WORKSPACE, &["alt-cmd-v"])]),
     row("tab-1", "Go to tab 1", Group::Tabs, || Box::new(SelectTab(0)), &[at(WORKSPACE, &["cmd-1"])]),
     row("tab-2", "Go to tab 2", Group::Tabs, || Box::new(SelectTab(1)), &[at(WORKSPACE, &["cmd-2"])]),

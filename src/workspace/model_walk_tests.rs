@@ -296,7 +296,7 @@ fn part_of(command: Command) -> Part {
         CopyRemoteLink => Part::Out(THE_LINK_OF_A_FILE),
         // Git, GitHub, a project's state.
         NewTask | ArchiveTask | ClearBuildOutput | CleanUpBranches | Commit | Push | CreatePullRequest | StageAll | AskCommit | AskCommitPush | AskPullRequest
-        | AskReview | AskFixComments | AskConflicts | HandOffIssue | HandOffIssueHere | OpenRepository | SessionNote | ShowMoreLines | NextUnviewed | MarkAllViewed
+        | AskReview | AskFixComments | AskConflicts | HandOffIssue | HandOffIssueHere | OpenRepository | SessionNote | ShowMoreLines | NextUnviewed | PreviousFile | MarkAllViewed
         | ClearViewed | OpenFileAtRevision => Part::Out(GIT),
         // Another program, or a file outside the test's home (Quick Look hands the files of a screen to the system's panel, b3544).
         OpenScrollbackInEditor | OpenGuide | ReleaseNotes | OpenInCursor | OpenInZed | OpenInVsCode | OpenInEditor | InstallCommandLine

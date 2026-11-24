@@ -37,6 +37,7 @@ impl Workspace {
         let Some(tab) = self.tabs.get(self.active) else { return false };
         !self.peek_takes_find()
             && !self.page_find_is_open()
+            && !self.preview_find_is_open()
             && self.machine.is_none()
             && self.at_a_shell_prompt(tab.focused, cx)
             && self.panes.get(&tab.focused).is_some_and(|pane| pane.view.read(cx).find.is_none())
