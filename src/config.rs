@@ -3055,7 +3055,8 @@ pub struct RailConfig {
     pub outside: bool,
     /// Whether Ctrl-Opt-1 to Ctrl-Opt-9 open the card of the first nine tiles, from anywhere (a key is held only for a tile that is drawn).
     pub tile_keys: bool,
-    /// Whether the trackpad gives a soft tap when a pull of the rail comes to the point where it counts, and when the rail is pinned out or given back.
+    /// Whether the trackpad gives a soft tap when a pull of the rail comes to the point where it counts, when the rail is pinned out or given back, and when a pane divider that is
+    /// dragged takes the middle of its panes (b3438).
     pub haptics: bool,
     /// Whether a small plate comes out of the rail's rest for a few seconds when an agent finishes (`briefly`), or never.
     pub peeks: RailPeeks,
@@ -4948,6 +4949,9 @@ pub struct Config {
     pub ui_font: String,
     /// `always`, `hover` or `hidden`: when the head of a pane is drawn (`workspace/pane_head_shows.rs`; Rex Beta's `paneHeaderVisibility`). `hover` is the head as it always was.
     pub pane_head: PaneHeadShows,
+    /// Whether the buttons of a pane's head stay in sight, faint, while the pointer is elsewhere (`pane_buttons_at_rest`, b3452; Rex Beta draws them so). Off, the window as it always was:
+    /// they are clear until the pointer is on the head. It does nothing where `pane_head` is `hidden` (a head that is not drawn has none) or `always` (they are whole then).
+    pub pane_buttons_at_rest: bool,
     /// `normal` or `higher`: how far the words of the window stand from what is behind them (`theme::text_contrast`; the window's side is `workspace::look`).
     pub text_contrast: TextContrast,
     /// Whether the colours of the look the window wears are on the surfaces of the window itself (`tint_with_theme`, b3480; Rex Beta has a switch of the same name): on unless the file says off,
@@ -4976,6 +4980,9 @@ pub struct Config {
     /// How that line goes from one pane to the next (`focus_border_animation`): `none` moves it at once, as it always did; `fade` and `glide` take
     /// 0.18 s, and only where motion is wanted (`reduce_motion` takes them away).
     pub focus_border_animation: FocusBorderAnimation,
+    /// Whether that line has a rim light (`focus_border_sheen`, b3448): it goes from its colour at the top left corner of the pane to the same colour taken 30 per cent of the
+    /// way to white at the bottom right one. Off unless the file says on: the plain line that it always was.
+    pub focus_border_sheen: bool,
     /// Whether a pane gets the keyboard when the pointer moves over it, without a click (`focus_follows_mouse`: off unless the file says on).
     pub focus_follows_mouse: bool,
     /// `off`, `option` or `always`: whether a swipe of two fingers on the trackpad puts the list of the vertical tabs away and brings it back
@@ -5342,6 +5349,7 @@ impl Default for Config {
             pane_style: PaneStyle::Comfortable,
             ui_font: String::new(),
             pane_head: PaneHeadShows::Hover,
+            pane_buttons_at_rest: false,
             text_contrast: TextContrast::Normal,
             tint_with_theme: true,
             font_smoothing: FontSmoothing::System,
@@ -5353,6 +5361,7 @@ impl Default for Config {
             focus_border_color: FocusBorderColor::Default,
             focus_border_strength: FocusBorderStrength::Thin,
             focus_border_animation: FocusBorderAnimation::None,
+            focus_border_sheen: false,
             focus_follows_mouse: false,
             sidebar_swipe: SidebarSwipe::Off,
             trackpad_gestures: true,
@@ -6077,6 +6086,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # "Reveal pane head" of the palette brought it, until the command is run again.
 # pane_head = "hover"
 
+# Keep the buttons of a pane's head in sight, faint, while the pointer is elsewhere; they are whole under the pointer. Off, they are clear until
+# the pointer is on the head. It does nothing where pane_head is "hidden" or "always".
+# pane_buttons_at_rest = false
+
 # "normal" or "higher": how far the words of the window stand from what is behind them. Higher takes the main words
 # further towards white on a dark look and towards black on a light one, and the quiet and the faintest words to a
 # higher floor. The text of a pane is not this key's: terminal_min_contrast is its own.
@@ -6784,7 +6797,8 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # first nine tiles, in the order they are drawn, from anywhere; `tile_keys` turns
 # them off. Pull the rail away from the edge and let go past the point where the
 # trackpad taps, and it stays out when the pointer leaves; pull it again and it
-# goes back. `haptics` turns the taps off. At rest the rail is a thin sliver
+# goes back. `haptics` turns the taps off, and the one of a pane divider that you
+# drag to the middle of its panes with them. At rest the rail is a thin sliver
 # with one dot on it while an agent asks or has failed. When an agent finishes
 # or asks, a small plate with its tile and its name comes out of it for a few
 # seconds and goes back, and a click on it opens the card: `peeks` is "briefly"
@@ -7185,9 +7199,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # for as long as any agent is working in the window and for 20 seconds after the last one stops. The display is not kept awake, and
 # closing the lid still puts the Mac to sleep. Settings, Appearance has the same choice.
 # keep_awake = "off"
-# Make the panes of a tab even whenever one opens or closes: a row of three becomes a third each, not a half and two quarters. A pane that you
-# dragged to a size keeps it through a change of focus, a zoom or a move, and loses it only when a pane opens or closes in its tab. Off, the
-# shares are what a split gives, and Equalize panes (Control-Command-=) is the way to make them even. Settings, Terminal has the same switch.
+# Make the panes of a tab even whenever one opens or closes: a row of three becomes a third each, not a half and two quarters. A divider that you
+# dragged keeps its place through a change of focus, a zoom, a move and a pane that opens or closes (the panes beside it are still made even); a
+# double click on the divider and Equalize panes (Control-Command-=) let it go, and a restart forgets which were dragged. Off, the shares are what a
+# split gives, and Equalize panes is the way to make them even. Settings, Terminal has the same switch.
 # autobalance_panes = false
 # Fade the panes that do not have the keyboard, so that the one that does stands out without a line round it: "none" (as it is), "surface" (the
 # pane's frame, its head and the tone it stands on), "content" (what the program or the Thread shows) or "both". A pane that asks you for something
@@ -7205,6 +7220,8 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # How that line goes from one pane to the next: "none" (at once, as it always did), "fade" (it goes out at the old pane as it comes in at the new one) or
 # "glide" (it slides from one pane's box to the other's). A window that is set to reduce motion has none of the two.
 # focus_border_animation = "none"
+# Give that line a rim light: it goes from its colour at the top left corner of the pane to a lighter one at the bottom right.
+# focus_border_sheen = false
 # Give a pane the keyboard when the pointer moves over it, without a click. It never takes the keyboard from a text field, a menu, a sheet or the palette
 # (only from another pane), while a menu or a drag is open, while the window is not in front, or from a pane that asks you for something.
 # focus_follows_mouse = false
@@ -11314,3 +11331,11 @@ mod shell_icon_theme_tests;
 // `tab_icon_count` (b3483): how many pane icons a tab shows at the most, three unless the file says a number from one to five.
 #[cfg(test)]
 mod tab_icon_count_tests;
+
+// `focus_border_sheen` (b3448): the rim light of the line round the pane in front, off unless the file says true.
+#[cfg(test)]
+mod focus_sheen_keys_tests;
+
+// `pane_buttons_at_rest` (b3452): the tools of a pane's head kept in sight, faint, off unless the file says true.
+#[cfg(test)]
+mod pane_buttons_rest_keys_tests;

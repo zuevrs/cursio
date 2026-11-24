@@ -46,6 +46,17 @@ pub(super) enum LineDo {
     /// A line about the page that a Browser pane shows (the size of its text, Find, Select an element ...): the head's one `...` lists them ahead of the pane's own lines
     /// (`Workspace::page_menu_groups`).
     Page(super::browser_view::PageDo),
+    /// A line for the link or the path that was under the pointer where the right button was pressed (`link_lines`, b3453): the first group of the screen's menu.
+    Link(LinkDo),
+}
+
+/// What a line for a link or a path under the pointer does.
+#[derive(Clone, Debug)]
+pub(super) enum LinkDo {
+    /// The file that a path (or a `file:` address) names is shown in the system's file manager, selected.
+    Show(PathBuf),
+    /// The page that a web address names opens in the Browser of the window, in the tab it has for pages or a new one.
+    Preview(String),
 }
 
 /// A line of the menu of a pane.
@@ -128,6 +139,11 @@ pub(super) struct PaneFacts {
     /// "Mark as read" for an agent that finished or failed while nobody looked, "Mark as unread" for one that was looked at (`Workspace::read_line`, b3705): the head's, first
     /// in the lines that are of the session.
     pub read: Option<MenuLine>,
+    /// The lines for the link or the path under the pointer where the menu was asked for (`link_lines_at`); none where it was not on one, and in the head's menu, which is not
+    /// asked from a place on the screen.
+    pub link: Vec<MenuLine>,
+    /// "Close other panes" (b1618), the line after "Close pane": only where the pane has company in its tab, the floats counted.
+    pub close_others: Option<MenuLine>,
 }
 
 /// The lines of the menu of a pane: groups, with a line drawn between one and the next.
@@ -217,6 +233,12 @@ fn close_line(alone: bool) -> MenuLine {
     }
 }
 
+/// "Close other panes" (b1618, Rex Beta's `pane.close_others`): every other pane of the tab, the floats among them, is closed, with the asks that closing one pane has
+/// (`Workspace::close_other_panes`). It has no key of its own, and it is not red: the pane the menu is of stays.
+fn close_others_line() -> MenuLine {
+    MenuLine::pane(tr!("Close other panes"), "close-others", "", PaneDo::CloseOthers).with_icon(assets::CLOSE)
+}
+
 /// "Open scrollback in editor", the screen of a Terminal read as a file. Where this Mac has no editor (`listed` is false) the line is there,
 /// greyed, and says what is missing.
 fn scrollback_line(listed: bool) -> MenuLine {
@@ -227,16 +249,37 @@ fn scrollback_line(listed: bool) -> MenuLine {
     }
 }
 
-/// The lines of the menu `kind` of a pane, in the order of one list for both: the text (Copy and Ask agent while something is selected,
+/// The lines for a link or a path under the pointer (b3453; Rex Beta lists `Show in Finder` for a path and `Preview` for a link first in the menu of a pane): `Show in Finder` (`Show
+/// in Explorer` on a PC) for a path that names a file that is there, or a `file:` address of one, and `Preview` for a web address, which opens the page in the Browser of the window
+/// and not in the person's own browser. A mail address, an FTP address and a link that starts a program have no line here: the system has its own door for those, and the Browser
+/// shows none of them.
+pub(super) fn link_lines(link: &crate::links::Link) -> Vec<MenuLine> {
+    let file = link.file.as_ref().map(|file| file.path.clone()).or_else(|| crate::links::local_file(&link.uri));
+    if let Some(path) = file {
+        let label = tr!(crate::os_words::file_words(tr_const!("Show in Finder")));
+        return vec![MenuLine::new(label, "link-show", "", LineDo::Link(LinkDo::Show(path))).with_icon(assets::FOLDER_OPEN)];
+    }
+    if crate::links::apps::is_web(&link.uri) {
+        return vec![MenuLine::new(tr!("Preview"), "link-preview", "", LineDo::Link(LinkDo::Preview(link.uri.clone()))).with_icon(assets::GLOBE)];
+    }
+    Vec::new()
+}
+
+/// The lines of the menu `kind` of a pane, in the order of one list for both: the link or the path under the pointer, for the screen's menu only (Show in Finder for a
+/// path, Preview for a web address: b3453) | the text (Copy and Ask agent while something is selected,
 /// Paste, Select all) | the pane (Split right, Split down, Picture in picture or Return to split, New floating pane, Zoom, Move to) | the screen of a
-/// Terminal (Find, Open scrollback in editor, Clear screen, Restart shell) | Close pane at the very end. The menu of the head has all of that, and
+/// Terminal (Find, Open scrollback in editor, Clear screen, Restart shell) | Close pane and, where the pane has company, Close other panes at the very end. The menu of the head has all of that, and
 /// between the screen's lines and Close what the head alone has: Break pane out, what its head had no room for, Mark as read or as unread (b3705), what carries its session
-/// on and what is said to managers. Nothing is only in the right button's menu, and a Thread keeps the lines that apply to it. None of the bar's lines is in it: where a
+/// on and what is said to managers. Nothing is only in the right button's menu but the lines for a link under the pointer, and a Thread keeps the lines that apply to it. None of the bar's lines is in it: where a
 /// head carries them (`Workspace::window_groups_of`), its `bar-more` opens them as a menu of their own.
 pub(super) fn pane_menu_lines(kind: PaneMenuKind, facts: PaneFacts) -> PaneMenuLines {
-    let PaneFacts { shows_chat, selected, taker, zoom, float, new_float, tabs, break_out, head, carry, managers, scrollback, close, restart, read } = facts;
+    let PaneFacts { shows_chat, selected, taker, zoom, float, new_float, tabs, break_out, head, carry, managers, scrollback, close, restart, read, link, close_others } = facts;
     let move_to = || (!tabs.is_empty()).then(|| MenuLine::new("Move to\u{2026}", "move", "", LineDo::Tabs).with_icon(assets::SWAP));
     let mut groups = screen_groups(shows_chat, selected, taker);
+    // What the right button is on stands first: the link or the path of the screen's text that is under it (`link_lines`), a group of its own.
+    if kind == PaneMenuKind::Screen {
+        groups.insert(0, link);
+    }
     groups.push(split_lines().into_iter().chain(float).chain(new_float).chain(zoom).chain(move_to()).collect());
     if !shows_chat {
         groups.push(screen_lines(scrollback, restart));
@@ -257,7 +300,7 @@ pub(super) fn pane_menu_lines(kind: PaneMenuKind, facts: PaneFacts) -> PaneMenuL
         groups.push(pane_group);
         groups.push(session_group);
     }
-    groups.push(close.into_iter().collect());
+    groups.push(close.into_iter().chain(close_others).collect());
     PaneMenuLines { groups: groups.into_iter().filter(|group| !group.is_empty()).collect() }
 }
 
@@ -362,8 +405,10 @@ impl Workspace {
         let selected = self.selected_in(id, cx).is_some();
         let moves = self.move_lines(id, cx);
         // The pane that is all its tab has takes the tab with it when it is closed: the line says so.
-        let alone = self.tab_of_pane(id).and_then(|ix| self.tabs.get(ix)).is_some_and(|tab| self.float.panes(tab).len() == 1);
-        let close = close_line(alone);
+        let in_tab = self.tab_of_pane(id).and_then(|ix| self.tabs.get(ix)).map(|tab| self.float.panes(tab).len());
+        let close = close_line(in_tab == Some(1));
+        // A pane with company has the line that closes the others, which a pane that is all its tab has no use for.
+        let close_others = in_tab.filter(|panes| *panes > 1).map(|_| close_others_line());
         // A Thread has no screen to read as a file.
         let scrollback = (!shows_chat).then(|| scrollback_line(self.scrollback_door_listed(id, &crate::editor::found())));
         let restart = (!shows_chat).then(|| restart_line(self.restart_not_now(id, cx)));
@@ -422,6 +467,9 @@ impl Workspace {
             close: Some(close),
             restart: drawn(restart),
             read: if kind == PaneMenuKind::Head { self.read_line(id, cx) } else { None },
+            // What is under the pointer is known where the menu is asked for (`link_lines_at`), not for a pane.
+            link: Vec::new(),
+            close_others,
         }
     }
 
@@ -430,9 +478,34 @@ impl Workspace {
     fn open_menu_of_pane(&mut self, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, kind: PaneMenuKind, window: &mut Window, cx: &mut Context<Self>) {
         self.note_focus(id, cx);
         let is_page = self.panes.get(&id).is_some_and(|pane| pane.page);
-        let mut menu = if self.is_browser_pane(id) || is_page { self.browser_menu_lines(id, cx) } else { pane_menu_lines(kind, self.pane_facts(id, kind, cx)) };
+        let mut menu = if self.is_browser_pane(id) || is_page {
+            self.browser_menu_lines(id, cx)
+        } else {
+            pane_menu_lines(kind, PaneFacts { link: self.link_lines_at(id, at, kind, cx), ..self.pane_facts(id, kind, cx) })
+        };
         self.hold_the_words(id, &mut menu, cx);
         self.open_menu_lines(id, at, menu, window, cx);
+    }
+
+    /// The lines for the link or the path under `at`, the point of the window where the right button was pressed on the screen of `id` (`link_lines`): none in the head's menu, which
+    /// is not asked from a place on the screen, none in a Thread, whose links are its own, and none where the pointer is on neither.
+    fn link_lines_at(&self, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, kind: PaneMenuKind, cx: &gpui_kit::App) -> Vec<MenuLine> {
+        let Some(pane) = self.panes.get(&id).filter(|pane| kind == PaneMenuKind::Screen && !pane.shows_chat()) else {
+            return Vec::new();
+        };
+        pane.view.read(cx).link_under(at, cx).map_or_else(Vec::new, |link| link_lines(&link))
+    }
+
+    /// Does what a line for a link or a path says, the menu being put away: shows the file in the system's file manager, or opens the page in the Browser of the window (the door that
+    /// a web link goes in when the setting `Open web links in` says Cursio: `TerminalViewEvent::OpenWebLink`).
+    fn link_do(&mut self, what: LinkDo, window: &mut Window, cx: &mut Context<Self>) {
+        match what {
+            LinkDo::Show(path) => files::open(&path, files::Open::Show),
+            LinkDo::Preview(page) => {
+                self.browser_open_url(&page, window, cx);
+                self.touch(cx);
+            }
+        }
     }
 
     /// The words that are selected in a pane, which Copy, Ask agent and the key that asks work on: what the bar over a Thread's selection holds while the pane shows a Thread, else
@@ -468,13 +541,13 @@ impl Workspace {
     pub(super) fn browser_menu_lines(&self, id: PaneId, cx: &gpui_kit::App) -> PaneMenuLines {
         let moves = self.move_lines(id, cx);
         let move_to = (!moves.tabs.is_empty()).then(|| MenuLine::new("Move to\u{2026}", "move", "", LineDo::Tabs).with_icon(assets::SWAP));
-        let alone = self.tab_of_pane(id).and_then(|ix| self.tabs.get(ix)).is_some_and(|tab| self.float.panes(tab).len() == 1);
+        let in_tab = self.tab_of_pane(id).and_then(|ix| self.tabs.get(ix)).map(|tab| self.float.panes(tab).len());
         // The head of a Browser pane has ONE `...`: the page's lines come first, then a rule, then the pane's.
         let mut groups = if self.is_browser_pane(id) { self.page_menu_groups() } else { Vec::new() };
         groups.extend([
             split_lines().into_iter().chain(moves.zoom).chain(move_to).collect::<Vec<_>>(),
             moves.break_out.into_iter().collect(),
-            vec![close_line(alone)],
+            std::iter::once(close_line(in_tab == Some(1))).chain(in_tab.filter(|panes| *panes > 1).map(|_| close_others_line())).collect(),
         ]);
         PaneMenuLines { groups: groups.into_iter().filter(|group| !group.is_empty()).collect() }
     }
@@ -653,6 +726,10 @@ impl Workspace {
                 self.close_pane_menu(window, cx);
                 self.page_menu_do(what, window, cx);
             }
+            LineDo::Link(what) => {
+                self.close_pane_menu(window, cx);
+                self.link_do(what, window, cx);
+            }
         }
     }
 
@@ -716,6 +793,8 @@ impl Workspace {
             // What the person says of the agent of a pane that they are not in: the keyboard stays where it is.
             PaneDo::MarkRead => self.mark_pane_read(pane, cx),
             PaneDo::MarkUnread => self.mark_pane_unread(pane, cx),
+            // The others of the tab are closed after the asks that closing a pane has (`tab_ops.rs`); this pane stays and keeps the keyboard.
+            PaneDo::CloseOthers => self.close_other_panes(pane, window, cx),
         }
         cx.notify();
     }
@@ -1220,6 +1299,8 @@ mod tests {
             close: Some(super::close_line(false)),
             restart: Some(super::restart_line(None)),
             read: None,
+            link: Vec::new(),
+            close_others: None,
         }
     }
 
@@ -1245,6 +1326,8 @@ mod tests {
             close: Some(super::close_line(false)),
             restart: None,
             read: None,
+            link: Vec::new(),
+            close_others: None,
         }
     }
 

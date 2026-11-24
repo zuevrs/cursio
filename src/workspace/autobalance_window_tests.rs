@@ -1,6 +1,6 @@
 //! Autobalance in a window (`autobalance.rs`, item t1 of `build107_rex_p1a_panes_focus_and_fade`): the shares that panes have after a pane opens or
-//! closes with the setting on and off, that a size a divider was dragged to is kept through a change of focus and goes only with the next pane that
-//! opens or closes, and that a pane that closes while a divider is held does not leave the drag on a split that has changed.
+//! closes with the setting on and off, that a size a divider was dragged to is kept through a change of focus and through a pane that opens or closes
+//! (b3441: it goes only with Equalize panes), and that a pane that closes while a divider is held does not leave the drag on a split that has changed.
 //! GPUI's test window; the panes are stand-ins that the server does not know (nothing is spawned). The divider is held and moved by the pointer's
 //! own events, and a split and a close go where the key, the menu and the palette go (`Workspace::split`, `request_close_pane`).
 
@@ -152,8 +152,10 @@ fn a_pane_that_closes_gives_the_others_even_shares(cx: &mut TestAppContext) {
     assert!(sizes.len() == 2 && spread(&sizes) <= even_to(sizes.len()), "two panes are half each: {sizes:?}");
 }
 
+// b3441 mends the pin of the old test of this name (`..._and_goes_with_the_next_close`), which said that the next pane to close evens a divider that was dragged:
+// the divider that a hand placed now stays through it, and Equalize panes is what lets it go.
 #[gpui_kit::test]
-fn a_size_that_was_dragged_is_kept_through_a_change_of_focus_and_goes_with_the_next_close(cx: &mut TestAppContext) {
+fn a_size_that_was_dragged_is_kept_through_a_change_of_focus_and_a_pane_that_closes_and_goes_with_equalize(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, true, &[A]);
     split(cx, handle, &view, Axis::Columns);
     split(cx, handle, &view, Axis::Columns);
@@ -172,10 +174,38 @@ fn a_size_that_was_dragged_is_kept_through_a_change_of_focus_and_goes_with_the_n
     click_head(cx, handle, first);
     assert_eq!(focused(cx, &view), first);
     assert_eq!(widths(cx, &view), dragged, "a change of focus does not undo the size that was dragged");
-    // A pane that closes does.
+    // A pane that closes does not either: the first divider is the one that was dragged, and it stays where it was put.
     close(cx, handle, &view, pane);
     let sizes = widths(cx, &view);
-    assert!(sizes.len() == 2 && spread(&sizes) <= even_to(sizes.len()), "the panes that are left are even again: {sizes:?}");
+    assert_eq!(sizes.len(), 2);
+    assert_eq!(sizes[0], dragged[0], "the first pane is as wide as the hand left it: {sizes:?} after {dragged:?}");
+    // Equalize panes is what lets it go.
+    let equalize = |cx: &mut TestAppContext| {
+        cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.run_command(Command::EqualizePanes, window, cx))).expect("the window is open");
+        cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+    };
+    equalize(cx);
+    let sizes = widths(cx, &view);
+    assert!(spread(&sizes) <= even_to(sizes.len()), "the two panes are even again: {sizes:?}");
+}
+
+#[gpui_kit::test]
+fn a_pane_that_opens_leaves_a_dragged_divider_where_it_was_and_evens_the_panes_beside_it(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = open(cx, true, &[A]);
+    split(cx, handle, &view, Axis::Columns);
+    split(cx, handle, &view, Axis::Columns);
+    let from = divider(cx, &view);
+    press(cx, handle, from);
+    drag_to(cx, handle, (from.0 + 120.0, from.1));
+    release(cx, handle, (from.0 + 120.0, from.1));
+    let dragged = widths(cx, &view);
+    // A fourth pane opens, beside the last one: it does not take the dragged divider with it.
+    split(cx, handle, &view, Axis::Columns);
+    let sizes = widths(cx, &view);
+    assert_eq!(sizes.len(), 4);
+    assert_eq!(sizes[0], dragged[0], "the first pane stays as wide as the hand made it: {sizes:?} after {dragged:?}");
+    // The three that are on the other side of it are even among themselves, with a point for each of the splits that rounds its share.
+    assert!(spread(&sizes[1..]) <= even_to(3) + 1.0, "the other three are a third each of what is left: {sizes:?}");
 }
 
 #[gpui_kit::test]

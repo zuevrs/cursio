@@ -4,7 +4,7 @@
 use super::*;
 
 fn split(axis: Axis, first: Node, second: Node) -> Node {
-    Node::Split { axis, ratio: 0.5, first: Box::new(first), second: Box::new(second) }
+    Node::Split { axis, ratio: 0.5, placed: false, first: Box::new(first), second: Box::new(second) }
 }
 
 fn leaf(id: PaneId) -> Node {

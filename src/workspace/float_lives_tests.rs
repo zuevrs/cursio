@@ -77,7 +77,7 @@ fn a_second_window_on_the_same_server_draws_the_same_floats(cx: &mut TestAppCont
     // second window attaches to them and puts the float where it was.
     let live: Vec<PaneInfo> = [1, 2, 3].iter().map(|id| PaneInfo { pid: id + 100, cwd: Some("/tmp".to_string()), ..pane_info_for_test(*id) }).collect();
     let session = Session::from_panes_for_test(42, live);
-    let tiled = Node::Split { axis: Axis::Columns, ratio: 0.5, first: Box::new(Node::Leaf(1)), second: Box::new(Node::Leaf(3)) };
+    let tiled = Node::Split { axis: Axis::Columns, ratio: 0.5, placed: false, first: Box::new(Node::Leaf(1)), second: Box::new(Node::Leaf(3)) };
     let state = State {
         server_id: 42,
         tabs: vec![TabState {

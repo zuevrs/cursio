@@ -76,6 +76,8 @@ fn the_menu_of_a_thread_has_no_select_all() {
             close: Some(line("close")),
             restart: (!shows_chat).then(|| line("restart")),
             read: None,
+            link: Vec::new(),
+            close_others: None,
         };
         let menu = pane_menu_lines(kind, facts);
         assert_eq!(menu.keys(), expected, "shows_chat={shows_chat} selected={selected} kind={kind:?}");

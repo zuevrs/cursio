@@ -542,6 +542,7 @@ mod tests {
                 root: Node::Split {
                     axis: Axis::Columns,
                     ratio: 0.5,
+                    placed: false,
                     first: Box::new(Node::Leaf(1)),
                     second: Box::new(Node::Leaf(2)),
                 },

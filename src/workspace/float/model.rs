@@ -442,8 +442,8 @@ mod tests {
 
     #[test]
     fn where_a_pane_stood_is_the_pane_it_touched_and_its_side() {
-        let columns = |a: Node, b: Node| Node::Split { axis: Axis::Columns, ratio: 0.5, first: Box::new(a), second: Box::new(b) };
-        let rows = |a: Node, b: Node| Node::Split { axis: Axis::Rows, ratio: 0.5, first: Box::new(a), second: Box::new(b) };
+        let columns = |a: Node, b: Node| Node::Split { axis: Axis::Columns, ratio: 0.5, placed: false, first: Box::new(a), second: Box::new(b) };
+        let rows = |a: Node, b: Node| Node::Split { axis: Axis::Rows, ratio: 0.5, placed: false, first: Box::new(a), second: Box::new(b) };
         let leaf = Node::Leaf;
         assert_eq!(home_of(&leaf(1), 1), None);
         assert_eq!(home_of(&columns(leaf(1), leaf(2)), 2), Some((1, Direction::Right)));

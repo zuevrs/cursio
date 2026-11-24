@@ -113,7 +113,7 @@ pub(super) fn open_scene(
                 };
                 tab_of(&mut ws, panes, "shell", window, cx);
                 if scene.panes == Panes::Stacked {
-                    ws.tabs[0].root = Node::Split { axis: Axis::Rows, ratio: 0.5, first: Box::new(Node::Leaf(1)), second: Box::new(Node::Leaf(2)) };
+                    ws.tabs[0].root = Node::Split { axis: Axis::Rows, ratio: 0.5, placed: false, first: Box::new(Node::Leaf(1)), second: Box::new(Node::Leaf(2)) };
                 }
                 ws.active = 0;
                 ws.files.sessions.open = scene.sessions;

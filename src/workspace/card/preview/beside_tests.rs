@@ -34,6 +34,7 @@ fn stacked(ids: &[PaneId]) -> Node {
         [first, rest @ ..] => Node::Split {
             axis: Axis::Rows,
             ratio: 1.0 / ids.len() as f32,
+            placed: false,
             first: Box::new(Node::Leaf(*first)),
             second: Box::new(stacked(rest)),
         },

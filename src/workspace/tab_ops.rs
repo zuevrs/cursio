@@ -118,6 +118,12 @@ fn bulk_confirm_key(keep: u64, after_only: bool) -> u64 {
     keep | (1_u64 << 61) | ((after_only as u64) << 60)
 }
 
+/// The key under which the ask of `Close other panes` waits for its second press: the pane that is kept, with a bit of its own (59), so that it is not the ask of closing that
+/// pane, of the tab that it is in or of the tabs that `close_tabs_but` closes.
+fn others_confirm_key(keep: PaneId) -> u64 {
+    u64::from(keep) | (1_u64 << 59)
+}
+
 const QUIT_CONFIRM_KEY: u64 = 1_u64 << 63;
 
 /// What `Opt-Cmd-Q` (`QuitAndEndSessions`) asks first when `alive` panes hold something that ending the sessions would stop (`Workspace::alive_in`).
@@ -460,6 +466,48 @@ impl Workspace {
         self.drop_pane(id, cx);
         if let Some(session) = &kept {
             self.forget_kept(session, cx);
+        }
+        self.focus_current(window, cx);
+        self.touch(cx);
+        cx.notify();
+    }
+
+    /// `Close other panes` (b1618, Rex Beta's `pane.close_others`): every pane of the tab that holds `keep`, the floats among them, is closed but `keep`, as `close_tabs_but` closes
+    /// the tabs. The pane that stays is never asked about. Where an agent works or waits for an answer in a pane that would go, or in one that such a pane started, or a program runs
+    /// in front of a shell that the person asked to be told about (`ask_first.rs`), the first press says so and closes nothing, and the same press again, once the question could
+    /// be read, closes them (`closing_asks_with_children`: the same words and the same wait as closing one pane). The floats go first, so that the pane that docks beside the last
+    /// tiled one that leaves, when `keep` is a float, is `keep`.
+    pub(super) fn close_other_panes(&mut self, keep: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ix) = self.tabs.iter().position(|tab| self.float.holds(tab, keep)) else {
+            return;
+        };
+        let tab_id = self.tabs[ix].id;
+        let doomed: Vec<PaneId> = self.float.panes(&self.tabs[ix]).into_iter().filter(|pane| *pane != keep).collect();
+        if doomed.is_empty() {
+            self.say_here(tr!("There is no other pane to close").to_string(), true, cx);
+            return;
+        }
+        let busy = self.busy_in(&doomed, cx);
+        // What the doomed started and that stays is asked about as it is for one pane, but `keep` is not one of them: it stays, whoever started it.
+        let mut children: Vec<PaneId> =
+            doomed.iter().flat_map(|&id| self.session.children_of(id)).filter(|child| *child != keep && !doomed.contains(child)).collect();
+        children.sort_unstable();
+        children.dedup();
+        let started_busy: Vec<Busy> = self.busy_in(&children, cx).into_iter().map(|(state, _)| state).collect();
+        let borrowed: Vec<(Busy, &str)> = busy.iter().map(|(state, who)| (*state, who.as_str())).collect();
+        if let Some(words) = closing_asks_with_children(Held::Free, doomed.len() + 1, &borrowed, &started_busy).or_else(|| self.running_asks(&doomed, cx)) {
+            if !self.closing_pinned.press(others_confirm_key(keep), Instant::now(), false) {
+                self.say_here(words, false, cx);
+                return;
+            }
+            self.closing_pinned.forget();
+        }
+        let (floats, tiled): (Vec<PaneId>, Vec<PaneId>) = doomed.into_iter().partition(|pane| self.float.get(tab_id, *pane).is_some());
+        for id in floats.into_iter().chain(tiled) {
+            self.close_pane_by_id(id, window, cx);
+        }
+        if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == tab_id) {
+            tab.focused = keep;
         }
         self.focus_current(window, cx);
         self.touch(cx);
@@ -1182,9 +1230,19 @@ impl Workspace {
         };
         // Near the middle of its room a divider takes the middle, and keeps it a little farther out (`pane_divider.rs`).
         let (ratio, at_middle) = pane_divider::dragged(drag.parent, drag.axis, f32::from(along), drag.at_middle);
-        let path = drag.path.clone();
+        let (path, held_before) = (drag.path.clone(), drag.at_middle);
+        // The move that takes it there, and moves it there, is one soft tap of the trackpad, where the rail's switch for the taps allows it (b3438, `pane_divider::takes_the_middle`).
+        let before = self.tabs.get(self.active).and_then(|tab| tab.root.ratio_at(&path)).unwrap_or(ratio);
+        let tap = pane_divider::takes_the_middle(held_before, at_middle, before, ratio) && self.config.rail.haptics;
         if let Some(drag) = &mut self.drag {
             drag.at_middle = at_middle;
+            drag.taps += u32::from(tap);
+        }
+        #[cfg(target_os = "macos")]
+        {
+            if tap {
+                crate::macos::tap();
+            }
         }
         if let Some(tab) = self.tabs.get_mut(self.active) {
             tab.root.set_ratio(&path, ratio);

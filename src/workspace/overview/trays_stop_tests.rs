@@ -64,7 +64,7 @@ fn split_beside(ws: &mut Workspace, tab: usize, info: &PaneInfo, window: &mut Wi
         pane.attention = false;
     }
     let root = std::mem::replace(&mut ws.tabs[tab].root, Node::Leaf(beside));
-    ws.tabs[tab].root = Node::Split { axis: Axis::Columns, ratio: 0.5, first: Box::new(root), second: Box::new(Node::Leaf(beside)) };
+    ws.tabs[tab].root = Node::Split { axis: Axis::Columns, ratio: 0.5, placed: false, first: Box::new(root), second: Box::new(Node::Leaf(beside)) };
     beside
 }
 

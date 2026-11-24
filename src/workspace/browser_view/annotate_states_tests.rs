@@ -191,7 +191,7 @@ fn the_button_follows_the_real_state_a_thread_that_goes_changes_the_words_and_a_
     cx.update(|cx| {
         view.update(cx, |ws, cx| {
             let tab = ws.active;
-            ws.tabs[tab].root = Node::Split { axis: Axis::Columns, ratio: 0.5, first: Box::new(Node::Leaf(7740)), second: Box::new(Node::Leaf(7742)) };
+            ws.tabs[tab].root = Node::Split { axis: Axis::Columns, ratio: 0.5, placed: false, first: Box::new(Node::Leaf(7740)), second: Box::new(Node::Leaf(7742)) };
             cx.notify();
         })
     });

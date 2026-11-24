@@ -478,6 +478,8 @@ pub enum Pick {
     PaneStyle(config::PaneStyle),
     /// When the head of a pane is drawn (`pane_head`).
     PaneHead(config::PaneHeadShows),
+    /// Whether the buttons of a pane's head stay in sight, faint, while the pointer is elsewhere (`pane_buttons_at_rest`).
+    PaneButtonsAtRest(bool),
     /// What stands behind the room of an empty Thread (`thread_background`): one of the five (the field of glyphs, the plain ground, Aurora, the dot grid, Dusk) or the key of a plugin's scene.
     ThreadBackground(config::ThreadBackground),
     /// Which buttons of the bar over the panes are hidden (`bar_buttons_hidden`): the ids as `chrome_buttons::Hidden::written` says them; `None`
@@ -514,6 +516,8 @@ pub enum Pick {
     FocusBorderStrength(crate::config::FocusBorderStrength),
     /// How that line goes from one pane to the next (`focus_border_animation`).
     FocusBorderAnimation(crate::config::FocusBorderAnimation),
+    /// Whether that line has a rim light (`focus_border_sheen`).
+    FocusBorderSheen(bool),
     /// Whether a pane gets the keyboard when the pointer moves over it (`focus_follows_mouse`).
     FocusFollowsMouse(bool),
     /// What a new tab opens (`new_tab`: a Thread unless the file says `terminal`; the row `New tab opens` of the General page).
@@ -1111,6 +1115,7 @@ impl Pick {
             Pick::TerminalCommand(text) => one("", "terminal_command", Setting::Text(text.trim().to_string())),
             Pick::PaneStyle(style) => one("", "pane_style", Setting::Text(style.word().to_string())),
             Pick::PaneHead(mode) => one("", "pane_head", Setting::Text(mode.word().to_string())),
+            Pick::PaneButtonsAtRest(on) => one("", "pane_buttons_at_rest", Setting::Bool(*on)),
             Pick::ThreadBackground(setting) => one("", "thread_background", Setting::Text(setting.word().to_string())),
             Pick::BarButtons(Some(ids)) => one("", "bar_buttons_hidden", Setting::List(ids.clone())),
             Pick::BarButtons(None) => vec![Change::Unset { table: "", key: "bar_buttons_hidden" }],
@@ -1134,6 +1139,7 @@ impl Pick {
             Pick::FocusBorderColor(colour) => one("", "focus_border_color", Setting::Text(colour.word().to_string())),
             Pick::FocusBorderStrength(strength) => one("", "focus_border_strength", Setting::Text(strength.word().to_string())),
             Pick::FocusBorderAnimation(animation) => one("", "focus_border_animation", Setting::Text(animation.word().to_string())),
+            Pick::FocusBorderSheen(on) => one("", "focus_border_sheen", Setting::Bool(*on)),
             Pick::FocusFollowsMouse(on) => one("", "focus_follows_mouse", Setting::Bool(*on)),
             Pick::NewTab(opens) => one("", "new_tab", Setting::Text(opens.word().to_string())),
             Pick::ThreadCalls(calls) => one("", "thread_calls", Setting::Text(calls.word().to_string())),

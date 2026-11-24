@@ -524,7 +524,8 @@ fn the_menu_of_a_browser_pane_has_what_is_done_to_a_pane_and_nothing_of_a_screen
         for key in ["find", "clear", "open-scrollback", "restart", "copy", "paste", "ask"] {
             assert!(!keys.contains(&key), "{key} is the screen's and the page has none: {keys:?}");
         }
-        assert_eq!(keys.last(), Some(&"close"), "Close is the last line, as in every pane's menu");
+        // Mended to the new fact (b1618): this pane has company in its tab, so `Close other panes` follows Close pane, as it does in every pane's menu.
+        assert_eq!(keys.iter().rev().take(2).rev().copied().collect::<Vec<_>>(), ["close", "close-others"], "Close pane and Close other panes are the last lines, as in every pane's menu");
     });
     // The head opens it, as the head of every pane does, with the keyboard kept where it is.
     handle.update(cx, |_, window, cx| ws.update(cx, |ws, cx| ws.open_head_menu(browser, gpui_kit::point(gpui_kit::px(300.0), gpui_kit::px(200.0)), window, cx))).expect("the window is open");

@@ -98,11 +98,11 @@ mod tests {
     }
 
     fn columns(first: Node, second: Node) -> Node {
-        Node::Split { axis: Axis::Columns, ratio: 0.5, first: Box::new(first), second: Box::new(second) }
+        Node::Split { axis: Axis::Columns, ratio: 0.5, placed: false, first: Box::new(first), second: Box::new(second) }
     }
 
     fn rows(first: Node, second: Node) -> Node {
-        Node::Split { axis: Axis::Rows, ratio: 0.5, first: Box::new(first), second: Box::new(second) }
+        Node::Split { axis: Axis::Rows, ratio: 0.5, placed: false, first: Box::new(first), second: Box::new(second) }
     }
 
     /// Panes `width` x `height` wide where the window puts them (the gutter of 8 points from the left, under a bar of 44: design34 took Classic's rim of 12 to the Glass's 8).

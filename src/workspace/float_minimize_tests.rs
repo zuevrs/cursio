@@ -332,7 +332,7 @@ fn a_float_that_is_put_away_still_counts_among_the_three_a_tab_keeps(cx: &mut Te
 fn window_on_a_saved_float(cx: &mut TestAppContext, put_away: bool, focused: PaneId) -> Scene {
     let live: Vec<PaneInfo> = [1, 2, 3].iter().map(|id| PaneInfo { pid: id + 100, cwd: Some("/tmp".to_string()), ..pane_info_for_test(*id) }).collect();
     let session = Session::from_panes_for_test(43, live);
-    let tiled = Node::Split { axis: Axis::Columns, ratio: 0.5, first: Box::new(Node::Leaf(1)), second: Box::new(Node::Leaf(3)) };
+    let tiled = Node::Split { axis: Axis::Columns, ratio: 0.5, placed: false, first: Box::new(Node::Leaf(1)), second: Box::new(Node::Leaf(3)) };
     let state = State {
         server_id: 43,
         tabs: vec![TabState {
