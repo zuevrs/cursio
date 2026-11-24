@@ -28,7 +28,8 @@ fn a_key_that_walks_the_rows_of_the_group_turns_the_list_to_the_row_it_stops_at(
     let (_guard, handle, view) = window_of(cx, TabsLayout::Vertical, true, 30, sessions_of("walk", 60));
     cx.update(|cx| {
         view.update(cx, |ws, cx| {
-            ws.files.card.more = true;
+            // Mended to the new fact (b3722, the Sessions pack a part five): `more` is how many rows were asked for after the first ones, and every row is listed at `READ_ALL`.
+            ws.files.card.more = READ_ALL;
             cx.notify();
         })
     });
