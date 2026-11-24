@@ -743,8 +743,9 @@ impl Engine {
 
     /// The agent made a session of the one it was asked to fork. What was said in it is shown by going back to it (`session/load`) where
     /// the agent can, and where it cannot (or can only resume), the chat is up in it at once with nothing above: the agent has it all.
+    /// An answer whose id is empty names no session (an agent that finds nothing to fork may answer so): it is met as an answer with no id.
     fn fork_made(&mut self, result: Value, out: &mut Vec<Out>) {
-        let Some(made) = text(&result, "sessionId").map(str::to_string) else {
+        let Some(made) = text(&result, "sessionId").filter(|made| !made.is_empty()).map(str::to_string) else {
             // A side never begins another session in the fork's place: that one would not read only, and it would be told the Thread's words.
             if self.opts.side.is_none() && (self.fork_method == Some("unstable_forkSession") || self.opts.prompt.is_some()) {
                 let source = self.opts.fork.take().unwrap_or_default();
