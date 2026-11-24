@@ -100,12 +100,14 @@ impl Workspace {
             panel: self.panel_saved_for(tab.id),
         };
         let (list_sections, list_tabs) = self.list_saved();
+        // An agent that is out in a window of its own is saved as the tab it was (`agent_window.rs`).
+        let (tabs, active) = self.tabs_with_moved(self.tabs.iter().map(&tab_state).collect(), self.active, cx);
         State {
             version: 0,
             restoring: 0,
             server_id: self.session.server_id(),
-            active: self.active,
-            tabs: self.tabs.iter().map(&tab_state).collect(),
+            active,
+            tabs,
             appearance: self.appearance_chosen.then(|| self.kept_scheme().to_string()),
             font_size: ((self.font_size - self.default_font_size).abs() > f32::EPSILON)
                 .then_some(self.font_size),
@@ -231,7 +233,7 @@ impl Workspace {
     /// The layout and what it says as text, where that is not what was written last. None where the window keeps no layout, has no tab, or has
     /// nothing new to write.
     fn layout_to_save(&mut self, cx: &gpui_kit::App) -> Option<(State, String)> {
-        if !self.persist || self.tabs.is_empty() {
+        if !self.persist || (self.tabs.is_empty() && !self.has_moved_agents()) {
             return None;
         }
         // A project that was removed or renamed since the lock was set has no lock to write down.
@@ -944,7 +946,8 @@ impl Workspace {
     /// Lets the chip of this machine know how many panes here ask to be
     /// looked at.
     pub(super) fn report_attention(&mut self, cx: &mut Context<Self>) {
-        let attention = self.attention();
+        // The agents that are out in windows of their own are asked for a look here as in the tabs (`agent_window.rs`).
+        let attention = self.attention() + self.moved_attention(cx);
         if attention == self.reported_attention {
             return;
         }

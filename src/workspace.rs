@@ -1530,6 +1530,8 @@ mod bar_capsules_tests;
 pub(crate) mod agent_window;
 #[cfg(all(test, feature = "offscreen"))]
 mod agent_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod agent_window_move_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -2819,6 +2821,9 @@ pub struct Workspace {
     /// (`agent_window.rs`). None in every other window.
     #[cfg(test)]
     agent: Option<agent_window::Home>,
+    /// The agents of this window that are in windows of their own, each with the place its tab had (`agent_window.rs`): the layout file saves them as the tabs they were.
+    #[cfg(test)]
+    moved: Vec<agent_window::Seat>,
 }
 
 /// Where the commands that were run are: in the files of this Mac, or on the

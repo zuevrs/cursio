@@ -934,7 +934,8 @@ impl Workspace {
                 }
             }
         }
-        None
+        // An agent in a window of its own holds its session too (`agent_window.rs`).
+        self.moved_holder_of_session(wanted, cx)
     }
 
     /// The session that the program in `terminal` is in while it is at work: the one its agent said, or the one the pane was started to go back
