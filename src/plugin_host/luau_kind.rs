@@ -9,12 +9,13 @@
 //! no `run`, so its turn-on refuses the plugin by the lowest build the manifest names (`needs::turn_on_refusal`), in words that say which Cursio it needs; and this one refuses a manifest of the
 //! kind that does not name that build, so that no manifest it accepts can slip past an older one (the way `[[backgrounds]]` does it: `backgrounds`). Both are pinned in `luau_kind_tests`.
 //!
-//! Until an engine for the code is built in, a Luau plugin that is turned on stands `Failed`, and says so (`NO_ENGINE`): nothing of it is run, and nothing is started in its name.
+//! The code runs in a window (`luau_window`): a build that has no window to run it in, the session server of a computer that has none, lists a Luau plugin that is turned on as `Failed` and says so
+//! (`NO_ENGINE`), and nothing of it is run or started in its name.
 
 use super::*;
 
-/// What the plugin's card says while this build has no engine to run Luau code: the plugin is on and approved, and nothing of it can run.
-pub const NO_ENGINE: &str = "this Cursio has no engine for Luau code yet, so the plugin cannot run";
+/// What the plugin's card says in a build that has no engine to run Luau code (it has no window): the plugin is on and approved, and nothing of it can run here.
+pub const NO_ENGINE: &str = "this build of Cursio has no window to run Luau code in, so the plugin cannot run here";
 
 /// What a manifest of kind `luau` may say: no `run` and no `build` (it is code, not a program), and the Cursio that reads it named in `engines.cursio`. A manifest of another kind is not looked at.
 pub(super) fn check(manifest: &PluginManifest, raw: &str) -> Result<(), String> {

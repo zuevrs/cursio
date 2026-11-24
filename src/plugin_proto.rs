@@ -1272,6 +1272,11 @@ pub enum HostCall {
         place: String,
         data: Option<PlaceSpec>,
     },
+    /// `ui.input { title, placeholder, value, confirm, timeout }` and `ui.pick { ..., items, multiple, allow_other }` (b2918): the plugin asks the person and waits for the answer (`prompt`).
+    /// The two are one call with a list or none; the answer comes as the response to the request, a result or an error whose `code` is one of the six reasons.
+    UiPrompt {
+        spec: prompt::PromptSpec,
+    },
 }
 
 impl HostCall {
@@ -1483,6 +1488,8 @@ impl HostCall {
                 };
                 Ok(HostCall::UiPlaceSet { place, data })
             }
+            "ui.input" => Ok(HostCall::UiPrompt { spec: prompt::PromptSpec::read(false, params).map_err(|why| bad(&why))? }),
+            "ui.pick" => Ok(HostCall::UiPrompt { spec: prompt::PromptSpec::read(true, params).map_err(|why| bad(&why))? }),
             "ui.open" => {
                 let path_or_url = opt_str("path_or_url")
                     .or_else(|| opt_str("url"))
@@ -1879,6 +1886,8 @@ pub struct PlaceChip {
 }
 
 pub mod picture;
+
+pub mod prompt;
 
 #[cfg(test)]
 mod hostile_tests;

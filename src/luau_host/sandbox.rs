@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use mlua::{Error, Function, Lua, LuaOptions, StdLib, Value, Variadic, VmState};
 
 use super::convert::{self, DataCaps};
-use super::modules::{self, Folder};
+use super::modules::{self, Folder, Source};
 use super::vm_thread::failure;
 use super::{Failure, Limits, Native, Shared, Spec, locked, ui};
 
@@ -70,7 +70,11 @@ pub(super) struct Opened {
 
 /// Makes the VM of a plugin: libraries, limits, `require`, `print`, the natives, the node builders (`ui`), the cut-down globals and the sandbox.
 pub(super) fn open(spec: &Spec, shared: &Arc<Shared>, clock: &Rc<Clock>) -> Result<Opened, Failure> {
-    let folder = Folder::open(&spec.folder, spec.limits.source_bytes).map_err(Failure::Files)?;
+    // The code of a plugin that a window runs was read once and is served from memory; one that was not is read from its folder as a module is asked for.
+    let folder = match &spec.bundle {
+        Some(bundle) => Source::Bundle { bundle: bundle.clone(), most_bytes: spec.limits.source_bytes },
+        None => Source::Folder(Folder::open(&spec.folder, spec.limits.source_bytes).map_err(Failure::Files)?),
+    };
     folder.find(&spec.entry).map_err(Failure::Files)?;
     let lua = Lua::new_with(plugin_libs(), LuaOptions::new()).map_err(|error| failure(&error))?;
     lua.set_memory_limit(spec.limits.memory).map_err(|error| failure(&error))?;
@@ -130,6 +134,8 @@ fn install_print(lua: &Lua, shared: Arc<Shared>, limits: &Limits) -> mlua::Resul
         }
         if lines > 0 {
             log.push_back(line);
+            // Counted under the lock that the log is read under, so that a reader never sees a line without its count.
+            shared.printed.fetch_add(1, Ordering::SeqCst);
         }
         Ok(())
     })?;

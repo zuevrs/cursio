@@ -347,6 +347,10 @@ impl Workspace {
             // The marks are drawn again, as the shell has set (it does so before it tells the windows).
             cx.notify();
         }
+        if new.plugins.enabled != old.plugins.enabled {
+            // The plugins that are code run in this window: what this computer turned on is started, and what it turned off is stopped (b2711).
+            self.luau_follow();
+        }
         if new.this_mac_name != old.this_mac_name {
             // The heading of this Mac in the list of tabs is its name (`this_mac_label`): it is drawn again, and the Threads that say where they run
             // say it in the same word.

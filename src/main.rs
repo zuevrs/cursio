@@ -109,9 +109,12 @@ mod menu;
 mod osc;
 mod outside;
 // The Luau of the plugins that draw in the window: one VM for each plugin, on a thread of its own. The engine is in `gui` (the `luau` feature), not in the server.
-// `cursio plugin check` is what runs it (`plugin_check`); the window does not start a plugin with it yet, so what only the supervisor will call stands behind `cfg(test)` (`dead_rules`).
+// `cursio plugin check` runs it (`plugin_check`), and so does the window (`luau_window`).
 #[cfg(feature = "luau")]
 mod luau_host;
+// What the window runs of it: the code of this computer's own folders, read once and approved here, on a thread of its own (b2711).
+#[cfg(feature = "luau")]
+mod luau_window;
 mod plugin_build;
 mod plugin_check;
 mod plugin_cmd;

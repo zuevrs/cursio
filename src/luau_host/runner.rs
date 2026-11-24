@@ -78,12 +78,27 @@ pub struct Runner {
     /// A call was sent to the VM that runs now (`begin`) and its answer has not been settled. What a call comes to is counted against the VM it was sent to, so this is
     /// put out when that VM is dropped, whether by `stop`, by a start, or by a failure: an answer that comes after is told to whoever asked and counts for nothing.
     sent: bool,
+    /// How many VMs this runner has made: a caller that reads what the VM printed starts from the beginning when this is another number.
+    starts: u32,
 }
 
 impl Runner {
     /// A plugin that is not started. `make` gives the `Spec` of each start.
     pub fn new(budgets: Budgets, make: impl Fn() -> Spec + Send + 'static) -> Runner {
-        Runner { make: Box::new(make), budgets, strikes: Vec::new(), state: State::Off, sent: false }
+        Runner { make: Box::new(make), budgets, strikes: Vec::new(), state: State::Off, sent: false, starts: 0 }
+    }
+
+    /// How many VMs have been made for the plugin, the one that runs among them.
+    pub fn starts(&self) -> u32 {
+        self.starts
+    }
+
+    /// What the VM that runs has printed after the first `seen` lines, and how many it has printed in all (`Vm::printed_since`); nothing while there is no VM.
+    pub fn printed_since(&self, seen: usize) -> (Vec<String>, usize) {
+        match &self.state {
+            State::Running(vm) => vm.printed_since(seen),
+            _ => (Vec::new(), seen),
+        }
     }
 
     pub fn standing(&self) -> Standing {
@@ -156,6 +171,7 @@ impl Runner {
     fn start(&mut self, now: Instant) -> Result<(), Told> {
         self.state = State::Off;
         self.sent = false;
+        self.starts += 1;
         match Vm::start((self.make)()) {
             Ok(vm) => {
                 self.state = State::Running(vm);

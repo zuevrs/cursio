@@ -187,6 +187,11 @@ pub enum News {
     /// Who else is attached to the server (`Reply::Attached`): how many other windows, how many of those are away, and for how long the one that went away first has been, as of the
     /// moment the server told it (the window adds the time since from its own clock). Told after this window said that it is away or here (`Session::tell_away`) and whenever that changes.
     Attached { others: u32, away: u32, away_for: Option<Duration> },
+    /// A plugin asks the person a question (`Reply::PluginPrompt`, `ui.input` and `ui.pick`): the window draws it in the one search and answers with `Session::answer_plugin_prompt`. The server
+    /// tells a window that joins the question that is open, so it is not kept for a window that is not listening.
+    PluginPrompt { prompt: u64, plugin: String, spec: crate::plugin_proto::prompt::PromptSpec },
+    /// Question `prompt` is over for this window: another window answered it, it timed out or its plugin ended (`Reply::PluginPromptClosed`).
+    PluginPromptClosed(u64),
 }
 
 /// Whether an error from the server is about a plugin: the host starts its errors with a small word that says why, and the rest
@@ -856,6 +861,8 @@ struct Shared {
     plugin_places: Mutex<std::collections::BTreeMap<(String, String), crate::plugin_proto::PlaceChip>>,
     /// What this window last said of itself to the server (`Request::Away`: away or here), none until it has said: said again to a server that a mended link brings, which has forgotten it.
     away: Mutex<Option<bool>>,
+    /// Whether this window said that it draws the questions of plugins (`Request::PluginPrompts`): a new connection to the server says it again, for the server forgets a window with its connection.
+    prompts: AtomicBool,
     /// The presses of Bring back that the server has not answered, oldest first, each with the Manager, the helper's entry and when it was
     /// sent: the server answers a start in the order of the starts, and a window starts nothing else with `Launch`.
     backs: Mutex<std::collections::VecDeque<(u32, u64, Instant)>>,
@@ -1113,6 +1120,7 @@ impl Session {
             plugin_surfaces: Mutex::new(std::collections::BTreeMap::new()),
             plugin_places: Mutex::new(std::collections::BTreeMap::new()),
             away: Mutex::new(None),
+            prompts: AtomicBool::new(false),
             backs: Mutex::new(std::collections::VecDeque::new()),
             received: AtomicU64::new(0),
         });
@@ -1306,6 +1314,10 @@ impl Session {
     }
 
     pub fn request(&self, request: &Request) {
+        // A window that said it draws the questions of plugins says it again on every connection (`resume`), also when the server it met first could not be told.
+        if matches!(request, Request::PluginPrompts) {
+            self.shared.prompts.store(true, Ordering::Release);
+        }
         // A plugin request is for a server that said it hosts plugins; an older one would hang up on it (see `speaks_plugins`).
         if request.is_plugin() && !self.speaks_plugins() {
             return;
@@ -1424,6 +1436,7 @@ impl Session {
                 plugin_surfaces: Mutex::new(std::collections::BTreeMap::new()),
                 plugin_places: Mutex::new(std::collections::BTreeMap::new()),
                 away: Mutex::new(None),
+                prompts: AtomicBool::new(false),
                 backs: Mutex::new(std::collections::VecDeque::new()),
                 received: AtomicU64::new(0),
             }),
@@ -1573,6 +1586,12 @@ impl Session {
     /// Whether the server says that it reads the later request of this word (`Reply::Welcome::reads`), as it said when this window met it.
     pub fn serves(&self, word: &str) -> bool {
         lock(&self.shared.reads).iter().any(|said| said == word)
+    }
+
+    /// Whether this window said that it draws the questions of plugins (`Request::PluginPrompts`), whatever the server it met could be told: what a test reads.
+    #[cfg(test)]
+    pub fn draws_prompts(&self) -> bool {
+        self.shared.prompts.load(Ordering::Acquire)
     }
 
     /// The build of the server this window met, as its welcome said (`Reply::Welcome::build`; `crate::BUILD` is the one of this window). An update leaves the server and its panes
@@ -2404,6 +2423,10 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
     if plugins {
         let _ = writer.send(wire::control(&Request::PluginList));
     }
+    // A window that draws the questions of plugins is asked them again on the new connection, as the server forgot it with the old one: when the server says it asks.
+    if plugins && shared.prompts.load(Ordering::Acquire) && lock(&shared.reads).iter().any(|word| word == wire::READS_PLUGIN_PROMPTS) {
+        let _ = writer.send(wire::control(&Request::PluginPrompts));
+    }
     // Panes may have been started, from the command line, while nobody was
     // listening: this is how the window comes to hear of them.
     if same {
@@ -2690,6 +2713,8 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
             Outgoing::Reply(Reply::Attached { others, away, away_for_ms }) => {
                 bring_news(shared, News::Attached { others, away, away_for: away_for_ms.map(Duration::from_millis) });
             }
+            Outgoing::Reply(Reply::PluginPrompt { prompt, plugin, spec }) => bring_news(shared, News::PluginPrompt { prompt, plugin, spec }),
+            Outgoing::Reply(Reply::PluginPromptClosed { prompt }) => bring_news(shared, News::PluginPromptClosed(prompt)),
             Outgoing::Reply(Reply::PluginPlace { plugin, place, chip }) => {
                 // Kept while nothing listens, as the panels are: the server says what every place holds to a window that joins, at once.
                 let news_guard = lock(&shared.news);
@@ -3848,6 +3873,61 @@ mod tests {
         let mut late = session.news();
         assert!(matches!(news_within(&mut late, 1).as_slice(), [News::Plugins(list)] if list.len() == 1));
         assert_eq!(session.plugins().len(), 1);
+    }
+
+    #[test]
+    fn a_window_that_draws_the_questions_of_plugins_says_so_hears_them_and_says_it_again_on_every_connection() {
+        let server = fake(8);
+        // A fake says nothing of plugins until a test says it hosts them.
+        server.plugins.store(true, Ordering::SeqCst);
+        let session = server.session(Duration::from_secs(2));
+        assert!(!session.draws_prompts(), "a window says it only when it listens");
+        session.request(&Request::PluginPrompts);
+        assert!(session.draws_prompts());
+        let heard = server.heard_within(Duration::from_millis(600));
+        assert!(heard.contains(&Heard::Request(0, Request::PluginPrompts)), "{heard:?}");
+
+        // The question and the end of it reach the window as news.
+        let mut news = session.news();
+        let spec = crate::plugin_proto::prompt::PromptSpec { title: "Branch".into(), timeout: 300, ..Default::default() };
+        server.say(&Reply::PluginPrompt { prompt: 4, plugin: "stand".into(), spec: spec.clone() });
+        server.say(&Reply::PluginPromptClosed { prompt: 4 });
+        let told = news_within(&mut news, 2);
+        assert!(matches!(&told[0], News::PluginPrompt { prompt: 4, plugin, spec: got } if plugin == "stand" && *got == spec), "{told:?}");
+        assert!(matches!(told[1], News::PluginPromptClosed(4)), "{told:?}");
+
+        // What the window answers is sent to the server that asked.
+        session.request(&Request::PluginPromptAnswer { prompt: 4, answer: crate::plugin_proto::prompt::PromptAnswer::Cancelled });
+        let heard = server.heard_within(Duration::from_millis(600));
+        assert!(heard.contains(&Heard::Request(0, Request::PluginPromptAnswer { prompt: 4, answer: crate::plugin_proto::prompt::PromptAnswer::Cancelled })), "{heard:?}");
+
+        // The connection is cut and made again: the server forgot the window with the old one, so the window says it again by itself.
+        session.sever();
+        let heard = server.heard_within(Duration::from_secs(3));
+        assert!(heard.iter().any(|one| matches!(one, Heard::Request(number, Request::PluginPrompts) if *number > 0)), "{heard:?}");
+    }
+
+    #[test]
+    fn a_window_sends_nothing_of_the_questions_to_a_server_that_does_not_read_them_and_says_it_to_the_one_that_comes_later() {
+        let server = fake(9);
+        // A server that hosts plugins but is of a build before the words of the later requests (what `Fake` sends with `park` off).
+        server.plugins.store(true, Ordering::SeqCst);
+        server.park.store(false, Ordering::SeqCst);
+        let session = server.session(Duration::from_secs(2));
+        assert!(!session.serves(wire::READS_PLUGIN_PROMPTS));
+        session.request(&Request::PluginPrompts);
+        session.request(&Request::PluginPromptAnswer { prompt: 1, answer: crate::plugin_proto::prompt::PromptAnswer::Cancelled });
+        session.request(&Request::List);
+        let heard = server.heard_within(Duration::from_millis(600));
+        assert!(heard.contains(&Heard::Request(0, Request::List)), "{heard:?}");
+        assert!(!heard.iter().any(|one| matches!(one, Heard::Request(_, Request::PluginPrompts | Request::PluginPromptAnswer { .. }))), "an older server would hang up on what it cannot read: {heard:?}");
+        assert!(session.draws_prompts(), "the window still means to draw them, for a server that comes later");
+
+        // A server of this build comes up where it was: the first connection to it says it.
+        server.park.store(true, Ordering::SeqCst);
+        session.sever();
+        let heard = server.heard_within(Duration::from_secs(3));
+        assert!(heard.iter().any(|one| matches!(one, Heard::Request(number, Request::PluginPrompts) if *number > 0)), "{heard:?}");
     }
 
     /// What `plugins_first_gui.sh` found on r163 (b709): the server tells a window that joins what every panel of a plugin holds at once, which is before the

@@ -1,11 +1,16 @@
-//! What the engine does with a plugin of kind `luau` while this build has no engine for Luau code (b2707): a plugin that is on and approved
-//! stands `Failed` with words that say so, nothing is started in its name and nothing is tried again, and the approval of its files is the
-//! one that the other plugins have. Nothing here starts a program: the engine's states and effects are read.
+//! What the engine does with a plugin of kind `luau` (b2707): nothing is started in its name and nothing is tried again, and the approval of its files is the one that the other plugins have.
+//! A plugin that is on and approved is listed as running in a build that has the engine, because the window runs the code (b2711; it was `Failed` with `NO_ENGINE` in every build
+//! until then, and these lines were mended to the new fact), and as `Failed` with `NO_ENGINE` in a build that has none. Nothing here starts a program: the engine's states and effects are read.
 
 use super::luau_kind::NO_ENGINE;
 use super::*;
 use crate::plugin_proto::LUAU_SINCE;
 use crate::testkit::scratch::Scratch;
+
+/// What the slot of an approved Luau plugin says in this build: the window runs the code, so a build that has the engine lists it as running, and one that has none says why not.
+fn on() -> PluginStatus {
+    if cfg!(feature = "luau") { PluginStatus::Running } else { PluginStatus::Failed(NO_ENGINE.to_string()) }
+}
 
 /// A folder of plugins with one, `demo`, that is Luau code (`init.luau` and `lib/util.luau`), and the folder of Cursio's data beside it.
 struct World {
@@ -57,14 +62,14 @@ fn spawns(effects: &[EngineEffect]) -> usize {
 }
 
 #[test]
-fn a_luau_plugin_that_is_on_and_approved_says_that_no_engine_runs_it_and_starts_nothing() {
+fn a_luau_plugin_that_is_on_and_approved_is_listed_as_running_where_the_engine_is_and_starts_no_program() {
     let world = World::new("luau-slot-on");
     let (mut engine, mut approvals, t0) = (world.engine(), ApprovalStore::default(), Instant::now());
     world.approve(&mut approvals);
     assert!(approvals.plugins["demo"].run_sha256.is_some(), "the person's turning it on pins the Luau files that are there");
 
     let first = world.look(&mut engine, &approvals, true, t0);
-    assert_eq!(engine.slots["demo"].status, PluginStatus::Failed(NO_ENGINE.to_string()));
+    assert_eq!(engine.slots["demo"].status, on());
     assert_eq!(spawns(&first), 0, "no program is started for code: {first:?}");
     assert!(engine.slots["demo"].run_id.is_none() && engine.slots["demo"].restart_at.is_none(), "and none is waited for");
 
@@ -74,12 +79,12 @@ fn a_luau_plugin_that_is_on_and_approved_says_that_no_engine_runs_it_and_starts_
         assert_eq!(spawns(&again), 0, "{again:?}");
         let ticked = engine.tick(t0 + Duration::from_secs(seconds));
         assert_eq!(spawns(&ticked), 0, "{ticked:?}");
-        assert_eq!(engine.slots["demo"].status, PluginStatus::Failed(NO_ENGINE.to_string()));
+        assert_eq!(engine.slots["demo"].status, on());
     }
 
     let summary = engine.slots["demo"].summary();
     assert_eq!(summary.kind, PluginKind::Luau);
-    assert_eq!(summary.status, PluginStatus::Failed(NO_ENGINE.to_string()));
+    assert_eq!(summary.status, on());
 }
 
 #[test]
@@ -94,7 +99,7 @@ fn a_luau_plugin_that_is_off_or_not_approved_is_what_any_plugin_is() {
 
     world.approve(&mut approvals);
     world.look(&mut engine, &approvals, true, t0 + Duration::from_secs(2));
-    assert_eq!(engine.slots["demo"].status, PluginStatus::Failed(NO_ENGINE.to_string()));
+    assert_eq!(engine.slots["demo"].status, on());
     world.look(&mut engine, &approvals, false, t0 + Duration::from_secs(3));
     assert_eq!(engine.slots["demo"].status, PluginStatus::Off, "turned off again, it is off and not failed");
 }
@@ -105,7 +110,7 @@ fn a_luau_file_that_was_written_again_after_the_approval_needs_approval_as_a_cha
     let (mut engine, mut approvals, t0) = (world.engine(), ApprovalStore::default(), Instant::now());
     world.approve(&mut approvals);
     world.look(&mut engine, &approvals, true, t0);
-    assert_eq!(engine.slots["demo"].status, PluginStatus::Failed(NO_ENGINE.to_string()));
+    assert_eq!(engine.slots["demo"].status, on());
 
     std::fs::write(world.dir().join("lib/util.luau"), "return os").unwrap();
     world.look(&mut engine, &approvals, true, t0 + Duration::from_secs(1));
@@ -114,12 +119,12 @@ fn a_luau_file_that_was_written_again_after_the_approval_needs_approval_as_a_cha
     world.approve(&mut approvals);
     assert!(approvals.plugins["demo"].run_sha256.is_some());
     world.look(&mut engine, &approvals, true, t0 + Duration::from_secs(2));
-    assert_eq!(engine.slots["demo"].status, PluginStatus::Failed(NO_ENGINE.to_string()), "approved as it is now");
+    assert_eq!(engine.slots["demo"].status, on(), "approved as it is now");
 
     // A file that is no code is not what was approved, so it does not ask again.
     std::fs::write(world.dir().join("notes.md"), "words").unwrap();
     world.look(&mut engine, &approvals, true, t0 + Duration::from_secs(3));
-    assert_eq!(engine.slots["demo"].status, PluginStatus::Failed(NO_ENGINE.to_string()));
+    assert_eq!(engine.slots["demo"].status, on());
 }
 
 #[test]

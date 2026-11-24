@@ -58,11 +58,31 @@ impl EngineDoor {
 
     /// What the engine has done since the code began, once everything that waited for its turn (a chip or a document that came within a tenth of a second of the one before) has had it.
     pub(crate) fn hear(&self) -> Heard {
-        let later = Instant::now() + PLACE_HOLD.max(tsp::panel::PANEL_HOLD) * 2;
-        let flushed = locked(&self.engine).tick(later);
+        self.hear_at(Instant::now() + PLACE_HOLD.max(tsp::panel::PANEL_HOLD) * 2)
+    }
+
+    /// What the engine has done up to `now`, by the clock of whoever keeps it (the window's half, b2711): a chip or a document that came within its hold of the one before waits for its turn and
+    /// comes out when `now` has reached it, so that what a window is told is paced as it is for a program (ten chips a second at most, the newest the one that stays).
+    pub(crate) fn hear_at(&self, now: Instant) -> Heard {
+        let flushed = locked(&self.engine).tick(now);
         let mut heard = locked(&self.heard);
         heard.effects.extend(flushed);
         std::mem::take(&mut *heard)
+    }
+
+    /// When the engine next has something that waits for its turn, as the window's half asks it to sleep until.
+    pub(crate) fn due(&self, now: Instant) -> Option<Instant> {
+        locked(&self.engine).next_due(now)
+    }
+
+    /// Takes away what the code put in the window, its chips and its panels' documents, the way the engine does for a program that stops: the code was stopped or failed, and what it drew goes
+    /// with it. What it draws after, if it is started again, is drawn afresh.
+    pub(crate) fn clear(&self) -> Vec<EngineEffect> {
+        let mut effects = Vec::new();
+        if let Some(slot) = locked(&self.engine).slots.get_mut(&self.id) {
+            Engine::stop_slot(slot, &mut effects);
+        }
+        effects
     }
 }
 

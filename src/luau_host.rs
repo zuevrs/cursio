@@ -2,10 +2,10 @@
 //!
 //! A plugin of that kind is a folder of `.luau` files. Each runs in a VM of its own on a thread of its own, so that the window never waits for a script and one
 //! plugin cannot reach another's state. The engine is `mlua` on Luau (the `luau` feature, which `gui` turns on and the session server does not: it is C++, and a
-//! plugin runs in the window and nowhere else). There is no native code generation in it, so it needs no memory that may be executed. The one caller so far is
-//! `cursio plugin check` (`plugin_check`, b2709); nothing in the window starts a plugin with it yet, so what only the window's supervisor will call (`runner`, and the
-//! few methods that it reads a VM with) is built for the tests only and is not left to `allow(dead_code)`: the line that makes the window the caller drops `test`
-//! from the `cfg` of those. The VM is held to this:
+//! plugin runs in the window and nowhere else). There is no native code generation in it, so it needs no memory that may be executed. The callers are `cursio plugin check`
+//! (`plugin_check`, b2709) and the window's own half (`luau_window`, b2711), which starts each plugin from the code that it read once (`Spec::bundle`) and keeps it under the
+//! breaker (`runner`); what a thread that may wait does not use (`Pending::poll`, `Vm::is_gone`) is built for the tests only and is not left to `allow(dead_code)`. The VM is
+//! held to this:
 //!
 //! - Memory: a cap on every byte the VM allocates, the engine's own tables and libraries included (`Limits::memory`).
 //! - Time: a deadline for the load and for each call (`Limits::load`, `Limits::call`). The engine's interrupt reads the clock at the safepoints of Luau code (a call,
@@ -38,12 +38,13 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value as Json;
 
+use crate::plugin_host::luau_files::Bundle;
+
 pub mod api;
 mod convert;
 pub mod document;
 mod modules;
-// The supervisor that keeps a plugin running in the window (the breaker, the restarts): the window starts none yet.
-#[cfg(test)]
+// The supervisor that keeps a plugin running in the window: the breaker and the restarts (`luau_window`).
 pub mod runner;
 mod sandbox;
 pub mod told;
@@ -154,8 +155,11 @@ impl Native {
 pub struct Spec {
     /// A short name for the thread, which shows in a sample of the process.
     pub name: String,
-    /// The plugin's folder: the only place the host reads from.
+    /// The plugin's folder: the only place the host reads from, when no `bundle` is given.
     pub folder: PathBuf,
+    /// The code of the plugin as it was read once (`Bundle`): when it is given, `require` serves these bytes and the folder is never looked at again, so that the code that runs is the
+    /// code that an approval was judged against (b2711). The window starts every plugin from one.
+    pub bundle: Option<Arc<Bundle>>,
     /// The first module to run, as `require` names modules: the folder's path to the file, with no extension (`main` is `main.luau`).
     pub entry: String,
     /// The functions of the program that the plugin may call, as members of the table `cursio`.
@@ -165,7 +169,7 @@ pub struct Spec {
 
 impl Spec {
     pub fn new(name: impl Into<String>, folder: impl Into<PathBuf>) -> Spec {
-        Spec { name: name.into(), folder: folder.into(), entry: "main".to_string(), natives: Vec::new(), limits: Limits::default() }
+        Spec { name: name.into(), folder: folder.into(), bundle: None, entry: "main".to_string(), natives: Vec::new(), limits: Limits::default() }
     }
 }
 
@@ -182,6 +186,8 @@ struct Shared {
     /// The bytes the VM held when its last call ended.
     memory: AtomicUsize,
     log: Mutex<VecDeque<String>>,
+    /// How many lines the plugin has printed in all: `log` keeps only the newest of them, and this says which ones it holds (`Vm::printed_since`).
+    printed: AtomicUsize,
     modules: Mutex<Vec<String>>,
 }
 
@@ -194,6 +200,7 @@ impl Shared {
             gone: AtomicBool::new(false),
             memory: AtomicUsize::new(0),
             log: Mutex::new(VecDeque::new()),
+            printed: AtomicUsize::new(0),
             modules: Mutex::new(Vec::new()),
         }
     }
@@ -300,6 +307,16 @@ impl Vm {
     /// The lines the plugin has printed, the oldest first. Only the newest `Limits::log_lines` are kept.
     pub fn log(&self) -> Vec<String> {
         locked(&self.shared.log).iter().cloned().collect()
+    }
+
+    /// The lines printed after the first `seen` of them that are still kept, and how many have been printed in all: a caller that keeps the second number and gives it back is given each
+    /// line once, however many there were (a plugin that printed more than the log keeps loses the oldest, and the caller is not given what was lost twice).
+    pub fn printed_since(&self, seen: usize) -> (Vec<String>, usize) {
+        let log = locked(&self.shared.log);
+        let total = self.shared.printed.load(Ordering::SeqCst);
+        let first_kept = total.saturating_sub(log.len());
+        let skip = seen.saturating_sub(first_kept).min(log.len());
+        (log.iter().skip(skip).cloned().collect(), total)
     }
 
     /// The bytes the VM held when its last call ended.
@@ -410,3 +427,6 @@ mod runner_tests;
 // The guide page of the Luau API is held to the code that it describes (b2710).
 #[cfg(test)]
 mod guide_tests;
+// A VM started from the code that was read once (`Bundle`): what is written to the folder after is not what loads (b2711).
+#[cfg(test)]
+mod bundle_tests;

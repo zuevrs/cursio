@@ -682,6 +682,10 @@ pub(crate) struct State {
     pub holds: std::collections::BTreeMap<u32, crate::wire::TurnHold>,
     /// What plugins put in the places of the window, as the server last said it (`Reply::PluginPlace`, `plugin_places.rs`).
     pub places: super::plugin_places::Places,
+    /// The window's own half of the plugins that are Luau code: the code of this computer's folders, which runs here (`luau_half.rs`, b2711).
+    pub luau: super::luau_half::LuauHalf,
+    /// The question of a plugin that this window shows, if one is (`plugin_prompt.rs`, b2918).
+    pub prompts: super::plugin_prompt::Prompts,
 }
 
 /// How long an ask is remembered: the server answers within five seconds.
@@ -769,10 +773,19 @@ impl Workspace {
     /// The server said what the plugins are: the page, the chips and the one search show it.
     pub(super) fn set_plugins(&mut self, list: Vec<PluginSummary>, cx: &mut Context<Self>) {
         let first = !self.plugin_state.panels.listed;
+        // The window's own half knows what the server cannot see of the plugins that are code: it is told the list, and what it knows is laid over it (b2711).
+        let heard_afresh = self.plugin_state.luau.hear(&list);
+        let list = super::luau_half::overlaid(list, &self.plugin_state.luau.standing, self.machine.is_some());
         if self.plugins == list && !first {
+            if heard_afresh {
+                self.luau_follow();
+            }
             return;
         }
         self.plugins = list;
+        if heard_afresh {
+            self.luau_follow();
+        }
         self.plugin_state.places.keep_only(&self.plugins);
         self.plugin_panels_follow(cx);
         self.plugin_composers_follow(cx);
@@ -846,6 +859,10 @@ impl Workspace {
     /// for the person and nothing is sent to an agent by this.
     pub(super) fn run_plugin_command_in(&mut self, plugin: &str, command: &str, pane: Option<PaneId>) {
         self.plugin_state.remember(plugin, command, Instant::now());
+        // A plugin that is code runs here: its half is asked, and the server is not (b2711).
+        if self.luau_command(plugin, command, pane) {
+            return;
+        }
         self.session.request(&Request::PluginRunCommand { id: plugin.to_string(), command: command.to_string(), pane });
     }
 

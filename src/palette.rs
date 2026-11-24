@@ -33,6 +33,9 @@ pub use text_look::TextIn;
 // The words a row is found by in the language of the window and in English (`found_by`), and its English title for the ranker (`build302`).
 mod search_words;
 use search_words::{english_title, found_by, found_by_title};
+// The list that a plugin's question offers (`ui.pick`, b2918): its rows, its ticks and the answer it gives.
+mod plugin_pick;
+pub use plugin_pick::Pick;
 
 // The palette in the language of the window: the English key of a row, the second match, and the words that stay English (`build302`).
 #[cfg(test)]
@@ -1950,6 +1953,12 @@ pub enum Choice {
     /// A row of a page of the settings (`settings_ui::rows`, b3180): Settings open at the page, with the row lit and the group of advanced settings that holds it open. Found by the name of the row and
     /// listed by `set `, never at rest, as the switches are; kept among what was picked lately by the page and the title.
     SettingRow { page: crate::settings_ui::Page, title: &'static str, group: Option<&'static str> },
+    /// A row of the list that a plugin's question offers (`ui.pick`, b2918), by its place among the items. It is never run: the palette answers the question itself (`plugin_pick`).
+    PromptItem(usize),
+    /// The words that were typed, taken as the answer of a plugin's question that allows words of the person's own.
+    PromptOther,
+    /// The row that ends a list of many in a plugin's question: the answer is the rows that are ticked.
+    PromptDone,
 }
 
 impl Choice {
@@ -1987,7 +1996,10 @@ impl Choice {
             | Choice::GoToFolder(_)
             | Choice::Join(_)
             | Choice::Text { .. }
-            | Choice::Revision { .. } => return None,
+            | Choice::Revision { .. }
+            | Choice::PromptItem(_)
+            | Choice::PromptOther
+            | Choice::PromptDone => return None,
         })
     }
 
@@ -2792,6 +2804,8 @@ pub enum PaletteEvent {
     /// In the picker of looks, the person asked to delete the look of this id (⌘⌫ on its row, or the bin on it): it is a look of the folder of
     /// looks and never one of Cursio's own. The window asks once and does it (`workspace/look_delete.rs`).
     DeleteLook(&'static str),
+    /// The list that a plugin's question offers was answered (`Palette::picking`): the rows taken, and the words typed in place of a row when the question allowed them.
+    Replied(crate::plugin_proto::prompt::PromptAnswer),
 }
 
 impl EventEmitter<PaletteEvent> for Palette {}
@@ -2895,6 +2909,8 @@ pub struct Palette {
     tips: Vec<RowTip>,
     /// Set when the entries are the two interface styles (`Palette::styles`): the one worn is ticked by its row's own `Show::On`.
     styles: bool,
+    /// Set when the entries are the list that a plugin's question offers (`Palette::picking`): what is ticked and what is answered.
+    picking: Option<plugin_pick::Picking>,
     _subscription: Subscription,
     /// What hears the Tab key before any key binding does (`tab_taken`): it lives as long as the palette.
     _tab: Subscription,
@@ -2993,6 +3009,11 @@ impl Palette {
             palette.field.update(cx, |field, cx| field.select_all(window, cx));
         }
         palette
+    }
+
+    /// What the field says while it is empty, in place of the words of its kind of palette: a plugin's question puts its own words there.
+    pub fn say_placeholder(&mut self, text: impl Into<SharedString>, window: &mut Window, cx: &mut Context<Self>) {
+        self.field.update(cx, |field, cx| field.set_placeholder(text, window, cx));
     }
 
     /// A palette of the tabs, and nothing else: a way to go to one by its name.
@@ -3190,6 +3211,7 @@ impl Palette {
             groups: 0,
             tips: Vec::new(),
             styles: false,
+            picking: None,
             _subscription: subscription,
             _tab: tab,
         };
@@ -3205,7 +3227,7 @@ impl Palette {
 
     /// Whether this lists the projects.
     pub fn is_projects(&self) -> bool {
-        self.note.is_some() && self.ask.is_none() && !self.prompts
+        self.note.is_some() && self.ask.is_none() && !self.prompts && self.picking.is_none()
     }
 
     /// Whether this lists the tabs, and nothing else.
@@ -3285,6 +3307,8 @@ impl Palette {
                 "question"
             } else if self.prompts {
                 "prompts"
+            } else if self.picking.is_some() {
+                "pick"
             } else if self.note.is_some() {
                 "projects"
             } else if self.tabs {
@@ -3350,6 +3374,7 @@ impl Palette {
                 }
                 (Choice::Scheme(id), _) => format!("  [{id}{}]", if self.themes == Some(id) { ", in use" } else { "" }),
                 (Choice::Style(style), _) => format!("  [{}{}]", style.word(), if entry.show == Show::On { ", in use" } else { "" }),
+                (Choice::PromptItem(_), _) => self.pick_told(row).unwrap_or_default(),
                 _ => String::new(),
             };
             out.push_str(&format!("  {} {}{how}\n", if ix == self.selected { ">" } else { " " }, entry.title));
@@ -3475,6 +3500,8 @@ impl Palette {
                     .into_iter()
                     .map(|hit| Row { matched: hit.matched, ..Row::plain(self.entries[hit.entry].clone()) })
                     .collect();
+                // A plugin's list has its ticks, and the rows that take the typed words and end a list of many.
+                self.pick_rows(query);
             }
         }
         self.remake = true;
@@ -3521,6 +3548,8 @@ impl Palette {
                     Choice::Switch { .. } => switch_trailing(),
                     // The number of a line of a file, or how many lines of the file say the words: quietly at the right (b1620).
                     Choice::Text { .. } => Trailing::Command { show: entry.show.clone(), keys: None, chevron: false },
+                    // The tick of a row of a plugin's list of many is the row's own, as the mark of the style that is worn is.
+                    Choice::PromptItem(_) => Trailing::Command { show: entry.show.clone(), keys: None, chevron: false },
                     _ => Trailing::None,
                 };
                 let (detail, detail_ranges) = drawn_detail(entry, &row.matched_detail);
@@ -3613,6 +3642,11 @@ impl Palette {
         let Some(choice) = self.rows.get(at).map(|row| row.entry.choice.clone()) else {
             return;
         };
+        // A plugin's question is answered by the list itself: its rows are never run as commands.
+        if self.picking.is_some() {
+            self.pick_run(choice, alternate, cx);
+            return;
+        }
         match choice {
             // The row that ends a list of the text of the files says that the look was cut: the list is narrowed to the text already, and there is nothing to run.
             Choice::More { narrow: Narrow::Text, .. } => {}
@@ -4078,6 +4112,10 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::Text { head: false, .. } => "line",
         // `ctl palette-shell-git-bash`: by the shell's name; not counted among the commands either.
         Choice::Shell(shell) => return format!("palette-shell-{}", crate::probe::slug(&shell.name, || "shell".to_string())),
+        // `ctl palette-pick-0` is the first row of a plugin's list (each is counted by itself), `ctl palette-pick-other` the one that takes the typed words and `ctl palette-pick-done` the one that ends a list of many.
+        Choice::PromptItem(_) => "pick",
+        Choice::PromptOther => return "palette-pick-other".to_string(),
+        Choice::PromptDone => return "palette-pick-done".to_string(),
         other => other.kind().map_or("row", Kind::slug),
     };
     let place = counts.entry(kind).or_insert(0);
@@ -4339,6 +4377,10 @@ fn icon_for(choice: &Choice) -> &'static str {
         // A row says whether it is a folder or a file by its own logo (`Entry::recent_path`); this is what a row that has none would get.
         Choice::RecentPath(_) => assets::FILE,
         Choice::GoToFolder(_) => assets::FOLDER,
+        // A row of a plugin's list wears the picture that the plugin named for it (`Entry::logo`), and this one when it named none.
+        Choice::PromptItem(_) => assets::CHEVRON_RIGHT,
+        Choice::PromptOther => assets::PLUS,
+        Choice::PromptDone => assets::CHECK,
     }
 }
 
@@ -4867,6 +4909,9 @@ impl Palette {
         let Some(row) = self.rows.get(self.selected) else {
             return vec![(ENTER, tr_const!("run"))];
         };
+        if let Some(keys) = self.pick_keys(&row.entry.choice) {
+            return keys;
+        }
         let mut keys = match &row.entry.choice {
             Choice::Tab(_) | Choice::Family { .. } => vec![(ENTER, tr_const!("go to"))],
             Choice::Closed(_) => vec![(ENTER, tr_const!("reopen"))],
