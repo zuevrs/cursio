@@ -74,3 +74,21 @@ fn the_pill_goes_where_the_line_stands_and_no_frame_has_neither_for_longer_than_
         assert!(boxes.contains_key("chat-edge") && boxes.contains_key("chat-subagents"), "the pill keeps what only it says, `1 subagent running`: {:?}", names_with(&boxes, "chat-"));
     }
 }
+
+/// How many helpers are at work is said once (b3983): where the live words of the pill count them (`Running 2 subagents`, which the line under the last row says too) the strip that counts
+/// them again (`2 subagents running`) is not drawn, so the number stands in one place and the pill goes where the line says it. The one helper above is told by what it was sent to do and
+/// not by a count, so its strip stays.
+#[gpui_kit::test]
+fn the_count_of_helpers_at_work_is_said_in_one_place_and_the_pill_does_not_count_them_a_second_time(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = chat_window(cx, true, at_send());
+    drawn(cx, handle, &view, 860.0, 900.0);
+    pass(400);
+    let two = vec![began("h1", "Look through the repo", crate::activity::SUBAGENT), began("h2", "Read the docs", crate::activity::SUBAGENT)];
+    hear(cx, handle, &terminal, &view, two);
+    pass(400);
+    let boxes = drawn(cx, handle, &view, 860.0, 900.0);
+    assert!(!boxes.contains_key("chat-subagents"), "the pill counts the helpers a second time, after the live words that count them: {:?}", names_with(&boxes, "chat-"));
+    // Where the count is said is the line's or the pill's: one of them, as the pill goes where the line stands.
+    assert!(boxes.contains_key("chat-live-line") != boxes.contains_key("chat-edge"), "the helpers are counted by the line or by the pill, not by both and not by neither: {:?}", names_with(&boxes, "chat-"));
+}

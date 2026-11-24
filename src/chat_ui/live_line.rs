@@ -464,6 +464,13 @@ pub(super) fn pill_words(log: &crate::chat::ChatLog) -> Option<String> {
     call_words_in(&log.items, Some(log)).or(told)
 }
 
+/// Whether the words of the pill (`pill_words`) count the helpers that are at work, `Running 2 subagents`: the strip that counts them in a place of its own (`chat-subagents`, `2 subagents
+/// running`) would say the number a second time (b3983). A stop that is on its way is said in the place of the call, so no helpers are counted then.
+pub(super) fn pill_counts_helpers(log: &crate::chat::ChatLog) -> bool {
+    let stopping = log.working.as_ref().is_some_and(|working| working.doing.as_deref() == Some(crate::chat::CANCELLING));
+    !stopping && matches!(crate::activity::of_items(&log.items, true).now, Some(crate::activity::Now::At { ref act, same }) if same > 1 && act.verb == crate::activity::Verb::Agent)
+}
+
 /// What a frame knows when the line may stand: what the agent does and for how long.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Facts {
