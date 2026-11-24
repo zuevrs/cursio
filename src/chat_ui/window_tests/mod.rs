@@ -820,3 +820,5 @@ mod plan_find_previous;
 mod plan_source;
 // Shift and Return on the card of a permission is `Always allow`, once the keyboard was used in the card, and its button says the key (b3605).
 mod ask_shift_return;
+// Command and Return on the empty field keeps all the changes of the turn that ended, after the plan and the queue that the field already has (b3611).
+mod keep_all_key;
