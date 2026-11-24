@@ -96,8 +96,8 @@ impl ChatView {
             // The band above says how it ended, and the field under it is the way back: a message resumes the Thread (`resume_by_message`, b2415).
             self.resume_field_words(cx).to_string()
         } else if let Some(log) = self.terminal.read(cx).chat().filter(|log| !log.over && !log.login) {
-            // A Thread with no agent has no start to wait for: its field is shut, and said it connects to nothing before, so it still does.
-            connecting_words(&log.who, self.terminal.read(cx).chat_command())
+            // A Thread with no agent has no start to wait for: its field is shut, and says what the line under it says (`shut_field_words`).
+            shut_field_words(log.agentless, &log.who, self.machine.as_deref(), self.terminal.read(cx).chat_command())
         } else {
             tr!("Open the Thread first").to_string()
         };

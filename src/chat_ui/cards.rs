@@ -140,10 +140,7 @@ impl ChatView {
 /// What stands under the field of a Thread that has no agent (`ChatLog::agentless`): the one sentence that says none was found and where to
 /// get one, as quiet as the line of the start is and with no spinner, for nothing is starting. `machine` is the Computer the Thread is on.
 pub(super) fn agentless_view(machine: Option<&str>, theme: Theme) -> AnyElement {
-    let on = match machine {
-        Some(name) => crate::controls::Host::Computer(name),
-        None => crate::controls::Host::ThisMac,
-    };
+    let on = host_of(machine);
     named(
         div()
             .text_size(px(THREAD_ROW))
@@ -222,6 +219,23 @@ pub(super) fn connecting_words(who: &str, command: Option<&str>) -> String {
         .or_else(|| crate::vendors::by_name(said).map(|vendor| vendor.spec().chip_label))
         .unwrap_or(said);
     if name.is_empty() { tr!("Connecting to the agent").to_string() } else { tr_f!("Connecting to {name}", name = name) }
+}
+
+/// What the shut field of a Thread says while its agent is not up: who it connects to (`connecting_words`), and where no agent was found (`ChatLog::agentless`) the sentence that the line
+/// under the field begins with (`agentless_view`), for there is nothing that it connects to (b3986).
+pub(super) fn shut_field_words(agentless: bool, who: &str, machine: Option<&str>, command: Option<&str>) -> String {
+    if agentless {
+        return crate::controls::no_agent_found(crate::controls::AgentKind::Thread, host_of(machine));
+    }
+    connecting_words(who, command)
+}
+
+/// Where a Thread is, as the sentences that say where an agent was looked for have it: on the Computer it is on, else on this Mac.
+fn host_of(machine: Option<&str>) -> crate::controls::Host<'_> {
+    match machine {
+        Some(name) => crate::controls::Host::Computer(name),
+        None => crate::controls::Host::ThisMac,
+    }
 }
 
 /// How long an agent that is starting may say nothing before the line under `Starting` says what is known of why: what its card calls a typical start
