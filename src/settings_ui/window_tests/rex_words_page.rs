@@ -59,14 +59,13 @@ fn the_computers_page_says_where_its_list_is_kept_and_when_it_connects_once_ther
             .update_window(handle, |_, window, cx| {
                 view.update(cx, |view, cx| {
                     let items = view.computers_items(window, cx);
-                    (items.len(), matches!(items.last(), Some(Item::About(words)) if *words == footer))
+                    (items.len(), matches!(items.last(), Some(Item::About(words)) if *words == footer), view.searchable_plan(Page::Computers).len())
                 })
             })
             .expect("the window is open");
         assert_eq!(last.1, stands, "the page of {} computers has its last line {}", config.machines.len(), if stands { "as it is" } else { "none" });
-        // Mended to the NEW fact (his A1046c): where there is a list the page has the switch `Only online` after the three blocks and before the line, so the page with a list is five
-        // items (the three blocks, the switch, the line); a page with none is the three blocks, as it was. Mended again (the pack settings a, second part): the list has the block `SSH agent`
-        // too, after the switch, so six items (the three blocks, the switch, the SSH agent block, the line).
-        assert_eq!(last.0, if stands { 6 } else { 3 }, "three blocks, the switch `Only online`, the SSH agent block and the line under them where there is a list");
+        // The count is read from the page's own table of rows (`searchable_plan`, which the search is given, and which `computers_items` keeps to under the same conditions), and not told
+        // here by a number that every row the page gains makes wrong: the page is the rows of that table and, where there is a list, the line under them, which a search does not list.
+        assert_eq!(last.0, last.2 + usize::from(stands), "the rows of the page's table, and the line under them where there is a list");
     }
 }
