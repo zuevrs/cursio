@@ -71,3 +71,38 @@ fn the_command_line_reads_the_branch_against_the_one_it_is_given_and_refuses_wha
     let (code, _) = run(&["branch-status", "--against"]);
     assert_eq!(code, 2, "a name is what the option is for");
 }
+
+#[test]
+fn the_diff_of_a_file_of_the_branch_is_read_from_where_it_parted_from_the_branch_that_was_picked_and_the_command_line_does_the_same() {
+    let Some(place) = Place::new("against_diff") else { return };
+    let repo = three_branches(&place);
+    // `d.txt` came with `develop`: against `main` the branch has it, against `develop` it has not changed it.
+    let usual = diff_in(&repo, Some("d.txt"), Scope::BranchBase, context::USUAL).unwrap();
+    assert!(usual.contains("+d"), "the usual base is read as it was: {usual}");
+    assert_eq!(diff_against(&repo, Some("d.txt"), "develop", context::USUAL).unwrap(), "", "since it parted from develop the branch did not change that file");
+    assert!(diff_against(&repo, Some("f.txt"), "develop", context::USUAL).unwrap().contains("+f"));
+    assert_eq!(diff_against(&repo, Some("d.txt"), "main", context::USUAL).unwrap(), usual, "picking the usual base by its name is reading it as it was");
+    for bad in ["", "-p", "--output=x", "no-such-branch"] {
+        assert!(matches!(diff_against(&repo, Some("f.txt"), bad, context::USUAL), Err(Error::BadName { .. })), "{bad:?}");
+    }
+    assert!(!repo.join("x").exists() && !repo.join("--output=x").exists(), "nothing was written by any of this");
+
+    let run = |words: &[&str]| -> (i32, Value) {
+        let mut all = vec!["--root".to_string(), repo.display().to_string(), "--json".to_string()];
+        all.extend(words.iter().map(|word| word.to_string()));
+        let (code, out, _) = cli::answer(&all);
+        (code, serde_json::from_str::<Value>(&out).unwrap())
+    };
+    let (code, said) = run(&["diff", "--against", "develop", "--", "d.txt"]);
+    assert_eq!((code, said["diff"].as_str()), (0, Some("")), "{said}");
+    let (code, said) = run(&["diff", "--base", "--", "d.txt"]);
+    assert!(code == 0 && said["diff"].as_str().is_some_and(|text| text.contains("+d")), "{said}");
+    let (code, said) = run(&["diff", "--against=develop", "--context", "5000", "--", "f.txt"]);
+    assert!(code == 0 && said["diff"].as_str().is_some_and(|text| text.contains("+f")), "{said}");
+    let (code, bad) = run(&["diff", "--against", "no-such-branch", "--", "f.txt"]);
+    assert_eq!((code != 0, bad["error"]["kind"].as_str()), (true, Some("bad_name")), "{bad}");
+    let (code, bad) = run(&["diff", "--against", "develop", "--staged"]);
+    assert_eq!((code, bad["error"]["kind"].as_str()), (2, Some("usage")), "{bad}");
+    let (code, _) = run(&["diff", "--against"]);
+    assert_eq!(code, 2, "a name is what the option is for");
+}

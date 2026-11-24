@@ -245,9 +245,11 @@ impl Workspace {
         };
         let (root, path) = (peek.root.clone(), peek.path.clone());
         let scope = peek.scope.unwrap_or(gitops::Scope::Head);
+        // What differs from the base is read against the base that a person picked in the Branch view, where one was; no other part is.
+        let against = self.files.card.ship.picked_base(&root).filter(|_| scope == gitops::Scope::BranchBase);
         let (kept_root, kept_path) = (root.clone(), path.clone());
         let task = cx.spawn(async move |this, cx| {
-            let said = cx.background_executor().spawn(async move { ship::ask(&place, &root, &ship::Do::DiffWide { path, scope }) }).await;
+            let said = cx.background_executor().spawn(async move { ship::ask(&place, &root, &ship::Do::DiffWide { path, scope, against }) }).await;
             let _ = this.update(cx, |this, cx| this.peek_more_arrived(&kept_root, &kept_path, said, cx));
         });
         peek.more.file = File::Reading { then, _task: task };

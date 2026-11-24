@@ -602,6 +602,7 @@ pub fn lock_window() -> WindowGuard {
     let mutex = WINDOW_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     forget();
     crate::machines::forget_kept_hosts();
+    crate::config::forget_test_marks();
     let home = (!crate::procinfo::home_is_pinned_in_test()).then(|| crate::testkit::home::ThrowawayHome::new("window-home"));
     WindowGuard { _home: home, _models: crate::small_jobs::Kept::take(), _mutex: mutex, _file: file, taken: std::time::Instant::now(), found: ProcessFlags::read() }
 }

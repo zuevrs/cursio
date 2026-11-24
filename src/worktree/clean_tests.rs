@@ -13,7 +13,7 @@ const NOW: i64 = 1_800_000_000;
 const DAYS: u32 = 7;
 
 fn ask_at(now: i64) -> Ask {
-    Ask { now, days: DAYS, open: Vec::new() }
+    Ask { now, days: DAYS, open: Vec::new(), removed_command: None }
 }
 
 /// How a Task stands, for the table: files that are not committed, commits that no remote has, and commits that the base has not.
@@ -187,6 +187,33 @@ fn a_clean_pushed_task_that_was_merged_long_enough_ago_is_cleaned_and_its_branch
     assert_eq!(git_ok(&top, &["rev-parse", "refs/heads/cursio/fix"]), tip, "with its commit");
     assert!(top.join("file.txt").is_file() && top.join("squash.txt").is_file(), "the project itself is as it was");
     assert!(!git_ok(&top, &["worktree", "list"]).contains("app-worktrees"), "git forgot the worktree");
+    let _ = fs::remove_dir_all(dir);
+}
+
+/// What a file says as its letters and digits alone: a shell may write it as UTF-16 with a mark in front and the end of line of its system.
+fn letters(file: &Path) -> String {
+    fs::read(file).map(|bytes| bytes.iter().filter(|byte| byte.is_ascii_alphanumeric()).map(|byte| char::from(*byte)).collect()).unwrap_or_default()
+}
+
+#[test]
+fn the_command_of_the_person_runs_before_each_task_that_is_cleaned_away_and_not_for_one_that_stays() {
+    let Some((dir, top)) = project("before") else { return };
+    // A shell that reads nothing of whoever runs the tests (a Windows one is the one the computer has).
+    #[cfg(unix)]
+    crate::worktree::TEST_SHELL.with(|shell| *shell.borrow_mut() = Some(PathBuf::from("/bin/sh")));
+    let (folder, tip) = task(&top, "fix");
+    pushed(&top, "fix", &tip);
+    let (dirty, dirty_tip) = task(&top, "dirty");
+    fs::write(dirty.join("file.txt"), "changed\n").unwrap();
+    squash_on_main(&top);
+    // The command writes a word to a file each time it is run, so that the file says how often it was.
+    let marker = dir.join("ran.txt");
+    let ask = Ask { removed_command: Some(format!("echo ran >> \"{}\"", marker.display())), ..ask_at(NOW) };
+    let found = clean_project(&top, &[merged_as("fix", &tip, 8), merged_as("dirty", &dirty_tip, 8)], &ask).unwrap();
+    assert_eq!(outcome_of(&found, "fix"), What::Cleaned { branch_kept: true });
+    assert_eq!(outcome_of(&found, "dirty"), What::Stays(Why::Changed(1)));
+    assert!(!folder.exists() && dirty.is_dir());
+    assert_eq!(letters(&marker), "ran", "the command ran once, as Archive Task runs it: for the task that went, and not for the one that stays");
     let _ = fs::remove_dir_all(dir);
 }
 
@@ -378,7 +405,7 @@ fn a_pass_asks_github_once_for_each_project_that_has_tasks_and_cleans_what_it_sa
             {{"number":13,"headRefName":"cursio/waiting","headRefOid":"{waiting_tip}","baseRefName":"main","mergedAt":"2026-11-10T00:00:00Z"}}]"#
     );
     crate::gitops::use_gh_in_tests(Some(stand_in_gh(&dir, &json)));
-    let report = pass(&[top.clone(), crate::os_fs::canonical(&plain).unwrap()], &Ask { now, days: 7, open: Vec::new() });
+    let report = pass(&[top.clone(), crate::os_fs::canonical(&plain).unwrap()], &Ask { now, days: 7, open: Vec::new(), removed_command: None });
     crate::gitops::forget_gh_in_tests();
     assert!(report.trouble.is_empty(), "{:?}", report.trouble);
     assert_eq!(report.outcomes.len(), 1, "{:?}", report.outcomes);

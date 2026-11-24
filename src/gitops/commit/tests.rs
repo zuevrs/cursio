@@ -147,3 +147,45 @@ fn the_command_line_says_the_files_of_a_commit_and_its_diff_and_takes_nothing_it
     assert_eq!(git_in(&["diff", "--stat"]).0, 2);
     assert_eq!(git_in(&["diff", "--commit", &h.second, "--stat", "a.txt"]).0, 2);
 }
+
+/// A row of the files of a commit as a test reads it: the path, the kind, the path it came from, and the lines added and removed.
+type Seen<'a> = (&'a str, Kind, Option<&'a str>, Option<(usize, usize)>);
+
+#[test]
+fn a_file_that_moved_is_one_row_that_says_where_it_came_from_with_the_lines_that_changed_in_it_and_its_patch_is_the_move() {
+    let Some(place) = Place::new("commit_moved") else { return };
+    let repo = place.repo("p");
+    let text = |third: &str| format!("alpha\nbeta\n{third}\ndelta\nepsilon\nzeta\neta\ntheta\n");
+    place.write(&repo, "old/name.txt", &text("gamma"));
+    place.write(&repo, "keep.txt", "k\n");
+    place.save(&repo, "Start");
+    // The file goes to another folder with one line changed, and another file gets a line.
+    fs::remove_file(repo.join("old/name.txt")).unwrap();
+    place.write(&repo, "new/name.txt", &text("GAMMA"));
+    place.write(&repo, "keep.txt", "k\nk2\n");
+    let moved = place.save(&repo, "Move it");
+    let changes = commit_changes(&repo, &moved).unwrap();
+    let rows: Vec<Seen<'_>> =
+        changes.files.iter().map(|file| (file.path.as_str(), file.kind, file.from.as_deref(), file.count.map(|count| (count.added, count.removed)))).collect();
+    assert_eq!(
+        rows,
+        [("keep.txt", Kind::Modified, None, Some((1, 0))), ("new/name.txt", Kind::Renamed, Some("old/name.txt"), Some((1, 1)))],
+        "one row for the file that moved, naming where it came from, with the one line that changed in it and not the eight it holds"
+    );
+    assert_eq!(changes.more, 0);
+    // What the row opens is the move and the one line, not a new file of eight lines.
+    let patch = commit_patch(&repo, &moved, Some("new/name.txt")).unwrap();
+    assert!(patch.contains("rename from old/name.txt") && patch.contains("rename to new/name.txt"), "{patch}");
+    assert_eq!(crate::diff::parse(&patch).counts(), (1, 1), "{patch}");
+    // A file that is only a name away is a move with no line in it.
+    place.git(&repo, &["mv", "keep.txt", "kept.txt"]);
+    let only = place.save(&repo, "Only the name");
+    let only = commit_changes(&repo, &only).unwrap();
+    assert_eq!(names(&only), [("kept.txt", Kind::Renamed)]);
+    assert_eq!((only.files[0].from.as_deref(), only.files[0].count.map(|count| (count.added, count.removed))), (Some("keep.txt"), Some((0, 0))));
+    // The command line says it the same way, with both names on the one line.
+    let mut all = vec!["--root".to_string(), repo.display().to_string()];
+    all.extend(["diff", "--commit", moved.as_str(), "--stat"].map(str::to_string));
+    let (code, out, _) = crate::gitops::cli::answer(&all);
+    assert!(code == 0 && out.contains("R old/name.txt -> new/name.txt +1 -1\n") && out.contains("M keep.txt +1 -0\n"), "{out}");
+}

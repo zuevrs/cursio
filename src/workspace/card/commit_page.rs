@@ -21,7 +21,24 @@ pub(in crate::workspace) const MOST_IN_CARD: usize = 8;
 pub(in crate::workspace) struct File {
     pub path: String,
     pub kind: Kind,
+    /// Where a file that was renamed came from (`path` is where it went).
+    pub from: Option<String>,
     pub count: Option<Count>,
+}
+
+/// What the row of a file says besides its letter and its counts: its name, and after it in a fainter ink the folders it is in (none for a file at the top of the project).
+/// A file that moved says where it was as well, with the path it had in full: one row names both.
+pub(in crate::workspace) fn words_of(file: &File) -> (String, Option<String>) {
+    let (name, folders) = match file.path.rsplit_once('/') {
+        Some((folders, name)) => (name.to_string(), Some(format!("{folders}/"))),
+        None => (file.path.clone(), None),
+    };
+    let rest = match (&file.from, folders) {
+        (Some(from), Some(folders)) => Some(tr_f!("{folders} (was {from})", folders = folders, from = from)),
+        (Some(from), None) => Some(tr_f!("(was {from})", from = from)),
+        (None, folders) => folders,
+    };
+    (name, rest)
 }
 
 /// What stands under the head.
@@ -128,7 +145,7 @@ pub(in crate::workspace) fn page(asked: &Asked, words: impl Fn(&gitops::Error) -
         Some(Ok(changes)) => {
             let shown = most.unwrap_or(usize::MAX).min(changes.files.len());
             let left = changes.files.len() - shown + changes.more;
-            let rows: Vec<File> = changes.files.iter().take(shown).map(|file| File { path: file.path.clone(), kind: file.kind, count: file.count }).collect();
+            let rows: Vec<File> = changes.files.iter().take(shown).map(|file| File { path: file.path.clone(), kind: file.kind, from: file.from.clone(), count: file.count }).collect();
             let who = Some(changes.commit.author.trim().to_string()).filter(|who| !who.is_empty());
             let age = age_of(changes.commit.time, now);
             if rows.is_empty() {

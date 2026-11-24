@@ -54,6 +54,10 @@ mod graph;
 mod halfway;
 #[cfg(test)]
 mod merge_tests;
+/// The one reader of `gh pr list` that the two below call: the command line, the way what `gh` printed is read, and what a `gh` that is missing, signed out or
+/// without a GitHub remote is told as are in it, once (b3871).
+#[cfg(feature = "gui")]
+mod pr_list;
 /// The pull requests that GitHub merged, with the branch, the commit and the time of each, for the clean-up of a merged Task's Worktree (b872).
 /// The window alone asks them: the headless server has no window to clean from.
 #[cfg(feature = "gui")]
@@ -1504,6 +1508,13 @@ fn branch_changes_within(root: &Path, most: usize) -> Result<BranchChanges, Erro
 /// `branch_changes` against a branch that a person picked in place of the usual base (`cursio git branch-status --against NAME`): from where that branch and
 /// this one parted. A name that is no branch of the project is `BadName`, and so is one that could be an option or a path.
 pub fn branch_changes_against(root: &Path, base: &str) -> Result<BranchChanges, Error> {
+    let merge_base = merge_base_against(root, base)?;
+    branch_changes_since(root, base.to_string(), merge_base, MOST_FILES)
+}
+
+/// The commit where the branch that a person picked as the base and this one parted: what the files of the Branch scope are read from, in the list of them
+/// (`branch_changes_against`) and in the diff of each (`diff_against`). A name that is no branch of the project is `BadName`, and so is one that could be an option or a path.
+fn merge_base_against(root: &Path, base: &str) -> Result<Oid, Error> {
     let refused = || Error::BadName { name: crate::graphemes::head(base, 200).to_string() };
     if base.is_empty() || base.starts_with('-') || !plain_name(base) {
         return Err(refused());
@@ -1514,7 +1525,7 @@ pub fn branch_changes_against(root: &Path, base: &str) -> Result<BranchChanges, 
     if !ran.ok() || merge_base.is_empty() || !merge_base.chars().all(|ch| ch.is_ascii_hexdigit()) {
         return Err(refused());
     }
-    branch_changes_since(root, base.to_string(), merge_base, MOST_FILES)
+    Ok(merge_base)
 }
 
 /// The files that changed since `merge_base`, with the base's name as the answer says it.
@@ -1607,8 +1618,23 @@ pub fn diff_all(root: &Path, path: Option<&str>, scope: Scope) -> Result<String,
 /// `diff_all` with `lines` of context on each side of a change in place of git's three: `cursio git diff --context N`. With as many lines as the
 /// file has, the whole file is one piece (see `context`).
 pub fn diff_in(root: &Path, path: Option<&str>, scope: Scope, lines: usize) -> Result<String, Error> {
+    diff_from(root, path, scope, lines, None)
+}
+
+/// `diff_in` for the part that differs from the base, read against a branch that a person picked in place of the usual base (`cursio git diff --against NAME`): from where that
+/// branch and this one parted, as `branch_changes_against` lists the files from. A name that is no branch of the project is `BadName`.
+pub fn diff_against(root: &Path, path: Option<&str>, base: &str, lines: usize) -> Result<String, Error> {
+    diff_from(root, path, Scope::BranchBase, lines, Some(base))
+}
+
+/// `diff_in`, with the branch that a person picked as the base for the part that differs from the base (none: the usual one).
+fn diff_from(root: &Path, path: Option<&str>, scope: Scope, lines: usize, picked: Option<&str>) -> Result<String, Error> {
     let spec = path.map(spec).transpose()?;
-    let base_oid = if scope == Scope::BranchBase { Some(base_merge_oid(root)?.1) } else { None };
+    let base_oid = match (scope, picked) {
+        (Scope::BranchBase, Some(picked)) => Some(merge_base_against(root, picked)?),
+        (Scope::BranchBase, None) => Some(base_merge_oid(root)?.1),
+        _ => None,
+    };
     let unified = format!("--unified={lines}");
     let mut args = vec!["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", PREFIXES[0], PREFIXES[1], unified.as_str()];
     if scope == Scope::Staged {

@@ -3197,3 +3197,7 @@ mod session_show_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "pane_project_reads_tests.rs"]
 mod pane_project_reads_tests;
+// A window test begins with none of the marks that the one before it left in the folder that the process shares (`probe::lock_window`).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_marks_home_tests.rs"]
+mod session_marks_home_tests;

@@ -37,10 +37,7 @@ impl Workspace {
             Kind::Renamed | Kind::Copied => theme.text_dim,
             Kind::Modified | Kind::TypeChanged => theme.warn,
         };
-        let (folders, name) = match file.path.rsplit_once('/') {
-            Some((folders, name)) => (format!("{folders}/"), name.to_string()),
-            None => (String::new(), file.path.clone()),
-        };
+        let (name, rest) = commit_page::words_of(file);
         let line = if in_popover {
             div().id(("commit-file", ix)).w_full().flex_none().h(px(commit_page::FILE)).flex().items_center().gap(px(design::SM))
         } else {
@@ -65,7 +62,7 @@ impl Workspace {
                     12.5,
                     design::XS,
                     (SharedString::from(name), theme.text, gpui_kit::FontWeight::NORMAL),
-                    Some(folders).filter(|folders| !folders.is_empty()).map(|folders| (SharedString::from(folders), theme.text_faint)),
+                    rest.map(|rest| (SharedString::from(rest), theme.text_faint)),
                     ("commit-file", ix),
                 )
                 .flex_1(),

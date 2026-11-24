@@ -10,7 +10,7 @@
 //! The clock is an argument: `Ask::now` is handed in by the window (`sessions::wall_now`, which a scripted run holds still, and the window does not
 //! ask in a script at all), so a test says what time it is. The functions here read no clock of their own.
 
-use super::{Entry, Mode, Origin, State, archive, list};
+use super::{Entry, Mode, Origin, State, archive, archive_with, list};
 use crate::gitops::{Merged, merged_of, merged_pulls};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -41,6 +41,8 @@ pub struct Ask {
     pub days: u32,
     /// The folders that the panes of the window have as their working folder: a Worktree that one is in (or in a folder of) stays.
     pub open: Vec<PathBuf>,
+    /// What the person gave to run in a Worktree just before it goes (`worktree_removed_command`): run as Archive Task runs it, in the folder of each Task that is cleaned away.
+    pub removed_command: Option<String>,
 }
 
 /// Why a Worktree stays.
@@ -204,7 +206,7 @@ pub fn clean_project(project: &Path, merged: &[Merged], ask: &Ask) -> Result<Vec
         match verdict(ask.now, ask.days, pull.at, &state, entry.locked, after, open_in(&entry.path, &ask.open)) {
             Verdict::Waiting { .. } => {}
             Verdict::Stays(why) => found.push(outcome(What::Stays(why))),
-            Verdict::Clean(mode) => found.extend(remove(project, entry, mode).map(outcome)),
+            Verdict::Clean(mode) => found.extend(remove(project, entry, mode, ask.removed_command.as_deref()).map(outcome)),
         }
     }
     Ok(found)
@@ -217,8 +219,9 @@ fn gone(why: &str) -> bool {
 }
 
 /// The removal itself, which is Archive Task's: with `Force` (the commits are the merged pull request's) what is not committed is looked at
-/// AGAIN first, since `Force` would take it too. `None` is a Worktree that was taken away meanwhile.
-pub(super) fn remove(project: &Path, entry: &Entry, mode: Mode) -> Option<What> {
+/// AGAIN first, since `Force` would take it too. `before` is what the person gave to run in the Worktree just before it goes (`worktree_removed_command`), which `archive_with` runs
+/// as Archive Task does, after the last of its checks. `None` is a Worktree that was taken away meanwhile.
+pub(super) fn remove(project: &Path, entry: &Entry, mode: Mode, before: Option<&str>) -> Option<What> {
     if mode == Mode::Force {
         match archive(project, &entry.path, Mode::Check) {
             // The same question as the first look, and a status that fails twice is not a clean folder twice.
@@ -229,7 +232,7 @@ pub(super) fn remove(project: &Path, entry: &Entry, mode: Mode) -> Option<What> 
             Err(why) => return Some(What::Stays(Why::Git(why))),
         }
     }
-    match archive(project, &entry.path, mode) {
+    match archive_with(project, &entry.path, mode, before) {
         Ok(done) if done.removed => Some(What::Cleaned { branch_kept: !done.branch_deleted }),
         // Archive looked by itself and could not read the status: that is not a thing that git said.
         Ok(done) if done.state.unread && !entry.locked => Some(What::Stays(Why::Unread)),

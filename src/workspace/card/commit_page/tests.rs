@@ -8,7 +8,7 @@ const NOW: i64 = 1_800_000_000;
 const OID: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
 fn changed(path: &str, kind: Kind, counts: Option<(usize, usize)>) -> Changed {
-    Changed { path: path.to_string(), kind, count: counts.map(|(added, removed)| Count { added, removed, binary: false }) }
+    Changed { path: path.to_string(), kind, from: None, count: counts.map(|(added, removed)| Count { added, removed, binary: false }) }
 }
 
 fn made(files: Vec<Changed>, more: usize, merge: bool) -> Result<Changes, Error> {
@@ -48,10 +48,10 @@ fn the_files_are_listed_in_the_order_git_gave_with_their_counts_and_the_foot_add
 
 #[test]
 fn a_file_that_is_not_text_or_a_list_that_was_cut_leaves_the_lines_out_of_the_foot_and_says_how_many_are_left() {
-    let binary = Changed { path: "logo.png".to_string(), kind: Kind::Added, count: Some(Count { added: 0, removed: 0, binary: true }) };
+    let binary = Changed { path: "logo.png".to_string(), kind: Kind::Added, from: None, count: Some(Count { added: 0, removed: 0, binary: true }) };
     let got = made(vec![changed("a.rs", Kind::Modified, Some((3, 1))), binary], 0, false);
     assert_eq!(page_of(Some(&got), None).foot, Some(Foot { files: 2, lines: None, merge: false }));
-    let unread = Changed { path: "b.rs".to_string(), kind: Kind::Modified, count: None };
+    let unread = Changed { path: "b.rs".to_string(), kind: Kind::Modified, from: None, count: None };
     let got = made(vec![changed("a.rs", Kind::Modified, Some((3, 1))), unread], 0, false);
     assert_eq!(page_of(Some(&got), None).foot.map(|foot| foot.lines), Some(None), "a file git did not count is not counted as none");
     // The answer itself was cut: its files are what it lists and the others are only counted.
@@ -78,6 +78,21 @@ fn the_card_lists_a_few_and_counts_what_it_leaves_out_while_the_panel_lists_them
     let got = made(many(MOST_IN_CARD), 0, false);
     let Body::Files { left, .. } = page_of(Some(&got), Some(MOST_IN_CARD)).body else { panic!("a list") };
     assert_eq!(left, 0);
+}
+
+#[test]
+fn a_file_that_moved_is_one_row_that_names_both_paths_and_the_lines_of_the_move_are_counted_once() {
+    let moved = Changed { path: "src/read.rs".to_string(), kind: Kind::Renamed, from: Some("lib/parse.rs".to_string()), count: Some(Count { added: 2, removed: 1, binary: false }) };
+    let got = made(vec![moved, changed("b.rs", Kind::Modified, Some((1, 1)))], 0, false);
+    let page = page_of(Some(&got), None);
+    let Body::Files { rows, left } = &page.body else { panic!("{:?}", page.body) };
+    assert_eq!((rows.len(), *left), (2, 0), "one row for the file that moved, and one for the other");
+    let (name, rest) = words_of(&rows[0]);
+    let rest = rest.unwrap_or_default();
+    assert_eq!(name, "read.rs", "the row is named for where the file is now");
+    assert!(rest.contains("src/") && rest.contains("lib/parse.rs"), "both paths are named: {rest:?}");
+    assert_eq!(words_of(&rows[1]), ("b.rs".to_string(), None), "a file that did not move says nothing of where it was");
+    assert_eq!(page.foot, Some(Foot { files: 2, lines: Some((3, 2)), merge: false }), "the lines of the move are counted once");
 }
 
 #[test]

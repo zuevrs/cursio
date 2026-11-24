@@ -2,6 +2,7 @@
   "archived": "bool",
   "branch": "string",
   "branch_deleted": "bool",
+  "command_failed": "bool",
   "ok": "bool",
   "state": "string",
   "task": "string"

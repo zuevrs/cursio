@@ -1,18 +1,15 @@
 //! The state of the pull request of each branch of a project, for the list of sessions: one question to `gh` for all the branches of a project, with the
 //! state of each pull request (open, draft, merged or closed). The window alone asks it, so the headless server (which has no list to show it in) does
-//! not have it.
+//! not have it. `gh pr list` is run and read by `pr_list`, which the clean-up of merged Tasks (`merged`) asks of too.
 
 use super::Error;
-use super::gh::{VIEW, failure, gh};
-use serde::Deserialize;
+use super::pr_list::{self, Ask, Row, RunGh};
 use std::path::Path;
 
-/// What is asked of `gh pr list`: the number, the branch it came from, where it stands, whether it is a draft, whether it comes from another repository
-/// (a fork), and where it is on GitHub (its link, for the line of a session's menu that copies it).
-const FIELDS: &str = "number,headRefName,state,isDraft,isCrossRepository,url";
-
-/// How many of the newest pull requests, of any state, are read. A branch whose pull request is older than these has no state to show.
-const NEWEST: &str = "200";
+/// What is asked of `gh pr list`: the pull requests of any state, with the number, the branch each came from, where it stands, whether it is a draft, whether it
+/// comes from another repository (a fork), and where it is on GitHub (its link, for the line of a session's menu that copies it). The newest 200 are read
+/// (`pr_list`): a branch whose pull request is older than these has no state to show.
+const ASK: Ask = Ask { state: "all", fields: "number,headRefName,state,isDraft,isCrossRepository,url" };
 
 /// Where a pull request stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -36,25 +33,10 @@ pub struct Pull {
     pub url: Option<String>,
 }
 
-#[derive(Deserialize, Default)]
-#[serde(rename_all = "camelCase", default)]
-struct RawPull {
-    number: u64,
-    head_ref_name: Option<String>,
-    state: Option<String>,
-    is_draft: bool,
-    is_cross_repository: bool,
-    url: Option<String>,
-}
-
-/// What `gh pr list --state all --json ...` printed, as the pull requests it says. One that lacks its branch, or says a state that is not one of the four, is
-/// left out, and so is one that comes from a fork: a branch of a fork is called what its owner likes (`main`, most often), and a session that is on `main`
-/// here has no pull request because of that.
-pub fn parse_pulls(printed: &str) -> Result<Vec<Pull>, Error> {
-    let raw: Vec<RawPull> =
-        serde_json::from_str(printed).map_err(|problem| Error::GhFailed { code: None, output: format!("what gh printed could not be read: {problem}") })?;
-    Ok(raw
-        .into_iter()
+/// The pull requests that the rows say. One that lacks its branch, or says a state that is not one of the four, is left out, and so is one that comes from a
+/// fork: a branch of a fork is called what its owner likes (`main`, most often), and a session that is on `main` here has no pull request because of that.
+fn pulls_of_rows(rows: Vec<Row>) -> Vec<Pull> {
+    rows.into_iter()
         .filter_map(|one| {
             if one.is_cross_repository {
                 return None;
@@ -72,16 +54,22 @@ pub fn parse_pulls(printed: &str) -> Result<Vec<Pull>, Error> {
             };
             Some(Pull { number: one.number, head, state, url: one.url.map(|url| url.trim().to_string()).filter(|url| !url.is_empty()) })
         })
-        .collect())
+        .collect()
+}
+
+/// What `gh pr list --state all --json ...` printed, as the pull requests it says (`pulls_of_rows`).
+pub fn parse_pulls(printed: &str) -> Result<Vec<Pull>, Error> {
+    pr_list::read(printed).map(pulls_of_rows)
 }
 
 /// The newest pull requests of the project that `root` is in (any worktree of it), of every state: one question to GitHub for all its branches.
 pub fn project_pulls(root: &Path) -> Result<Vec<Pull>, Error> {
-    let ran = gh(root, &["pr", "list", "--state", "all", "--limit", NEWEST, "--json", FIELDS], None, VIEW)?;
-    if !ran.ok() {
-        return Err(failure(&ran));
-    }
-    parse_pulls(&ran.out())
+    pulls_by(&pr_list::here(root))
+}
+
+/// `project_pulls` with the `gh` that is run given: the one of this machine in a project's folder (`pr_list::here`), or a stand-in in a test.
+pub(super) fn pulls_by(run: RunGh) -> Result<Vec<Pull>, Error> {
+    parse_pulls(&pr_list::printed(ASK, run)?)
 }
 
 /// The pull request of `branch` that came last: a branch name that was used again has more than one, and the highest number is the newest.

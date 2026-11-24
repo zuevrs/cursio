@@ -481,11 +481,13 @@ fn look_in(far: Option<&Arc<Far>>, root: &Path, path: &str, mark: files::Mark) -
 }
 
 /// Reads one part of a change, where the project is: what of a file is staged, what is not yet, or what differs from the base branch.
-/// It is what `cursio git diff` says, so it is read in the same way on another computer.
-fn look_scoped(place: &ship::Place, root: &Path, path: &str, scope: gitops::Scope) -> Looked {
+/// It is what `cursio git diff` says, so it is read in the same way on another computer. `picked` is the base that a person picked in the Branch view (`Ship::picked_base`): what differs from
+/// the base is read against it, where one was picked, and no other part is.
+fn look_scoped(place: &ship::Place, root: &Path, path: &str, scope: gitops::Scope, picked: Option<&str>) -> Looked {
     let staged = scope == gitops::Scope::Staged;
     let base = scope == gitops::Scope::BranchBase;
-    let diff_of = |staged: bool, base: bool| ship::ask(place, root, &ship::Do::Diff { path: path.to_string(), staged, base });
+    let against = picked.filter(|_| base).map(str::to_string);
+    let diff_of = |staged: bool, base: bool| ship::ask(place, root, &ship::Do::Diff { path: path.to_string(), staged, base, against: against.clone().filter(|_| base) });
     match diff_of(staged, base) {
         Ok(value) => {
             let parsed = diff::parse(value.get("diff").and_then(|text| text.as_str()).unwrap_or_default());
@@ -535,7 +537,7 @@ fn look_commit(place: &ship::Place, root: &Path, oid: &str, path: &str) -> Looke
     }
 }
 
-/// Reads a change, or the part of it that `scope` says, where the project is.
+/// Reads a change, or the part of it that `scope` says, where the project is; `picked` is the base that a person picked in the Branch view, for the part that differs from the base.
 pub(in crate::workspace) fn look_part(
     far: Option<&Arc<Far>>,
     place: Option<&ship::Place>,
@@ -543,9 +545,10 @@ pub(in crate::workspace) fn look_part(
     path: &str,
     mark: files::Mark,
     scope: Option<gitops::Scope>,
+    picked: Option<&str>,
 ) -> Looked {
     match (scope, place) {
-        (Some(scope), Some(place)) => look_scoped(place, root, path, scope),
+        (Some(scope), Some(place)) => look_scoped(place, root, path, scope, picked),
         _ => look_in(far, root, path, mark),
     }
 }
@@ -569,6 +572,7 @@ impl Workspace {
         }
         let far = self.far.clone();
         let place = self.ship_target().ok().map(|(place, _)| place);
+        let picked = self.files.card.ship.picked_base(&root);
         let (path, mark) = (change.path, change.mark);
         let (state, reading) = if path.ends_with('/') {
             (
@@ -581,7 +585,7 @@ impl Workspace {
             let task = cx.spawn(async move |this, cx| {
                 let looked = cx
                     .background_executor()
-                    .spawn(async move { look_part(far.as_ref(), place.as_ref(), &asked_root, &asked_path, mark, scope) })
+                    .spawn(async move { look_part(far.as_ref(), place.as_ref(), &asked_root, &asked_path, mark, scope, picked.as_deref()) })
                     .await;
                 let _ = this.update(cx, |this, cx| {
                     if let Some(peek) = this.files.card.peek.as_mut()
@@ -755,11 +759,12 @@ impl Workspace {
             .and_then(|tree| tree.changes().iter().find(|change| change.path == peek.path).map(|change| change.mark))
             .unwrap_or(peek.mark);
         let (root, path, scope) = (peek.root.clone(), peek.path.clone(), peek.scope);
+        let picked = self.files.card.ship.picked_base(&root);
         let (kept_root, kept_path) = (root.clone(), path.clone());
         let task = cx.spawn(async move |this, cx| {
             let looked = cx
                 .background_executor()
-                .spawn(async move { look_part(far.as_ref(), place.as_ref(), &root, &path, mark, scope) })
+                .spawn(async move { look_part(far.as_ref(), place.as_ref(), &root, &path, mark, scope, picked.as_deref()) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.card_peek_read_again(&kept_root, &kept_path, mark, looked, cx);
@@ -2590,7 +2595,7 @@ mod tests {
                 .is_ok_and(|status| status.success());
             assert!(ok, "git {args:?}");
         };
-        let said = |scope| match look_scoped(&ship::Place::Here, &root, "a.txt", scope) {
+        let said = |scope| match look_scoped(&ship::Place::Here, &root, "a.txt", scope, None) {
             Looked::Said(said) => said,
             Looked::Shown(_) => "shown".to_string(),
             Looked::Reading => "reading".to_string(),
@@ -2616,6 +2621,57 @@ mod tests {
         std::fs::write(root.join("a.txt"), "three\n").unwrap();
         git(&["commit", "-q", "-a", "-m", "three"]);
         assert_eq!(said(gitops::Scope::BranchBase), "shown");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_file_of_the_branch_scope_is_read_against_the_base_that_a_person_picked_and_against_the_usual_base_where_none_was() {
+        if crate::disk::git().is_none() {
+            println!("SKIPPED: a_file_of_the_branch_scope_is_read_against_the_base_that_a_person_picked: git is not installed here");
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("cursio-peek-picked-base-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let git = |args: &[&str]| {
+            let ok = std::process::Command::new("git")
+                .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"])
+                .args(args)
+                .current_dir(&root)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|status| status.success());
+            assert!(ok, "git {args:?}");
+        };
+        // `main` has `a.txt`; `develop` is made from it and puts a line in it; `feature` is made from `develop` and puts one more.
+        git(&["init", "-q", "-b", "main"]);
+        std::fs::write(root.join("a.txt"), "one\n").unwrap();
+        git(&["add", "a.txt"]);
+        git(&["commit", "-q", "-m", "one"]);
+        git(&["checkout", "-q", "-b", "develop"]);
+        std::fs::write(root.join("a.txt"), "one\ntwo\n").unwrap();
+        git(&["commit", "-q", "-a", "-m", "two"]);
+        git(&["checkout", "-q", "-b", "feature"]);
+        std::fs::write(root.join("a.txt"), "one\ntwo\nthree\n").unwrap();
+        git(&["commit", "-q", "-a", "-m", "three"]);
+        // The base that the person picked is held by what the Branch view keeps of the folder (`Ship`), as the pick leaves it.
+        let mut state = ship::Ship::default();
+        let mut folder = ship::branch::Folder::new(Some("feature".to_string()));
+        folder.base = Some("develop".to_string());
+        state.folders.insert(root.clone(), folder);
+        let put_in = |picked: Option<&str>| match look_scoped(&ship::Place::Here, &root, "a.txt", gitops::Scope::BranchBase, picked) {
+            Looked::Shown(shown) => shown.hunks.iter().flat_map(|hunk| hunk.lines.iter()).filter(|line| line.side == diff::Side::Added).map(|line| line.text.clone()).collect::<Vec<_>>(),
+            Looked::Said(said) => panic!("a change was to be shown: {said}"),
+            Looked::Reading => panic!("a change was to be shown"),
+        };
+        assert_eq!(put_in(None), ["two", "three"], "no base was picked: it is read against main, where both lines are the branch's");
+        assert_eq!(put_in(state.picked_base(&root).as_deref()), ["three"], "the picked base is develop: only what the branch put in after it");
+        // A part that is not the one against the base is not read against it.
+        let staged = look_scoped(&ship::Place::Here, &root, "a.txt", gitops::Scope::Staged, state.picked_base(&root).as_deref());
+        assert!(matches!(staged, Looked::Said(_)), "nothing is staged, whatever base was picked");
         let _ = std::fs::remove_dir_all(&root);
     }
 

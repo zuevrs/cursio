@@ -1,17 +1,16 @@
 //! The pull requests that GitHub merged, for the clean-up of a merged Task's Worktree (`worktree::clean`, b872): one question to `gh` for all the
 //! Tasks of a project, with the branch of each, the commit that branch stood at, and when GitHub merged it. The window alone asks it, so the
-//! headless server (which has no window to clean from) does not have it.
+//! headless server (which has no window to clean from) does not have it. `gh pr list` is run and read by `pr_list`, which the list of sessions
+//! (`pulls`) asks of too.
 
 use super::Error;
-use super::gh::{VIEW, failure, gh};
+use super::pr_list::{self, Ask, Row, RunGh};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-/// What is asked of `gh pr list` for a clean-up: the branch of each merged pull request, the commit it stood at, and when GitHub merged it.
-const MERGED_FIELDS: &str = "number,headRefName,headRefOid,baseRefName,mergedAt";
-
-/// How many of the newest merged pull requests are read. A Task whose pull request is older than these is not cleaned by itself: it stays.
-const MERGED_NEWEST: &str = "200";
+/// What is asked of `gh pr list` for a clean-up: the merged pull requests, the branch of each, the commit it stood at, and when GitHub merged it. The newest
+/// 200 of them are read (`pr_list`): a Task whose pull request is older than these is not cleaned by itself: it stays.
+const ASK: Ask = Ask { state: "merged", fields: "number,headRefName,headRefOid,baseRefName,mergedAt" };
 
 /// A pull request that GitHub merged, as far as a clean-up needs it (`merged_pulls`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,43 +26,36 @@ pub struct Merged {
     pub at: i64,
 }
 
-#[derive(Deserialize, Default)]
-#[serde(rename_all = "camelCase", default)]
-struct RawMerged {
-    number: u64,
-    head_ref_name: Option<String>,
-    head_ref_oid: Option<String>,
-    base_ref_name: Option<String>,
-    merged_at: Option<String>,
-}
-
 /// A word of what `gh` printed, without the blanks round it, and none when it is empty.
 fn word(value: &Option<String>) -> Option<String> {
     Some(value.as_deref().unwrap_or("").trim().to_string()).filter(|value| !value.is_empty())
 }
 
-/// What `gh pr list --state merged --json ...` printed, as the pull requests it says. One that lacks its branch, its commit or a time that can be
-/// read is left out: a clean-up that cannot say when, or what, is not told a guess.
-pub fn parse_merged(printed: &str) -> Result<Vec<Merged>, Error> {
-    let raw: Vec<RawMerged> = serde_json::from_str(printed)
-        .map_err(|problem| Error::GhFailed { code: None, output: format!("what gh printed could not be read: {problem}") })?;
-    Ok(raw
-        .into_iter()
+/// The pull requests that the rows say. One that lacks its branch, its commit or a time that can be read is left out: a clean-up that cannot say
+/// when, or what, is not told a guess.
+fn merged_of_rows(rows: Vec<Row>) -> Vec<Merged> {
+    rows.into_iter()
         .filter_map(|one| {
             let (head, head_sha) = (word(&one.head_ref_name)?, word(&one.head_ref_oid)?);
             let at = crate::limits::rfc3339(&word(&one.merged_at)?)?;
             Some(Merged { number: one.number, head, base: word(&one.base_ref_name).unwrap_or_default(), head_sha, at })
         })
-        .collect())
+        .collect()
+}
+
+/// What `gh pr list --state merged --json ...` printed, as the pull requests it says (`merged_of_rows`).
+pub fn parse_merged(printed: &str) -> Result<Vec<Merged>, Error> {
+    pr_list::read(printed).map(merged_of_rows)
 }
 
 /// The newest merged pull requests of the project that `root` is in (any worktree of it): one question to GitHub for all the Tasks of the project.
 pub fn merged_pulls(root: &Path) -> Result<Vec<Merged>, Error> {
-    let ran = gh(root, &["pr", "list", "--state", "merged", "--limit", MERGED_NEWEST, "--json", MERGED_FIELDS], None, VIEW)?;
-    if !ran.ok() {
-        return Err(failure(&ran));
-    }
-    parse_merged(&ran.out())
+    merged_by(&pr_list::here(root))
+}
+
+/// `merged_pulls` with the `gh` that is run given: the one of this machine in a project's folder (`pr_list::here`), or a stand-in in a test.
+pub(super) fn merged_by(run: RunGh) -> Result<Vec<Merged>, Error> {
+    parse_merged(&pr_list::printed(ASK, run)?)
 }
 
 /// The pull request of `branch` that was merged last: a branch name that was used again has more than one, and the newest is the one that says

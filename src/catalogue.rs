@@ -1127,13 +1127,18 @@ pub struct Launch {
     /// `asked::fetches`), which is not always `program` (a launcher that only the shell finds is run by the shell). What it runs is
     /// fetched first, so the handshake has longer (`within`) and a silence is worded by it (`check`).
     pub launcher: Option<String>,
+    /// How long the card of the agent says that its start takes, where it says (`VendorSpec::initialize_within_secs`: the launcher of Hermes Agent syncs a new data root before it answers): the
+    /// wait that a Thread of the same agent gives it, and so the Check's (`within`).
+    pub card_within: Option<Duration>,
 }
 
 impl Launch {
-    /// How long the agent has to answer `initialize`: `HANDSHAKE_WITHIN`, and for an agent that a launcher starts, which asks the
-    /// registry and downloads what it runs first, what a Thread gives it (`acp::FETCHING_START_WITHIN`, the one number for it).
+    /// How long the agent has to answer `initialize`: `HANDSHAKE_WITHIN`, or what the card of the agent says if that is longer (`card_within`), and for an agent that a
+    /// launcher starts, which asks the registry and downloads what it runs first, what a Thread gives it (`acp::FETCHING_START_WITHIN`, the one number for it): the
+    /// longest of them, as a Thread's wait is.
     pub fn within(&self) -> Duration {
-        if self.launcher.is_some() { crate::acp::FETCHING_START_WITHIN } else { HANDSHAKE_WITHIN }
+        let own = self.card_within.map_or(HANDSHAKE_WITHIN, |card| card.max(HANDSHAKE_WITHIN));
+        if self.launcher.is_some() { crate::acp::FETCHING_START_WITHIN.max(own) } else { own }
     }
 }
 
@@ -1143,16 +1148,18 @@ pub fn launch_of(entry: &Entry, dirs: &[PathBuf], by_shell: &HashSet<String>) ->
     let rest: Vec<String> = entry.command.iter().skip(1).cloned().collect();
     let first = entry.command.first().cloned().unwrap_or_default();
     let launcher = crate::asked::fetches(&first).then(|| first.clone());
+    // What the card of the agent says of how long it takes to start, by the same rule that a Thread names its card by (`vendors::acp_vendor`).
+    let card_within = crate::vendors::acp_vendor(&entry.command, &entry.name, false).and_then(|card| card.initialize_within_secs).map(Duration::from_secs);
     // The program of the command, which is not always the one that has to be installed (`npx` runs an adapter).
     let own = if crate::os_exec::has_separator(&first) { crate::os_fs::is_executable(&expand_home(&first)).then(|| expand_home(&first)) } else { agents::find(&first, dirs) };
     if let Some(program) = own {
-        return Ok(Launch { program, args: rest, cwd, launcher });
+        return Ok(Launch { program, args: rest, cwd, launcher, card_within });
     }
     if by_shell.contains(&first) && let Some(shell) = crate::os_paths::login_shell_path() {
         let posix = shell.file_name().and_then(|name| name.to_str()).is_some_and(|name| matches!(name, "zsh" | "bash" | "sh" | "ksh" | "dash"));
         if posix {
             let args = crate::os_shell::command_line(&shell, &first, &rest);
-            return Ok(Launch { program: shell, args, cwd, launcher });
+            return Ok(Launch { program: shell, args, cwd, launcher, card_within });
         }
     }
     Err(tr_f!("{first} was not found where programs are looked for", first = first))
@@ -1476,6 +1483,10 @@ pub fn check(entry: &Entry, dirs: &[PathBuf], by_shell: &HashSet<String>, signed
         // It had the whole wait of a launcher and the 15 s of `state_after` would be untrue: it says what usually holds a launcher up,
         // in the words that a Thread ends with (the row has Check to try again, so no button is named).
         (Reply::Silent, Some(launcher)) => State::Failed(crate::acp::launcher_silent_words(launcher, "")),
+        // The same for a card that says its start is long: it had that wait, and the line names it.
+        (Reply::Silent, None) if launch.within() != HANDSHAKE_WITHIN => {
+            State::Failed(tr_f!("it did not answer in {}", crate::elapsed::span(launch.within().as_secs())))
+        }
         _ => state_after(&reply, signed_here),
     };
     Checked { state, reply: Some(reply), who, ways }
@@ -1953,6 +1964,11 @@ mod hostile_tests;
 #[path = "catalogue_program_tests.rs"]
 mod program_tests;
 
+// The Check of an agent whose card says that its start is long waits as long as a Thread does.
+#[cfg(test)]
+#[path = "catalogue_card_wait_tests.rs"]
+mod card_wait_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2362,7 +2378,7 @@ mod tests {
 
     #[cfg(unix)]
     fn launch(program: &Path, args: &[&str]) -> Launch {
-        Launch { program: program.to_path_buf(), args: args.iter().map(|word| word.to_string()).collect(), cwd: std::env::temp_dir(), launcher: None }
+        Launch { program: program.to_path_buf(), args: args.iter().map(|word| word.to_string()).collect(), cwd: std::env::temp_dir(), launcher: None, card_within: None }
     }
 
     #[cfg(unix)]

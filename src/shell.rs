@@ -268,6 +268,8 @@ pub struct Shell {
     /// The machine that was in front last time: it is brought to the front
     /// once it is connected, unless the user went somewhere else meanwhile.
     restore_front: Option<String>,
+    /// The files that are being sent to each computer, which letting go of the computer ends (`close_machine`).
+    sendings: crate::transfer::Sendings,
     focus: FocusHandle,
     /// The system's number for the window, which the `shot` step hands to the program that takes a screen's picture of it. Windows has no such
     /// program (its `shot` is the offscreen build's own picture), so nothing there reads it and the field is not there (`dead_rules`: what one system reads
@@ -551,6 +553,7 @@ impl Shell {
             }],
             active: 0,
             restore_front: state.machine.clone(),
+            sendings: Default::default(),
             focus: cx.focus_handle(),
             #[cfg(not(windows))]
             window_number,
@@ -895,18 +898,16 @@ impl Shell {
 
     /// Files dropped on a tab of another computer are sent to the folder the tab is in, one after the other, and what
     /// became of them is told once. A file that is there already or is large is not sent from here: a drop is not a yes,
-    /// and the settings ask.
+    /// and the settings ask. Letting go of the computer (`close_machine`: its Cancel while it connects, its Close) ends what is on its way to it.
     fn upload_dropped(&mut self, machine: &str, files: &[PathBuf], folder: &str, cx: &mut Context<Self>) {
         let Some(spec) = self.config.machines.iter().find(|spec| spec.name == machine).cloned() else { return };
         let (files, folder) = (files.to_vec(), folder.to_string());
+        let cancel = self.sendings.flag(machine);
         self.notifier.announce(tr!("Cursio"), &tr_f!("Sending to {machine}...", machine = machine), cx);
         cx.spawn(async move |this, cx| {
             let said = cx
                 .background_executor()
-                .spawn(async move {
-                    let never = std::sync::atomic::AtomicBool::new(false);
-                    crate::transfer::upload_dropped(&crate::remote::over(&spec), &spec.host, &files, &folder, &never)
-                })
+                .spawn(async move { crate::transfer::upload_dropped(&crate::remote::over(&spec), &spec.host, &files, &folder, &cancel) })
                 .await;
             let _ = this.update(cx, |this, cx| this.notifier.announce(tr!("Cursio"), &said, cx));
         })
@@ -933,13 +934,15 @@ impl Shell {
     }
 
     /// Lets go of a machine: the window stops showing it, and what runs there
-    /// carries on.
+    /// carries on. Files that were being sent to it are not: the one on its way is
+    /// ended and the others are not started (`transfer::upload_dropped`).
     pub fn close_machine(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         if ix == 0 || ix >= self.list.len() {
             return;
         }
         let machine = self.list.remove(ix);
         crate::forward::stop_machine(&machine.name);
+        self.sendings.end(&machine.name);
         if let Slot::Ready { workspace, .. } = &machine.slot {
             workspace.update(cx, |workspace, cx| workspace.disconnect(cx));
         }

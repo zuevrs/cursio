@@ -13,7 +13,7 @@ use std::time::{Duration, UNIX_EPOCH};
 const NOW: i64 = 5_000_000;
 
 fn ask(count: u32, open: &[&Path]) -> Ask {
-    Ask { now: NOW, caps: Caps { count, gb: 0 }, open: open.iter().map(|folder| folder.to_path_buf()).collect() }
+    Ask { now: NOW, caps: Caps { count, gb: 0 }, open: open.iter().map(|folder| folder.to_path_buf()).collect(), removed_command: None }
 }
 
 // ---- the rule from facts -------------------------------------------------------------------------------------------------
@@ -160,6 +160,25 @@ fn a_project_over_its_cap_loses_the_worktrees_used_longest_ago_and_keeps_their_b
 }
 
 #[test]
+fn the_command_of_the_person_runs_before_each_worktree_that_a_cap_takes_away() {
+    let Some((dir, top)) = project("before") else { return };
+    // A shell that reads nothing of whoever runs the tests (a Windows one is the one the computer has).
+    #[cfg(unix)]
+    crate::worktree::TEST_SHELL.with(|shell| *shell.borrow_mut() = Some(PathBuf::from("/bin/sh")));
+    let tasks: Vec<(PathBuf, String)> = ["a", "b", "c"].iter().enumerate().map(|(at, name)| made(&top, name, 100, true, 1_000_000 * (at as u64 + 1))).collect();
+    // The command writes a word to a file each time it is run, so that the file says how often it was.
+    let marker = dir.join("ran.txt");
+    let held = Ask { removed_command: Some(format!("echo ran >> \"{}\"", marker.display())), ..ask(2, &[]) };
+    let report = pass(std::slice::from_ref(&top), &held);
+    assert_eq!(names(&report), ["a"], "{:?}", report.taken);
+    assert!(!tasks[0].0.exists() && tasks[1].0.is_dir() && tasks[2].0.is_dir());
+    // A shell may write the file as UTF-16 with a mark in front and the end of line of its system: its letters and digits are what it said.
+    let said: String = fs::read(&marker).unwrap_or_default().iter().filter(|byte| byte.is_ascii_alphanumeric()).map(|byte| char::from(*byte)).collect();
+    assert_eq!(said, "ran", "the command ran once, as Archive Task runs it, for the Worktree that the cap took");
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn what_would_be_lost_or_is_locked_stays_and_the_cap_is_then_not_met_and_nothing_else_is_taken_for_it() {
     let Some((dir, top)) = project("stays") else { return };
     let (dirty, _) = made(&top, "dirty", 100, true, 1_000_000);
@@ -233,7 +252,7 @@ fn what_was_taken_is_written_to_the_history_with_the_cap_that_took_it_and_is_nev
     made(&top, "a", 100, true, 1_000_000);
     made(&top, "b", 100, true, 2_000_000);
     let caps = Caps { count: 1, gb: 0 };
-    let report = pass(std::slice::from_ref(&top), &Ask { now: NOW, caps, open: Vec::new() });
+    let report = pass(std::slice::from_ref(&top), &Ask { now: NOW, caps, open: Vec::new(), removed_command: None });
     assert_eq!(names(&report), ["a"]);
     let file = dir.join("worktree-clean.jsonl");
     let history = History::at(file.clone());

@@ -569,10 +569,20 @@ pub struct Cache {
     slots: Mutex<HashMap<Option<Kind>, Slot>>,
     /// How long what was looked at is believed.
     recheck: Duration,
+    /// Where the history of a shell of this Mac is, from what the person named (`find_here`): a field so that a test says on which thread it is asked.
+    find: Find,
     /// What was run in the panes of this Mac, in Cursio's own file; and, for a computer that is not this one, what was run
     /// in this session of the window, which is not written anywhere (its folders are not this Mac's).
     own: Arc<crate::typeahead::Log>,
     elsewhere: Mutex<Arc<crate::typeahead::Log>>,
+}
+
+/// What finds the file of a shell's history for a `Cache`: the shell, and the file that the person named in the settings (empty where they named none).
+type Find = Box<dyn Fn(Kind, &str) -> Option<PathBuf> + Send + Sync>;
+
+/// The file of the history of a shell on this Mac, which is looked for in the startup files of the shell (`declared`).
+fn find_here(kind: Kind, named: &str) -> Option<PathBuf> {
+    locate(kind, &Env::current(), named).map(|(path, _)| path)
 }
 
 /// What a shell's file said when it was last read: the commands, the latest first, and how many times each was run.
@@ -605,10 +615,15 @@ impl Cache {
     }
 
     fn checking_every(place: Place, recheck: Duration) -> Arc<Cache> {
+        Self::finding_with(place, recheck, Box::new(find_here))
+    }
+
+    fn finding_with(place: Place, recheck: Duration, find: Find) -> Arc<Cache> {
         Arc::new(Cache {
             place: Mutex::new(place),
             slots: Mutex::new(HashMap::new()),
             recheck,
+            find,
             own: Arc::new(own_log()),
             elsewhere: Mutex::new(Arc::new(crate::typeahead::Log::in_memory())),
         })
@@ -662,24 +677,27 @@ impl Cache {
         slot.checked = Some(Instant::now());
         match place {
             Place::Here(named) => {
-                if slot.located.is_none_or(|at| at.elapsed() >= LOCATED_FOR) {
-                    slot.path = locate(kind, &Env::current(), &named).map(|(path, _)| path);
-                    slot.located = Some(Instant::now());
-                }
-                let Some(path) = slot.path.clone() else {
+                // What is asked of the disk (the startup files that say where the history is, and what the file is like) is asked on the thread that reads: this one
+                // is the window's, which asks on every key.
+                let believed = slot.located.filter(|at| at.elapsed() < LOCATED_FOR).map(|_| slot.path.clone());
+                if matches!(believed, Some(None)) {
                     return slot.past();
-                };
-                let stamp = std::fs::metadata(&path)
-                    .ok()
-                    .map(|meta| (meta.modified().unwrap_or(SystemTime::UNIX_EPOCH), meta.len()));
-                if stamp.is_some() && stamp != slot.stamp {
-                    slot.loading = true;
-                    let this = Arc::clone(self);
-                    self.read_on_a_thread(move || {
-                        let (commands, counts) = load_counted(kind, &path).unwrap_or_default();
-                        this.finish(Some(kind), commands, counts, stamp);
-                    });
                 }
+                let before = slot.stamp;
+                slot.loading = true;
+                let this = Arc::clone(self);
+                self.read_on_a_thread(move || {
+                    let (found, path) = match believed {
+                        Some(path) => (false, path),
+                        None => (true, (this.find)(kind, &named)),
+                    };
+                    let stamp = path
+                        .as_ref()
+                        .and_then(|path| std::fs::metadata(path).ok())
+                        .map(|meta| (meta.modified().unwrap_or(SystemTime::UNIX_EPOCH), meta.len()));
+                    let read = path.as_ref().filter(|_| stamp.is_some() && stamp != before).map(|path| load_counted(kind, path).unwrap_or_default());
+                    this.looked(kind, found.then_some(path), stamp, read);
+                });
             }
             // Another computer is asked once: a connection is not made on
             // every look at a file.
@@ -704,17 +722,37 @@ impl Cache {
     fn finish(&self, key: Option<Kind>, commands: Vec<String>, counts: Counts, stamp: Option<(SystemTime, u64)>) {
         let mut slots = self.slots.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some(slot) = slots.get_mut(&key) {
-            slot.loading = false;
-            slot.stamp = stamp;
-            if !commands.is_empty() || slot.commands.is_empty() {
-                slot.commands = Arc::new(commands);
-                slot.counts = Arc::new(counts);
-            }
+            slot.kept(commands, counts, stamp);
+        }
+    }
+
+    /// What a look at the history of a shell of this Mac came to, told by the thread that made it: where the file was found to be (when it was looked for), and what was read of
+    /// it (when it was not what it was last time).
+    fn looked(&self, kind: Kind, found: Option<Option<PathBuf>>, stamp: Option<(SystemTime, u64)>, read: Option<(Vec<String>, Counts)>) {
+        let mut slots = self.slots.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let Some(slot) = slots.get_mut(&Some(kind)) else { return };
+        if let Some(path) = found {
+            slot.path = path;
+            slot.located = Some(Instant::now());
+        }
+        match read {
+            Some((commands, counts)) => slot.kept(commands, counts, stamp),
+            None => slot.loading = false,
         }
     }
 }
 
 impl Slot {
+    /// A reading is over: what it found is kept, unless it found nothing where something was kept before.
+    fn kept(&mut self, commands: Vec<String>, counts: Counts, stamp: Option<(SystemTime, u64)>) {
+        self.loading = false;
+        self.stamp = stamp;
+        if !commands.is_empty() || self.commands.is_empty() {
+            self.commands = Arc::new(commands);
+            self.counts = Arc::new(counts);
+        }
+    }
+
     fn past(&self) -> Past {
         Past { commands: self.commands.clone(), counts: self.counts.clone() }
     }
@@ -1076,6 +1114,27 @@ mod tests {
         std::fs::write(&path, "one\ntwo\n").unwrap();
         std::thread::sleep(Duration::from_millis(60));
         assert_eq!(cache.commands(Kind::Bash).len(), 1, "an hour has not passed");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_startup_files_that_say_where_the_history_is_are_opened_on_the_thread_that_reads_and_not_on_the_one_that_asks() {
+        let dir = folder("cache-thread");
+        let path = dir.join("history");
+        std::fs::write(&path, "one\ntwo\n").unwrap();
+        // The window asks on every key, so what `find` does (it opens the startup files of the shell) is no work for the thread that asks.
+        let found_on = Arc::new(Mutex::new(Vec::new()));
+        let noted = Arc::clone(&found_on);
+        let find: Find = Box::new(move |_, named| {
+            noted.lock().unwrap().push(std::thread::current().id());
+            Some(PathBuf::from(named))
+        });
+        let cache = Cache::finding_with(Place::Here(path.to_str().unwrap().to_string()), Duration::ZERO, find);
+        let _ = cache.commands(Kind::Bash);
+        assert!(until(|| !cache.commands(Kind::Bash).is_empty()), "the file is read on a thread");
+        let found_on = found_on.lock().unwrap().clone();
+        assert!(!found_on.is_empty(), "the place of the file was looked for");
+        assert!(found_on.iter().all(|thread| *thread != std::thread::current().id()), "the thread that asked is the one that opened the startup files");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -62,7 +62,9 @@ pub(super) enum Do {
     LastCommit,
     Author,
     LastMessage,
-    Diff { path: String, staged: bool, base: bool },
+    /// One file's change in one part: what is staged, what is not yet, or (`base`) what differs from the base. `against` is the base that a person picked in the Branch view, for the part that
+    /// differs from the base to be read against it (`cursio git diff --against NAME`): none reads it against the usual one.
+    Diff { path: String, staged: bool, base: bool, against: Option<String> },
     /// Goes to a branch; with `create`, makes it where HEAD is and goes to it.
     Switch { branch: String, create: bool },
     /// The last few commits, for the list under the row of the push.
@@ -87,8 +89,9 @@ pub(super) enum Do {
     /// Whether the branch would merge into `base`, asked of a copy of the objects and never of the folder (`cursio git probe`).
     Probe { base: String },
     /// One file's change with the whole file in one piece (`cursio git diff --context N` with an N as big as a file may be), for the unchanged
-    /// lines that lie between the pieces of the usual diff (`gitops::context`). `scope` is the part of the change the pieces were read of.
-    DiffWide { path: String, scope: gitops::Scope },
+    /// lines that lie between the pieces of the usual diff (`gitops::context`). `scope` is the part of the change the pieces were read of, and `against` the base that a person picked, for the part
+    /// that differs from the base (as for `Diff`).
+    DiffWide { path: String, scope: gitops::Scope, against: Option<String> },
     /// What can be cleaned up: the branches merged into the default branch or whose upstream is gone, and those that are left alone
     /// (`cursio git branches --gone --merged`).
     Cleanup,
@@ -203,12 +206,16 @@ impl Do {
             Do::LastCommit => said(&["log", "-n", "1"]),
             Do::Author => said(&["author"]),
             Do::LastMessage => said(&["message"]),
-            Do::Diff { path, staged, base } => {
+            Do::Diff { path, staged, base, against } => {
                 let mut all = said(&["diff"]);
                 if *staged {
                     all.push("--staged".to_string());
                 } else if *base {
-                    all.push("--base".to_string());
+                    // The base that a person picked is the one it is read against; with none picked, the usual one is.
+                    match against {
+                        Some(against) => opt(&mut all, "--against", against),
+                        None => all.push("--base".to_string()),
+                    }
                 }
                 all.push("--".to_string());
                 all.push(crate::remote::safe_git_path(path));
@@ -252,11 +259,14 @@ impl Do {
                 opt(&mut all, "--base", base);
                 all
             }
-            Do::DiffWide { path, scope } => {
+            Do::DiffWide { path, scope, against } => {
                 let mut all = said(&["diff"]);
                 match scope {
                     gitops::Scope::Staged => all.push("--staged".to_string()),
-                    gitops::Scope::BranchBase => all.push("--base".to_string()),
+                    gitops::Scope::BranchBase => match against {
+                        Some(against) => opt(&mut all, "--against", against),
+                        None => all.push("--base".to_string()),
+                    },
                     gitops::Scope::Head => all.push("--head".to_string()),
                     gitops::Scope::Unstaged => {}
                 }
@@ -1118,6 +1128,16 @@ pub(super) struct BaseRead {
 }
 
 impl Ship {
+    /// The base that a person picked in the Branch view of `root` to compare the branch with, for the files of the Branch scope to be read against: what the list of them, and the change of
+    /// each when it is opened, are read against. A pull request goes into the base that GitHub has for it, so a base that was picked is only for a branch that has none; none where nothing was picked.
+    pub(super) fn picked_base(&self, root: &Path) -> Option<String> {
+        let folder = self.folders.get(root)?;
+        if matches!(folder.pr, Some(Ok(Some(_)))) {
+            return None;
+        }
+        folder.base.clone()
+    }
+
     /// This project is the one shown now. What the project that was shown had in the box and in the notes is put away for it, and
     /// what was put away for this one comes back. The text that the box is to hold is returned (the box is one field for the
     /// window), none the first time, which takes the box as it is.
@@ -2912,8 +2932,11 @@ mod tests {
             Do::PrCreate { title: "T".into(), body: String::new(), base: Some("main".into()), draft: true }.words(),
             ["pr", "create", "--title", "T", "--body", "", "--base", "main", "--draft"]
         );
-        assert_eq!(Do::Diff { path: "a.rs".into(), staged: true, base: false }.words(), ["diff", "--staged", "--", "a.rs"]);
-        assert_eq!(Do::Diff { path: "a.rs".into(), staged: false, base: true }.words(), ["diff", "--base", "--", "a.rs"]);
+        assert_eq!(Do::Diff { path: "a.rs".into(), staged: true, base: false, against: None }.words(), ["diff", "--staged", "--", "a.rs"]);
+        assert_eq!(Do::Diff { path: "a.rs".into(), staged: false, base: true, against: None }.words(), ["diff", "--base", "--", "a.rs"]);
+        // The base that a person picked is named, in place of the usual one; it goes with the part that differs from the base and with no other.
+        assert_eq!(Do::Diff { path: "a.rs".into(), staged: false, base: true, against: Some("develop".into()) }.words(), ["diff", "--against", "develop", "--", "a.rs"]);
+        assert_eq!(Do::Diff { path: "a.rs".into(), staged: true, base: false, against: Some("develop".into()) }.words(), ["diff", "--staged", "--", "a.rs"]);
     }
 
     #[test]
@@ -3088,8 +3111,13 @@ mod tests {
             ["revert-hunk", "--head=-weird-head", "--", "./-hunk.rs"]
         );
         assert_eq!(
-            Do::Diff { path: "-diff.rs".into(), staged: true, base: false }.words(),
+            Do::Diff { path: "-diff.rs".into(), staged: true, base: false, against: None }.words(),
             ["diff", "--staged", "--", "./-diff.rs"]
+        );
+        assert_eq!(
+            Do::Diff { path: "a.rs".into(), staged: false, base: true, against: Some("-bad-branch".into()) }.words(),
+            ["diff", "--against=-bad-branch", "--", "a.rs"],
+            "a base that could be read as an option is one word with its option"
         );
         assert_eq!(
             Do::Commit { message: "--amend".into(), amend: false }.words(),
