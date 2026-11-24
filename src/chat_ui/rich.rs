@@ -2812,7 +2812,8 @@ pub(super) fn subagents_roster(
 }
 
 mod plan_window;
-mod search_places;
+// The card of a search over the row reads its places with this too (`results_card::said`, b4024).
+pub(super) mod search_places;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]
