@@ -126,11 +126,9 @@ fn the_key_of_the_command_goes_in_and_out(cx: &mut TestAppContext) {
     assert!(!in_zen(cx, &workspace), "and the same key ended it");
 }
 
-/// The chord of the command on the platform the test runs on.
-#[cfg(not(windows))]
+/// The chord of the command in the keys that the window of a test binds: the table's own on every system, for a window of a test has the Mac's keys whatever system runs it
+/// (`keymap::windows::windows_keys`); the key that Windows gives the command, `alt-shift-z`, is the one of `keymap/windows.rs`.
 const ZEN_KEY: &str = "ctrl-cmd-z";
-#[cfg(windows)]
-const ZEN_KEY: &str = "alt-shift-z";
 
 #[gpui_kit::test]
 fn two_escapes_in_a_row_leave_and_one_alone_does_not(cx: &mut TestAppContext) {
