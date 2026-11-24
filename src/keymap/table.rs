@@ -94,11 +94,11 @@ impl std::fmt::Debug for Row {
 }
 
 const ANY: &str = "";
-const WORKSPACE: &str = "Workspace";
+pub(super) const WORKSPACE: &str = "Workspace";
 /// The key context of the change and of the file that are looked at over the panes (`workspace/peek.rs`, `workspace/card/preview.rs`): the one place
 /// where `add-to-prompt` is bound, so that the key is the Thread's own Quote in a Thread and this where one of those two has the keyboard.
 pub(crate) const PEEK_CONTEXT: &str = "Peek";
-const TERMINAL: &str = "Terminal";
+pub(super) const TERMINAL: &str = "Terminal";
 /// The key context of a Terminal whose shell waits for a command and that has no find bar open (`view.rs` adds it to `Terminal`): where Command-G goes to a recent folder, and where it is
 /// Find next's in every other place (a program with a screen of its own is typed to, and a bar that is open is a place where the key steps through the matches). It is the name of a context and never
 /// read as words, so it is spelled with `stringify!`, as `CHAT` is.
