@@ -4545,8 +4545,10 @@ impl SettingsView {
                     None,
                 ),
                 (tr!("Model under Threads"), tr!(terminal_page::MODEL_ROWS_ABOUT).to_string(), terminal_page::MODEL_ROWS_WORDS, None),
-                // The last row of the card (the page's order, `terminal_page.rs`).
+                // The row after `Model under Threads` (the page's order, `terminal_page.rs`).
                 (tr!("Button order"), tr!(terminal_page::LIST_BUTTONS_ABOUT).to_string(), terminal_page::LIST_BUTTONS_WORDS, None),
+                // The last row of the card (b3485; the page's order, `terminal_page.rs`): a search for what a person who wants bigger or smaller titles would type finds it.
+                (tr!("Sidebar text size"), tr!(terminal_page::SIDEBAR_TEXT_ABOUT).to_string(), terminal_page::SIDEBAR_TEXT_WORDS, None),
                 (tr!("Interface style"), String::new(), terminal_page::INTERFACE_STYLE_WORDS, None),
                 // Right under `Interface style` (the page's order, `terminal_page.rs`).
                 (tr!("Glass amount"), terminal_page::glass_amount_about().to_string(), terminal_page::GLASS_AMOUNT_WORDS, None),

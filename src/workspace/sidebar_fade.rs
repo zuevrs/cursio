@@ -39,7 +39,12 @@ impl Fade {
 
     /// The window of a scroll area that was laid out and drawn, `height` tall: where it is scrolled to and how far it can go are what the last frame left in the handle.
     pub(in crate::workspace) fn of_scroll(scroll: &ScrollHandle, height: f32) -> Self {
-        Self::of(crate::scale::design(-f32::from(scroll.offset().y)), height, crate::scale::design(f32::from(scroll.max_offset().y)))
+        // The scroll area has `LIST_END` points of room of its own under the last row (its bottom padding), so a list that fits its window can be scrolled by that much too (the line `list: scrolled 0 of 20` of
+        // a list of three tabs): those points are no row that goes on under the edge, so the bottom edge fades only where the list can go further than that. The window stays where the handle has it: the
+        // last `LIST_END` points of the scroll are still a scroll, and the rows near the top edge are as far in as they are.
+        let long = crate::scale::design(f32::from(scroll.max_offset().y)).max(0.0);
+        let top = crate::scale::design(-f32::from(scroll.offset().y)).clamp(0.0, long);
+        Self { top, height, above: top > AT_EDGE, below: long - LIST_END - top > AT_EDGE }
     }
 
     /// Whether the top edge fades, and whether the bottom edge does.
