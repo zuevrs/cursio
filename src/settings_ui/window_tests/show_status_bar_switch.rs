@@ -4,7 +4,7 @@
 
 use super::agents_told::{page_down_to, rows_of_more};
 use super::*;
-use catalogue_page::more::{SHOW_STATUS_BAR, SHOW_TIPS};
+use catalogue_page::more::{SCRATCH_THREADS, SHOW_STATUS_BAR, SHOW_TIPS};
 
 fn is_open(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> bool {
     cx.update(|cx| view.read(cx).expanded_advanced.contains(ADVANCED_AGENTS))
@@ -17,7 +17,10 @@ fn the_more_of_the_agents_page_has_one_row_for_the_status_bar_after_the_one_for_
     let at: Vec<usize> = titles.iter().enumerate().filter(|(_, title)| **title == tr!(SHOW_STATUS_BAR)).map(|(at, _)| at).collect();
     assert_eq!(at.len(), 1, "one row, titled as the row is: {titles:?}");
     let tips = titles.iter().position(|title| *title == tr!(SHOW_TIPS)).expect("the row of the tips is there");
-    assert_eq!(at[0], tips + 1, "it comes right after the last of the choices that were there, so that the rows above it keep their places: {titles:?}");
+    // Mended to the new fact (b3799): the row of the folder for a Thread with no project came after the tips first, so the status bar follows IT, and the rows above both keep their places.
+    let scratch = titles.iter().position(|title| *title == tr!(SCRATCH_THREADS)).expect("the row of the scratch Threads is there");
+    assert_eq!(scratch, tips + 1, "the folder of a Thread with no project is right after the tips: {titles:?}");
+    assert_eq!(at[0], scratch + 1, "it comes right after the last of the choices that were there, so that the rows above it keep their places: {titles:?}");
     assert!(about.is_some_and(|words| !words.trim().is_empty()), "the row says under its title what it is for");
 }
 

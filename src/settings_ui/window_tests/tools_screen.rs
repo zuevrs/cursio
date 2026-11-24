@@ -2,7 +2,7 @@
 //! and the one button that asks. It is drawn only while the level is `Also the screen` and something is missing, so the page at rest is
 //! the page it was. macOS is never asked here: `screen::pretend_access` says what it has allowed and the press of the button is counted.
 
-use super::tools_calm::{page_names, tools_window};
+use super::tools_calm::{page_names, tools_window, without_the_browsers_card};
 use super::welcome_settings::narrow;
 use super::*;
 use crate::screen::{Access, Need};
@@ -59,7 +59,9 @@ fn the_page_at_rest_has_the_controls_it_had_whatever_macos_has_allowed(cx: &mut 
     // steps, the note and the line of `More`. Nothing was added, with everything missing as with everything allowed.
     for access in [Access::ALL, NONE] {
         let (_guard, handle, view) = page(cx, config::ToolsSet::Panes, access);
-        let names = page_names(&drawn(cx, handle));
+        // Mended to the new fact (b3783): the browser's rows are a card of their own on the page at rest (they were behind `More`), and the browsers found make their number depend on the
+        // machine, so the count is of the rest of the page, as `tools_calm` counts it.
+        let names = without_the_browsers_card(page_names(&drawn(cx, handle)));
         assert_eq!(names.len(), 3 + 2 + 6 + 6 + 3 + 1 + 1, "with {access:?}: {names:?}");
         assert!(!names.iter().any(|name| name.starts_with("tools-screen-")), "with {access:?}: {names:?}");
         assert!(!said(cx, &view).contains("tools screen access"), "the page says what it always said: {}", said(cx, &view));
