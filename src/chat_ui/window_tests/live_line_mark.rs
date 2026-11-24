@@ -117,9 +117,15 @@ fn the_mark_makes_a_turn_in_950_milliseconds_in_six_steps_of_the_motion_clock(cx
 fn the_mark_stands_still_at_its_first_step_in_the_same_box_where_motion_is_not_wanted(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, at_send());
+    cx.update_window(handle, |_, window, cx| {
+        at_rest(window, cx);
+    })
+    .unwrap();
+    // Mended to the new fact (his A1083a, b4001; rule 8): the one message of this Thread keeps the strip's room at its left now, and the words are laid out again for it one frame after the pane is measured
+    // (what a frame asks of the next is done between two updates, not inside one), so the box of the turning mark is read from the settled frame, as the still one is below.
+    super::strip_narrow::settle(cx, handle);
     let turning = cx
         .update_window(handle, |_, window, cx| {
-            at_rest(window, cx);
             let boxes = at(window, cx, 0);
             placed(&boxes, "chat-live-mark-turning")
         })

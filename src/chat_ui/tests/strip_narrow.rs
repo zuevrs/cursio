@@ -73,18 +73,27 @@ fn the_pane_widths_that_were_looked_at() {
     assert_eq!(400.0 - REACH - S4, 344.0);
 }
 
+// Mended to the new fact (his A1083a, b4001; rule 8): the room that the strip will need is kept from the FIRST message, one before the strip itself comes (`hidden_for` still says `Few` for
+// one), so that the second message moves nothing. A message alone was "no strip, and so no room", and the whole column stepped aside at the second.
 #[test]
-fn a_thread_that_has_no_strip_keeps_all_of_its_room() {
-    assert_eq!(gutter_for(1, Some(678.0)), 0.0, "a message alone is no strip");
-    assert_eq!(gutter_for(0, Some(678.0)), 0.0);
+fn the_room_for_the_strip_is_kept_from_the_first_message_and_never_where_the_strip_could_not_be() {
+    assert_eq!(gutter_for(1, Some(678.0)), 24.0, "a message alone has no strip and keeps the room that the strip will need, so that the second message moves nothing");
+    assert_eq!(gutter_for(0, Some(678.0)), 0.0, "a Thread with no message is one block in the middle of the pane and keeps none");
     assert_eq!(gutter_for(12, None), 0.0, "a pane that is not measured yet is drawn whole, as the strip waits for the measure");
     assert_eq!(gutter_for(12, Some(399.9)), 0.0, "under the narrowest pane there is no strip and so no room kept for it");
+    assert_eq!(gutter_for(1, Some(399.9)), 0.0, "and not for one message");
     assert_eq!(gutter_for(2, Some(399.9)), 0.0, "and not for two messages either");
-    assert_eq!(gutter_for(2, Some(678.0)), 24.0, "two messages are the first that have it");
+    assert_eq!(gutter_for(2, Some(678.0)), 24.0, "two messages have it, as the one before them did");
     assert_eq!(gutter_for(3, Some(678.0)), 24.0, "and so have the ones after them");
     assert_eq!(gutter_for(2, Some(850.0)), 10.0, "a pane that lacks a little of the room the strip wants has the little that it lacks");
     assert_eq!(gutter_for(12, Some(950.0)), 0.0, "a wide pane needs none");
     assert_eq!(gutter_for(2, Some(950.0)), 0.0, "two messages in a wide pane need none either");
+    // The second message changes nothing at any width, and nor do the ones after it: the room is the same for one message as for two or twelve.
+    for width in [400.0, 420.0, 678.0, 766.0, 836.0, 850.0, 859.0, 860.0, 950.0, 1280.0] {
+        assert_eq!(gutter_for(1, Some(width)), gutter_for(2, Some(width)), "{width} points: the second message must not change the room");
+        assert_eq!(gutter_for(2, Some(width)), gutter_for(12, Some(width)), "{width} points: nor must the ones after it");
+    }
+    const { assert!(ROOM_FROM < LEAST) };
 }
 
 #[test]

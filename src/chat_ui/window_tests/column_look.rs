@@ -71,6 +71,9 @@ fn the_messages_and_the_field_are_as_wide_as_the_step_that_is_chosen_and_an_open
 #[gpui_kit::test]
 fn a_pane_that_is_narrower_than_the_column_has_all_of_itself_whichever_step_is_chosen(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, code_thread(3, 20));
+    // Mended to the new fact (his A1083a, b4001; rule 8): the one message of this Thread keeps the strip's room at its left, which the words take one frame after the pane is measured, so the pane is
+    // measured once before the first step is read (it was read a frame early, with no room kept, and the two after it with it: 468 and then 444 twice).
+    at(cx, handle, 500.0);
     let mut seen = Vec::new();
     for step in [ThreadWidth::Narrow, ThreadWidth::Normal, ThreadWidth::Wide] {
         choose(cx, &view, step, false);

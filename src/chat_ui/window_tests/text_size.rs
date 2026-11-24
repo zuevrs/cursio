@@ -47,6 +47,9 @@ fn said_row_height(cx: &mut TestAppContext, handle: AnyWindowHandle) -> f32 {
 #[gpui_kit::test]
 fn a_thread_that_is_open_takes_the_step_with_no_restart_and_goes_back_to_the_height_it_had(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, an_answer());
+    // Mended to the new fact (his A1083a, b4001; rule 8): the one message of this Thread keeps the strip's room at its left, which the words take one frame after the pane is measured, so the pane is
+    // drawn once before the first height is read (it was read a frame early, with no room kept, and every height after it with it: 264 against 288).
+    said_row_height(cx, handle);
     let normal = said_row_height(cx, handle);
     cx.update(|cx| view.update(cx, |view, cx| view.set_thread_text(ThreadText::Large, cx)));
     let large = said_row_height(cx, handle);

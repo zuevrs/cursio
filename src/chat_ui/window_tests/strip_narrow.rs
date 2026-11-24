@@ -138,26 +138,26 @@ fn under_400_the_strip_goes_and_the_words_have_the_whole_row(cx: &mut TestAppCon
     assert!((left - 16.0).abs() <= 0.5 && (right - (380.0 - 16.0)).abs() <= 0.5, "the words have 16 points of margin at each side and no gutter: {left} to {right}");
 }
 
+// Mended to the new fact (his A1083a, b4001; rule 8): a message alone has no strip but keeps the room that the strip will need at the left, so the second message brings the strip and the
+// words stay where they were (they began at the margin, and stepped to the strip's reach at the second). The two places the words had at one message (the margin and the right edge) were pins of
+// the look and are not asked any more: the test says only that they do not move.
 #[gpui_kit::test]
-fn a_thread_of_one_message_keeps_all_its_width_and_the_second_makes_the_words_give_way(cx: &mut TestAppContext) {
+fn a_thread_of_one_message_has_no_strip_and_keeps_its_room_and_the_second_brings_the_strip_with_the_words_where_they_were(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, turns(1, 12));
     size_to(cx, handle, 678.0, 700.0);
     let one = boxes(cx, handle);
     assert!(!one.contains_key("history-rail"), "a message alone is no strip");
-    let (left, right) = extent(&one);
-    assert!((left - S4).abs() <= 0.5, "and no room is kept for one at the left: {left}");
-    assert!((right - (678.0 - 16.0)).abs() <= 0.5, "nor at the right: {right}");
-    // The second comes while the window is open: the strip comes and the Thread lays its rows out again for it, with no other cause.
+    let (one_left, one_right) = extent(&one);
+    // The second comes while the window is open: the strip comes, and the words are where they were.
     cx.update(|cx| {
         terminal.update(cx, |terminal, cx| terminal.hears(&turns(1, 12), cx));
         view.update(cx, |view, cx| view.sync(cx));
     });
     settle(cx, handle);
     let two = boxes(cx, handle);
-    assert_eq!(dashes_in(&two), 2, "two are the first that have it: {:?}", two.keys().filter(|name| name.starts_with("history")).collect::<Vec<_>>());
+    assert_eq!(dashes_in(&two), 2, "two are the first that have the strip: {:?}", two.keys().filter(|name| name.starts_with("history")).collect::<Vec<_>>());
     let (left, right) = extent(&two);
-    assert!((left - REACH).abs() <= 0.5, "and the words begin at the strip's reach: {left}");
-    assert!((right - (678.0 - 16.0)).abs() <= 0.5, "and still go to the right margin, which gives up nothing: {right}");
+    assert!((left - one_left).abs() <= 0.5 && (right - one_right).abs() <= 0.5, "and the words are where they were: {one_left} to {one_right} before, {left} to {right} after");
 }
 
 #[gpui_kit::test]

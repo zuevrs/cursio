@@ -210,6 +210,8 @@ mod picture_alone;
 mod folder_removed;
 mod strip_narrow;
 mod strip_left;
+// The column of a Thread stands at one left edge from the first message on, so that the second moves nothing (his A1083a).
+mod column_from_first_message;
 mod strip_lists;
 mod thread_calm;
 mod new_page;

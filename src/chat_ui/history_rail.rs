@@ -37,6 +37,11 @@ pub(super) const AIR: f32 = 4.0;
 /// How many messages there must be for the strip to be of any use: two, a message and the one to move to (a Thread of one has nowhere to go,
 /// and a pane that holds no Thread has none). DSH Desktop, the program the owner named first, draws its strip from two messages as well.
 pub(super) const LEAST: usize = 2;
+/// How many messages there must be for the words to give up the strip's room at their left: one, a message BEFORE the strip itself comes (`LEAST`). The room was kept from two messages
+/// up, so the whole column (the rows, the answer, the field) stepped right by it at the second message, with nothing else on the move to cover the step (his A1083a, on the pictures
+/// of A979k). The first message is where the Thread begins and the field glides down from the middle of the pane, so the room comes with what else changes then and the second moves
+/// nothing. A new Thread with no message keeps none: its field is one block in the middle of the pane, and there is no strip to make room for.
+pub(super) const ROOM_FROM: usize = 1;
 /// How many ticks the stack has at most: more messages are thinned (`thinned`). Cursor's strip has 31.
 pub(super) const MOST: usize = 31;
 /// The fewest ticks that a thinned stack is cut to: the first, the last and the one that is read. It is a rule of thinning and not of how
@@ -73,12 +78,14 @@ pub(super) fn gutter(width: f32) -> f32 {
     (roomy_from() - width).clamp(0.0, REACH - S4)
 }
 
-/// The gutter for a Thread of `messages` messages in a pane `width` points wide (`None`: not measured yet): none where the strip is not
-/// to be drawn for want of messages or of width. It does not depend on whether the whole Thread is in view: that is a thing of how the
-/// words are laid out, and the gutter must not move with it (a Thread that just fits would then come and go between two layouts).
+/// The gutter for a Thread of `messages` messages in a pane `width` points wide (`None`: not measured yet): none where there is no message yet (the
+/// room of a new Thread) and none where the pane is too narrow for the strip. It is kept from the FIRST message (`ROOM_FROM`) and not from the second,
+/// which is when the strip comes (`LEAST`): a column that stepped aside for the strip at the second message moved with nothing else on the move. It does
+/// not depend on whether the whole Thread is in view: that is a thing of how the words are laid out, and the gutter must not move with it (a Thread that
+/// just fits would then come and go between two layouts).
 pub(super) fn gutter_for(messages: usize, width: Option<f32>) -> f32 {
     match width {
-        Some(width) if messages >= LEAST && width >= NARROWEST => gutter(width),
+        Some(width) if messages >= ROOM_FROM && width >= NARROWEST => gutter(width),
         _ => 0.0,
     }
 }
