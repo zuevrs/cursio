@@ -1,5 +1,5 @@
-//! The system's web view of a tab: the calls that make a page, and the page itself once it is made. Nothing else of the Windows page names a web view's own objects but `runtime` (the environment), this
-//! file, `nav` (the calls that take a page somewhere, which it makes on this file's view) and `watch` (the handlers of what the page tells, which it adds to this file's view), and what they hand to the rest is
+//! The system's web view of a tab: the calls that make a page, and the page itself once it is made. Nothing else of the Windows page names a web view's own objects but `runtime` (the environment), `pick` (the page's protocol of the
+//! browser's tools), this file, `nav` (the calls that take a page somewhere, which it makes on this file's view) and `watch` (the handlers of what the page tells, which it adds to this file's view), and what they hand to the rest is
 //! behind `Made` and `System` (`tabs`), so that what a tab does is a test with stand-ins.
 //!
 //! A page is a composition controller: the page is drawn into a visual that the window's composition gives (`layer`), and it is a controller of the browser that is made for a parent window (the system still asks
@@ -18,6 +18,7 @@ use super::drops;
 use super::find::{self, Looking, Search, Seeking};
 use super::mouse::{Drag, Message, Pointed};
 use super::nav::{self, Going};
+use super::pick::{Pick, Wv2};
 use super::runtime::{self, Runtime};
 use super::state::Done;
 use super::tabs::{Ask, Load, Made, System, Then};
@@ -38,13 +39,6 @@ use windows::core::{HSTRING, IUnknown, Interface, PCWSTR};
 
 /// A page that has nothing to show yet: a page of the colour of the system's own, so that a new tab is not a white block in a dark window (the same words as the Mac's blank page).
 pub(super) const BLANK: &str = "<!doctype html><meta charset=utf-8><meta name=color-scheme content=\"light dark\"><body style=\"background:Canvas\"></body>";
-
-/// What a page says to a call that it does not take yet. It goes to the log of the calls (`tabs`), and no person reads it, so it is not `os_pty::not_yet`, whose words
-/// `cursio doctor` tells and whose text the lint of `doctor/windows_tests.rs` looks for in every source: a function of this name here was found by that lint as a thing
-/// that fails in words with no line in the doctor's list.
-fn not_taken(what: &str) -> String {
-    format!("{what} is not done by the page of this system yet")
-}
 
 /// The zoom that the runtime is asked for when the window asks for `asked`. The runtime refuses 0 (`E_INVALIDARG`) and takes a factor out of 0.25 to 5 into that range a moment after it said yes (measured, 157.0.4341.60), so
 /// the page is asked for what it will be: the Mac's `setPageZoom:` is given the same bounds. A number that is not one is the page as it is.
@@ -344,6 +338,8 @@ pub(super) struct Web {
     finder: RefCell<Option<Rc<Finder>>>,
     /// What the controller says of the keyboard, for the door: none where the runtime would not take the handlers (the facts then say the page does not have it).
     holding: Option<Holding>,
+    /// The scripts that run in the page's world of its own (the pick), and what that world says.
+    pick: Pick,
 }
 
 impl Web {
@@ -403,7 +399,8 @@ impl Web {
                 };
                 // The door's flag of the keyboard is no reason to go without the page.
                 let holding = Holding::make(&controller, tab).map_err(|why| log::warn!("the keyboard of the page of tab {tab} is not followed: {why}")).ok();
-                Ok(Web { composition, controller, drags, scaled, view, events, going, watching, tab, seeking: Rc::new(Seeking::default()), finder: RefCell::new(None), holding, cursor, following: Cell::new(following), keying: Cell::new(keying) })
+                let pick = Pick::new(tab, Box::new(Wv2::new(view.clone(), events.clone())));
+                Ok(Web { composition, controller, drags, scaled, view, events, going, watching, tab, seeking: Rc::new(Seeking::default()), finder: RefCell::new(None), holding, cursor, following: Cell::new(following), keying: Cell::new(keying), pick })
             }
             Err(why) => {
                 // SAFETY: the controller is a live object, and this thread made it.
@@ -483,13 +480,16 @@ impl Made for Web {
     }
 
     fn ask(&self, ask: &Ask) -> Result<(), String> {
-        // Where a tab goes is `nav`'s, and what it looks for is `look`'s. What runs in it is the part of the plan that comes after (the pick). The zoom stays through a navigation (measured), so it is asked once.
+        // Where a tab goes is `nav`'s, and what it looks for is `look`'s. What runs in it is the pick's: the script waits its turn there (`pick`), and how it ends is the log's. The zoom stays through a navigation (measured), so it is asked once.
         match ask {
             Ask::Go(to) => nav::go(&self.view, to),
             // SAFETY: a call on an interface that is alive, from the thread that made it.
             Ask::Zoom(zoom) => unsafe { self.controller.SetZoomFactor(zoom_factor(*zoom)) }.map_err(its("SetZoomFactor")),
             Ask::Find { text, backwards } => self.look(text, *backwards),
-            Ask::Script(_) => Err(not_taken("running a script")),
+            Ask::Script(source) => {
+                self.pick.run(source);
+                Ok(())
+            }
         }
     }
 
@@ -519,6 +519,7 @@ impl Made for Web {
     fn close(&self) {
         // The handlers are taken away first: what the page says while it closes is not heard.
         self.watching.stop();
+        self.pick.close();
         if let Some(token) = self.following.take() {
             unfollow_cursor(&self.composition, token);
         }

@@ -692,7 +692,7 @@ impl Workspace {
 
     /// The web view of Windows tells that a tab's page is made, that the mouse went down on it, that the cursor to show may be another, that a key was taken from the page (the browser's own, or a chord of the window's), what a
     /// page says of itself (its address, its title, whether it loads, which way it can go, that it did not load), that a page stopped and was loaded again (a page whose process ended, or each page when the browser's did and the
-    /// pages were made again), that a page asked for a window, what a page refused to do, how a search in a page ended, how the clearing of what the pages kept ended, and that it cannot go on: then the pages are let go of, and
+    /// pages were made again), that a page asked for a window, what a page refused to do, how a search in a page ended, how the clearing of what the pages kept ended, what the script of the pick said, and that it cannot go on: then the pages are let go of, and
     /// the window keeps its pictures for the rest of its life, as it does where the host was not made.
     #[cfg(all(windows, feature = "native-browser"))]
     fn native_hear(&mut self, event: web::Event, window: &mut Window, cx: &mut Context<Self>) {
@@ -734,6 +734,8 @@ impl Workspace {
                 warn!("what the pages kept was not cleared: {why}");
                 self.native_say(tr!("Browsing data could not be cleared").to_string(), false, cx);
             }
+            // What the script of the pick said, as on the Mac: an element was pointed at, or Escape ended the pick.
+            web::Event::Script { tab, json } => self.native_script_said(tab, &json, cx),
         }
     }
 
@@ -793,7 +795,7 @@ impl Workspace {
     }
 
     /// The script of the pick spoke: an element was pointed at, or Escape ended the pick.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", all(windows, feature = "native-browser")))]
     fn native_script_said(&mut self, tab: TabId, json: &str, cx: &mut Context<Self>) {
         let Some(native) = self.browser.native.as_ref().filter(|native| native.current == tab && native.source == Source::Person) else { return };
         match picker::decode(json, &native.nonce) {
@@ -804,7 +806,7 @@ impl Workspace {
     }
 
     /// An element was pointed at: it is read as the agent's browser reads one, goes to the prompt as a chip, and keeps its outline on the page under the chip's number.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", all(windows, feature = "native-browser")))]
     fn native_picked(&mut self, picked: picker::Picked, cx: &mut Context<Self>) {
         let (url, title) = self.native_tab().map(|tab| (tab.page.url.clone(), tab.page.title.clone())).unwrap_or_default();
         match picker::read(&picked, &url, &title) {

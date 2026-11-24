@@ -1020,6 +1020,15 @@ mod tests {
     }
 
     #[test]
+    fn the_system_is_asked_for_the_page_of_a_tab_by_the_number_of_that_tab_so_that_the_page_can_label_what_it_tells() {
+        let ground = Rc::new(Ground::default());
+        let tabs = tabs_over(&ground);
+        tabs.open(4, "").expect("opened");
+        tabs.open(9, "https://example.com/").expect("opened");
+        assert_eq!(*ground.tabs.borrow(), [4, 9]);
+    }
+
+    #[test]
     fn the_page_comes_hidden_and_loads_what_the_tab_was_opened_with_and_the_window_is_told() {
         let (log, ground) = (new_log(), Rc::new(Ground::default()));
         let tabs = tabs_over(&ground);

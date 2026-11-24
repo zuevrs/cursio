@@ -5,23 +5,33 @@
 //! said, which is never trusted.
 
 use crate::browser::annotate;
-// What is made of a message of the script is there where a web view makes one (the Mac's) and in the tests, which read the messages that they are given (b2374).
-#[cfg(any(target_os = "macos", test))]
+// What is made of a message of the script is there where a web view makes one (the Mac's, and Windows' in the build that has it) and in the tests, which read the messages that they are given (b2374).
+#[cfg(any(target_os = "macos", all(windows, feature = "native-browser"), test))]
 use crate::browser::annotate::{Annotation, Miss, Outline, Page, Standing};
 use serde_json::json;
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", all(windows, feature = "native-browser"), test))]
 use serde_json::Value;
 
 /// The most that one message of the script may weigh. A page cannot send one (the script's world is its own), and what is bigger than any element is not an element.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", all(windows, feature = "native-browser"), test))]
 const MOST_BYTES: usize = 192 * 1024;
 
-/// The name of the handler that the script talks to the window through.
-#[cfg(any(target_os = "macos", test))]
+/// The name of the handler that the script talks to the window through: a message handler of that name on the Mac, and on Windows the function of that name that the window's binding gives the script's world.
+#[cfg(any(target_os = "macos", all(windows, feature = "native-browser"), test))]
 pub const HANDLER: &str = "cursioPick";
 
+/// How the script says something to the window, on the Mac: the message handler of the script's world.
+const MAC_POST: &str = "W.webkit.messageHandlers.cursioPick.postMessage";
+
+/// The same on Windows, where the window gives the script's world (and no other) a function of the handler's name (`windows/pick.rs`).
+const WINDOWS_POST: &str = "W.cursioPick";
+
+/// The call that the script of this system says things with: the one place that the script names a system's web view.
+const POST: &str = if cfg!(target_os = "macos") { MAC_POST } else { WINDOWS_POST };
+
 /// The script. `__READ__` is the function of `annotate.rs` that says what the protocol does not (the elements it is inside, a selector, how round it is, its styles), and
-/// `__CONFIG__` is `{nonce, edge, fill, ink}` as an object (the colour of the outline and flag, of the fill and of the text on the flag). It keeps nothing in the page's own world and puts what it draws in a closed shadow root over the page; while it is on, the page is
+/// `__CONFIG__` is `{nonce, edge, fill, ink}` as an object (the colour of the outline and flag, of the fill and of the text on the flag), and `__POST__` is the call that says a string to the window (`POST`: a system's web view gives
+/// that call to the script's world and to no other). It keeps nothing in the page's own world and puts what it draws in a closed shadow root over the page; while it is on, the page is
 /// given no click and no key of the person's (a key with Command or Control held is the window's, and goes on).
 const PICK_JS: &str = r#"(function () {
   'use strict';
@@ -31,7 +41,7 @@ const PICK_JS: &str = r#"(function () {
   var P = { alive: true, on: false, cfg: CONFIG, hover: null, last: null, marks: [], host: null, root: null, box: null, flag: null, listeners: [], timer: 0, shims: [] };
   W[NS] = P;
   var post = function (message) {
-    try { message.nonce = P.cfg.nonce; W.webkit.messageHandlers.cursioPick.postMessage(JSON.stringify(message)); } catch (e) { }
+    try { message.nonce = P.cfg.nonce; __POST__(JSON.stringify(message)); } catch (e) { }
   };
   var short = function (text, most) { text = String(text == null ? '' : text); return text.length > most ? text.slice(0, most) : text; };
   var make = function (tag, css) { var node = document.createElement(tag); node.style.cssText = css; return node; };
@@ -256,15 +266,20 @@ const PICK_JS: &str = r#"(function () {
 
 /// The script that begins a pick, with the function of `annotate.rs` in it and the session's own word (`nonce`) and the colours of the look.
 pub fn start_script(nonce: &str, edge: &str, fill: &str, ink: &str) -> String {
+    script_saying(POST, nonce, edge, fill, ink)
+}
+
+/// The script that begins a pick, which says what it has to say to the window by `post`: the call that a system's web view gives the script's world.
+fn script_saying(post: &str, nonce: &str, edge: &str, fill: &str, ink: &str) -> String {
     let config = json!({"nonce": nonce, "edge": edge, "fill": fill, "ink": ink});
-    PICK_JS.replace("__CONFIG__", &config.to_string()).replace("__READ__", annotate::READ_JS)
+    PICK_JS.replace("__POST__", post).replace("__CONFIG__", &config.to_string()).replace("__READ__", annotate::READ_JS)
 }
 
 /// The script that ends a pick and keeps the numbered outlines.
 pub const STOP: &str = "(function(){var s=window.__cursioPickState;if(s&&s.alive){s.stop();}})();";
 
 /// The script that numbers the element picked last (the chip it went to the prompt as).
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", all(windows, feature = "native-browser"), test))]
 pub fn mark_script(n: u32) -> String {
     format!("(function(){{var s=window.__cursioPickState;if(s&&s.alive){{s.mark({n});}}}})();")
 }
@@ -277,7 +292,7 @@ pub fn keep_script(numbers: &[u32]) -> String {
 
 /// What the page that was pointed at said: the answers of the protocol's calls that `annotate::pick` makes, kept from one message, so that it reads this page exactly as it reads the
 /// agent's browser.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", all(windows, feature = "native-browser"), test))]
 pub struct Prefetched {
     node: Value,
     quad: Value,
@@ -286,7 +301,7 @@ pub struct Prefetched {
     reading: Value,
 }
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", all(windows, feature = "native-browser"), test))]
 impl Page for Prefetched {
     fn call(&self, method: &str, _params: Value) -> Result<Value, String> {
         match method {
@@ -303,7 +318,7 @@ impl Page for Prefetched {
 }
 
 /// An element that was pointed at, as the script said it.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", all(windows, feature = "native-browser"), test))]
 pub struct Picked {
     pub x: f64,
     pub y: f64,
@@ -313,7 +328,7 @@ pub struct Picked {
 }
 
 /// What the script said.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", all(windows, feature = "native-browser"), test))]
 pub enum Said {
     Picked(Box<Picked>),
     /// Escape was pressed in the page: the pick is over.
@@ -321,7 +336,7 @@ pub enum Said {
 }
 
 /// What a message of the script is, or nothing when it is not one of this session (`nonce`), is too big, is not what the script says, or is not an element with a box.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", all(windows, feature = "native-browser"), test))]
 pub fn decode(json: &str, nonce: &str) -> Option<Said> {
     if json.len() > MOST_BYTES {
         return None;
@@ -356,7 +371,7 @@ pub fn decode(json: &str, nonce: &str) -> Option<Said> {
 }
 
 /// The annotation and the outline of what was pointed at, read as the agent's browser is read: `url` and `title` are where the page stands.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", all(windows, feature = "native-browser"), test))]
 pub fn read(picked: &Picked, url: &str, title: &str) -> Result<(Annotation, Outline), Miss> {
     annotate::pick(&picked.page, picked.x, picked.y, &Standing { url: url.to_string(), title: title.to_string(), viewport: picked.viewport })
 }
@@ -521,7 +536,7 @@ mod tests {
     fn the_script_carries_the_sessions_word_whole_and_the_reading_function_and_nothing_left_to_fill() {
         let word = "w\"o</script>rd\n";
         let script = start_script(word, "rgb(1 2 3)", "rgba(1,2,3,0.15)", "white");
-        assert!(!script.contains("__CONFIG__") && !script.contains("__READ__"));
+        assert!(!script.contains("__CONFIG__") && !script.contains("__READ__") && !script.contains("__POST__"));
         assert!(script.contains(annotate::READ_JS));
         let config = json!({"nonce": word, "edge": "rgb(1 2 3)", "fill": "rgba(1,2,3,0.15)", "ink": "white"}).to_string();
         assert!(script.contains(&config), "the word is written as JSON writes it, so no character of it ends the string");
@@ -533,7 +548,9 @@ mod tests {
         for forbidden in ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function", "fetch(", "XMLHttpRequest", "sendBeacon", "WebSocket", "localStorage", "document.cookie", "importScripts"] {
             assert!(!PICK_JS.contains(forbidden), "{forbidden}");
         }
-        assert!(PICK_JS.contains("webkit.messageHandlers.cursioPick.postMessage"));
+        assert!(PICK_JS.contains("__POST__(JSON.stringify(message))"), "what it says goes through the one call that a system fills in");
+        assert_eq!(PICK_JS.matches("__POST__").count(), 1, "and that is the only place where it names a system's web view");
+        assert!(!PICK_JS.contains("webkit") && !PICK_JS.contains("chrome.webview"), "the template names no web view");
         assert!(PICK_JS.contains("mode: 'closed'"), "what it draws is in a shadow root that the page cannot reach");
         assert_eq!(HANDLER, "cursioPick");
     }
@@ -588,6 +605,18 @@ mod tests {
         assert!(stop[..stop.find("};").expect("the end of stop")].contains("shim();"), "the shims go with the pick");
         let at = &PICK_JS[PICK_JS.find("var at = function").expect("at")..];
         assert!(at[..at.find("var on = function").expect("the next")].contains("all[i] !== P.host"), "the host is looked through: the first element under it is the page's");
+    }
+
+    #[test]
+    fn the_script_says_things_to_the_window_by_the_call_that_each_system_gives_its_world_and_by_nothing_else_of_it() {
+        let mac = script_saying(MAC_POST, "n", "e", "f", "i");
+        let windows = script_saying(WINDOWS_POST, "n", "e", "f", "i");
+        assert!(mac.contains("W.webkit.messageHandlers.cursioPick.postMessage(JSON.stringify(message))"), "the Mac's message handler of the script's world");
+        assert!(windows.contains("W.cursioPick(JSON.stringify(message))"), "the function that the window's binding gives the world on Windows");
+        assert!(!windows.contains("webkit") && !windows.contains("chrome.webview"), "the page of Windows is not given the Mac's call, nor the one that the page's own world has");
+        assert_eq!(mac.replace(MAC_POST, "@"), windows.replace(WINDOWS_POST, "@"), "the two scripts differ in that call and in nothing else");
+        assert_eq!(start_script("n", "e", "f", "i"), if cfg!(target_os = "macos") { mac } else { windows }, "the script of a system is the one with its call");
+        assert_eq!(WINDOWS_POST, format!("W.{HANDLER}"), "the function that the window's binding makes has the handler's name, which is the name that it is added by");
     }
 
     #[test]
