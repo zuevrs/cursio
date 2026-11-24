@@ -2,13 +2,14 @@
 //! Read by the boxes the window draws, as they are laid out and not rounded to a point, at four widths: in the one row the `+` and the round button that ends the row (Send, Stop, or the
 //! microphone that stands in Send's place) are as far from the card's two edges as each other, and what the strip over the field begins with stands on the row's two axes, the dot of its
 //! first chip centred over the `+` and the words of it where the words of the field begin; a chip with no dot has its words on the same axis. The stacked card keeps the 8 points that it
-//! had at both sides and the strip over it keeps its places, and so does a one row that has no `+` (a Thread on another computer cannot attach). No agent runs: the Mac is told busy, and what
-//! the agent left running is told by hand.
+//! had at both sides and the strip over it keeps its places, and so does a one row that has no `+` (a Thread on another computer cannot attach). No agent runs: a helper that goes on as a job
+//! of its own, whose chip `Agents 1` always has a dot, and what the agent left running, whose chip has none, are told by hand. (The chip that had the dot before, `Mac is busy`, is out of the strip, his A1085f.)
 
 use super::composer_and_bar::{boxes_drawn, drawn_with};
 use super::composer_axis::drawn_in;
 use super::field_glide::box_of;
 use super::*;
+use crate::acp::plan::{AgentStatus, Subagent};
 use crate::chat::How;
 use crate::chat_ui::ChipBack;
 use crate::running::{Left, StopState};
@@ -34,6 +35,11 @@ fn near(faults: &mut Vec<String>, what: String, got: f32, wanted: f32, by: f32) 
 fn two_left_running() -> Event {
     let left = |pid: i32, name: &str| Left { pid, name: name.into(), folder: Some("/w".into()), since: 1_700_000_000, tail: Vec::new(), stop: StopState::Running };
     Event::Running { items: vec![left(4101, "npm run dev"), left(4102, "tail -f")] }
+}
+
+/// A helper that runs as a job of its own: it goes on after the turn that started it, and its roster with it (`chat::roster_shown`), so the strip has the chip `Agents 1`, whose dot is always there.
+fn a_helper_job() -> Subagent {
+    Subagent { id: "j-1".into(), agent: "explore".into(), description: "Look at it".into(), task: "Look at it".into(), status: AgentStatus::Running, detached: true, ..Subagent::default() }
 }
 
 /// A turn that ended and left nothing running.
@@ -113,31 +119,33 @@ fn the_stacked_card(view: &Entity<ChatView>, window: &mut Window, cx: &mut App, 
 fn in_the_one_row_the_two_round_buttons_are_as_far_from_the_card_as_each_other_and_the_strip_begins_on_the_axes_of_the_row_and_the_stacked_card_keeps_its_eight(cx: &mut TestAppContext) {
     // The chip of what the agent left running is only there where the tray does not stand, which it does in a window: a test that wants the chip puts it back.
     let _chip = ChipBack::put();
-    let (_guard, handle, terminal, view) = chat_window(cx, true, a_quiet_turn());
+    // Mended to the new fact (his A1085f): the strip's dotted chip was `Mac is busy`, told by the Mac's load, and is out; the dotted chip is now `Agents 1`, from a helper that goes on as a job of its own.
+    let mut told = a_quiet_turn();
+    told.insert(2, Event::Subagents { items: vec![a_helper_job()] });
+    let (_guard, handle, terminal, view) = chat_window(cx, true, told);
     let mut faults = Vec::new();
     cx.update_window(handle, |_, window, cx| {
-        // The Mac is busy: the strip is `Mac is busy`, whose chip has the waiting dot.
-        crate::pressure::say(cx, true);
+        // A helper goes on after the turn: the strip is `Agents 1`, whose chip has a dot.
         for width in [900.0f32, 640.0, 420.0, 300.0] {
-            the_row(window, cx, width, "the strip is `Mac is busy`", true, &mut faults);
+            the_row(window, cx, width, "the strip is `Agents 1`", true, &mut faults);
         }
         for width in [900.0f32, 300.0] {
-            the_stacked_card(&view, window, cx, width, "the strip is `Mac is busy`", true, &mut faults);
+            the_stacked_card(&view, window, cx, width, "the strip is `Agents 1`", true, &mut faults);
         }
-        // What the agent left running comes first in the strip, and its chip has no dot: its words stand on the same axis.
-        terminal.update(cx, |terminal, cx| terminal.hears(&[two_left_running()], cx));
+        // The helper is over and what the agent left running is the strip, and its chip has no dot: its words stand on the same axis.
+        terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Subagents { items: Vec::new() }, two_left_running()], cx));
         view.update(cx, |view, cx| view.sync(cx));
         for width in [900.0f32, 300.0] {
-            the_row(window, cx, width, "the strip is `Running 2` and then `Mac is busy`", false, &mut faults);
+            the_row(window, cx, width, "the strip is `Running 2`", false, &mut faults);
         }
         for width in [900.0f32, 300.0] {
-            the_stacked_card(&view, window, cx, width, "the strip is `Running 2` and then `Mac is busy`", false, &mut faults);
+            the_stacked_card(&view, window, cx, width, "the strip is `Running 2`", false, &mut faults);
         }
     })
     .unwrap();
     // A Thread on another computer cannot attach: its row has no `+`, and the strip keeps the places that it had.
     cx.update_window(handle, |_, window, cx| {
-        terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Running { items: Vec::new() }], cx));
+        terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Running { items: Vec::new() }, Event::Subagents { items: vec![a_helper_job()] }], cx));
         view.update(cx, |view, cx| {
             view.local = false;
             view.sync(cx);
@@ -170,7 +178,7 @@ fn the_first_chip_is_given_the_places_that_put_its_dot_and_its_words_on_the_two_
     let axes = row_axes();
     // Mended to the new numbers (the controls are 24, and the `+`'s box is `SIDE` in): the middle of its disc is 12 + 12, and the words begin after the box, the gap of 4 and the kit's 4. It was 26 and 48 with the box of 28.
     assert_eq!((axes.mark, axes.words), (24.0, 44.0), "the middle of the `+`'s disc, and where the words of the field begin");
-    let dotted = Chip { kind: Kind::Busy, text: "Mac is busy".into(), dot: Some(Dot::Waiting), lead: false };
+    let dotted = Chip { kind: Kind::Agents, text: "Agents 1".into(), dot: Some(Dot::Working), lead: false };
     let plain = Chip { kind: Kind::Running, text: "Running 2".into(), dot: None, lead: false };
     let own = STRIP_SIDE + foot_row::SIDE;
     let on = foot_row::lead(Some(&dotted), axes, STRIP_SIDE);

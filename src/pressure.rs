@@ -1,9 +1,10 @@
-//! Whether the Mac is overloaded (b2026, F47 of the study of the Thread's feel): the one verdict behind the chip `Mac is busy` over the field.
+//! Whether the Mac is overloaded (b2026, F47 of the study of the Thread's feel): the one verdict that stood behind the chip `Mac is busy` over the field. That chip is out of the
+//! strip (his A1085f: it stood in every Thread all day and told nobody what to do); the verdict and its sampler stay, and nothing in the window draws the verdict now.
 //!
 //! A Thread that is slow because the Mac is full had nothing that said so, and a person looked for a fault in Cursio. `loadmeter` already reads the
 //! processor and the memory of this computer (Settings, Computers, draws them), so the window takes one reading every `POLL` and keeps ONE verdict,
-//! which every Thread asks when it draws its strip (`busy`). The verdict has a memory, so that a build that fills the processor for a second does not
-//! make a chip that comes and goes: it comes after `ENTER` high readings in a row, it goes after `LEAVE` calm ones in a row, and between the two
+//! which a Thread could ask when it drew its strip (`busy`). The verdict has a memory, so that a build that fills the processor for a second does not
+//! make a signal that comes and goes: it comes after `ENTER` high readings in a row, it goes after `LEAVE` calm ones in a row, and between the two
 //! it holds. A reading is high from `HIGH`, the share at which the meters of Settings turn to the warning tone, and calm below `CALM_CPU` and
 //! `CALM_MEMORY`.
 //!
@@ -37,7 +38,8 @@ pub struct Pressure {
 }
 
 impl Pressure {
-    /// Whether the Mac is busy now.
+    /// Whether the Mac is busy now. Only tests and `busy` below ask it: it stands behind `cfg(test)` with that one.
+    #[cfg(test)]
     pub fn busy(&self) -> bool {
         self.busy
     }
@@ -78,7 +80,10 @@ struct Verdict(Pressure);
 
 impl Global for Verdict {}
 
-/// Whether the Mac is overloaded now, as the last readings say. False until the sampler has had its readings, and where there is none.
+/// Whether the Mac is overloaded now, as the last readings say. False until the sampler has had its readings, and where there is none. Only tests ask it since the chip that told it
+/// was taken out (his A1085f), so it stands behind `cfg(test)`, as `dead_rules` asks of what only a test reads; the verdict and the sampler are kept, and what asks the Mac's state next
+/// takes the `cfg` off.
+#[cfg(test)]
 pub fn busy(cx: &App) -> bool {
     cx.try_global::<Verdict>().is_some_and(|verdict| verdict.0.busy())
 }
