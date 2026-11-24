@@ -2,7 +2,8 @@
 //! scrolled inside itself; a plan of twenty steps was a list to scroll to find the one at work. Now a plan of more than `ALL_UP_TO` steps shows THREE: the
 //! one before the step at work, the step itself and the one after, with `7 done` above them and `10 more` under, in a box that is five rows high at every
 //! step, so that nothing else in the card changes its height as the plan goes on. When a step ends the window moves down the plan by one, and the rows slide
-//! up by one row in 200 ms (`design::motion::SLOW`) where motion is wanted.
+//! up by one row in 200 ms (`design::motion::SLOW`) where motion is wanted. While the walk of the Thread's find is on a step that the window does not show, the window stands round that step instead
+//! (`shown_at`, b3571), so that the step that has the ring is a step that is drawn.
 
 use super::*;
 use crate::chat_ui::thread_card::{self, Row, Seat};
@@ -40,6 +41,20 @@ pub(super) fn shown(steps: &[Step]) -> Shown {
     Shown { start, done: start, more: len.saturating_sub(start + SHOWN) }
 }
 
+/// The window of a plan when the walk of the find is on the step `walk` (b3571): the window of the step at work where that step is in it, and else the window round the step that the walk is on, kept
+/// inside the plan as the other is, so that the step that has the ring is a step that is shown.
+pub(super) fn shown_at(steps: &[Step], walk: Option<usize>) -> Shown {
+    let own = shown(steps);
+    let len = steps.len();
+    match walk {
+        Some(at) if at < len && !(own.start..own.start + SHOWN).contains(&at) => {
+            let start = at.saturating_sub(1).min(len.saturating_sub(SHOWN));
+            Shown { start, done: start, more: len.saturating_sub(start + SHOWN) }
+        }
+        _ => own,
+    }
+}
+
 /// How far a slide has come when `t` of its time has gone by: quick at first and settling, the way a thing that is put in its place does.
 fn ease(t: f32) -> f32 {
     1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
@@ -51,13 +66,13 @@ fn sum_up(id: &'static str, words: String, theme: Theme) -> AnyElement {
 }
 
 /// The box of the window, known as `plan-steps` (the name that the list of the steps has had): the rows, and the slide of them when the window has moved.
-pub(super) fn element(steps: &[Step], theme: Theme, lit: &[usize]) -> AnyElement {
-    let Shown { start, done, more } = shown(steps);
+pub(super) fn element(steps: &[Step], theme: Theme, lit: &[usize], walk: Option<usize>) -> AnyElement {
+    let Shown { start, done, more } = shown_at(steps, walk);
     let mut column = div().w_full().flex().flex_col();
     if done > 0 {
         column = column.child(sum_up("plan-window-done", tr_f!("{n} done", n = done), theme));
     }
-    column = column.children(steps.iter().enumerate().skip(start).take(SHOWN).map(|(at, step)| step_row(at, step, theme, lit.contains(&at))));
+    column = column.children(steps.iter().enumerate().skip(start).take(SHOWN).map(|(at, step)| step_row(at, step, theme, light_of(lit, walk, at))));
     if more > 0 {
         column = column.child(sum_up("plan-window-more", tr_f!("{n} more", n = more), theme));
     }
@@ -95,6 +110,21 @@ mod tests {
         assert_eq!(at(1), Shown { start: 0, done: 0, more: 17 });
         assert_eq!(at(18), Shown { start: 17, done: 17, more: 0 }, "at the last but one it is the last three");
         assert_eq!(at(19), Shown { start: 17, done: 17, more: 0 }, "and at the last");
+    }
+
+    #[test]
+    fn the_window_goes_to_the_step_that_the_walk_of_the_find_is_on_only_where_it_is_outside_it() {
+        let steps = plan(20, Some(8));
+        assert_eq!(shown(&steps), Shown { start: 7, done: 7, more: 10 });
+        assert_eq!(shown_at(&steps, None), shown(&steps), "no walk, the window of the step at work");
+        for inside in [7, 8, 9] {
+            assert_eq!(shown_at(&steps, Some(inside)), shown(&steps), "step {inside} is in the window and leaves it where it is");
+        }
+        assert_eq!(shown_at(&steps, Some(2)), Shown { start: 1, done: 1, more: 16 }, "a step before it is in the middle of the new window");
+        assert_eq!(shown_at(&steps, Some(0)), Shown { start: 0, done: 0, more: 17 }, "the first step is the first of three");
+        assert_eq!(shown_at(&steps, Some(15)), Shown { start: 14, done: 14, more: 3 });
+        assert_eq!(shown_at(&steps, Some(19)), Shown { start: 17, done: 17, more: 0 }, "the last is the last of three");
+        assert_eq!(shown_at(&steps, Some(40)), shown(&steps), "a step that is not there is no walk");
     }
 
     #[test]

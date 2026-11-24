@@ -21,6 +21,12 @@ fn opens_the_models(pc: bool, keys: &Keystroke) -> bool {
     keys.key == "/" && crate::keymap::windows::secondary_alone_as(pc, &keys.modifiers)
 }
 
+/// Whether a press steps the find: F3 is the next match (b3571), as Command-G is, and no other chord with it is (Option and Control with F3 are other keys, and Command is the system's).
+fn steps_the_find(keys: &Keystroke) -> Option<bool> {
+    let held = &keys.modifiers;
+    (keys.key == "f3" && !held.control && !held.platform && !held.alt && !held.shift).then_some(true)
+}
+
 /// Whether dictation is on in the settings, and its key in the words of a tip (`dictation_settings`).
 type Dictation = (bool, Option<String>);
 
@@ -1015,8 +1021,6 @@ impl ChatView {
         // What is going on, and the chips of the plan, the queued follow-ups and the changes, stand on the top edge of the composer card in one line,
         // the strip with the branch and the ring under it, and the prompt that is being answered, with the drawer of to-dos
         // under it, sticks to the top of the list.
-        // A Thread that is kept as a picture has no strip of the find that was open (`still`).
-        let finding = if self.still { None } else { self.find_bar(cx) };
         let todos = self.todos_drawer(cx);
         let sticky = self.sticky_card(cx);
         let history_rail = history_rail::draw(self, has_todos, cx);
@@ -1047,6 +1051,9 @@ impl ChatView {
         // where they stood (his A1037g).
         let axes = (one_row && has_plus).then(foot_chips::row_axes);
         let over = self.foot(asking.is_some(), working, band.is_none(), axes, status, window, cx);
+        // The bar of the find is made after the foot, where the card of the plan tells the find which of its steps say the words (`Find::plan_lights`): the count that it says is the count of this frame.
+        // A Thread that is kept as a picture has no strip of the find that was open (`still`).
+        let finding = if self.still { None } else { self.find_bar(cx) };
         // Where the program ended a band stands in the field's place: a strip that stands on it squares the band's top as it squares the field's, for the two are one block.
         let band = if over.docked && band.is_some() { self.states.update(cx, |states, cx| states.band(true, band_height, cx)) } else { band };
         // The list of what can be named stands 8 points over what is highest over the card, which is the strip: all of it is over the card, so the list clears the
@@ -1452,6 +1459,11 @@ impl ChatView {
                         this.open_access_by_key(cx);
                         cx.stop_propagation();
                     }
+                    // F3 is the next match of the find, as Command-G is (`FindNext`), whoever of the Thread has the keyboard; with the bar shut it opens the bar, as that key does.
+                    if let Some(forward) = steps_the_find(keys) {
+                        this.find_step_by_key(forward, window, cx);
+                        cx.stop_propagation();
+                    }
                     // Control-1..9 (or Option-1..9) picks a row of the question that waits without leaving the field.
                     if (keys.modifiers.control || keys.modifiers.alt)
                         && !keys.modifiers.platform
@@ -1527,7 +1539,7 @@ impl ChatView {
 
 #[cfg(test)]
 mod plan_key_tests {
-    use super::{dictation_key_words, opens_the_models, opens_the_plan};
+    use super::{dictation_key_words, opens_the_models, opens_the_plan, steps_the_find};
 
     #[test]
     fn the_models_open_with_the_secondary_key_and_the_slash_and_with_no_other_modifier() {
@@ -1541,6 +1553,15 @@ mod plan_key_tests {
         assert!(opens(true, "ctrl-/"), "Control-/ opens them on a PC");
         for key in ["/", "cmd-/", "ctrl-shift-/", "ctrl-alt-/", "ctrl-cmd-/", "ctrl-."] {
             assert!(!opens(true, key), "{key} does not open them on a PC");
+        }
+    }
+
+    #[test]
+    fn f3_is_the_next_match_of_the_find_and_no_other_chord_with_it_is() {
+        let steps = |text: &str| steps_the_find(&crate::testkit::keys::parse(text).expect("a key"));
+        assert_eq!(steps("f3"), Some(true), "F3 is the next match");
+        for other in ["cmd-f3", "ctrl-f3", "alt-f3", "ctrl-cmd-f3", "f4", "g", "cmd-g"] {
+            assert_eq!(steps(other), None, "{other} is no step of the find");
         }
     }
 

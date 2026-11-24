@@ -39,6 +39,11 @@ pub struct Find {
     matches: Vec<usize>,
     /// The match that is looked at: its place in `matches` (0 while there are none).
     current: usize,
+    /// The steps of the plan's card over the field that say the words, by their place among the steps, as the card was drawn (`plan_lights`): the walk goes on to them after the last row. None while
+    /// the bar is shut, asks nothing, or the card is not drawn.
+    plan: Vec<usize>,
+    /// The step of that card that the walk is on (one of `plan`), when it is on one: no row is the one that is looked at then.
+    on_plan: Option<usize>,
     /// Cached plain words of `Item::Said` items by index while the bar is open, so keystrokes do not re-parse Markdown.
     said_plain: Vec<Option<CachedSaidPlain>>,
     /// Deduplicated `plain_of` results by `(len, hash)` while the bar is open.
@@ -78,6 +83,25 @@ impl Find {
     /// Whether the words of a line that is no item of the conversation (a step of the plan in the card over the field) say what the bar looks for: never while the bar is shut or asks nothing.
     pub fn lights(&self, text: &str) -> bool {
         self.open && !blank(&self.query) && self.matcher.says(text)
+    }
+
+    /// The steps of the plan's card over the field that say the words, by their place among the steps, as the card is drawn (it is drawn while the agent works and the plan's own row is out of
+    /// sight): the walk of the bar goes on to them after the last row, and the count counts them. A bar that is shut, or asks nothing, has no stop. A step that was the one looked at and is not lit
+    /// now (other words, the card gone) lets the walk go back to its row. Where no row says the words the first step that does is the one that is looked at, as the first row is where there are rows.
+    pub fn plan_lights(&mut self, lit: Vec<usize>) {
+        let lit = if self.open && !blank(&self.query) { lit } else { Vec::new() };
+        if self.on_plan.is_some_and(|step| !lit.contains(&step)) {
+            self.on_plan = None;
+        }
+        if self.on_plan.is_none() && self.matches.is_empty() {
+            self.on_plan = lit.first().copied();
+        }
+        self.plan = lit;
+    }
+
+    /// The step of the plan's card that the walk is on, by its place among the steps: the card rings it, and no row is the one that is looked at.
+    pub fn on_plan(&self) -> Option<usize> {
+        self.on_plan
     }
 
     /// Something is asked and it is a pattern that does not parse: nothing is looked for, and the bar says so.
@@ -139,6 +163,8 @@ impl Find {
         self.matches.clear();
         self.matches.shrink_to_fit();
         self.current = 0;
+        self.plan.clear();
+        self.on_plan = None;
         self.said_plain.clear();
         self.said_plain.shrink_to_fit();
         self.said_by_hash.clear();
@@ -165,7 +191,8 @@ impl Find {
     }
 
     fn look(&mut self, items: &[Item]) {
-        let was = self.item();
+        // The row that was looked at stays the one while the words are typed on, also when the walk is on a step of the card for the time being.
+        let was = self.matches.get(self.current).copied();
         if items.len() < self.said_plain.len() {
             self.said_plain.truncate(items.len());
         }
@@ -174,6 +201,8 @@ impl Find {
         if blank(&self.query) {
             self.matches.clear();
             self.current = 0;
+            self.plan.clear();
+            self.on_plan = None;
             self.last_needle.clear();
             self.last_items_len = items.len();
             self.last_first_sig = first_sig;
@@ -318,19 +347,45 @@ impl Find {
         }
     }
 
-    /// The arrow keys: the next match, toward newer rows (`forward`), or the one before it, toward older; at an end it goes round to the
-    /// other. Whether there was a match to go to.
+    /// The arrow keys, Enter and Command-G: the next place of the walk, toward newer rows (`forward`), or the one before it, toward older. The places are the rows that say the words, oldest first,
+    /// and after the last of them the steps of the plan's card that say them (`plan_lights`); at an end the walk goes round to the other. Whether there was a place to go to.
     pub fn step(&mut self, forward: bool) -> bool {
-        let count = self.matches.len();
-        if count == 0 {
+        let rows = self.matches.len();
+        let total = rows + self.plan.len();
+        if total == 0 {
             return false;
         }
-        self.current = if forward { (self.current + 1) % count } else { (self.current + count - 1) % count };
+        let here = match self.plan_place() {
+            Some(place) => Some(rows + place),
+            None if rows > 0 => Some(self.current.min(rows - 1)),
+            None => None,
+        };
+        let next = match here {
+            Some(here) if forward => (here + 1) % total,
+            Some(here) => (here + total - 1) % total,
+            None if forward => 0,
+            None => total - 1,
+        };
+        if next < rows {
+            self.current = next;
+            self.on_plan = None;
+        } else {
+            self.on_plan = Some(self.plan[next - rows]);
+        }
         true
     }
 
-    /// The item of the match that is looked at.
+    /// Where the step that the walk is on stands among the lit steps of the card: none when the walk is on a row.
+    fn plan_place(&self) -> Option<usize> {
+        let step = self.on_plan?;
+        self.plan.iter().position(|&lit| lit == step)
+    }
+
+    /// The item of the match that is looked at: none while the walk is on a step of the plan's card, which has the look then.
     pub fn item(&self) -> Option<usize> {
+        if self.on_plan.is_some() {
+            return None;
+        }
         self.matches.get(self.current).copied()
     }
 
@@ -359,9 +414,9 @@ impl Find {
         !at_rest
     }
 
-    /// Something is asked and no item says it.
+    /// Something is asked and neither an item nor a step of the plan's card says it.
     pub fn nothing_found(&self) -> bool {
-        !blank(&self.query) && self.matches.is_empty()
+        !blank(&self.query) && self.matches.is_empty() && self.plan.is_empty()
     }
 
     /// What the count says: `2 of 5`; `No matches` when something is asked and nothing says it; `Invalid pattern` where the words are a pattern that does not parse
@@ -371,10 +426,16 @@ impl Find {
             String::new()
         } else if self.pattern_is_invalid() {
             tr!("Invalid pattern").to_string()
-        } else if self.matches.is_empty() {
+        } else if self.matches.is_empty() && self.plan.is_empty() {
             tr!("No matches").to_string()
         } else {
-            tr_f!("{} of {}", self.current + 1, self.matches.len())
+            // The rows are the first places and the steps of the card the last.
+            let place = match self.plan_place() {
+                Some(place) => self.matches.len() + place + 1,
+                None if self.matches.is_empty() => 0,
+                None => self.current + 1,
+            };
+            tr_f!("{} of {}", place, self.matches.len() + self.plan.len())
         }
     }
 }
@@ -805,3 +866,6 @@ mod note_words_tests;
 
 #[cfg(test)]
 mod purpose_words_tests;
+
+#[cfg(test)]
+mod plan_walk_tests;

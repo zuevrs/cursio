@@ -772,6 +772,11 @@ pub(super) fn with_new_line(row: AnyElement, fresh: bool, gap: f32, theme: Theme
 /// looked at a ring of it a pixel wide. It lies over the row and takes no room, so that no row changes its height for it (the list has
 /// measured them), and it takes no click. `top` is the room above the row, which is not part of it.
 pub(super) fn find_light(hit: find::Hit, top: f32, ix: usize, theme: Theme) -> AnyElement {
+    find_light_as(hit, top, theme, move || format!("chat-find-hit-{ix}"))
+}
+
+/// The same light for a line that is no row of the list (a step of the plan's card over the field): the ring of the one that is looked at is known by the name that `ring` makes.
+pub(super) fn find_light_as(hit: find::Hit, top: f32, theme: Theme, ring: impl FnOnce() -> String) -> AnyElement {
     let current = hit == find::Hit::Current;
     let light = div()
         .absolute()
@@ -784,7 +789,7 @@ pub(super) fn find_light(hit: find::Hit, top: f32, ix: usize, theme: Theme) -> A
         .bg(theme.accent.opacity(if current { 0.10 } else { 0.05 }));
     if current {
         // accent: transient — the edge of the hit that find is on
-        named(light.border_1().border_color(theme.accent.opacity(0.8)), move || format!("chat-find-hit-{ix}")).into_any_element()
+        named(light.border_1().border_color(theme.accent.opacity(0.8)), ring).into_any_element()
     } else {
         light.into_any_element()
     }
