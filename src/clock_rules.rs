@@ -92,6 +92,8 @@ const ON_PURPOSE: &[(&str, &str, &str)] = &[
     ("src/firstrun.rs", "run_within(&dir.join(\"not-there\"), &[], Duration::from_secs(1))", "a program that cannot be run or that fails ends the call at once, whatever time it was given"),
     ("src/firstrun.rs", "run_within(&hangs, &[], Duration::from_millis(300))", "a program that never answers is given up on after the time it is given, which is the answer the test wants"),
     ("src/firstrun.rs", "run_within(&leaves, &[], Duration::from_secs(10))", "the ten seconds are shorter than the twelve that the program leaves running, and that gap is what the test pins"),
+    // The tests of `antigravity_ask.rs` hold the same bound for the same reason as those of `codex_ask.rs` below.
+    ("src/limits/antigravity_ask.rs", "assert!(began.elapsed() < Duration::from_secs(10)", "the bound is told from the stand-in's own `sleep 30` and from the 400 ms that the call is given: stretched toward thirty it would let a call that waited the sleep out pass"),
     // Three lines of the tests of `codex_ask.rs` (design39) that this table did not have.
     ("src/limits/codex_ask.rs", "Instant::now() + Duration::from_millis(30)", "a quiet window: nothing is said, and the call that is given this time is cut at the end of it, which is the answer the test wants"),
     ("src/limits/codex_ask.rs", "Instant::now() + Duration::from_secs(5)", "a deadline that only ends a hang: the lines that `talk` waits for are in the channel before it is called, so it never waits out the time"),

@@ -119,7 +119,7 @@ pub(super) fn left_card(left: &LeftChip, live: LiveTheme, stem: &'static str) ->
         let told_at = told.and_then(|told| crate::controls::limits_card::updated_words(told.seen_at, crate::limits::now()));
         let updated = told_at.or_else(|| updated.clone());
         let plan = told.and_then(|told| told.plan.clone()).or_else(|| plan.clone());
-        let ask = crate::limits::can_ask(&who).then(crate::limits::ask_state);
+        let ask = crate::limits::can_ask(&who).then(|| crate::limits::ask_state_for(&who));
         let tail: Vec<AnyElement> =
             ask.iter().map(|ask| crate::controls::limits_card::sign(stem, &who, *ask == crate::limits::Ask::Asking, crate::design::Tone::Floating, theme)).collect();
         crate::controls::limits_card::body(crate::controls::limits_card::Facts { name: &name, said: &said, updated, ask, plan, used: None }, mark, tail, stem, crate::design::Tone::Floating, &theme)

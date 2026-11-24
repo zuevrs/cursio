@@ -59,7 +59,7 @@ fn claude_told(five: f32, five_in: i64, week: f32) -> Shown {
         seen_at: 0,
         plan: None,
     };
-    Shown { claude: Some(limits), codex: None }
+    Shown { claude: Some(limits), codex: None, antigravity: None }
 }
 
 /// The window looks at what the agents said, at `NOW + later`; how many lines it put in Threads.
