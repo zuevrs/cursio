@@ -427,18 +427,7 @@ impl Workspace {
 
     /// Starts looking, now and then, for agents that have gone quiet.
     pub(super) fn start_listening(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // How often to look is set by the shortest wait that is asked anywhere: a project may ask for less than the general number.
-        let idle = self.config.agent_idle_anywhere();
-        let every = Duration::from_millis(if idle == 0 { 1000 } else { (idle * 500).clamp(250, 1000) });
-        self._quiet = Some(cx.spawn_in(window, async move |this, cx| {
-            loop {
-                cx.background_executor().timer(every).await;
-                let looked = this.update_in(cx, |this, window, cx| this.look_for_quiet(window, cx));
-                if looked.is_err() {
-                    break;
-                }
-            }
-        }));
+        self.start_looking_for_quiet(window, cx);
         let mut news = self.session.news();
         self._news = Some(cx.spawn_in(window, async move |this, cx| {
             use futures::StreamExt as _;
@@ -460,6 +449,23 @@ impl Workspace {
         self.start_update_check(cx);
         self.start_clean_merged(cx);
         self.link_command_at_first_run(cx);
+    }
+
+    /// Looks, now and then, for agents that have gone quiet: the part of listening that a window with one agent in it (`agent_window.rs`) does for itself, while the
+    /// first window of the process hears the server's news for both.
+    pub(super) fn start_looking_for_quiet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // How often to look is set by the shortest wait that is asked anywhere: a project may ask for less than the general number.
+        let idle = self.config.agent_idle_anywhere();
+        let every = Duration::from_millis(if idle == 0 { 1000 } else { (idle * 500).clamp(250, 1000) });
+        self._quiet = Some(cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(every).await;
+                let looked = this.update_in(cx, |this, window, cx| this.look_for_quiet(window, cx));
+                if looked.is_err() {
+                    break;
+                }
+            }
+        }));
     }
 
     /// Something happened to the panes that this window did not do: the

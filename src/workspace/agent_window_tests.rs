@@ -1,0 +1,221 @@
+//! The window of an agent that was taken out of another window (`agent_window.rs`): a second window of the process with a workspace of its own that holds that agent and
+//! nothing else, on the connection of the window it came from. These tests open both windows over a stand-in session and read what each holds and what each writes.
+
+use super::agent_window::{Carried, open_agent_window};
+use super::*;
+use crate::config::{Config, State};
+use crate::session::Session;
+use crate::theme::Appearance;
+use crate::workspace::popover_kit;
+use crate::wire::pane_info_for_test;
+use gpui_kit::AnyWindowHandle;
+use gpui_kit::test::TestWindowExt as _;
+use std::cell::RefCell;
+
+/// The name that the first window of these tests is for: a computer's layout has a file of its own, so what is written here is not what another test writes.
+const COMPUTER: &str = "agent-window-test";
+
+fn pane_info(id: PaneId) -> PaneInfo {
+    PaneInfo { pid: id + 100, process: "cursio".to_string(), cwd: Some("/tmp".to_string()), ..pane_info_for_test(id) }
+}
+
+/// The words of a Thread that was answered, which make a stand-in terminal a conversation.
+fn a_conversation() -> Vec<crate::chat::Event> {
+    vec![
+        crate::chat::Event::Reset,
+        crate::chat::Event::Hello { who: "Claude Code".into(), cwd: "/tmp".into(), ready: true, session: None },
+        crate::chat::Event::User { text: "hello".into(), queued: false, files: Vec::new() },
+        crate::chat::Event::Said { text: "Hello. This is an answer.".into(), fresh: true },
+    ]
+}
+
+/// The first window: a workspace that writes its layout (`persist`), over a session of the test that keeps none, so that a write is the workspace's own doing and a test can tell
+/// whose. The computer is named, for the reason `COMPUTER` gives.
+fn a_first_window(cx: &mut gpui_kit::TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
+    popover_kit::window(cx, |window, cx| {
+        let session = Session::connect(false).expect("test session");
+        session.close();
+        let machines = cx.new(|_| Machines::new("here".into(), Vec::new()));
+        let scheme = crate::theme::schemes::default_for(Appearance::Dark);
+        Workspace::build(scheme, Config::default(), session, &State::default(), true, Some(COMPUTER.to_string()), machines, window, cx)
+    })
+}
+
+/// A tab of one pane in the first window, so that the window has a layout to save.
+fn give_a_tab(cx: &mut gpui_kit::TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, id: PaneId) {
+    let _ = handle.update(cx, |_, window, cx| {
+        workspace.update(cx, |ws, cx| {
+            let attached = ws.attach_pane(&pane_info(id), window, cx);
+            ws.session.unregister(attached);
+            let tab = ws.next_tab;
+            ws.next_tab += 1;
+            ws.tabs.push(Tab { id: tab, root: Node::Leaf(attached), focused: attached, name: None, kept_with: None, pinned: false, zoomed: None });
+        })
+    });
+}
+
+/// A pane that the server of the test never heard of, to be carried into a window: a Thread when `thread`.
+fn a_pane_to_carry(cx: &mut gpui_kit::TestAppContext, workspace: &Entity<Workspace>, id: PaneId, thread: bool) -> Carried {
+    let events = a_conversation();
+    cx.update(|cx| {
+        let (session, palette) = (workspace.read(cx).session.clone(), workspace.read(cx).theme.term);
+        let info = pane_info(id);
+        let terminal = cx.new(|cx| Terminal::attach(&session, &info, palette, cx));
+        session.unregister(id);
+        if thread {
+            terminal.update(cx, |terminal, cx| terminal.hears(&events, cx));
+        }
+        Carried::of(id, terminal)
+    })
+}
+
+/// Opens the window of an agent for `carried`, from the first window, as the window that has the agent would.
+fn open_for(
+    cx: &mut gpui_kit::TestAppContext,
+    handle: AnyWindowHandle,
+    first: &Entity<Workspace>,
+    carried: Carried,
+) -> (AnyWindowHandle, Entity<Workspace>) {
+    let setup = handle.update(cx, |_, window, cx| first.update(cx, |ws, cx| ws.agent_setup(window, cx))).expect("the first window is open");
+    let opened = cx.update(|cx| open_agent_window(setup, carried, cx)).expect("a window for the agent");
+    cx.run_until_parked();
+    opened
+}
+
+/// Two frames of a window, as it is drawn while its pane is in front.
+fn draw(cx: &mut gpui_kit::TestAppContext, handle: AnyWindowHandle) {
+    for _ in 0..2 {
+        cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+    }
+}
+
+#[gpui_kit::test]
+fn an_agent_is_taken_into_a_window_of_its_own_that_holds_it_and_nothing_else(cx: &mut gpui_kit::TestAppContext) {
+    let (_guard, handle, first) = a_first_window(cx);
+    give_a_tab(cx, handle, &first, 1);
+    let carried = a_pane_to_carry(cx, &first, 7, true);
+    let (agent_handle, agent) = open_for(cx, handle, &first, carried);
+    cx.update(|cx| {
+        let agent = agent.read(cx);
+        assert_eq!(agent.tabs.len(), 1, "one tab");
+        assert_eq!(agent.panes.keys().copied().collect::<Vec<_>>(), vec![7], "one pane, the agent's");
+        assert!(agent.panes[&7].chat.is_some(), "the Thread is made in the new window, over the terminal that the agent already had");
+        assert!(agent.zen_locked() && agent.zen_on(), "the window is the pane and its head, and nothing leaves that");
+        assert!(!agent.persist, "the window keeps no layout");
+        // The first window has what it had: the new window did not take a tab of it.
+        let first = first.read(cx);
+        assert_eq!(first.tabs.len(), 1);
+        assert_eq!(first.panes.keys().copied().collect::<Vec<_>>(), vec![1]);
+        assert!(crate::workspace::agent_window::is_agent(agent_handle.window_id(), cx), "the process does not go on for this window alone");
+        assert!(!crate::workspace::agent_window::is_agent(handle.window_id(), cx), "the first window is not one of them");
+    });
+    // Both windows draw, and the new one is named by the session that it holds.
+    draw(cx, handle);
+    draw(cx, agent_handle);
+    cx.update(|cx| {
+        let agent = agent.read(cx);
+        let label = agent.tab_label(0, cx).0;
+        assert!(!label.is_empty() && agent.last_window_title.contains(&label), "the title {:?} names the session {label:?}", agent.last_window_title);
+    });
+}
+
+#[gpui_kit::test]
+fn a_terminal_that_is_no_conversation_is_taken_into_a_window_too(cx: &mut gpui_kit::TestAppContext) {
+    let (_guard, handle, first) = a_first_window(cx);
+    give_a_tab(cx, handle, &first, 1);
+    let carried = a_pane_to_carry(cx, &first, 8, false);
+    let (agent_handle, agent) = open_for(cx, handle, &first, carried);
+    draw(cx, agent_handle);
+    cx.update(|cx| {
+        let agent = agent.read(cx);
+        assert_eq!(agent.tabs.len(), 1);
+        assert!(agent.panes[&8].chat.is_none(), "a screen stays a screen");
+    });
+}
+
+#[gpui_kit::test]
+fn the_window_of_an_agent_never_writes_the_layout_file_that_the_first_window_does(cx: &mut gpui_kit::TestAppContext) {
+    let path = crate::config::state_path_for(Some(COMPUTER));
+    let _ = std::fs::remove_file(&path);
+    let (_guard, handle, first) = a_first_window(cx);
+    give_a_tab(cx, handle, &first, 1);
+    let carried = a_pane_to_carry(cx, &first, 7, true);
+    let (agent_handle, agent) = open_for(cx, handle, &first, carried);
+    // Everything that writes a layout asks the workspace: a change that is kept (`touch`, which hands the layout to the thread that writes), the end of the program and the
+    // close of a window (`save_now`), and the quit that the first window answers by itself.
+    let _ = agent_handle.update(cx, |_, _, cx| {
+        agent.update(cx, |ws, cx| {
+            ws.touch(cx);
+            ws.save_soon(cx);
+            ws.save_now(cx);
+            ws.set_window_state(crate::config::WindowState { x: 10.0, y: 10.0, width: 800.0, height: 600.0, maximized: false }, cx);
+        })
+    });
+    draw(cx, agent_handle);
+    State::wait_for_saves();
+    assert!(!path.exists(), "the window of an agent wrote the layout file of the first window");
+    // The same asks of the first window do write it, so the test would have seen a write.
+    cx.update(|cx| first.update(cx, |ws, cx| ws.save_now(cx)));
+    State::wait_for_saves();
+    assert!(path.exists(), "the first window writes its layout when asked, which is what the test reads");
+    let _ = std::fs::remove_file(&path);
+}
+
+#[gpui_kit::test]
+fn nothing_ends_the_zen_of_the_window_of_an_agent(cx: &mut gpui_kit::TestAppContext) {
+    let (_guard, handle, first) = a_first_window(cx);
+    give_a_tab(cx, handle, &first, 1);
+    let carried = a_pane_to_carry(cx, &first, 7, true);
+    let (agent_handle, agent) = open_for(cx, handle, &first, carried);
+    let _ = agent_handle.update(cx, |_, window, cx| {
+        agent.update(cx, |ws, cx| {
+            ws.leave_zen(window, cx);
+            ws.toggle_zen(window, cx);
+            assert!(ws.zen_on(), "the command and the corner's button do not leave it");
+            assert_eq!(ws.pill_button_count(), 0, "the corner has no way out to show");
+            // Escape twice, the way out of Zen in the first window.
+            let escape = KeyDownEvent { keystroke: crate::testkit::keys::parse("escape").expect("a key"), is_held: false, prefer_character_input: false };
+            ws.zen_key(&escape, window, cx);
+            ws.zen_key(&escape, window, cx);
+            assert!(ws.zen_on(), "two Escapes do not leave it");
+        })
+    });
+    draw(cx, agent_handle);
+    cx.update(|cx| assert!(agent.read(cx).zen_on()));
+}
+
+#[gpui_kit::test]
+fn what_the_window_of_an_agent_cannot_do_is_told_again_by_the_window_it_came_from(cx: &mut gpui_kit::TestAppContext) {
+    let (_guard, handle, first) = a_first_window(cx);
+    give_a_tab(cx, handle, &first, 1);
+    let carried = a_pane_to_carry(cx, &first, 7, true);
+    let (agent_handle, agent) = open_for(cx, handle, &first, carried);
+    let heard: Rc<RefCell<Vec<&'static str>>> = Rc::default();
+    let _listening = cx.update(|cx| {
+        let heard = heard.clone();
+        cx.subscribe(&first, move |_, event: &WorkspaceEvent, _| {
+            heard.borrow_mut().push(match event {
+                WorkspaceEvent::Settings => "settings",
+                WorkspaceEvent::Welcome => "welcome",
+                WorkspaceEvent::Emptied => "emptied",
+                _ => "other",
+            })
+        })
+    });
+    cx.update(|cx| agent.update(cx, |_, cx| cx.emit(WorkspaceEvent::Settings)));
+    cx.run_until_parked();
+    assert_eq!(*heard.borrow(), vec!["settings"], "the shell hears the settings asked for from the window of an agent, from the window the agent came from");
+    // The size of the letters is what the shell does not hand back to the window it hears it from: that window takes it itself.
+    let before = cx.update(|cx| first.read(cx).font_size);
+    let wanted = before + 2.0;
+    cx.update(|cx| agent.update(cx, |ws, cx| ws.apply_font_size(wanted, cx)));
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| first.read(cx).font_size), wanted, "the first window takes the size that the other window was zoomed to");
+    // A window of an agent whose pane was closed has nothing left to show, and goes; it is told to nobody.
+    heard.borrow_mut().clear();
+    cx.update(|cx| agent.update(cx, |_, cx| cx.emit(WorkspaceEvent::Emptied)));
+    cx.run_until_parked();
+    assert!(agent_handle.update(cx, |_, _, _| ()).is_err(), "the window is gone");
+    assert!(!cx.update(|cx| crate::workspace::agent_window::is_agent(agent_handle.window_id(), cx)), "and no longer counts as one that holds an agent");
+    assert!(heard.borrow().is_empty(), "the first window was told nothing of it: {:?}", heard.borrow());
+}

@@ -297,6 +297,10 @@ impl Workspace {
 
     /// How many buttons the pill's second capsule holds: the way back for the list, and the new tab's plus unless the person hid it (`pill_buttons`).
     pub(super) fn pill_button_count(&self) -> usize {
+        // The Zen of a window that holds one agent has no way out to put in the corner (`Zen::locked`).
+        if self.zen_locked() {
+            return 0;
+        }
         // Zen mode keeps the way out and nothing else in the corner (`zen.rs`).
         1 + usize::from(!self.zen_on() && !self.config.bar_buttons().has("new-tab"))
     }

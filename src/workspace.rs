@@ -1526,6 +1526,10 @@ mod anchor_window_tests;
 mod bar_capsules;
 #[cfg(all(test, feature = "offscreen"))]
 mod bar_capsules_tests;
+// An agent taken out of the window into a window of its own, and given back when that window is closed.
+pub(crate) mod agent_window;
+#[cfg(all(test, feature = "offscreen"))]
+mod agent_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -2032,6 +2036,7 @@ impl Drag {
 }
 
 /// What the window needs to hear from a workspace.
+#[derive(Clone)]
 pub enum WorkspaceEvent {
     /// The last tab was closed: there is nothing left to show.
     Emptied,
@@ -2810,6 +2815,10 @@ pub struct Workspace {
     strip_scope: Option<PathBuf>,
     /// Zen mode while it is on: one view over the whole window and the chrome put away (`zen.rs`). It is not kept in the layout file: a window opens out of it.
     zen: Option<zen::Zen>,
+    /// In the window that holds one agent that came out of another: the window it came from, to give the agent back to and to ask for what only that window does
+    /// (`agent_window.rs`). None in every other window.
+    #[cfg(test)]
+    agent: Option<agent_window::Home>,
 }
 
 /// Where the commands that were run are: in the files of this Mac, or on the
