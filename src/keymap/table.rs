@@ -99,6 +99,10 @@ const WORKSPACE: &str = "Workspace";
 /// where `add-to-prompt` is bound, so that the key is the Thread's own Quote in a Thread and this where one of those two has the keyboard.
 pub(crate) const PEEK_CONTEXT: &str = "Peek";
 const TERMINAL: &str = "Terminal";
+/// The key context of a Terminal whose shell waits for a command and that has no find bar open (`view.rs` adds it to `Terminal`): where Command-G goes to a recent folder, and where it is
+/// Find next's in every other place (a program with a screen of its own is typed to, and a bar that is open is a place where the key steps through the matches). It is the name of a context and never
+/// read as words, so it is spelled with `stringify!`, as `CHAT` is.
+pub(crate) const PROMPT: &str = stringify!(Prompt);
 /// The key context of a Thread, which the page keys of the Thread are bound in (here and in the table's twin for Windows). It is the name of a context and never
 /// read as words, so it is spelled with `stringify!`, which is no text of a window: `words_test` counts the English that is not yet asked for through `tr!`, and
 /// four rows that say the same name over again were eight more texts in its count.
@@ -279,6 +283,9 @@ pub static ROWS: &[Row] = &[
     // Control-Command-I: a chord with Command in it costs a program in a pane nothing (`edit::care`). It is a list as the history is, so it takes the place of the list that
     // is open. A person may give it another key on the Keyboard page or with `Change keybinding...`, or none.
     Row { quiet: false, ..row("insert-recent-path", "Insert recent path", Group::GoTo, || Box::new(InsertRecentPath), &[at(WORKSPACE, &["ctrl-cmd-i"])]) },
+    // Command-G where the shell of the pane waits for a command (Cursor's Go to Recent Directory has it there too): the window's find-next has it everywhere else, and the two never
+    // meet because the context `Prompt` is the pane's alone and is put away while a find bar is open (`view.rs`). A list as the one above, so it takes the place of the list that is open.
+    Row { quiet: false, ..row("go-to-recent-directory", tr_const!("Go to recent folder"), Group::GoTo, || Box::new(GoToRecentDirectory), &[at(PROMPT, &["cmd-g"])]) },
     row("toggle-files", "Show or hide files", Group::GoTo, || Box::new(ToggleFiles), &[at(WORKSPACE, &["cmd-b"])]),
     // Shift-Command-M (b3556): Rex Beta's and Cursor's key for the panel that fills the window; Command-M is Minimize, which has no Shift.
     row("toggle-files-fill", tr_const!("Fill the window with the files panel"), Group::GoTo, || Box::new(ToggleFilesFill), &[at(WORKSPACE, &["cmd-shift-m"])]),

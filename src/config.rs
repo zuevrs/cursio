@@ -1501,6 +1501,9 @@ pub struct TerminalConfig {
     /// (`extended_palette`, build118 t3; as Ghostty's `palette-generate`). The sixteen of ANSI and a program's 24-bit colours are never changed, and
     /// one switch is for every look, light and dark. Off, the colours are xterm's, as they have always been.
     pub extended_palette: bool,
+    /// Whether `Insert recent path...` also lists the paths that the commands you ran named (`recent_paths::recent`), after the folders your panes
+    /// are in. Off, it lists the folders of the panes only and the record of the commands is not read for it.
+    pub recent_paths: bool,
 }
 
 impl TerminalConfig {
@@ -1666,6 +1669,7 @@ impl Default for TerminalConfig {
             tab_title: TabTitle::Shell,
             force_palette: false,
             extended_palette: false,
+            recent_paths: true,
         }
     }
 }
@@ -6991,6 +6995,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # greys go from the ground to the text. Off keeps xterm's fixed colours. The sixteen of ANSI and a program's
 # 24-bit colours are never changed, and one switch is for every look.
 # extended_palette = false
+# Whether Insert recent path... lists the paths that the commands you ran named (`cd ~/work/app`, `vim src/main.rs`), after
+# the folders your panes are in. Off, it lists the folders of the panes only.
+# recent_paths = true
 
 # [window]
 # width = 1180
@@ -11820,3 +11827,6 @@ mod project_about_tests;
 // `pane_surface`, `sheet_lines` and `sheet_line_tone` (b3440): the panes as cards or on one sheet cut by lines, how far the lines go and which way they are pushed.
 #[cfg(test)]
 mod pane_sheet_tests;
+// `terminal.recent_paths`: whether Insert recent path... lists the paths of the commands that were run, read, written and carried by the template and the reference.
+#[cfg(test)]
+mod recent_paths_tests;

@@ -99,6 +99,20 @@ pub fn typed(path: &Path, for_agent: bool) -> String {
     crate::files::mention(path, Path::new(""), for_agent)
 }
 
+/// What is typed to make a shell that waits for a command go to a folder (`Go to recent folder...`): the line that was being typed is put away first (Control-U kills it into the
+/// shell's own kill ring, where Control-Y brings it back), then `cd`, the folder whole and quoted for the shell, and Return. A path that holds a control character gives none: a
+/// line break in it would send the line early, and the list never has one (`take`).
+pub fn cd_input(path: &Path) -> Option<String> {
+    // Control-U, the key that kills the line that is being typed.
+    const PUT_AWAY: char = '\u{15}';
+    const RETURN: char = '\r';
+    if path.to_string_lossy().chars().any(char::is_control) {
+        return None;
+    }
+    let go = format!("cd {}", typed(path, false));
+    Some(format!("{PUT_AWAY}{go}{RETURN}"))
+}
+
 /// The folder that holds a path, as a row shows it under the name: the home folder is `~`, a folder below it is `~/work`, and the root is `/`.
 pub fn shown_folder(path: &Path, home: Option<&Path>) -> String {
     let parent = path.parent().unwrap_or(path);
@@ -258,3 +272,5 @@ mod long_path_tests;
 mod quoted_names_tests;
 #[cfg(test)]
 mod text_folding_tests;
+#[cfg(test)]
+mod go_to_directory_tests;

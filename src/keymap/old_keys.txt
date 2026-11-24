@@ -110,6 +110,7 @@ cmd-g	cursio::FindNext	Workspace
 cmd-shift-g	cursio::FindPrevious	Workspace
 cmd-r	cursio::OpenHistory	Workspace
 ctrl-cmd-i	cursio::InsertRecentPath	Workspace
+cmd-g	cursio::GoToRecentDirectory	Prompt
 cmd-b	cursio::ToggleFiles	Workspace
 cmd-shift-m	cursio::ToggleFilesFill	Workspace
 cmd-shift-b	cursio::FindFile	Workspace

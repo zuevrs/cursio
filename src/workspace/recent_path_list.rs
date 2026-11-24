@@ -1,6 +1,9 @@
 //! `Insert recent path...` (`build186`, l2): the folders and files that the last commands of this Mac's panes were about, as a list to filter by what is
 //! typed, and the one that is picked typed into the pane that has the keyboard. What is listed, in which order and how a path is quoted is
 //! `recent_paths.rs`; this is the window's side: where the panes are now, which commands have run, and where the words go.
+//!
+//! `Go to recent folder...` is the same list kept to the folders, and the one that is picked is gone to: the pane's shell is told to `cd` there
+//! (`recent_paths::cd_input`), where `Insert recent path...` only types a path and sends nothing.
 
 use super::*;
 use crate::recent_paths::{self, Sources as Looked};
@@ -10,6 +13,22 @@ pub(super) const NOTHING: &str = "No recent paths yet. The folders your panes ar
 
 /// What a window of another computer says: the commands and the folders that are remembered are this Mac's.
 pub(super) const NOT_HERE: &str = "The recent paths are this Mac's: a window of another computer lists none.";
+
+/// What the list of folders says when it has nothing in it.
+pub(super) const NO_FOLDERS: &str =
+    tr_const!("No recent folders yet. The folders your panes are in, and the ones your commands were run in or named, are listed here.");
+
+/// What a window of another computer says to the list of folders: the commands and the folders that are remembered are this Mac's.
+pub(super) const FOLDERS_NOT_HERE: &str = tr_const!("The recent folders are this Mac's: a window of another computer lists none.");
+
+/// What the pane says when the folder was picked and a program has the keyboard of the pane by then: no line was typed.
+const NOT_AT_A_PROMPT: &str = tr_const!("A program is in front here: nothing was typed");
+
+/// Whether a shell waits for a command in `terminal`: its session is not over, nothing is in front but a shell, and no program has the whole screen. A line typed into anything else is read
+/// by a program that did not ask for it (an editor, an agent's own screen, a password prompt).
+fn shell_waits(terminal: &Terminal) -> bool {
+    terminal.exited.is_none() && terminal.process.as_deref().is_none_or(is_shell) && !terminal.mode().contains(alacritty_terminal::term::TermMode::ALT_SCREEN)
+}
 
 impl Workspace {
     /// The list of recent paths in a palette of its own, as the other lists are opened (one that is open is put away first).
@@ -24,14 +43,15 @@ impl Workspace {
     }
 
     /// The rows of the list, newest first, and the sentence for an empty one. The folders of the panes of the tab in front come first, the pane
-    /// that has the keyboard before the rest, then the paths of the commands that ran (`recent_paths::recent`). A window of another computer has
-    /// none: what the record holds is this Mac's.
+    /// that has the keyboard before the rest, then the paths of the commands that ran (`recent_paths::recent`), unless `terminal.recent_paths` is
+    /// off. A window of another computer has none: what the record holds is this Mac's.
     pub(super) fn recent_path_entries(&self, cx: &gpui_kit::App) -> (Vec<Entry>, String) {
         if self.machine.is_some() {
             return (Vec::new(), NOT_HERE.to_string());
         }
         let panes = self.pane_folders(cx);
-        let runs = self.history.own().runs();
+        // The record of the commands is read only while `terminal.recent_paths` is on: off, the list is the folders the panes are in now.
+        let runs = if self.config.terminal.recent_paths { self.history.own().runs() } else { std::sync::Arc::default() };
         let home = crate::procinfo::home();
         let there = |path: &Path| path.exists();
         let found = recent_paths::recent(&Looked { panes: &panes, runs: runs.as_slice(), home: home.as_deref() }, &there);
@@ -64,5 +84,60 @@ impl Workspace {
         if self.paste_into_focused_or_chat(&text, window, cx) {
             self.focus_current(window, cx);
         }
+    }
+
+    /// Whether the pane that has the keyboard is a Terminal whose shell waits for a command (`shell_waits`): the one place that `Go to recent folder...` can be asked from, and the one
+    /// that the key is bound in (`view.rs`, the key context `Prompt`).
+    pub(super) fn front_is_at_a_prompt(&self, cx: &gpui_kit::App) -> bool {
+        self.focused_pane().is_some_and(|pane| !pane.shows_chat() && shell_waits(pane.terminal.read(cx)))
+    }
+
+    /// The list of recent folders in a palette of its own, as the other lists are opened (one that is open is put away first).
+    pub(super) fn open_recent_directories(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.palette.is_some() {
+            self.close_palette(window, cx);
+        }
+        let (entries, nothing) = self.recent_directory_entries(cx);
+        let theme = self.theme;
+        let palette = cx.new(|cx| Palette::recent_directories(entries, nothing, theme, window, cx));
+        self.show_palette(palette, window, cx);
+    }
+
+    /// The rows of the list of folders, newest first: the folders of the panes of the tab in front, then the folders that the last commands were run in or named. Only a folder that is
+    /// there is listed (`recent_paths::recent` asks the disk with `is_dir`). The switch of `Insert recent path...` (`terminal.recent_paths`) is not this list's: the command is about
+    /// the folders, and the record of the commands is where the folders that a person went to are.
+    pub(super) fn recent_directory_entries(&self, cx: &gpui_kit::App) -> (Vec<Entry>, String) {
+        if self.machine.is_some() {
+            return (Vec::new(), tr!(FOLDERS_NOT_HERE).to_string());
+        }
+        let panes = self.pane_folders(cx);
+        let runs = self.history.own().runs();
+        let home = crate::procinfo::home();
+        let there = |path: &Path| path.is_dir();
+        let found = recent_paths::recent(&Looked { panes: &panes, runs: runs.as_slice(), home: home.as_deref() }, &there);
+        let entries = found.iter().map(|path| Entry::recent_directory(path, &recent_paths::shown_folder(path, home.as_deref()))).collect();
+        (entries, tr!(NO_FOLDERS).to_string())
+    }
+
+    /// A folder of the list was picked: the shell of the pane that has the keyboard is told to go there (`recent_paths::cd_input`: the line being typed is put away, `cd`, the folder whole and
+    /// quoted, Return), and the keyboard goes back to the pane. Where a program has come in front since the list was opened nothing is typed and the pane says so.
+    pub(super) fn go_to_recent_directory(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) else {
+            return;
+        };
+        let Some(line) = recent_paths::cd_input(path) else {
+            return;
+        };
+        if !self.front_is_at_a_prompt(cx) {
+            self.say_here(tr!(NOT_AT_A_PROMPT).to_string(), true, cx);
+            self.focus_current(window, cx);
+            return;
+        }
+        if let Some(pane) = self.panes.get(&id) {
+            pane.terminal.update(cx, |terminal, _| {
+                terminal.input(line.into_bytes());
+            });
+        }
+        self.focus_current(window, cx);
     }
 }

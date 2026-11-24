@@ -191,6 +191,7 @@ terminal	-	Panes stand on
 terminal	-	Lines of a sheet
 terminal	-	Tone of the lines
 terminal	-	Keep each pane’s history on disk
+terminal	-	Show recently used paths
 terminal	-	Terminal command
 terminal	-	Code font
 terminal	-	Code size

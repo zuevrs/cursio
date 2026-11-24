@@ -14,7 +14,6 @@ use crate::terminal::Terminal;
 use crate::theme::Theme;
 use alacritty_terminal::grid::Dimensions as _;
 use crate::scale::px;
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AppContext as _, BoxShadow, ClickEvent, Context, Entity, EventEmitter, FocusHandle,
     InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Render, SharedString,
@@ -29,10 +28,16 @@ const SETTLE: Duration = Duration::from_millis(150);
 const QUICK: Duration = Duration::from_millis(2);
 /// The rows at the top of the pane that the bar covers.
 const COVERED: i32 = 3;
-/// How high the bar is at the top of its pane: what else floats there (the selection's buttons) stands under it.
-pub const HEIGHT: f32 = 40.0;
-/// How wide the bar is where its pane has room: the field kept what it had when the switches (`Aa`, `ab`, `.*`) and the button that empties it came in.
-const WIDTH: f32 = 500.0;
+/// The room round the parts of the bar, and between them: Rex Beta's bar for a pane has eight points of it.
+const PAD: f32 = 8.0;
+/// How big the round buttons of the bar are (the steps, the close, the one that empties the field).
+const BUTTON: f32 = 24.0;
+/// How wide the field is where its pane has room (Rex Beta's is 200 points; the bar is as wide as its parts are, not a fixed width).
+const FIELD: f32 = 200.0;
+/// How much room the count of matches keeps, so that the bar does not change its width as the count goes from nothing to "No results".
+const COUNT: f32 = 62.0;
+/// How high the bar is at the top of its pane (its parts, the room round them and its two edges): what else floats there (the selection's buttons) stands under it.
+pub const HEIGHT: f32 = BUTTON + 2.0 * PAD + 2.0;
 
 pub enum FindEvent {
     /// The bar was dismissed.
@@ -119,7 +124,7 @@ impl FindBar {
         cx: &mut Context<Self>,
     ) -> Self {
         let field = cx.new(|cx| {
-            let mut field = Field::new(tr!("Find in this pane"), theme, 13.5, window, cx);
+            let mut field = Field::new(tr!("Find in Scrollback"), theme, 13.0, window, cx);
             field.preset(query, window, cx);
             field
         });
@@ -325,7 +330,7 @@ impl FindBar {
 fn button(id: &'static str, icon: &'static str, theme: Theme) -> Stateful<gpui_kit::Div> {
     div()
         .id(id)
-        .size(px(24.0))
+        .size(px(BUTTON))
         .flex_none()
         .flex()
         .items_center()
@@ -346,17 +351,15 @@ impl Render for FindBar {
             .absolute()
             .top(px(0.0))
             .right(px(6.0))
-            .w(px(WIDTH))
+            // The bar is as wide as its parts are; only where the pane is narrow does the field give way.
             .max_w(gpui_kit::relative(0.92))
-            .h(px(HEIGHT))
-            .pl(px(13.0))
-            .pr(px(8.0))
+            .p(px(PAD))
             .flex()
             .items_center()
-            .gap(px(8.0))
+            .gap(px(PAD))
             // Clicks on the bar are not clicks on the terminal under it.
             .occlude()
-            .rounded(px(crate::design::R_CONTROL))
+            .rounded(px(crate::design::R_POPUP))
             .bg(theme.overlay)
             .border_1()
             .border_color(crate::design::edge(&theme, crate::design::Tone::Floating))
@@ -375,15 +378,21 @@ impl Render for FindBar {
                     .flex_none()
                     .text_color(theme.text_faint),
             )
-            .child(div().flex_1().min_w_0().child(self.field.clone()))
-            // The button that empties the field is there while the field has words in it.
-            .when(!self.query.is_empty(), |bar| {
-                bar.child(find_kit::empty_button(Bar::Terminal, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.empty(window, cx))))
+            .child(div().w(px(FIELD)).min_w_0().child(self.field.clone()))
+            // The button that empties the field is there while the field has words in it; its room is kept while it is not, so that the bar
+            // (which is as wide as its parts are, and grows to the left) does not move the field under the hand that types the first letter.
+            .child(if self.query.is_empty() {
+                div().size(px(BUTTON)).flex_none().into_any_element()
+            } else {
+                find_kit::empty_button(Bar::Terminal, theme)
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.empty(window, cx)))
+                    .into_any_element()
             })
             .child(
                 div()
                     .flex_none()
-                    .text_size(px(11.5))
+                    .min_w(px(COUNT))
+                    .text_size(px(13.0))
                     .text_color(if nothing { theme.danger } else { theme.text_faint })
                     .child(self.label()),
             )

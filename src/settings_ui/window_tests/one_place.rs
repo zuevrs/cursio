@@ -283,6 +283,7 @@ fn the_rows() -> Vec<(Page, &'static str, &'static str, &'static str, &'static s
         (Page::Terminal, "Let shells say where commands are", "jumping", "shell-integration", "terminal", "shell_integration", Setting::Bool(false)),
         (Page::Terminal, "Mark each command", "margin", "command-blocks", "terminal", "command_blocks", Setting::Bool(false)),
         (Page::Terminal, "Fold old prompts", "shrinks", "transient-prompts", "terminal", "transient_prompts", Setting::Bool(true)),
+        (Page::Terminal, "Show recently used paths", "vim", "recent-paths", "terminal", "recent_paths", Setting::Bool(false)),
         (Page::Notifications, "Say how it ended", "exit", "notify-commands", "terminal", "notify_commands", Setting::Bool(true)),
     ]
 }

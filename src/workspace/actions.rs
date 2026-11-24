@@ -338,6 +338,7 @@ impl Workspace {
             Command::GoToDirectory => self.open_folders_to_go_to(window, cx),
             Command::FilesFill => self.toggle_files_fill(window, cx),
             Command::CopyThreadLink => self.copy_thread_link(cx),
+            Command::GoToRecentDirectory => self.open_recent_directories(window, cx),
             Command::SaveSelectionAsPrompt => self.save_selection_as_prompt(window, cx),
             Command::RunSchedule => self.open_schedules(window, cx),
             Command::JoinSession => self.open_join(window, cx),
@@ -710,6 +711,10 @@ impl Workspace {
 
     pub(super) fn on_insert_recent_path(&mut self, _: &InsertRecentPath, window: &mut Window, cx: &mut Context<Self>) {
         self.run_command(Command::InsertRecentPath, window, cx);
+    }
+
+    pub(super) fn on_go_to_recent_directory(&mut self, _: &GoToRecentDirectory, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::GoToRecentDirectory, window, cx);
     }
 
     pub(super) fn on_open_history(&mut self, _: &OpenHistory, window: &mut Window, cx: &mut Context<Self>) {
