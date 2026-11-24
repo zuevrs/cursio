@@ -231,10 +231,12 @@ fn the_pane_that_has_the_keyboard_has_its_line_over_a_sheet_even_at_the_defaults
     choose(cx, handle, &view, |config| config.pane_surface = PaneSurface::Sheet);
     let line = spots(cx, handle, "pane-focus-line")["pane-focus-line"];
     let pane = rect_of(cx, &view, A);
-    // The probe of a line names the box inside the line's own border, so it is the pane's box taken in by the line's thickness on each side (`focus_border_window_tests`).
-    let thick = px_of(crate::config::FocusBorderStrength::Thin.width());
+    // The probe of a line names the box inside the line's own border, so it is the pane's box taken in by the line's thickness on each side (`focus_border_window_tests`). MENDED to the new fact: the
+    // thickness is the default strength's, two points since the Settings pack b, part one (it was `Thin`, the one point that the pane's own border had).
+    let thick = px_of(crate::config::FocusBorderStrength::default().width());
     let inside = [px_of(pane.x) + thick, px_of(pane.y) + thick, px_of(pane.w) - 2.0 * thick, px_of(pane.h) - 2.0 * thick];
     assert!(line.iter().zip(inside).all(|(seen, wanted)| near(*seen, wanted)), "the line is round the pane in front: {line:?} against {inside:?}");
+    // MENDED to the new fact: going back to cards leaves the one line over the panes, as at the start, where it used to be gone with the sheet.
     choose(cx, handle, &view, |config| config.pane_surface = PaneSurface::Cards);
-    assert!(drawn(cx, handle, "pane-focus-line").is_empty(), "and it is gone with the sheet");
+    assert_eq!(drawn(cx, handle, "pane-focus-line"), ["pane-focus-line"], "and the cards have their one line again");
 }
