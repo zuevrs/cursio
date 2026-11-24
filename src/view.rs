@@ -1884,8 +1884,9 @@ impl TerminalView {
                 .cursor_pointer()
                 .text_size(px(12.5))
                 .when(primary, |button| button.bg(theme.pick).text_color(theme.on_pick))
+                // The Thread's ask card has no rim on its quiet button: a step lit over the card, and the next step while it is pointed at (`ask_card::weighed`).
                 .when(!primary, |button| {
-                    button.border_1().border_color(theme.card_border).text_color(theme.text).hover(|style| style.bg(theme.pill_hover))
+                    button.bg(design::selected(&theme, Tone::Floating)).text_color(theme.text).hover(|style| style.bg(design::pressed(&theme, Tone::Floating)))
                 })
                 .on_mouse_down(MouseButton::Left, click(ask.act(&action.act)))
                 .child(SharedString::from(action.label.clone()))
