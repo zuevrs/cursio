@@ -82,6 +82,28 @@ impl<'a> Profile<'a> {
     }
 }
 
+/// What a profile's `padding` says: one number for the four sides, two for the sides and then the top and the bottom, four for the left, the top, the right and the bottom. Cursio has the room at the
+/// sides and the room under the last row, as Ghostty's two paddings are, so each is read as Ghostty's is (`ghostty::padding`): the two sides of an axis are one number, or it is skipped with its reason.
+fn padding(out: &mut Imported, value: &Value) {
+    let text = match value {
+        Value::String(text) => text.clone(),
+        Value::Number(number) => number.to_string(),
+        _ => return,
+    };
+    let numbers: Vec<&str> = text.split(',').map(str::trim).collect();
+    let (across, down) = match numbers.as_slice() {
+        [all] => (all.to_string(), all.to_string()),
+        [across, down] => (across.to_string(), down.to_string()),
+        [left, top, right, bottom] => (format!("{left},{right}"), format!("{top},{bottom}")),
+        _ => {
+            out.skip(format!("padding ({})", shown(&text)), "a padding in Windows Terminal is one number, two or four of them");
+            return;
+        }
+    };
+    out.padding_x = super::ghostty::padding(out, "padding at the sides", &across).or(out.padding_x);
+    out.padding_y = super::ghostty::padding(out, "padding above and below", &down).or(out.padding_y);
+}
+
 /// How many different keys the file binds, in `keybindings` and in `actions` (an action of the older files has its keys in it): a key is one word or a list of them.
 fn bound_keys(root: &Object) -> usize {
     let mut keys: Vec<&str> = Vec::new();
@@ -191,6 +213,9 @@ pub fn parse(file: &str) -> Imported {
     );
     if let Some(lines) = profile.get("historySize").and_then(Value::as_f64).filter(|lines| lines.is_finite() && *lines >= 0.0) {
         out.set_scrollback(lines as usize);
+    }
+    if let Some(room) = profile.get("padding") {
+        padding(&mut out, room);
     }
     out.copy_on_select = root.get("copyOnSelect").and_then(Value::as_bool);
     if let Some(shape) = profile.get("cursorShape").and_then(Value::as_str) {
