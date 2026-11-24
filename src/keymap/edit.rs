@@ -329,6 +329,8 @@ pub fn care(token: &Token) -> Option<String> {
 fn parents(context: &str) -> Vec<&'static str> {
     match context {
         "Terminal" | "Chat" | "Palette" => vec!["Workspace"],
+        // The pane where a shell waits for a command has the context of a Terminal and `Prompt` besides (`view::terminal_context`): the keys of the Terminal and of the window are heard there too.
+        other if other == table::PROMPT => vec!["Terminal", "Workspace"],
         other if other == crate::chat_ui::BAR_CONTEXT => vec!["Chat", "Workspace"],
         other if other == super::table::PEEK_CONTEXT => vec!["Workspace"],
         _ => Vec::new(),
@@ -340,11 +342,20 @@ pub fn overlap(a: &str, b: &str) -> bool {
     a.is_empty() || b.is_empty() || a == b || parents(a).contains(&b) || parents(b).contains(&a)
 }
 
+/// Whether two commands, by their ids, take turns on a key that both have, so that they are no clash: Find next, which has the key where a find bar is open, and a command of `Prompt`,
+/// which the pane puts away then (`view::terminal_context`). The table has the two on one key on purpose (Go to recent folder is on Find next's own chord), and whoever gives either of them
+/// the key is not told about the other.
+pub fn take_turns(first: &str, second: &str) -> bool {
+    let at_a_prompt = |id: &str| row_of(id).is_some_and(|row| row.contexts().all(|context| context == table::PROMPT));
+    (first == "find-next" && at_a_prompt(second)) || (second == "find-next" && at_a_prompt(first))
+}
+
 /// The names of the contexts from the window's root to the one that has the keyboard.
 fn stack_names(context: &str) -> Vec<&str> {
     match context {
         "" | "Workspace" => vec!["Workspace"],
         "Terminal" | "Chat" | "Palette" => vec!["Workspace", context],
+        other if other == table::PROMPT => vec!["Workspace", "Terminal", other],
         other if other == crate::chat_ui::BAR_CONTEXT => vec!["Workspace", "Chat", other],
         other if other == super::table::PEEK_CONTEXT => vec!["Workspace", other],
         other => other.split(" > ").collect(),
@@ -390,7 +401,7 @@ pub fn taken_by(cx: &App, row: &Row, press: &Keystroke) -> Option<&'static Row> 
         }
         let (found, _) = keymap.bindings_for_input(std::slice::from_ref(press), &stack_of(place));
         let Some(action) = found.first().map(|binding| binding.action().boxed_clone()) else { continue };
-        if let Some(other) = table::all().iter().find(|other| other.id != row.id && other.action().partial_eq(&*action)) {
+        if let Some(other) = table::all().iter().find(|other| other.id != row.id && !take_turns(row.id, other.id) && other.action().partial_eq(&*action)) {
             return Some(other);
         }
     }
@@ -475,7 +486,7 @@ pub fn clashes(keys: &KeysConfig) -> Vec<(&'static Row, &'static Row, Chord)> {
         meets.sort_unstable();
         for (other, nth) in meets {
             let second = &rows[other];
-            if first.contexts().any(|a| second.contexts().any(|b| overlap(a, b))) {
+            if first.contexts().any(|a| second.contexts().any(|b| overlap(a, b))) && !take_turns(first.id, second.id) {
                 found.push((first, second, held[at][nth].clone()));
             }
         }

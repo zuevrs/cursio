@@ -6,7 +6,7 @@
 #[cfg(feature = "offscreen")]
 use super::bindings::{assemble, bindings};
 use super::chord::Chord;
-use super::edit::overlap;
+use super::edit::{overlap, take_turns};
 use super::table::{Bind, ROWS};
 #[cfg(feature = "offscreen")]
 use super::table::Row;
@@ -116,7 +116,8 @@ fn no_two_commands_share_a_chord_where_both_can_have_the_keyboard() {
     let all = every_chord();
     for (at, (first, first_context, first_chord)) in all.iter().enumerate() {
         for (second, second_context, second_chord) in &all[at + 1..] {
-            if first != second && first_chord == second_chord {
+            // Mended to the NEW fact: a pane where a shell waits is inside the window now (`edit::overlap`), and Find next and Go to recent folder, which share the one chord on purpose, take turns on it.
+            if first != second && first_chord == second_chord && !take_turns(first, second) {
                 assert!(
                     !overlap(first_context, second_context),
                     "{first_chord} is both {first} (in {first_context:?}) and {second} (in {second_context:?}), and one press would reach both places"
