@@ -157,7 +157,9 @@ terminal	-	Blink speed
 terminal	-	Blink interval
 terminal	-	Fade
 terminal	-	Cursor trail
+terminal	-	Trail style
 terminal	-	Cursor glow
+terminal	-	Cursor preview
 terminal	-	Match the program's background
 terminal	-	Padding colour
 terminal	-	Extended palette
@@ -182,6 +184,7 @@ terminal	-	Code font
 terminal	-	Code size
 terminal	-	Match the head
 terminal	-	Thinner text
+terminal	-	Bold and italic
 agents	-	Agents on this computer
 agents	-	How it starts
 agents	-	Cursio in the agent

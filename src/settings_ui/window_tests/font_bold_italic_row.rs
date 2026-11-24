@@ -56,14 +56,6 @@ fn the_readout_says_the_word_the_file_has(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_row_stands_right_after_thinner_text(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
-    let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(Page::Terminal, window, cx))).expect("the window is open");
-    let at = |title: &str| items.iter().position(|item| matches!(item, Item::Row(row) if row.title == title)).unwrap_or_else(|| panic!("{title} is a row of the page"));
-    assert_eq!(at("Bold and italic"), at("Thinner text") + 1, "the row is the next one after the weight's other rows");
-}
-
-#[gpui_kit::test]
 fn the_search_finds_the_row_by_what_a_person_would_type(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     for query in ["bold and italic", "italic", "bold face", "font-bold-italic", "oblique"] {
