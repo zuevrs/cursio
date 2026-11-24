@@ -9,6 +9,10 @@
 //!
 //! What decides is plain functions with the times and the paths given (`Debounce`, `relevant`); `start` is the part that
 //! touches the system.
+//!
+//! The system may also say that its own listening failed (a limit of watches reached, a folder that went away, a stream that ended):
+//! the changes that came meanwhile were not heard, so a failure is news as a change is, and the listening of a project is started
+//! again after a pause that grows to a bound (`Backoff`), so that a limit that stays is asked about a few times a minute and not hammered.
 
 use ::notify::event::{MetadataKind, ModifyKind};
 use ::notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
@@ -16,6 +20,7 @@ use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 /// How long the files must have been still before they are looked at again: an editor or an agent writes a file in
@@ -23,6 +28,11 @@ use std::time::{Duration, Instant};
 pub const QUIET: Duration = Duration::from_millis(250);
 /// The most often they are looked at again while they are never still: the longest a change waits under a storm.
 pub const EVERY: Duration = Duration::from_secs(1);
+/// The first pause before the listening of a project is started again after the system said it failed, and the longest the pauses grow to.
+const FIRST_PAUSE: Duration = Duration::from_secs(2);
+const MOST_PAUSE: Duration = Duration::from_secs(60);
+/// How long the system must have said nothing of failing for the next failure to be a first again.
+const CALM: Duration = Duration::from_secs(300);
 
 /// What a project keeps in these folders is not looked at, whatever its `.gitignore` says (or does not say yet, in a
 /// project that was just begun): a build writes thousands of files there in a moment.
@@ -151,19 +161,83 @@ fn matters(kind: &EventKind) -> bool {
 /// What is told to the thread that sorts what the system heard.
 enum Heard {
     Event(Event),
+    /// The system's listening said it failed, where an event was to come: what changed since is not known.
+    Failed,
     Stop,
+}
+
+/// The system's listening, in a slot that a `Watch` shares with the thread that sorts: when the system's gave out, that thread puts a new one there.
+type Listening = Arc<Mutex<Option<RecommendedWatcher>>>;
+
+fn kept(watcher: RecommendedWatcher) -> Listening {
+    Arc::new(Mutex::new(Some(watcher)))
+}
+
+/// The slot, taken: one whose holder panicked is a slot still.
+fn held(slot: &Listening) -> MutexGuard<'_, Option<RecommendedWatcher>> {
+    slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// A project's folder being listened to, for as long as this lives. Dropping it stops it, and ends the thread behind it.
 pub struct Watch {
-    _watcher: RecommendedWatcher,
+    listening: Listening,
     stop: mpsc::Sender<Heard>,
 }
 
 impl Drop for Watch {
     fn drop(&mut self) {
+        // The system stops listening first, so that nothing more is passed on; then the thread that sorts is told to end.
+        held(&self.listening).take();
         let _ = self.stop.send(Heard::Stop);
     }
+}
+
+/// What the callback of the system's listening does with what it is handed: an event is passed on to be sorted, and an error is passed on as a failure, never dropped, for the
+/// changes that it stands in for were not heard.
+fn pass_on(sender: &mpsc::Sender<Heard>, said: ::notify::Result<Event>) {
+    match said {
+        Ok(event) => {
+            #[cfg(test)]
+            storm_tests::count_heard(&event);
+            let _ = sender.send(Heard::Event(event));
+        }
+        Err(_) => {
+            let _ = sender.send(Heard::Failed);
+        }
+    }
+}
+
+/// How long to wait before the listening is started again, and how that grows while the system keeps failing: twice as long each time from `first` up to `most`, and from `first`
+/// again once nothing has failed for `calm`. The times are given, so that what it decides can be tried with any.
+struct Backoff {
+    first: Duration,
+    most: Duration,
+    calm: Duration,
+    failures: u32,
+    last: Option<Instant>,
+}
+
+impl Backoff {
+    fn new(first: Duration, most: Duration, calm: Duration) -> Backoff {
+        Backoff { first, most, calm, failures: 0, last: None }
+    }
+
+    /// The pause after a failure that happened at `now`.
+    fn failed(&mut self, now: Instant) -> Duration {
+        if self.last.is_some_and(|last| now.saturating_duration_since(last) > self.calm) {
+            self.failures = 0;
+        }
+        self.last = Some(now);
+        let pause = self.first.saturating_mul(1u32 << self.failures.min(16)).min(self.most);
+        self.failures = self.failures.saturating_add(1);
+        pause
+    }
+}
+
+/// What the thread that sorts needs to have the system's listening started again: a way to start it (true once it listens) and the pauses between the tries.
+struct Revive {
+    start: Box<dyn FnMut() -> bool + Send>,
+    backoff: Backoff,
 }
 
 /// What is needed to sort what was heard.
@@ -226,31 +300,41 @@ pub fn start(root: &Path) -> Result<(Watch, UnboundedReceiver<()>), String> {
     let git = git_dir(&root).ok_or("it is not a clone")?;
     let rules = Rules::new(root, git);
     let (heard, sorted) = mpsc::channel();
-    let sender = heard.clone();
-    let mut watcher = ::notify::recommended_watcher(move |event: ::notify::Result<Event>| {
-        if let Ok(event) = event {
-            #[cfg(test)]
-            storm_tests::count_heard(&event);
-            let _ = sender.send(Heard::Event(event));
+    // The system's listening, as it is begun here and as it is begun again when it gave out.
+    let (folder, git_folder, sender) = (rules.root.clone(), rules.git.clone(), heard.clone());
+    let listen = move || -> Result<RecommendedWatcher, String> {
+        let sender = sender.clone();
+        let mut watcher = ::notify::recommended_watcher(move |said: ::notify::Result<Event>| pass_on(&sender, said)).map_err(|why| why.to_string())?;
+        watcher.watch(&folder, RecursiveMode::Recursive).map_err(|why| why.to_string())?;
+        // A linked worktree keeps its index and its head in a folder of its own, away from the files.
+        if !git_folder.starts_with(&folder) {
+            watcher.watch(&git_folder, RecursiveMode::Recursive).map_err(|why| why.to_string())?;
         }
-    })
-    .map_err(|why| why.to_string())?;
-    watcher.watch(&rules.root, RecursiveMode::Recursive).map_err(|why| why.to_string())?;
-    // A linked worktree keeps its index and its head in a folder of its own, away from the files.
-    if !rules.git.starts_with(&rules.root) {
-        watcher.watch(&rules.git, RecursiveMode::Recursive).map_err(|why| why.to_string())?;
-    }
+        Ok(watcher)
+    };
+    let listening = kept(listen()?);
+    let slot = Arc::clone(&listening);
+    let revive = Revive {
+        start: Box::new(move || match listen() {
+            Ok(watcher) => {
+                *held(&slot) = Some(watcher);
+                true
+            }
+            Err(_) => false,
+        }),
+        backoff: Backoff::new(FIRST_PAUSE, MOST_PAUSE, CALM),
+    };
     let (wake, woken) = unbounded();
     std::thread::Builder::new()
         .name("cursio-watch".to_string())
-        .spawn(move || sort(sorted, wake, rules, Debounce::new(QUIET, EVERY)))
+        .spawn(move || sort(sorted, wake, rules, Debounce::new(QUIET, EVERY), Some(revive)))
         .map_err(|error| crate::io_words::why(&error))?;
-    Ok((Watch { _watcher: watcher, stop: heard }, woken))
+    Ok((Watch { listening, stop: heard }, woken))
 }
 
 /// Sorts what the system heard, and wakes when it is time. It ends when it is told to, when the listening is let go of
 /// (nothing can come then), or when nobody is waiting for the wakes.
-fn sort(heard: mpsc::Receiver<Heard>, wake: UnboundedSender<()>, mut rules: Rules, debounce: Debounce) {
+fn sort(heard: mpsc::Receiver<Heard>, wake: UnboundedSender<()>, mut rules: Rules, debounce: Debounce, revive: Option<Revive>) {
     sort_by(
         heard,
         wake,
@@ -261,13 +345,18 @@ fn sort(heard: mpsc::Receiver<Heard>, wake: UnboundedSender<()>, mut rules: Rule
             news
         },
         debounce,
+        revive,
     );
 }
 
-/// `sort`, with what is news said by `hears`: a project has its rules (`Rules`), a folder of looks its own (`looks_heard`).
-fn sort_by(heard: mpsc::Receiver<Heard>, wake: UnboundedSender<()>, mut hears: impl FnMut(&Event) -> bool, mut debounce: Debounce) {
+/// `sort`, with what is news said by `hears`: a project has its rules (`Rules`), a folder of looks its own (`looks_heard`). A failure of the system's listening is news too, and where
+/// there is a way to start the listening again (`revive`) it is started again after the pause that `Backoff` gives, and tried again after longer ones until the system listens.
+fn sort_by(heard: mpsc::Receiver<Heard>, wake: UnboundedSender<()>, mut hears: impl FnMut(&Event) -> bool, mut debounce: Debounce, mut revive: Option<Revive>) {
+    // When the listening is to be started again, from a failure until it listens.
+    let mut retry_at: Option<Instant> = None;
     loop {
-        let got = match debounce.due() {
+        let waits_until = [debounce.due(), retry_at].into_iter().flatten().min();
+        let got = match waits_until {
             Some(due) => heard.recv_timeout(due.saturating_duration_since(Instant::now())),
             None => heard.recv().map_err(|_| RecvTimeoutError::Disconnected),
         };
@@ -278,7 +367,26 @@ fn sort_by(heard: mpsc::Receiver<Heard>, wake: UnboundedSender<()>, mut hears: i
                     debounce.event(Instant::now());
                 }
             }
+            Ok(Heard::Failed) => {
+                let now = Instant::now();
+                debounce.event(now);
+                if let (Some(revive), None) = (revive.as_mut(), retry_at) {
+                    retry_at = Some(now + revive.backoff.failed(now));
+                }
+            }
             Err(RecvTimeoutError::Timeout) => {}
+        }
+        if let (Some(at), Some(revive)) = (retry_at, revive.as_mut()) {
+            if Instant::now() >= at {
+                retry_at = None;
+                if (revive.start)() {
+                    // What changed while nothing listened was not heard: the panel looks once more.
+                    debounce.event(Instant::now());
+                } else {
+                    let now = Instant::now();
+                    retry_at = Some(now + revive.backoff.failed(now));
+                }
+            }
         }
         if debounce.take(Instant::now()) && wake.unbounded_send(()).is_err() {
             return;
@@ -324,9 +432,9 @@ pub fn start_schemes(dir: &Path) -> Result<(Watch, UnboundedReceiver<()>, bool),
     let (wake, woken) = unbounded();
     std::thread::Builder::new()
         .name("cursio-schemes-watch".to_string())
-        .spawn(move || sort_by(sorted, wake, move |event| looks_heard(event, &named), Debounce::new(QUIET, EVERY)))
+        .spawn(move || sort_by(sorted, wake, move |event| looks_heard(event, &named), Debounce::new(QUIET, EVERY), None))
         .map_err(|error| crate::io_words::why(&error))?;
-    Ok((Watch { _watcher: watcher, stop: heard }, woken, inside))
+    Ok((Watch { listening: kept(watcher), stop: heard }, woken, inside))
 }
 
 /// Starts listening to a plugin folder (`src/`, `Cargo.toml`, `plugin.toml`) with a 300 ms
@@ -357,6 +465,8 @@ pub fn start_plugin(root: &Path) -> Result<(Watch, mpsc::Receiver<()>), String> 
                 };
                 match got {
                     Ok(Heard::Stop) | Err(RecvTimeoutError::Disconnected) => return,
+                    // The callback of this listening drops what the system says failed, so none comes here.
+                    Ok(Heard::Failed) => {}
                     Ok(Heard::Event(event)) => {
                         if matters(&event.kind)
                             && event
@@ -375,9 +485,11 @@ pub fn start_plugin(root: &Path) -> Result<(Watch, mpsc::Receiver<()>), String> 
             }
         })
         .map_err(|error| crate::io_words::why(&error))?;
-    Ok((Watch { _watcher: watcher, stop: heard }, wake_rx))
+    Ok((Watch { listening: kept(watcher), stop: heard }, wake_rx))
 }
 
+#[cfg(test)]
+mod failure_tests;
 #[cfg(test)]
 mod storm_tests;
 #[cfg(test)]
