@@ -206,6 +206,16 @@ const ROWS: &[Row] = &[
         reason: "they stand only until the host prints them: `echo_ahead` takes them back after twice the round trip (0.5 to 3 s) and the frame after is the host's own, so a pane that shows none asks nothing",
     },
     Row {
+        file: "src/element.rs",
+        calls: 1,
+        what: "a pane whose size is being dragged: the lines that are paid back to their rows, a width that is held for a later frame and the dissolve of a re-wrap (`resize_glide`)",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "`Glide::active` is true for a drag that may go on (60 ms after the size last changed), for an offset that is not yet nothing, for a width held back (at most 140 ms) and for a dissolve (110 ms), \
+                 so the asking ends by itself within about a third of a second after the last change of size; a pane at rest asks nothing, and under reduced motion, in a scripted run and with the three \
+                 settings off none of it starts (`widgets::moves()`)",
+    },
+    Row {
         file: "src/view.rs",
         calls: 1,
         what: "the glide of a pane's scroll by the pixel (`smooth`, build82)",
@@ -634,7 +644,8 @@ fn the_lint_stops_a_new_call_and_a_row_that_says_too_much_and_a_row_of_a_call_th
     found.remove("src/element.rs");
     *found.get_mut("src/workspace/overview.rs").expect("overview.rs asks") -= 1;
     let said = misses(&found, ROWS);
-    assert!(said.contains("src/element.rs has 2 call(s) in the table and none in the program"), "{said}");
+    // Three calls since the resize frames of a pane were given their row (it said two before): the number of the table, not a loosening.
+    assert!(said.contains("src/element.rs has 3 call(s) in the table and none in the program"), "{said}");
     assert!(said.contains("src/workspace/overview.rs asks for a frame 1 time(s) and its rows say 2: the table only gets shorter"), "{said}");
 }
 

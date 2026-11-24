@@ -710,3 +710,5 @@ mod your_projects_remove;
 mod account_project_row;
 // The three rows of how the panes stand, under the rows of the panes on the Terminal page: the surface (cards or a sheet), how far the lines of a sheet run and their tone (b3440).
 mod sheet_rows;
+// The three rows of the card `Resizing` after `Scrollback lines`: the last line held at the lower edge, lines that slide, and the re-wrap.
+mod resize_rows;

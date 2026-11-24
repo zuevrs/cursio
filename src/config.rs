@@ -522,6 +522,7 @@ impl<'de> Deserialize<'de> for FontWeight {
 
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use crate::font_cells::{BoldItalic, CELL_WIDTH_PERCENT, CellWidth, Thicken, Thin};
+pub use crate::resize_look::ResizeRewrap;
 
 impl<'de> Deserialize<'de> for CellWidth {
     /// A width that is none (a word that is not one, a list, a ratio such as `1.1`) is the font's own with a note, and one that is outside
@@ -585,6 +586,23 @@ impl<'de> Deserialize<'de> for BoldItalic {
         Ok(read.unwrap_or_else(|| {
             note!("config: font.bold_italic {value} is not both, bold, italic or neither; both is used");
             BoldItalic::Both
+        }))
+    }
+}
+
+impl<'de> Deserialize<'de> for ResizeRewrap {
+    /// A word that is no setting, or a value that is no word, is `cross-fade` with a note: the way a pane is redrawn while it is dragged is not a reason to
+    /// refuse the whole file. `true` and `false` are read as the switch they were.
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = toml::Value::deserialize(deserializer)?;
+        let read = match &value {
+            toml::Value::String(word) => ResizeRewrap::from_word(word),
+            toml::Value::Boolean(on) => Some(if *on { ResizeRewrap::CrossFade } else { ResizeRewrap::Off }),
+            _ => None,
+        };
+        Ok(read.unwrap_or_else(|| {
+            note!("config: terminal.resize_rewrap {value} is not off or cross-fade; cross-fade is used");
+            ResizeRewrap::CrossFade
         }))
     }
 }
@@ -1518,6 +1536,14 @@ pub struct TerminalConfig {
     /// Whether `Insert recent path...` also lists the paths that the commands you ran named (`recent_paths::recent`), after the folders your panes
     /// are in. Off, it lists the folders of the panes only and the record of the commands is not read for it.
     pub recent_paths: bool,
+    /// Whether the last line of a shell's screen stays against the lower edge while the pane's height is dragged, and the history comes into view or
+    /// goes out at the top by the point (`resize_anchors_bottom`; on unless the file says not). Off, the screen jumps by a row at a time as it always did.
+    pub resize_anchors_bottom: bool,
+    /// Whether the lines glide to their new places where a change of height moves them on the screen (`resize_slides_rows`; off unless asked for).
+    pub resize_slides_rows: bool,
+    /// What a change of width does to the text (`resize_rewrap`): `off` wraps it in its new places at once, as it always did; `cross-fade` (the default)
+    /// takes a new width a few times a second while the pane is dragged, and dissolves the old lines into the new at each.
+    pub resize_rewrap: ResizeRewrap,
 }
 
 impl TerminalConfig {
@@ -1684,6 +1710,9 @@ impl Default for TerminalConfig {
             force_palette: false,
             extended_palette: false,
             recent_paths: true,
+            resize_anchors_bottom: true,
+            resize_slides_rows: false,
+            resize_rewrap: ResizeRewrap::default(),
         }
     }
 }
@@ -7015,6 +7044,14 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Whether Insert recent path... lists the paths that the commands you ran named (`cd ~/work/app`, `vim src/main.rs`), after
 # the folders your panes are in. Off, it lists the folders of the panes only.
 # recent_paths = true
+# Whether the last line of a shell's screen stays against the lower edge while the height of a pane is dragged, and the history comes into view
+# or goes out at the top by the point. Off, the screen jumps by a row at a time.
+# resize_anchors_bottom = true
+# Whether the lines glide to their new places, in about a tenth of a second, where a change of height moves them on the screen.
+# resize_slides_rows = false
+# What a change of width does to the text: off wraps it in its new places at once; cross-fade takes a new width a few times a second while a pane is
+# dragged and dissolves the old lines into the new at each.
+# resize_rewrap = "cross-fade"
 
 # [window]
 # width = 1180
@@ -11848,3 +11885,7 @@ mod pane_sheet_tests;
 // `terminal.recent_paths`: whether Insert recent path... lists the paths of the commands that were run, read, written and carried by the template and the reference.
 #[cfg(test)]
 mod recent_paths_tests;
+
+// `terminal.resize_anchors_bottom`, `resize_slides_rows` and `resize_rewrap`: what a pane does while its size is dragged, read, written and carried by the template and the reference.
+#[cfg(test)]
+mod resize_tests;

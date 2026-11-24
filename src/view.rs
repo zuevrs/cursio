@@ -58,6 +58,9 @@ mod echo;
 mod quick_look;
 pub(crate) mod file_drag;
 mod smooth;
+mod command_scroll;
+pub(crate) mod dissolve;
+pub(crate) mod resize_glide;
 
 /// How often the history scrolls while a selection is dragged past the edge of the pane.
 const DRAG_SCROLL: Duration = Duration::from_millis(16);
@@ -388,6 +391,11 @@ pub struct TerminalView {
     /// How many frames `advance_smooth` has asked for: the tests' proof that a pane at rest asks for none, whatever else in the window does.
     #[cfg(test)]
     smooth_asks: u32,
+    /// What `[terminal]` says about the pane's size being dragged (`resize_anchors_bottom`, `resize_slides_rows`, `resize_rewrap`); a pane that was never told
+    /// anything smooths nothing, and the element takes every size on the frame it comes.
+    pub resize_look: crate::resize_look::ResizeLook,
+    /// What is left of the work of a drag of the pane's size, and the picture a re-wrap dissolves from (`resize_glide`): at rest nothing.
+    pub(crate) glide: resize_glide::Glide,
     /// When the selection was last copied: its cells flash for a moment (`copy_flash`).
     pub(crate) copy_flash: crate::copy_flash::Flash,
     /// Whether a copy lights the cells that were copied (`copy_flash` of `[terminal]`; on unless the file says not).
@@ -532,6 +540,8 @@ impl TerminalView {
             smooth: smooth::Smooth::default(),
             #[cfg(test)]
             smooth_asks: 0,
+            resize_look: crate::resize_look::ResizeLook::OFF,
+            glide: resize_glide::Glide::default(),
             copy_flash: crate::copy_flash::Flash::default(),
             flash_copies: true,
             copy_mode: None,
@@ -1091,6 +1101,15 @@ impl TerminalView {
                 cx.stop_propagation();
                 return;
             }
+        }
+
+        // Command with End or Home goes to the newest line or to the oldest of the history, as it does in Cursor's terminal and in the Mac's own; a program that has its own
+        // screen keeps the keys.
+        if let Some(scroll) = command_scroll::of(keystroke, mode) {
+            self.terminal.read(cx).scroll(scroll);
+            cx.notify();
+            cx.stop_propagation();
+            return;
         }
 
         // The rest of a command that is shown in grey is taken with → (or End,
@@ -2113,9 +2132,23 @@ impl TerminalView {
         cx.notify();
     }
 
-    /// How far below its row the pane draws its rows (`smooth`), in points: nothing for a pane that moves by whole rows.
+    /// How far below its row the pane draws its rows, in points: what the wheel moves it by (`smooth`) and what a drag of its size leaves
+    /// (`resize_glide`), as the last frame had them. Nothing for a pane that moves by whole rows and is not being resized.
     pub fn shift(&self) -> f32 {
+        self.smooth.drawn() + self.glide.drawn()
+    }
+
+    /// The part of `shift` that is the wheel's: the element adds what the frame's own resize leaves to it.
+    pub(crate) fn scroll_shift(&self) -> f32 {
         self.smooth.drawn()
+    }
+
+    /// What `[terminal]` says about the pane's size being dragged: the next frame is drawn so.
+    pub fn set_resize_look(&mut self, look: crate::resize_look::ResizeLook, cx: &mut Context<Self>) {
+        if self.resize_look != look {
+            self.resize_look = look;
+            cx.notify();
+        }
     }
 
     /// The room round the text at the sides, in points, as the config says it (`config::padding_of` has held it to its range). The pane's body is laid
@@ -3669,7 +3702,7 @@ impl Render for TerminalView {
         self.copy_mode_still_on(cx);
         // A pane that moves by the pixel works out where its rows are before anything that stands on them is laid.
         self.advance_smooth(window, cx);
-        let shift = self.smooth.drawn();
+        let shift = self.shift();
         let images = self.images_view(window, cx);
         let blocks = self.blocks_view(cx);
         let folds = self.fold_rows_view(cx);
@@ -4429,3 +4462,12 @@ mod copy_mode_window_tests;
 // A left click that only brings the window to the front leaves the selection and the caret of the pane alone (b1850, B7).
 #[cfg(all(test, feature = "offscreen"))]
 mod first_click_window_tests;
+// What a pane does while its size is dragged: the arithmetic.
+#[cfg(test)]
+mod resize_glide_tests;
+// The same, in a window: the rows, the columns and the frames asked for while a divider is dragged.
+#[cfg(all(test, feature = "offscreen"))]
+mod resize_window_tests;
+// Command with End or Home over a pane: the history to its newest line and to its oldest.
+#[cfg(all(test, feature = "offscreen"))]
+mod command_scroll_window_tests;

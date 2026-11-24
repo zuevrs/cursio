@@ -1484,6 +1484,9 @@ mod recent_tabs_tests;
 // Control-R and Control-Shift-R in the list of recent paths, and Control-R left to the pane everywhere else (b3651).
 #[cfg(all(test, feature = "offscreen"))]
 mod recent_path_keys_tests;
+// What a pane is given for its size being dragged: the look the file names, and the look it takes when the setting moves with the window open.
+#[cfg(all(test, feature = "offscreen"))]
+mod resize_look_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

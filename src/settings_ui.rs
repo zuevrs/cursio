@@ -1990,6 +1990,7 @@ impl SettingsView {
             + &self.describe_room()
             + &self.describe_lenses()
             + &self.describe_scrollbar()
+            + &self.describe_resize()
             + &self.describe_ground()
             + &self.describe_selection()
             + &self.describe_panes()
@@ -3116,7 +3117,7 @@ impl SettingsView {
             let slug = probe::slug(crate::i18n::source(&label), || ix.to_string());
             let name = move || format!("{id}-{slug}");
             // The rows that take the press on a box of the whole hit height over the pill (the pill alone is 18 high): the keys of the field and the width of the column are among them.
-            let tall = id == "font" || id == "settings-thread-sleep" || id == "settings-switch-carries" || id == "settings-file-icons";
+            let tall = id == "font" || id == "settings-thread-sleep" || id == "settings-switch-carries" || id == "settings-file-icons" || id == "resize-rewrap";
             let tab = if tall || id == "settings-send-with" || id == "settings-send-while-working" || id == "settings-queue-send-now" || id == "settings-thread-width" {
                 Tab::new().label(label).children(controls::chosen_lift(&theme, ix, chosen)).child(named(div().absolute().top(px(-3.0)).left_0().w_full().h(px(controls::HIT)), name))
             } else {
@@ -4857,6 +4858,9 @@ impl SettingsView {
                     "history lines buffer scroll back memory output each pane keeps more lines use more memory",
                     None,
                 ),
+                (tr!("Anchor the last line while resizing"), tr!(terminal_page::RESIZE_ANCHOR.0).to_string(), terminal_page::RESIZE_ANCHOR.1, None),
+                (tr!("Slide lines while resizing"), tr!(terminal_page::RESIZE_SLIDE.0).to_string(), terminal_page::RESIZE_SLIDE.1, None),
+                (tr!("Re-wrap while resizing"), tr!(terminal_page::RESIZE_REWRAP.0).to_string(), terminal_page::RESIZE_REWRAP.1, None),
                 (
                     command_row::COMMAND_LINE_TITLE,
                     self.command_line.view().detail,

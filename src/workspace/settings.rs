@@ -594,6 +594,13 @@ impl Workspace {
                 pane.view.update(cx, |view, cx| view.set_lenses(doors, cx));
             }
         }
+        if crate::resize_look::ResizeLook::of(&new.terminal) != crate::resize_look::ResizeLook::of(&old.terminal) {
+            // What a pane does while its size is dragged follows the settings at once: a pane that was holding a width or a last line lets go of it.
+            let look = crate::resize_look::ResizeLook::of(&new.terminal);
+            for pane in self.panes.values() {
+                pane.view.update(cx, |view, cx| view.set_resize_look(look, cx));
+            }
+        }
         if crate::cursor_kit::Keys::of(&new.terminal) != crate::cursor_kit::Keys::of(&old.terminal) {
             // The cursor of every pane is drawn in what the settings say now, with no restart.
             let keys = crate::cursor_kit::Keys::of(&new.terminal);

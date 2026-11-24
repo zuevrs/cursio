@@ -137,6 +137,9 @@ terminal	-	Overscroll
 terminal	-	Scroll speed
 terminal	-	Scrollbar
 terminal	-	Scrollback lines
+terminal	-	Anchor the last line while resizing
+terminal	-	Slide lines while resizing
+terminal	-	Re-wrap while resizing
 terminal	-	Command line
 terminal	-	Show the rest of a command
 terminal	-	Tab menu
