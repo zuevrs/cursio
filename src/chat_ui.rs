@@ -1586,6 +1586,9 @@ pub struct ChatView {
     /// The quiet line of tips under the field of the empty Thread (the switch `Show tips in a new Thread` of the settings: what the file says when the Thread is made, and what the settings
     /// say after that, `set_show_tips`), and what it keeps of its change from one tip to the next (`tips`).
     tips: tips::Tips,
+    /// Whether the foot line has the status bar (the switch `Show the status bar in a Thread` of the settings: what the file says when the Thread is made, and what the settings say after that,
+    /// `set_show_status_bar`): the chain of where the Thread works and the chips of where it runs (`slots::foot_row`).
+    show_status_bar: bool,
     /// The models that were starred for each agent the Thread has met (`model_stars`): what the config says when the Thread is made, and what the
     /// window says after that (`set_model_stars`).
     stars: model_stars::Book,
@@ -2235,6 +2238,7 @@ impl ChatView {
             sticky_prompt: config_of_the_thread().sticky_prompt(),
             sticky_todos: config_of_the_thread().sticky_todos(),
             tips: tips::Tips::of(config_of_the_thread().show_tips),
+            show_status_bar: config_of_the_thread().show_status_bar,
             stars: model_stars::Book::of(&config_of_the_thread().model_stars),
             hidden: config_of_the_thread().model_hidden.clone(),
             glyphs: Default::default(),

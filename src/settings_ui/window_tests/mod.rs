@@ -728,3 +728,5 @@ mod banner;
 mod animation_caption;
 // The switch `Folder for a Thread with no project` behind More on the Agents page (b3799): on in a person's own window until the file says off and off where a script drives, a press writes the other end, a file that moves it opens More, and a search finds it.
 mod scratch_threads_switch;
+// The switch `Show the status bar in a Thread` behind More on the Agents page (b3559): on until the file says off, a press writes its key, a file that says off opens More, and a search finds it.
+mod show_status_bar_switch;

@@ -774,6 +774,10 @@ impl Workspace {
             // The line of tips under the field of an empty Thread comes or goes in every open Thread with the switch, with no restart.
             self.tips_told(new.show_tips, cx);
         }
+        if new.show_status_bar != old.show_status_bar {
+            // The status bar of a Thread comes or goes in every open Thread with the switch, with no restart.
+            self.status_bar_told(new.show_status_bar, cx);
+        }
         if new.model_stars != old.model_stars {
             // A file that was edited by hand (or by another Cursio) is what the lists of models star from the next time they open.
             self.model_stars_pushed(cx);
