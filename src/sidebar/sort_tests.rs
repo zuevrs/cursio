@@ -102,17 +102,22 @@ fn the_rank_that_a_held_list_gives_is_the_order_not_what_the_rows_say_now() {
     assert_eq!(top_to_bottom(&rows, &sorted(list, ListSort::Updated, |at| now[at])), [0, 1, 2]);
 }
 
+// Mended to the new fact (b3800, his A1072e): the rows of another computer were told as they stood there and the test said they are not sorted; the sort of the list is theirs too now, each
+// computer by the places of its own rows, and the test is the one that was red for two rows of another computer in the wrong order.
 #[test]
-fn the_rows_of_another_computer_are_not_sorted() {
-    let mut far = tab(1, "A far one", None, Some(0), Some(9));
-    far.machine = Some("build-box".to_string());
-    let rows = [tab(0, "zed", None, Some(900), Some(1)), far, tab(2, "amy", None, Some(5), Some(2))];
+fn the_rows_of_another_computer_are_put_in_order_by_the_same_sort_as_this_macs() {
+    let far = |number: u64, title: &str, opened: u64| Row { machine: Some("build-box".to_string()), ..tab(number, title, None, None, Some(opened)) };
+    let rows = [tab(0, "zed", None, Some(900), Some(1)), far(1, "zed far", 7), tab(2, "amy", None, Some(5), Some(2)), far(3, "amy far", 9)];
     let places = places_by(&rows, ListSort::Title);
     let list = sorted(sections(&rows, false, &["build-box".to_string()]), ListSort::Title, |at| places[at]);
     assert_eq!(list[0].machine, None);
     assert_eq!(list[0].groups[0].rows, [2, 0], "this Mac's tabs are in the order of their titles");
     assert_eq!(list[1].machine.as_deref(), Some("build-box"));
-    assert_eq!(list[1].groups[0].rows, [1]);
+    assert_eq!(list[1].groups[0].rows, [3, 1], "and so are the tabs of another computer, by the same sort");
+    // Created: the tab opened last first, by the time that the row was told with (`as_far` keeps it).
+    let places = places_by(&rows, ListSort::Created);
+    let list = sorted(sections(&rows, false, &["build-box".to_string()]), ListSort::Created, |at| places[at]);
+    assert_eq!(list[1].groups[0].rows, [3, 1], "the tab of another computer that was opened last is the first");
 }
 
 #[test]
@@ -120,10 +125,13 @@ fn a_place_past_what_a_held_rank_can_say_is_the_last_rank() {
     assert_eq!((place_rank(0), place_rank(254), place_rank(255), place_rank(256), place_rank(70_000)), (0, 254, 255, 255, 255));
 }
 
+// Mended to the new fact (b3800, his A1072e): the row of another computer said nothing of when it was opened or of its section either, and the list neither sorted nor sectioned it; only how long it
+// was quiet would be stale a moment after it was told, so that alone is left out, and the row keeps what does not go stale.
 #[test]
-fn a_row_of_another_computer_says_nothing_of_how_long_it_was_quiet_or_when_it_was_opened() {
+fn a_row_of_another_computer_says_nothing_of_how_long_it_was_quiet_but_keeps_when_it_was_opened_and_its_section() {
     let mut row = tab(4, "far", None, Some(12), Some(34));
-    assert_eq!(row.kept, Kept { updated: Some(12), opened: Some(34), section: None });
+    row.kept.section = Some("Review".to_string());
+    assert_eq!(row.kept, Kept { updated: Some(12), opened: Some(34), section: Some("Review".to_string()) });
     row = as_far(row);
-    assert_eq!(row.kept, Kept::default(), "what would be stale a moment after it was told is left out, so that a row told again is equal");
+    assert_eq!(row.kept, Kept { updated: None, opened: Some(34), section: Some("Review".to_string()) }, "what would be stale a moment after it was told is left out, so that a row told again is equal");
 }
