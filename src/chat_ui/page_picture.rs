@@ -15,12 +15,21 @@ const OF_A_BROWSER: [&str; 5] = ["browser", "chrome", "devtools", "playwright", 
 /// The tool of the server of Chrome's DevTools that takes a picture of a page: it has no `browser` in its name, and servers that take a picture of the screen call theirs the same.
 const TAKE_SCREENSHOT: &str = "take_screenshot";
 
+/// The tool of the Puppeteer server that takes a picture of a page (it has no other that takes one): its own name says the browser it drives, so no server's part is read before it.
+const PUPPETEER_SCREENSHOT: &str = "puppeteer_screenshot";
+
 /// Whether the name of a call says that it took a picture of a page in a browser, as each agent words a call of a server's tool (`mcp__server__tool`, `Tool: server/tool`, `server: tool`):
-/// `browser_screenshot` of Cursio's own tools and the same of other servers (`browser_take_screenshot`), and `take_screenshot` where the server that it is of is a browser's
-/// (`mcp__chrome-devtools__take_screenshot`). A picture of the screen (`screen_screenshot`, or `take_screenshot` of a server of the screen), a read of a picture and the words of a
-/// page (`browser_snapshot`) are not it.
+/// `browser_screenshot` of Cursio's own tools and the same of other servers (`browser_take_screenshot`), `puppeteer_screenshot` of the Puppeteer server, and `take_screenshot` where the
+/// server that it is of is a browser's (`mcp__chrome-devtools__take_screenshot`). A picture of the screen (`screen_screenshot`, or `take_screenshot` of a server of the screen), a read of a
+/// picture and the words of a page (`browser_snapshot`) are not it.
 pub(super) fn names_a_page_picture(title: &str) -> bool {
-    (has_word(title, "browser") && has_word(title, "screenshot")) || is_take_screenshot_of_a_browser(title)
+    (has_word(title, "browser") && has_word(title, "screenshot")) || ends_with_tool(title, PUPPETEER_SCREENSHOT) || is_take_screenshot_of_a_browser(title)
+}
+
+/// Whether the title ends with the tool `tool`, in any case. The tool ends the title, so a read of a file that is called by its name (`puppeteer_screenshot.png`) is not it.
+fn ends_with_tool(title: &str, tool: &str) -> bool {
+    let title = title.trim_end();
+    title.len().checked_sub(tool.len()).is_some_and(|at| title.as_bytes()[at..].eq_ignore_ascii_case(tool.as_bytes()))
 }
 
 /// Whether the title ends with the tool `take_screenshot` and what comes before it, the server's part (`mcp__chrome-devtools__`, `chrome-devtools: `, `Tool: chrome-devtools/`,

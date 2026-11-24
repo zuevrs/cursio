@@ -6,7 +6,8 @@
 //! are typed whole by hand stay words. This file is pure, an offer in and a chip out, and a token back to its chip; what draws it, the x that takes it out and its tip are `view_chips.rs`.
 
 use crate::chat_offer::{Context, GitKind, Offer};
-use gpui_kit::component::input::InlineToken;
+use crate::scrollsave::SavedChip;
+use gpui_kit::component::input::{InlineToken, InlineTokenSpan, InputContent};
 
 /// What a chip stands for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,4 +114,30 @@ pub(crate) fn tip_of(offer: &Offer) -> Vec<String> {
         lines.extend(Some(offer.note()).filter(|note| !note.is_empty()));
     }
     lines
+}
+
+/// The chips of a field as they are kept with its words: where each stood, what it was and the name that it showed. `moved` is how far the words went on in what is kept
+/// (what waits for the agent goes in front of them).
+pub(crate) fn kept(tokens: &[InlineTokenSpan], moved: usize) -> Vec<SavedChip> {
+    let saved = |span: &InlineTokenSpan| SavedChip {
+        start: span.range().start + moved,
+        end: span.range().end + moved,
+        id: span.token().id().to_string(),
+        label: span.token().label().to_string(),
+    };
+    tokens.iter().map(saved).collect()
+}
+
+/// The words with the chips that were kept for them, for the field to take back. A chip that does not stand as it was kept (the words at its place are not the words that it stood for,
+/// or it would lie over another) is left as the words that it is.
+pub(crate) fn restored(text: &str, kept: &[SavedChip]) -> InputContent {
+    let mut content = InputContent::new(text.to_string());
+    for chip in kept {
+        let Some(words) = text.get(chip.start..chip.end) else { continue };
+        let token = InlineToken::new(chip.id.clone(), words.to_string()).with_label(chip.label.clone());
+        if let Ok(with) = content.clone().with_token(chip.start..chip.end, token) {
+            content = with;
+        }
+    }
+    content
 }

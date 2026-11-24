@@ -42,9 +42,17 @@ pub(super) const HEAD_CLEARANCE: f32 = 8.0;
 
 /// How far from the left edge of its head the first mark or control of the first card stands while the pill can come: clear of the pill's right edge (`pill_right`, design points
 /// from the window's left edge) by `HEAD_CLEARANCE`, less the `margin` that the card has at the left and the border `edge` (real points, so it is `edge / scale` of them) that the head
-/// stands inside, and never less than the head's own padding `own`. It is the same at rest and with the pill up, so nothing in the head moves when the pill comes.
+/// stands inside, and never less than the head's own padding `own`. It is the same at rest and with the pill up, so nothing in the head moves when the pill comes. The room is the pill's or
+/// the list's own button's, whichever ends later: that button stands in the head of the list where the window's own buttons are and is still on its way out of that place while the list goes and
+/// the card slides in, whether the pill has a capsule for the window's buttons or not.
 pub(super) fn head_padding(pill_right: f32, scale: f32, own: f32, margin: f32, edge: f32) -> f32 {
-    (pill_right + HEAD_CLEARANCE - margin - edge / scale).max(own)
+    (pill_right.max(list_button_right(scale)) + HEAD_CLEARANCE - margin - edge / scale).max(own)
+}
+
+/// Where the list's own button ends, in design points from the window's left edge: the head of the list keeps `left_room_for` at its left for the window's own buttons, and the button
+/// stands after it.
+fn list_button_right(scale: f32) -> f32 {
+    left_room_for(false, false, scale) + design::rhythm::CONTROL
 }
 
 /// What the last pointer event or frame knew of the window that the next pointer event and the next frame need again.

@@ -643,6 +643,8 @@ pub(crate) struct Recall {
     /// The files that the arrow put on the field with the message that it brought, when they were not on it already: they leave with
     /// that message, as the arrow goes on to another one or back to an empty field. What was on the field before is the person's, and stays.
     brought: Vec<String>,
+    /// The chips that stood in the words of the messages that were sent, by their words: the arrow brings a message back with them (`keep`).
+    chips: Vec<(String, Vec<crate::scrollsave::SavedChip>)>,
 }
 
 impl Recall {
@@ -658,6 +660,32 @@ impl Recall {
         if self.said.len() > MOST_RECALLED {
             self.said.remove(0);
         }
+    }
+
+    /// The chips that stood in the words of a message that was sent: `field` is the words as the field held them and `chips` are where they stood in it. The message is kept without the white
+    /// space at its ends (`push`), so a chip that stood past what is kept is not one.
+    fn keep(&mut self, field: &str, chips: Vec<crate::scrollsave::SavedChip>) {
+        let words = field.trim();
+        let lead = field.len() - field.trim_start().len();
+        let chips: Vec<crate::scrollsave::SavedChip> = chips
+            .into_iter()
+            .filter_map(|chip| {
+                let (start, end) = (chip.start.checked_sub(lead)?, chip.end.checked_sub(lead)?);
+                (end <= words.len()).then_some(crate::scrollsave::SavedChip { start, end, ..chip })
+            })
+            .collect();
+        self.chips.retain(|(kept, _)| kept != words);
+        if !chips.is_empty() {
+            self.chips.push((words.to_string(), chips));
+            if self.chips.len() > MOST_RECALLED {
+                self.chips.remove(0);
+            }
+        }
+    }
+
+    /// The chips that stood in the words of the message that was sent with these words, none when it had none.
+    fn chips_of(&self, words: &str) -> &[crate::scrollsave::SavedChip] {
+        self.chips.iter().rev().find(|(kept, _)| kept == words).map_or(&[][..], |(_, chips)| chips.as_slice())
     }
 
     /// What the field holds is not what was brought back any more, or nothing was: the files that came with it are the field's own.

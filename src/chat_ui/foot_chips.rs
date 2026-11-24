@@ -515,7 +515,7 @@ impl ChatView {
     /// The place of a card: over the row, as wide as it, with the bodies one under the other. It floats over the Thread and takes no room from it; where it
     /// is taller than the Thread has room for (`list` is how tall the Thread was drawn) it scrolls in itself. A press away from it (that is not on the row,
     /// whose chips take their own) shuts it, after the press has done what it was for: a press on an item of a list that a card opened is away from the card
-    /// too.
+    /// too. A press on it is its own (`occlude`): a part of it that holds no control is no way through to what lies under it.
     fn card_shell(&self, parts: Vec<AnyElement>, list: f32, cx: &mut Context<Self>) -> AnyElement {
         let most = (list - S4).clamp(CARD_LEAST, CARD_MOST);
         named(div().id("chat-foot-card"), || "chat-foot-card".to_string())
@@ -529,6 +529,7 @@ impl ChatView {
             .flex()
             .flex_col()
             .gap(px(S1))
+            .occlude()
             .on_mouse_up_out(MouseButton::Left, self.shut_by_a_press_away(cx))
             .children(parts)
             .into_any_element()

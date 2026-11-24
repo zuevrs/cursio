@@ -115,11 +115,18 @@ pub(super) fn kept_lines<K: PartialEq>(shape: &[(K, Option<K>)], hits: &[bool]) 
 }
 
 impl Workspace {
-    /// Whether the pane of `agent` is in the project at `root`: its project is that one, or the folder its program works in is under it.
-    pub(super) fn agent_in_project(&self, agent: &rail::Agent, root: &Path, cx: &gpui_kit::App) -> bool {
+    /// Whether the pane of `agent` is in the project at `root`: its project is that one, or the folder its program works in is under it. `copies` is what the disk says of the copies of the
+    /// project, read when a pane needs it and kept for the pass, so that many panes in a folder cost one read of it.
+    pub(super) fn agent_in_project(
+        &self,
+        agent: &rail::Agent,
+        root: &Path,
+        copies: &std::cell::LazyCell<projects::CopyNames, impl FnOnce() -> projects::CopyNames>,
+        cx: &gpui_kit::App,
+    ) -> bool {
         self.panes.get(&agent.key.1).is_some_and(|pane| {
             pane.project.as_ref().is_some_and(|found| projects::same_folder(&found.root, root))
-                || pane.terminal.read(cx).cwd.as_deref().is_some_and(|cwd| projects::belongs_to(root, cwd))
+                || pane.terminal.read(cx).cwd.as_deref().is_some_and(|cwd| copies.holds(cwd))
         })
     }
 
@@ -350,12 +357,14 @@ impl Workspace {
     /// has them, with the panes that an agent began under it (see `family::lines`). Of two alike, the order of the tabs.
     pub(super) fn running_lines(&self, root: &Path, cx: &gpui_kit::App) -> Vec<Line> {
         let agents = self.agents(cx);
+        // The copies of the project are read from the disk once for the pass, and only if a pane is outside it.
+        let copies = std::cell::LazyCell::new(|| projects::CopyNames::new(root));
         let panes: Vec<family::Pane> = agents
             .iter()
             .map(|agent| family::Pane {
                 parent: rail::parent_of(&agent.key).and_then(|parent| agents.iter().position(|other| other.key == parent)),
                 look: agent.look,
-                here: self.agent_in_project(agent, root, cx),
+                here: self.agent_in_project(agent, root, &copies, cx),
                 opened: self.files.card.family_open.get(&agent.key).copied(),
             })
             .collect();

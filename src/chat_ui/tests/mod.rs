@@ -230,3 +230,5 @@ mod tips_facts;
 mod branch_unworked;
 // The words of a call of computer use: which calls are one, what its row and the line over the field say, the caption of its picture and the place of the pointer (b3377).
 mod computer_row;
+// Which titles of a call name the picture of a page: the call of the Puppeteer server that takes one is such a title, and a picture of the screen is not.
+mod page_picture_names;

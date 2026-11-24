@@ -794,3 +794,9 @@ mod field_keys_press;
 mod failed_card_continue;
 // `Checkout {branch}` on the line that says the folder is on another branch than the Thread: the press, the three choices where changes stand in the way, and what the Thread says (b3288).
 mod branch_checkout;
+// Enter on a line that waits for the agent to come up: it answers what the line waits for, tells the program nothing, and the line goes once when the agent is up.
+mod queue_walk_held;
+// A chip comes back as a chip: in a draft that was saved and in a message that the arrow up brings back (b3834).
+mod draft_keeps_chips;
+// The card over the row of chips takes a press on it for itself: no message that lies under it opens (b3889).
+mod foot_card_press;
