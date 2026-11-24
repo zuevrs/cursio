@@ -10,7 +10,7 @@ fn opens(file: &str) -> bool {
 }
 
 /// Every row that `More` has a state of, as a file would move it, with the row it is.
-const MOVED: [(&str, &str); 21] = [
+const MOVED: [(&str, &str); 22] = [
     ("Programs to follow", "agent_programs = [\"my-agent\"]"),
     ("Agents in the palette", "[[agents]]\nname = \"mine\"\ncommand = \"mine --go\""),
     ("Let agents bring a tab to the front", "agents_may_focus = true"),
@@ -28,6 +28,8 @@ const MOVED: [(&str, &str); 21] = [
     ("Pin the message at the top", "sticky_prompt = false"),
     ("Pin the to-dos at the top", "sticky_todos = false"),
     ("Show tips in a new Thread", "show_tips = false"),
+    // A unit test is no person's own window, where the key is off until it is said: `true` is the word that moves it here (`window_tests/scratch_threads_switch.rs` says both ends in the window of a person).
+    ("Folder for a Thread with no project", "scratch_threads = true"),
     ("Agents may start agents", "[orchestration]\nenabled = false"),
     ("Levels down", "[orchestration]\nmax_depth = 2"),
     ("Agents each", "[orchestration]\nmax_children = 3"),

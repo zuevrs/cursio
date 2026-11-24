@@ -845,6 +845,9 @@ pub enum Pick {
     ProjectLogo(String, Option<String>),
     /// Whether a project is taken out of Cursio's lists (`removed` of its table): `false` takes the key out, and the project is listed again. Nothing on the disk is touched either way.
     ProjectRemoved(String, bool),
+    /// Whether a Thread that is started where no project is works in a folder of its own (`scratch_threads`, b3799): written both ways, as the other switches are, so that a press says the word
+    /// that the file keeps whatever the window's default is (on in a person's own window, off where a script drives it).
+    ScratchThreads(bool),
 }
 
 /// What the name or the logo of a project writes: the words, trimmed, in the table of the project; no words, or nothing but blanks, take the key out (the project is then as it was
@@ -1347,6 +1350,7 @@ impl Pick {
             Pick::MostWorking(None) => vec![Change::Unset { table: "", key: "max_working_threads" }],
             Pick::DrawVisuals(on) => one("", "draw_visuals", Setting::Bool(*on)),
             Pick::ShowTips(on) => one("", "show_tips", Setting::Bool(*on)),
+            Pick::ScratchThreads(on) => one("", "scratch_threads", Setting::Bool(*on)),
             Pick::SceneFollow { plugin, follow } => vec![Change::SetPluginSetting {
                 id: plugin.clone(),
                 key: crate::plugin_scenes::Follow::SETTING.to_string(),

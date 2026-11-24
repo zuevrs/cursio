@@ -257,6 +257,7 @@ agents	agents	Carry on agents after a restart
 agents	agents	Ask before an old Thread
 agents	agents	Draw visuals in replies
 agents	agents	Show tips in a new Thread
+agents	agents	Folder for a Thread with no project
 agents	agents	Add a Thread agent
 agents	agents	Programs to follow
 agents	agents	Agents in the palette
