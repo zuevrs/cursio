@@ -57,27 +57,30 @@ fn a_press_shuts_it_and_it_stays_shut_until_the_page_is_opened_again(
 }
 
 #[gpui_kit::test]
-fn the_more_of_tools_opens_for_a_browser_panel_that_was_asked_for_and_for_limits_that_are_on_and_is_shut_for_neither(
-    cx: &mut TestAppContext,
-) {
-    // Both as they start (the panel on `Auto`, Claude Code's limits off): shut, the line is there and nothing of it is drawn.
+fn the_more_of_tools_opens_for_limits_that_are_on_and_is_shut_for_the_rest_and_the_browsers_card_is_on_the_page_whatever_is_set(cx: &mut TestAppContext) {
+    // Mended to the new fact (b3783): the Browser's rows (the panel among them) are a card of the page, drawn with `More` shut or open, so what a person set there opens nothing.
+    // As they start (the panel on `Auto`, Claude Code's limits off): shut, the line is there and nothing of it is drawn, and the card is.
     {
         let (_guard, handle, view) = tools_window(cx, &Config::default());
         let boxes = drawn(cx, handle);
         assert!(boxes.has("settings-advanced-tools"));
-        for row in ["settings-browser-panel-auto", "settings-browser-panel-manual", "claude-limits", "region-now"] {
+        for row in ["claude-limits", "region-now"] {
             assert!(!boxes.has(row), "{row} is drawn while More is shut");
+        }
+        for row in ["settings-browser-panel-auto", "settings-browser-panel-manual"] {
+            assert!(boxes.has(row), "{row} is in the card of the browser, which is not behind More");
         }
         assert!(!is_open(cx, &view, tools_page::ADVANCED_TOOLS) && said(cx, &view).contains("more shut"), "{}", said(cx, &view));
     }
-    // The panel asked for by hand: open from the first frame, and the row that says so is drawn, with the rest of what is in it.
+    // The panel asked for by hand: the row that says so is drawn in the card, and More stays shut with what is in it.
     {
         let config = Config { browser_panel: config::BrowserPanel::Manual, ..Config::default() };
         let (_guard, handle, view) = tools_window(cx, &config);
         let boxes = drawn(cx, handle);
-        assert!(is_open(cx, &view, tools_page::ADVANCED_TOOLS) && said(cx, &view).contains("more open"), "{}", said(cx, &view));
-        for row in ["settings-browser-panel-manual", "settings-browser-panel-auto", "claude-limits", "region-now"] {
-            assert!(boxes.has(row), "{row} is in More, which is open: {:?}", boxes.0.keys().collect::<Vec<_>>());
+        assert!(!is_open(cx, &view, tools_page::ADVANCED_TOOLS) && said(cx, &view).contains("more shut"), "{}", said(cx, &view));
+        assert!(boxes.has("settings-browser-panel-manual") && boxes.has("settings-browser-panel-auto"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+        for row in ["claude-limits", "region-now"] {
+            assert!(!boxes.has(row), "{row} is drawn while More is shut");
         }
     }
     // Claude Code's limits on, with the config as it starts: they are in Claude Code's own file, which the page reads when it is opened.
@@ -87,21 +90,24 @@ fn the_more_of_tools_opens_for_a_browser_panel_that_was_asked_for_and_for_limits
         tools_page::set_test_limits(Some(true));
         let boxes = reopen(cx, handle, &view, Page::Tools);
         assert!(is_open(cx, &view, tools_page::ADVANCED_TOOLS) && said(cx, &view).contains("more open"), "{}", said(cx, &view));
-        assert!(boxes.has("claude-limits") && boxes.has("settings-browser-panel-auto"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+        assert!(boxes.has("claude-limits") && boxes.has("region-now"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
     }
 }
 
 #[gpui_kit::test]
 fn what_a_person_shuts_of_more_stays_shut_through_a_redraw_and_a_save_until_the_page_is_opened_again(cx: &mut TestAppContext) {
-    let config = Config { browser_panel: config::BrowserPanel::Manual, ..Config::default() };
+    // Mended to the new fact (b3783): the panel asked for by hand no longer opens `More`, so the reason that does is Claude Code's limits being on, which the page reads when it is opened.
+    let config = Config::default();
     let (_guard, handle, view) = tools_window(cx, &config);
+    tools_page::set_test_limits(Some(true));
+    reopen(cx, handle, &view, Page::Tools);
     a_press_shuts_it_and_it_stays_shut_until_the_page_is_opened_again(
         cx,
         handle,
         &view,
         (Page::Tools, &config),
         (tools_page::ADVANCED_TOOLS, "settings-advanced-tools"),
-        "settings-browser-panel-manual",
+        "claude-limits",
     );
 }
 

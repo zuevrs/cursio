@@ -789,7 +789,7 @@ fn advanced_set(page: Page, config: &Config, limits_on: bool) -> Vec<&'static st
     match page {
         Page::Terminal if !config.terminal.history_file.trim().is_empty() => vec![ADVANCED_TERMINAL],
         Page::Agents if catalogue_page::more::more_is_set(config) => vec![ADVANCED_AGENTS],
-        Page::Tools if tools_page::more_is_set(config, limits_on) => vec![tools_page::ADVANCED_TOOLS],
+        Page::Tools if tools_page::more_is_set(limits_on) => vec![tools_page::ADVANCED_TOOLS],
         Page::Projects => {
             let mut open = Vec::new();
             if editor_kinds_row::kinds_are_set(config) {

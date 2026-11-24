@@ -278,14 +278,14 @@ rail	-	Words on tabs
 tools	-	What agents may do
 tools	-	Threads in Cursio and each agent
 tools	tools	Try it now
-tools	tools	Browser
-tools	tools	Open browser panel
-tools	tools	Browsers found
-tools	tools	Browser profile
+tools	-	Browser
+tools	-	Open browser panel
+tools	-	Browsers found
+tools	-	Browser profile
 tools	tools	Show Claude Code's limits
 tools	tools	Tell the agent where it runs
-tools	tools	Default zoom
-tools	tools	Search engine
+tools	-	Default zoom
+tools	-	Search engine
 computers	-	Your computers
 computers	-	Add a computer
 computers	-	Name this Mac

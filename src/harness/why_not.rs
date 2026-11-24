@@ -19,7 +19,7 @@ struct Fold {
 const FOLDS: &[Fold] = &[
     Fold { line: "settings-advanced-terminal", page: "Terminal", behind: &["history-file-field", "history-file-use", "history-file-clear"] },
     Fold { line: "settings-advanced-agents", page: "Agents", behind: &["add-program", "add-agent", "forget-agent-"] },
-    Fold { line: "settings-advanced-tools", page: "Tools", behind: &["settings-browser-panel-", "region-now"] },
+    Fold { line: "settings-advanced-tools", page: "Tools", behind: &["link-point-at-the-screen", "region-now"] },
 ];
 
 /// A card, a menu or a window that is drawn only while it is open: the control that is drawn whenever it is, the names that begin as these do, and what opens it

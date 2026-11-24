@@ -109,6 +109,11 @@ pub(super) fn page_names(boxes: &Drawn) -> Vec<String> {
         .collect()
 }
 
+/// What the page names, less the browser's card (b3783): it is on the page at rest as the three levels are, and the counts of what the calm page draws are of the rest of it.
+fn without_the_browsers_card(names: Vec<String>) -> Vec<String> {
+    names.into_iter().filter(|name| !name.starts_with("settings-browser-") && !name.starts_with("settings-row-")).collect()
+}
+
 /// What the search lists for `typed`: page, title and the group of advanced settings the row is in.
 fn found(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, typed: &str) -> Vec<(Page, &'static str, Option<&'static str>)> {
     cx.update_window(handle, |_, window, cx| {
@@ -140,22 +145,26 @@ fn count_closes(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> (Rc<Ref
 fn the_page_at_rest_is_the_levels_the_list_and_one_line_for_more_with_nothing_of_more_drawn(cx: &mut TestAppContext) {
     let (_guard, handle, view) = tools_window(cx, &Config::default());
     let boxes = drawn(cx, handle);
-    let names = page_names(&boxes);
+    let names = without_the_browsers_card(page_names(&boxes));
 
     // the calm Tools page (build6_settings_pages2): at rest the page is the three levels (one kind of control), the switch of the Threads
     // and one row for each agent with its step and its chevron, the note, and the line that opens `More`: seven kinds, as the design counted
-    // them (thirteen before). The browser, the pointing at the screen and Claude Code's limits are not drawn until `More` is open.
+    // them (thirteen before). The pointing at the screen and Claude Code's limits are not drawn until `More` is open; the browser's card is, since b3783 (it is counted apart, below).
     let kinds: BTreeSet<String> = names.iter().map(|name| kind_of(name)).collect();
     let wanted: BTreeSet<String> =
         ["tools-set", "chat-tools", "tools-row", "tools-give", "tools-more", "tools-restart-note", "settings-advanced-tools"].map(String::from).into();
     assert_eq!(kinds, wanted, "the kinds of control at rest: {names:?}");
     // Three levels, the Threads' switch and its row, six rows with six chevrons, three steps, the note and the line of `More`.
     assert_eq!(names.len(), 3 + 2 + 6 + 6 + 3 + 1 + 1, "{names:?}");
-    for gone in ["region-now", "link-point-at-the-screen", "claude-limits", "settings-browser-panel-auto", "settings-browser-reset"] {
+    for gone in ["region-now", "link-point-at-the-screen", "claude-limits"] {
         assert!(!boxes.has(gone), "{gone} is drawn while More is shut: {names:?}");
     }
-    let headings: Vec<&String> = boxes.0.keys().filter(|name| name.starts_with("settings-header-")).collect();
-    assert!(headings.is_empty(), "no word over either list: {headings:?}");
+    // Mended to the new fact (b3783): the browser's rows are a card of their own on the page, with a head, and are drawn with More shut.
+    for card in ["settings-row-browser", "settings-browser-panel-auto", "settings-browser-panel-manual", "settings-row-search-engine", "settings-row-default-zoom", "settings-row-browsers-found", "settings-browser-reset"] {
+        assert!(boxes.has(card), "{card} is on the page with More shut: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    }
+    let headings: Vec<&str> = boxes.0.keys().filter(|name| name.starts_with("settings-header-")).map(|name| name.as_str()).collect();
+    assert_eq!(headings, ["settings-header-browser"], "no word over either list, and the head of the browser's card");
     // One step is left for the three rows that need it, and none for the rest; nothing can be taken away before a row is opened.
     for (agent, step) in [("claude-code", true), ("codex", false), ("cursor-agent", true), ("omp", true), ("pi", false), ("opencode", false)] {
         assert_eq!(boxes.has(&format!("tools-give-{agent}")), step, "{agent}: {names:?}");
@@ -221,7 +230,7 @@ fn tab_comes_to_each_steps_button_and_chevron_in_the_order_they_are_drawn_and_en
     assert!(tab_to(cx, handle, &view, "tools-more-claude-code", 80), "Tab comes to the chevron of the first agent");
     assert_eq!(keyboard_is(cx, &view), ("tools-more-claude-code".to_string(), true), "the ring is drawn on it");
     let mut walk = vec![keyboard_is(cx, &view).0];
-    for _ in 0..12 {
+    for _ in 0..40 {
         tap(cx, handle, "tab");
         let now = keyboard_is(cx, &view);
         walk.push(now.0.clone());
@@ -230,8 +239,10 @@ fn tab_comes_to_each_steps_button_and_chevron_in_the_order_they_are_drawn_and_en
             break;
         }
     }
+    // Mended to the new fact (b3783): the controls of the browser's card are stops between the last agent and the line of `More`, so the walk is counted to the last agent and ends at the line.
+    let last_agent = walk.iter().position(|name| name == "tools-more-opencode").expect("Tab comes to the chevron of the last agent");
     assert_eq!(
-        walk,
+        walk[..=last_agent].to_vec(),
         [
             "tools-more-claude-code",
             "tools-more-codex",
@@ -241,10 +252,10 @@ fn tab_comes_to_each_steps_button_and_chevron_in_the_order_they_are_drawn_and_en
             "tools-more-omp",
             "tools-more-pi",
             "tools-more-opencode",
-            "tools-fold"
         ],
         "the steps are stops too: Update on Cursor Agent and on omp are `other`, and Give on Claude Code was before the first chevron"
     );
+    assert_eq!(walk.last().map(String::as_str), Some("tools-fold"), "the browser's card is between the last agent and the line of More: {walk:?}");
     // Shift-Tab goes back the same way and brings the keyboard to the step of the first row, which was before its chevron.
     assert!(
         (0..40).any(|_| {
@@ -301,27 +312,29 @@ fn the_line_of_more_is_a_stop_that_opens_with_enter_and_keeps_the_keyboard_and_s
 }
 
 #[gpui_kit::test]
-fn more_holds_the_pointing_the_browser_and_the_limits_and_a_search_finds_each_and_opens_it(cx: &mut TestAppContext) {
-    // Open, `More` has what was on the page before it, and the browser's rows are the browser card's own, put inside.
+fn more_holds_the_pointing_and_the_limits_the_browser_has_a_card_on_the_page_and_a_search_finds_each(cx: &mut TestAppContext) {
+    // Open, `More` has the pointing at the screen, Claude Code's limits and the switch of where an agent runs; the browser's rows are the page's own card (b3783), drawn with `More` shut.
     {
         let (_guard, handle, view) = tools_window(cx, &Config::default());
+        let shut = drawn(cx, handle);
+        for name in ["settings-header-browser", "settings-browser-panel-auto", "settings-browser-panel-manual", "settings-browser-reset"] {
+            assert!(shut.has(name), "{name} is on the page with More shut: {:?}", page_names(&shut));
+        }
         let boxes = press_on(cx, handle, &view, "settings-advanced-tools");
-        for name in ["link-point-at-the-screen", "region-now", "settings-browser-panel-auto", "settings-browser-panel-manual", "settings-browser-reset", "claude-limits", "client-prompt"] {
+        for name in ["link-point-at-the-screen", "region-now", "claude-limits", "client-prompt"] {
             assert!(boxes.has(name), "{name} is in More: {:?}", page_names(&boxes));
         }
-        // And it has one place on the page, after the list.
-        assert!(boxes.at("settings-advanced-tools").y > boxes.at("tools-restart-note").y);
+        // The card has its place after the list and before the line of `More`, which stays at the foot of the page.
+        assert!(boxes.at("settings-header-browser").y > boxes.at("tools-restart-note").y);
+        assert!(boxes.at("settings-advanced-tools").y > boxes.at("settings-browser-reset").y);
     }
 
-    // Each of its rows is found by a word of its own, from the page's search, which says the group it is in; the result opens `More` and the
+    // Each row of `More` is found by a word of its own, from the page's search, which says the group it is in; the result opens `More` and the
     // row is drawn where the search went (the rows have the names that scripts read a page's rows by).
     for (typed, title, drawn_as) in [
         ("frame", "Try it now", "region-now"),
-        ("manual", "Open browser panel", "settings-browser-panel-manual"),
-        ("cookies", "Browser profile", "settings-browser-reset"),
         ("weekly", "Show Claude Code's limits", "claude-limits"),
         ("where it runs", "Tell the agent where it runs", "client-prompt"),
-        ("chromium", "Browsers found", ""),
     ] {
         let (_guard, handle, view) = tools_window(cx, &Config::default());
         assert!(said(cx, &view).contains("more shut"), "{typed}: More is shut when the page opens");
@@ -333,6 +346,24 @@ fn more_holds_the_pointing_the_browser_and_the_limits_and_a_search_finds_each_an
         cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.open_result(at, window, cx))).expect("the window is open");
         let boxes = drawn(cx, handle);
         assert!(said(cx, &view).contains("more open"), "{typed}: the result opens More: {}", said(cx, &view));
+        let row = format!("settings-row-{}", crate::probe::slug(title, || title.to_string()));
+        assert!(boxes.has(&row), "{typed}: {row} is drawn where the search went: {:?}", page_names(&boxes));
+        if !drawn_as.is_empty() {
+            assert!(boxes.has(drawn_as), "{typed}: {drawn_as}");
+        }
+    }
+
+    // The rows of the browser's card are found too: the search says they are in no fold, and the result leaves `More` as it was and draws the row where the search went.
+    for (typed, title, drawn_as) in [("manual", "Open browser panel", "settings-browser-panel-manual"), ("cookies", "Browser profile", "settings-browser-reset"), ("chromium", "Browsers found", "")] {
+        let (_guard, handle, view) = tools_window(cx, &Config::default());
+        let hits = found(cx, handle, &view, typed);
+        let at = hits
+            .iter()
+            .position(|hit| *hit == (Page::Tools, title, None))
+            .unwrap_or_else(|| panic!("{typed:?} does not find {title:?} in the browser's card: {hits:?}"));
+        cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.open_result(at, window, cx))).expect("the window is open");
+        let boxes = drawn(cx, handle);
+        assert!(said(cx, &view).contains("more shut"), "{typed}: the result of a row of the card opens no fold: {}", said(cx, &view));
         let row = format!("settings-row-{}", crate::probe::slug(title, || title.to_string()));
         assert!(boxes.has(&row), "{typed}: {row} is drawn where the search went: {:?}", page_names(&boxes));
         if !drawn_as.is_empty() {

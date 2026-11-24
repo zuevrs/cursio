@@ -5096,10 +5096,10 @@ pub struct Config {
     /// before the places a browser is looked for, and one that is chosen and is not there is told, not passed over. Not said, Cursio looks for one.
     pub browser_path: Option<String>,
     /// What the address field of the Browser searches with when what is typed is no address (`browser_search`, `SearchEngine`): `duckduckgo` unless the file says `google`, `bing` or
-    /// `brave`. The command and an agent's browser tool never search. Settings, Tools, More has the row `Search engine`.
+    /// `brave`. The command and an agent's browser tool never search. Settings, Tools, Browser has the row `Search engine`.
     pub browser_search: SearchEngine,
     /// How far, in percent, a page of the Browser's native pages is zoomed when it opens (`browser_zoom`): `100` (the page as it is) unless the file says another, held to 50 and 300. A tab
-    /// that is open keeps the zoom it has, and `Actual size` of a page goes back to this one. Settings, Tools, More has the row `Default zoom`.
+    /// that is open keeps the zoom it has, and `Actual size` of a page goes back to this one. Settings, Tools, Browser has the row `Default zoom`.
     pub browser_zoom: u32,
     /// Agents of the user's own that speak the Agent Client Protocol, one `[[acp_agent]]` each; the catalogue (Settings, Agents)
     /// lists them with the ones Cursio knows.
@@ -7527,12 +7527,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # What the address field of the Browser searches with when what you type is no address (a phrase, or one word that
 # is no host): "duckduckgo" (the default), "google", "bing" or "brave". The words go to that engine's page by https as
 # one query, with no account and no cookie; `cursio browser open` and an agent's browser tool never search. Settings,
-# Tools, More has the row Search engine.
+# Tools, Browser has the row Search engine.
 # browser_search = "duckduckgo"
 # How far, in percent, a page of your own in the Browser is zoomed when it opens: 100 (the default) is the page as it
 # is, from 50 to 300. A tab that is open keeps the zoom it has, and Actual size of a page goes back to this one. The
 # system's own pages have it (see browser_view), and the pictures of the agent's browser do not. Settings, Tools,
-# More has the row Default zoom.
+# Browser has the row Default zoom.
 # browser_zoom = 100
 
 # Whether a program in a pane may put text on the clipboard with the escape sequence

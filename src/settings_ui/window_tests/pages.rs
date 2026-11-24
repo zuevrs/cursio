@@ -301,30 +301,11 @@ fn the_best_row_of_a_search_is_the_first_and_so_is_its_page(cx: &mut TestAppCont
 fn the_browser_section_picks_when_the_panel_opens_and_asks_twice_before_it_resets_the_profile(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Tools, &Config::default());
     let (picked, _listening) = listen(cx, &view);
-    // The calm Tools page (build6_settings_pages2) keeps the browser's rows inside `More`, which is shut when the page opens: the line of
-    // `More` is under the fold of the page, so the page is taken down to it and the line is pressed, as a hand does, and then the page
-    // goes back to its top (the next scroll is measured from there).
-    let shut = drawn(cx, handle);
-    assert!(!shut.has("settings-browser-reset") && !shut.has("settings-browser-panel-auto"), "the browser's rows are behind More while it is shut");
-    let (body, fold) = (shut.at("settings-body"), shut.at("settings-advanced-tools"));
-    cx.update_window(handle, |_, _, cx| {
-        view.update(cx, |view, cx| {
-            view.scroll.set_offset(gpui_kit::point(px(0.0), px(-(fold.y - body.y - 150.0).max(0.0))));
-            cx.notify();
-        });
-    })
-    .unwrap();
-    drawn(cx, handle);
-    click(cx, handle, "settings-advanced-tools");
-    cx.update_window(handle, |_, _, cx| {
-        view.update(cx, |view, cx| {
-            view.scroll.set_offset(gpui_kit::point(px(0.0), px(0.0)));
-            cx.notify();
-        });
-    })
-    .unwrap();
-    // The section is under the region's rows: the page is taken down to it, as a script would scroll.
+    // Mended to the new fact (b3783): the calm Tools page (build6_settings_pages2) kept the browser's rows inside `More`, which is shut when the page opens, and they are a card of the page now,
+    // drawn with `More` shut, so no line is pressed before them.
     let first = drawn(cx, handle);
+    assert!(first.has("settings-browser-reset") && first.has("settings-browser-panel-auto"), "the browser's rows are on the page, with More shut");
+    // The section is under the levels and the list: the page is taken down to it, as a script would scroll.
     let (body, reset) = (first.at("settings-body"), first.at("settings-browser-reset"));
     cx.update_window(handle, |_, _, cx| {
         view.update(cx, |view, cx| {

@@ -127,8 +127,8 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     // Mended to the new fact (the row `Thread text size`, key `thread_text`): how big the agent's words are in a Thread is one more row of this fold, after `Wrap long lines`, 38 -> 39.
     // Mended to the new fact (b3395): the row `Show tips in a new Thread` (the switch of the quiet line of tips under the field of the empty Thread, key `show_tips`) is one more row of this fold, 39 -> 40.
     ("Agents", "fold agents", 40, "the fold More holds the rows of what agents are told, Undo, Threads, restarts, where helpers open, how many Threads work at once and search, the switch of the visuals, and three forms: the Agents page's own item splits it"),
-    // New fact (pack_wv_set_links, items 2 and 3): the rows `Search engine` and `Default zoom` stand with the Browser's other rows in `More`, which had eight rows, the most that a card may have, and has ten.
-    ("Tools", "fold tools", 10, "the fold More holds the pointer to the key for the screen, the browser's rows (the panel, the search engine, the zoom, the browsers found, the profile) and the two switches: the Tools page's own item splits it"),
+    // Mended to the new fact (b3783): the Browser's rows (how it stands, the panel, the search engine, the zoom, the browsers found, the profile) left `More` for a card of their own under a head, six rows, and `More` keeps four
+    // (the pointer to the key for the screen, `Try it now`, Claude Code's limits and the switch of where the agent runs): both are within the rule, so the line that listed `fold tools` at ten is taken out.
     // New fact (b2780) and mended (b2837): the page had one switch of its own, `Show what is left` (key `limits_left`), alone under the cards of the plans that it turns, and so was a card of one row. The row
     // `Show limits in the tab list` (key `limits_in_list`) stands under it now: the card is two rows, which the rule allows, so the line that listed it is taken out.
 ];

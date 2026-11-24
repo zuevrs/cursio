@@ -1742,7 +1742,7 @@ impl Workspace {
     }
 
     /// An address was typed and Enter pressed: a page is opened, or the reason it is not is said. Words that are no address go to the engine that
-    /// `browser_search` names (Settings, Tools, More, `Search engine`).
+    /// `browser_search` names (Settings, Tools, Browser, `Search engine`).
     fn browser_go(&mut self, typed: &str, window: &mut Window, cx: &mut Context<Self>) {
         let machine = self.machine.as_deref().and_then(|name| self.config.machine(name));
         match resolve_browser_address_in(machine, &self.config.forwards, self.config.browser_search, typed) {

@@ -178,15 +178,17 @@ fn what_a_person_set_is_never_behind_a_line_they_have_to_find() {
 }
 
 #[test]
-fn the_more_of_the_tools_page_opens_for_either_thing_in_it_that_is_not_as_it_starts() {
+fn the_more_of_the_tools_page_opens_for_the_limits_that_are_on_and_for_nothing_of_the_browsers_card() {
     let mut config = Config::default();
-    // As it starts: the browser's panel on `Auto`, Claude Code's limits off.
+    // As it starts: Claude Code's limits off.
     assert!(advanced_set(Page::Tools, &config, false).is_empty());
     // Claude Code's limits are not in the config, so the page says what it read of them.
     assert_eq!(advanced_set(Page::Tools, &config, true), [tools_page::ADVANCED_TOOLS]);
+    // Mended to the new fact (b3783): the browser's rows (the panel, the browser by hand, the engine, the zoom) are a card of the page and no longer behind `More`, so what is set there opens nothing.
     config.browser_panel = config::BrowserPanel::Manual;
-    assert_eq!(advanced_set(Page::Tools, &config, false), [tools_page::ADVANCED_TOOLS]);
-    // The two together are still one group, named once.
+    config.browser_path = Some("/opt/brave/brave".to_string());
+    assert!(advanced_set(Page::Tools, &config, false).is_empty());
+    // And the limits that are on are still one group, named once.
     assert_eq!(advanced_set(Page::Tools, &config, true), [tools_page::ADVANCED_TOOLS]);
     // What is set on Tools opens no group of another page, and the other pages' settings open nothing on Tools.
     for page in Page::ALL.into_iter().filter(|page| *page != Page::Tools) {

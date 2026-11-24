@@ -311,11 +311,6 @@ impl SettingsView {
         .detach();
     }
 
-    /// Whether the browser needs something done, which puts its row on the page instead of behind `More`.
-    pub(super) fn browser_needs_attention(&self) -> bool {
-        self.browser.standing.needs_attention()
-    }
-
     /// The settings are shown again after something was written (a browser was chosen or taken out): the card looks at the computer again. `show` does it
     /// itself; a test that changed the computer under an open window asks for it.
     #[cfg(test)]
@@ -439,7 +434,8 @@ impl SettingsView {
         self.row_told("Browser", Some((SharedString::from(text), self.browser_colour(tone))), BROWSER_WORDS, control)
     }
 
-    /// The section: when the panel opens, what browsers there are, and the reset. How the browser stands is its own row (`browser_status_item`).
+    /// The card: how the browser stands (`browser_status_item`, the first row, where the buttons that state can use are), when the panel opens, what the address field searches with,
+    /// how far a page is zoomed, what browsers there are, and the reset. They stand on the page under a head of their own and not behind `More` (b3783).
     pub(super) fn browser_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let theme = self.theme;
         let browser = &self.browser;
@@ -470,6 +466,7 @@ impl SettingsView {
         let mut items = vec![
             Item::Heading("Browser"),
             Item::About("Agents use a profile of their own: your sign-ins are not shared"),
+            self.browser_status_item(cx),
             self.row(
                 "Open browser panel",
                 "Auto makes a Browser tab when an agent opens a page",
