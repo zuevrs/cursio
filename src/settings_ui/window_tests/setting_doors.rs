@@ -39,6 +39,11 @@ fn everything_on() -> Config {
 /// What a page lists: the title of each row and the group of advanced settings that it sits behind.
 type Planned = Vec<(&'static str, Option<&'static str>)>;
 
+/// The doors of the rows that only the pages of a Mac list, because the row is compiled for a Mac alone (`terminal_page.rs`, `Text smoothing`; `mac_only::ABSENT` is for the rows that a page leaves out
+/// when it is drawn as Windows draws it, which a window of a test never is). The table is the one that a Mac's pages make, so the pages of another system lack these, and the check leaves them out of the
+/// table there; the file is made again on a Mac (`CURSIO_BLESS`), or the rows would be lost from it.
+const A_MACS: [&str; 1] = ["appearance\t-\tText smoothing"];
+
 /// The lines that the pages ask for, each row once, in the order of the pages and of their rows: `page`, `group` (a dash for none) and `title`, with a tab between.
 fn wanted(cx: &mut TestAppContext) -> Vec<String> {
     let commands: BTreeSet<&str> = ROWS.iter().map(|row| row.title()).collect();
@@ -86,7 +91,7 @@ fn the_table_of_doors_is_what_the_pages_list(cx: &mut TestAppContext) {
         return;
     }
     let want: BTreeSet<&str> = wanted.iter().map(String::as_str).collect();
-    let have = lines_of(rows::table());
+    let have: BTreeSet<&str> = lines_of(rows::table()).into_iter().filter(|line| cfg!(target_os = "macos") || !A_MACS.contains(line)).collect();
     let without: Vec<&&str> = want.difference(&have).collect();
     let gone: Vec<&&str> = have.difference(&want).collect();
     assert!(
