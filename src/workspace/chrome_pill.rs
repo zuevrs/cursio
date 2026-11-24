@@ -170,14 +170,20 @@ impl Chrome {
         self.corner.pill.is_up()
     }
 
-    /// Whether the last frame drew the buttons away at rest and the rule has no pill up: what a glance at the bar has to bring (`glance.rs`).
+    /// Whether the last frame drew some buttons away at rest and the rule has no pill up for them: what a glance at the bar has to bring (`glance.rs`). The corner's pill and the title row of a
+    /// list that is shown are each one set of buttons (`Revealed`), and a set is away while its last frame hid it and its rule has it down.
     pub(super) fn is_away(&self) -> bool {
-        self.applies && !self.pill.is_up()
+        (self.corner.applies && !self.corner.pill.is_up()) || (self.head.applies && !self.head.pill.is_up())
     }
 
-    /// A key asked for a glance at the bar: the pill comes, and the glance holds it (`chrome_is_held`).
+    /// A key asked for a glance at the bar: each set of buttons that is away comes, and the glance holds them (`chrome_is_held`, which both sets ask).
     pub(super) fn glance(&mut self) {
-        self.pill.glance();
+        if self.corner.applies && !self.corner.pill.is_up() {
+            self.corner.pill.glance();
+        }
+        if self.head.applies && !self.head.pill.is_up() {
+            self.head.pill.glance();
+        }
     }
 
     /// How far in the pill was in the last frame (1 where the buttons are not hidden).

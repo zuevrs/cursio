@@ -4,6 +4,7 @@
 use super::fade_tests::{Scene, open};
 use crate::sidebar_text::{SystemSize, pretend};
 use crate::workspace::popover_kit::spots;
+use crate::gpui::AppContext as _;
 use gpui_kit::TestAppContext;
 use gpui_kit::test::TestWindowExt as _;
 
