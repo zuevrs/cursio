@@ -104,7 +104,9 @@ pub(super) fn said(tool: &Tool, state: ToolState) -> Option<Said> {
     let (printed, left) = tools::printed(if tool.whole.is_empty() { rows::lines_of(&tool.details) } else { &tool.whole });
     let (rows, total, spoke) = match tool.kind.as_str() {
         "search" => {
-            let (found, others) = tools::hits(&printed);
+            // The places are the ones the row of the search says (`rich::search_places`): the lines that begin with a file and a line, and the heads of blocks of code, are places there, and every other
+            // line is read as `tools::hits` reads it, so a search that printed no such line has the card it always had.
+            let (found, others) = super::rich::search_places::places_of(&printed);
             (found.iter().take(MOST_ROWS).map(file_row).collect::<Vec<_>>(), found.len() + left, others.into_iter().take(MOST_SAID).collect::<Vec<_>>())
         }
         "fetch" => {
@@ -205,6 +207,9 @@ impl Render for Card {
         div().p(px(widgets::TIP_GAP)).child(named(assign_card::frame(&theme, wide).children(inside), || "results-card".to_string())).into_any_element()
     }
 }
+
+#[cfg(test)]
+mod places_tests;
 
 #[cfg(test)]
 mod tests {
