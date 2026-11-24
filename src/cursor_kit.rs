@@ -481,6 +481,12 @@ impl Cursor {
         self.asleep = None;
     }
 
+    /// The grid took another size in this frame (the size of the pane is being dragged, and the rows or the columns that it gained or lost carried the text, and the cursor on it, to other cells): the
+    /// cursor did not jump, its text moved. The cell that the last frame drew it on is let go, so that this frame's is a cursor that came into view and leaves no trail (`leave_a_trail`).
+    pub fn text_moved(&mut self) {
+        self.cell = None;
+    }
+
     /// How much of the cursor to draw in this frame (all of it, none, or some while it fades), and (as a side effect) the one task that will ask
     /// for the next frame: the blink's next change, the next step of a trail that is fading or the next step of the flash of the glow, whichever comes first.
     pub fn frame(&mut self, facts: Facts, cx: &mut Context<TerminalView>) -> f32 {

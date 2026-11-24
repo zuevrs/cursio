@@ -1208,7 +1208,13 @@ impl Element for TerminalElement {
                     keyboard_here: focused,
                     in_front: crate::notify::window_active(window),
                 };
-                self.view.update(cx, |view, cx| view.cursor.frame(facts, cx))
+                self.view.update(cx, |view, cx| {
+                    // The rows that a dragged pane gained or lost move the cursor with the text: that is no jump, and lights no trail (b4011).
+                    if resized {
+                        view.cursor.text_moved();
+                    }
+                    view.cursor.frame(facts, cx)
+                })
             }
             _ => {
                 self.view.update(cx, |view, _| view.cursor.idle());

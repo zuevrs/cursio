@@ -657,3 +657,5 @@ mod effect_walk;
 
 // Where the rows of a pane are painted for each anchor (b3505).
 mod anchor_walk;
+// No trail for the rows that a pane gains while its size is dragged (b4011).
+mod trail_drag;
