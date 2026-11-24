@@ -103,7 +103,7 @@ impl Workspace {
     pub(super) fn note_under_row(&self, ix: usize, item: &Item, rect: Rect, window: &Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         let theme = self.theme;
         // The note begins where the title does: the row's own edge, the picture, and the gap after it.
-        let lead = design::SM + calm::TILE + design::SM;
+        let lead = design::SM + calm::TILE + calm::ROW_GAP;
         if let Some(field) = self.naming_field(&NameFor::Note(item.key.clone()), cx) {
             let held = div().w_full().flex_none().h(px(NOTE_FIELD_ROOM)).pl(px(lead)).pr(px(design::SM)).pb(px(4.0)).flex().items_center().child(field);
             return Some(held.into_any_element());

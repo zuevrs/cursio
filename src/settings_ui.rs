@@ -138,6 +138,8 @@ mod tab_icons_preview;
 mod schedule_agents;
 // The row `Scheme editor` of the Appearance page: the two buttons that open the sheet that edits a colour scheme (`build185_rex_theme_editor`).
 mod scheme_editor_row;
+// The list `Your schemes` of the Appearance page: the looks of a person's own, with the field that narrows them (b3509).
+mod own_themes;
 // The settings that only a Mac can keep, and the one line that stands in place of their control on Windows (build177, t6).
 mod mac_only;
 // The lines of Settings, Computers taken by hand and let go on another, which puts the computers in the order a person likes (`machine_order`).
@@ -1062,6 +1064,9 @@ pub struct SettingsView {
     /// What is looked for in every page, and where it is typed.
     search: Entity<Field>,
     _search_changes: Subscription,
+    /// What narrows the list `Your schemes` of the Appearance page (b3509), and the listening to it.
+    own_filter: Entity<Field>,
+    _own_filter_changes: Subscription,
     /// Where the body is scrolled to: what is asked of a computer is at its
     /// end, and is shown there.
     scroll: ScrollHandle,
@@ -1243,6 +1248,8 @@ impl SettingsView {
             this.cursor = 0;
             cx.notify();
         });
+        let own_filter = cx.new(|cx| Field::new(tr!(own_themes::FILTER_HINT), theme, 13.0, window, cx));
+        let own_filter_changes = cx.subscribe(&own_filter, |_, _, _: &FieldEvent, cx| cx.notify());
         let computers = computers::Extras::new(theme, window, cx);
         computers.agent.preset(&config.ssh_agent_path, window, cx);
         let schedules = schedules::Extras::new(theme, window, cx);
@@ -1301,6 +1308,8 @@ impl SettingsView {
             page: initial_page,
             search,
             _search_changes: search_changes,
+            own_filter,
+            _own_filter_changes: own_filter_changes,
             scroll: ScrollHandle::new(),
             pages_scroll: ScrollHandle::new(),
             pages_follow: std::cell::Cell::new(true),
@@ -1736,6 +1745,7 @@ impl SettingsView {
                 &self.fallback,
                 &self.root_field,
                 &self.search,
+                &self.own_filter,
             ] {
                 field.update(cx, |field, cx| field.set_theme(theme, cx));
             }
@@ -1956,6 +1966,7 @@ impl SettingsView {
             + &self.describe_chrome_away()
             + &self.describe_model_rows()
             + &self.describe_links()
+            + &self.describe_own_themes(cx)
             + &self.subscriptions_describe()
             + &self.diagnostics_describe()
             + &self.places_describe()
@@ -4000,7 +4011,7 @@ impl SettingsView {
     fn items(&self, page: Page, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let items = match page {
             Page::General => self.general_items(cx),
-            Page::Appearance => self.appearance_items(cx),
+            Page::Appearance => self.appearance_items(window, cx),
             Page::Terminal => self.terminal_items(window, cx),
             Page::Projects => self.project_items(window, cx),
             Page::Shortcuts => self.shortcut_items(window, cx),
@@ -4573,6 +4584,9 @@ impl SettingsView {
                 (tr!("Diff colours"), terminal_page::diff_colours_about().to_string(), terminal_page::DIFF_COLOURS_WORDS, None),
                 // After `Text contrast` and before the import (the page's order, `terminal_page.rs`).
                 (tr!("Pane head"), tr!(terminal_page::PANE_HEAD_ABOUT).to_string(), terminal_page::PANE_HEAD_WORDS, None),
+                // The list of the looks a person made or brought: after the rows of the window's look and before the import (the page's order, `terminal_page.rs`). It is a block of the page, which
+                // keeps its sentence inside the block and gives the search no line of its own, as the import below does not.
+                (tr!("Your schemes"), String::new(), own_themes::WORDS, None),
                 (
                     tr!("Import from another terminal"),
                     String::new(),

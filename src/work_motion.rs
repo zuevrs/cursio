@@ -130,8 +130,16 @@ fn look_of(turns: bool) -> &'static str {
 pub fn dots(place: Place, in_front: bool, theme: Theme, id: impl Into<ElementId>) -> AnyElement {
     let id = id.into();
     let turns = widgets::moves() && moves_for(place, in_front);
+    // Less motion keeps a slow pulse of the dot's opacity where the grid would have turned (b3406); the name still says `still`, since nothing steps.
+    let pulses = !widgets::moves() && moves_for(place, in_front);
     let label = id.clone();
-    let mark = if turns { widgets::dot_grid(MARK, theme.working(), id) } else { widgets::still_dot(MARK, theme.working()) };
+    let mark = if turns {
+        widgets::dot_grid(MARK, theme.working(), id)
+    } else if pulses {
+        widgets::quiet(widgets::still_dot_in(MARK, theme.working()), id)
+    } else {
+        widgets::still_dot(MARK, theme.working())
+    };
     crate::probe::named(div().flex_none().child(mark), move || format!("work-{}-{label}", look_of(turns))).into_any_element()
 }
 

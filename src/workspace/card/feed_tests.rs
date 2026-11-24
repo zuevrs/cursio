@@ -41,7 +41,8 @@ fn the_block_of_a_manager_with_five_panes_is_its_fold_line_five_lines_and_the_co
 #[test]
 fn what_happened_is_never_cut_and_the_age_goes_whole_or_not_at_all() {
     let room = room_of_a_line(232.0);
-    assert_eq!(room, 232.0 - 12.0 - (design::SM + calm::TILE + design::SM) - design::SM);
+    // Mended to the new fact (b3719): the list's edge is 8 and the gap after the tile is 6, which were 6 and 8.
+    assert_eq!(room, 232.0 - 2.0 * calm::LIST_EDGE - (design::SM + calm::TILE + calm::ROW_GAP) - design::SM);
     // `Done in 45s` (58 points, the longest thing a line says now that `Needs you` is what `waiting for you`, 76 points, was) with
     // `just now` after it does not fit in that room beside the open button: the age is the one that goes.
     let waiting = line(58.0, 38.0);

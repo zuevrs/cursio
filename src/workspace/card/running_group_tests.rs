@@ -706,7 +706,8 @@ fn case_slow_a_reader_that_takes_long_says_reading_until_it_answers_and_is_never
         assert!(says(cx, &view).contains("sessions running reading: Cursor Agent\n"), "{}", says(cx, &view));
         let held = spots(cx, handle, "sessions-running-");
         let (reading_row, first) = (held["sessions-running-reading-0"], held["sessions-running-row-0"]);
-        assert!((reading_row[3] - first[3]).abs() < 0.5 && first[1] + first[3] <= reading_row[1] + 0.5, "the same row, under the rows that are there at {width}");
+        // Mended to the new fact (b3719): a row of a session is its pitch less the point of room under it, and the word `Reading…` has the whole pitch.
+        assert!((reading_row[3] - first[3] - calm::ROW_SPACE).abs() < 0.5 && first[1] + first[3] <= reading_row[1] + 0.5, "the same row, under the rows that are there at {width}");
         // Frames and the panel's own asking do not put a second question while the first is out.
         follow(cx, &view);
         follow(cx, &view);

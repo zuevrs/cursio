@@ -469,9 +469,12 @@ pub(crate) const USER_CORNER: f32 = 12.0;
 /// or hands it on as the corner of a step (`step.radius` in `Surface::elevated`, where `Elevation::popup` brings it), so a bare 16 anywhere else is still off the ladder and the table of
 /// exceptions did not grow.
 pub(crate) const POPUP_CORNER: f32 = 16.0;
+/// The third corner outside the ladder, a Sessions row's (`workspace::card::calm::ROW_RADIUS`, b3719: Cursor's list rounds its rows at 8). It is known as that number only where the call names it by
+/// its own name, as the two above are, so a bare 8 anywhere else is still off the ladder. Added because the new corner of the row broke the old pin of the look, which had none between 6 and 10.
+const ROW_CORNER: f32 = 8.0;
 
 /// Whether every value of a corner is a corner there may be: a rung of the ladder, a pill, or the field's own where the call says `R_FIELD`, or the box of a message where it says
-/// `USER_RADIUS`.
+/// `USER_RADIUS`, or a Sessions row's where it says `ROW_RADIUS`.
 fn on_the_ladder(values: &[f32], radius: &str) -> bool {
     values.iter().all(|value| {
         CORNERS.contains(value)
@@ -479,6 +482,7 @@ fn on_the_ladder(values: &[f32], radius: &str) -> bool {
             || (*value == FIELD_CORNER && radius.contains("R_FIELD"))
             || (*value == USER_CORNER && radius.contains("USER_RADIUS"))
             || (*value == POPUP_CORNER && (radius.contains("R_POPUP") || radius.contains("step.radius")))
+            || (*value == ROW_CORNER && radius.contains("ROW_RADIUS"))
     })
 }
 

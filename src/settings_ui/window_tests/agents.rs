@@ -135,6 +135,8 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("animation-style-*", "a segment: the pill of a tab whose root is 24 high (Snappy, Natural and Off: how the panes, the line round the pane in front and the list of tabs move)"),
     ("trusted-kind-*", "how the links of a trusted kind begin, inside its row of the list `Trusted links` (build186, l1): words, and its Remove is `trusted-link-remove-*`, which is held to the rule"),
     ("state-trusted-links-empty-*", "the title and the hint of the empty block of the trusted kinds of link (build186, l1): words, not a control"),
+    ("state-own-themes-empty-*", "the title and the hint of the card that says a person has no look of their own (b3509): words, not a control"),
+    ("state-own-themes-no-match-*", "the title and the hint of the card that says no look of theirs holds what was typed (b3509): words, not a control"),
     ("state-roots-empty-*", "the title and the hint of the empty block of the folders to look in: words, not a control"),
     ("selection-bg-note", "the line under the fill's field that says why a colour is not used, or nothing (build108, t3): words, not a control"),
     ("selection-fg-note", "the line under the text colour's field that says why a colour is not used, or nothing (build108, t3): words, not a control"),

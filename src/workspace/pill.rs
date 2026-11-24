@@ -364,7 +364,7 @@ fn note(
         .child(div().min_w_0().truncate().child(words))
         .child(button);
     let body = probe::named(body, || "tab-pill".to_string());
-    let body = widgets::eased(widgets::moves(), body, ("tab-pill-in", pill.id), widgets::FADE, |body, done| body.opacity(widgets::settle(done)));
+    let body = widgets::eased(widgets::fades(), body, ("tab-pill-in", pill.id), widgets::FADE, |body, done| body.opacity(widgets::settle(done)));
     div().absolute().left(px(area.x)).w(px(area.w)).bottom(px(foot + ABOVE_PANES + lift)).flex().justify_center().child(body).into_any_element()
 }
 

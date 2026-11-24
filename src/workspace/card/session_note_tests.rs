@@ -244,7 +244,8 @@ fn a_note_stands_under_its_row_and_only_that_row_is_taller_and_the_rows_after_it
     settle(cx, handle);
     let after = spots(cx, handle, "session-");
     for ix in 0..3 {
-        assert_eq!(after[&format!("session-earlier-{ix}")][3], row, "the row itself is still one line: row {ix}");
+        // Mended to the new fact (b3719): the box of a session's row is its pitch less the point of room that stands under it.
+        assert_eq!(after[&format!("session-earlier-{ix}")][3] + calm::ROW_SPACE, row, "the row itself is still one line: row {ix}");
     }
     assert_eq!(after["session-earlier-0"][1], before["session-earlier-0"][1], "the rows above do not move");
     assert_eq!(after["session-earlier-1"][1], before["session-earlier-1"][1], "nor does its own row");
