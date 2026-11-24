@@ -89,3 +89,27 @@ fn the_second_prompt_of_the_manager_keeps_its_head_and_the_helper_is_said_once(c
     assert!(boxes.contains_key("chat-sender-3-claude-code") && boxes.contains_key("msg-box-3"), "a later word of the Manager is the head over a box as before: {:?}", intro_names(&boxes));
     assert_eq!(boxes.keys().filter(|name| name.starts_with("chat-delivered-")).count(), 2, "and each answer says where it went: {:?}", intro_names(&boxes));
 }
+
+/// b3793: the brief that is open is no taller than the words of a message of his that are open (`user_box::OPEN_MOST`), whatever its length: 200 lines of it make the card taller than its cut
+/// by what the box holds more than the cut, and no more. The heights are the constants of `user_box`, not numbers of this test.
+#[gpui_kit::test]
+fn the_brief_of_a_helper_that_is_open_is_no_taller_than_the_room_of_an_open_message_whatever_its_length(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let brief = super::composer_and_bar::a_message_of_lines(200);
+    let told = vec![
+        user(crate::control::tagged(&brief, Some(2), Some("Claude Code"))),
+        Event::Started,
+        Event::Said { text: "Found four functions.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 3 },
+    ];
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, told);
+    let shut = super::live_waits::drawn(cx, handle, &view, 860.0, 900.0);
+    let cut = shut[brief_card(&shut).expect("the brief is a card")];
+    cx.update(|cx| view.update(cx, |view, cx| view.toggle(&crate::chat_ui::user_box::key(0), 0, cx)));
+    let open = super::live_waits::drawn(cx, handle, &view, 860.0, 900.0);
+    let card = open[brief_card(&open).expect("the brief is a card")];
+    let grew = card.3 - cut.3;
+    let room = crate::chat_ui::user_box::OPEN_MOST - crate::chat_ui::user_box::CUT_HEIGHT;
+    assert!(grew > 1.0, "open, the card shows more than it did cut: {card:?} was {cut:?}");
+    assert!(grew <= room + 0.5, "the open card is {grew} taller than its cut, and the box of an open message holds {room} more than its cut: {card:?} was {cut:?}");
+}

@@ -58,7 +58,7 @@ pub(super) fn delivered_words(name: &str, stamp: Option<&str>) -> String {
 
 /// The opening of a helper's Thread, in the place of its first prompt: the line that says whose helper it is, and under it the brief, a card of the Thread's one card.
 /// A brief of more than three and a half lines is cut where the box of a person's words is (`user_box::user_fold`, `CUT_HEIGHT`), fades into the card's ground, and
-/// opens and shuts by a press on the head. `words` is the prompt without its mark. A script knows the line as `chat-helper-of-N-claude-code` (the name in it is
+/// opens and shuts by a press on the head; open, it is no taller than the words of an open message of his and scrolls its own lines (`open_box`). `words` is the prompt without its mark. A script knows the line as `chat-helper-of-N-claude-code` (the name in it is
 /// `chat-sender-N-claude-code`, as the head over a later prompt of the same agent is), the card as `chat-brief-N` and what its head says as
 /// `chat-brief-says-brief-from-claude-code`.
 pub(super) fn opening(ix: usize, sender: &crate::control::Sender<'_>, words: &str, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
@@ -109,6 +109,21 @@ pub(super) fn opening(ix: usize, sender: &crate::control::Sender<'_>, words: &st
                     .bg(gpui_kit::linear_gradient(180.0, gpui_kit::linear_color_stop(clear, 0.0), gpui_kit::linear_color_stop(ground, 1.0))),
             )
         });
+    // A brief that is open and holds more than `user_box::OPEN_MOST` scrolls its own lines inside the card, as the words of an open message of his do (`open_box`), with the wheel its own first
+    // and the soft edges where the lines go on; one that is shut again is taken back to its first line (b3793).
+    if shut {
+        view.read_with(cx, |this, _| this.nested.rest(ix)).ok();
+    }
+    let scroll = if cut && !shut { view.read_with(cx, |this, _| this.nested.handle(ix)).ok() } else { None };
+    let spoken: AnyElement = match scroll {
+        Some(handle) => div()
+            .relative()
+            .w_full()
+            .child(open_box::scrolling(ix, spoken.into_any_element(), handle.clone(), view.clone()))
+            .child(open_box::edges(ix, handle, ground, None))
+            .into_any_element(),
+        None => spoken.into_any_element(),
+    };
     let mut head = Head::new(("brief", ix), title).mark(format!("chat-brief-says-{says}"));
     if cut {
         let toggle = view.clone();
