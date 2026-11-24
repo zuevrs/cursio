@@ -330,7 +330,7 @@ fn parents(context: &str) -> Vec<&'static str> {
     match context {
         "Terminal" | "Chat" | "Palette" => vec!["Workspace"],
         // The pane where a shell waits for a command has the context of a Terminal and `Prompt` besides (`view::terminal_context`): the keys of the Terminal and of the window are heard there too.
-        other if other == table::PROMPT => vec!["Terminal", "Workspace"],
+        other if other == table::PROMPT => vec![table::TERMINAL, table::WORKSPACE],
         other if other == crate::chat_ui::BAR_CONTEXT => vec!["Chat", "Workspace"],
         other if other == super::table::PEEK_CONTEXT => vec!["Workspace"],
         _ => Vec::new(),
@@ -355,7 +355,7 @@ fn stack_names(context: &str) -> Vec<&str> {
     match context {
         "" | "Workspace" => vec!["Workspace"],
         "Terminal" | "Chat" | "Palette" => vec!["Workspace", context],
-        other if other == table::PROMPT => vec!["Workspace", "Terminal", other],
+        other if other == table::PROMPT => vec![table::WORKSPACE, table::TERMINAL, other],
         other if other == crate::chat_ui::BAR_CONTEXT => vec!["Workspace", "Chat", other],
         other if other == super::table::PEEK_CONTEXT => vec!["Workspace", other],
         other => other.split(" > ").collect(),
