@@ -382,6 +382,13 @@ pub trait Surface: Styled + Sized {
         self.shadow(shadows)
     }
 
+    /// The edge of a field while the keyboard is in it (his A1085c, after A1037a): `keyed_edge` of the tone the box is filled with, ONE point and one solid colour, never the ring of
+    /// 3 : 1 that read 158 of 255 round the address field. It is the one way a text field says where the keyboard is, so a field built by hand (`files_view::search_well`, the
+    /// box of a commit's message) says it the way `controls::field_well` does and cannot differ. Say it after `tone`, as `edge`.
+    fn keyed(self, theme: &Theme, on: Tone) -> Self {
+        self.edged(keyed_edge(theme, fill(theme, on)))
+    }
+
     /// Filled with the tone it takes when the pointer is on it: `wash` laid over `tone`, which is the tone the thing is filled with or
     /// stands on (`hover`, one solid colour). A thing with a fill of its own needs the solid one, because the fill of a hover replaces
     /// its fill; a thing that is bare at rest takes the see-through wash itself (`controls::hover_fill`).
@@ -626,10 +633,11 @@ pub fn edge_on(theme: &Theme, fill: Hsla) -> Hsla {
 /// reads 3 : 1 on the field's own fill, about 112 of 255) is NOT wanted, and it would be a change of this number alone, with the pins of `chat_ui::window_tests::keyed_edge`.
 pub const KEYED_EDGE_STEP: f32 = LINE_STEP;
 
-/// The edge of a writing field of a Thread (the composer, the box that edits a message) while the keyboard is in it: its resting edge (`Theme::outline_of` the field's own fill)
+/// The edge of a text field while the keyboard is in it: its resting edge (`Theme::outline_of` the field's own fill)
 /// taken `KEYED_EDGE_STEP` further towards the text, ONE point wide and one solid colour (law 3), where `Theme::focus` laid in a ring of two points was the brightest line of the
-/// window (164 of 255 against the 50 of every card). The ring of 3 : 1 stays for everything else that Tab reaches (`focus_ring`); a person whose system asks for Increase
-/// contrast has the firm edge on the field (`keyed_edge_of`).
+/// window (164 of 255 against the 50 of every card). It began with the writing field of a Thread (the composer, the box that edits a message: his A1037a) and since his A1085c
+/// it is every text field's (`controls::field_well`, `Surface::keyed`). The ring of 3 : 1 (`focus_ring`) stays for what is pressed and not typed in, a button, a row, a switch, a chip,
+/// and only for a key; a person whose system asks for Increase contrast has the firm edge on the field (`keyed_edge_of`).
 pub fn keyed_edge(theme: &Theme, fill: Hsla) -> Hsla {
     keyed_edge_of(theme, fill, crate::access::increase_contrast())
 }

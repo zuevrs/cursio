@@ -49,7 +49,7 @@ fn writing_line(theme: Theme) -> gpui_kit::Div {
 }
 
 /// The well that the message of a commit is typed in, laid in the same tones as the field of the head (`files_view::search_well`, design65, his A949j: the foot of the panel is in the
-/// one language of its head): the field's own sunk fill and no line round it at rest; the ring of the keyboard is the one line, drawn only while the keyboard is in the well.
+/// one language of its head): the field's own sunk fill and no line round it at rest; the keyed edge (`design::keyed_edge`) is the one line, drawn only while the keyboard is in the well.
 pub(super) fn message_well(theme: Theme, focused: bool) -> gpui_kit::Div {
     div()
         .flex_none()
@@ -60,7 +60,7 @@ pub(super) fn message_well(theme: Theme, focused: bool) -> gpui_kit::Div {
         .py(px(design::SM))
         .rounded(px(controls::RADIUS_CARD))
         .tone(&theme, Tone::Well)
-        .when(focused, |well| well.shadow(design::focus_ring(&theme)))
+        .when(focused, |well| well.keyed(&theme, Tone::Well))
 }
 
 /// The box that a file is ticked in: a quiet tone, and the accent with a tick when it is in the next commit. No line round it. It is drawn

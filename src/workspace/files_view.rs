@@ -87,8 +87,8 @@ impl Place {
     }
 }
 
-/// The well that the name of a file is typed in, under the head: a field's own well (`controls::field_well`) with no line round it at rest. The ring of the keyboard is the one line,
-/// and it is drawn only while the keyboard is in the field (design65, his A949j: «rim only while focused»); the sunk fill tells where the well is.
+/// The well that the name of a file is typed in, under the head: a field's own well (`controls::field_well`) with no line round it at rest. The keyed edge (`design::keyed_edge`, one point,
+/// no ring: his A1085c) is the one line, and it is drawn only while the keyboard is in the field (design65, his A949j: «rim only while focused»); the sunk fill tells where the well is.
 pub(super) fn search_well(theme: &Theme, focused: bool) -> gpui_kit::Div {
     div()
         .h(px(controls::CONTROL))
@@ -99,7 +99,7 @@ pub(super) fn search_well(theme: &Theme, focused: bool) -> gpui_kit::Div {
         .rounded(px(controls::RADIUS_CARD))
         .text_size(px(12.5))
         .tone(theme, Tone::Well)
-        .when(focused, |well| well.shadow(controls::focus_ring(theme)))
+        .when(focused, |well| well.keyed(theme, Tone::Well))
 }
 
 impl Workspace {
