@@ -127,3 +127,7 @@ undo-archive | Workspace: cmd-z | no key: control and a letter alone is what a p
 quick-look | Workspace: cmd-y | no key: Quick Look is the Mac's own panel, so there is nothing to start on Windows
 archive-session | Chat: cmd-shift-e | Chat: alt-shift-e
 install-update-when-idle | Workspace: alt-cmd-shift-u | Workspace: alt-shift-u
+go-to-recent-pane | Workspace: ctrl-cmd-r | no key: its Mac chord has Command in it, and a chord that Cursio took by itself on Windows could be one that a program in a pane wants
+go-to-recent-pane-in-tab | Workspace: ctrl-cmd-shift-r | no key: its Mac chord has Command in it, and a chord that Cursio took by itself on Windows could be one that a program in a pane wants
+focus-back-in-window | Workspace: ctrl-cmd-b | no key: its Mac chord has Command in it, and a chord that Cursio took by itself on Windows could be one that a program in a pane wants
+focus-back-in-tab | Workspace: ctrl-cmd-shift-b | no key: its Mac chord has Command in it, and a chord that Cursio took by itself on Windows could be one that a program in a pane wants

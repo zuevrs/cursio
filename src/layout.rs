@@ -76,10 +76,23 @@ pub struct Divider {
     pub parent: Rect,
 }
 
+/// A point where a divider between columns and a divider between rows meet: one ends against the other (a T), or they cross. Taking the point moves
+/// every divider that meets there at once.
+#[derive(Clone, Debug)]
+pub struct Junction {
+    /// The middle of the crossing of the gaps: the first divider's middle across it, the second's along it.
+    pub at: (f32, f32),
+    /// The dividers that meet there, as places in `Layout::dividers`: at least one between columns and one between rows. Where several meet at one point
+    /// (the middle of four panes laid out as a grid) all of them are here.
+    pub dividers: Vec<usize>,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Layout {
     pub panes: Vec<(PaneId, Rect)>,
     pub dividers: Vec<Divider>,
+    /// The points where dividers of the two ways meet, found from `dividers` (`junctions_of`).
+    pub junctions: Vec<Junction>,
 }
 
 impl Layout {
@@ -243,6 +256,7 @@ impl Node {
     pub fn layout(&self, area: Rect, gap: f32) -> Layout {
         let mut layout = Layout::default();
         self.place(area, gap, &mut Vec::new(), &mut layout);
+        layout.junctions = junctions_of(&layout.dividers);
         layout
     }
 
@@ -443,6 +457,40 @@ fn overlap(a0: f32, a1: f32, b0: f32, b1: f32) -> f32 {
     a1.min(b1) - a0.max(b0)
 }
 
+// ---- where dividers meet ------------------------------------------------------------------------------------------
+
+/// The points where a divider between columns and a divider between rows meet. Their gaps are strips, and two strips meet where they touch or cross: a divider
+/// that ends against another is a T, two that run through each other are a cross. A point is the middle of the crossing of the two gaps, and the dividers that
+/// meet at the same point (to the half of a point the layout rounds to: the dividers inside the two halves of a grid, lined up) are ONE junction with all of them.
+/// Two dividers of the same way never meet.
+fn junctions_of(dividers: &[Divider]) -> Vec<Junction> {
+    let mut found: Vec<Junction> = Vec::new();
+    for (across, columns) in dividers.iter().enumerate().filter(|(_, divider)| divider.axis == Axis::Columns) {
+        for (along, rows) in dividers.iter().enumerate().filter(|(_, divider)| divider.axis == Axis::Rows) {
+            if !strips_meet(columns.rect, rows.rect) {
+                continue;
+            }
+            let at = (columns.rect.center().0, rows.rect.center().1);
+            match found.iter_mut().find(|junction| same_line(junction.at.0, at.0) && same_line(junction.at.1, at.1)) {
+                Some(junction) => {
+                    for member in [across, along] {
+                        if !junction.dividers.contains(&member) {
+                            junction.dividers.push(member);
+                        }
+                    }
+                }
+                None => found.push(Junction { at, dividers: vec![across, along] }),
+            }
+        }
+    }
+    found
+}
+
+/// Whether two strips touch or cross, to the half of a point that the layout's own rounding allows.
+fn strips_meet(a: Rect, b: Rect) -> bool {
+    a.x <= b.right() + 0.5 && b.x <= a.right() + 0.5 && a.y <= b.bottom() + 0.5 && b.y <= a.bottom() + 0.5
+}
+
 // ---- a divider moved by a key -------------------------------------------------------------------------------------
 
 /// How far one press of the key that moves a divider moves it, as a share of the room the split divides (`⌃⌘` and an arrow): a twentieth, as Rex Beta
@@ -531,7 +579,7 @@ impl Node {
     /// dividers are gone, while the tree is not touched, so that every pane has its room again when it is unzoomed.
     pub fn layout_zoomed(&self, area: Rect, gap: f32, zoomed: Option<PaneId>) -> Layout {
         match zoomed.filter(|id| self.zoomable(*id)) {
-            Some(id) => Layout { panes: vec![(id, area)], dividers: Vec::new() },
+            Some(id) => Layout { panes: vec![(id, area)], dividers: Vec::new(), junctions: Vec::new() },
             None => self.layout(area, gap),
         }
     }
@@ -779,6 +827,8 @@ mod balance_tests;
 #[cfg(test)]
 #[path = "layout_placed_tests.rs"]
 mod placed_tests;
+#[path = "layout_junction_tests.rs"]
+mod junction_tests;
 
 #[cfg(test)]
 mod tests {

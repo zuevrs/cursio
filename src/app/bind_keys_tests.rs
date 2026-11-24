@@ -144,8 +144,10 @@ fn the_old_list_is_the_one_the_task_dumped() {
     // table binds it: 299 + 1 = 300 on the stack, and the last line is still the one that it always was, one place later.
     // Mended again to the new fact in Control-G in the viewer of a file: one line more, `ctrl-g` for Go to line in the Peek context (it has no quiet line in the Palette: that is for the
     // Workspace's keys), put after the branch picker's where the table binds it: 300 + 1 = 301 on the stack, and the last line is still the one that it always was, one place later.
+    // Mended again to the new fact in the four ways back to a pane that had the keyboard: eight lines more, `ctrl-cmd-r`, `ctrl-cmd-shift-r`, `ctrl-cmd-b` and `ctrl-cmd-shift-b` for Go to recent pane, Go to recent pane in tab, Focus back in window and Focus back in tab
+    // in the Workspace and the quiet line of each in the Palette, each put where the table binds it: 301 + 8 = 309 on the stack, and the last line is still the one that it always was, eight places later (line 302 of the file).
     let lines: Vec<&str> = OLD_KEYS.lines().collect();
-    assert_eq!(lines.len(), 301);
+    assert_eq!(lines.len(), 309);
     assert_eq!(lines[0], "cmd-q\tcursio::Quit\t");
-    assert_eq!(lines[293], "escape\tcursio::OfferClose\tOffering > Input");
+    assert_eq!(lines[301], "escape\tcursio::OfferClose\tOffering > Input");
 }

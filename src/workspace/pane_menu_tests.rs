@@ -50,9 +50,9 @@ fn the_menu_of_a_terminal_pane_is_the_list_of_the_picture_with_a_picture_and_its
         keys_of(cx, &view, 1, PaneMenuKind::Screen),
         keys(&[
             &["paste", "select-all"],
-            // Mended to the new fact (b2273): `New floating pane` stands after Picture in picture.
-            &["split-right", "split-down", "float", "float-new", "zoom", "move"],
-            &["find", "open-scrollback", "clear", "restart"],
+            // Mended to the new fact (b2273): `New floating pane` stands after Picture in picture. `Rename pane…` ends the group, after Move to….
+            &["split-right", "split-down", "float", "float-new", "zoom", "move", "rename"],
+            &["find", "open-scrollback", "clear", "reset", "restart"],
             // Mended to the new fact (b1618): a pane with company has `Close other panes` after Close pane.
             &["close", "close-others"],
         ])
@@ -122,8 +122,8 @@ fn the_menu_of_a_thread_has_the_lines_that_apply_to_it_and_no_screen(cx: &mut Te
     assert_eq!(
         keys_of(cx, &view, 2, PaneMenuKind::Screen),
         // Mended to the new fact (b1618): `Close other panes` follows Close pane in a tab with company.
-        keys(&[&["paste"], &["split-right", "split-down", "float", "float-new", "zoom", "move"], &["close", "close-others"]]),
-        "a Thread has no screen to select all of, find in as a file, read as a file or clear, and no shell to restart"
+        keys(&[&["paste"], &["split-right", "split-down", "float", "float-new", "zoom", "move", "rename"], &["close", "close-others"]]),
+        "a Thread has no screen to select all of, find in as a file, read as a file, clear or make new, and no shell to restart"
     );
     // The head's menu has the same lines, and the head's own lines (which are a Thread's) between them and Close.
     let head = keys_of(cx, &view, 2, PaneMenuKind::Head);
@@ -168,11 +168,11 @@ fn the_menu_of_a_float_returns_it_and_has_no_zoom_and_the_head_menu_too(cx: &mut
     let _editor = name_an_editor(cx, handle, &view);
     let expected = keys(&[
         &["paste", "select-all"],
-        // Mended to the new fact (b2273): `New floating pane` stands after Return to split; the new float floats over the pane that this one floats over.
-        &["split-right", "split-down", "float-return", "float-new", "move"],
-        &["find", "open-scrollback", "clear", "restart"],
-        // Mended to the new fact (b1618): the float has company in its tab, so Close other panes follows Close pane.
-        &["close", "close-others"],
+            // Mended to the new fact (b2273): `New floating pane` stands after Return to split; the new float floats over the pane that this one floats over. `Rename pane…` ends the group.
+            &["split-right", "split-down", "float-return", "float-new", "move", "rename"],
+            &["find", "open-scrollback", "clear", "reset", "restart"],
+            // Mended to the new fact (b1618): the float has company in its tab, so Close other panes follows Close pane.
+            &["close", "close-others"],
     ]);
     assert_eq!(keys_of(cx, &view, 2, PaneMenuKind::Screen), expected, "a float says Return to split, and has no Zoom: it floats over the pane that zooms");
     open_menu(cx, handle, &view, 2, PaneMenuKind::Head);

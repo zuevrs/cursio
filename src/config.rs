@@ -5323,7 +5323,9 @@ pub struct Config {
     /// are hidden; the board comes back with its number while something waits); `[]` hides nothing. Read it through `bar_buttons`.
     pub bar_buttons_hidden: Option<Vec<String>>,
     /// The same for the head of a pane: not written, the calm set hides zoom, the two splits, the picture in picture and the switch between a
-    /// Thread and a Terminal (`pane-switch`, which has its own key). Read it through `pane_buttons`.
+    /// Thread and a Terminal (`pane-switch`, which has its own key). Read it through `pane_buttons`. Two tools of the head, the pencil that names the pane (`pane-rename`) and the one that
+    /// makes a Terminal new (`pane-reset`), are off until a person turns them on in Customize View, which writes `+pane-rename` or `+pane-reset` in the list: no other word turns
+    /// them on, and the calm set has them off.
     pub pane_buttons_hidden: Option<Vec<String>>,
     /// `always` or `hover`: whether the window's top buttons stay drawn while the list of the vertical tabs is put away (design40; `workspace/chrome_pill.rs`). Not
     /// written, `ChromeWhenListAway::UNTIL_SAID` in a person's own window and `always` in a window that a script drives and in a unit test, unless
@@ -6586,6 +6588,8 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # The funnel in the foot of the list ("side-eye", only what the agents do) is not a choice: it is drawn whenever the list is.
 # bar_buttons_hidden = ["bar-board"]
 # pane_buttons_hidden = ["pane-zoom", "pane-split-right", "pane-split-down", "pane-float", "pane-switch"]
+# Two tools of the head, the pencil that names the pane ("pane-rename") and the one that makes a Terminal new ("pane-reset"), are off until you turn them on in Customize View,
+# which writes "+pane-rename" or "+pane-reset" in the list.
 
 # "always" or "hover": what the window's top buttons do while the list of the vertical tabs is put away. "always" keeps the room of the window's
 # buttons, the way back for the list and Sessions in the head of the first pane. "hover" draws none of those buttons, keeps their place clear in the head of the first pane and
@@ -8578,6 +8582,10 @@ pub struct State {
     /// is the card where it comes: the right of its pane, as wide as its share and as high as its rows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub side_card: Option<SideCardState>,
+    /// The names that a person gave panes (`Rename pane…`, `workspace/pane_names.rs`), by the number of the pane: the window's own word for each, kept for as long as
+    /// the pane is. A pane that has none is not listed, and a layout from before the names has none.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub pane_names: std::collections::BTreeMap<u32, String>,
     /// The keys of the file that this build has no field for, as they were read: a newer build wrote them (`Unknown`). The window never
     /// has them, for it builds its layout from what it knows; a save puts them in from what this process read of the file (`save_to_in`).
     #[serde(flatten)]
@@ -10532,6 +10540,7 @@ mod tests {
             last_editor: Some("zed".into()),
             task_worktree_told: true,
             side_card: Some(SideCardState { dx: -120.0, dy: 36.0, width: Some(520.0), height: Some(420.0) }),
+            pane_names: [(4, "api server".to_string())].into(),
             unknown: Default::default(),
             mended: Default::default(),
         };

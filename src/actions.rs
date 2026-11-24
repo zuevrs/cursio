@@ -217,6 +217,12 @@ actions!(
         OpenBranchPicker,
         // Control-G (`workspace/card/preview/go_to.rs`): the bar that asks for a line of the file that is looked at opens under its head, with the keyboard in its field.
         GoToLine,
+        // The Window menu's four ways back to a pane that had the keyboard: Go to Recent Pane and Focus Back in Window reach every tab, Go to Recent Pane in Tab and Focus Back in Tab
+        // the panes of the tab in front (`workspace/pane_trail.rs`). Their keys are Control-Command-R, Shift-Control-Command-R, Control-Command-B and Shift-Control-Command-B (`keymap/table.rs`).
+        GoToRecentPane,
+        GoToRecentPaneInTab,
+        FocusBackInWindow,
+        FocusBackInTab,
     ]
 );
 

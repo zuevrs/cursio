@@ -126,6 +126,10 @@ impl Workspace {
     /// What a pane is called when something is said about it: the name of
     /// its tab, else the agent it runs, else what the tab would say.
     pub(super) fn pane_name(&self, id: PaneId, cx: &gpui_kit::App) -> String {
+        // The name that a person gave the pane is the first word for it (`pane_names.rs`).
+        if let Some(name) = self.given_name(id) {
+            return name.to_string();
+        }
         if let Some(name) = self.own_name(id) {
             return name.to_string();
         }

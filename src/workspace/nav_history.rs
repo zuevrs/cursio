@@ -122,6 +122,8 @@ fn usable(tabs: &[Tab], remote: bool, place: &Place) -> bool {
 #[derive(Default)]
 pub(super) struct Nav {
     pub(super) history: History,
+    /// The panes that had the keyboard, newest first: the list of Go to recent pane and Focus back (`pane_trail.rs`).
+    pub(super) trail: super::pane_trail::Trail,
     /// A place is being gone to: the moves that this makes (the tab selected, the keyboard given to its pane, the file opened) are not
     /// new places.
     restoring: bool,

@@ -215,6 +215,7 @@ impl Workspace {
             notes: 0,
             not_agents: HashSet::new(),
             mark_menu: None,
+            pane_naming: None,
             mark_focus: cx.focus_handle(),
             standings: HashMap::new(),
             looking_there: None,
@@ -553,6 +554,8 @@ impl Workspace {
                 }
             }
         }
+        // The names that a person gave panes are the panes' again, each on the pane that was made or attached for its number (`pane_names.rs`).
+        self.restore_pane_names(&state.pane_names, &all_mapped);
         // The pinned tabs stand first. A layout written by hand, or by a version that had none, may not have them so.
         let front = self.tabs.get(state.active.min(self.tabs.len().saturating_sub(1))).map(|tab| tab.id);
         let flags: Vec<bool> = self.tabs.iter().map(|tab| tab.pinned).collect();
@@ -947,6 +950,7 @@ impl Workspace {
                 switching: None,
                 given_up: None,
                 own_name: None,
+                given_name: None,
                 omp_sheet: None,
                 page: false,
                 picture_told: false,
@@ -1161,6 +1165,8 @@ impl Workspace {
         }
         // Back and Forward: this is every way to a tab and to a pane, so a place is noted here and nowhere else (`nav_history.rs`).
         self.note_place(false);
+        // The pane that has the keyboard goes to the front of the ones that had it (`pane_trail.rs`).
+        self.note_trail();
         // What is in front now has its history back at once.
         self.tune_history(cx);
     }

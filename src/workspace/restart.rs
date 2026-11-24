@@ -108,6 +108,7 @@ impl Workspace {
         let Some(held) = self.panes.get(&old).filter(|_| ix.is_some() || parked) else {
             return false;
         };
+        let given_name = held.given_name.clone();
         let (mark, project, dimensions) = {
             let terminal = held.terminal.read(cx);
             (held.mark, held.project.clone(), terminal.dimensions())
@@ -121,6 +122,7 @@ impl Workspace {
         let new = self.attach_pane(info, window, cx);
         if let Some(created) = self.panes.get_mut(&new) {
             created.mark = mark;
+            created.given_name = given_name;
             created.project = project;
             created.terminal.update(cx, |terminal, _| terminal.copy_dimensions(dimensions));
         }

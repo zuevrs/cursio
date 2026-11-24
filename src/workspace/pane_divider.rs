@@ -3,7 +3,7 @@
 //!
 //! The middle: a divider that is dragged to within ten points of the middle of the room its split divides is put there, and once this drag has put it there it stays
 //! until the pointer is sixteen points off, so a half is easy to find and a small shake of the hand does not lose it. A room whose half is ten points or less has no
-//! middle to find. What the drag has done is one flag of the drag itself (`Drag::at_middle`): a divider picked up at an even split is not yet held.
+//! middle to find. What the drag has done is one flag of each divider it holds (`Held::at_middle`): a divider picked up at an even split is not yet held.
 //!
 //! The tap (b3438): Rex Beta gives one soft tap on the trackpad (`NSHapticFeedbackManager`, the alignment pattern) each time a dragged divider snaps to the middle. GPUI has no
 //! haptic call of its own, so the tap is the one that the rail's pull makes (`macos::tap`), asked on the move that takes the divider to the middle and moves it there, once for
@@ -11,11 +11,12 @@
 //!
 //! The zone: the gap between two panes is eight points and is all the room a divider takes, but the place that takes hold of it is sixteen points across, the
 //! gap and four points of each pane that borders it. The zone lies under the panes, so whatever a pane draws over its edge (a scrollbar, a button of its head, a
-//! card) still takes its own press, and the divider has what they leave.
+//! card) still takes its own press, and the divider has what they leave. Where dividers of the two ways meet there is one place more, over the places of the dividers
+//! that meet, that takes hold of all of them (`junction_rect`, `Layout::junctions`): the pointer then pulls each along its own way.
 //!
 //! The cursor: the strip of a divider is eight points wide and a pointer that is quicker than a frame leaves it, so the pane it came to gave its own (the I-beam of
 //! a terminal) in the middle of the drag. While a divider is held one layer that paints nothing and takes nothing from what lies under it covers the window and
-//! carries the resize cursor of the divider's axis.
+//! carries the resize cursor of the divider's axis, and the cursor that GPUI has nearest to a frame's corner while dividers of both ways are held at a point.
 
 use super::*;
 
@@ -36,6 +37,12 @@ pub(super) fn hit_rect(gap: Rect, axis: Axis, reach: f32) -> Rect {
         Axis::Columns => Rect::new(gap.x - by, gap.y, gap.w + 2.0 * by, gap.h),
         Axis::Rows => Rect::new(gap.x, gap.y - by, gap.w, gap.h + 2.0 * by),
     }
+}
+
+/// The place that takes hold of the dividers that meet at `at` (`layout::Junction::at`): a square of `HIT` points about it, which is the places of the dividers where
+/// they cross and as much of each of them as that is.
+pub(super) fn junction_rect((x, y): (f32, f32)) -> Rect {
+    Rect::new(x - HIT / 2.0, y - HIT / 2.0, HIT, HIT)
 }
 
 /// The middle (`0.5`), when the pointer asks for `wanted` in a room of `usable` points and is near enough to it: within `CAPTURE` points, or `STAY` where the drag has
@@ -92,9 +99,12 @@ impl Workspace {
             return None;
         };
         let shield = div().id("divider-shield").absolute().top_0().left_0().size_full();
-        let shield = match drag.axis {
-            Axis::Columns => shield.cursor_col_resize(),
-            Axis::Rows => shield.cursor_row_resize(),
+        // GPUI has no cursor of four arrows for a frame's corner: the crosshair is the nearest, and it is what the point's place shows too.
+        let shield = match drag.holds.first().map(|held| held.axis) {
+            _ if drag.at_a_point() => shield.cursor_crosshair(),
+            Some(Axis::Columns) => shield.cursor_col_resize(),
+            Some(Axis::Rows) => shield.cursor_row_resize(),
+            None => shield,
         };
         Some(probe::named(shield, || "divider-shield".to_string()).into_any_element())
     }

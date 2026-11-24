@@ -434,7 +434,7 @@ impl Workspace {
         };
         let tile = mark::head_tile(self.badges(&[id], &self.agents(cx)).first(), process.as_deref());
         let status = if dead { Some(mark::Status::Failed) } else { crate::notify::marks::keep(tile.status) };
-        FloatLook { name: self.head_name(id, cx), tint: tile.tint, face: tile.face, status }
+        FloatLook { name: self.head_title(id, cx), tint: tile.tint, face: tile.face, status }
     }
 
     /// A press on a grip of the float `pane`: the resize begins (a double press gives the float back its first size).

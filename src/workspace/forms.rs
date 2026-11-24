@@ -1007,6 +1007,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<PaneId> {
         let ix = self.tabs.iter().position(|tab| self.float.holds(tab, id))?;
+        let given_name = self.panes.get(&id).and_then(|pane| pane.given_name.clone());
         let (mark, project, dims, chat_command) = {
             let pane = self.panes.get(&id)?;
             let terminal = pane.terminal.read(cx);
@@ -1056,6 +1057,7 @@ impl Workspace {
         let new = self.spawn_pane(cwd, Some(input), window, cx);
         if let Some(created) = self.panes.get_mut(&new) {
             created.mark = mark;
+            created.given_name = given_name;
             created.project = project;
             created.terminal.update(cx, |terminal, _| {
                 terminal.copy_dimensions(dims);

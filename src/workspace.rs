@@ -137,6 +137,9 @@ mod pr_loop;
 mod ship_text;
 mod ship_write;
 mod nav_history;
+mod pane_trail;
+mod pane_names;
+mod pane_reset;
 mod focus_areas;
 mod cursor_bridge;
 // A pane of omp that goes to its other form waits for the program it leaves to be gone, so that the form that comes finds the conversation's file free.
@@ -1404,6 +1407,21 @@ mod project_remove_tests;
 // The account that a Thread goes on under after its limit: the one its folder is on, which is the project's where the project has one of its own (`accounts::use_for_project_in`).
 #[cfg(all(test, feature = "offscreen"))]
 mod limit_go_on_project_tests;
+// Taking the point where dividers meet (`Layout::junctions`): a press holds all of them and a pull moves them at once; a press along one divider holds that one alone.
+#[cfg(all(test, feature = "offscreen"))]
+mod junction_drag_tests;
+// Go to recent pane and Focus back, in the tab and in the window: the order the panes had the keyboard in (`pane_trail`) and the four ways in.
+#[cfg(all(test, feature = "offscreen"))]
+mod pane_trail_window_tests;
+// The name a person gives a pane (`pane_names`): the ways in, where it shows, what Escape and an empty name do, and what the layout keeps.
+#[cfg(all(test, feature = "offscreen"))]
+mod pane_names_tests;
+// Reset terminal (`pane_reset`): the screen made new, its line in the menu, the command and the head's tool.
+#[cfg(all(test, feature = "offscreen"))]
+mod pane_reset_window_tests;
+// The room that the head counts for its quiet tools (`pane_view::header_fit_with`).
+#[cfg(test)]
+mod pane_tools_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1419,7 +1437,7 @@ use crate::field::{Field, FieldEvent};
 use crate::files;
 use crate::files_list;
 use crate::history;
-use crate::layout::{self, Axis, Direction, Divider, Layout, Node, PaneId, Rect};
+use crate::layout::{self, Axis, Direction, Divider, Junction, Layout, Node, PaneId, Rect};
 use crate::machines::{self, Machines};
 use crate::mark::{self, Mark};
 use crate::menu::Press;
@@ -1722,6 +1740,9 @@ struct Pane {
     given_up: Option<switch_cover::Switching>,
     /// The name the pane was started with (`cursio agent start --name`): what it is called in a tab that other panes share (`Workspace::own_name`).
     own_name: Option<String>,
+    /// The name that a person gave the pane (`Rename pane…`, `pane_names.rs`): what its head, the lines and notes that name it and the search say instead of what it is called
+    /// otherwise. Kept in the layout file, and carried to the pane that takes this one's place.
+    given_name: Option<String>,
     /// The sheet of omp's settings, while it is open over omp's own screen in this pane (`omp_door`). A Thread holds its own.
     omp_sheet: Option<crate::chat_ui::OmpDoor>,
     /// Whether the pane's Thread is the new tab's page (`start_page`, `Workspace::show_page`): nothing has been chosen on it yet, so its tab is called `New tab`, its
@@ -1874,16 +1895,36 @@ const REPLY_DELAY: Duration = Duration::from_millis(160);
 /// How long between the keys that answer a menu.
 const KEY_DELAY: Duration = Duration::from_millis(70);
 
-/// A divider being dragged.
-struct Drag {
+/// A divider that the pointer has hold of.
+#[derive(Clone)]
+struct Held {
     path: Vec<bool>,
     axis: Axis,
     parent: Rect,
     /// The divider is at the middle of its room because THIS drag took it there (`pane_divider.rs`): it keeps it a little farther out than it took it.
     at_middle: bool,
-    /// How many taps of the trackpad this drag has asked for, each for a move that took the divider to the middle (`pane_divider::takes_the_middle`): what a test reads, as
+}
+
+impl Held {
+    fn new(path: Vec<bool>, axis: Axis, parent: Rect) -> Held {
+        Held { path, axis, parent, at_middle: false }
+    }
+}
+
+/// The divider or dividers being dragged: one that was pressed along its gap, or every divider that meets at a point that was pressed (`Layout::junctions`), each pulled by the
+/// pointer along its own way.
+struct Drag {
+    holds: Vec<Held>,
+    /// How many taps of the trackpad this drag has asked for, each for a move that took a divider to the middle (`pane_divider::takes_the_middle`): what a test reads, as
     /// an offscreen build makes no tap.
     taps: u32,
+}
+
+impl Drag {
+    /// Whether the pointer holds dividers of both ways, a point that two meet at: it takes the cursor of a frame's corner and not of an edge.
+    fn at_a_point(&self) -> bool {
+        self.holds.iter().any(|held| held.axis == Axis::Columns) && self.holds.iter().any(|held| held.axis == Axis::Rows)
+    }
 }
 
 /// What the window needs to hear from a workspace.
@@ -2234,6 +2275,10 @@ enum PaneDo {
     MarkUnread,
     /// Every other pane of the tab is closed, the floats among them (`Workspace::close_other_panes`, b1618): a pane where an agent works or waits for an answer asks first.
     CloseOthers,
+    /// The pane's name is asked for in a card under its head (`pane_names.rs`): a line of the menu of a pane.
+    Rename,
+    /// The pane's terminal is made new: the screen and the lines above it, the modes and the scrolling region (`pane_reset.rs`); a line of the menu of a Terminal.
+    Reset,
 }
 
 /// An agent that something can be put on the line of: where it is, and how it looks.
@@ -2509,6 +2554,8 @@ pub struct Workspace {
     /// Programs the user said are no agents (until Cursio is opened again).
     not_agents: HashSet<String>,
     mark_menu: Option<MarkMenu>,
+    /// The name of a pane being typed, while its card is open (`pane_names.rs`).
+    pane_naming: Option<pane_names::PaneNaming>,
     /// Where the keyboard is while the menu to mark a pane is open, so that Esc closes it.
     mark_focus: FocusHandle,
     /// How the agents that run here stand with Cursio, as their folders say:
@@ -2852,6 +2899,29 @@ impl Workspace {
             )
             .child(handle)
     }
+
+    /// The place that takes hold of every divider that meets at a point (`Layout::junctions`): a square of `pane_divider::HIT` points about the middle of the crossing, with the cursor of
+    /// a frame's corner. It lies over the dividers' own places and under the panes as they do, so a press in it is the point's and does not reach the dividers, and a press along a divider
+    /// away from it is that divider's alone.
+    fn render_junction(&self, index: usize, junction: &Junction, dividers: &[Divider], cx: &mut Context<Self>) -> impl IntoElement {
+        let rect = pane_divider::junction_rect(junction.at);
+        let held: Vec<Held> = junction.dividers.iter().filter_map(|at| dividers.get(*at)).map(|divider| Held::new(divider.path.clone(), divider.axis, divider.parent)).collect();
+        div()
+            .id(("junction", index))
+            .absolute()
+            .left(px(rect.x))
+            .top(px(rect.y))
+            .w(px(rect.w))
+            .h(px(rect.h))
+            .cursor_crosshair()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.junction_mouse_down(held.clone(), event.click_count, cx);
+                }),
+            )
+    }
 }
 
 /// A press on a free part of the bar that takes the window: the system moves it, and a double press does what a double press on a title bar does. On Windows both calls do
@@ -2962,6 +3032,8 @@ impl Render for Workspace {
         }
         // The same for the name of a session that is being typed in the Sessions panel.
         self.naming_left(window, cx);
+        // The same for the name of a pane that is being typed in its card (`pane_names.rs`).
+        self.tend_pane_naming(window, cx);
         self.session_tend(window, cx);
         // The field of the foot's filter, and where its pill is going (`foot_filter.rs`).
         self.foot_tend(window, cx);
@@ -3105,6 +3177,8 @@ impl Render for Workspace {
         if self.sync_focus(window, cx) {
             self.touch(cx);
         }
+        // The pane that has the keyboard now goes to the front of the panes that had it (`pane_trail.rs`).
+        self.note_trail();
         self.report_attention(cx);
         // A zoomed pane has all the room; the others are not drawn, and go on running behind it.
         // A tab with less room across than a float can have (`float::model::NARROW`) takes its floats into the split for as long as it is that
@@ -3198,6 +3272,10 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_split_down))
             .on_action(cx.listener(Self::on_split_best_fit))
             .on_action(cx.listener(Self::on_split_left))
+            .on_action(cx.listener(Self::on_go_to_recent_pane))
+            .on_action(cx.listener(Self::on_go_to_recent_pane_in_tab))
+            .on_action(cx.listener(Self::on_focus_back_in_tab))
+            .on_action(cx.listener(Self::on_focus_back_in_window))
             .on_action(cx.listener(Self::on_split_up))
             .on_action(cx.listener(Self::on_next_attention))
             .on_action(cx.listener(Self::on_next_agent))
@@ -3383,6 +3461,10 @@ impl Render for Workspace {
         // there (a scrollbar, a button of its head) is to take its own press.
         for (index, divider) in layout.dividers.iter().enumerate().filter(|_| !docked) {
             layer.push(self.render_divider(index, divider, cx).into_any_element());
+        }
+        // Where dividers of the two ways meet, one place over theirs that takes them all.
+        for (index, junction) in layout.junctions.iter().enumerate().filter(|_| !docked) {
+            layer.push(self.render_junction(index, junction, &layout.dividers, cx).into_any_element());
         }
         layer.extend(self.render_panes(&layout.panes, focused, window, cx));
         // The line round the pane that has the keyboard, when it is not the pane's own border of the one point it always was (`focus_border`).
