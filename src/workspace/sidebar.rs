@@ -254,6 +254,9 @@ pub(super) struct SidebarState {
     /// The field of the foot's filter pill, made at the first frame the list is drawn, and how wide the pill is (`foot_filter.rs`): in memory, never saved.
     pub(super) foot: Option<Entity<Field>>,
     pub(super) foot_pill: foot_filter::Pill,
+    /// How wide the open field of the foot would be, written when the foot is drawn, and whether the word `Filter` is in it (`foot_filter::field_room`): in memory, never saved.
+    pub(super) foot_room: std::cell::Cell<f32>,
+    pub(super) foot_word: bool,
     /// The glances that a key asks for: when each ends, and the timer that draws the window again then (`glance.rs`). In memory, never saved.
     pub(super) glances: super::glance::Glances,
     /// The hole that the list opens for the tabs that are carried, and where it stands and goes (`list_gap.rs`): written when the list is drawn. In memory, never saved.
@@ -376,6 +379,8 @@ impl SidebarState {
             swaps: 0,
             foot: None,
             foot_pill: Default::default(),
+            foot_room: std::cell::Cell::new(0.0),
+            foot_word: false,
             glances: Default::default(),
             list_gap: std::cell::RefCell::new(None),
             settled: Default::default(),
@@ -2623,14 +2628,22 @@ impl Workspace {
         let more = (doors.more == chrome_buttons::Home::Foot).then(|| self.more_button("side-more", cx));
         // The mark of a newer Cursio or agent stands before the menu's button while the list is in the layout (his A858): the chip of the marks, or its dot alone where the column is
         // too narrow for it (`update_notice::foot_dot`). The card (once for each version) and the list that the mark opens stay where they were.
-        let update = if doors.update == Some(chrome_buttons::Home::Foot) {
-            self.render_update_mark(update_notice::foot_dot(self.update_mark_count(), width, board_count), window, cx)
-        } else {
-            None
-        };
+        let update_dot = update_notice::foot_dot(self.update_mark_count(), width, board_count);
+        let update = if doors.update == Some(chrome_buttons::Home::Foot) { self.render_update_mark(update_dot, window, cx) } else { None };
         // The number of what waits for the person stands by the funnel while the bar has no Board button for it to come back as (his A858, R6): the Board's door at the foot.
         let count = if board_count { self.funnel_count(alerts, window, cx) } else { None };
         let limits = self.list_limits_strip(&limit_lines, cx);
+        // What the buttons at the right of the foot take, with the gaps between them: what is left of the row is the room of the open field, and where that is too little for the word it says none.
+        let right_widths: Vec<f32> = [
+            update.as_ref().map(|_| if update_dot { controls::CONTROL } else { update_notice::chip_width(self.update_mark_count()) }),
+            more.as_ref().map(|_| controls::CONTROL),
+            plus.as_ref().map(|_| controls::CONTROL),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let buttons = right_widths.iter().sum::<f32>() + crate::design::rhythm::BETWEEN_BUTTONS * right_widths.len().saturating_sub(1) as f32;
+        self.sidebar.foot_room.set(foot_filter::field_room(width, buttons, board_count));
         let foot = div()
             .flex_none()
             .h(px(FOOT))

@@ -43,8 +43,8 @@ const LIST_WIDTH: f32 = 344.0;
 /// What the mark takes of the bar, with the gap that follows it: the dot alone is a button of the bar's own size; the wide form is `chip_width`.
 const MARK_DOT_ROOM: f32 = crate::design::rhythm::CONTROL + controls::SM;
 /// The wide form of the mark (build285, his A836 and A837: «сделано прикольнее иконками, а не просто 3 апдейтс», the picture of Zeron's chip): the marks of the things that have a
-/// newer version, `MARK_SIZE` across and at most `MOST_MARKS` of them, each `MARK_STEP` further on than the one before (they overlap by 6.5 of 20, a third to the half point, so that
-/// the edges fall on whole pixels at twice the size), `+N` after the last for the rest, and the download arrow of the ladder's `ICON`.
+/// newer version, `MARK_SIZE` across and at most `MOST_MARKS` of them, each `MARK_STEP` further on than the one before (their boxes overlap by 6.5 of 20 and stay on the half point, so that
+/// the edges fall on whole pixels at twice the size; the picture in each is the 12 that a tile of 20 gives, bare since his A1085e), `+N` after the last for the rest, and the download arrow of the ladder's `ICON`.
 pub(super) const MARK_SIZE: f32 = 20.0;
 pub(super) const MARK_STEP: f32 = 13.5;
 const MOST_MARKS: usize = 3;
@@ -508,15 +508,17 @@ impl Notice {
 
 /// The mark of one thing that has a newer version, for the chip: an agent's own, in the look the person chose (`agent_icons`: `plain` the quiet tile with the logo in the colour of the text, `colour`
 /// the logo in its own colours, as every mark of an agent is drawn), told by its card's key; Cursio's own is the letters of its name on a tile, as a program with no logo of its own gets
-/// one. A card of a stack (`widgets::Place::in_stack`): a flat plate with a hairline rim, opaque, so that one lies over the next and the edge of each shows.
+/// one. The picture alone, with no plate and no line under it: every other button of the foot is a bare glyph (his A1085e, Rex Beta's foot), so the marks are bare pictures too, at the size
+/// a picture has on a tile of `MARK_SIZE` (12), centred in a box of that width that each stands a step on from the one before. They were cards of a stack with a hairline rim each.
 fn row_mark(row: &Newer, theme: Theme) -> gpui_kit::Div {
     let title = row.action.agent().unwrap_or(row.name.as_str());
     let face = match crate::mark::auto_logo(title) {
         Some(path) => widgets::Face::Logo(path),
         None => widgets::Face::Initials(crate::rail::monogram(title)),
     };
-    let place = widgets::Place { w: MARK_SIZE, h: MARK_SIZE, radius: widgets::tile_corner(MARK_SIZE), depth: 0, lifted: false, in_stack: true };
-    widgets::brand_card_in(place, crate::mark::auto_rgb(title), face, None, true, theme)
+    let place = widgets::Place { w: MARK_SIZE, h: MARK_SIZE, radius: 0.0, depth: 0, lifted: false, in_stack: false };
+    let paint = widgets::card_painted(place, crate::mark::auto_rgb(title).into(), &face, true, theme);
+    widgets::tile_card(place, widgets::Painted { plate: gpui_kit::transparent_black(), shaded: false, card: None, ..paint }, face, None)
 }
 
 /// The rows of the chip's tooltip, one for each thing that has a newer version, in the order of the list.
@@ -776,7 +778,7 @@ impl Workspace {
         } else {
             let ink = if open { theme.text } else { theme.text_dim };
             let drawn = marks_drawn(count);
-            // The marks lie one over the next, the later one on top, each with the hairline that a card of a stack has, so that the edge of one shows against the one under it.
+            // The marks are bare pictures (`row_mark`), each in a box that stands a step on from the one before, so their boxes lie over one another and their pictures, 12 points each, do not touch.
             let marks = div().relative().flex_none().w(px(MARK_SIZE + (drawn - 1) as f32 * MARK_STEP)).h(px(MARK_SIZE)).children(rows.iter().take(drawn).enumerate().map(|(at, row)| {
                 probe::named(row_mark(row, theme).absolute().top_0().left(px(at as f32 * MARK_STEP)), {
                     let key = row.action.key();

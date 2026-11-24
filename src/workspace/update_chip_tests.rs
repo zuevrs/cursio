@@ -1,6 +1,9 @@
 //! The chip of the update mark (build285, his A836 and A837: «сделано прикольнее иконками, а не просто 3 апдейтс»): the marks of the things that have a newer version,
-//! up to three, each lying a third over the one before, `+N` after the third, a download arrow and no words. Windows of GPUI's test platform with the rows given by hand
+//! up to three, each a step on from the one before, `+N` after the third, a download arrow and no words. Windows of GPUI's test platform with the rows given by hand
 //! (`update_rows_tests::open`), so no program is started and nothing is asked of a network: no agent with an update, one, three and five, and the width rules of the bar.
+//!
+//! His A1085e (rule 8): the marks lost their plate and their hairline rim, so the pins of the rim (a mark's box was the 18 within its rim) and of the overlap of the cards (a third, 5 to
+//! 8 of 20) are mended to the new fact or deleted: they fixed the look, not a behaviour. What stays is the order, the line, the step and the widths the bar was told.
 
 use super::popover_kit::click;
 use super::update_notice::{self, CHIP_PAD, MARK_SIZE, MARK_STEP};
@@ -10,8 +13,6 @@ use crate::update_check::agents::AgentLook;
 use gpui_kit::TestAppContext;
 
 const NEWEST: &str = "0.1.0-alpha.2";
-/// The hairline of a card of a stack is inside its box, one point on each side, and what a probe says of a mark is the box within it: 18 across for a mark of 20.
-const RIM: f32 = 1.0;
 
 fn near(a: f32, b: f32) -> bool {
     (a - b).abs() < 0.51
@@ -52,8 +53,8 @@ fn one_agent_is_its_mark_and_the_arrow_and_the_chip_is_as_wide_as_they_are_and_n
     // The chip is a button of the bar's own height, and as wide as its padding, the mark, the step to the arrow and the arrow: no word takes any room.
     assert!(near(chip[3], CONTROL), "{chip:?}");
     assert!(near(chip[2], update_notice::chip_width(1)), "{chip:?} against {}", update_notice::chip_width(1));
-    assert!(near(claude[2] + 2.0 * RIM, MARK_SIZE) && near(claude[3] + 2.0 * RIM, MARK_SIZE), "a mark is 20 across, its rim with it: {claude:?}");
-    assert!(near(claude[0] - RIM, chip[0] + CHIP_PAD), "the mark stands after the padding: {claude:?} {chip:?}");
+    assert!(near(claude[2], MARK_SIZE) && near(claude[3], MARK_SIZE), "a mark's box is 20 across: {claude:?}");
+    assert!(near(claude[0], chip[0] + CHIP_PAD), "the mark stands after the padding: {claude:?} {chip:?}");
     assert!(near(claude[1] + claude[3] / 2.0, chip[1] + chip[3] / 2.0), "and in the middle of the chip's height: {claude:?} {chip:?}");
     assert!(arrow[0] >= claude[0] + claude[2] && near(arrow[0] + arrow[2], chip[0] + chip[2] - CHIP_PAD), "the arrow is the last thing, before the padding: {arrow:?} {chip:?}");
     assert!(near(arrow[1] + arrow[3] / 2.0, chip[1] + chip[3] / 2.0), "{arrow:?}");
@@ -64,24 +65,20 @@ fn one_agent_is_its_mark_and_the_arrow_and_the_chip_is_as_wide_as_they_are_and_n
 }
 
 #[gpui_kit::test]
-fn three_agents_are_three_marks_that_lie_a_third_over_one_another_in_the_order_of_the_list(cx: &mut TestAppContext) {
+fn three_agents_are_three_marks_that_stand_a_step_apart_on_one_line_in_the_order_of_the_list(cx: &mut TestAppContext) {
     let (_guard, handle, _, _) = open(cx, 1000.0, "chip-three", record("", three()), true);
     let all = boxes(cx, handle);
     let (chip, claude, codex, gemini) = (all["update-mark"], all["update-mark-claude"], all["update-mark-codex"], all["update-mark-gemini"]);
     assert_eq!(parts(&all), ["claude", "codex", "gemini", "arrow"], "the order of the list, no `+N` for three: {:?}", all.keys().collect::<Vec<_>>());
     for mark in [claude, codex, gemini] {
-        assert!(near(mark[2] + 2.0 * RIM, MARK_SIZE) && near(mark[3] + 2.0 * RIM, MARK_SIZE), "{mark:?}");
+        assert!(near(mark[2], MARK_SIZE) && near(mark[3], MARK_SIZE), "{mark:?}");
         assert!(near(mark[1], claude[1]), "on one line: {mark:?} {claude:?}");
     }
-    // Each lies over the one before: the next begins one step on, which is less than a mark, by a third of it (6.5 of 20; the layout lands on whole points, so 6 or 7 is what is measured).
+    // Each begins one step on from the one before (the layout lands on whole points, so a half point is lost).
     assert!(near(codex[0] - claude[0], MARK_STEP) && near(gemini[0] - codex[0], MARK_STEP), "{claude:?} {codex:?} {gemini:?}");
-    for (before, after) in [(claude, codex), (codex, gemini)] {
-        let over = (before[0] + before[2] + RIM) - (after[0] - RIM);
-        assert!((5.0..=8.0).contains(&over), "they overlap by about a third of a mark: {over}");
-    }
     assert!(near(chip[2], update_notice::chip_width(3)), "{chip:?}");
     // A sum of boxes that were each put on a whole point is told to the whole point.
-    let end = gemini[0] + gemini[2] + RIM + crate::controls::SM + crate::controls::ICON + CHIP_PAD;
+    let end = gemini[0] + gemini[2] + crate::controls::SM + crate::controls::ICON + CHIP_PAD;
     assert!((end - (chip[0] + chip[2])).abs() <= 1.0, "the last mark, a step, the arrow and the padding end the chip: {gemini:?} {chip:?}");
 }
 
