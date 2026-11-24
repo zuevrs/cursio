@@ -8,7 +8,7 @@ use crate::dictation::{Bar, Stage};
 use gpui_kit::TestAppContext;
 
 /// What a program that began a conversation would have told: the pane shows a Thread.
-fn a_conversation(pane: PaneId) -> [crate::chat::Event; 2] {
+pub(super) fn a_conversation(pane: PaneId) -> [crate::chat::Event; 2] {
     [
         crate::chat::Event::Reset,
         crate::chat::Event::Hello { who: "Claude".into(), cwd: format!("/w/{pane}"), ready: true, session: Some(format!("dictation-bar-test-{pane}")) },

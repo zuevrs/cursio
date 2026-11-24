@@ -4631,7 +4631,7 @@ impl Shell {
     /// time for as long as it is going on.
     fn voice_moved(&mut self, typed: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(words) = typed {
-            self.type_dictated(&words, cx);
+            self.type_dictated(&words, window, cx);
         }
         self.quick_voice_moved(cx);
         self.push_dictation_bar(cx);
@@ -4641,7 +4641,7 @@ impl Shell {
             let clock = cx.spawn_in(window, async move |this, cx| {
                 loop {
                     cx.background_executor().timer(Duration::from_millis(200)).await;
-                    let more = this.update_in(cx, |this, _, cx| this.voice_tick(cx));
+                    let more = this.update_in(cx, |this, window, cx| this.voice_tick(window, cx));
                     if !matches!(more, Ok(true)) {
                         break;
                     }
@@ -4659,9 +4659,9 @@ impl Shell {
         self.voice_tasks.push(task);
     }
 
-    fn voice_tick(&mut self, cx: &mut Context<Self>) -> bool {
+    fn voice_tick(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if let Some(words) = self.voice.tick(Instant::now()) {
-            self.type_dictated(&words, cx);
+            self.type_dictated(&words, window, cx);
         }
         self.quick_voice_moved(cx);
         self.push_dictation_bar(cx);
@@ -4676,7 +4676,7 @@ impl Shell {
 
     /// Types what was said into the pane the keyboard is in, on the machine in
     /// front, whether the window is there or not.
-    fn type_dictated(&mut self, words: &str, cx: &mut Context<Self>) {
+    fn type_dictated(&mut self, words: &str, window: &mut Window, cx: &mut Context<Self>) {
         // The quick-entry bar asked for the dictation and is up: what is said is typed in its field.
         if self.quick_dictated(words, cx) {
             return;
@@ -4691,7 +4691,7 @@ impl Shell {
         };
         // A send word that ends what was said is not typed, and Return follows in its place (`voice.send_words`).
         let typing = self.voice.typing(words);
-        workspace.update(cx, |workspace, cx| workspace.dictate(&typing.text, typing.send, cx));
+        workspace.update(cx, |workspace, cx| workspace.dictate(&typing.text, typing.send, window, cx));
     }
 
     /// The strip over the field of the Thread that has the keyboard follows the dictation that is going on: its chart, its words, the buttons that end it (b3286). Every

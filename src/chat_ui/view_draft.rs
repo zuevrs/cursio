@@ -1068,6 +1068,11 @@ impl ChatView {
         self.send_with(send_ways::SendKey::Plain, window, cx)
     }
 
+    /// `send`, for what is written by the window around the Thread: the words of a dictation that ended with a send word are sent as Return sends them.
+    pub fn send_written(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.send(window, cx)
+    }
+
     /// `send`, as the key that asked does it. Command and Return, while a turn is at work and the agent takes a message into it, sends the
     /// message in at once as `Send now` on a message that waits does; in every other state it is what Return is (`send_ways`).
     pub(super) fn send_with(&mut self, key: send_ways::SendKey, window: &mut Window, cx: &mut Context<Self>) {
