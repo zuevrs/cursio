@@ -29,7 +29,10 @@ fn the_rows_that_the_grid_gains_while_the_size_of_the_pane_is_dragged_move_the_c
     // A screen that is full, with history above it and the cursor on its last row: each row that the pane gains is pulled from the history, and the cursor goes down with the text.
     pane.feed(cx, &(0..300).map(|line| format!("line {line}\r\n")).collect::<String>());
     pane.draw(cx);
-    assert_eq!(trail_now(cx, &pane), 0, "a pane at rest holds no trail: the cursor's first frame is no jump");
+    // The lines that were printed moved the cursor, and that did light a trail (the program moved it); it fades within the life of a trail, and the pane is at rest after that.
+    pass(cx, crate::cursor_kit::trail::LIFE + ms(40));
+    pane.draw(cx);
+    assert_eq!(trail_now(cx, &pane), 0, "a pane at rest holds no trail once the one of the lines that were printed has faded");
     let mut cells = Vec::new();
     let mut lit_at = Vec::new();
     for frame in 0..10 {
