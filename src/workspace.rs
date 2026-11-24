@@ -990,6 +990,8 @@ mod hermes_pill_window_tests;
 // The window's top buttons that show only under the pointer while the list is away (`chrome_when_list_away`, design40): the window's side of the pill, its ears, its frame and its glide
 // (the rule is `sidebar::reveal`).
 mod chrome_pill;
+// The soft tone under the pill that comes over the panes (b3303).
+mod chrome_scrim;
 #[cfg(all(test, feature = "offscreen"))]
 mod chrome_pill_tests;
 // The name of the first head while the tab list goes away and comes back: never under the window's buttons, and no jump between two frames (`fix461`, his A979h).
