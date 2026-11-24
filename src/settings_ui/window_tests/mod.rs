@@ -718,3 +718,5 @@ mod display_p3_row;
 mod smooth_resize_row;
 // The row `Terminal anchoring` of the Terminal page (b3505, experimental): `top` until the file says `grid_anchor = "bottom"`, and a press picks the other end.
 mod grid_anchor_row;
+// The row `Import theme` of the Appearance page: a button for the file panel, and what a file that is chosen comes to (b3521).
+mod theme_import_row;

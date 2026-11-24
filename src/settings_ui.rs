@@ -149,6 +149,8 @@ mod schedule_agents;
 mod scheme_editor_row;
 // The list `Your schemes` of the Appearance page: the looks of a person's own, with the field that narrows them (b3509).
 mod own_themes;
+// The row `Import theme` of the Appearance page: a button that opens the file panel for any file and wears the look that the file makes (b3521).
+mod theme_import;
 // The settings that only a Mac can keep, and the one line that stands in place of their control on Windows (build177, t6).
 mod mac_only;
 // The lines of Settings, Computers taken by hand and let go on another, which puts the computers in the order a person likes (`machine_order`).
@@ -4638,6 +4640,8 @@ impl SettingsView {
                 // The list of the looks a person made or brought: after the rows of the window's look and before the import (the page's order, `terminal_page.rs`). It is a block of the page, which
                 // keeps its sentence inside the block and gives the search no line of its own, as the import below does not.
                 (tr!("Your schemes"), String::new(), own_themes::WORDS, None),
+                // Before `Import from another terminal`, in the card `Import` (the page's order, `terminal_page.rs`).
+                (tr!("Import theme"), tr!(theme_import::ABOUT).to_string(), theme_import::WORDS, None),
                 (
                     tr!("Import from another terminal"),
                     String::new(),

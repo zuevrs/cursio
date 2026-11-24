@@ -24,6 +24,9 @@ mod zellij;
 pub mod keys_apply;
 pub mod keys_cli;
 pub mod keys_agent;
+// A theme file that the window's Appearance page takes by hand (b3521): only the window asks for it, so the headless program does not have it.
+#[cfg(feature = "gui")]
+pub mod theme_file;
 
 pub use key_files::KeySource;
 // Only the window's own parts ask which files of keys there are and read them: the headless program has no window to show them in.
@@ -1847,3 +1850,5 @@ mod palette_tests;
 mod windows_terminal_tests;
 #[cfg(test)]
 mod padding_tests;
+#[cfg(all(test, feature = "gui"))]
+mod theme_file_tests;

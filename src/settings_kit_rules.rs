@@ -75,7 +75,7 @@ const KEYS_TO_SCAN: &str = "a list of every key of the group, to scan and not to
 /// first row, and `fold ID` for a fold that holds rows), how many rows it has, and why. THE TABLE ONLY SHRINKS: the card that is mended is taken
 /// out, and a card that has another count is a new fault (except a list of keys, `KEYS_TO_SCAN`). Written from the pages as `window_tests/kit_rules.rs` builds them (2026-11-07).
 pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
-    ("Appearance", "no head, from Import from another terminal", 1, "the act at the end of the page, alone and with no word over it: the Appearance page's own item"),
+    // Taken out (b3521): the act at the end of the page is the second row of a card under the head `Import` now, with `Import theme` before it, so the card is mended.
     // Mended to the new fact (the stacked batch of the wave, 2026-11-23, the tables of f516): the card `Window style` has ten rows at the default settings on a Mac: the seven that it has on main (Interface style, Buttons, the
     // scheme editor, Empty Thread background, Text contrast, Tint with theme and Text smoothing) and Glass amount, Reduce motion and Diff colours of the Settings look pack. It is the first card of the Appearance page that runs over
     // eight; it is to be cut into two cards when the page is looked at, and the exception says so until then.

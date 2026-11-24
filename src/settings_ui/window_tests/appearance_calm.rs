@@ -76,8 +76,8 @@ fn no_card_of_the_appearance_page_has_more_than_eight_rows_and_every_card_but_th
         assert!(card.rows <= rules::CARD_ROWS.1 || later(card), "a card of more than {} rows: {}", rules::CARD_ROWS.1, named(card));
     }
     for card in cards.iter().skip(1) {
-        // The act at the end of the page stands alone with no word over it (`LATER_CARDS` names it): nothing else does.
-        assert!(card.head.is_some() || card.first == "Import from another terminal", "a card with no head: {}", named(card));
+        // MENDED to the new fact (b3521): the act at the end of the page is a row of the card `Import` now, so every card after the first has a head.
+        assert!(card.head.is_some(), "a card with no head: {}", named(card));
     }
     // What was one card of twelve rows is two, each under the word that says what its rows are for: the third, `Startup`, is a card of General since build242.
     // How many rows the `Tab list` card and the `Icons` card hold is not pinned: each was mended to the row that came (`Bar when the list is away`, `Resize the window with the tab list`,
