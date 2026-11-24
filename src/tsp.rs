@@ -2608,6 +2608,9 @@ mod hostile_third_tests;
 // The pictures of a plugin's document (`panel::news_with_pictures`, b2696).
 #[cfg(test)]
 mod panel_pictures_tests;
+// A program that ends inside an APC string.
+#[cfg(test)]
+mod program_ends_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

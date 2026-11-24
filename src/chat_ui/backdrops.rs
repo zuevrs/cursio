@@ -150,13 +150,28 @@ pub fn all() -> Vec<Backdrop> {
 
 /// What the row of Settings calls each entry of `list`, in the same order: its `label`, and where two entries would read alike (two plugins that give a scene of the same name, or a plugin's scene that is named
 /// like one of ours) a plugin's scene, never one of ours, says which plugin it is from in brackets after its name (b2966). Where no two entries are alike every entry has its own label and nothing is added.
+/// Two scenes of ONE plugin that have one name still read alike with the plugin said: each of those says its place among that plugin's scenes of the name too, after the plugin and a comma
+/// (`name (plugin, 2)`, b3045); a plugin that has the name once is told by the plugin alone, as it was.
 pub fn labels(list: &[Backdrop]) -> Vec<SharedString> {
     let plain: Vec<SharedString> = list.iter().map(Backdrop::label).collect();
     list.iter()
-        .zip(&plain)
-        .map(|(entry, label)| match &entry.draw {
-            Draw::Scene(scene) if plain.iter().filter(|other| *other == label).count() > 1 => SharedString::from(format!("{label} ({})", scene.plugin)),
-            _ => label.clone(),
+        .enumerate()
+        .map(|(at, entry)| match &entry.draw {
+            Draw::Scene(scene) if plain.iter().filter(|other| **other == plain[at]).count() > 1 => {
+                let twins: Vec<usize> = list
+                    .iter()
+                    .enumerate()
+                    .filter(|(other, twin)| plain[*other] == plain[at] && matches!(&twin.draw, Draw::Scene(twin) if twin.plugin == scene.plugin))
+                    .map(|(other, _)| other)
+                    .collect();
+                if twins.len() > 1 {
+                    let place = twins.iter().position(|other| *other == at).map_or(1, |place| place + 1);
+                    SharedString::from(format!("{} ({}, {place})", plain[at], scene.plugin))
+                } else {
+                    SharedString::from(format!("{} ({})", plain[at], scene.plugin))
+                }
+            }
+            _ => plain[at].clone(),
         })
         .collect()
 }

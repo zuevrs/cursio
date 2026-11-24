@@ -324,8 +324,7 @@ impl ChatView {
         self.side.open.as_ref().is_some_and(|open| open.hidden)
     }
 
-    /// The view that draws the rows of the card, for the tests that press what is in them (the menu of an answer).
-    #[cfg(all(test, feature = "offscreen"))]
+    /// The view that draws the rows of the card: the window gives it the settings that every Thread has (`Workspace::thread_views`), and the tests press what is in it (the menu of an answer).
     pub(crate) fn side_rows_view(&self, cx: &App) -> Option<Entity<ChatView>> {
         Some(self.side.open.as_ref()?.card.read(cx).rows_view())
     }

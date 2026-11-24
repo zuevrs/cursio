@@ -1244,6 +1244,8 @@ mod program_status_tests;
 #[cfg(test)]
 mod hostile_fourth_tests;
 #[cfg(test)]
+mod hostile_fifth_tests;
+#[cfg(test)]
 mod shares_tests;
 #[cfg(test)]
 mod tests {

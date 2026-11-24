@@ -1262,6 +1262,8 @@ mod windows_tests;
 mod odd_names_tests;
 #[cfg(test)]
 mod hostile_fourth_tests;
+#[cfg(test)]
+mod hostile_fifth_tests;
 #[cfg(all(test, windows))]
 mod junction_tests;
 #[cfg(test)]

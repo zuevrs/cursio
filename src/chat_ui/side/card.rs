@@ -413,8 +413,7 @@ impl SideCard {
         self.ended
     }
 
-    /// The view whose rows are drawn in the card, for the tests that press what is in them.
-    #[cfg(all(test, feature = "offscreen"))]
+    /// The view whose rows are drawn in the card, which the settings of the Thread are given to as well as to the Thread (`Workspace::thread_views`), and the tests press what is in it.
     pub(super) fn rows_view(&self) -> Entity<ChatView> {
         self.view.clone()
     }

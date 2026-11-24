@@ -166,6 +166,10 @@ fn what_waited_for_the_agent_waits_for_the_answer_too(cx: &mut TestAppContext) {
     let _ = terminal;
 }
 
+// What goes by `tell` while the question stands (b2956).
+#[path = "cold_ask_tell.rs"]
+mod cold_ask_tell;
+
 /// A Thread that is not Claude Code's is never asked, whatever the age of its session.
 #[gpui_kit::test]
 fn another_agents_thread_is_never_asked(cx: &mut TestAppContext) {

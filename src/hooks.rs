@@ -15,7 +15,6 @@ use crate::plugins;
 use crate::server;
 use crate::wire::{AgentState, Request, SubagentNote, tidy_message, tidy_said};
 use serde_json::Value;
-use std::io::Read as _;
 use std::path::PathBuf;
 
 pub use crate::vendors::claude::claude_settings;
@@ -1278,8 +1277,8 @@ fn piped_hook_report() -> Option<String> {
 }
 
 /// What `source` says, when its first byte comes within `wait`: none if it is at its end first, or fails, or says nothing in time (the thread that
-/// waits for it is left to it and ends with the process). Once the first byte is there the rest is waited for as long as it takes, up to what
-/// `read_report` takes.
+/// waits for it is left to it and ends with the process). Once the first byte is there the rest is waited for until the pipe is closed or says nothing
+/// for as long as `read_report` allows.
 #[cfg(any(windows, test))]
 fn report_when_it_comes(source: impl std::io::Read + Send + 'static, wait: std::time::Duration) -> Option<String> {
     use std::io::Read as _;
@@ -1292,7 +1291,7 @@ fn report_when_it_comes(source: impl std::io::Read + Send + 'static, wait: std::
             return;
         }
         let _ = first_came.send(());
-        let _ = report_came.send(read_report(byte.as_slice().chain(source)));
+        let _ = report_came.send(read_report(std::io::Cursor::new(byte).chain(source)));
     });
     first.recv_timeout(wait).ok()?;
     report.recv().ok()
@@ -1302,11 +1301,37 @@ fn report_when_it_comes(source: impl std::io::Read + Send + 'static, wait: std::
 /// no JSON, so it says nothing), and a byte in it that is not UTF-8 is the replacement letter and not the loss of the whole report
 /// (`read_to_string` gives nothing at all when one byte is not text, and the pane was then never told what the agent did). A report that a
 /// Windows program wrote begins with the mark of a UTF-8 file, which is no JSON: it is taken off (`os_fs::without_mark`; a Unix keeps every byte).
-fn read_report(from: impl std::io::Read) -> String {
+/// The pipe is read for its end and no longer than it says something: an agent writes the report at once and closes the pipe, and one that keeps the end it writes to open (a program
+/// that it started holds a copy) would leave the hook reading for an end that does not come, and the agent that waits for its hooks with it. What came by then is the report.
+fn read_report(from: impl std::io::Read + Send + 'static) -> String {
+    use std::io::Read as _;
+    let (parts, arriving) = std::sync::mpsc::channel::<Vec<u8>>();
+    // The thread that reads is left to a pipe that is never closed, and ends with the process.
+    std::thread::spawn(move || {
+        let mut from = from.take(1 << 20);
+        let mut chunk = [0u8; 8192];
+        loop {
+            match from.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(count) => {
+                    if parts.send(chunk[..count].to_vec()).is_err() {
+                        break;
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => break,
+            }
+        }
+    });
     let mut bytes = Vec::new();
-    let _ = from.take(1 << 20).read_to_end(&mut bytes);
+    while let Ok(part) = arriving.recv_timeout(REPORT_SILENCE) {
+        bytes.extend_from_slice(&part);
+    }
     String::from_utf8_lossy(crate::os_fs::without_mark(&bytes)).into_owned()
 }
+
+/// How long the pipe of a report may say nothing, and still be open, before what came is the report (`read_report`).
+const REPORT_SILENCE: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// The options of `cursio hooks look`: `--usage`. Another one is said, as `install` and `uninstall` say it, and nothing is read.
 pub(crate) fn look_options_ok(args: &[String]) -> Result<(), String> {
@@ -1466,6 +1491,9 @@ mod hostile_third_tests;
 /// Reading a report from a pipe that cannot be polled, the way a Windows does (plain threads, so it is tried everywhere).
 #[cfg(test)]
 mod stdin_tests;
+/// A report whose pipe is never closed.
+#[cfg(test)]
+mod open_pipe_tests;
 /// The path of a file that a hook names, from the folder of the work, with the separators of the system.
 #[cfg(test)]
 mod windows_paths_tests;

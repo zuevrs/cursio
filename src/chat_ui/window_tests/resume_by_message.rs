@@ -150,3 +150,7 @@ fn a_thread_that_is_up_keeps_the_field_it_had_and_what_is_typed_goes_to_the_agen
     assert!(asked.borrow().is_empty(), "an agent that is up is told, and nothing is resumed: {:?}", asked.borrow());
     assert_eq!(said_so().len(), 1, "{:?}", said_so());
 }
+
+// What the foot line says of a command that is not sent where the agent is gone (b2957).
+#[path = "resume_command_note.rs"]
+mod resume_command_note;

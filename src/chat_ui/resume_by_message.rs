@@ -15,6 +15,9 @@ pub(super) const RESUME_FIELD: &str = tr_const!("Send a message to resume this T
 /// The same where the agent's start was given up on and the band's button says `Try again`.
 pub(super) const TRY_AGAIN_FIELD: &str = tr_const!("Send a message to try again");
 
+/// What the foot line says when a line of commands is typed where the agent is gone: why it was not sent, and what to do (b2957).
+pub(super) const NOT_SENT_COMMAND: &str = tr_const!("not sent: the agent is not running, so a / command cannot run; resume the Thread first, then type it again");
+
 impl ChatView {
     /// Whether a message typed here resumes the Thread: its agent ended (or its start was given up on) and the folder is there (`States::resumes_on_message`).
     pub(super) fn resumes_on_message(&self, cx: &App) -> bool {
@@ -28,12 +31,17 @@ impl ChatView {
 
     /// Return, or the send button, in the field of a Thread that a message resumes: the words are held, the field is emptied, and the window is asked to begin the Thread again in
     /// this place (`ChatEvent::ResumeThread`, the band's own press), which takes the words to the new Thread. Nothing is told to an agent here: there is none. An empty field is no
-    /// message (the press without one is the band's button), and a line of the window's own commands is not words for an agent that is not there to run them.
+    /// message (the press without one is the band's button), and a line of the window's own commands is not words for an agent that is not there to run them: it stays in the field, and the
+    /// foot line says why it was not sent and what to do (`NOT_SENT_COMMAND`).
     pub(super) fn resume_with_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.composer.read(cx).value().trim().to_string();
         let files: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
         // What a mention names is still being read: the message waits for it, as it is not to go without what it names.
-        if (text.is_empty() && files.is_empty()) || text.starts_with('/') || !self.mentions.reading.is_empty() {
+        if (text.is_empty() && files.is_empty()) || !self.mentions.reading.is_empty() {
+            return;
+        }
+        if text.starts_with('/') {
+            self.terminal.update(cx, |terminal, cx| terminal.note(tr!(NOT_SENT_COMMAND), cx));
             return;
         }
         if chat::too_long_to_say(&chat::Input::Say { text: text.clone(), files: files.clone() }) {
