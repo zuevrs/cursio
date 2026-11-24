@@ -1241,8 +1241,6 @@ pub struct SettingsView {
     /// Whether the window moves less now, as the app has it (`cx.reduce_motion()`: the system's word with the file's `reduce_motion` over it), read when the settings open and each time the file is
     /// taken up. The row `Animation style` says that animation is disabled by it (`terminal_page::animation_style_words`), and the search's table is made without a `cx`, so it is kept here.
     motion_less: bool,
-    /// The look whose menu is open on its card (`theme_cards.rs`), if any: one at a time.
-    look_menu: Option<&'static str>,
 }
 
 impl SettingsView {
@@ -1427,7 +1425,6 @@ impl SettingsView {
             editor_more: false,
             trail_demo: Default::default(),
             motion_less: cx.reduce_motion(),
-            look_menu: None,
         };
         window.focus(&view.focus, cx);
         let mut view = view;
