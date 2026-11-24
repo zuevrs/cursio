@@ -203,11 +203,11 @@ mod tests {
         assert_eq!(found, draft.look(found.id, found.name), "read back, it is what was typed");
         assert_eq!(Tokens::of(&found), draft.tokens());
         let all = schemes::all();
-        // build118 t2 made Cursio's own looks 25; the one that was kept stands after them.
-        assert_eq!(builtin::all().len(), 25);
-        assert_eq!(all.len(), 26);
-        assert_eq!(all[25].id, "my-midnight", "it comes after the 25 built-in ones");
-        assert_eq!(format!("{:?}", &all[..25]), format!("{:?}", builtin::all()), "the built-in looks are the same, byte for byte");
+        // build118 t2 made Cursio's own looks 25 and b3359 made them 33; the one that was kept stands after them.
+        assert_eq!(builtin::all().len(), 33);
+        assert_eq!(all.len(), 34);
+        assert_eq!(all[33].id, "my-midnight", "it comes after the 33 built-in ones");
+        assert_eq!(format!("{:?}", &all[..33]), format!("{:?}", builtin::all()), "the built-in looks are the same, byte for byte");
         drop(own);
     }
 
@@ -274,7 +274,7 @@ mod tests {
         assert_eq!(changed.name, "Mine B");
         assert_eq!(Tokens::of(changed).get(Well::Cursor), super::super::edit::read_hex("#00ff00").unwrap());
         assert_eq!(Tokens::of(changed).get(Well::Accent), super::super::edit::read_hex("#ff8040").unwrap(), "what was not typed is what the look had");
-        assert_eq!(schemes::all().len(), 26, "one look, not two");
+        assert_eq!(schemes::all().len(), 34, "one look, not two");
         drop(own);
     }
 
