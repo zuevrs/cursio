@@ -54,6 +54,8 @@ pub(super) struct StripView {
     height: f32,
     /// The window is in front.
     active: bool,
+    /// The window fills the screen (`fullscreen_host.rs`).
+    fullscreen: bool,
 }
 
 /// What the window keeps of the hiding strip.
@@ -81,6 +83,11 @@ impl StripHiding {
         StripHiding { drawer: Drawer::default(), view: StripView::default(), pressed: false, free: true, was_up: false, fade: None, out: 0.0, timer: None }
     }
 
+    /// Whether the window filled the screen when the last frame began.
+    pub(super) fn fullscreen(&self) -> bool {
+        self.view.fullscreen
+    }
+
     /// Everything the setting being off, or the strip going to the other edge, leaves behind.
     pub(super) fn forget(&mut self) {
         self.drawer = Drawer::default();
@@ -93,7 +100,7 @@ impl StripHiding {
 
 /// What the window says of itself to the ear: its height and whether it is in front (`notify::window_active`, which a script's `active yes` can turn on).
 fn view_of(window: &Window) -> StripView {
-    StripView { height: f32::from(crate::scale::viewport(window).height), active: crate::notify::window_active(window) }
+    StripView { height: f32::from(crate::scale::viewport(window).height), active: crate::notify::window_active(window), fullscreen: window.is_fullscreen() }
 }
 
 impl Workspace {

@@ -40,7 +40,14 @@ impl Workspace {
 
     /// How tall the row is that the strip stands in, wherever that row is: the foot's own, or the bar's where the tabs are along the top.
     pub(super) fn strip_own_row(&self) -> f32 {
-        if self.strip_below() { foot_row() } else { strip_row() }
+        if self.strip_below() {
+            foot_row()
+        } else if self.bar_is_a_host() {
+            // In full screen the band takes in the menu bar's place (`fullscreen_host.rs`).
+            super::fullscreen_host::band(strip_row())
+        } else {
+            strip_row()
+        }
     }
 
     /// The window's height as the cards have it: less the row at the foot.

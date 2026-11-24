@@ -1116,10 +1116,12 @@ impl Workspace {
         // room at their right end (the gutter that the card leaves, its line, its padding), so that the last of them stands where the last button of a head would (`head_row.rs`).
         let over = self.bar_over_the_heads();
         let seen = self.surface.get();
+        // In full screen a bar whose tabs hide is the host (`fullscreen_host.rs`): its row stands under the menu bar's place and it comes and goes as one.
+        let hosted = self.bar_is_a_host();
         let (row_top, row_height, row_right, pad_right) = if over {
             (seen.panes.y + super::one_row::PANE_EDGE, design::pane_head().height, edges.right + seen.margins.right, design::pane_head().right + super::one_row::PANE_EDGE + caption)
         } else {
-            (0.0, bar_height, edges.right, INSET + caption)
+            (self.host_lowered(), bar_height, edges.right, INSET + caption)
         };
         let shadow_room = self.shadow_room(strip_row.is_empty());
         // The pieces of the strip, made once and put in the row that the strip stands in: this one (`strip_at = "top"`), or the row at the window's foot (`strip_bottom.rs`). `foot` says which, for the
@@ -1332,6 +1334,7 @@ impl Workspace {
             .left(px(left + if over { seen.margins.left } else { 0.0 }))
             .right(px(row_right))
             .h(px(row_height))
+            .when(hosted, |this| this.opacity(self.strip_out()))
             .pl(px(pad_left))
             .pr(px(pad_right))
             .flex()
@@ -1374,7 +1377,7 @@ impl Workspace {
                     let out = self.strip_out();
                     this.child(
                         strip_parts(div().flex_1().min_w_0().h_full().flex().items_center().gap(px(design::rhythm::BETWEEN_THINGS)), false, cx)
-                            .when(out < 1.0, |held| held.relative().top(px(-design::STRIP_SLIDE * (1.0 - out))).opacity(out)),
+                            .when(out < 1.0 && !hosted, |held| held.relative().top(px(-design::STRIP_SLIDE * (1.0 - out))).opacity(out)),
                     )
                 } else {
                     strip_parts(this, false, cx)
