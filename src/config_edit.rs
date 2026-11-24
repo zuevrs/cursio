@@ -546,6 +546,16 @@ pub enum Pick {
     ThreadWidth(config::ThreadWidth),
     /// Whether long lines of code, of a diff and of what a command printed wrap (`wrap_code`: off unless the file says so; the row `Wrap long lines` of the Agents page).
     WrapCode(bool),
+    /// How a change shows its two versions (`diff_view`: `unified` unless the file says `split`; the row `Diff view` of the Agents page, beside the pane's own switch of the same key).
+    DiffView(config::DiffView),
+    /// How big the agent's words are in a Thread, apart from the window (`thread_text`: `normal` unless the file says another step; the row `Thread text size` of the Agents page).
+    ThreadText(config::ThreadText),
+    /// Whether the empty field of a Thread offers the grey prediction of the next message (`suggest_next`: on unless the file says `false`; the row `Suggest next message` of the Agents page).
+    SuggestNext(bool),
+    /// Whether the card with the message that an answer is for sticks to the top of a Thread (`sticky_prompt`: on unless the file says `false`; the row `Pin the message at the top` of the Agents page).
+    StickyPrompt(bool),
+    /// Whether the drawer with the agent's to-dos sticks to the top of a Thread (`sticky_todos`: on unless the file says `false`; the row `Pin the to-dos at the top` of the Agents page).
+    StickyTodos(bool),
     /// What goes along when a Thread is switched to another agent (`switch_carries`: `everything` unless the file says otherwise; the row `When I switch agent, carry`
     /// of the Agents page).
     SwitchCarries(config::SwitchCarries),
@@ -594,12 +604,19 @@ pub enum Pick {
     /// Whether a row of a Thread in the list of the vertical tabs and in the Sessions panel says its agent and model in a line under the name
     /// (`list_rows`, build138 t3).
     ListRows(config::ListRows),
+    /// The order that the projects stand in in the list of the vertical tabs (`project_order`: `hand` unless the file says another word; the row `Project order` of the Appearance page).
+    ProjectOrder(config::ProjectOrder),
     /// What this Mac is called in the list of tabs and on the Computers page (`this_mac_name`, `build132_rex_small_parity` t2, b649); empty, or only
     /// spaces, takes the key out, so that it is `This Mac` again.
     ThisMacName(String),
     /// The person's own instructions to every agent (`custom_instructions`, b2751): written trimmed and cut at `config::CUSTOM_INSTRUCTIONS_MOST` letters;
     /// empty, or only spaces, takes the key out, so that no agent is told anything of the kind.
     CustomInstructions(String),
+    /// The words of the ask that `Commit` puts on the agent's line (`[prompts] git_commit`, which the Changes view reads; the block `Commit and pull request asks` of the Agents page): written trimmed and cut
+    /// at `config::ASK_WORDS_MOST` letters; empty, or only spaces, takes the key out (an empty key is a fault of the file), so that the ask has Cursio's own words.
+    CommitAsk(String),
+    /// The same for the ask that opens the pull request or brings it up to date (`[prompts] git_pull_request`).
+    PullRequestAsk(String),
     /// The models starred for ONE agent (the agent's key, and the values in the order they were starred): `[model_stars]` says them under the key.
     /// No value at all takes the key out, so that an agent with no star has no key (`build138_thread_send_models`).
     ModelStars(&'static str, Vec<String>),
@@ -1171,6 +1188,11 @@ impl Pick {
             Pick::QueueSendNow(way) => one("", "queue_send_now", Setting::Text(way.word().to_string())),
             Pick::ThreadWidth(width) => one("", "thread_width", Setting::Text(width.word().to_string())),
             Pick::WrapCode(on) => one("", "wrap_code", Setting::Bool(*on)),
+            Pick::DiffView(view) => one("", "diff_view", Setting::Text(view.word().to_string())),
+            Pick::ThreadText(step) => one("", "thread_text", Setting::Text(step.word().to_string())),
+            Pick::SuggestNext(on) => one("", "suggest_next", Setting::Bool(*on)),
+            Pick::StickyPrompt(on) => one("", "sticky_prompt", Setting::Bool(*on)),
+            Pick::StickyTodos(on) => one("", "sticky_todos", Setting::Bool(*on)),
             Pick::SwitchCarries(carries) => one("", "switch_carries", Setting::Text(carries.word().to_string())),
             Pick::ExtendedPalette(on) => one("terminal", "extended_palette", Setting::Bool(*on)),
             Pick::AppLinks(how) => one("terminal", "app_links", Setting::Text(how.word().to_string())),
@@ -1190,10 +1212,15 @@ impl Pick {
             Pick::EyeGroup(group) => one("", "eye_group", Setting::Text(group.word().to_string())),
             Pick::ListSort(sort) => one("", "list_sort", Setting::Text(sort.word().to_string())),
             Pick::ListRows(rows) => one("", "list_rows", Setting::Text(rows.word().to_string())),
+            Pick::ProjectOrder(order) => one("", "project_order", Setting::Text(order.word().to_string())),
             Pick::ThisMacName(text) if text.trim().is_empty() => vec![Change::Unset { table: "", key: "this_mac_name" }],
             Pick::ThisMacName(text) => one("", "this_mac_name", Setting::Text(text.trim().to_string())),
             Pick::CustomInstructions(text) if text.trim().is_empty() => vec![Change::Unset { table: "", key: "custom_instructions" }],
             Pick::CustomInstructions(text) => one("", "custom_instructions", Setting::Text(config::instructions_of(text))),
+            Pick::CommitAsk(text) if text.trim().is_empty() => vec![Change::Unset { table: "prompts", key: "git_commit" }],
+            Pick::CommitAsk(text) => one("prompts", "git_commit", Setting::Text(config::ask_words_of(text))),
+            Pick::PullRequestAsk(text) if text.trim().is_empty() => vec![Change::Unset { table: "prompts", key: "git_pull_request" }],
+            Pick::PullRequestAsk(text) => one("prompts", "git_pull_request", Setting::Text(config::ask_words_of(text))),
             Pick::ModelStars(agent, values) if values.is_empty() => vec![Change::Unset { table: "model_stars", key: agent }],
             Pick::ModelStars(agent, values) => one("model_stars", agent, Setting::List(values.clone())),
             Pick::ModelHidden(agent, values) if values.is_empty() => vec![Change::Unset { table: "model_hidden", key: agent }],

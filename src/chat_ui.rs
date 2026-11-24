@@ -382,6 +382,8 @@ mod resume_by_message;
 mod command_background;
 // How wide the column of a Thread is and whether the long lines of code wrap, as the rows of the settings say (`thread_width`, `wrap_code`).
 mod column;
+// How big the agent's words are in a Thread, apart from the window (`thread_text`): the step the settings chose, and the Thread that is told it.
+mod text_size;
 use column::{column_cap, column_guess, wrap_lines};
 // Which calls have no row of their own, as the choice `Hide calls` of the settings says (`hide_calls`).
 mod hidden_calls;
@@ -1514,6 +1516,8 @@ pub struct ChatView {
     queue_send: crate::config::QueueSendNow,
     /// How wide the column is and whether long lines wrap, as the Thread last laid its rows out (the rows `Thread width` and `Wrap long lines` of the settings: `column`).
     column_look: (crate::config::ThreadWidth, bool),
+    /// The step of the size of the agent's words in this Thread (`thread_text`: what the file says when the Thread is made, and what the settings say after that, `set_thread_text`).
+    text_step: crate::config::ThreadText,
     /// Which calls have rows (the row `Hide calls` of the settings: `hidden_calls`).
     hide_calls: HideCalls,
     /// How many of the first items were told again from a session's history (`ChatLog::history`) when `slots` were set: the turns in them are
@@ -1525,6 +1529,13 @@ pub struct ChatView {
     /// Whether a block whose language is `visual` is drawn as a page (the switch `Draw visuals in replies` of the settings: what the file says when the Thread is made, and what the settings say
     /// after that, `set_draws_visuals`).
     draws_visuals: bool,
+    /// Whether the empty field offers the grey prediction of the next message (the switch `Suggest next message` of the settings: what the file says when the Thread is made, and what the settings
+    /// say after that, `set_suggest_next`).
+    suggest_next: bool,
+    /// Whether the card of the message that is being answered sticks to the top of the list, and whether the drawer of the to-dos does (the switches `Pin the message at the top` and `Pin the to-dos at
+    /// the top` of the settings: what the file says when the Thread is made, and what the settings say after that, `set_sticky_cards`).
+    sticky_prompt: bool,
+    sticky_todos: bool,
     /// The models that were starred for each agent the Thread has met (`model_stars`): what the config says when the Thread is made, and what the
     /// window says after that (`set_model_stars`).
     stars: model_stars::Book,
@@ -2165,10 +2176,14 @@ impl ChatView {
             send_choice: send_ways::Choice::of(&config_of_the_thread()),
             queue_send: config_of_the_thread().queue_send_now(),
             column_look: column::of_the_thread(),
+            text_step: text_size::of_the_thread(),
             hide_calls,
             history,
             new_page: config_of_the_thread().new_page(),
             draws_visuals: config_of_the_thread().draw_visuals,
+            suggest_next: config_of_the_thread().suggest_next(),
+            sticky_prompt: config_of_the_thread().sticky_prompt(),
+            sticky_todos: config_of_the_thread().sticky_todos(),
             stars: model_stars::Book::of(&config_of_the_thread().model_stars),
             hidden: config_of_the_thread().model_hidden.clone(),
             glyphs: Default::default(),

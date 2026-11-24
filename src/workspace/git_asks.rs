@@ -677,6 +677,29 @@ mod tests {
     }
 
     #[test]
+    fn what_the_settings_write_for_the_two_asks_is_what_the_menu_puts_on_the_line_and_a_reset_gives_ours_back() {
+        use crate::config_edit::{Pick, apply};
+        let git = dirty_on_a_branch();
+        let ours = Config::default();
+        let written = apply("", &Pick::CommitAsk("  Commit {branch} in small steps.  ".into()).changes()).unwrap();
+        let written = apply(&written, &Pick::PullRequestAsk("Open {branch} against {base}.\nKeep it short.".into()).changes()).unwrap();
+        let config = Config::parse(&written).unwrap();
+        assert_eq!(Ask::Commit.text(&git, &config).as_deref(), Some("Commit feature/x in small steps."), "{written}");
+        assert_eq!(Ask::PullRequest.text(&git, &config).as_deref(), Some("Open feature/x against main.\nKeep it short."), "{written}");
+        // The one sentence is for opening and for updating, and the asks that have no block are ours still.
+        let with_one = Git { pull: Some(pull(3, false)), ..git.clone() };
+        assert_eq!(Ask::PullRequest.text(&with_one, &config).as_deref(), Some("Open feature/x against main.\nKeep it short."));
+        assert_eq!(Ask::CommitPush.text(&git, &config), Ask::CommitPush.text(&git, &ours));
+        assert_eq!(Ask::Review.text(&git, &config), Ask::Review.text(&git, &ours));
+        // Reset: the key is taken out, the other one stays, and the ask has Cursio's own words again.
+        let back = apply(&written, &Pick::CommitAsk(String::new()).changes()).unwrap();
+        let config = Config::parse(&back).unwrap();
+        assert!(!back.contains("git_commit"), "{back}");
+        assert_eq!(Ask::Commit.text(&git, &config), Ask::Commit.text(&git, &ours));
+        assert_eq!(Ask::PullRequest.text(&git, &config).as_deref(), Some("Open feature/x against main.\nKeep it short."));
+    }
+
+    #[test]
     fn an_ask_whose_words_need_what_the_project_has_not_is_not_offered_and_is_never_left_with_a_word_of_ours_in_it() {
         let mut config = Config::default();
         let git = dirty_on_a_branch();

@@ -583,6 +583,21 @@ pub fn sorted(mut sections: Vec<Section>, sort: ListSort, rank: impl Fn(usize) -
     sections
 }
 
+/// The sections with the projects of this computer in the order that `rank` gives them (`project_order`): the smallest rank first, and projects that rank alike in the order they came in (the order of their first tab, or of
+/// the hand that dragged a heading). The pinned group stays first and what is in no project stays last, and the projects of another computer are left as they were: a rank is made of this computer's folders. Nothing is
+/// added, dropped or renamed. The window asks it with the ranks that it holds (`Workspace::order_projects`), held still under the pointer as `by_need_ranked` holds the rows.
+pub fn project_order(mut sections: Vec<Section>, rank: impl Fn(&std::path::Path) -> u8) -> Vec<Section> {
+    for section in sections.iter_mut().filter(|section| section.machine.is_none()) {
+        // `sort_by_key` is stable: what ranks alike keeps the order it had.
+        section.groups.sort_by_key(|group| match (group.pinned, group.project.as_deref()) {
+            (true, _) => (0, 0),
+            (false, Some(project)) => (1, rank(project)),
+            (false, None) => (2, 0),
+        });
+    }
+    sections
+}
+
 /// Whether a row is what a fold leaves in the list: the tab in front, and a tab that waits for the person (an agent that asks, that failed, or that ended
 /// while the person was away: what `activity::Stand::wants_a_look` says). A fold puts away what is quiet and never what is asking.
 pub fn waits(row: &Row) -> bool {
@@ -789,6 +804,9 @@ mod wheel_tests;
 // The clock of a glance, and what the drawer and the pill do with one.
 #[cfg(test)]
 mod glance_tests;
+// The order of the projects (`project_order`): a rank for each, and what ranks alike keeps the order it had.
+#[cfg(test)]
+mod order_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

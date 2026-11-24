@@ -35,6 +35,7 @@ appearance	-	Resize the window with the tab list
 appearance	-	Switch tabs with the wheel
 appearance	-	Bar when the list is away
 appearance	-	Model under Threads
+appearance	-	Project order
 appearance	-	Interface style
 appearance	-	Buttons
 appearance	-	Scheme editor
@@ -205,6 +206,7 @@ agents	agents	Helpers open
 agents	agents	Close finished helpers
 agents	agents	Let agents bring a tab to the front
 agents	agents	Custom instructions
+agents	agents	Commit and pull request asks
 agents	agents	Keep a checkpoint at each turn
 agents	agents	Checkpoint limits
 agents	agents	Search the words of Threads
@@ -220,6 +222,11 @@ agents	agents	While the agent works
 agents	agents	Send now on a waiting message
 agents	agents	Thread width
 agents	agents	Wrap long lines
+agents	agents	Thread text size
+agents	agents	Diff view
+agents	agents	Suggest next message
+agents	agents	Pin the message at the top
+agents	agents	Pin the to-dos at the top
 agents	agents	Carry on agents after a restart
 agents	agents	Ask before an old Thread
 agents	agents	Draw visuals in replies

@@ -366,6 +366,10 @@ pub(super) const SIDEBAR_TEXT_WORDS: &str =
     "sidebar text size font size titles tab list sessions rows bigger smaller larger small large system default points pt scale zoom accessibility readable";
 /// What the row says under its title: what it sizes, and what its first stop follows.
 pub(super) const SIDEBAR_TEXT_ABOUT: &str = tr_const!("Tab and session titles; System follows the system\u{2019}s sidebar size");
+/// What the row `Project order` says under its title (`project_order`), and what the search matches it against: the order that the projects stand in in the tab list, beside `Model under Threads`, for both are about the list.
+pub(super) const PROJECT_ORDER_ABOUT: &str = tr_const!("Which project the tab list shows first: by hand, last used or newest");
+pub(super) const PROJECT_ORDER_WORDS: &str =
+    "project order projects tab list sidebar sort sorted recent last used newest created oldest folder by hand drag heading first vertical tabs";
 
 /// The line under `Menu bar icon`, in the words of the system (`os_words::system_words`): the Mac's Option-click on the icon, which shows or hides the window at once (`statusbar.rs`),
 /// and on a PC, where the icon stands in the tray (`tray.rs`, `build300_win_long_tail_window_place`), what the icon does there. The page and the index of its search both read this, so
@@ -709,6 +713,14 @@ impl SettingsView {
             Pick::ListButtons,
             cx,
         );
+        // The order that the projects stand in in the tab list (`project_order`): by hand as it has always been, the project worked in last first, or the newest folder first.
+        let project_order = self.segments(
+            "project-order",
+            &[(tr!("By hand"), config::ProjectOrder::Hand), (tr!("Recent"), config::ProjectOrder::Recent), (tr!("Created"), config::ProjectOrder::Created)],
+            config.project_order,
+            Pick::ProjectOrder,
+            cx,
+        );
         // What a tab says of itself: one switch for each fact, saved as the list `tab_facts`.
         let shown = config.tab_facts;
         let details = div().flex().items_center().gap(px(controls::LG)).children(
@@ -807,6 +819,8 @@ impl SettingsView {
             self.row(tr!("Bar when the list is away"), chrome_away_words(config.tabs == config::TabsLayout::Vertical), CHROME_AWAY_WORDS, chrome_away),
             // The line under a Thread's name, in the tab list and in Sessions: after the rows about the list (`list_rows`).
             self.row(tr!("Model under Threads"), tr!(MODEL_ROWS_ABOUT), MODEL_ROWS_WORDS, model_rows),
+            // How the projects stand in that list: right after the row about what its rows say, for both are about the list (`project_order`).
+            self.row(tr!("Project order"), tr!(PROJECT_ORDER_ABOUT), PROJECT_ORDER_WORDS, project_order),
             // The order of the buttons at the head and at the foot of the list (`list_buttons`): after the rows about what the list shows and where it stands.
             self.row(tr!("Button order"), tr!(LIST_BUTTONS_ABOUT), LIST_BUTTONS_WORDS, list_buttons),
             // How big the text of the rows is (`sidebar_text_size`): after the rows about what the list shows and where it stands, so no row that a script clicks without scrolling moves.

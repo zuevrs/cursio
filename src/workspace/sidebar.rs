@@ -865,6 +865,29 @@ impl Workspace {
         self.sidebar_sections_counted(rows, narrowed, cx).0
     }
 
+    /// The sections with the projects of this computer in the order that the settings ask for (`project_order`): `hand` is the order the list has always had, and the other two stand the headings by a rank
+    /// (`project_ranks`). A heading holds its place under the pointer as a row does (`hold_still`): its rank is what it was when the pointer came onto the list, for as long as it is on it. A window of another computer's has no rank to give.
+    pub(super) fn order_projects(&self, rows: &[Row], sections: Vec<model::Section>) -> Vec<model::Section> {
+        if self.config.project_order == crate::config::ProjectOrder::Hand || self.machine.is_some() {
+            return sections;
+        }
+        let roots = Self::roots_of_rows(rows);
+        let refs: Vec<&Path> = roots.iter().map(PathBuf::as_path).collect();
+        let live: HashMap<&Path, u8> = refs.iter().copied().zip(self.project_ranks(&refs)).collect();
+        model::project_order(sections, |root| self.sidebar.hold.rank(&Self::heading_key(root), live.get(root).copied().unwrap_or(u8::MAX)))
+    }
+
+    /// The folders of the projects that the rows of this computer are in, once each in the order they come: what `project_order` ranks. The pinned rows are in the pinned group and are no project's.
+    pub(super) fn roots_of_rows(rows: &[Row]) -> Vec<PathBuf> {
+        let mut roots: Vec<PathBuf> = Vec::new();
+        for root in rows.iter().filter(|row| row.machine.is_none() && !row.pinned).filter_map(|row| row.project.as_ref()) {
+            if !roots.contains(root) {
+                roots.push(root.clone());
+            }
+        }
+        roots
+    }
+
     /// The same, and how many rows the fold of this computer's heading put away (`computers.rs`): none unless more than one computer is open and
     /// this one's heading is folded.
     pub(super) fn sidebar_sections_counted(&self, rows: &[Row], narrowed: bool, cx: &gpui_kit::App) -> (Vec<model::Section>, usize) {
@@ -882,6 +905,8 @@ impl Workspace {
     ) -> (Vec<model::Section>, usize) {
         // With the strip's scope on, the list that has its chip shows the tabs of that project only (`model::sections_in`): `narrowed` says this list has it.
         let sections = model::sections_in(self.strip_scope.as_deref().filter(|_| narrowed), rows, self.sidebar.activity, &[]);
+        // The projects in the order that the settings ask for (`project_order`), before the order of the eye: what stands alike there keeps this order.
+        let sections = self.order_projects(rows, sections);
         let sort = self.list_sort_now();
         let sections = if sort != crate::config::ListSort::Tabs {
             // The places are what the rows had when the pointer came onto the list while it is on it (`hold_still`), and what they have now otherwise.
@@ -1967,6 +1992,12 @@ impl Workspace {
                     .collect();
                 for (ix, chip) in machines.chips.iter().enumerate().filter(|(ix, _)| *ix != machines.active) {
                     ranks.extend(machines.tabs_of(chip.name.as_ref()).iter().map(|row| ((ix, row.tab), model::urgency(row))));
+                }
+                // The headings of the projects too, when the settings put the projects in an order (`project_order`): a project does not move under the pointer either.
+                if self.config.project_order != crate::config::ProjectOrder::Hand && self.machine.is_none() {
+                    let roots = Self::roots_of_rows(&rows);
+                    let refs: Vec<&Path> = roots.iter().map(PathBuf::as_path).collect();
+                    ranks.extend(refs.iter().map(|root| Self::heading_key(root)).zip(self.project_ranks(&refs)));
                 }
                 ranks
             });

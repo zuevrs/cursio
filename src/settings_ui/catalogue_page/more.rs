@@ -7,7 +7,7 @@
 
 use super::*;
 use crate::checkpoint::Limits;
-use crate::config::{HideCalls, QueueSendNow, SendWhileWorking, SendWith, SwitchCarries, ThreadCalls, ThreadSleep, ThreadWidth};
+use crate::config::{DiffView, HideCalls, QueueSendNow, SendWhileWorking, SendWith, SwitchCarries, ThreadCalls, ThreadSleep, ThreadText, ThreadWidth};
 use crate::config::project::{Key, View};
 use crate::keymap::live::chord_or;
 
@@ -72,6 +72,28 @@ pub(in crate::settings_ui) const WRAP_CODE: &str = tr_const!("Wrap long lines");
 pub(in crate::settings_ui) const WRAP_CODE_ABOUT: &str =
     tr_const!("Long lines of code, of a diff and of what a command printed wrap to the next line. Off: a block of code scrolls along and the others are cut.");
 pub(in crate::settings_ui) const WRAP_CODE_WORDS: &str = "wrap long lines code block diff diffs scroll sideways horizontal cut truncate printed output command text";
+/// How big the agent's words are in a Thread, apart from the size of the window (`thread_text`): the row stands after the rows about how the lines of a Thread are set.
+pub(in crate::settings_ui) const THREAD_TEXT: &str = tr_const!("Thread text size");
+pub(in crate::settings_ui) const THREAD_TEXT_ABOUT: &str = tr_const!("How big the agent's words are in a Thread, apart from the size of the window. Your messages, code and the field keep their size.");
+pub(in crate::settings_ui) const THREAD_TEXT_WORDS: &str = "thread text size font bigger larger smaller small large normal zoom reading words answer reply prose type letters accessibility";
+/// How a change shows its two versions (`diff_view`): the row stands after the rows about how a Thread sets its lines, whose last words are about a diff too. The pane of the changes has a switch
+/// for the same key; a press on either is written to the file and the other follows.
+pub(in crate::settings_ui) const DIFF_VIEW: &str = tr_const!("Diff view");
+pub(in crate::settings_ui) const DIFF_VIEW_ABOUT: &str = tr_const!("Unified: the old and the new lines one under the other. Split: side by side.");
+pub(in crate::settings_ui) const DIFF_VIEW_WORDS: &str = "diff view unified split side by side one under the other changes change patch hunk compare versions old new lines files review";
+/// Whether the empty field of a Thread offers the grey prediction of the next message (`suggest_next`): a switch that stands after `Diff view`, with the rows about what a Thread shows and how.
+pub(in crate::settings_ui) const SUGGEST_NEXT: &str = tr_const!("Suggest next message");
+pub(in crate::settings_ui) const SUGGEST_NEXT_ABOUT: &str =
+    tr_const!("When a turn ends, the empty field shows in grey what the agent thinks you write next. Tab takes it. Off: the field stays empty.");
+pub(in crate::settings_ui) const SUGGEST_NEXT_WORDS: &str =
+    "suggest suggestion suggestions next message prediction predict ghost grey gray text autocomplete complete tab field follow up thread chat";
+/// Which of the two cards at the top of a Thread are drawn while an answer is read (`sticky_prompt`, `sticky_todos`): two switches that stand after `Suggest next message`, one for each card.
+pub(in crate::settings_ui) const STICKY_PROMPT: &str = tr_const!("Pin the message at the top");
+pub(in crate::settings_ui) const STICKY_PROMPT_ABOUT: &str = tr_const!("While you read an answer, a card at the top of the Thread shows the message it answers. Off: no card.");
+pub(in crate::settings_ui) const STICKY_PROMPT_WORDS: &str = "pin pinned sticky message question card top header thread chat answer reading scroll stays";
+pub(in crate::settings_ui) const STICKY_TODOS: &str = tr_const!("Pin the to-dos at the top");
+pub(in crate::settings_ui) const STICKY_TODOS_ABOUT: &str = tr_const!("The agent's list of to-dos stays at the top of the Thread, under the message, while you read. Off: the list is left out.");
+pub(in crate::settings_ui) const STICKY_TODOS_WORDS: &str = "pin pinned sticky todos to-dos tasks plan list drawer card top header thread chat progress checklist stays";
 /// The row of the search of what was said in the Threads (find anything): the one search finds a message by its words, out of an index that is
 /// one file in Cursio's data folder. The row says who can read it, that it stays here and what off does (his A1013d: not what the search finds, which the title says, and not where the file lies).
 pub(in crate::settings_ui) const SEARCH_THREADS: &str = "Search the words of Threads";
@@ -137,6 +159,8 @@ pub(in crate::settings_ui) fn more_is_set(config: &Config) -> bool {
         || config.agents_name_tabs != start.agents_name_tabs
         || config.remote_control != start.remote_control
         || !config.custom_instructions_text().is_empty()
+        || config.prompts.get("git_commit").is_some()
+        || config.prompts.get("git_pull_request").is_some()
         || crate::hint::Line::SWITCHED.into_iter().any(|line| config.tells(line) != start.tells(line))
         || config.checkpoints_in_chats() != start.checkpoints_in_chats()
         || config.search_threads() != start.search_threads()
@@ -151,6 +175,11 @@ pub(in crate::settings_ui) fn more_is_set(config: &Config) -> bool {
         || config.queue_send_now() != start.queue_send_now()
         || config.thread_width() != start.thread_width()
         || config.wrap_code() != start.wrap_code()
+        || config.thread_text() != start.thread_text()
+        || config.diff_view != start.diff_view
+        || config.suggest_next() != start.suggest_next()
+        || config.sticky_prompt() != start.sticky_prompt()
+        || config.sticky_todos() != start.sticky_todos()
         || config.retry_failed_turns() != start.retry_failed_turns()
         || config.thread_sleep() != start.thread_sleep()
         || config.resume_agents() != start.resume_agents()
@@ -187,6 +216,12 @@ impl SettingsView {
             label: tr!(crate::settings_ui::instructions_row::CUSTOM_INSTRUCTIONS),
             words: crate::settings_ui::instructions_row::CUSTOM_INSTRUCTIONS_WORDS,
             body: self.custom_instructions_block(window, cx).into_any_element(),
+        });
+        // The words of the two asks of the Changes view that are put on the agent's line (`[prompts]`), in the person's own words: after the instructions, which are the same kind of text.
+        inside.push(Item::Block {
+            label: tr!(crate::settings_ui::ask_words::ASK_WORDS),
+            words: crate::settings_ui::ask_words::ASK_WORDS_WORDS,
+            body: self.ask_words_block(window, cx).into_any_element(),
         });
         inside.extend(rows_of(self.checkpoint_items(cx)));
         // The words said in the Threads, which the one search finds a message by: an index on the disk, kept apart from the checkpoints' above.
@@ -272,6 +307,32 @@ impl SettingsView {
         inside.push(self.row(tr!(THREAD_WIDTH), tr!(THREAD_WIDTH_ABOUT), THREAD_WIDTH_WORDS, thread_width));
         let wrap_code = self.switch("settings-wrap-code", config.wrap_code(), Pick::WrapCode, cx);
         inside.push(self.row(tr!(WRAP_CODE), tr!(WRAP_CODE_ABOUT), WRAP_CODE_WORDS, wrap_code));
+        // How big the agent's words are, apart from the window: beside the rows about how the lines of a Thread are set.
+        let thread_text = self.segments(
+            "settings-thread-text",
+            &[(tr!("Small"), ThreadText::Small), (tr!("Normal"), ThreadText::Normal), (tr!("Large"), ThreadText::Large)],
+            config.thread_text(),
+            Pick::ThreadText,
+            cx,
+        );
+        inside.push(self.row(tr!(THREAD_TEXT), tr!(THREAD_TEXT_ABOUT), THREAD_TEXT_WORDS, thread_text));
+        // How a change shows its two versions: the key the pane of the changes has its own switch for, after the rows about the lines of code.
+        let diff_view = self.segments(
+            "settings-diff-view",
+            &[(tr!("Unified"), DiffView::Unified), (tr!("Split"), DiffView::Split)],
+            config.diff_view,
+            Pick::DiffView,
+            cx,
+        );
+        inside.push(self.row(tr!(DIFF_VIEW), tr!(DIFF_VIEW_ABOUT), DIFF_VIEW_WORDS, diff_view));
+        // What the field of a Thread offers when it is empty: the agent's guess of the next message, in grey.
+        let suggest_next = self.switch("settings-suggest-next", config.suggest_next(), Pick::SuggestNext, cx);
+        inside.push(self.row(tr!(SUGGEST_NEXT), tr!(SUGGEST_NEXT_ABOUT), SUGGEST_NEXT_WORDS, suggest_next));
+        // The two cards that stick to the top of a Thread while an answer is read: the message it answers, and the agent's to-dos under it.
+        let sticky_prompt = self.switch("settings-sticky-prompt", config.sticky_prompt(), Pick::StickyPrompt, cx);
+        inside.push(self.row(tr!(STICKY_PROMPT), tr!(STICKY_PROMPT_ABOUT), STICKY_PROMPT_WORDS, sticky_prompt));
+        let sticky_todos = self.switch("settings-sticky-todos", config.sticky_todos(), Pick::StickyTodos, cx);
+        inside.push(self.row(tr!(STICKY_TODOS), tr!(STICKY_TODOS_ABOUT), STICKY_TODOS_WORDS, sticky_todos));
         let resume_agents = self.switch("resume-agents", config.resume_agents(), Pick::ResumeAgents, cx);
         inside.push(self.row(RESUME_AGENTS, RESUME_AGENTS_ABOUT, RESUME_AGENTS_WORDS, resume_agents));
         let ask_cold = self.switch("ask-cold-resume", config.ask_before_cold_resume, Pick::AskBeforeColdResume, cx);

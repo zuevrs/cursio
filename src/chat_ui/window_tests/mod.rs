@@ -773,3 +773,9 @@ mod edit_session;
 mod dictation_bar;
 // The pencil on a thumbnail of the field asks for the sheet of the picture for drawing on it, and the copy takes the picture's place (b3284).
 mod picture_markup;
+// The switch for the grey prediction of what is written next (`suggest_next`): a Thread made under a file that turns it off has none in its field, no quiet Tab key, and a Tab that puts nothing in.
+mod suggest_switch;
+// Which cards stand over the top of a Thread (`sticky_prompt`, `sticky_todos`): the card of the message that the Thread is at, and the drawer of the to-dos; a file that turns one off has none of it.
+mod top_cards;
+// The size of the words of a Thread apart from the window (`thread_text`): the agent's words a step smaller or larger, their rows as tall as the words are.
+mod text_size;

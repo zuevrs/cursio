@@ -682,6 +682,15 @@ impl Workspace {
             }
             cx.notify();
         }
+        if new.thread_text() != old.thread_text() {
+            // Every open Thread sets the agent's words a step smaller or larger and measures its rows again, with no restart.
+            let step = new.thread_text();
+            for pane in self.panes.values() {
+                if let Some(chat) = &pane.chat {
+                    chat.update(cx, |chat, cx| chat.set_thread_text(step, cx));
+                }
+            }
+        }
         if new.send_with() != old.send_with() || new.send_while_working() != old.send_while_working() {
             // Every open Thread says its keys as the rows say and a press does as they say, with no restart.
             let (with, at_work) = (new.send_with(), new.send_while_working());
@@ -706,6 +715,24 @@ impl Workspace {
             for pane in self.panes.values() {
                 if let Some(chat) = &pane.chat {
                     chat.update(cx, |chat, cx| chat.set_draws_visuals(on, cx));
+                }
+            }
+        }
+        if new.suggest_next() != old.suggest_next() {
+            // The empty field of an open Thread offers the prediction of the next message, or does not, as the switch says, with no restart.
+            let on = new.suggest_next();
+            for pane in self.panes.values() {
+                if let Some(chat) = &pane.chat {
+                    chat.update(cx, |chat, cx| chat.set_suggest_next(on, cx));
+                }
+            }
+        }
+        if (new.sticky_prompt(), new.sticky_todos()) != (old.sticky_prompt(), old.sticky_todos()) {
+            // The two cards at the top of an open Thread are drawn or left out as the switches say, with no restart.
+            let (prompt, todos) = (new.sticky_prompt(), new.sticky_todos());
+            for pane in self.panes.values() {
+                if let Some(chat) = &pane.chat {
+                    chat.update(cx, |chat, cx| chat.set_sticky_cards(prompt, todos, cx));
                 }
             }
         }
@@ -959,5 +986,124 @@ mod tests {
         let unsaid = Config { new_page: None, ..off.clone() };
         cx.update(|cx| workspace.update(cx, |ws, cx| ws.apply_config(&unsaid, cx)));
         assert!(gives_pages(cx, &workspace), "a file that says nothing is the same as on");
+    }
+
+    /// Whether the Thread of the pane offers the grey prediction of the next message (`ChatView::set_suggest_next`).
+    fn suggests_next(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> bool {
+        cx.update(|cx| workspace.read(cx).panes[&THREAD].chat.as_ref().expect("the pane has a Thread").read(cx).suggests_next())
+    }
+
+    #[gpui_kit::test]
+    fn the_switch_for_the_next_message_reaches_a_thread_that_is_open_and_no_other_setting_touches_it(cx: &mut TestAppContext) {
+        let (_guard, _handle, workspace) = window(cx, |window, cx| {
+            let mut ws = quiet_workspace(window, cx);
+            tab_of(&mut ws, &[THREAD], "thread", window, cx);
+            ws
+        });
+        // What a program that began a conversation would have told: the pane shows a Thread (its own session, so that no other test reads it).
+        cx.update(|cx| {
+            let terminal = workspace.read(cx).panes[&THREAD].terminal.clone();
+            let hello = crate::chat::Event::Hello { who: "omp".into(), cwd: format!("/w/{THREAD}"), ready: true, session: Some(format!("suggest-switch-test-{THREAD}")) };
+            terminal.update(cx, |terminal, cx| terminal.hears(&[crate::chat::Event::Reset, hello], cx));
+        });
+        cx.run_until_parked();
+        assert!(cx.update(|cx| workspace.read(cx).panes[&THREAD].shows_chat()), "the pane shows a Thread");
+        assert!(suggests_next(cx, &workspace), "a Thread offers the prediction unless the file says it does not");
+        let start = cx.update(|cx| workspace.read(cx).config.clone());
+        // The switch is turned off in the settings: the Thread that is open takes it up, with no restart.
+        let off = Config { suggest_next: Some(false), ..start.clone() };
+        cx.update(|cx| workspace.update(cx, |ws, cx| ws.apply_config(&off, cx)));
+        assert!(!suggests_next(cx, &workspace), "the open Thread took the switch");
+        // Another setting that is saved says nothing of the prediction: the Thread stays as the switch left it.
+        let other = Config { show_thoughts: Some(false), ..off.clone() };
+        cx.update(|cx| workspace.update(cx, |ws, cx| ws.apply_config(&other, cx)));
+        assert!(!suggests_next(cx, &workspace), "a save of another switch did not put the prediction back");
+        // The file says it is on, in as many words, or says nothing: the same.
+        let on = Config { suggest_next: Some(true), ..other.clone() };
+        cx.update(|cx| workspace.update(cx, |ws, cx| ws.apply_config(&on, cx)));
+        assert!(suggests_next(cx, &workspace), "the open Thread took the switch back");
+        let unsaid = Config { suggest_next: None, ..off.clone() };
+        cx.update(|cx| workspace.update(cx, |ws, cx| ws.apply_config(&unsaid, cx)));
+        assert!(suggests_next(cx, &workspace), "a file that says nothing is the same as on");
+    }
+
+    /// Whether the card of the message and the drawer of the to-dos stick to the top of the Thread of the pane (`ChatView::set_sticky_cards`).
+    fn sticks(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> (bool, bool) {
+        cx.update(|cx| workspace.read(cx).panes[&THREAD].chat.as_ref().expect("the pane has a Thread").read(cx).sticks())
+    }
+
+    #[gpui_kit::test]
+    fn the_switches_for_the_cards_at_the_top_reach_a_thread_that_is_open_and_no_other_setting_touches_them(cx: &mut TestAppContext) {
+        let (_guard, _handle, workspace) = window(cx, |window, cx| {
+            let mut ws = quiet_workspace(window, cx);
+            tab_of(&mut ws, &[THREAD], "thread", window, cx);
+            ws
+        });
+        // What a program that began a conversation would have told: the pane shows a Thread (its own session, so that no other test reads it).
+        cx.update(|cx| {
+            let terminal = workspace.read(cx).panes[&THREAD].terminal.clone();
+            let hello = crate::chat::Event::Hello { who: "omp".into(), cwd: format!("/w/{THREAD}"), ready: true, session: Some(format!("sticky-cards-test-{THREAD}")) };
+            terminal.update(cx, |terminal, cx| terminal.hears(&[crate::chat::Event::Reset, hello], cx));
+        });
+        cx.run_until_parked();
+        assert!(cx.update(|cx| workspace.read(cx).panes[&THREAD].shows_chat()), "the pane shows a Thread");
+        assert_eq!(sticks(cx, &workspace), (true, true), "a Thread has both cards unless the file says it does not");
+        let start = cx.update(|cx| workspace.read(cx).config.clone());
+        // The first switch is turned off in the settings: the Thread that is open takes it up, with no restart, and the other card is as it was.
+        let no_message = Config { sticky_prompt: Some(false), ..start.clone() };
+        cx.update(|cx| workspace.update(cx, |ws, cx| ws.apply_config(&no_message, cx)));
+        assert_eq!(sticks(cx, &workspace), (false, true), "the open Thread took the first switch and left the other as it was");
+        let no_todos = Config { sticky_todos: Some(false), ..no_message.clone() };
+        cx.update(|cx| workspace.update(cx, |ws, cx| ws.apply_config(&no_todos, cx)));
+        assert_eq!(sticks(cx, &workspace), (false, false), "and then the second");
+        // Another setting that is saved says nothing of the cards: the Thread stays as the switches left it.
+        let other = Config { show_thoughts: Some(false), ..no_todos.clone() };
+        cx.update(|cx| workspace.update(cx, |ws, cx| ws.apply_config(&other, cx)));
+        assert_eq!(sticks(cx, &workspace), (false, false), "a save of another switch did not put the cards back");
+        // The file says they are on, in as many words, or says nothing: the same.
+        let on = Config { sticky_prompt: Some(true), sticky_todos: Some(true), ..other.clone() };
+        cx.update(|cx| workspace.update(cx, |ws, cx| ws.apply_config(&on, cx)));
+        assert_eq!(sticks(cx, &workspace), (true, true), "the open Thread took both back");
+        let unsaid = Config { sticky_prompt: None, sticky_todos: None, ..no_todos.clone() };
+        cx.update(|cx| workspace.update(cx, |ws, cx| ws.apply_config(&unsaid, cx)));
+        assert_eq!(sticks(cx, &workspace), (true, true), "a file that says nothing is the same as on");
+    }
+
+    /// The step of the size of the agent's words in the Thread of the pane (`ChatView::set_thread_text`).
+    fn text_step(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> crate::config::ThreadText {
+        cx.update(|cx| workspace.read(cx).panes[&THREAD].chat.as_ref().expect("the pane has a Thread").read(cx).text_step())
+    }
+
+    #[gpui_kit::test]
+    fn the_step_of_the_text_reaches_a_thread_that_is_open_and_no_other_setting_touches_it(cx: &mut TestAppContext) {
+        use crate::config::ThreadText;
+        let (_guard, _handle, workspace) = window(cx, |window, cx| {
+            let mut ws = quiet_workspace(window, cx);
+            tab_of(&mut ws, &[THREAD], "thread", window, cx);
+            ws
+        });
+        // What a program that began a conversation would have told: the pane shows a Thread (its own session, so that no other test reads it).
+        cx.update(|cx| {
+            let terminal = workspace.read(cx).panes[&THREAD].terminal.clone();
+            let hello = crate::chat::Event::Hello { who: "omp".into(), cwd: format!("/w/{THREAD}"), ready: true, session: Some(format!("thread-text-test-{THREAD}")) };
+            terminal.update(cx, |terminal, cx| terminal.hears(&[crate::chat::Event::Reset, hello], cx));
+        });
+        cx.run_until_parked();
+        assert!(cx.update(|cx| workspace.read(cx).panes[&THREAD].shows_chat()), "the pane shows a Thread");
+        assert_eq!(text_step(cx, &workspace), ThreadText::Normal, "a Thread has the size it always had unless the file says another");
+        let start = cx.update(|cx| workspace.read(cx).config.clone());
+        let large = Config { thread_text: Some(ThreadText::Large), ..start.clone() };
+        cx.update(|cx| workspace.update(cx, |ws, cx| ws.apply_config(&large, cx)));
+        assert_eq!(text_step(cx, &workspace), ThreadText::Large, "the open Thread took the step");
+        // Another setting that is saved says nothing of the size: the Thread stays as the row left it.
+        let other = Config { show_thoughts: Some(false), ..large.clone() };
+        cx.update(|cx| workspace.update(cx, |ws, cx| ws.apply_config(&other, cx)));
+        assert_eq!(text_step(cx, &workspace), ThreadText::Large, "a save of another switch did not put the size back");
+        let small = Config { thread_text: Some(ThreadText::Small), ..other.clone() };
+        cx.update(|cx| workspace.update(cx, |ws, cx| ws.apply_config(&small, cx)));
+        assert_eq!(text_step(cx, &workspace), ThreadText::Small);
+        let unsaid = Config { thread_text: None, ..small.clone() };
+        cx.update(|cx| workspace.update(cx, |ws, cx| ws.apply_config(&unsaid, cx)));
+        assert_eq!(text_step(cx, &workspace), ThreadText::Normal, "a file that says nothing is Normal");
     }
 }

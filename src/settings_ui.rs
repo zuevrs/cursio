@@ -117,6 +117,8 @@ mod computer_looks_rows;
 mod send_words_row;
 // The block `Custom instructions` in the fold `More` of the Agents page: one text that every agent is told (`custom_instructions`, b2751).
 mod instructions_row;
+// The block `Commit and pull request asks` in the fold `More` of the Agents page: the words of the two asks of the Changes view (`[prompts]`: `git_commit`, `git_pull_request`).
+mod ask_words;
 mod pane_rows;
 mod new_tab_row;
 mod notify_grid;
@@ -1195,6 +1197,8 @@ pub struct SettingsView {
     /// The text area of the block `Custom instructions` of the fold `More` on the Agents page (`instructions_row.rs`, the key `custom_instructions`), and what listens to it.
     instructions: Entity<gpui_kit::component::input::TextareaState>,
     _instructions_listening: Subscription,
+    /// The two text areas of the block `Commit and pull request asks` of the same fold (`ask_words.rs`, the keys `git_commit` and `git_pull_request` of `[prompts]`), and what listens to them.
+    asks: ask_words::Asks,
     /// The editor that a door to the editor started last, as the window that opened the settings knows it (`set_last_editor`): the Editor row says
     /// that Auto takes it first (`editor_row.rs`).
     last_editor: Option<crate::editor::Editor>,
@@ -1240,6 +1244,7 @@ impl SettingsView {
             field
         });
         let (instructions, instructions_listening) = instructions_row::new_field(config, window, cx);
+        let asks = ask_words::Asks::new(config, window, cx);
         let library = library_page::LibraryPage::new(theme, window, cx);
         let customize = customize::CustomizePage::new(theme, window, cx);
         let catalogue = catalogue_page::CataloguePage::new(config, theme, window, cx);
@@ -1376,6 +1381,7 @@ impl SettingsView {
             send_words,
             instructions,
             _instructions_listening: instructions_listening,
+            asks,
             last_editor: None,
             editor_more: false,
         };
@@ -2658,6 +2664,7 @@ impl SettingsView {
         let in_keys_filter = self.keys_filter.read(cx).focus.is_focused(window);
         let in_send_words = self.send_words.read(cx).focus.is_focused(window);
         let in_instructions = self.in_custom_instructions(window, cx);
+        let in_asks = self.in_ask_words(window, cx);
         let in_fallback = self.fallback.read(cx).focus.is_focused(window);
         let in_root = self.root_field.read(cx).focus.is_focused(window);
         let in_selection = self.selection.has_keyboard(window, cx);
@@ -2666,7 +2673,7 @@ impl SettingsView {
         let in_customize = self.customize_has_keyboard(window, cx);
         let in_catalogue = self.catalogue_has_keyboard(window, cx);
         let in_schedule = self.schedule_has_keyboard(window, cx);
-        let in_field = in_program || in_name || in_command || in_machine || in_host || in_search || in_history || in_terminal_command || in_this_mac_name || in_worktree_commands || in_send_words || in_instructions || in_root || in_fallback
+        let in_field = in_program || in_name || in_command || in_machine || in_host || in_search || in_history || in_terminal_command || in_this_mac_name || in_worktree_commands || in_send_words || in_instructions || in_asks || in_root || in_fallback
             || in_keys_filter
             || in_selection
             || in_fields
@@ -2709,7 +2716,7 @@ impl SettingsView {
                 } else if in_keys_filter && !self.keys_filter.read(cx).text().is_empty() {
                     // The filter is emptied first: the whole list is back, and the keyboard stays in the box. An empty one is as the box of the search is: Escape is the settings' own.
                     self.keys_filter.update(cx, |field, cx| field.clear(window, cx));
-                } else if escape_defocuses_field(in_history || in_terminal_command || in_this_mac_name || in_worktree_commands || in_send_words || in_instructions, in_fallback || in_selection || in_fields) {
+                } else if escape_defocuses_field(in_history || in_terminal_command || in_this_mac_name || in_worktree_commands || in_send_words || in_instructions || in_asks, in_fallback || in_selection || in_fields) {
                     window.focus(&self.focus, cx);
                 } else if in_library && self.library_escape(window, cx) {
                     // The field of the library's form was emptied.
@@ -4561,6 +4568,8 @@ impl SettingsView {
                     None,
                 ),
                 (tr!("Model under Threads"), tr!(terminal_page::MODEL_ROWS_ABOUT).to_string(), terminal_page::MODEL_ROWS_WORDS, None),
+                // The row `Project order` stands right after `Model under Threads` (the page's order, `terminal_page.rs`).
+                (tr!("Project order"), tr!(terminal_page::PROJECT_ORDER_ABOUT).to_string(), terminal_page::PROJECT_ORDER_WORDS, None),
                 // The row after `Model under Threads` (the page's order, `terminal_page.rs`).
                 (tr!("Button order"), tr!(terminal_page::LIST_BUTTONS_ABOUT).to_string(), terminal_page::LIST_BUTTONS_WORDS, None),
                 // The last row of the card (b3485; the page's order, `terminal_page.rs`): a search for what a person who wants bigger or smaller titles would type finds it.
@@ -4997,6 +5006,7 @@ impl SettingsView {
                         more,
                     ),
                     (tr!(instructions_row::CUSTOM_INSTRUCTIONS), String::new(), instructions_row::CUSTOM_INSTRUCTIONS_WORDS, more),
+                    (tr!(ask_words::ASK_WORDS), String::new(), ask_words::ASK_WORDS_WORDS, more),
                     (
                         tr!("Keep a checkpoint at each turn"),
                         checkpoints_page::CHECKPOINTS_ABOUT.to_string(),
@@ -5022,6 +5032,11 @@ impl SettingsView {
                     (tr!(catalogue_page::more::QUEUE_SEND_NOW), tr!(catalogue_page::more::QUEUE_SEND_NOW_ABOUT).to_string(), catalogue_page::more::QUEUE_SEND_NOW_WORDS, more),
                     (tr!(catalogue_page::more::THREAD_WIDTH), tr!(catalogue_page::more::THREAD_WIDTH_ABOUT).to_string(), catalogue_page::more::THREAD_WIDTH_WORDS, more),
                     (tr!(catalogue_page::more::WRAP_CODE), tr!(catalogue_page::more::WRAP_CODE_ABOUT).to_string(), catalogue_page::more::WRAP_CODE_WORDS, more),
+                    (tr!(catalogue_page::more::THREAD_TEXT), tr!(catalogue_page::more::THREAD_TEXT_ABOUT).to_string(), catalogue_page::more::THREAD_TEXT_WORDS, more),
+                    (tr!(catalogue_page::more::DIFF_VIEW), tr!(catalogue_page::more::DIFF_VIEW_ABOUT).to_string(), catalogue_page::more::DIFF_VIEW_WORDS, more),
+                    (tr!(catalogue_page::more::SUGGEST_NEXT), tr!(catalogue_page::more::SUGGEST_NEXT_ABOUT).to_string(), catalogue_page::more::SUGGEST_NEXT_WORDS, more),
+                    (tr!(catalogue_page::more::STICKY_PROMPT), tr!(catalogue_page::more::STICKY_PROMPT_ABOUT).to_string(), catalogue_page::more::STICKY_PROMPT_WORDS, more),
+                    (tr!(catalogue_page::more::STICKY_TODOS), tr!(catalogue_page::more::STICKY_TODOS_ABOUT).to_string(), catalogue_page::more::STICKY_TODOS_WORDS, more),
                     (catalogue_page::more::RESUME_AGENTS, catalogue_page::more::RESUME_AGENTS_ABOUT.to_string(), catalogue_page::more::RESUME_AGENTS_WORDS, more),
                     (catalogue_page::more::ASK_COLD, catalogue_page::more::ASK_COLD_ABOUT.to_string(), catalogue_page::more::ASK_COLD_WORDS, more),
                     (tr!(catalogue_page::more::OFFER_COMPACT), tr!(catalogue_page::more::OFFER_COMPACT_ABOUT).to_string(), catalogue_page::more::OFFER_COMPACT_WORDS, more),
