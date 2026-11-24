@@ -171,7 +171,8 @@ fn a_pane_that_closes_hands_the_line_on_from_where_it_was(cx: &mut TestAppContex
     assert_ne!(kept, 2);
     let now = line_at(cx, handle, &view, kept, FocusBorderStrength::Normal);
     assert!(near(at, gone), "the line begins at the closed pane's place and goes to the one that is left: {at:?} ({gone:?} to {now:?})");
-    pass(cx, Duration::from_millis(400));
+    // The pane that is left takes the room of the closed one on a spring of about half a second (b3449), and its head is read where it stands when that is over.
+    pass(cx, Duration::from_millis(1000));
     let (at, last) = (lines(cx, handle)["pane-focus-line"], line_at(cx, handle, &view, kept, FocusBorderStrength::Normal));
     assert!(near(at, last), "and it is at the pane that is left: {at:?} against {last:?}");
 }

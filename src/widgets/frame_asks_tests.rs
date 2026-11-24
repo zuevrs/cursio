@@ -518,10 +518,10 @@ const ROWS: &[Row] = &[
     Row {
         file: "src/workspace/split_motion.rs",
         calls: 1,
-        what: "the panes slide when a split is made or a pane closed (about 0.2 s)",
+        what: "a new pane comes in and the panes beside it glide on a spring, and a closed pane goes out while its neighbours glide into its room (about half a second)",
         when: When::Moving,
         rate: Rate::Refresh,
-        reason: "`asks_for_frame` is false when no slide is on its way and with a stepped clock; a window with panes that stand asks nothing",
+        reason: "`asks_for_frame` is false when no box is on its way and with a stepped clock; a window with panes that stand asks nothing",
     },
     Row {
         file: "src/workspace/tab_bounce.rs",

@@ -159,6 +159,11 @@ fn a_size_that_was_dragged_is_kept_through_a_change_of_focus_and_a_pane_that_clo
     let (_guard, handle, view) = open(cx, true, &[A]);
     split(cx, handle, &view, Axis::Columns);
     split(cx, handle, &view, Axis::Columns);
+    // A pane that came in is whole when its spring is over, about half a second on: a click on its head before that lands on the edge that its box cuts (b3449).
+    let spring = std::time::Duration::from_millis(1000);
+    cx.executor().advance_clock(spring);
+    crate::widgets::advance_clock(spring);
+    cx.run_until_parked();
     // The first divider is taken a good way to the right with the pointer's own events.
     let from = divider(cx, &view);
     press(cx, handle, from);

@@ -59,6 +59,10 @@ pub const NATURAL: Spring = Spring::new(85.0, 15.5);
 pub const POP: Spring = Spring::new(520.0, 26.0);
 /// A thing that only changes its strength: an opacity, a wash. Quick and calm, under one per cent past the end.
 pub const FADE: Spring = Spring::new(420.0, 36.0);
+/// A pane that comes in, and the panes that give way to it or take the room of one that went (`workspace::split_motion`): the spring of Rex Beta's
+/// panes, a stiffness of 340 and a damping of 28.95 at the table's speed. It runs about 2 per cent past its end and comes back, and is over in about
+/// half a second.
+pub const PANE: Spring = Spring::new(85.0, 14.475);
 
 impl Spring {
     pub const fn new(stiffness: f32, damping: f32) -> Spring {

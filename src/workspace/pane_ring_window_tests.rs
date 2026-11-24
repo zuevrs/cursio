@@ -361,7 +361,7 @@ fn the_ring_of_a_pane_in_a_split_that_moves_goes_with_its_box_and_is_the_pane_wh
     let ring = the_ring(&rings(cx, handle), C);
     assert!(near(ring, moving), "half way the ring is on the box: {ring:?} {moving:?}");
     assert!(ring[2] > before[2] + 1.0, "and the box has grown: {ring:?} from {before:?}");
-    pass(cx, 150);
+    pass(cx, 1000);
     let after = the_ring(&rings(cx, handle), C);
     assert!(near(after, as_rect(place(cx, &view, C))), "when it is over the ring is on the pane: {after:?}");
     assert_eq!(shape_of(&looks(cx, handle), C).drawn, 1.0, "and it did not draw itself again on the way");
@@ -404,7 +404,7 @@ fn a_zoom_that_is_drawn_late_is_timed_by_the_motion_clock_and_never_by_the_wall(
     assert!(!has_ring(&rings(cx, handle), B), "the first frame after the zoom is put back: the pane waits");
     // A machine that is slow, or a process that is cold, draws the next frame late: more than the zoom's whole time goes by on the wall and not
     // a moment on the motion clock, so the zoom is still on and the pane still waits.
-    std::thread::sleep(super::zoom::ZOOM_TIME + Duration::from_millis(60));
+    std::thread::sleep(Duration::from_millis(280));
     let late = rings(cx, handle);
     assert!(!has_ring(&late, B), "the motion clock has not moved, so the zoom has not gone on: {late:?}");
     pass(cx, 400);
