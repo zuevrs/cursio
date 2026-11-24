@@ -3054,6 +3054,28 @@ impl ListButtons {
     }
 }
 
+/// The order that the projects stand in in the list of the vertical tabs, as `project_order` says it: `hand` is the order the list has always had (the projects in the order of their first tab, which a drag of a
+/// heading changes), `recent` puts the project that was worked in last first, and `created` the project whose folder is the newest. The default is `hand`, so a file that does not say it has the list as it was.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ProjectOrder {
+    #[default]
+    Hand,
+    Recent,
+    Created,
+}
+
+impl ProjectOrder {
+    /// The word the file has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            ProjectOrder::Hand => "hand",
+            ProjectOrder::Recent => "recent",
+            ProjectOrder::Created => "created",
+        }
+    }
+}
+
 /// Which edge of the screen the rail is on.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -3556,6 +3578,28 @@ impl ThreadWidth {
             ThreadWidth::Narrow => "narrow",
             ThreadWidth::Normal => "normal",
             ThreadWidth::Wide => "wide",
+        }
+    }
+}
+
+/// How big the agent's words are in a Thread, apart from the size of the window (`thread_text`): `small` (a step under), `normal` (15 points, the size it has always had) or `large` (a step over).
+/// Only the agent's own words are set by it: the messages of the person, the code, the rows of work and the field keep their size.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ThreadText {
+    Small,
+    #[default]
+    Normal,
+    Large,
+}
+
+impl ThreadText {
+    /// The word that the file has for it (`thread_text = "large"`), as the settings row writes it.
+    pub fn word(self) -> &'static str {
+        match self {
+            ThreadText::Small => "small",
+            ThreadText::Normal => "normal",
+            ThreadText::Large => "large",
         }
     }
 }
@@ -4558,6 +4602,15 @@ pub fn instructions_of(text: &str) -> String {
 pub const SIDEBAR_TEXT_LEAST: u32 = 11;
 pub const SIDEBAR_TEXT_MOST: u32 = 15;
 
+/// The most letters (`char`s) that the words of one of the two asks of the Changes view may hold when the Settings write them (`Pick::CommitAsk`, `Pick::PullRequestAsk`): a sentence for the line of an
+/// agent, which a person reads before it is sent, and not a document. What a file says by hand is read as it is (`PromptsConfig`).
+pub const ASK_WORDS_MOST: usize = 1_000;
+
+/// `text` as the words of an ask: without the spaces at its two ends, and cut at the last whole letter within `ASK_WORDS_MOST` (`graphemes::head`). Nothing but spaces is no words: it is empty.
+pub fn ask_words_of(text: &str) -> String {
+    crate::graphemes::head(text.trim(), ASK_WORDS_MOST).trim_end().to_string()
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Config {
@@ -4766,6 +4819,18 @@ pub struct Config {
     /// Whether long lines of code, of a diff and of what a command printed wrap to the next line, which they do not unless this says `true` (a block of code scrolls
     /// along and the other lines are cut). Read it through `wrap_code()`; the file's own word is kept so that a default is not written out.
     pub wrap_code: Option<bool>,
+    /// How big the agent's words are in a Thread, apart from the window: `small`, `normal` (not said: 15 points, as it has always been) or `large`. Read it through `thread_text()`; the file's
+    /// own word is kept so that a default is not written out.
+    pub thread_text: Option<ThreadText>,
+    /// Whether the empty field of a Thread that is at rest offers the grey prediction of the next message, which the agent gives after a turn (`Tab` takes it): it does, unless this says
+    /// `false`. Read it through `suggest_next()`; the file's own word is kept so that a default is not written out.
+    pub suggest_next: Option<bool>,
+    /// Whether the card with the message that an answer is for sticks to the top of a Thread while the answer is read: it does, unless this says `false`. Read it through `sticky_prompt()`; the
+    /// file's own word is kept so that a default is not written out.
+    pub sticky_prompt: Option<bool>,
+    /// Whether the drawer with the agent's to-dos sticks to the top of a Thread: it does, unless this says `false`, and then the list is drawn nowhere. Read it through `sticky_todos()`; the
+    /// file's own word is kept so that a default is not written out.
+    pub sticky_todos: Option<bool>,
     /// The models that were starred in a Thread's list of models, for each agent (`[model_stars]`, by the agent's key: `claude`, `codex` ...), as the
     /// values that the agent gave the models, in the order they were starred. A starred model stands first in its group of the list. An agent that
     /// has none has no key (the last star taken off takes it out), and a value that the agent no longer lists marks nothing (`stars_of`).
@@ -5149,6 +5214,9 @@ pub struct Config {
     /// `standard` or `reversed`: the order of the buttons in the head and in the foot of the list of the vertical tabs (`workspace/sidebar.rs`, `ListButtons`). `standard` until the file says otherwise; it does
     /// nothing with the tabs along the top, which have no list.
     pub list_buttons: ListButtons,
+    /// `hand`, `recent` or `created`: the order that the projects stand in in the list of the vertical tabs and in the menu of its projects chip (`sidebar::project_order`, `workspace/project_follow.rs`): the order of their
+    /// first tab, the project that was worked in last first, or the newest folder first. `hand` until the file says otherwise; the pinned tabs stay first, the tabs of no project stay last, and no tab is moved or closed by it.
+    pub project_order: ProjectOrder,
     /// The ids of the buttons of the bar over the panes that a person hid (`chrome_buttons`): a list; an id that is none of ours is kept and
     /// does nothing, and so does `side-eye`, the funnel of the filter in the foot of the list, which is drawn whenever the list is (a list of an
     /// older file that names it is read as before and never rewritten). Not written, the calm set (the layout button, a new task and the board
@@ -5350,6 +5418,10 @@ impl Default for Config {
             queue_send_now: None,
             thread_width: None,
             wrap_code: None,
+            thread_text: None,
+            suggest_next: None,
+            sticky_prompt: None,
+            sticky_todos: None,
             model_stars: std::collections::BTreeMap::new(),
             model_hidden: std::collections::BTreeMap::new(),
             agent_program: std::collections::BTreeMap::new(),
@@ -5467,6 +5539,7 @@ impl Default for Config {
             list_sort: ListSort::Tabs,
             list_rows: ListRows::Title,
             list_buttons: ListButtons::Standard,
+            project_order: ProjectOrder::Hand,
             bar_buttons_hidden: None,
             pane_buttons_hidden: None,
             chrome_when_list_away: None,
@@ -5697,6 +5770,26 @@ impl Config {
     /// Whether long lines of code, of a diff and of what a command printed wrap: not unless the file says so.
     pub fn wrap_code(&self) -> bool {
         self.wrap_code.unwrap_or(false)
+    }
+
+    /// How big the agent's words are in a Thread: 15 points unless the file says another step.
+    pub fn thread_text(&self) -> ThreadText {
+        self.thread_text.unwrap_or_default()
+    }
+
+    /// Whether the empty field of a Thread offers the grey prediction of the next message: it does, unless the file says it does not.
+    pub fn suggest_next(&self) -> bool {
+        self.suggest_next.unwrap_or(true)
+    }
+
+    /// Whether the card with the message that an answer is for sticks to the top of a Thread: it does, unless the file says it does not.
+    pub fn sticky_prompt(&self) -> bool {
+        self.sticky_prompt.unwrap_or(true)
+    }
+
+    /// Whether the drawer with the agent's to-dos sticks to the top of a Thread: it does, unless the file says it does not.
+    pub fn sticky_todos(&self) -> bool {
+        self.sticky_todos.unwrap_or(true)
     }
 
     /// The models starred for the agent whose key is `agent` (`claude`), in the order they were starred: none where the file has none.
@@ -6370,6 +6463,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # edge is the mirror of the head). "reversed" turns both rows round. The buttons are the same ones; only their order moves. Settings,
 # Appearance, "Button order" writes this.
 # list_buttons = "standard"
+
+# "hand", "recent" or "created": the order the projects stand in in the list of the vertical tabs and in the menu of its projects chip. "hand" is the order of
+# their first tab, which dragging a heading changes, as it has always been. "recent" puts the project you worked in last first, "created" the project whose folder
+# is the newest (a folder that the system does not say a time of comes after the others). The pinned tabs stay first and the tabs that are in no project stay last.
+# Settings, Appearance, "Project order" writes this.
+# project_order = "hand"
 
 # The buttons of the bar over the panes, and of the head of a pane, that you hid: lists of ids (Settings, Appearance, Buttons and Customize
 # View in the View menu write them). A hidden button is a line, with its key, in the `...` menu. Not written, the bar hides "bar-board"
@@ -7072,6 +7171,20 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # false: a block of code scrolls along and the other lines are cut at the edge, as they always were.
 # (The settings, Agents, More, switch it on or off.)
 # wrap_code = false
+# How big the words of the agent are in a thread, apart from the window. "normal": 15 points, as it has
+# always been. "small" and "large" are a step under and a step over; your own messages, the code and the
+# field keep their size. (The settings, Agents, More, choose it.)
+# thread_text = "normal"
+# Whether the empty field of a thread offers the next message in grey, the words that the agent thinks you
+# write next, once its turn has ended: Tab takes them into the field. false shows none, and Tab does what it
+# always did. (The settings, Agents, More, switch it on or off.)
+# suggest_next = true
+# Whether a card with the message that an answer is for sticks to the top of a thread while you read that
+# answer. false shows none. (The settings, Agents, More, switch it on or off.)
+# sticky_prompt = true
+# Whether the agent's list of to-dos sticks to the top of a thread, under that message. false leaves the
+# list out of the thread. (The settings, Agents, More, switch it on or off.)
+# sticky_todos = true
 # Whether a thread sends a turn again by itself when the service failed it before the agent said or did
 # anything (it was overloaded, or the connection dropped): after 8, 16 and 32 seconds, with a line at the
 # end of the thread that says so and a Stop, and the card that it has now once the third try fails. A login,
@@ -11488,3 +11601,23 @@ mod animation_style_tests;
 // `app_icon_art`: the artwork of the app's icon, Automatic, Light or Dark.
 #[cfg(test)]
 mod app_icon_art_tests;
+
+// `suggest_next`: whether the empty field of a Thread offers the grey prediction of the next message.
+#[cfg(test)]
+mod suggest_next_tests;
+
+// `sticky_prompt`, `sticky_todos`: which of the two cards at the top of a Thread stick while an answer is read.
+#[cfg(test)]
+mod sticky_cards_tests;
+
+// `thread_text`: how big the agent's words are in a Thread, apart from the window.
+#[cfg(test)]
+mod thread_text_tests;
+
+// `project_order`: which of the projects the tab list stands first.
+#[cfg(test)]
+mod project_order_tests;
+
+// `ask_words_of` and the picks of the words of the commit and pull request asks (`[prompts]`).
+#[cfg(test)]
+mod ask_words_tests;

@@ -678,3 +678,15 @@ mod animation_style_row;
 mod app_icon_art_row;
 // The list `Your schemes` and the field over it (b3509): the looks of a person's own, narrowed by what is typed.
 mod own_themes_window_tests;
+// The row `Diff view` of More, after `Wrap long lines`: unified or split, what a press picks and writes, and the fold that opens for `split`.
+mod diff_view_row;
+// The row `Thread text size` of More, after `Wrap long lines`: how big the agent's words are in a Thread, what a press picks and writes, and the fold that opens for a step that is not Normal.
+mod thread_text_row;
+// The row `Suggest next message` of More, after `Diff view`: the switch of the grey prediction in the empty field of a Thread, what a press picks and writes, and the fold that opens for `false`.
+mod suggest_next_row;
+// The two rows after `Suggest next message` in More: `Pin the message at the top` and `Pin the to-dos at the top`, the cards that stick to the top of a Thread: what a press picks and writes, and the fold that opens for `false`.
+mod sticky_cards_row;
+// The block `Commit and pull request asks` of More, after `Custom instructions`: the words of the two asks of the Changes view, and the fold that opens for a file that has words for one.
+mod ask_words_row;
+// The row `Project order` of Appearance, after `Model under Threads`: how the projects stand in the tab list, what a press picks and writes, the place of the row and the words that find it.
+mod project_order_row;

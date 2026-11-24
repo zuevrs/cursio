@@ -1360,6 +1360,9 @@ mod branch_picker_key_tests;
 // The listening strip over a Thread's field follows dictation in the Thread that has the keyboard and in no other (`b3286`, `dictation_bar`).
 #[cfg(all(test, feature = "offscreen"))]
 mod dictation_bar_window_tests;
+// The order that the list stands its projects in (`project_order`: by hand, the one worked in last first, or the newest folder first).
+#[cfg(all(test, feature = "offscreen"))]
+mod project_order_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1998,6 +2001,9 @@ struct Projects {
     scanned: Vec<PathBuf>,
     scanned_at: Option<Instant>,
     scanning: Option<Task<()>>,
+    /// When each project's folder was made (`project_order = "created"`), as the system said, or none where it does not say: asked once for each folder, out of the way of the window (`read_project_times`).
+    created: std::collections::HashMap<PathBuf, Option<std::time::SystemTime>>,
+    times: Option<Task<()>>,
 }
 
 /// What one of the two panels beside the panes keeps of itself: whether it is open, how wide it was made once its edge

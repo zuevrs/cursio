@@ -69,7 +69,7 @@ pub(super) struct Listed {
 /// What the menu knows of the window: taken once, when it opens (a tab that comes or goes while it is open is seen at the next opening).
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Facts {
-    /// The projects that have tabs, in the order of their first tab.
+    /// The projects that have tabs, in the order of the list (`project_order`: the order of their first tab unless the file says another word).
     pub(super) listed: Vec<Listed>,
     /// How many tabs are of no project: they are `All projects`' alone.
     pub(super) loose: usize,
@@ -579,6 +579,16 @@ impl Workspace {
                     ink: self.project_ink(Some(root)),
                 }),
             }
+        }
+        // The projects stand in the menu as the list stands them (`project_order`), held where the list holds them while the pointer is on it.
+        if self.config.project_order != crate::config::ProjectOrder::Hand && self.machine.is_none() {
+            let roots: Vec<PathBuf> = listed.iter().map(|project| project.root.clone()).collect();
+            let refs: Vec<&Path> = roots.iter().map(PathBuf::as_path).collect();
+            let ranks: Vec<u8> = self.project_ranks(&refs).into_iter().zip(&refs).map(|(live, root)| self.sidebar.hold.rank(&Self::heading_key(root), live)).collect();
+            let mut ranked: Vec<(u8, Listed)> = ranks.into_iter().zip(listed).collect();
+            // `sort_by_key` is stable: the projects that rank alike keep the order of their first tab.
+            ranked.sort_by_key(|(rank, _)| *rank);
+            listed = ranked.into_iter().map(|(_, project)| project).collect();
         }
         Facts { listed, loose, scope: self.strip_scope.clone(), local: self.machine.is_none(), home: crate::procinfo::home() }
     }

@@ -17,6 +17,8 @@ impl Workspace {
         if self.projects.scanned_at.is_none_or(|at| at.elapsed() >= SCANNED_EVERY) {
             self.scan_projects(cx);
         }
+        // The times of the folders, for the order `created` (`project_order`): asked once for each, out of the way of the window.
+        self.read_project_times(cx);
         if self.projects.watch.is_none() {
             self.projects.watch = Some(cx.spawn(async move |this, cx| {
                 loop {
@@ -153,6 +155,78 @@ impl Workspace {
                 }
             });
         }));
+    }
+
+    /// When the folders of the projects were made, for the order `created` (`project_order`): asked once for each folder that a pane is a project of and that was not asked yet, out of the way of the window, and kept (a
+    /// folder that the system does not say a time of is kept as not known, and is not asked again). Nothing is asked for another order, or of a computer over there: its folders are not looked at from here.
+    pub(super) fn read_project_times(&mut self, cx: &mut Context<Self>) {
+        if self.config.project_order != crate::config::ProjectOrder::Created || self.machine.is_some() || self.projects.times.is_some() {
+            return;
+        }
+        let mut missing: Vec<PathBuf> = Vec::new();
+        for found in self.panes.values().filter_map(|pane| pane.project.as_ref()) {
+            if !self.projects.created.contains_key(&found.root) && !missing.contains(&found.root) {
+                missing.push(found.root.clone());
+            }
+        }
+        if missing.is_empty() {
+            return;
+        }
+        self.projects.times = Some(cx.spawn(async move |this, cx| {
+            let made = cx
+                .background_executor()
+                .spawn(async move {
+                    missing
+                        .into_iter()
+                        .map(|root| {
+                            let at = std::fs::metadata(&root).and_then(|meta| meta.created()).ok();
+                            (root, at)
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.projects.times = None;
+                this.projects.created.extend(made);
+                cx.notify();
+            });
+        }));
+    }
+
+    /// Where each of the projects stands in the order that the settings ask for (`project_order`), as a number to sort by, the smallest first, for the folders `roots` (a rank for each, in the same order). `hand` gives every
+    /// folder the same rank: the order the list has is what stands. `recent` is the place in the projects that were worked in lately (the one worked in last is `0`) and `created` is how many of the folders are newer than the
+    /// folder (the newest is `0`). A folder that has no place (it is not among the recents yet, or the system does not say when it was made) ranks last, and what ranks alike keeps the order it had.
+    pub(super) fn project_ranks(&self, roots: &[&Path]) -> Vec<u8> {
+        const LAST: u8 = u8::MAX;
+        let most = usize::from(LAST) - 1;
+        match self.config.project_order {
+            crate::config::ProjectOrder::Hand => vec![0; roots.len()],
+            crate::config::ProjectOrder::Recent => {
+                let recents = self.projects.recents.list();
+                roots
+                    .iter()
+                    .map(|root| recents.iter().position(|seen| crate::os_fs::same_place(seen, root)).map_or(LAST, |place| place.min(most) as u8))
+                    .collect()
+            }
+            crate::config::ProjectOrder::Created => {
+                let made: Vec<Option<std::time::SystemTime>> = roots.iter().map(|root| self.projects.created.get(*root).copied().flatten()).collect();
+                made.iter()
+                    .map(|at| match at {
+                        Some(at) => made.iter().flatten().filter(|other| *other > at).count().min(most) as u8,
+                        None => LAST,
+                    })
+                    .collect()
+            }
+        }
+    }
+
+    /// What holds the place of a project's heading while the pointer is on the list (`hold_still`): a key that no row has (a row's is the place of a computer and the number of its tab, and no window has `usize::MAX`
+    /// computers), made of the folder.
+    pub(super) fn heading_key(root: &Path) -> (usize, u64) {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        root.hash(&mut hasher);
+        (usize::MAX, hasher.finish())
     }
 
     /// The folder of the pane in front.

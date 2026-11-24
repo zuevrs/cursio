@@ -17,7 +17,26 @@ impl ChatView {
             return strip::TodosAt::Nowhere;
         };
         let live = log.todos_from == log.run_start();
-        strip::todos_at(log.plan_of_todos(), &log.todos, live && chat_tools::strip(&log.items, log.history, log.working.is_some()).is_some())
+        let at = strip::todos_at(log.plan_of_todos(), &log.todos, live && chat_tools::strip(&log.items, log.history, log.working.is_some()).is_some());
+        // The settings may leave the drawer out (`sticky_todos`): the list is then drawn nowhere, as it is where the agent has told none.
+        if at == strip::TodosAt::Drawer && !self.sticky_todos { strip::TodosAt::Nowhere } else { at }
+    }
+
+    /// The two cards that stick to the top of a Thread, as the settings tell a Thread that is open (`sticky_prompt`: the card of the message that the answer is for; `sticky_todos`: the drawer of the
+    /// agent's to-dos): what is drawn changes at once, with no restart.
+    pub fn set_sticky_cards(&mut self, prompt: bool, todos: bool, cx: &mut Context<Self>) {
+        if (self.sticky_prompt, self.sticky_todos) == (prompt, todos) {
+            return;
+        }
+        (self.sticky_prompt, self.sticky_todos) = (prompt, todos);
+        cx.notify();
+    }
+
+    /// Whether the two cards stick to the top of this Thread, as the window last told it: what the tests of the window around it read. Only those tests ask: a method that nobody calls
+    /// in a build without them is a fault of `clippy -D warnings`.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub fn sticks(&self) -> (bool, bool) {
+        (self.sticky_prompt, self.sticky_todos)
     }
 
     /// Whether the first row in sight is of the turn that told the list of to-dos, so that the drawer is where that turn is and under the message

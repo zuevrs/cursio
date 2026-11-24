@@ -483,6 +483,10 @@ impl ChatView {
         forget_named("chat-sticky-");
         let theme = self.theme;
         let first = self.spans.borrow_mut().first_shown()?;
+        // The settings may leave the card out (`sticky_prompt`): the rows were told to the spans above, as every frame tells them, and nothing sticks to the top for the message.
+        if !self.sticky_prompt {
+            return None;
+        }
         let (at, last, words) = {
             let log = self.terminal.read(cx).chat()?;
             let at = sticky_for(&log.items, first, log.history)?;

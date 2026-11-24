@@ -73,6 +73,8 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("key-preset-kitty", "a segment: the pill of a tab whose root is 24 high"),
     ("key-preset-tmux", "a segment: the pill of a tab whose root is 24 high"),
     ("opens-*", "a segment: the pill of a tab whose root is 24 high"),
+    // New fact (the row `Project order` of the Appearance page, key `project_order`): its three words are segments, in the card of the tab list.
+    ("project-order-*", "a segment: the pill of a tab whose root is 24 high"),
     ("rail-show-*", "a segment: the pill of a tab whose root is 24 high"),
     ("rail-side-*", "a segment: the pill of a tab whose root is 24 high"),
     ("rail-peeks-*", "a segment: the pill of a tab whose root is 24 high (build276: Briefly and Never, whether a plate comes out of the rail when an agent finishes or asks)"),

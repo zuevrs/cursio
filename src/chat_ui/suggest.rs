@@ -18,9 +18,9 @@ pub(super) fn shown_words(text: &str) -> String {
 
 impl ChatView {
     /// The prediction that the field shows now, and the `seq` of it: the log has one, the person has not put this one away, and the field and the agent are in a state to take it (see
-    /// the top of the file). None says that the field has its ordinary words.
+    /// the top of the file). None says that the field has its ordinary words, which is all that a Thread has where the settings switch the prediction off (`suggest_next`).
     pub(super) fn suggestion_now(&self, cx: &App) -> Option<(u64, String)> {
-        if !self.empty || !self.takes_words(cx) || self.narrow_class() < narrow::Class::Medium {
+        if !self.suggest_next || !self.empty || !self.takes_words(cx) || self.narrow_class() < narrow::Class::Medium {
             return None;
         }
         let log = self.terminal.read(cx).chat()?;
@@ -66,6 +66,23 @@ impl ChatView {
         if let Some((seq, _)) = self.terminal.read(cx).chat().and_then(|log| log.suggestion.clone()) {
             self.suggestion_away = self.suggestion_away.max(seq);
         }
+    }
+
+    /// The switch `Suggest next message` of the settings, as a Thread that is open takes it up: the field is drawn again, and what it shows of the prediction (the grey words and the
+    /// quiet key) is what `suggestion_now` says now, with no restart. A prediction that was put away stays away; one that was only hidden is there again when the switch is.
+    pub fn set_suggest_next(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.suggest_next == on {
+            return;
+        }
+        self.suggest_next = on;
+        cx.notify();
+    }
+
+    /// Whether the switch `Suggest next message` is on for this Thread, as the window last told it: what the tests of the window around it read. Only those tests ask: a method that nobody calls
+    /// in a build without them is a fault of `clippy -D warnings`.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub fn suggests_next(&self) -> bool {
+        self.suggest_next
     }
 
     /// The quiet `Tab` key at the end of the field's line while a prediction stands in it (`chat-suggestion-tab`): it says what takes the words, and is no button.

@@ -1045,7 +1045,7 @@ pub(crate) fn prose_style(theme: Theme) -> TextViewStyle {
 
 /// A cell of a table, as it was: 8 px across, 4 up and down, and the size of the prose.
 fn table_cell() -> StyleRefinement {
-    StyleRefinement::default().px_2().py_1().text_size(px(PROSE))
+    StyleRefinement::default().px_2().py_1().text_size(px(text_size::prose()))
 }
 
 /// `prose_style` for these words. A table whose every cell is short (a date, a hash, a number with its unit, a name: `table_rows::all_cells_short`)
@@ -1078,9 +1078,11 @@ pub(super) const HEADING_STEPS: [f32; 3] = [1.428, 1.318, 1.214];
 
 /// How big a heading of this level is: a step of `HEADING_STEPS` over the words that it stands over for each of the first three levels, and the size of the words for the others.
 pub(super) fn heading_size(level: u8) -> f32 {
+    // The size of the words of the answer now: a heading follows them where the settings chose another step (`text_size`).
+    let words = text_size::prose();
     match level {
-        1..=3 => PROSE * HEADING_STEPS[usize::from(level) - 1],
-        _ => PROSE,
+        1..=3 => words * HEADING_STEPS[usize::from(level) - 1],
+        _ => words,
     }
 }
 
@@ -1221,7 +1223,7 @@ pub(super) fn said_row(text: &str, ix: usize, writing: bool, theme: Theme, mono:
         .w_full()
         .flex()
         .flex_col()
-        .text_size(px(PROSE))
+        .text_size(px(text_size::prose()))
         .text_color(theme.text)
         .line_height(relative(PROSE_LINE))
         .on_mouse_down(gpui_kit::MouseButton::Right, |_, _, cx| cx.stop_propagation())
@@ -1288,7 +1290,7 @@ pub(super) fn said_part_row(
     let one = div()
         .id(("chat-said-part", part_id(ix, part)))
         .w_full()
-        .text_size(px(PROSE))
+        .text_size(px(text_size::prose()))
         .text_color(theme.text)
         .line_height(relative(PROSE_LINE))
         .on_mouse_down(gpui_kit::MouseButton::Right, |_, _, cx| cx.stop_propagation())

@@ -10,7 +10,7 @@ fn opens(file: &str) -> bool {
 }
 
 /// Every row that `More` has a state of, as a file would move it, with the row it is.
-const MOVED: [(&str, &str); 15] = [
+const MOVED: [(&str, &str); 20] = [
     ("Programs to follow", "agent_programs = [\"my-agent\"]"),
     ("Agents in the palette", "[[agents]]\nname = \"mine\"\ncommand = \"mine --go\""),
     ("Let agents bring a tab to the front", "agents_may_focus = true"),
@@ -22,6 +22,11 @@ const MOVED: [(&str, &str); 15] = [
     ("Let idle Threads sleep", "thread_sleep = \"off\""),
     ("Carry on agents after a restart", "resume_agents = false"),
     ("Draw visuals in replies", "draw_visuals = true"),
+    ("Thread text size", "thread_text = \"large\""),
+    ("Diff view", "diff_view = \"split\""),
+    ("Suggest next message", "suggest_next = false"),
+    ("Pin the message at the top", "sticky_prompt = false"),
+    ("Pin the to-dos at the top", "sticky_todos = false"),
     ("Agents may start agents", "[orchestration]\nenabled = false"),
     ("Levels down", "[orchestration]\nmax_depth = 2"),
     ("Agents each", "[orchestration]\nmax_children = 3"),
@@ -29,8 +34,13 @@ const MOVED: [(&str, &str); 15] = [
 ];
 
 /// What a file says when it says what is already so, in as many words: not a change.
-const SAID: [&str; 8] = [
+const SAID: [&str; 13] = [
     "",
+    "diff_view = \"unified\"",
+    "thread_text = \"normal\"",
+    "suggest_next = true",
+    "sticky_prompt = true",
+    "sticky_todos = true",
     "show_thoughts = true",
     "new_page = true",
     "thread_sleep = \"30m\"",
