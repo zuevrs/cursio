@@ -881,6 +881,9 @@ impl SettingsView {
             self.row(tr!("Glass amount"), glass_amount_about(), GLASS_AMOUNT_WORDS, glass_amount),
             // Two buttons, one for each list of Customize View; each puts the settings away and opens its list over the window.
             self.row(tr!("Buttons"), tr!(BUTTONS_ABOUT), BUTTONS_WORDS, buttons),
+            // Every look as a card in a strip, with a pocket for each page of it (b3478): after `Buttons` and before the editor of a scheme, which makes one; after every row that a
+            // script clicks without scrolling (the card is tall).
+            self.theme_carousel_item(cx),
             // The editor of a colour scheme opens over the window the same way, the settings put away to let the window be its preview
             // (`build185_rex_theme_editor`): it stands beside `Buttons`, after every row that a script clicks without scrolling.
             self.scheme_editor_item(cx),

@@ -151,6 +151,8 @@ mod scheme_editor_row;
 mod own_themes;
 // The row `Import theme` of the Appearance page: a button that opens the file panel for any file and wears the look that the file makes (b3521).
 mod theme_import;
+// The row `Color schemes` of the Appearance page: a strip of cards, one for each look, and a pocket for each page of it (b3478).
+mod theme_carousel;
 // The settings that only a Mac can keep, and the one line that stands in place of their control on Windows (build177, t6).
 mod mac_only;
 // The lines of Settings, Computers taken by hand and let go on another, which puts the computers in the order a person likes (`machine_order`).
@@ -1093,6 +1095,8 @@ pub struct SettingsView {
     /// Where the body is scrolled to: what is asked of a computer is at its
     /// end, and is shown there.
     scroll: ScrollHandle,
+    /// The strip of looks on the Appearance page: its scroll, its glide and the look it was last taken to (`theme_carousel.rs`).
+    carousel: theme_carousel::Carousel,
     /// What the list of pages (at the left, in a window that is wide enough for it) is scrolled by: it scrolls when the window is too
     /// low for all of it, and is taken to the page that is open (P3-17 of the third audit).
     pages_scroll: ScrollHandle,
@@ -1341,6 +1345,7 @@ impl SettingsView {
             own_filter,
             _own_filter_changes: own_filter_changes,
             scroll: ScrollHandle::new(),
+            carousel: theme_carousel::Carousel::new(),
             pages_scroll: ScrollHandle::new(),
             pages_follow: std::cell::Cell::new(true),
             recording: None,
@@ -2086,6 +2091,8 @@ impl SettingsView {
         out.push_str(&format!("  app icon: {}\n", self.config.menubar.app_icon().word()));
         out.push_str(&format!("  app icon art: {}\n", self.config.app_icon_art.word()));
         out.push_str(&format!("  theme pair: light {}, dark {}\n", self.config.theme_light.word(), self.config.theme_dark.word()));
+        // Where the strip of looks stands on the Appearance page (b3478): the page in view, how many there are, and the look in use.
+        out.push_str(&self.carousel_line());
         out.push_str(&self.visits.told());
         out.push_str(&format!("  terminal command: {:?}\n", self.config.terminal_command));
         out.push_str(&format!("  this mac name: {:?} (shown as {})\n", self.config.this_mac_name, self.this_mac_shown()));
@@ -4620,7 +4627,9 @@ impl SettingsView {
                 // Right under `Interface style` (the page's order, `terminal_page.rs`).
                 (tr!("Glass amount"), terminal_page::glass_amount_about().to_string(), terminal_page::GLASS_AMOUNT_WORDS, None),
                 (tr!("Buttons"), tr!(terminal_page::BUTTONS_ABOUT).to_string(), terminal_page::BUTTONS_WORDS, None),
-                // After `Buttons`, which opens its lists the same way, and before the import (the page's order, `terminal_page.rs`).
+                // After `Buttons` and before the editor of the scheme (the page's order, `terminal_page.rs`).
+                (tr!("Color schemes"), tr!(theme_carousel::ABOUT).to_string(), theme_carousel::WORDS, None),
+                // After the strip of looks, which opens its lists the same way, and before the import (the page's order, `terminal_page.rs`).
                 (tr!("Scheme editor"), scheme_editor_row::ABOUT.to_string(), scheme_editor_row::WORDS, None),
                 // After the scheme editor and before the import (the page's order, `terminal_page.rs`).
                 (tr!("Empty Thread background"), tr!(terminal_page::THREAD_BACKGROUND_ABOUT).to_string(), terminal_page::THREAD_BACKGROUND_WORDS, None),
