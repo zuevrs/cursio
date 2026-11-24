@@ -33,15 +33,17 @@ pub(super) fn pieces_of(items: &[Item]) -> Vec<Piece> {
     pieces
 }
 
-/// The pieces of the Keyboard page without the group of the rows that are made for the commands of the palette: its heading and the rows that follow it.
-fn without_made_group(pieces: Vec<Piece>) -> Vec<Piece> {
-    let made = crate::keymap::table::Group::More.words();
+/// The pieces of the Shortcuts page without its lists of keys (b4004): the heading of each group that the table of keys writes (`keymap::table::Group`, the group of the commands that have no row
+/// of their own among them) and the rows that follow it. A group is a list of every command that has a key, to scan: a command that is added to a group is one more row of its list, so it is
+/// no card to count, and a group that is added to the table is a list from its first day, with no line to write for it by hand.
+fn without_lists_of_keys(pieces: Vec<Piece>) -> Vec<Piece> {
+    let lists: Vec<&str> = crate::keymap::table::Group::ALL.iter().map(|group| group.words()).collect();
     let mut inside = false;
     pieces
         .into_iter()
         .filter(|piece| match piece {
             Piece::Head(word) => {
-                inside = word == made;
+                inside = lists.contains(&word.as_str());
                 !inside
             }
             Piece::Row(_) => !inside,
@@ -69,9 +71,10 @@ fn every_card_of_every_page_has_a_head_and_two_to_eight_rows_outside_the_table(c
         let pieces = cx
             .update_window(handle, |_, window, cx| view.update(cx, |view, cx| pieces_of(&view.items(page, window, cx))))
             .expect("the window is open");
-        // The group `More commands` of the Keyboard page is a row for each command of the palette that the table of keys writes none for (`keymap/commands.rs`): it is as long as that
-        // list, which moves with every command that is added, so it is no card to count (b3549). The groups that the table writes keep their lines.
-        let pieces = if page == Page::Shortcuts { without_made_group(pieces) } else { pieces };
+        // The groups of the Keyboard page are lists of keys, each as long as the commands that it holds, which moves with every command that is added: `More commands` is a row for each command of the
+        // palette that the table of keys writes none for (`keymap/commands.rs`; b3549), and the others hold the commands that the table does write. None is a card to count (b4004: the lines
+        // that the groups had in `LATER_CARDS` are out, and a group that is added to the table needs none).
+        let pieces = if page == Page::Shortcuts { without_lists_of_keys(pieces) } else { pieces };
         faults.extend(rules::card_faults(&format!("{page:?}"), &pieces, rules::LATER_CARDS));
     }
     assert!(faults.is_empty(), "{}", faults.join("\n"));

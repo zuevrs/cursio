@@ -66,14 +66,10 @@ pub(crate) const KINDS_AT_REST: &[(&str, usize, &str)] = &[
 pub(crate) const TRACK_OF_FOUR: &str = "tracks of four words or more";
 pub(crate) const CHIP_ROWS: &str = "rows that lay out chips or tiles of their own";
 
-/// The reason of the lists of keys of the Shortcuts page, the one kind of card in `LATER_CARDS` whose rows are NOT counted: a command that is added to a group is one more row of its list, and a
-/// number that every such commit had to mend was a pin of the look, not of a behaviour (the pin is deleted: the line of such a list says only that it is a list, its count is 0 and is never read).
-const KEYS_TO_SCAN: &str = "a list of every key of the group, to scan and not to read as a card, and its rows are not counted: the Shortcuts page's own item";
-
 /// The cards that are not two to eight rows under a head, as the pages build them at the default settings (`cards_of`): page, the head of
 /// the card (`first` for the first card of a page, which has none, `no head, from TITLE` for another that has none, named by the title of its
 /// first row, and `fold ID` for a fold that holds rows), how many rows it has, and why. THE TABLE ONLY SHRINKS: the card that is mended is taken
-/// out, and a card that has another count is a new fault (except a list of keys, `KEYS_TO_SCAN`). Written from the pages as `window_tests/kit_rules.rs` builds them (2026-11-07).
+/// out, and a card that has another count is a new fault (the lists of keys of the Shortcuts page are not cards: the window test leaves them out). Written from the pages as `window_tests/kit_rules.rs` builds them (2026-11-07).
 pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     // Taken out (b3521): the act at the end of the page is the second row of a card under the head `Import` now, with `Import theme` before it, so the card is mended.
     // Mended to the new fact (the stacked batch of the wave, 2026-11-23, the tables of f516): the card `Window style` has ten rows at the default settings on a Mac: the seven that it has on main (Interface style, Buttons, the
@@ -95,14 +91,8 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     // Mended to the new fact (b2780): the row `Warn when a limit is near` (the earlier line of a limit in the Thread, key `limit_near`) is one more of the rows under the grid, 9 -> 10.
     ("Notifications", "no head, from Stay quiet in a Focus", 10, "the ten rows under the grid of states have no word over them: the Notifications page's own item"),
     // Mended to the new fact (b3178): the row `Key sequence hints` stands under the prefix key, and the filter over both, so the card under `In the window` has three rows and is a card that is right: its line is out.
-    ("Shortcuts", "Tabs", 0, KEYS_TO_SCAN),
-    ("Shortcuts", "Panes", 0, KEYS_TO_SCAN),
-    ("Shortcuts", "Terminal", 0, KEYS_TO_SCAN),
-    ("Shortcuts", "Go to", 0, KEYS_TO_SCAN),
-    ("Shortcuts", "Cursio", 0, KEYS_TO_SCAN),
-    // Mended to the new fact (the stack of 2026-11-24, rule 8): the group `Look` holds the keys of the Look pack c (the top of the window for three seconds, the heads of the panes whole for three seconds) beside the three
-    // of the text size, and a group of keys that runs over eight is a list to scan, not a card to count.
-    ("Shortcuts", "Look", 0, KEYS_TO_SCAN),
+    // Mended to the new fact (b4004): the groups of keys that the table writes (`keymap::table::Group`) have no lines here, one for each by hand, whatever their length: each is a list of every key of the group, to scan and not
+    // to count as a card, and `window_tests/kit_rules.rs` leaves them out by the table itself, so that a group that is added to it needs no line.
     ("Shortcuts", "no head, from Restore all defaults", 1, "the act after the last group of keys, alone and with no word over it: the Shortcuts page's own item"),
     // Mended to the new fact (b3361): the row `Reversed selection` is the second row of the card under `Selection`, which is a card that is right with two rows, so its line is out.
     // Mended to the new fact (b3494, b3497): the rows `Font style` (a face of the family by name) and `Force bold and italic styles` are the ninth and the tenth of the card `Terminal font`
@@ -198,7 +188,7 @@ pub(crate) const CARD_ROWS: (usize, usize) = (2, 8);
 
 /// What is wrong with the cards of a page that is not in `later`: a card after the first with no head, a card of fewer rows than
 /// `CARD_ROWS.0` or more than `CARD_ROWS.1`, a line of `later` for a card that is right, and a line of `later` for this page that names a
-/// card that is not there (it is mended, or has another count; a list of keys has no count to be wrong).
+/// card that is not there (it is mended, or has another count).
 pub(crate) fn card_faults(page: &str, pieces: &[Piece], later: &[(&str, &str, usize, &str)]) -> Vec<String> {
     let mut faults = Vec::new();
     let mut used = Vec::new();
@@ -211,7 +201,7 @@ pub(crate) fn card_faults(page: &str, pieces: &[Piece], later: &[(&str, &str, us
         let rows = format!("{} row{}", card.rows, if card.rows == 1 { "" } else { "s" });
         let headless = at > 0 && card.head.is_none();
         let wrong = headless || card.rows < CARD_ROWS.0 || card.rows > CARD_ROWS.1;
-        let listed = later.iter().position(|(p, c, n, why)| *p == page && *c == name && (*n == card.rows || *why == KEYS_TO_SCAN));
+        let listed = later.iter().position(|(p, c, n, _)| *p == page && *c == name && *n == card.rows);
         used.extend(listed);
         match (wrong, listed) {
             (true, None) => faults.push(format!(
