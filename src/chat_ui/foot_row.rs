@@ -12,7 +12,8 @@
 /// What can stand in the row, in the ONE order that the row has them: what the agent is doing (its plan, its helpers, what waits for it), what is offered
 /// to the message, and then the state of the folder (its changes, the server that the session started), and last what the agent left running. The branch is no kind of
 /// it now: where the Thread works, `folder > branch`, is the chain at the left of the bar's foot (`branch_chip`). A kind
-/// that has nothing to say has no chip, and the order of the others does not move. What the Thread has off (`Undo off`) has no kind (fix227, the owner's A612): it is
+/// that has nothing to say has no chip, and the order of the others does not move. The load of the Mac has none either (his A1085f: `Mac is busy` stood last in every Thread and
+/// told nobody what to do). What the Thread has off (`Undo off`) has no kind (fix227, the owner's A612): it is
 /// a state that calls for nothing, and a Thread with no way back has no `Undo All`; the engine still tells the word (`chat::QuietKey::Undo`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(super) enum Kind {
@@ -25,14 +26,12 @@ pub(super) enum Kind {
     Changes,
     Ports,
     Running,
-    /// The Mac is overloaded (b2026, `pressure.rs`): the last chip of the row, with the card that says why a Thread may feel slower and lists what the agent left running.
-    Busy,
 }
 
 impl Kind {
     /// All of them, in the order of the row.
     #[cfg(test)]
-    pub(super) const ALL: [Kind; 9] = [Kind::Plan, Kind::Agents, Kind::Side, Kind::Queue, Kind::Files, Kind::Changes, Kind::Ports, Kind::Running, Kind::Busy];
+    pub(super) const ALL: [Kind; 8] = [Kind::Plan, Kind::Agents, Kind::Side, Kind::Queue, Kind::Files, Kind::Changes, Kind::Ports, Kind::Running];
 
     /// The name of its chip, which a script presses (`ctl chat-foot-chip-plan`).
     pub(super) fn probe(self) -> &'static str {
@@ -45,7 +44,6 @@ impl Kind {
             Kind::Changes => "chat-foot-chip-changes",
             Kind::Ports => "chat-foot-chip-ports",
             Kind::Running => "chat-foot-chip-running",
-            Kind::Busy => "chat-foot-chip-busy",
         }
     }
 
@@ -56,7 +54,7 @@ impl Kind {
     }
 }
 
-/// The colour of a dot on a chip. Every chip but the one of the agents and the one of a side has a dot only where the thing needs the person (`Waiting`: a pane that was started asks, or the Mac is busy and work may be stopped;
+/// The colour of a dot on a chip. Every chip but the one of the agents and the one of a side has a dot only where the thing needs the person (`Waiting`: a pane that was started asks;
 /// `Danger`: one that failed). The chip of the agents is a tab that stands for a card of helpers, and so it always says how they stand with ONE dot: those two, and
 /// `Working` while one is at work and `Done` once every one is over (`agents_dot`). The chip of a side that is out of sight says how its answer stands the same way:
 /// `Working` while it is on its way, `Done` when it has come, `Danger` when the side failed.
@@ -144,9 +142,6 @@ pub(super) struct Facts {
     /// How many programs the agent left running (`chat::ChatLog::running`, b869): the chip `Running 2` is the last of the row and the first to be folded, and
     /// it is there only while there are some, as the plan's is only while it has steps. It is no call on the person, so it has no dot.
     pub running: usize,
-    /// Whether the Mac is overloaded (`pressure::busy`): the chip `Mac is busy` is the very last of the row, with the waiting dot, and it is there only while the Mac is. It is the
-    /// Mac's and not the Thread's, so every Thread of the window has it at the same time.
-    pub busy: bool,
     /// Whether the Thread asks the person something in a card of its own (a question, a permission, a plan to approve): that card is the one thing over
     /// the field then, and the row is not drawn. It is what the person has to answer, and nothing stands over it.
     pub asking: bool,
@@ -313,9 +308,6 @@ pub(super) fn chips(facts: &Facts) -> Vec<Chip> {
     if facts.running > 0 {
         put(Kind::Running, tr_f!("Running {}", facts.running), None, false);
     }
-    if facts.busy {
-        put(Kind::Busy, tr!("Mac is busy").to_string(), Some(Dot::Waiting), false);
-    }
     chips
 }
 
@@ -444,7 +436,6 @@ mod tests {
             changes: Some("Commit".into()),
             ports: Some("127.0.0.1:3000".into()),
             running: 0,
-            busy: false,
             asking: false,
         }
     }
@@ -461,7 +452,6 @@ mod tests {
             changes: has(Kind::Changes).then(|| "Commit".to_string()),
             ports: has(Kind::Ports).then(|| "127.0.0.1:3000".to_string()),
             running: usize::from(has(Kind::Running)),
-            busy: has(Kind::Busy),
             ..Facts::default()
         }
     }
@@ -500,6 +490,8 @@ mod tests {
         assert!(names.iter().all(|name| name.starts_with("chat-foot-chip-")), "a chip that is not drawn is forgotten by its prefix: {names:?}");
         // Mended to the new fact (fix227): `Undo off` was a kind of the row, `chat-foot-chip-undo`, and is none now.
         assert!(!names.contains(&"chat-foot-chip-undo"), "`Undo off` has no chip of its own: {names:?}");
+        // Mended to the new fact (his A1085f): `Mac is busy` was the last kind of the row, `chat-foot-chip-busy`, and is none now.
+        assert!(!names.contains(&"chat-foot-chip-busy"), "the Mac's load has no chip of its own: {names:?}");
         assert_eq!(Kind::Running.probe(), "chat-foot-chip-running");
     }
 
@@ -532,41 +524,8 @@ mod tests {
         assert_eq!(hold.open(), None);
     }
 
-    #[test]
-    fn the_mac_is_busy_is_the_very_last_chip_with_the_waiting_dot_and_only_while_it_is() {
-        let busy = Facts { busy: true, ..Facts::default() };
-        assert_eq!(chips(&busy), vec![Chip { kind: Kind::Busy, text: "Mac is busy".into(), dot: Some(Dot::Waiting), lead: false }], "alone it is a row of one chip, with the dot that waits");
-        assert!(chips(&Facts { busy: false, ..Facts::default() }).is_empty(), "a Mac that is not overloaded says nothing");
-        let all = Facts { running: 3, busy: true, ..all_facts() };
-        let got = chips(&all);
-        assert_eq!(got.len(), 8);
-        assert_eq!(got.iter().rev().take(2).map(|chip| chip.kind).collect::<Vec<_>>(), [Kind::Busy, Kind::Running], "after what the agent left running, the very last");
-        assert!(chips(&Facts { asking: true, ..all }).is_empty(), "what the Thread asks in a card of its own is the one thing over the field, over the Mac's word too");
-    }
-
-    #[test]
-    fn the_mac_is_busy_is_the_first_to_be_folded_and_the_count_that_holds_it_has_no_dot_for_it() {
-        let all = Facts { running: 3, busy: true, ..all_facts() };
-        let got = chips(&all);
-        // A room that holds the other seven and `+1` and no more: the Mac's word is what goes behind the count.
-        let seven = got[..7].iter().map(Chip::width).sum::<f32>() + GAP * 6.0;
-        let room = seven + GAP + More { count: 1, dot: None }.width() + 0.5;
-        let row = plan(&all, room, None);
-        assert_eq!(kinds(&row.folded), [Kind::Busy], "{row:?}");
-        assert!(row.has(Kind::Busy), "folded or in the row, the row has it");
-        assert_eq!(row.more, Some(More { count: 1, dot: None }), "only a pane that asks the person lights the dot of the count");
-    }
-
-    #[test]
-    fn the_card_of_the_mac_is_shut_when_the_mac_is_no_longer_busy() {
-        let mut hold = Hold::default();
-        let with = plan(&Facts { busy: true, ..Facts::default() }, 700.0, None);
-        hold.toggle(Slot::Chip(Kind::Busy));
-        assert!(hold.is_open(Kind::Busy) && !hold.keep(&with), "its chip is there");
-        assert!(hold.keep(&plan(&Facts::default(), 700.0, None)), "the Mac calmed down: the card goes with the chip");
-        assert_eq!(hold.open(), None);
-    }
-
+    // The three tests of the chip `Mac is busy` (the very last chip with the waiting dot, the first to be folded behind `+1`, and its card shut with the word) are gone with it (his A1085f): the
+    // Mac's load is no kind of the row and no fact of it. The window test `no_busy_chip` pins that a Thread draws nothing for it, whatever the Mac does.
     #[test]
     fn a_kind_that_has_nothing_to_say_has_no_chip() {
         assert!(chips(&Facts::default()).is_empty(), "nothing known, nothing drawn");
