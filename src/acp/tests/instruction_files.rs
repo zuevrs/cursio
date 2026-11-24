@@ -201,9 +201,8 @@ fn a_folder_of_rules_is_looked_at_file_by_file_where_the_card_names_one() {
     assert!(watch.changed().is_empty());
     write(&folder, ".cursor/rules/style.mdc", "tabs\nand spaces\n");
     write(&folder, ".cursor/rules/naming.mdc", "snake_case\n");
-    // Each name is told as the system writes a path under a folder: with its own separator.
-    let told = |name: &str| name.replace('/', std::path::MAIN_SEPARATOR_STR);
-    assert_eq!(watch.changed(), [told(".cursor/rules/naming.mdc"), told(".cursor/rules/style.mdc")]);
+    // Each name is told with a slash between its folders on every system (`name_of`, b3028): a name with the separator of Windows in it would mix with the `../` that stands before a folder above.
+    assert_eq!(watch.changed(), [".cursor/rules/naming.mdc", ".cursor/rules/style.mdc"]);
 }
 
 #[test]
