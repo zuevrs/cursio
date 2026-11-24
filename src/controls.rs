@@ -32,7 +32,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::TestSupportExt as _;
 use crate::scale::px;
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, AnyView, App, Bounds, BoxShadow, Div, ElementId, Entity, FocusHandle, FontWeight, Hsla,
+    AnyElement, AnyView, App, Bounds, BoxShadow, Div, ElementId, Entity, FocusHandle, FontWeight, Hsla,
     InteractiveElement, Interactivity, IntoElement, KeyDownEvent, MouseButton, ParentElement, Pixels, RenderOnce, Role, ScrollHandle,
     SharedString, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window, anchored, div, point, };
 use std::cell::Cell;
@@ -194,30 +194,43 @@ pub fn focus_ring(theme: &Theme) -> Vec<BoxShadow> {
 
 // ---- the fade of what is pointed at ------------------------------------------------------------------------------------
 
-/// Whether the pointer is on an element, and since when: what the fade of its fill is drawn from.
+/// Whether the pointer is on an element, and how clear its fill was when that last changed: what the fade of the fill is drawn from. The time is the motion clock's (`widgets::now`), which a scripted
+/// run moves by hand, and not the wall's.
 #[derive(Default)]
 struct Hover {
     on: bool,
-    /// How many times it changed, to tell one fade from the one before.
-    serial: u64,
+    /// When the pointer last came or went, which is when the fade that is going on began.
     since: Option<Instant>,
+    /// How clear the fill was at that moment: a fade that is turned on its way goes on from there, and never begins again from one end of it.
+    from: f32,
 }
 
 impl Hover {
-    /// Takes what the pointer does. Whether it was news.
+    /// Takes what the pointer does, at the motion clock. Whether it was news.
     fn set(&mut self, on: bool) -> bool {
         if self.on == on {
             return false;
         }
+        let now = widgets::now();
+        self.from = self.clear_at(now);
         self.on = on;
-        self.serial += 1;
-        self.since = Some(Instant::now());
+        self.since = Some(now);
         true
     }
 
-    /// Whether the fade that began at the last change is still going.
+    /// Whether the fade that began at the last change is still going, at the motion clock.
     fn fading(&self) -> bool {
-        self.since.is_some_and(|since| since.elapsed() < FADE_HOVER)
+        self.since.is_some_and(|since| widgets::now().saturating_duration_since(since) < FADE_HOVER)
+    }
+
+    /// How much of the fade that began at the last change is done at `now`, 0 to 1.
+    fn done_at(&self, now: Instant) -> f32 {
+        self.since.map_or(1.0, |since| (now.saturating_duration_since(since).as_secs_f32() / FADE_HOVER.as_secs_f32()).min(1.0))
+    }
+
+    /// How clear the fill is at `now`: from how clear it was when the pointer last came or went, to where that move ends (whole when it came, none when it went).
+    fn clear_at(&self, now: Instant) -> f32 {
+        self.from + (fade_opacity(self.on, 1.0) - self.from) * self.done_at(now)
     }
 }
 
@@ -301,9 +314,9 @@ fn lit_with(
         return el.hover(move |style| style.bg(hovered)).active(move |style| style.bg(pressed));
     }
     let hover = window.use_keyed_state(ElementId::NamedChild(Arc::new(key.clone()), "lit".into()), cx, |_, _| Hover::default());
-    let (on, serial, fading) = {
+    let (on, fading, clear) = {
         let hover = hover.read(cx);
-        (hover.on, hover.serial, hover.fading())
+        (hover.on, hover.fading(), hover.clear_at(widgets::now()))
     };
     let wash = div().absolute().top_0().left_0().size_full().rounded(px(radius)).bg(hovered);
     let el = el.hover(|style| style).active(move |style| style.bg(pressed)).on_hover(move |now, _, cx| {
@@ -316,13 +329,22 @@ fn lit_with(
     if cx.has_active_drag() {
         el
     } else if fading {
-        let id = ElementId::NamedInteger(SharedString::from(format!("{key}-lit")), serial);
-        el.child(wash.with_animation(id, Animation::new(FADE_HOVER), move |wash, done| wash.bg(design::fade(hovered, fade_opacity(on, done)))))
+        el.child(fading_wash(wash, hovered, clear, window))
     } else if on {
         el.child(wash)
     } else {
         el
     }
+}
+
+/// The fill of what is pointed at while its fade goes on: `wash` at `clear` of its colour, which `Hover` read at the motion clock for this frame. No animation of GPUI's runs the fade (it reads the wall's clock
+/// and begins again from the first frame of each new id), so a fade that the pointer turns on its way goes on from the colour it had, and a script that holds the clock moves it. The next frame is asked for here, as
+/// long as the fade goes on, and not where a script holds the clock: it draws when it likes.
+fn fading_wash(wash: Div, hovered: Hsla, clear: f32, window: &mut Window) -> Div {
+    if !widgets::step_mode() {
+        window.request_animation_frame();
+    }
+    wash.bg(design::fade(hovered, clear))
 }
 
 /// `lit_with` for a button whose box is bigger than what is drawn: the fill of what is pointed at (faded in where motion is wanted) and that of
@@ -343,9 +365,9 @@ fn lit_face(el: Stateful<Div>, key: ElementId, radius: f32, fills: (Hsla, Hsla),
         return el.child(pressing);
     }
     let hover = window.use_keyed_state(ElementId::NamedChild(Arc::new(key.clone()), "lit".into()), cx, |_, _| Hover::default());
-    let (on, serial, fading) = {
+    let (on, fading, clear) = {
         let hover = hover.read(cx);
-        (hover.on, hover.serial, hover.fading())
+        (hover.on, hover.fading(), hover.clear_at(widgets::now()))
     };
     let wash = face(pad, radius).bg(hovered);
     let el = el.hover(|style| style).on_hover(move |now, _, cx| {
@@ -358,8 +380,7 @@ fn lit_face(el: Stateful<Div>, key: ElementId, radius: f32, fills: (Hsla, Hsla),
     let el = if cx.has_active_drag() {
         el
     } else if fading {
-        let id = ElementId::NamedInteger(SharedString::from(format!("{key}-lit")), serial);
-        el.child(wash.with_animation(id, Animation::new(FADE_HOVER), move |wash, done| wash.bg(design::fade(hovered, fade_opacity(on, done)))))
+        el.child(fading_wash(wash, hovered, clear, window))
     } else if on {
         el.child(wash)
     } else {
@@ -2169,6 +2190,10 @@ mod spoken_choice_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "controls/press_scale_tests.rs"]
 mod press_scale_tests;
+// The fill of what is pointed at when the pointer turns on its way, and the clock that its fade is read by (b3826).
+#[cfg(test)]
+#[path = "controls/fade_turn_tests.rs"]
+mod fade_turn_tests;
 
 /// What the tests of the hit areas ask of a frame: the controls it drew under their names for the scripts (`probe::all`) that are under
 /// `HIT` in a side, as `name: width x height` lines, but the ones that `excused` names, each with the reason that it is not hit with
@@ -2371,11 +2396,14 @@ mod tests {
 
     #[test]
     fn a_hover_that_does_not_change_is_not_news_and_does_not_start_a_fade() {
+        // Mended to the new fact (b3826): the fade has no counter any more to tell one fade from the next (GPUI's animation wanted an id for each; the model is read at the motion clock now), so what is held
+        // is the news and the start of the fade: the same again is no news and does not begin another.
         let mut hover = Hover::default();
         assert!(!hover.set(false) && !hover.fading());
-        assert!(hover.set(true) && hover.fading() && hover.serial == 1);
-        assert!(!hover.set(true) && hover.serial == 1);
-        assert!(hover.set(false) && hover.serial == 2);
+        assert!(hover.set(true) && hover.fading());
+        let began = hover.since;
+        assert!(!hover.set(true) && hover.since == began);
+        assert!(hover.set(false));
     }
 
     #[test]

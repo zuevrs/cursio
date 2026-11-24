@@ -32,9 +32,9 @@ fn looks() -> Vec<(VendorId, EffortLook)> {
     all().iter().map(|&vendor| (vendor, vendor.spec().effort_look)).collect()
 }
 
-// Mended to the new fact: the engine knows nine shows (`Show::ALL`) and Hermes Agent is the eleventh card, so it plays a show that an agent before it plays (Comet, dsh's) and is told
-// from that agent by its colours (the pin below), its knob and its ramp. The nine cards that the table began with still play nine different shows; a card after them has no show left
-// to be its own, and a tenth kind is the drawing of the effort card and no work of a card.
+// Mended to the new fact (b2795): the engine knows ten shows (`Show::ALL`): the nine that the table began with, and the courier, which Hermes Agent plays and no other card does. The ten
+// first cards with a look of their own play ten different shows; Devin, the last of the eleven, plays a show that an agent before it plays (Comet, dsh's) and is told from that agent by its
+// colours (the pin below), its knob and its ramp. A card after them has no show left to be its own, and a new kind is the drawing of the effort card and no work of a card.
 /// The looks of the cards that have one of their own, which is every card but those on `ON_THE_DEFAULT_LOOK`: the show, the colours and the ramp that a person tells one agent by.
 fn own_looks() -> Vec<(VendorId, EffortLook)> {
     looks().into_iter().filter(|(vendor, _)| !ON_THE_DEFAULT_LOOK.contains(vendor)).collect()
@@ -46,21 +46,24 @@ fn every_one_of_the_nine_agents_has_a_look_and_each_plays_a_show_of_its_own() {
     assert_eq!(looks.len(), all().len(), "a look for each card of the table");
     let own = own_looks();
     assert_eq!(own.len() + ON_THE_DEFAULT_LOOK.len(), VendorId::ALL.len(), "every card of the table has a look of its own, except the ones that take the default look");
-    let first_nine: HashSet<Show> = own.iter().take(Show::ALL.len()).map(|(_, look)| look.show).collect();
-    assert_eq!(first_nine.len(), Show::ALL.len(), "no two of the first nine agents play the same show: {own:?}");
+    // MENDED to the new fact (b2795), over its lines: it said the first nine of them (one for each of the nine kinds) and now says the first ten, as the engine has a tenth kind and Hermes Agent plays it.
+    let first_ten: HashSet<Show> = own.iter().take(Show::ALL.len()).map(|(_, look)| look.show).collect();
+    assert_eq!(first_ten.len(), Show::ALL.len(), "no two of the first ten agents play the same show: {own:?}");
     let shows: HashSet<Show> = own.iter().map(|(_, look)| look.show).collect();
-    // MENDED for the card of Devin, over its line: the engine has nine kinds of show and the cards with a look of their own are eleven, so two of them play a show that an
-    // agent before them plays. It is the calm comet, which dsh, Hermes Agent and Devin play and the look of an agent with no card plays: Devin names no effort control whose
-    // stops a show would be drawn for, and a new kind of show with nobody to play it would be a show for nothing. The other nine each keep one of their own.
-    assert_eq!(shows.len(), 9, "the eleven cards with a look of their own play nine kinds, no more: {own:?}");
+    // MENDED for the card of Devin, over its line, and again for the courier: the engine has ten kinds of show and the cards with a look of their own are eleven, so one of them plays a show that an
+    // agent before it plays. It is the calm comet, which dsh and Devin play and the look of an agent with no card plays: Devin names no effort control whose stops a show would be drawn for, and
+    // a new kind of show with nobody to play it would be a show for nothing. The other ten each keep one of their own.
+    assert_eq!(shows.len(), 10, "the eleven cards with a look of their own play ten kinds, no more: {own:?}");
     assert_eq!(shows, Show::ALL.iter().copied().collect::<HashSet<_>>(), "and every kind that the engine knows is somebody's");
     for vendor in ON_THE_DEFAULT_LOOK {
         assert_eq!(vendor.spec().effort_look, DEFAULT_EFFORT_LOOK, "{vendor:?} is on the list of the cards that take the default look, so its card says that look");
     }
     let comets: Vec<VendorId> = looks.iter().filter(|(_, look)| look.show == Show::Comet).map(|(vendor, _)| *vendor).collect();
-    // Mended to the new fact: with the cards of Droid, Hermes Agent and Antigravity in the table, the calm comet is played by five: dsh, Hermes Agent and Devin of their own, and
-    // Droid and Antigravity on the default look, which is the comet.
-    assert_eq!(comets, [VendorId::Dsh, VendorId::Droid, VendorId::Hermes, VendorId::Antigravity, VendorId::Devin], "the one show that five cards play");
+    // Mended to the new fact (b2795): Hermes Agent plays the courier, so the calm comet is played by four: dsh and Devin of their own, and Droid and Antigravity on the default look,
+    // which is the comet. The courier is Hermes Agent's alone.
+    assert_eq!(comets, [VendorId::Dsh, VendorId::Droid, VendorId::Antigravity, VendorId::Devin], "the one show that four cards play");
+    let couriers: Vec<VendorId> = looks.iter().filter(|(_, look)| look.show == Show::Courier).map(|(vendor, _)| *vendor).collect();
+    assert_eq!(couriers, [VendorId::Hermes], "and the show that one card plays");
 }
 
 #[test]

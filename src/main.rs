@@ -1,4 +1,4 @@
-//! Cursio: a terminal workspace in pure Rust, on GPUI.
+//! Cursio: a terminal workspace in Rust, on GPUI.
 //!
 //! This file is the command line. The window is `app`. Everything the session
 //! server needs works without it, so that a computer with no screen can run

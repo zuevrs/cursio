@@ -31,11 +31,13 @@ pub enum Show {
     Scan,
     /// Columns that rise and fall, taller towards the handle.
     Bars,
+    /// A messenger that races along the track, leaving a line of light behind it, and lands a letter at the handle.
+    Courier,
 }
 
 impl Show {
     /// Every kind, so that a test can say each is somebody's.
-    pub const ALL: [Show; 9] = [Show::Comet, Show::Critters, Show::Starfall, Show::Wave, Show::Orbit, Show::Glyphs, Show::Pulse, Show::Scan, Show::Bars];
+    pub const ALL: [Show; 10] = [Show::Comet, Show::Critters, Show::Starfall, Show::Wave, Show::Orbit, Show::Glyphs, Show::Pulse, Show::Scan, Show::Bars, Show::Courier];
 }
 
 /// What the fill of the track is made of (`design49_effort_ascii_track`, the owner's words of 2026-11-14): a field of small characters, from the lightest

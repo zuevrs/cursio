@@ -4,7 +4,7 @@
 //!
 //! The grid is four rows high and about as many columns as the track has room for (never more than `MOST_COLS`): a cell is a small square, its
 //! light is 0 (off, a faint dot is still drawn) to 1 (hot), and the painter makes one canvas of them, never a view for each cell. Each of the
-//! nine kinds of `vendors::effort_look::Show` is one agent's. Every kind is brighter towards the handle, which is at the right end of the
+//! ten kinds of `vendors::effort_look::Show` is one agent's. Every kind is brighter towards the handle, which is at the right end of the
 //! grid, so that the track reads as something that runs to it.
 //!
 //! Every kind is a CONTINUOUS function of the time: a head, a sprite or a wave stands BETWEEN the cells and gives each a share of its light by
@@ -160,7 +160,7 @@ fn dust_of(show: Show) -> f32 {
     match show {
         Show::Starfall => 0.26,
         Show::Comet | Show::Critters | Show::Orbit => 0.16,
-        Show::Wave | Show::Glyphs | Show::Pulse | Show::Scan | Show::Bars => 0.0,
+        Show::Wave | Show::Glyphs | Show::Pulse | Show::Scan | Show::Bars | Show::Courier => 0.0,
     }
 }
 
@@ -181,6 +181,7 @@ pub fn frame(show: Show, seed: u64, t: f32, cols: usize) -> Cells {
         Show::Pulse => pulse(&mut cells, t),
         Show::Scan => scan(&mut cells, t),
         Show::Bars => bars(&mut cells, seed, t),
+        Show::Courier => courier(&mut cells, seed, t),
     }
     life::add(&mut cells, show, seed, t);
     for light in &mut cells.light {
@@ -472,6 +473,59 @@ fn bars(cells: &mut Cells, seed: u64, t: f32) {
             cells.add(col as i32, row as i32, 0.9 * gauss(row as f32 - hang, 0.45));
         }
     }
+}
+
+/// How fast a courier crosses the track, in cells a second: a comet does 12 to 20, so this reads as a streak that is there and gone and not as a dot that creeps.
+const COURIER_SPEED: f32 = 32.0;
+/// How far its light reaches ahead of it (a short glow, in cells) and how long the line behind it is (the cells in which that thins out to a third).
+const COURIER_FRONT: f32 = 1.3;
+const COURIER_TRAIL: f32 = 8.0;
+/// How long it rests after it has delivered, in seconds, before the next errand: the letter shows and fades in this time.
+const COURIER_REST: f32 = 1.5;
+/// The letter that it leaves at the handle: four cells wide and three high, a flap that is a little dimmer in the middle.
+const COURIER_LETTER: [[f32; 4]; 3] = [[0.8, 1.0, 1.0, 0.8], [1.0, 0.55, 0.55, 1.0], [1.0, 1.0, 1.0, 1.0]];
+
+/// Two messengers run along the track in turns, each in a lane of its own for each errand: a hot head with a thin line of light that streams behind it, fast and straight. At the handle it stops, the line
+/// settles and a small letter stands there for a moment and fades, and the handle flares as it lands. Then the next errand begins in another lane. The second runs half an errand behind the first, so that
+/// the track always has a messenger on its way or a letter to see.
+fn courier(cells: &mut Cells, seed: u64, t: f32) {
+    let cols = cells.cols;
+    // Where the messenger stops, in cells from the left: just before the letter, which lies from `cols - 5` on (its four cells end inside the grid).
+    let door = cols as f32 - 6.0;
+    let mut flare = 0.0_f32;
+    for i in 0..2_u64 {
+        let speed = COURIER_SPEED * (0.92 + 0.16 * unit(seed, 90, i, 0));
+        // Seconds on the way (from a little before the left end to the door) and in all, with the rest.
+        let flight = (door + 6.0) / speed;
+        let cycle = flight + COURIER_REST;
+        let cycles = t / cycle + 0.5 * i as f32 + 0.25 * unit(seed, 91, i, 0);
+        let lap = cycles.floor() as u64;
+        let age = cycles.fract() * cycle;
+        // The two lanes that a letter of three rows can lie in, taken by lot for each errand; the line runs in the middle row of it.
+        let top = (unit(seed, 92, i, lap) * 2.0).floor();
+        let lane = top as i32 + 1;
+        // Seconds since it came to the door: negative on the way.
+        let since = age - flight;
+        let head = (age * speed - 6.0).min(door);
+        // The line calms down once it has arrived, and is gone when the letter is.
+        let settle = 1.0 - 0.65 * smooth(since, 0.0, 0.4) - 0.35 * smooth(since, 0.4, COURIER_REST);
+        flare = flare.max(smooth(since, 0.0, 0.12) * (1.0 - smooth(since, 0.12, 0.6)));
+        for col in 0..cols {
+            let behind = head - col as f32;
+            // Ahead of the head the light is a short glow, behind it a line that thins out.
+            let along = if behind >= 0.0 { (-behind / COURIER_TRAIL).exp() } else { gauss(behind, COURIER_FRONT) };
+            if along < 0.01 {
+                continue;
+            }
+            let shine = 0.5 + 0.5 * ramp(col, cols);
+            for (side, share) in [(0, 1.0), (-1, 0.2), (1, 0.2)] {
+                cells.add(col as i32, lane + side, 1.25 * along * settle * shine * share);
+            }
+        }
+        let letter = smooth(since, 0.0, 0.25) * (1.0 - smooth(since, 0.7, COURIER_REST));
+        cells.sprite(cols as f32 - 5.0, top, &COURIER_LETTER, 0.95 * letter);
+    }
+    cells.head = (0.45 + 0.2 * breath(t, 1.6) + 0.55 * flare).min(1.0);
 }
 
 #[cfg(test)]

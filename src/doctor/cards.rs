@@ -115,6 +115,7 @@ fn show_word(show: Show) -> &'static str {
         Show::Pulse => "pulse",
         Show::Scan => "scan",
         Show::Bars => "bars",
+        Show::Courier => "courier",
     }
 }
 

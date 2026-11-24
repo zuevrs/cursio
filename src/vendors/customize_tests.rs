@@ -45,9 +45,10 @@ fn a_cell_that_is_not_read_is_never_a_count_of_none() {
         }
     }
     // Until somebody has looked, a kind is Unknown. Mended to the NEW fact (pack_grok_real_look_card_m): Grok read only its hooks and now reads its rules, commands, hooks and subagents (the folders its own guide names, `grok_customize_tests.rs`),
-    // and says Unknown, rather than none, of its skills, servers and plugins. dsh reads its hooks and, since r206, its skills (`~/.dsh/skills`:
+    // and says Unknown, rather than none, of its skills, servers and plugins. Mended to the NEW fact again (b3781): its servers are read now, from the file that the card's MCP group names (`grok_mcp_group_tests.rs`), so
+    // Unknown stays for its skills and plugins. dsh reads its hooks and, since r206, its skills (`~/.dsh/skills`:
     // `p3_11_dsh_skills` put the folder on the card and `build172`'s `Unknown` met it in the merge); the rest of dsh is Unknown too.
-    for (id, reads) in [(VendorId::Grok, &[Kind::Rules, Kind::Commands, Kind::Hooks, Kind::Subagents][..]), (VendorId::Dsh, &[Kind::Hooks, Kind::Skills][..])] {
+    for (id, reads) in [(VendorId::Grok, &[Kind::Rules, Kind::Commands, Kind::Hooks, Kind::Subagents, Kind::Servers][..]), (VendorId::Dsh, &[Kind::Hooks, Kind::Skills][..])] {
         for kind in Kind::ALL {
             let cell = card(id).customize.cell(kind);
             let want = if reads.contains(&kind) { Standing::Reads } else { Standing::DoesNotRead };

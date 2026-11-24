@@ -6,7 +6,8 @@ use super::*;
 use crate::testkit::scratch::Scratch;
 use crate::vendors::{McpConfigShape, VendorId};
 
-/// Grok's card as it will be where its servers are read: the file `config.toml` of its folder, and the one in `.grok` of a project, in TOML.
+/// Grok's card as these cases first read it, with its file, its shape and the project's file written out, so that the reader is held on its own facts and not on the card's. Since b3781 the card says all
+/// three itself (`grok_servers_tests.rs` reads through the card as it is).
 fn toml_card() -> VendorSpec {
     VendorSpec {
         mcp_config_rel: Some("config.toml"),

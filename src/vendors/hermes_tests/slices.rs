@@ -64,7 +64,8 @@ fn it_has_an_effort_look_of_its_own_with_no_word_and_a_plain_knob() {
     assert_ne!(look, DEFAULT_EFFORT_LOOK, "every card has a look of its own");
     assert_eq!(look.word, None, "no effort level of Hermes has been seen, so no word of its own names a stop");
     assert!(!look.rainbow);
-    assert_eq!((look.show, look.ramp, look.handle), (Show::Comet, Ramp::Strokes, Handle::Disc));
+    // MENDED to the new fact (b2795): Hermes Agent plays the courier, a show that no other card plays, and no longer the calm comet that dsh and Devin play; its ramp and its handle are as they were.
+    assert_eq!((look.show, look.ramp, look.handle), (Show::Courier, Ramp::Strokes, Handle::Disc));
 }
 
 #[test]

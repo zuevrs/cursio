@@ -373,6 +373,8 @@ pub(super) fn things_all(show: Show, seed: u64, t: f32, landed: bool, width: f32
         Show::Glyphs => glyphs(seed, t, landed, &mut out),
         Show::Starfall => starfall(seed, t, landed, &mut out),
         Show::Comet => comet(seed, t, landed, &mut out),
+        // The courier throws nothing round the handle: its letter is cells of the grid (`engine::courier`), and a piece of another kind would be a second letter.
+        Show::Courier => {}
     }
     out.retain(|piece| piece.alpha > 0.002);
     out

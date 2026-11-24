@@ -4,7 +4,7 @@ version = "0.1.0-alpha.5"
 edition = "2024"
 # The compiler it is built and tested with (edition 2024 alone would say 1.85).
 rust-version = "1.99.1"
-description = "A minimal, pure-Rust terminal workspace for coding agents, always at hand."
+description = "A minimal Rust terminal workspace for coding agents, always at hand."
 license = "MIT OR Apache-2.0"
 publish = false
 # `cargo run` runs the app: the package has a second program below.

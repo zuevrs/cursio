@@ -38,6 +38,8 @@ fn share(show: Show) -> Share {
         Show::Pulse => Share { bands: 0.0, lone: 0.40 },
         Show::Scan => Share { bands: 0.06, lone: 0.35 },
         Show::Bars => Share { bands: 0.0, lone: 0.30 },
+        // The courier's own light is a thin line and a letter: no band is laid over them, and a few lone cells keep the track from being a dead grid between two laps.
+        Show::Courier => Share { bands: 0.0, lone: 0.35 },
     }
 }
 
