@@ -24,7 +24,7 @@ fn settled() {
 
 /// What goes along with the next message, by the name of each file.
 fn row(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Vec<String> {
-    cx.update(|cx| view.read(cx).attached()).iter().map(|path| path.rsplit('/').next().unwrap_or(path).to_string()).collect()
+    cx.update(|cx| view.read(cx).attached()).iter().map(|path| std::path::Path::new(path).file_name().map_or(path.clone(), |name| name.to_string_lossy().into_owned())).collect()
 }
 
 #[gpui_kit::test]
