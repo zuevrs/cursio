@@ -722,3 +722,5 @@ mod grid_anchor_row;
 mod theme_import_row;
 // The row `Color schemes` of the Appearance page: a strip of cards, a pocket for each page, and what a press on either comes to (b3478).
 mod theme_carousel_row;
+// The banner at the top of the Keyboard page while the file's keys have a problem (b3525): the title counts, the words name the slip, the link opens the file.
+mod banner;

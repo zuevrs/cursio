@@ -398,14 +398,18 @@ impl SettingsView {
         });
     }
 
+    /// What the file got wrong in its keys, said once, in the banner that opens the page (b3525), with the way to the file at its end. There is none while the table is right.
+    pub(super) fn keys_problems_banner(&self, cx: &mut Context<Self>) -> Option<Item> {
+        self.keys_banner(&edit::problems(&self.config.keys), cx)
+    }
+
     /// What the page lists of the commands, after the presets and the head `In the window`: the prefix, the rows of each group under its heading, then
-    /// the line that puts every key back. With any key that the file says wrongly told first. What is typed in the filter keeps the commands that have its words (`narrowed`) and
+    /// the line that puts every key back. What is typed in the filter keeps the commands that have its words (`narrowed`) and
     /// the heading of a group none of whose commands stay is not drawn; where none stays the list says so.
     pub(super) fn keyboard_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let kept = narrowed(self.keys_filter.read(cx).text(), &self.config.keys);
         let stays = |id: &str| kept.as_ref().is_none_or(|ids| ids.contains(id));
         let mut items: Vec<Item> = Vec::new();
-        items.extend(edit::problems(&self.config.keys).into_iter().map(|line| Item::Trouble(SharedString::from(line))));
         let mut listed = 0;
         if stays(PREFIX_ID) {
             items.push(self.key_prefix_row(cx));

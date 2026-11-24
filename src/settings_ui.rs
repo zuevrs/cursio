@@ -193,6 +193,8 @@ mod root_words_tests;
 // A page, a group and a few lines of the Computers and Terminal pages in the words of the window, and the names that stay out of the language.
 #[cfg(test)]
 mod language_tests;
+// The banner at the top of a page: a title, the words under it and the acts at its end (b3525).
+mod banner;
 
 /// What the bar's popover of the automations asks `SettingsView::show_schedules` for when it wants the empty form and not the form of a
 /// template (whose place in `schedule_form::TEMPLATES` is what it is asked for otherwise).
@@ -650,6 +652,9 @@ enum Item {
     /// A block that is a card itself (the three of the Library): it stands as a group of rows does, 16 from the card over it, and
     /// is not wrapped in a second box. `label` is what a search lists it as.
     Card { label: &'static str, words: &'static str, body: AnyElement },
+    /// The banner at the top of a page (`banner.rs`, b3525): a title, the words under it and what mends it at its end, 8 under what is over it. It is a thing of the page as a whole and
+    /// is not looked through by a search.
+    Banner(banner::Banner),
 }
 
 /// What a press does that is not the press on a control itself: the row of a switch hears the press on its words as a press on the switch.
@@ -765,7 +770,7 @@ fn searchable(items: &[Item], group: Option<&'static str>, into: &mut Vec<(&'sta
             Item::Block { label, words, .. } | Item::Card { label, words, .. } if !label.is_empty() => into.push((*label, String::new(), *words, group)),
             Item::Block { .. } | Item::Card { .. } => {}
             Item::Advanced(inner) => searchable(&inner.items, Some(inner.id), into),
-            Item::Heading(_) | Item::Trouble(_) | Item::About(_) | Item::Break | Item::Pointer(_) => {}
+            Item::Heading(_) | Item::Trouble(_) | Item::About(_) | Item::Break | Item::Pointer(_) | Item::Banner(_) => {}
         }
     }
 }
@@ -3598,6 +3603,11 @@ impl SettingsView {
                     );
                     last = Laid::Card;
                 }
+                // The banner has its 8 of room over it itself (`banner.rs`); what follows it is a heading or a card, which has its own over it.
+                Item::Banner(banner) => {
+                    laid.push(self.banner(banner));
+                    last = Laid::Card;
+                }
                 Item::Advanced(group) => {
                     let at = laid.len();
                     let card = controls::settings_card(&theme).mt(px(room_over(last, Laid::Card))).child(group.header);
@@ -4271,6 +4281,8 @@ impl SettingsView {
         // The filter is the first row under the head: it narrows the commands under it, and an empty box is the whole list.
         items.push(self.keys_filter_row(window, cx));
         items.extend(self.keyboard_items(cx));
+        // What the file got wrong in its keys is said once, in a banner that opens the page, above its first row (b3525).
+        items.splice(0..0, self.keys_problems_banner(cx));
         items
     }
 
