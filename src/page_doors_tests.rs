@@ -15,7 +15,9 @@ fn every_view_of_markdown_is_told_what_a_click_on_its_links_does() {
         if rel == "src/chat_ui/view_links.rs" {
             door = lines.join("\n");
         }
-        let drawn = lines.iter().filter(|line| line.contains("TextView::markdown(")).count();
+        // Mended to the new fact (b3389, rule 8): the file page keeps the state of its view (`TextViewState::markdown`) so that the list of headings beside it can ask the view to show a line, and
+        // draws it with `TextView::new(&state)`; that is a view of Markdown as much as `TextView::markdown(` is, and its handler of a click on a link is read the same way.
+        let drawn = lines.iter().filter(|line| line.contains("TextView::markdown(") || line.contains("TextView::new(")).count();
         if drawn == 0 {
             continue;
         }

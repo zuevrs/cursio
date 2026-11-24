@@ -136,6 +136,9 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("state-roots-empty-*", "the title and the hint of the empty block of the folders to look in: words, not a control"),
     ("selection-bg-note", "the line under the fill's field that says why a colour is not used, or nothing (build108, t3): words, not a control"),
     ("selection-fg-note", "the line under the text colour's field that says why a colour is not used, or nothing (build108, t3): words, not a control"),
+    // MENDED to the new fact (b3327, rule 8): the three cards of the little picture of a tab's marks under `Icons` are named so that a test can read where each is drawn; the picture takes no press
+    // and says no word, so its cards are not controls and the rule of the hit box is not held to them. The rule is not loosened for a control.
+    ("tab-icons-preview-*", "the cards of the little picture of a tab's marks under Icons (b3327): a picture that is looked at and takes no press, not a control"),
     // build172, C6: Customize is a sheet and has no row in the list of pages; the old name of the page, which scripts press, is a box of one point
     // that opens it in this frame on Skills. A person never meets it.
     ("page-library", "the alias of the page that was the Library and is Customize now: one point, no look, pressed by old scripts and never by a hand"),

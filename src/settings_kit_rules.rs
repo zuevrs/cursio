@@ -80,7 +80,11 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     // scheme editor, Empty Thread background, Text contrast, Tint with theme and Text smoothing) and Glass amount, Reduce motion and Diff colours of the Settings look pack. It is the first card of the Appearance page that runs over
     // eight; it is to be cut into two cards when the page is looked at, and the exception says so until then.
     // The Panes pack (b3484) put `Pane head` after `Diff colours`, in the same card: eleven rows, 10 -> 11.
-    ("Appearance", "Window style", 11, "eleven rows of the look under one head: the Settings look pack added three to the seven and the Panes pack one; the page is to be cut into two cards"),
+    // Mended to the new fact (the stack of 2026-11-24, rule 8): the Look pack c put `Pane glass` before `Text contrast`, in the same card: twelve rows, 11 -> 12.
+    ("Appearance", "Window style", 12, "twelve rows of the look under one head: the Settings look pack added three to the seven, the Panes pack one and the Look pack c one; the page is to be cut into two cards"),
+    // Mended to the new fact (the stack of 2026-11-24, rule 8): the card `Tab list` had seven rows on main; the Keys pack d added `Switch tabs with the wheel` (b1850 B3) and the Sidebar pack a added `Sidebar text size`
+    // (b3485): nine, one over the cap of eight. It is to be cut into two cards with the rest of the page, and the exception says so until then.
+    ("Appearance", "Tab list", 9, "nine rows about the list of tabs under one head: seven on main, the wheel of the Keys pack d and the text size of the Sidebar pack a; the page is to be cut into cards"),
     // Mended to the new fact (b2336): the row `Stay quiet in a Focus` is the first of the rows under the grid (the tone is the grid's Sound column, which has no master of its own, so its Focus stands under the grid and
     // not with the switches of the banners and the badge), one more row of this card, 8 -> 9, and `Bell` is no longer its first.
     // Mended to the new fact (b2780): the row `Warn when a limit is near` (the earlier line of a limit in the Thread, key `limit_near`) is one more of the rows under the grid, 9 -> 10.
@@ -91,6 +95,9 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     ("Shortcuts", "Terminal", 0, KEYS_TO_SCAN),
     ("Shortcuts", "Go to", 0, KEYS_TO_SCAN),
     ("Shortcuts", "Cursio", 0, KEYS_TO_SCAN),
+    // Mended to the new fact (the stack of 2026-11-24, rule 8): the group `Look` holds the keys of the Look pack c (the top of the window for three seconds, the heads of the panes whole for three seconds) beside the three
+    // of the text size, and a group of keys that runs over eight is a list to scan, not a card to count.
+    ("Shortcuts", "Look", 0, KEYS_TO_SCAN),
     ("Shortcuts", "no head, from Restore all defaults", 1, "the act after the last group of keys, alone and with no word over it: the Shortcuts page's own item"),
     ("Terminal", "Selection", 1, "one row and a block of colours under its head: the Terminal page's own item"),
     // Mended to the new fact (agent_page_retire): the pointer row `Customize` that stood alone at the top of the Agents page is gone with the old list; the page's one door to Customize is
