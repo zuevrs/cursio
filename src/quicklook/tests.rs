@@ -21,9 +21,10 @@ fn project(name: &str) -> Scratch {
     root
 }
 
+/// The files of a screen as these tests write them: with a `/` between the folders, whichever separator the system puts between them (a Windows path has `\`).
 fn files(seen: Seen) -> Vec<String> {
     match seen {
-        Seen::Files(files) => files.iter().map(|file| file.to_string_lossy().into_owned()).collect(),
+        Seen::Files(files) => files.iter().map(|file| file.to_string_lossy().replace('\\', "/")).collect(),
         other => panic!("files were expected, and it was {other:?}"),
     }
 }
@@ -32,7 +33,8 @@ fn files(seen: Seen) -> Vec<String> {
 fn the_files_that_are_there_come_in_the_order_the_screen_names_them_each_once() {
     let root = project("ql-order");
     let seen = found_in(&lines(&["wrote out/b.pdf and out/a.png", "again out/b.pdf", "and ./notes.md:3:1 in the end"]), Some(root.path()), None);
-    let names: Vec<String> = files(seen).iter().map(|file| file.trim_start_matches(root.to_str().unwrap()).to_string()).collect();
+    let root_text = root.to_str().unwrap().replace('\\', "/");
+    let names: Vec<String> = files(seen).iter().map(|file| file.trim_start_matches(root_text.as_str()).to_string()).collect();
     assert_eq!(names, ["/out/b.pdf", "/out/a.png", "/notes.md"]);
 }
 
