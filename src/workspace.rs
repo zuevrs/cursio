@@ -1552,6 +1552,9 @@ mod screen_links_window_tests;
 // The way `alt_click_moves_cursor` (b3631) reaches the panes of a window: the ones that are open when it moves, and the one that is made after it.
 #[cfg(all(test, feature = "offscreen"))]
 mod alt_click_window_tests;
+// The pill and the card that are carried down the list lean with the pointer and swing back where motion is shown (b3345).
+#[cfg(all(test, feature = "offscreen"))]
+mod lean_ghost_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

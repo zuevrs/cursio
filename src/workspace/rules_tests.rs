@@ -3,7 +3,6 @@
 //! whose panes are stand-ins (`door_tests::quiet_workspace`); no agent runs and nothing is spawned.
 
 mod cuts_tests;
-mod ghost_tests;
 mod hit_tests;
 mod marks_tests;
 mod menus_tests;

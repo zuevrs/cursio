@@ -17,6 +17,7 @@ use super::*;
 use crate::design::{self, Surface as _};
 use crate::family;
 use crate::layout::{Place, Side};
+use crate::tabs::lean::{self, Leaning, Plate, Tilt};
 use crate::wire::PaneInfo;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -327,11 +328,14 @@ pub(super) struct HookGhost {
     says: Said,
     /// The list's box, when the pill is held with it (`held_in`).
     held: Option<crate::tabs::band::Reach>,
+    /// How the pill leans while it is carried (`tabs::lean`, b3345): it is held at its near corner, which is the pointer's side of it, so it trails the pointer and swings back level when the
+    /// pointer stops. None where motion is not shown, and then it is the plain pill, upright, as it always was.
+    tilt: Tilt,
 }
 
 impl HookGhost {
     pub(super) fn new(label: SharedString, theme: Theme, grab: (f32, f32), says: Said) -> Self {
-        HookGhost { label, theme, grab, says, held: None }
+        HookGhost { label, theme, grab, says, held: None, tilt: Tilt::default() }
     }
 
     /// The pill stays with the list it was taken from (`tabs::band`, b3337): its near corner is never farther from the list's box than the band lets it be, however far the pointer goes.
@@ -360,14 +364,20 @@ fn ghost_frame(theme: &Theme) -> gpui_kit::Div {
     div().elevated(theme, design::POP).min_h(px(crate::tabs::HEIGHT + 4.0)).max_w(px(220.0)).flex().flex_col().justify_center()
 }
 
+/// The same frame laid out the same (the step's room across and above and below, the least height, the most width, the lines one over the other and in the middle) with none of its paint:
+/// the plate that it leans on is painted under what it holds (`lean::plate`), turned, and a clip to its box would cut what is turned.
+fn ghost_lifted() -> gpui_kit::Div {
+    div().px(px(design::POP.pad.across)).py(px(design::POP.pad.down)).min_h(px(crate::tabs::HEIGHT + 4.0)).max_w(px(220.0)).flex().flex_col().justify_center()
+}
+
 impl Render for HookGhost {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let Says { words, refuses } = self.says.borrow().clone();
         // The pill's near corner is where the pointer puts it (the drag's root is at the pointer less where the tab was taken, and the pill is a little down and across from there);
         // the band holds that corner, and the pill is moved by the difference.
+        let at = window.mouse_position();
         let (across, down) = self.held.map_or((0.0, 0.0), |reach| {
-            let at = window.mouse_position();
             let want = (
                 f32::from(at.x) - self.grab.0 + crate::scale::lens(self.grab.0 + 16.0),
                 f32::from(at.y) - self.grab.1 + crate::scale::lens(self.grab.1 + 14.0),
@@ -377,21 +387,37 @@ impl Render for HookGhost {
         });
         // What a script reads of the pill is its words, in its name.
         let name = format!("side-ghost-{}", probe::slug(words.as_deref().unwrap_or(""), || "plain".to_string()));
-        let pill = ghost_frame(&theme)
-            .relative()
-            .left(px(self.grab.0 + 16.0 + across))
-            .top(px(self.grab.1 + 14.0 + down))
-            .overflow_hidden()
-            .whitespace_nowrap()
-            .child(div().truncate().text_size(px(GHOST_LABEL)).text_color(theme.text).child(self.label.clone()))
-            .children(words.map(|words| {
-                div()
-                    .truncate()
-                    .text_size(px(GHOST_SAID))
-                    .line_height(px(GHOST_SAID_LINE))
-                    .text_color(if refuses { theme.text_faint } else { theme.text_dim })
-                    .child(words)
-            }));
+        let (left, top) = (self.grab.0 + 16.0 + across, self.grab.1 + 14.0 + down);
+        let said_ink = if refuses { theme.text_faint } else { theme.text_dim };
+        let pill = match self.tilt.lean(window) {
+            None => ghost_frame(&theme)
+                .relative()
+                .left(px(left))
+                .top(px(top))
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .child(div().truncate().text_size(px(GHOST_LABEL)).text_color(theme.text).child(self.label.clone()))
+                .children(words.map(|words| {
+                    div().truncate().text_size(px(GHOST_SAID)).line_height(px(GHOST_SAID_LINE)).text_color(said_ink).child(words)
+                })),
+            // Leaning: the box is the one above, and the plate and the words are painted turned about the point the pill is held at (its near corner, in the window's own points).
+            Some((degrees, pivot)) => ghost_lifted()
+                .relative()
+                .left(px(left))
+                .top(px(top))
+                .whitespace_nowrap()
+                .child(lean::plate(Plate::of_step(&theme, design::POP), degrees, pivot, self.tilt.seen()))
+                .child(div().min_w_0().text_ellipsis().text_size(px(GHOST_LABEL)).text_color(theme.text).child(Leaning::new(self.label.clone(), degrees, pivot)))
+                .children(words.map(|words| {
+                    div()
+                        .min_w_0()
+                        .text_ellipsis()
+                        .text_size(px(GHOST_SAID))
+                        .line_height(px(GHOST_SAID_LINE))
+                        .text_color(said_ink)
+                        .child(Leaning::new(words, degrees, pivot))
+                })),
+        };
         probe::named(pill, move || name)
     }
 }

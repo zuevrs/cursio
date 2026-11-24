@@ -906,6 +906,10 @@ pub struct TabGhost {
     height: f32,
     /// What holds it with the row it was taken from, when it is held (`held_in`).
     hold: Option<Hold>,
+    /// The picture of a chip of the strip (`of_chip`): it is never tilted, a card that is carried down a list is (`lean`).
+    chip: bool,
+    /// How the card leans while it is carried (b3345).
+    tilt: lean::Tilt,
 }
 
 /// How a ghost is held with its row (`band`): what says the row's box in this frame, where in the chip the pointer took it, and how big the ghost was drawn in the frame before, which its far
@@ -929,12 +933,13 @@ impl Hold {
 
 impl TabGhost {
     pub fn new(label: SharedString, theme: Theme) -> Self {
-        TabGhost { label, theme, height: HEIGHT, hold: None }
+        TabGhost { label, theme, height: HEIGHT, hold: None, chip: false, tilt: lean::Tilt::default() }
     }
 
     /// The picture of a chip that is `height` high, as the strip's chips are where the strip stands (`Workspace::chip_height`): what is carried is as tall as what was picked up.
     pub fn of_chip(mut self, height: f32) -> Self {
         self.height = height;
+        self.chip = true;
         self
     }
 
@@ -963,13 +968,21 @@ impl Render for TabGhost {
             .max_w(px(200.0))
             .flex()
             .items_center()
-            .rounded(px(design::capsule_corner(self.height)))
-            .tone(&theme, Tone::Floating)
             .text_size(px(13.0))
             .text_color(theme.text)
-            .overflow_hidden()
-            .whitespace_nowrap()
-            .child(self.label.clone());
+            .whitespace_nowrap();
+        // A card that is carried down a list leans (b3345, `lean`): the box is the same, and the plate and the words are painted turned about the point it is held at. A chip of the strip does not.
+        let leaning = if self.chip || self.hold.is_some() { None } else { self.tilt.lean(window) };
+        let ghost = match leaning {
+            Some((degrees, pivot)) => ghost
+                .child(lean::plate(lean::Plate::capsule(&theme, Tone::Floating, self.height), degrees, pivot, self.tilt.seen()))
+                .child(div().min_w_0().text_ellipsis().child(lean::Leaning::new(self.label.clone(), degrees, pivot))),
+            None => ghost
+                .rounded(px(design::capsule_corner(self.height)))
+                .tone(&theme, Tone::Floating)
+                .overflow_hidden()
+                .child(self.label.clone()),
+        };
         // A held ghost is told its own size by the frame before (the box that its canvas has), which is what its far edge is held by; a free one has no use for it.
         let ghost = match &self.hold {
             Some(hold) => {
@@ -987,6 +1000,10 @@ impl Render for TabGhost {
 
 /// The rubber band that holds a carried chip with its row (b3337).
 pub mod band;
+/// The lean of a row that is carried down the list at the side: the arithmetic of the angle and the state of one carry (b3345).
+pub mod sway;
+/// What leans in a carried card: its plate and its words painted turned by the angle that `sway` gives (b3345).
+pub mod lean;
 
 #[cfg(test)]
 mod hostile_tests;
