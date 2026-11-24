@@ -83,7 +83,8 @@ fn the_first_press_of_the_arrow_on_needs_an_answer_and_each_field_is_left_with_w
         assert!(said_so().is_empty(), "a pick of a field of a set answers nothing: {:?}", said_so());
         drawn_again(window, cx);
         click_on(window, cx, "chat-ask-31-next");
-        assert_eq!(said_so(), [chat::Input::Step { ask: 31, to: 1, chosen: vec![1], text: None }]);
+        // Mended to the new fact (b4021): a step says which field it leaves, as an answer does.
+        assert_eq!(said_so(), [chat::Input::Placed { at: 0, input: Box::new(chat::Input::Step { ask: 31, to: 1, chosen: vec![1], text: None }) }]);
         assert!(view.read(cx).ask.draft.sent, "the card waits for the field that comes");
     })
     .unwrap();
@@ -95,7 +96,11 @@ fn the_first_press_of_the_arrow_on_needs_an_answer_and_each_field_is_left_with_w
         click_on(window, cx, "chat-ask-31-next");
         assert_eq!(said_so().len(), 1, "it is the last field, and nothing is picked");
         click_on(window, cx, "chat-ask-31-prev");
-        assert_eq!(said_so()[1], chat::Input::Step { ask: 31, to: 0, chosen: vec![], text: None }, "going back says that nothing is given here");
+        assert_eq!(
+            said_so()[1],
+            chat::Input::Placed { at: 1, input: Box::new(chat::Input::Step { ask: 31, to: 0, chosen: vec![], text: None }) },
+            "going back says that nothing is given here"
+        );
     })
     .unwrap();
     // The first field again, as the program held it: the pick is picked, and the arrow on is there for it.
@@ -104,7 +109,11 @@ fn the_first_press_of_the_arrow_on_needs_an_answer_and_each_field_is_left_with_w
         let draft = view.read(cx).ask.draft.clone();
         assert_eq!((draft.picks.clone(), draft.sent, draft.moved), (vec![1], false, 2), "{draft:?}");
         window.press("right", cx);
-        assert_eq!(said_so()[2], chat::Input::Step { ask: 31, to: 1, chosen: vec![1], text: None }, "the key on does what the arrow does");
+        assert_eq!(
+            said_so()[2],
+            chat::Input::Placed { at: 0, input: Box::new(chat::Input::Step { ask: 31, to: 1, chosen: vec![1], text: None }) },
+            "the key on does what the arrow does"
+        );
     })
     .unwrap();
 }
@@ -140,7 +149,7 @@ fn words_of_the_persons_own_in_a_field_of_a_form_go_with_the_step_and_stand_in_t
         let draft = view.read(cx).ask.draft.clone();
         assert_eq!((draft.picks.is_empty(), draft.other), (true, true), "the words took the place of the pick: {draft:?}");
         click_on(window, cx, "chat-ask-31-next");
-        assert_eq!(said_so(), [chat::Input::Step { ask: 31, to: 1, chosen: vec![], text: Some("my own".into()) }]);
+        assert_eq!(said_so(), [chat::Input::Placed { at: 0, input: Box::new(chat::Input::Step { ask: 31, to: 1, chosen: vec![], text: Some("my own".into()) }) }]);
     })
     .unwrap();
     // The program tells the first field again, with the words that it held: they are in the field, and the card has them as its answer.

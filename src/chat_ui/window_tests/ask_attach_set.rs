@@ -67,8 +67,9 @@ fn the_files_of_a_question_are_told_just_before_the_step_that_leaves_it_and_the_
         view.update(cx, |view, cx| view.ask_act(Act::Step(1), window, cx));
         let held: Vec<String> = first.iter().map(|path| said(path)).collect();
         let told = said_so();
+        // (Mended to the new fact, b4021: the step of a card of a set says which question it leaves, the first, as its answer does.)
         assert!(
-            matches!(told.as_slice(), [chat::Input::Attach { ask: 31, files }, chat::Input::Step { ask: 31, to: 1, chosen, text: None }] if files == &held && chosen == &[1]),
+            matches!(told.as_slice(), [chat::Input::Attach { ask: 31, files }, chat::Input::Placed { at: 0, input }] if files == &held && **input == chat::Input::Step { ask: 31, to: 1, chosen: vec![1], text: None }),
             "the files, then the step: {told:?}"
         );
         forget_told();
@@ -101,7 +102,10 @@ fn a_question_that_has_no_files_says_none_and_the_step_goes_on_without_them(cx: 
         view.update(cx, |view, cx| view.ask_act(Act::Row(0), window, cx));
         view.update(cx, |view, cx| view.ask_act(Act::Step(1), window, cx));
         let told = said_so();
-        assert!(matches!(told.as_slice(), [chat::Input::Step { ask: 31, to: 1, chosen, text: None }] if chosen == &[0]), "no `Attach`: {told:?}");
+        assert!(
+            matches!(told.as_slice(), [chat::Input::Placed { at: 0, input }] if **input == chat::Input::Step { ask: 31, to: 1, chosen: vec![0], text: None }),
+            "no `Attach`: {told:?}"
+        );
     })
     .unwrap();
 }
@@ -120,7 +124,7 @@ fn a_question_that_is_come_back_to_shows_the_files_that_were_kept_for_it_and_say
         view.update(cx, |view, cx| view.ask_act(Act::Step(1), window, cx));
         let told = said_so();
         assert!(
-            matches!(told.as_slice(), [chat::Input::Attach { ask: 31, files }, chat::Input::Step { ask: 31, to: 1, .. }] if files == &held),
+            matches!(told.as_slice(), [chat::Input::Attach { ask: 31, files }, chat::Input::Placed { at: 0, input }] if files == &held && matches!(**input, chat::Input::Step { ask: 31, to: 1, .. })),
             "{told:?}"
         );
     })
@@ -140,7 +144,7 @@ fn a_question_whose_files_are_all_taken_off_says_none_and_the_program_lets_go_of
         view.update(cx, |view, cx| view.ask_act(Act::Step(1), window, cx));
         let told = said_so();
         assert!(
-            matches!(told.as_slice(), [chat::Input::Step { ask: 31, to: 1, chosen, text: None }] if chosen == &[1]),
+            matches!(told.as_slice(), [chat::Input::Placed { at: 0, input }] if **input == chat::Input::Step { ask: 31, to: 1, chosen: vec![1], text: None }),
             "a window that has none left says nothing, and the program keeps none for the question: {told:?}"
         );
     })
@@ -174,7 +178,11 @@ fn a_picture_that_is_pasted_in_a_question_of_a_set_is_a_file_of_that_question(cx
         view.update(cx, |view, cx| view.ask_act(Act::Step(1), window, cx));
         let told = said_so();
         assert!(
-            matches!(told.as_slice(), [chat::Input::Attach { ask: 31, files }, chat::Input::Step { ask: 31, to: 1, chosen, text: Some(text) }] if files == &held && chosen.is_empty() && text == "see this"),
+            matches!(
+                told.as_slice(),
+                [chat::Input::Attach { ask: 31, files }, chat::Input::Placed { at: 0, input }]
+                    if files == &held && **input == chat::Input::Step { ask: 31, to: 1, chosen: vec![], text: Some("see this".into()) }
+            ),
             "{told:?}"
         );
     })
@@ -214,7 +222,10 @@ fn files_that_are_put_on_the_card_of_a_question_of_a_set_go_with_it(cx: &mut Tes
         view.update(cx, |view, cx| view.ask_act(Act::Row(0), window, cx));
         view.update(cx, |view, cx| view.ask_act(Act::Step(1), window, cx));
         let told = said_so();
-        assert!(matches!(told.as_slice(), [chat::Input::Attach { ask: 31, files }, chat::Input::Step { ask: 31, to: 1, .. }] if files == &held), "{told:?}");
+        assert!(
+            matches!(told.as_slice(), [chat::Input::Attach { ask: 31, files }, chat::Input::Placed { at: 0, input }] if files == &held && matches!(**input, chat::Input::Step { ask: 31, to: 1, .. })),
+            "{told:?}"
+        );
     })
     .unwrap();
 }
