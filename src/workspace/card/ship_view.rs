@@ -912,7 +912,8 @@ impl Workspace {
                     cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                         cx.stop_propagation();
                         if let Some(root) = this.files.tree.as_ref().map(|tree| tree.root().to_path_buf()) {
-                            this.open_files_menu(root.join(&path), false, event.position, window, cx);
+                            // The path is the name that git gives, from the top of the working tree, which is not the project's folder when that is a folder inside the tree (b4014).
+                            this.open_files_menu(gitops::top_of(&root).join(&path), false, event.position, window, cx);
                         }
                     })
                 })

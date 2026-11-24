@@ -230,6 +230,11 @@ mod init_tests;
 /// A project that is a folder of a bigger repository: the names that `status` gives are the names that the calls that take paths read (b3921).
 #[cfg(test)]
 mod subfolder_tests;
+/// The top of the working tree that a project's folder is in: where the files that `status` names are found (b4014). The window alone asks it.
+#[cfg(feature = "gui")]
+mod top;
+#[cfg(feature = "gui")]
+pub use top::top_of;
 
 /// A commit's name: its hash, in full.
 pub type Oid = String;
