@@ -48,12 +48,14 @@ fn of_the_six_events_that_cursio_installs_five_fired_on_a_real_screen_and_three_
     }
     // The settings that were written for the run are the card's own shape: an event, one entry with a `matcher` of `*`, and in it a command hook with a name, a type and a timeout.
     let written: Value = serde_json::from_str(&super::gemini::gemini_settings()).expect("JSON");
+    // What the line ends with where nothing of Cursio's is there to run it: the object that Gemini CLI wants, in the words of a shell (`echo '{}'`) or, on Windows, of the one PowerShell line that every shell reads (`os_shell::hook_line`).
+    let object = if cfg!(windows) { "else { Write-Output '{}' }\"" } else { "echo '{}'; fi" };
     for event in installed {
         let entry = &written["hooks"][event][0];
         assert_eq!(entry["matcher"], "*", "{event}");
         let hook = &entry["hooks"][0];
         assert_eq!((hook["name"].as_str(), hook["type"].as_str(), hook["timeout"].as_u64()), (Some("cursio"), Some("command"), Some(super::gemini::GEMINI_TIMEOUT)), "{event}");
-        assert!(hook["command"].as_str().is_some_and(|line| line.contains("hook gemini") && line.ends_with("echo '{}'; fi")), "{event}: the command ends with the `{{}}` that was accepted");
+        assert!(hook["command"].as_str().is_some_and(|line| line.contains("hook gemini") && line.ends_with(object)), "{event}: the command ends with the `{{}}` that was accepted");
     }
 }
 
