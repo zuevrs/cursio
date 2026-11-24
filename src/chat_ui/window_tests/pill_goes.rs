@@ -75,8 +75,8 @@ fn the_pill_goes_where_the_line_stands_and_no_frame_has_neither_for_longer_than_
     }
 }
 
-/// How many helpers are at work is said once (b3983): where the live words of the pill count them (`Running 2 subagents`, which the line under the last row says too) the strip that counts
-/// them again (`2 subagents running`) is not drawn, so the number stands in one place and the pill goes where the line says it. The one helper above is told by what it was sent to do and
+/// How many helpers are at work is said once (b3983): where the live words of the pill count them (`Running 2 subagents`, which the batch of their calls says in its head) the strip that counts
+/// them again (`2 subagents running`) is not drawn, so the number stands in one place and the pill goes where the batch says it. The one helper above is told by what it was sent to do and
 /// not by a count, so its strip stays.
 #[gpui_kit::test]
 fn the_count_of_helpers_at_work_is_said_in_one_place_and_the_pill_does_not_count_them_a_second_time(cx: &mut TestAppContext) {
@@ -89,6 +89,7 @@ fn the_count_of_helpers_at_work_is_said_in_one_place_and_the_pill_does_not_count
     pass(400);
     let boxes = drawn(cx, handle, &view, 860.0, 900.0);
     assert!(!boxes.contains_key("chat-subagents"), "the pill counts the helpers a second time, after the live words that count them: {:?}", names_with(&boxes, "chat-"));
-    // Where the count is said is the line's or the pill's: one of them, as the pill goes where the line stands.
-    assert!(boxes.contains_key("chat-live-line") != boxes.contains_key("chat-edge"), "the helpers are counted by the line or by the pill, not by both and not by neither: {:?}", names_with(&boxes, "chat-"));
+    // The helpers are still said to be at work, once: by the head of the batch that holds the two calls, with no pill beside it to say it again.
+    assert!(boxes.keys().any(|name| name.starts_with("chat-runwords-")), "the head of the batch says the helpers that are at work: {:?}", names_with(&boxes, "chat-"));
+    assert!(!boxes.contains_key("chat-edge"), "and no pill stands beside it: {:?}", names_with(&boxes, "chat-"));
 }
