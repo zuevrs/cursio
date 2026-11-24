@@ -99,9 +99,10 @@ pub fn typed(path: &Path, for_agent: bool) -> String {
     crate::files::mention(path, Path::new(""), for_agent)
 }
 
-/// What is typed to make a shell that waits for a command go to a folder (`Go to recent folder...`): the line that was being typed is put away first (Control-U kills it into the
-/// shell's own kill ring, where Control-Y brings it back), then `cd` (`cd /d` in `cmd`, where a plain `cd` to a folder of another drive does not leave the drive the shell is on), the folder whole
-/// and quoted for the shell, and Return. A path that holds a control character gives none: a line break in it would send the line early, and the list never has one (`take`).
+/// What is typed to make a shell that waits for a command go to a folder (`Go to recent folder...`): the line that was being typed is put away first (Control-U is the key that kills it in a
+/// POSIX shell, into its kill ring, where Control-Y brings it back), then the words that the shell of a new pane has for going into a folder (`os_shell::Typed::enter`: `cd` for a POSIX shell, `cd /d`
+/// for `cmd`, `Set-Location` for PowerShell) with the folder whole and quoted for that shell, and Return. A path that holds a control character gives none: a line break in it would send the line
+/// early, and the list never has one (`take`).
 pub fn cd_input(path: &Path) -> Option<String> {
     // Control-U, the key that kills the line that is being typed.
     const PUT_AWAY: char = '\u{15}';
@@ -109,7 +110,7 @@ pub fn cd_input(path: &Path) -> Option<String> {
     if path.to_string_lossy().chars().any(char::is_control) {
         return None;
     }
-    let go = crate::os_shell::typed_form().cd(&typed(path, false));
+    let go = crate::os_shell::typed_form().enter(&typed(path, false));
     Some(format!("{PUT_AWAY}{go}{RETURN}"))
 }
 
@@ -274,3 +275,5 @@ mod quoted_names_tests;
 mod text_folding_tests;
 #[cfg(test)]
 mod go_to_directory_tests;
+#[cfg(test)]
+mod cd_spelling_tests;
