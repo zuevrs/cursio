@@ -50,8 +50,10 @@ fn chips_carried(cx: &mut TestAppContext, pointers: &[f32]) -> Vec<[f32; 4]> {
 
 #[gpui_kit::test]
 fn a_chip_carried_inside_the_strip_is_where_the_pointer_has_it(cx: &mut TestAppContext) {
-    let at = chips_carried(cx, &[150.0, 300.0, 380.0]);
-    for (chip, pointer) in at.iter().zip([150.0, 300.0, 380.0]) {
+    // MENDED to the new fact (found by the lane's tests on 2026-11-24): the chip that the test window draws is 200 wide, so a chip carried to 380 has its far edge at 568, past the strip's end at 500,
+    // and the band holds it there; the last pointer is 310, where the whole chip is still inside (310 - 12 + 200 = 498).
+    let at = chips_carried(cx, &[150.0, 300.0, 310.0]);
+    for (chip, pointer) in at.iter().zip([150.0, 300.0, 310.0]) {
         assert!((chip[0] - (pointer - GRAB.0)).abs() <= WITHIN, "the pointer at {pointer} has the chip's left at {}: {chip:?}", pointer - GRAB.0);
         assert!(chip[0] + chip[2] <= STRIP.0 + STRIP.2, "and the chip is inside the strip: {chip:?}");
     }
