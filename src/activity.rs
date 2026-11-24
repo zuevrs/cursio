@@ -48,6 +48,8 @@ const KEPT: usize = 160;
 /// How many calls at once a tracker knows of, and how many files of one turn it tells apart.
 const RUNNING: usize = 8;
 const FILES: usize = 64;
+/// How many letters of the name of a file the line of a batch says (`Edited foo.rs`) before it cuts the name: the line has the other parts of the batch to say after it.
+const NAME_MOST: usize = 48;
 /// How far back a chat is read for its last turn: the items of a turn are few; a pathological one is not read to its start.
 const TURN: usize = 4096;
 
@@ -507,6 +509,9 @@ pub struct Tally {
     /// The files that were told apart, to count each once; not sent: the count is.
     #[serde(skip)]
     paths: Vec<String>,
+    /// The path of the first file that was read, for the line that says the one file by its name (`Explored foo.rs`); not sent: the count is.
+    #[serde(skip)]
+    first_read: Option<String>,
 }
 
 impl Tally {
@@ -544,6 +549,16 @@ impl Tally {
         }
     }
 
+    /// One more file read, which is told by its path: the path of the first of them is kept (as far as `KEPT` letters of it, and never what the file holds), so that the line
+    /// can say the one file by its name for as long as it is the only one (`phrase_as`).
+    pub fn note_read(&mut self, path: &str) {
+        self.note(Verb::Read);
+        let path = path.trim();
+        if self.read == 1 && !path.is_empty() {
+            self.first_read = Some(crate::graphemes::head(path, KEPT).to_string());
+        }
+    }
+
     /// A call that changed these files (each once, however often), by this many lines added and taken away when it said.
     pub fn edit(&mut self, paths: &[&str], size: Option<(u32, u32)>) {
         self.edited += 1;
@@ -566,6 +581,19 @@ impl Tally {
         edited.then(|| if self.files > 0 { self.files } else { self.edited.max(1) })
     }
 
+    /// The name of the one file that the edits changed, where they changed one and told which (not where the count came over the wire without the paths).
+    fn lone_edit(&self) -> Option<String> {
+        match (self.edited_files(), self.paths.as_slice()) {
+            (Some(1), [path]) => name_of_file(path),
+            _ => None,
+        }
+    }
+
+    /// The name of the one file that was read, where it was one and its path was told.
+    fn lone_read(&self) -> Option<String> {
+        self.first_read.as_deref().filter(|_| self.read == 1).and_then(name_of_file)
+    }
+
     /// What was done, as Cursor's batch line says it (`Phrase`): what was CHANGED first, then what was looked at, what was run and who was
     /// started, in one order whatever the order the calls came in, and what the edits came to at the end, `Edited 4 files, explored 4 files, 2
     /// searches, ran 95 commands +26`. The verb that leads is the one of the first part (the edit, else the looking, else the commands, else
@@ -575,11 +603,24 @@ impl Tally {
     /// line when it is all there is. Nothing done is an empty line.
     /// A call that failed is counted in its kind and not told apart here: the line of a run does not say `, 4 failed` (Cursor's way).
     pub fn phrase(&self, open: bool) -> Phrase {
+        self.phrase_as(open, Files::Counted)
+    }
+
+    /// `phrase`, saying the one file by its name where `files` is `Named`: the one that was changed (`Edited foo.rs`) and the one that was read where it leads the line
+    /// (`Explored foo.rs`). Where there are more files the line counts them (`Edited 2 files`), as it does for the one where the Thread has no room for a name.
+    pub fn phrase_as(&self, open: bool, files: Files) -> Phrase {
+        let named = files == Files::Named;
         let mut parts: Vec<(Part, String)> = Vec::new();
-        if let Some(files) = self.edited_files() {
-            parts.push((Part::Edit, plural(files, "file", "files")));
+        if let Some(count) = self.edited_files() {
+            let name = self.lone_edit().filter(|_| named);
+            parts.push((Part::Edit, name.unwrap_or_else(|| plural(count, "file", "files"))));
         }
-        for (n, one, many) in [(self.read, "file", "files"), (self.searched, "search", "searches"), (self.fetched, "fetch", "fetches"), (self.other, "tool", "tools")] {
+        if self.read > 0 {
+            // What leads the line is said by its name; a file that was read after edits is one of the things looked at, and is counted.
+            let name = self.lone_read().filter(|_| named && parts.is_empty());
+            parts.push((Part::Look, name.unwrap_or_else(|| plural(self.read, "file", "files"))));
+        }
+        for (n, one, many) in [(self.searched, "search", "searches"), (self.fetched, "fetch", "fetches"), (self.other, "tool", "tools")] {
             if n > 0 {
                 parts.push((Part::Look, plural(n, one, many)));
             }
@@ -625,6 +666,14 @@ impl Tally {
             (false, None) => Some(said),
         }
     }
+}
+
+/// How the line of a batch says the one file that it is about: by its name, as Cursor's does where the room is (`Edited foo.rs`), or counted (`Edited 1 file`), as the
+/// places that have no room for a name say it and as the line says it where the batch did more than one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Files {
+    Counted,
+    Named,
 }
 
 /// The kinds of what a batch did that stand each as a part of its line, in the order of the line.
@@ -748,7 +797,12 @@ pub fn fold_line(worked: Option<String>, tally: &Tally) -> String {
 
 /// `fold_line` in its parts, for the place that draws it (`Phrase`): `open` says that the batch is still open, and its verb is the present one then.
 pub fn fold_phrase(worked: Option<String>, tally: &Tally, open: bool) -> Phrase {
-    let phrase = tally.phrase(open);
+    fold_phrase_as(worked, tally, open, Files::Counted)
+}
+
+/// `fold_phrase` for a Thread that has room for the name of the one file that its batch is about (`Tally::phrase_as`).
+pub fn fold_phrase_as(worked: Option<String>, tally: &Tally, open: bool, files: Files) -> Phrase {
+    let phrase = tally.phrase_as(open, files);
     match worked {
         Some(time) if !tally.only_thinking() && !phrase.is_empty() => Phrase { head: Some(time), ..phrase },
         Some(time) => Phrase::said(time),
@@ -776,6 +830,17 @@ pub fn thought_fold_line(secs: Option<u64>, title: Option<&str>) -> String {
 
 fn plural(n: u32, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// The name of the file at `path`, for the line of a batch that says its one file (`Edited foo.rs`): what stands after the last separator (a name and never a path), cut between letters at
+/// `NAME_MOST` with the sign of the cut after it. None where the path ends in a separator or says nothing.
+fn name_of_file(path: &str) -> Option<String> {
+    let name = crate::os_paths::name_of(path.trim());
+    if name.is_empty() {
+        return None;
+    }
+    let kept = crate::graphemes::head(name, NAME_MOST);
+    Some(if kept.len() < name.len() { format!("{kept}\u{2026}") } else { kept.to_string() })
 }
 
 fn lower(text: &str) -> String {
@@ -934,6 +999,7 @@ impl Tracker {
                     Verb::Edit if crate::vendors::own_files::is_agents_own(&act.what, "") => {}
                     Verb::Edit => self.tally.edit(&[act.what.as_str()], size),
                     Verb::Read if crate::acp::omp_rpc::is_omp_uri(&act.what) => {}
+                    Verb::Read => self.tally.note_read(&act.what),
                     verb => self.tally.note(verb),
                 }
                 self.last = Some(act);
@@ -1069,6 +1135,8 @@ pub fn count_tool(tally: &mut Tally, tool: &Tool) {
             tally.edit(&paths.iter().map(String::as_str).collect::<Vec<_>>(), edit_size(tool));
         }
         Verb::Read if is_non_file_read(tool) => return,
+        // A file that was read is told by its path, which the line of a batch of one read says by its name.
+        Verb::Read => tally.note_read(&read_path(tool)),
         // Codex words each step of a child's life as a call of its own; what is sent to a child and its end are not more children,
         // and not more calls that failed.
         Verb::Agent if crate::acp::stage_of(&tool.title).is_some_and(|(stage, _)| stage != crate::acp::Stage::Started) => return,
@@ -1077,6 +1145,19 @@ pub fn count_tool(tally: &mut Tally, tool: &Tool) {
     if went_badly(tool) {
         tally.failed += 1;
     }
+}
+
+/// The file that a call of a read tool read: the one its details name, else the one its title says (one word, so that the title of a call that names no file is none). Empty where the
+/// call says none.
+fn read_path(tool: &Tool) -> String {
+    let named = tool.details.iter().find_map(|detail| match detail {
+        Detail::File(path) if !path.trim().is_empty() && !crate::acp::omp_rpc::is_omp_uri(path) => Some(path.trim().to_string()),
+        _ => None,
+    });
+    named.unwrap_or_else(|| {
+        let object = object_of(&tool.kind, &tool.title);
+        if object.contains(char::is_whitespace) { String::new() } else { object }
+    })
 }
 
 /// What a command that only looks counts as, as its row says it (`chat_tools::said`, which takes the same two steps): a read for `cat`, `head` and `sed -n`, a search for a
@@ -1544,6 +1625,8 @@ mod wire_tests;
 mod windows_commands_tests;
 #[cfg(test)]
 mod leading_slash_tests;
+#[cfg(test)]
+mod named_files_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
