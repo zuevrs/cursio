@@ -432,6 +432,8 @@ mod shortcuts_calm;
 mod terminal_calm;
 // What the Keyboard page says of sequences, key modes and the programs that keys run (k4 of build184).
 mod keyboard_extras;
+// The font rows of the Terminal page are two cards, none of more rows than the rule allows (b3894).
+mod terminal_cards;
 // The row `Scheme editor` of Appearance: two buttons that ask the window for the sheet that edits a colour scheme (build185).
 mod scheme_editor_row;
 // The choice `Tab list side`: Left or Right, in the group of the list (`tabs_side`, build187, b673).
@@ -588,7 +590,7 @@ mod reduce_motion_row;
 mod diff_colours_row;
 // The row `Glass amount` under the two cards of `Interface style`: a stepper from -4 to 4, `0` the Glass as it was; a press picks the next step, and the file says how far the glass goes.
 mod glass_amount_row;
-// The row `Thinner text` after `Thicker text` in `Terminal font`: Off, Light and Strong; a press picks the word of `font.thin`, and a pane is drawn at a lighter weight.
+// The row `Thinner text` after `Thicker text` in `Spacing and weight`: Off, Light and Strong; a press picks the word of `font.thin`, and a pane is drawn at a lighter weight.
 mod font_thin_row;
 // The switch `Hide emails and custom model names`, the last row of the card of General: a press picks `hide_private`, and the search finds it.
 mod hide_private_row;

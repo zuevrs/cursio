@@ -1,4 +1,4 @@
-//! Settings, Terminal, `Terminal font`: the row `Thinner text` right after `Thicker text`: three choices, Off, Light and Strong (`font.thin`). A press picks that word and writes nothing else, what the file
+//! Settings, Terminal, `Spacing and weight`: the row `Thinner text` right after `Thicker text`: three choices, Off, Light and Strong (`font.thin`). A press picks that word and writes nothing else, what the file
 //! then says is the weight that a pane is drawn at (`termfont::Look::of`), the readout says the word, and the search finds the row by what a person who wants thinner strokes would type.
 
 use super::cursor_rows::into_view;

@@ -95,10 +95,6 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     // to count as a card, and `window_tests/kit_rules.rs` leaves them out by the table itself, so that a group that is added to it needs no line.
     ("Shortcuts", "no head, from Restore all defaults", 1, "the act after the last group of keys, alone and with no word over it: the Shortcuts page's own item"),
     // Mended to the new fact (b3361): the row `Reversed selection` is the second row of the card under `Selection`, which is a card that is right with two rows, so its line is out.
-    // Mended to the new fact (b3494, b3497): the rows `Font style` (a face of the family by name) and `Force bold and italic styles` are the ninth and the tenth of the card `Terminal font`
-    // (Family, Size, Line height, Ligatures, Weight, Cell width, Thicker text and Thinner text were eight). The card is to be cut into two when the page is looked at, and the exception says so until then.
-    // Mended again to the new fact (b3496): the row `Bold and italic` (key `font.bold_italic`) stands after `Thinner text` too, with the rows of the weight: eleven rows of the card `Terminal font`.
-    ("Terminal", "Terminal font", 11, "eleven rows of the font under one head: Font style, Force bold and italic styles and Bold and italic came to the eight; the card is to be cut into two"),
     // Mended to the new fact (agent_page_retire): the pointer row `Customize` that stood alone at the top of the Agents page is gone with the old list; the page's one door to Customize is
     // the button under the list of agents (`agents-customize`), which is no row of a card.
     // Mended to the new fact (design38_helpers_fold): the row `Helpers open` (where a helper opens: in a tab or beside its Manager) is one more row of this fold, 22 -> 23.
