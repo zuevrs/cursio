@@ -526,8 +526,16 @@ impl ChatView {
         cx.notify();
     }
 
-    /// Pulls a queued message (`place` among waiting messages) back into the composer for editing.
+    /// Pulls a queued message (`place` among waiting messages) back into the composer for editing. The field is then a session (`edit_session`): a banner says what is being changed and
+    /// its Cancel puts the message back where it stood. One session at a time: while one lasts, the press only gives the field the keyboard.
     pub(crate) fn queue_edit(&mut self, place: usize, text: String, files: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.edit_session.is_some() {
+            self.focus.focus(window, cx);
+            return;
+        }
+        // What stands in the field and where the message stood are read before it is taken out: the queue is shorter after, and the field is the message's.
+        let held_at = self.first_held(cx).and_then(|first| place.checked_sub(first));
+        let (draft, draft_files) = (self.composer.read(cx).value().to_string(), self.attached());
         if !self.unqueue(place, text.clone(), cx) {
             return;
         }
@@ -537,6 +545,7 @@ impl ChatView {
             input.set_cursor_position(end_of(&text), window, cx);
         });
         self.empty = text.trim().is_empty();
+        self.edit_session = Some(edit_session::Session { subject: edit_session::Subject::Message { place, held: held_at, words: text, files }, draft, draft_files });
         self.focus.focus(window, cx);
         cx.notify();
     }

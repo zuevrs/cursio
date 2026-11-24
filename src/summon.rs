@@ -55,6 +55,10 @@ pub enum Command {
     /// A picture of the window in front, of any app, onto the line of the Thread that has the focus (`window_capture`, the key of `[capture]`).
     #[cfg(any(not(windows), test))]
     CaptureWindow,
+    /// `Cancel recording` in the strip over a Thread's field: the talk is given up, and nothing is typed (b3286).
+    DictateCancel,
+    /// `Send voice input` in the strip over a Thread's field: the talk ends, and its words are typed with Return after them (b3286).
+    DictateSend,
 }
 
 impl Command {
@@ -81,6 +85,8 @@ impl Command {
             // The tiles come after the numbers of the menu's own items, which stop well short of a hundred.
             Command::Tile(number) => TILE_TAGS + isize::from(number),
             Command::CaptureWindow => 17,
+            Command::DictateCancel => 18,
+            Command::DictateSend => 19,
         }
     }
 
@@ -104,6 +110,8 @@ impl Command {
             15 => Command::QuickEntry,
             16 => Command::SystemLook,
             17 => Command::CaptureWindow,
+            18 => Command::DictateCancel,
+            19 => Command::DictateSend,
             tag if (TILE_TAGS + 1..=TILE_TAGS + 9).contains(&tag) => Command::Tile((tag - TILE_TAGS) as u8),
             _ => return None,
         })
@@ -414,14 +422,17 @@ mod tests {
             Command::Tile(1),
             Command::Tile(9),
             Command::CaptureWindow,
+            Command::DictateCancel,
+            Command::DictateSend,
         ] {
             assert_eq!(Command::from_tag(command.tag()), Some(command));
         }
         assert_eq!(Command::from_tag(0), None);
         // 16 was the first number that no command had; the system's look (`build104` t1) took it, and 17 is the first now. Mended to the NEW fact (b2604): the key that takes a picture of the
-        // window in front took 17, and 18 is the first now.
+        // window in front took 17, and 18 is the first now. Mended again (b3286): the two buttons of the strip over a Thread's field that end a dictation took 18 and 19, and 20 is the first now.
         assert_eq!(Command::CaptureWindow.tag(), 17);
-        assert_eq!(Command::from_tag(18), None);
+        assert_eq!((Command::DictateCancel.tag(), Command::DictateSend.tag()), (18, 19));
+        assert_eq!(Command::from_tag(20), None);
         // The tiles' keys have their own numbers, 101 to 109, and no tenth.
         assert_eq!((Command::Tile(1).tag(), Command::Tile(9).tag()), (101, 109));
         assert_eq!((Command::from_tag(100), Command::from_tag(110)), (None, None));

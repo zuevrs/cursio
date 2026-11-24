@@ -212,6 +212,14 @@ impl ChatView {
         true
     }
 
+    /// A message that was taken back to be changed and is not (`edit_session`, Cancel) waits here again where it stood: `at` is its place among the lines of the strip, as `unhold` was given it.
+    pub(super) fn hold_again(&mut self, at: usize, words: String, files: Vec<String>, cx: &mut Context<Self>) {
+        let at = (at + self.rows_among_held(cx)).min(self.held.len());
+        self.held.insert(at, Held { words, files });
+        self.draft_save_now(cx);
+        cx.notify();
+    }
+
     /// A message that waits here goes before or after another that waits here (`from` and `to` are places among the messages of the engine and
     /// these together, which `first` of them are the engine's). One that would cross into the engine's own queue stays where it is.
     pub(super) fn hold_move(&mut self, from: usize, to: usize, first: usize, cx: &mut Context<Self>) {

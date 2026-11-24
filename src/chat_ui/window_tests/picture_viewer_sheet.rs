@@ -13,6 +13,8 @@ use std::rc::Rc;
 
 // The bar over the picture in a window of Windows: read in its own file.
 mod windows_bar;
+// The sheet for drawing on a picture before it goes (b3284).
+mod marking;
 
 /// A real PNG of this size, in a folder of this run's own.
 fn png(name: &str, width: u32, height: u32) -> PathBuf {

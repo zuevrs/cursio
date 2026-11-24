@@ -1091,6 +1091,18 @@ impl Workspace {
         });
     }
 
+    /// The strip over the field of the Thread that has the keyboard follows the dictation that is going on (b3286): this one is shown it, and every other Thread is shown
+    /// nothing (a talk that went on while the keyboard moved leaves no strip behind).
+    pub fn dictation_bar(&mut self, bar: Option<crate::dictation::Bar>, cx: &mut Context<Self>) {
+        let focused = self.tabs.get(self.active).map(|tab| tab.focused);
+        let threads: Vec<(PaneId, Entity<ChatView>, bool)> =
+            self.panes.iter().filter_map(|(id, pane)| pane.chat.clone().map(|chat| (*id, chat, pane.shows_chat()))).collect();
+        for (id, chat, shown) in threads {
+            let here = bar.clone().filter(|_| shown && Some(id) == focused);
+            chat.update(cx, |chat, cx| chat.set_dictation(here, cx));
+        }
+    }
+
     /// Types text into the pane the keyboard is in, as a paste would, with a
     /// space after it for what follows. It is not an answer to what the
     /// program asked, and does not say it is. Whether there was a pane to type

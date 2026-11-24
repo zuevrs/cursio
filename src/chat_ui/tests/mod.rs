@@ -218,3 +218,5 @@ mod prompt_lists_continue;
 mod prompt_chips_model;
 // The two ways of setting the calls that Cursor has beside `Grouped` and `Every call`, as data (b3269).
 mod calls_density;
+// The field that changes what was said already: a queued message taken back, or the goal written again, with its banner and the Cancel that puts it all back where it stood (b3285).
+mod edit_session;

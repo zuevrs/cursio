@@ -53,6 +53,28 @@ pub enum Input {
     Failed(String),
     /// Time has passed.
     Tick,
+    /// The person gave it up (`Cancel recording` in the strip over a Thread's field): nothing is typed, and what was heard is let go.
+    Cancel,
+}
+
+/// What the strip over a Thread's field shows of a dictation that is on (b3286): where it is, the words heard so far or the reason it could not begin, and the last
+/// loudness of the microphone, newest last, each from 0 to 1.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Bar {
+    pub stage: Stage,
+    pub words: String,
+    pub levels: Vec<f32>,
+}
+
+/// Where a dictation is, for the strip over the field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stage {
+    /// The microphone is open.
+    Listening,
+    /// The audio is over, and the last of the words is awaited.
+    Processing,
+    /// There was no way to listen, and why.
+    Unavailable,
 }
 
 /// What is to be done about it.
@@ -192,6 +214,11 @@ impl Dictation {
                 let mut effects = vec![Effect::Cancel];
                 effects.extend(self.conclude(&heard, None));
                 effects
+            }
+            // Cancel in the strip over the field: the microphone is closed and nothing is typed, whether the audio is still on or its last words are awaited.
+            (Input::Cancel, Phase::Listening { .. } | Phase::Finishing { .. }) => {
+                self.phase = Phase::Idle;
+                vec![Effect::Cancel]
             }
             // Anything else is late news, or a key pressed at a bad time.
             _ => Vec::new(),
@@ -405,5 +432,29 @@ mod tests {
         assert!(d.busy() && !d.listening());
         assert!(d.step(Input::Down, t0 + secs(2)).is_empty());
         assert!(d.busy());
+    }
+
+    #[test]
+    fn cancel_closes_the_microphone_while_it_is_open_and_while_the_last_words_are_awaited_and_types_nothing() {
+        let t0 = Instant::now();
+        let mut d = Dictation::new(Mode::Hold);
+        d.step(Input::Down, t0);
+        d.step(Input::Up, t0 + Duration::from_millis(100));
+        d.step(Input::Heard("delete everything".into()), t0 + secs(1));
+        let end = d.step(Input::Cancel, t0 + secs(2));
+        assert_eq!(end, vec![Effect::Cancel], "the microphone is closed, nothing is shown and nothing is typed");
+        assert!(!d.busy());
+        // The words that were being heard arrive late: they are news of a talk that is over.
+        assert!(d.step(Input::Said("delete everything".into()), t0 + secs(2)).is_empty());
+        // The same while the audio is over and its last words are awaited.
+        d.step(Input::Down, t0 + secs(10));
+        d.step(Input::Heard("run it".into()), t0 + secs(11));
+        d.step(Input::Down, t0 + secs(12));
+        assert!(d.busy() && !d.listening());
+        assert_eq!(d.step(Input::Cancel, t0 + secs(12)), vec![Effect::Cancel]);
+        assert!(!d.busy());
+        assert!(d.step(Input::Said("run it".into()), t0 + secs(13)).is_empty(), "late words are not typed");
+        // Nothing is going on: nothing to give up.
+        assert!(d.step(Input::Cancel, t0 + secs(14)).is_empty());
     }
 }

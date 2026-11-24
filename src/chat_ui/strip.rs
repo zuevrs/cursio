@@ -211,6 +211,9 @@ pub(super) struct GoalWords {
     pub(super) tone: GoalTone,
     /// The buttons, in the order they stand.
     pub(super) ways: Vec<GoalWay>,
+    /// Whether the goal can be written again from its line (`Edit`, which stands before the buttons): only a goal that the agent keeps as a turn of its own can; one that it keeps as the state of its
+    /// session has no way to be made again from here.
+    pub(super) editable: bool,
 }
 
 /// The state of a goal in one word of its own: what the agent said, `done` for a goal that came to its end, `active` where it said nothing.
@@ -253,7 +256,7 @@ impl GoalWords {
         ways.retain(|way| goal.takes(way.action()));
         // One line: an objective that the agent wrote over several lines is read as one.
         let objective = goal.objective.split_whitespace().collect::<Vec<_>>().join(" ");
-        GoalWords { head: tr_f!("Goal \u{b7} {}", goal_state(goal)), objective, budget: goal.budget_words(), tone, ways }
+        GoalWords { head: tr_f!("Goal \u{b7} {}", goal_state(goal)), objective, budget: goal.budget_words(), tone, ways, editable: !goal.is_session_state() }
     }
 }
 

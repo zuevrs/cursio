@@ -283,7 +283,7 @@ mod link_menu;
 mod picture_menu;
 pub use picture_menu::ThreadPicture;
 mod picture_viewer;
-pub use picture_viewer::PictureViewer;
+pub use picture_viewer::{Marked, PictureViewer};
 // The sheet that lists the pictures of a Thread side by side; a press on a tile asks the window for the viewer.
 mod gallery;
 pub use gallery::{GalleryEvent, PictureGallery};
@@ -409,6 +409,13 @@ mod table_big;
 mod file_chip;
 // The question that a press on a link of another computer asks first, `Open external link?` (b3266).
 mod link_ask;
+// The field that changes what was said already, as Cursor's composer does: a queued message taken back, or the goal written again, with the words in the empty field, the banner over
+// the card and the Cancel that puts it all back where it stood (`b3285`).
+mod edit_session;
+
+// The listening strip over the field while dictation is on, as Cursor's voice input has it: a live chart of the microphone, the words so far, and `Cancel recording`,
+// `Stop recording` and `Send voice input` (`b3286`).
+mod dictation_bar;
 
 // Where a gap or an edge of the Thread may stand is written down once, with the reason of each number, in `tests/thread_set.rs`, and two lints read the drawing
 // of 24 states at 410, 700 and 1100 points against it (`window_tests/thread_gaps_lint.rs`, `thread_edges_lint.rs`): a number that moves in the table below or in
@@ -1144,6 +1151,9 @@ pub enum ChatEvent {
     /// the palette): the window opens Settings on the page of that agent, over this Thread, so that a person does not leave it (`Shell::open_agent_settings`). omp has its own sheet and says
     /// nothing of this.
     AgentSettings(crate::vendors::VendorId),
+    /// The pencil on the thumbnail of a picture that goes along with what is being written (`media_row`): the window opens the sheet of the picture for drawing on it
+    /// (`Workspace::open_markup`), and what is drawn goes in the field in the picture's place (`ChatView::replace_attached`).
+    MarkUp(PathBuf),
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -1309,6 +1319,10 @@ pub struct ChatView {
     /// When Escape was last pressed in the field of an omp Thread with nothing in it and nothing to stop: a second one soon after opens the
     /// rewind (omp's `doubleEscapeAction`).
     last_escape: Option<Instant>,
+    /// The message or the goal that the field is changing, while it is (`edit_session`): what the banner over the card says, and what Cancel puts back.
+    edit_session: Option<edit_session::Session>,
+    /// What the strip over the card shows of the dictation that is going on, while this is the Thread that has the keyboard (`dictation_bar`).
+    dictation: Option<crate::dictation::Bar>,
     /// When the words of the field last changed: a Backspace on the empty field that comes at once after the one that emptied it is the repeat of that held key, and does not
     /// take a chip off the row (`take_back_chip`).
     last_typed: Option<Instant>,
@@ -2059,6 +2073,8 @@ impl ChatView {
             picker_sheet: None,
             refused_open: None,
             last_escape: None,
+            edit_session: None,
+            dictation: None,
             last_typed: None,
             path_offers: Vec::new(),
             states,

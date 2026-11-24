@@ -101,6 +101,11 @@ impl ChatView {
         } else {
             tr!("Open the Thread first").to_string()
         };
+        // A message or the goal that is being changed says so in the empty field, whatever the field would say otherwise (`edit_session`).
+        let placeholder = match &self.edit_session {
+            Some(session) => session.placeholder().to_string(),
+            None => placeholder,
+        };
         if placeholder != self.says {
             self.composer.update(cx, |input, cx| input.set_placeholder(placeholder.clone(), window, cx));
             self.says = placeholder;
@@ -1066,6 +1071,10 @@ impl ChatView {
         if self.cold_ask_stands() {
             return;
         }
+        // The goal is being written again (`edit_session`): what Send does here is make it again with these words.
+        if self.finish_goal_edit(window, cx) {
+            return;
+        }
         let (ready, over) = self.terminal.read(cx).chat().map_or((false, true), |log| (log.ready, log.over));
         // A message typed in a Thread whose agent ended is the way back (b2415): the Thread begins again in this place, going back to its session, and the words go the moment
         // the agent is ready. With nothing typed the press is the band's button.
@@ -1162,6 +1171,13 @@ impl ChatView {
         // then pressed `Send now`, at the place that it takes in the strip (`Engine::send_now` finds it there by its words).
         let steer_at = (ready && send_ways::ways(self.send_facts(cx)).of_key(key) == send_ways::SendAs::Steer)
             .then(|| self.terminal.read(cx).chat().map_or(0, waiting_at_end));
+        // A message that was taken back to be changed (`edit_session`) is told as any said while a turn works, to wait at the end of the queue, and is moved from there to the place that it
+        // had; a steer goes in at once and has no place to go back to.
+        let put_back = if ready && waits && steer_at.is_none() {
+            self.edit_session.as_ref().and_then(edit_session::Session::queue_place).map(|place| (place, self.terminal.read(cx).chat().map_or(0, waiting_at_end)))
+        } else {
+            None
+        };
         let sent = {
             let files: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
             let said_files = files.clone();
@@ -1201,6 +1217,9 @@ impl ChatView {
         if !sent {
             return;
         }
+        if let Some((place, end)) = put_back {
+            self.queue_put_back(place, end, cx);
+        }
         self.clear_field(window, cx);
         // What was said straight into the conversation is at the end of it; what waits in the strip above the field leaves a
         // scrolled-up reader where they are. Either way, whatever was above has been seen enough to reply to.
@@ -1222,6 +1241,8 @@ impl ChatView {
 
     /// The field is emptied, and its draft with it: what was written was sent, or was run as a command (`slash`).
     pub(super) fn clear_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // What was being changed went with the words (`edit_session`): the session is over.
+        self.edit_session = None;
         self.recall.let_go();
         self.draft_task = None;
         self.composer.update(cx, |input, cx| input.set_value("", window, cx));

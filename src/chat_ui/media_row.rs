@@ -114,8 +114,10 @@ impl Removal {
 /// `id` is the chip's own (`chat-file-chip`, `user-file-chip`, `msg-edit-file-chip`) and `name` is what a script calls the thumbnail (the
 /// caller names it): the x of a thumbnail that can be taken off (`removal`: the field, the box that edits) is `{name}-remove`. It fades in on
 /// the corner while the pointer is on the thumbnail or the keyboard is on the x (`remove_button`). The larger picture shows where the pointer rests, as it
-/// did on the card (`picture_tip`), under it the name and the weight (`caption`).
-pub(super) fn thumbnail(path: &str, called: Option<&str>, size: Option<u64>, id: (&'static str, usize), name: &str, removal: Option<Removal>, theme: Theme) -> gpui_kit::Stateful<Div> {
+/// did on the card (`picture_tip`), under it the name and the weight (`caption`). A thumbnail that has a way to be taken off may have a pencil too (`pencil`, `{name}-mark`):
+/// the picture is drawn on before it goes (`ChatEvent::MarkUp`), and the pencil shows and hides with the x.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn thumbnail(path: &str, called: Option<&str>, size: Option<u64>, id: (&'static str, usize), name: &str, removal: Option<Removal>, pencil: Option<Removal>, theme: Theme) -> gpui_kit::Stateful<Div> {
     let well = design::fill(&theme, Tone::Sunken);
     let faint = theme.text_faint;
     // A picture that is gone, or is not one that can be read, is the sign of a picture on the well: the thumbnail is still there to be taken off.
@@ -124,7 +126,7 @@ pub(super) fn thumbnail(path: &str, called: Option<&str>, size: Option<u64>, id:
     let picture = img(crate::picture_cache::source(path)).absolute().inset_0().size_full().rounded(px(design::R_SMALL)).object_fit(ObjectFit::Cover).with_fallback(gone);
     // The edge is laid over the picture (what comes later is in front), and takes no room.
     let rim = div().absolute().inset_0().rounded(px(design::R_SMALL)).edged(design::edge_on(&theme, well));
-    let remove = removal.map(|removal| remove_button(removal, format!("{name}-remove"), theme));
+    let remove = removal.map(|removal| remove_button(removal, format!("{name}-remove"), pencil.map(|pencil| (pencil, format!("{name}-mark"))), theme));
     div()
         .id(id)
         .relative()
@@ -148,7 +150,24 @@ pub(super) fn thumbnail(path: &str, called: Option<&str>, size: Option<u64>, id:
 /// still on the x. It is in the layout and in the walk of the Tab key all the time and is faded in, over `COME` (100 ms), where the pointer is on the
 /// thumbnail or on the box, or the keyboard is on it, and out over the same when it goes (`cards::pointed_fade`, as the buttons under an answer are; `PointedX`
 /// says where the pointer is). The disc is a solid fill of a floating tone with the edge of the design, so that it reads over a picture of any colour.
-fn remove_button(removal: Removal, name: String, theme: Theme) -> AnyElement {
+/// The pencil (`pencil`: its way to be pressed and its own name) is the same disc in the bottom right corner, and fades with the x.
+fn remove_button(removal: Removal, name: String, pencil: Option<(Removal, String)>, theme: Theme) -> AnyElement {
+    let button = corner_button(removal, name.clone(), assets::CLOSE, Corner::Hanging, theme);
+    let pencil = pencil.map(|(pencil, pencil_name)| (pencil_name.clone(), corner_button(pencil, pencil_name, assets::PENCIL, Corner::Inside, theme)));
+    PointedX { name, button, pencil }.into_any_element()
+}
+
+/// Where the box of a button on a thumbnail's corner lies.
+#[derive(Clone, Copy)]
+enum Corner {
+    /// The x: its box reaches `HANG` past the top and right edges.
+    Hanging,
+    /// The pencil: the disc itself is the box, in the bottom right corner and inside the picture (a box of `controls::HIT` there would hold the middle of a picture of 40).
+    Inside,
+}
+
+/// One disc on a corner of a thumbnail, with its icon, in the Tab walk (`stop`) and with a press that is its own and not the thumbnail's.
+fn corner_button(removal: Removal, name: String, icon: &'static str, corner: Corner, theme: Theme) -> gpui_kit::Stateful<Div> {
     let Removal { stop, take_off } = removal;
     let (fill, over, down) = (design::fill(&theme, Tone::Floating), design::hover(&theme, Tone::Floating), design::pressed(&theme, Tone::Floating));
     let face_group = SharedString::from(format!("{name}-face"));
@@ -164,14 +183,13 @@ fn remove_button(removal: Removal, name: String, theme: Theme) -> AnyElement {
         .edged(design::edge(&theme, Tone::Floating))
         .group_hover(face_group.clone(), move |style| style.bg(over))
         .group_active(face_group.clone(), move |style| style.bg(down))
-        .child(glyph(assets::CLOSE, crate::controls::ICON_SMALL, theme.text));
+        .child(glyph(icon, crate::controls::ICON_SMALL, theme.text));
     let button = div()
         .id(SharedString::from(name.clone()))
         .group(face_group)
         .absolute()
-        .top(px(-HANG))
-        .right(px(-HANG))
-        .size(px(crate::controls::HIT))
+        .when(matches!(corner, Corner::Hanging), |button| button.top(px(-HANG)).right(px(-HANG)).size(px(crate::controls::HIT)))
+        .when(matches!(corner, Corner::Inside), |button| button.bottom(px(S1 / 2.0)).right(px(S1 / 2.0)).size(px(REMOVE)))
         .flex()
         .items_center()
         .justify_center()
@@ -183,8 +201,7 @@ fn remove_button(removal: Removal, name: String, theme: Theme) -> AnyElement {
             take_off(event, window, cx);
         })
         .child(face);
-    let button = crate::controls::key_stop(button, &stop, name.clone(), &theme);
-    PointedX { name, button }.into_any_element()
+    crate::controls::key_stop(button, &stop, name, &theme)
 }
 
 /// The x of a thumbnail, faded in with the pointer (`remove_button`). The pointer is on it where it is on the thumbnail or on the box of the x, which reaches past the thumbnail's corner (the
@@ -195,11 +212,13 @@ fn remove_button(removal: Removal, name: String, theme: Theme) -> AnyElement {
 struct PointedX {
     name: String,
     button: gpui_kit::Stateful<Div>,
+    /// The pencil of the thumbnail, with its own name: it is lit and put out with the x.
+    pencil: Option<(String, gpui_kit::Stateful<Div>)>,
 }
 
 impl RenderOnce for PointedX {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let PointedX { name, button } = self;
+        let PointedX { name, button, pencil } = self;
         let here = window.use_keyed_state(SharedString::from(format!("{name}-pointed")), cx, |_, _| false);
         let on = *here.read(cx);
         let watch = gpui_kit::canvas(
@@ -235,7 +254,11 @@ impl RenderOnce for PointedX {
             move || name
         });
         let fade = pointed_fade(SharedString::from(format!("{name}-fade")).into(), on, button, window, cx);
-        div().absolute().top_0().left_0().size_full().child(watch).child(fade)
+        let pencil = pencil.map(|(pencil_name, pencil)| {
+            let named_as = pencil_name.clone();
+            pointed_fade(SharedString::from(format!("{pencil_name}-fade")).into(), on, named(pencil, move || named_as), window, cx)
+        });
+        div().absolute().top_0().left_0().size_full().child(watch).child(fade).children(pencil)
     }
 }
 

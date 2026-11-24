@@ -16,6 +16,10 @@ use gpui_kit::{Bounds, Corners, CursorStyle, RenderImage, ScrollEvent};
 use std::cell::Cell;
 use std::rc::Rc;
 
+// Drawing on the picture before it goes with a message: the sheet's second mode (`markup`).
+mod markup;
+pub use markup::Marked;
+
 /// The most pixels along a side that the viewer decodes: well inside what the graphics card holds of one texture (16,384), so that a
 /// picture that is shown is a picture that can be drawn.
 pub(crate) const MOST_SIDE: u32 = 8_192;
@@ -242,6 +246,8 @@ pub struct PictureViewer {
     place: Place,
     drag: Option<Drag>,
     seen: Rc<Cell<Seen>>,
+    /// Set while the sheet is for drawing on the picture (`PictureViewer::for_marking`): a drag draws and does not pan.
+    marking: Option<markup::Pen>,
     _reading: gpui_kit::Task<()>,
 }
 
@@ -271,7 +277,7 @@ impl PictureViewer {
                 .ok();
             })
         };
-        PictureViewer { picture, theme, focus: cx.focus_handle(), back_to, load: Load::Reading, place: Place::FIT, drag: None, seen: Rc::new(Cell::new(Seen::default())), _reading: reading }
+        PictureViewer { picture, theme, focus: cx.focus_handle(), back_to, load: Load::Reading, place: Place::FIT, drag: None, seen: Rc::new(Cell::new(Seen::default())), marking: None, _reading: reading }
     }
 
     pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
@@ -332,6 +338,11 @@ impl PictureViewer {
 
     fn on_key(&mut self, event: &gpui_kit::KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let (key, typed, modifiers) = (event.keystroke.key.as_str(), event.keystroke.key_char.as_deref().unwrap_or(""), event.keystroke.modifiers);
+        // A sheet for drawing has Undo (Command and Z) and Done (Return) of its own; every other key is the sheet's as it was.
+        if self.marking_key(event, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
         // What a key with Command or Control on it asks is the window's, not the sheet's.
         if modifiers.platform || modifiers.control || modifiers.alt {
             return;
@@ -361,6 +372,11 @@ impl PictureViewer {
     }
 
     fn on_press(&mut self, event: &gpui_kit::MouseDownEvent, cx: &mut Context<Self>) {
+        // A sheet for drawing does not pan with a drag, and a double click draws a dot and does not fit.
+        if self.marking.is_some() {
+            self.pen_press(event, cx);
+            return;
+        }
         if event.click_count >= 2 {
             self.fit(cx);
             return;
@@ -370,6 +386,10 @@ impl PictureViewer {
     }
 
     fn on_move(&mut self, event: &gpui_kit::MouseMoveEvent, cx: &mut Context<Self>) {
+        if self.marking.is_some() {
+            self.pen_move(event, cx);
+            return;
+        }
         let Some(drag) = self.drag else { return };
         if event.pressed_button != Some(gpui_kit::MouseButton::Left) {
             self.drag = None;
@@ -384,6 +404,10 @@ impl PictureViewer {
     }
 
     fn on_release(&mut self, cx: &mut Context<Self>) {
+        if self.marking.is_some() {
+            self.pen_release(cx);
+            return;
+        }
         if self.drag.take().is_some() {
             cx.notify();
         }
@@ -394,16 +418,20 @@ impl PictureViewer {
         match (&self.load, self.frame()) {
             (Load::Reading, _) => "picture viewer: reading\n".to_string(),
             (Load::Failed(words), _) => format!("picture viewer: failed, {words}\n"),
-            (Load::Ready { pixels, animated, .. }, Some(frame)) => format!(
-                "picture viewer: {} x {}, zoom {}, {}, shift {} {}{}\n",
-                pixels.0,
-                pixels.1,
-                frame.percent(self.place),
-                if self.place.zoom.is_none() { "fit" } else { "zoomed" },
-                self.place.shift.0.round(),
-                self.place.shift.1.round(),
-                if *animated { ", first frame of an animation" } else { "" },
-            ),
+            (Load::Ready { pixels, animated, .. }, Some(frame)) => {
+                let line = format!(
+                    "picture viewer: {} x {}, zoom {}, {}, shift {} {}{}\n",
+                    pixels.0,
+                    pixels.1,
+                    frame.percent(self.place),
+                    if self.place.zoom.is_none() { "fit" } else { "zoomed" },
+                    self.place.shift.0.round(),
+                    self.place.shift.1.round(),
+                    if *animated { ", first frame of an animation" } else { "" },
+                );
+                // A sheet for drawing says its marks on a line of its own.
+                line + &self.marks_said().unwrap_or_default()
+            }
             (Load::Ready { pixels, .. }, None) => format!("picture viewer: {} x {}, not drawn yet\n", pixels.0, pixels.1),
         }
     }
@@ -433,6 +461,9 @@ impl Render for PictureViewer {
             Load::Ready { pixels, .. } => (self.title(), format!("{} \u{d7} {}", pixels.0, pixels.1)),
             _ => (self.title(), String::new()),
         };
+        let marking = self.marking.is_some();
+        let words = if marking { format!("{}  \u{b7}  {words}", tr!("Draw on the picture")) } else { words };
+        let marking_controls = self.marking_controls(theme, cx);
         let zoom_words = self.frame().map(|frame| frame.percent(self.place));
         let button = |id: &'static str, icon: &'static str, tip: &'static str, then: fn(&mut PictureViewer, &mut Context<PictureViewer>)| {
             let this = this.clone();
@@ -451,7 +482,7 @@ impl Render for PictureViewer {
             )
         };
         let open_chip = match &self.picture.of {
-            Of::File(path) if !narrow && crate::links::is_picture_file(path) => {
+            Of::File(path) if !narrow && !marking && crate::links::is_picture_file(path) => {
                 let path = path.clone();
                 Some(crate::probe::named(
                     crate::controls::chip("viewer-open", tr!("Open in default app"), theme).on_click(move |_: &ClickEvent, _, _| crate::links::open_picture(&path)),
@@ -464,7 +495,8 @@ impl Render for PictureViewer {
             let close = close.clone();
             crate::probe::named(
                 crate::controls::icon_button("viewer-close", assets::CLOSE, theme)
-                    .tip(tr!("Close"), Some(tr!("Esc")))
+                    // A sheet for drawing is left by this button without the marks: the copy is made by `Done`.
+                    .tip(if marking { tr!("Cancel") } else { tr!("Close") }, Some(tr!("Esc")))
                     .on_click(move |_: &ClickEvent, window, cx| close(window, cx)),
                 || "viewer-close".to_string(),
             )
@@ -504,6 +536,7 @@ impl Render for PictureViewer {
             .child(button("viewer-zoom-in", assets::PLUS, tr!("Zoom in"), |this, cx| this.zoom_by(STEP, (0.0, 0.0), cx)))
             .child(fit_chip)
             .children(open_chip)
+            .children(marking_controls)
             .child(close_button);
 
         let body: AnyElement = match &self.load {
@@ -538,6 +571,7 @@ impl Render for PictureViewer {
             }
             Load::Ready { image, pixels, animated } => {
                 let (image, pixels, place, seen) = (image.clone(), *pixels, self.place, self.seen.clone());
+                let marks = self.marking.as_ref().map(|pen| pen.marks.clone());
                 let area = gpui_kit::canvas(
                     move |bounds, window, _| {
                         seen.set(Seen {
@@ -560,6 +594,10 @@ impl Render for PictureViewer {
                         let snap = |value: f32| (value * ratio).round() / ratio;
                         let image_bounds = Bounds::new(gpui_kit::point(px(snap(x)), px(snap(y))), gpui_kit::size(px(width), px(height)));
                         window.paint_image(bounds, image_bounds, Corners::default(), image.clone(), 0, false).ok();
+                        // The pen marks, over the picture and not past its edge.
+                        if let Some(marks) = &marks {
+                            markup::paint(marks, pixels, (snap(x), snap(y)), frame.scale(place), image_bounds, window);
+                        }
                     },
                 )
                 .size_full();
@@ -572,7 +610,13 @@ impl Render for PictureViewer {
                     .min_h_0()
                     .w_full()
                     .overflow_hidden()
-                    .cursor(if dragging { CursorStyle::ClosedHand } else { CursorStyle::OpenHand })
+                    .cursor(if marking {
+                        CursorStyle::Crosshair
+                    } else if dragging {
+                        CursorStyle::ClosedHand
+                    } else {
+                        CursorStyle::OpenHand
+                    })
                     .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| this.on_wheel(event, cx)))
                     .on_mouse_down(gpui_kit::MouseButton::Left, cx.listener(|this, event: &gpui_kit::MouseDownEvent, _, cx| this.on_press(event, cx)))
                     .on_mouse_move(cx.listener(|this, event: &gpui_kit::MouseMoveEvent, _, cx| this.on_move(event, cx)))

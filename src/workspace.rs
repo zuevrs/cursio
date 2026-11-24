@@ -1357,6 +1357,9 @@ mod animation_style_window_tests;
 // The key that opens the list of branches (Option-Command-.) and its row in the palette.
 #[cfg(all(test, feature = "offscreen"))]
 mod branch_picker_key_tests;
+// The listening strip over a Thread's field follows dictation in the Thread that has the keyboard and in no other (`b3286`, `dictation_bar`).
+#[cfg(all(test, feature = "offscreen"))]
+mod dictation_bar_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

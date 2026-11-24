@@ -2,19 +2,34 @@
 //! It opens from a double click on a picture of a Thread, from a press on the picture of a tool's card or of a question
 //! (`ChatEvent::ViewPicture`), and from a click on the picture of the Files preview. Escape, the close button and `Esc` of a script put it
 //! away, and the keyboard goes back to where it was.
+//!
+//! It opens for drawing too (`open_markup`): the pencil on the thumbnail of a picture that goes along with what is being written
+//! (`ChatEvent::MarkUp`). What is drawn comes back as a copy of the picture (`Marked`) and takes the place of the picture in that Thread's field.
 
 use super::*;
-use crate::chat_ui::{GalleryEvent, PictureGallery, PictureViewer, ThreadPicture};
+use crate::chat_ui::{ChatView, GalleryEvent, Marked, PictureGallery, PictureViewer, ThreadPicture};
+use std::path::PathBuf;
 
 impl Workspace {
     /// Opens the sheet over the window for this picture. One sheet at a time: the one that is open covers the rest of the window, so a second
     /// ask can only come from a script or a key, and it is not taken.
     pub(super) fn open_viewer(&mut self, picture: ThreadPicture, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_sheet(picture, None, window, cx);
+    }
+
+    /// Opens the sheet for drawing on the picture at `path`, which goes along with what is being written in `chat`: the copy that is made when the person
+    /// is done is put in the field of that Thread where the picture was, and the picture itself is left as it was.
+    pub(super) fn open_markup(&mut self, path: PathBuf, chat: Entity<ChatView>, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_sheet(ThreadPicture::file(path.clone(), ""), Some((chat, path)), window, cx);
+    }
+
+    fn show_sheet(&mut self, picture: ThreadPicture, drawing_for: Option<(Entity<ChatView>, PathBuf)>, window: &mut Window, cx: &mut Context<Self>) {
         if self.viewer.is_some() {
             return;
         }
         let (theme, back_to) = (self.theme, window.focused(cx));
-        let viewer = cx.new(|cx| PictureViewer::new(picture, theme, back_to, cx));
+        let marking = drawing_for.is_some();
+        let viewer = cx.new(|cx| if marking { PictureViewer::for_marking(picture, theme, back_to, cx) } else { PictureViewer::new(picture, theme, back_to, cx) });
         let id = viewer.entity_id();
         cx.subscribe_in(&viewer, window, move |this, _, _: &gpui_kit::DismissEvent, _, cx| {
             // A sheet that was put away is not the one that is held now, if another was opened in the meantime.
@@ -24,6 +39,13 @@ impl Workspace {
             }
         })
         .detach();
+        if let Some((chat, was)) = drawing_for {
+            let was = was.to_string_lossy().into_owned();
+            cx.subscribe_in(&viewer, window, move |_, _, marked: &Marked, _, cx| {
+                chat.update(cx, |chat, cx| chat.replace_attached(&was, &marked.0, cx));
+            })
+            .detach();
+        }
         viewer.update(cx, |viewer, cx| viewer.take_keyboard(window, cx));
         self.viewer = Some(viewer);
         cx.notify();

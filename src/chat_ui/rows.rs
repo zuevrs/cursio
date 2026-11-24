@@ -1135,7 +1135,7 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
     let thumbs_row = (!stand.thumbs.is_empty()).then(|| {
         let thumbs = stand.thumbs.iter().map(|&at| {
             let name = format!("user-file-{}", ix * 100 + at);
-            let thumb = media_row::thumbnail(&files[at], called[at].as_deref(), None, ("user-file-chip", ix * 100 + at), &name, None, theme);
+            let thumb = media_row::thumbnail(&files[at], called[at].as_deref(), None, ("user-file-chip", ix * 100 + at), &name, None, None, theme);
             // What the person sent has the menu of a picture at the right button and the viewer at a double click.
             let (held, unseen) = (ThreadPicture::file(PathBuf::from(&files[at]), called[at].as_deref().unwrap_or("")), std::rc::Rc::new(std::cell::Cell::new(false)));
             let thumb = picture_menu::looked_at(picture_menu::handed(thumb, held.clone(), view, &unseen), held, view, &unseen);
@@ -1399,7 +1399,7 @@ pub(super) fn edit_row(
             let removal = media_row::Removal::new(stop, move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
                 on.update(cx, |this, cx| this.edit_drop(at, cx)).ok();
             });
-            let thumb = media_row::thumbnail(&files[at], called[at].as_deref(), None, ("msg-edit-file-chip", ix * 100 + at), &name, Some(removal), theme);
+            let thumb = media_row::thumbnail(&files[at], called[at].as_deref(), None, ("msg-edit-file-chip", ix * 100 + at), &name, Some(removal), None, theme);
             named(thumb, move || name).into_any_element()
         })
         .collect();

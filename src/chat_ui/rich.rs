@@ -2041,6 +2041,24 @@ pub(super) fn goal_row(words: &strip::GoalWords, theme: Theme, mono: &SharedStri
             .child(label);
         named(button, move || probe.to_string()).into_any_element()
     };
+    // `Edit` stands before the buttons of a goal that can be written again: the field takes its objective and a banner says that it is being changed (`edit_session.rs`).
+    let edit = words.editable.then(|| {
+        let view = view.clone();
+        let button = div()
+            .id("chat-goal-edit-btn")
+            .flex_none()
+            .px(px(S1))
+            .py(px(1.0))
+            .rounded(px(crate::design::R_SMALL))
+            .cursor_pointer()
+            .text_color(dim)
+            .hover(|style| style.bg(theme.pill_hover).text_color(theme.text))
+            .on_click(move |_: &ClickEvent, window, cx| {
+                view.update(cx, |this, cx| this.begin_goal_edit(window, cx)).ok();
+            })
+            .child(tr!("Edit"));
+        named(button, || "chat-goal-edit".to_string()).into_any_element()
+    });
     // What the goal is matters more than what is spent of it, and nothing is ever cut to a piece that reads as something else (a budget
     // of `12` for `12.4k / 50k`): where the pane has no room for the whole of the budget it goes under the objective with the ways, and
     // the line has two rows. The objective keeps a few words on the first row (`min_w`), and the ways stay together at the right.
@@ -2065,7 +2083,7 @@ pub(super) fn goal_row(words: &strip::GoalWords, theme: Theme, mono: &SharedStri
                 div().flex_none().whitespace_nowrap().text_size(px(thread_card::FIGURE)).font_family(mono.clone()).text_color(theme.text_faint).child(SharedString::from(budget)),
             )
         })
-        .child(div().flex().flex_none().items_center().gap(px(S1)).ml_auto().text_size(px(thread_card::FIGURE)).children(words.ways.iter().map(|way| button(*way))));
+        .child(div().flex().flex_none().items_center().gap(px(S1)).ml_auto().text_size(px(thread_card::FIGURE)).children(edit).children(words.ways.iter().map(|way| button(*way))));
     named(line, || "chat-goal-line".to_string()).into_any_element()
 }
 
