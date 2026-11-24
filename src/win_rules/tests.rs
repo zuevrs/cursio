@@ -153,7 +153,8 @@ const MAC_KEY_WORDS: Table = Table {
         ("src/highlight/code.rs", 1, "`RUST` lists `Option` among the type names of Rust that the highlighter colours: a word of the language, not of a key"),
         ("src/import.rs", 4, "`Imported::comes` names the Option key setting of the Mac program that is imported from, as that program names it"),
         ("src/import/plist.rs", 1, "`Option Key Sends` is the name of an iTerm2 setting in its property list, read as it is written there"),
-        ("src/os_words.rs", 7, "`system_words_as` and the three functions beside it (`held_with_as`, `alt_key_as`, `prompt_keys_as`) are the one place that knows the Mac's words and what each says on Windows"),
+        // Mended to the new fact (b3631): eight, one more for the title of the row `Option-click moves the cursor`, which Windows says with Alt.
+        ("src/os_words.rs", 8, "`system_words_as` and the three functions beside it (`held_with_as`, `alt_key_as`, `prompt_keys_as`) are the one place that knows the Mac's words and what each says on Windows"),
         ("src/settings_ui/catalogue_page/more.rs", 1, "`send_with_about_as` says the Mac's Command-Return once and the PC's Enter and Ctrl-Enter in the sentence beside it, and which of the two is drawn is `mac_only::windows_here` (the two pills of the row say the system's own keys through `chord_or`)"),
         ("src/settings_ui/rows.rs", 1, "`HAS_ITS_OWN` names the row `Option as Meta` as the Mac's page titles it, to leave it out of the doors: the title is matched against the table `rows.tsv` and never said to a person (the title of a door that is said goes through `os_words::system_words`)"),
         ("src/win_help.rs", 1, "`PHRASES` holds the Mac's `Option key` of the usage text, the words that are looked for in it and said `Alt key` on Windows: a string to match, which no window shows"),

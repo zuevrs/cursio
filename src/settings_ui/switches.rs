@@ -424,6 +424,16 @@ pub const SWITCHES: &[Switch] = &[
         hand: Hand::Made,
     },
     Switch {
+        id: "alt-click-moves-cursor",
+        page: Page::Terminal,
+        named: tr_const!("moving the cursor by a click"),
+        words: "option alt click cursor move reposition place position prompt line typing arrow keys shell mouse caret",
+        on: |config| config.terminal.alt_click_moves_cursor,
+        pick: Pick::AltClickMovesCursor,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
         id: "selection-round",
         page: Page::Terminal,
         named: "round selection corners",

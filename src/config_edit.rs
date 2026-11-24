@@ -590,6 +590,8 @@ pub enum Pick {
     DisplayP3(bool),
     /// Whether a program is told the size of its pane only once it has stood still (`terminal.smooth_resize`, b3500: off unless the file says on).
     SmoothResize(bool),
+    /// Whether an Option-click at a prompt takes the cursor of the line to the cell (`terminal.alt_click_moves_cursor`, b3631: on unless the file says off).
+    AltClickMovesCursor(bool),
     /// Where the text of a pane stands in it: under the spare height or over it (`terminal.grid_anchor`, b3505: `top` unless the file says otherwise).
     GridAnchor(config::GridAnchor),
     /// What a click on a link that opens another program does (`terminal.app_links`: `ask` unless the file says otherwise).
@@ -1269,6 +1271,7 @@ impl Pick {
             Pick::ExtendedPaletteLight(on) => one("terminal", "extended_palette_light", Setting::Bool(*on)),
             Pick::DisplayP3(on) => one("terminal", "display_p3", Setting::Bool(*on)),
             Pick::SmoothResize(on) => one("terminal", "smooth_resize", Setting::Bool(*on)),
+            Pick::AltClickMovesCursor(on) => one("terminal", "alt_click_moves_cursor", Setting::Bool(*on)),
             Pick::GridAnchor(anchor) => one("terminal", "grid_anchor", Setting::Text(anchor.word().to_string())),
             Pick::AppLinks(how) => one("terminal", "app_links", Setting::Text(how.word().to_string())),
             Pick::WebLinks(how) => one("terminal", "web_links", Setting::Text(how.word().to_string())),

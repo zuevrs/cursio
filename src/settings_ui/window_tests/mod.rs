@@ -730,3 +730,5 @@ mod animation_caption;
 mod scratch_threads_switch;
 // The switch `Show the status bar in a Thread` behind More on the Agents page (b3559): on until the file says off, a press writes its key, a file that says off opens More, and a search finds it.
 mod show_status_bar_switch;
+// The row `Option-click moves the cursor` of the Terminal page (b3631): on until the file says `alt_click_moves_cursor = false`, a press picks the other end, and a search finds it.
+mod alt_click_row;

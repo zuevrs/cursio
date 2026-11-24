@@ -41,6 +41,7 @@ const LINES: &[(&str, &str, &[&str])] = &[
     ("smooth_resize", "| `[terminal]` |", &["`smooth_resize` (off unless asked for)", "stood still", "`Smooth resizing`", "`Disable smooth resizing`"]),
     ("grid_anchor", "| `[terminal]` |", &["`grid_anchor` (`top` unless", "experimental", "above the first row", "`Terminal anchoring`"]),
     ("selection_reverse", "| `[terminal]` |", &["`selection_reverse` (off unless asked for)", "reverse video", "kept for its part", "has the look's own selection"]),
+    ("alt_click_moves_cursor", "| `[terminal]` |", &["`alt_click_moves_cursor` (on unless turned off)", "arrow keys", "half a second", "`Option-click moves the cursor`", "`Disable moving the cursor by a click`"]),
 ];
 
 fn row(start: &str) -> &'static str {

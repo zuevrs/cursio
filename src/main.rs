@@ -249,6 +249,9 @@ mod access;
 mod font_smoothing;
 #[cfg(feature = "gui")]
 mod actions;
+// How many arrow keys an Option-click on the line being typed is made of (`terminal.alt_click_moves_cursor`, b3631).
+#[cfg(feature = "gui")]
+mod alt_click;
 #[cfg(feature = "gui")]
 mod agent_row;
 #[cfg(feature = "gui")]

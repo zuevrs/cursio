@@ -4868,6 +4868,7 @@ impl SettingsView {
                     "password prompt sudo ssh passphrase automatic secure keyboard entry protect echo off tmux screen multiplexer limit",
                     None,
                 ),
+                (tr!(crate::os_words::system_words(tr_const!("Option-click moves the cursor"))), tr!(terminal_page::ALT_CLICK.0).to_string(), terminal_page::ALT_CLICK.1, None),
                 (tr!("Prefer generated titles"), tr!(terminal_page::TAB_TITLE.0).to_string(), terminal_page::TAB_TITLE.1, None),
                 (
                     tr!("Make hard-to-read colours readable"),

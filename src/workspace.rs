@@ -1549,6 +1549,9 @@ mod tab_title_crossing_tests;
 // `Open a link on the screen...` (b3628): the key, the list of the links of the Terminal in front, and the pick that opens one, through the real keys.
 #[cfg(all(test, feature = "offscreen"))]
 mod screen_links_window_tests;
+// The way `alt_click_moves_cursor` (b3631) reaches the panes of a window: the ones that are open when it moves, and the one that is made after it.
+#[cfg(all(test, feature = "offscreen"))]
+mod alt_click_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

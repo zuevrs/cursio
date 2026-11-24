@@ -605,6 +605,13 @@ impl Workspace {
                 chat.update(cx, |chat, _| chat.set_web_links(web_links));
             }
         }
+        if new.terminal.alt_click_moves_cursor != old.terminal.alt_click_moves_cursor {
+            // An Option-click at a prompt moves the cursor of the line, or does not, from the next click on, with no restart (b3631).
+            let alt_click = new.terminal.alt_click_moves_cursor;
+            for pane in self.panes.values() {
+                pane.view.update(cx, |view, _| view.alt_click_moves_cursor = alt_click);
+            }
+        }
         if crate::config::LensDoors::of(&new.terminal) != crate::config::LensDoors::of(&old.terminal) {
             // The More list of every block is made again with the doors that the settings say now, with no restart.
             let doors = crate::config::LensDoors::of(&new.terminal);

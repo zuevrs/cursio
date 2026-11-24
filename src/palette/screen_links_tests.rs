@@ -23,7 +23,7 @@ fn the_command_is_found_by_the_words_for_it_and_first_for_its_own_title() {
 }
 
 #[test]
-fn the_command_opens_a_list_and_has_a_row_in_the_table_of_keys_for_shift_command_u() {
+fn the_command_opens_a_list_and_has_a_row_in_the_table_of_keys_for_shift_command_h() {
     assert_eq!(Command::ALL.iter().filter(|command| **command == Command::OpenScreenLink).count(), 1);
     assert!(Command::OpenScreenLink.opens_a_list(), "its row ends in a chevron: a list comes next");
     assert_eq!(Command::OpenScreenLink.key_id(), Some("open-screen-link"));

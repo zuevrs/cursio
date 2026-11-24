@@ -816,6 +816,7 @@ impl Workspace {
         let scrollbar = self.config.terminal.scrollbar;
         let app_links = self.config.terminal.app_links;
         let web_links = self.config.terminal.web_links;
+        let alt_click_moves_cursor = self.config.terminal.alt_click_moves_cursor;
         let view = cx.new(|cx| TerminalView::new(terminal.clone(), theme, font_size, window, cx));
         let mono = SharedString::from(self.config.font.family.clone());
         let tsp = cx.new(|cx| crate::tsp_view::TspView::new(view.clone(), terminal.clone(), theme, mono, cx));
@@ -838,6 +839,7 @@ impl Workspace {
             view.scrollbar = scrollbar;
             view.app_links = app_links;
             view.web_links = web_links;
+            view.alt_click_moves_cursor = alt_click_moves_cursor;
             view.remote_echo = remote_echo;
             view.cursor.keys = cursor_keys;
             view.ground.keys = ground_keys;
