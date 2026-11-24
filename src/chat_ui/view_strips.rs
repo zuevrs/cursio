@@ -588,7 +588,8 @@ impl ChatView {
         } else {
             self.tree.running(&log.items)
         })
-        .filter(|_| log.subagents.is_empty());
+        // Where the live words of the pill already count the helpers (`Running 2 subagents`) the strip does not count them again (b3983).
+        .filter(|_| log.subagents.is_empty() && !live_line::pill_counts_helpers(log));
         if told && retry.is_none() && subagents.is_none() && log.later.is_empty() && super::list_slots::last_drawn(&self.slots).is_some() {
             forget_named("chat-subagents");
             return None;
