@@ -4882,6 +4882,7 @@ impl SettingsView {
                 (tr!("Round selection corners"), selection_rows::SELECTION_ROUND.0.to_string(), selection_rows::SELECTION_ROUND.1, None),
                 (tr!("Selection colours"), String::new(), selection_rows::SELECTION_COLOURS_WORDS, None),
                 (tr!("Keep panes even"), pane_rows::AUTOBALANCE.0.to_string(), pane_rows::AUTOBALANCE.1, None),
+                (tr!("Pane buttons at rest"), tr!(pane_rows::PANE_BUTTONS_REST_ABOUT).to_string(), pane_rows::PANE_BUTTONS_REST_WORDS, None),
                 (tr!("Fade panes that are not in front"), pane_rows::FADE.0.to_string(), pane_rows::FADE.1, None),
                 (tr!("Amount of the fade"), pane_rows::FADE_AMOUNT.0.to_string(), pane_rows::FADE_AMOUNT.1, None),
                 (tr!("Fade panes when the window is in the back"), pane_rows::FADE_WINDOW.0.to_string(), pane_rows::FADE_WINDOW.1, None),
@@ -4889,6 +4890,7 @@ impl SettingsView {
                 (tr!("Palette colour for the line"), pane_rows::BORDER_PALETTE.0.to_string(), pane_rows::BORDER_PALETTE.1, None),
                 (tr!("Strength of the line"), pane_rows::BORDER_STRENGTH.0.to_string(), pane_rows::BORDER_STRENGTH.1, None),
                 (tr!("Movement of the line"), pane_rows::border_animation_about().to_string(), pane_rows::BORDER_ANIMATION.1, None),
+                (tr!("Rim light on the line"), tr!(pane_rows::BORDER_SHEEN_ABOUT).to_string(), pane_rows::BORDER_SHEEN_WORDS, None),
                 (tr!("Focus follows mouse"), pane_rows::FOCUS_MOUSE.0.to_string(), pane_rows::FOCUS_MOUSE.1, None),
                 (
                     tr!("Keep each pane\u{2019}s history on disk"),

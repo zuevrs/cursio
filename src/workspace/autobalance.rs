@@ -1,7 +1,9 @@
 //! Autobalance (`autobalance_panes`, item t1 of `build107_rex_p1a_panes_focus_and_fade`; Tern's "Autobalance splits: evenly resizes a tab's panes
 //! whenever a pane is created or closed"). With the setting on, a tab whose number of tiled panes is not what it was at the last look is given even
-//! shares (`Node::balance`), and nothing else gives it any: a pane that was dragged to a size keeps it through every change of focus, a zoom and a
-//! rearrangement (the same panes, taken to another place), and loses it only to a pane that opens or closes. With the setting off nothing here runs.
+//! shares (`Node::balance_unplaced`), and nothing else gives it any: a divider that a hand placed (a drag, the keys that move one) keeps its share through
+//! every change of focus, a zoom, a rearrangement (the same panes, taken to another place) and a pane that opens or closes (b3441: Rex Beta's "dragged
+//! dividers stay put"), and the others are evened as before. A double click on the divider and Equalize panes let it go (`Node::reset_ratio`, `Node::balance`).
+//! With the setting off nothing here runs.
 //!
 //! The look is made in `Workspace::touch`, which every way of opening or closing a pane ends in (the key, the menu and the palette, a helper that
 //! an agent started and that stands beside its parent, a pane that goes to another tab or is parked, a float that docks, a program that ended), so no
@@ -49,15 +51,16 @@ impl Even {
 }
 
 impl Workspace {
-    /// Gives the tabs whose panes opened or closed since the last look even shares, when `autobalance_panes` is on. A divider that is held while the
-    /// tree under it changes is let go: its split may be another one now, and the drag would put the pointer's place into the wrong share.
+    /// Gives the tabs whose panes opened or closed since the last look even shares, when `autobalance_panes` is on, but for the dividers that a hand
+    /// placed. A divider that is held while the tree under it changes is let go: its split may be another one now, and the drag would put the pointer's
+    /// place into the wrong share.
     pub(super) fn keep_panes_even(&mut self) {
         if !self.config.autobalance_panes {
             self.even.forget();
             return;
         }
         for at in self.even.changed(&self.tabs) {
-            self.tabs[at].root.balance();
+            self.tabs[at].root.balance_unplaced();
             if at == self.active {
                 self.drag = None;
             }

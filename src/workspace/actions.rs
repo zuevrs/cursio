@@ -201,6 +201,12 @@ impl Workspace {
                     self.export_thread_markdown(id, window, cx);
                 }
             }
+            // Every other pane of the tab goes, with the asks that closing a pane has, and the pane that has the keyboard stays (`tab_ops::close_other_panes`, b1618).
+            Command::CloseOtherPanes => {
+                if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {
+                    self.close_other_panes(id, window, cx);
+                }
+            }
             Command::Commit => self.ship_goto_message(window, cx),
             Command::Push => {
                 self.card_open(card::View::Changes, window, cx);

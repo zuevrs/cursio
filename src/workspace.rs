@@ -1336,6 +1336,21 @@ mod pane_glass_tests;
 // `Install update when idle` (b3538): the update that waits goes on once no agent of the window is at work.
 #[cfg(all(test, feature = "offscreen"))]
 mod update_idle_window_tests;
+// What a pane's menu says for the link or the path under the right button: Show in Finder, Preview (b3453).
+#[cfg(all(test, feature = "offscreen"))]
+mod menus_link_tests;
+// The soft tap of the trackpad when a dragged divider takes the middle (b3438).
+#[cfg(all(test, feature = "offscreen"))]
+mod divider_tap_window_tests;
+// `Close other panes`: the line of a pane's menu and the palette's command (b1618).
+#[cfg(all(test, feature = "offscreen"))]
+mod close_others_window_tests;
+// The rim light of the line round the pane in front (`focus_border_sheen`, b3448).
+#[cfg(all(test, feature = "offscreen"))]
+mod focus_sheen_tests;
+// The tools of a pane's head kept in sight at rest (`pane_buttons_at_rest`, b3452).
+#[cfg(all(test, feature = "offscreen"))]
+mod pane_buttons_rest_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1813,6 +1828,9 @@ struct Drag {
     parent: Rect,
     /// The divider is at the middle of its room because THIS drag took it there (`pane_divider.rs`): it keeps it a little farther out than it took it.
     at_middle: bool,
+    /// How many taps of the trackpad this drag has asked for, each for a move that took the divider to the middle (`pane_divider::takes_the_middle`): what a test reads, as
+    /// an offscreen build makes no tap.
+    taps: u32,
 }
 
 /// What the window needs to hear from a workspace.
@@ -2158,6 +2176,8 @@ enum PaneDo {
     MarkRead,
     /// The agent of the pane, looked at, is marked for a look again: the window rings for it as it does for one that finished while nobody was there.
     MarkUnread,
+    /// Every other pane of the tab is closed, the floats among them (`Workspace::close_other_panes`, b1618): a pane where an agent works or waits for an answer asks first.
+    CloseOthers,
 }
 
 /// An agent that something can be put on the line of: where it is, and how it looks.

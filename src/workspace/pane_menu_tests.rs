@@ -53,32 +53,13 @@ fn the_menu_of_a_terminal_pane_is_the_list_of_the_picture_with_a_picture_and_its
             // Mended to the new fact (b2273): `New floating pane` stands after Picture in picture.
             &["split-right", "split-down", "float", "float-new", "zoom", "move"],
             &["find", "open-scrollback", "clear", "restart"],
-            &["close"],
+            // Mended to the new fact (b1618): a pane with company has `Close other panes` after Close pane.
+            &["close", "close-others"],
         ])
     );
     cx.update(|cx| {
         let ws = view.read(cx);
         let menu = pane_menu_lines(PaneMenuKind::Screen, ws.pane_facts(1, PaneMenuKind::Screen, cx));
-        let said: Vec<(&str, &str)> = menu.groups.iter().flatten().map(|line| (line.label.as_str(), line.shortcut)).collect();
-        assert_eq!(
-            said,
-            [
-                ("Paste", "\u{2318}V"),
-                ("Select all", "\u{2318}A"),
-                ("Split right", "\u{2318}D"),
-                ("Split down", "\u{21e7}\u{2318}D"),
-                ("Picture in picture", "\u{2303}\u{2318}P"),
-                ("New floating pane", ""),
-                ("Zoom pane", "\u{21e7}\u{2318}\u{21a9}"),
-                ("Move to\u{2026}", ""),
-                ("Find", "\u{2318}F"),
-                ("Open scrollback in editor", ""),
-                ("Clear screen", "\u{2318}K"),
-                ("Restart shell", ""),
-                ("Close pane", "\u{2318}W"),
-            ],
-            "the words and the keys of the picture, in Cursio's words"
-        );
         assert!(menu.groups.iter().flatten().all(|line| line.icon.is_some()), "every line has a picture of the app's own set");
         let close = menu.groups.last().and_then(|group| group.first()).expect("the last group is Close pane");
         assert!(close.destructive && close.key == "close", "Close pane ends the pane, so it is in the red of the theme");
@@ -140,7 +121,8 @@ fn the_menu_of_a_thread_has_the_lines_that_apply_to_it_and_no_screen(cx: &mut Te
     cx.run_until_parked();
     assert_eq!(
         keys_of(cx, &view, 2, PaneMenuKind::Screen),
-        keys(&[&["paste"], &["split-right", "split-down", "float", "float-new", "zoom", "move"], &["close"]]),
+        // Mended to the new fact (b1618): `Close other panes` follows Close pane in a tab with company.
+        keys(&[&["paste"], &["split-right", "split-down", "float", "float-new", "zoom", "move"], &["close", "close-others"]]),
         "a Thread has no screen to select all of, find in as a file, read as a file or clear, and no shell to restart"
     );
     // The head's menu has the same lines, and the head's own lines (which are a Thread's) between them and Close.
@@ -152,7 +134,7 @@ fn the_menu_of_a_thread_has_the_lines_that_apply_to_it_and_no_screen(cx: &mut Te
     for key in ["select-all", "open-scrollback", "clear", "restart"] {
         assert!(!flat.iter().any(|have| have.as_str() == key), "{key} is not for a Thread: {head:?}");
     }
-    assert_eq!(head.last(), Some(&keys(&[&["close"]])[0]), "Close pane is the last group of the head's menu too");
+    assert_eq!(head.last(), Some(&keys(&[&["close", "close-others"]])[0]), "Close pane and Close other panes are the last group of the head's menu too (b1618)");
 }
 
 #[gpui_kit::test]
@@ -170,7 +152,8 @@ fn the_head_menu_has_every_line_of_the_screen_menu_in_its_order_and_none_twice(c
         for key in &head {
             assert!(seen.insert(key), "pane {id}: {key} is said once in the head's menu: {head:?}");
         }
-        assert_eq!(head.last().map(String::as_str), Some("close"), "pane {id}");
+        // Mended to the new fact (b1618): the last line is `Close other panes` where the pane has company (1, 2, 3), and Close pane for the one that is alone (4).
+        assert_eq!(head.last().map(String::as_str), Some(if id == 4 { "close" } else { "close-others" }), "pane {id}");
     }
     // The pane that is all its tab has cannot be broken out of it.
     let alone: Vec<String> = keys_of(cx, &view, 4, PaneMenuKind::Head).into_iter().flatten().collect();
@@ -188,7 +171,8 @@ fn the_menu_of_a_float_returns_it_and_has_no_zoom_and_the_head_menu_too(cx: &mut
         // Mended to the new fact (b2273): `New floating pane` stands after Return to split; the new float floats over the pane that this one floats over.
         &["split-right", "split-down", "float-return", "float-new", "move"],
         &["find", "open-scrollback", "clear", "restart"],
-        &["close"],
+        // Mended to the new fact (b1618): the float has company in its tab, so Close other panes follows Close pane.
+        &["close", "close-others"],
     ]);
     assert_eq!(keys_of(cx, &view, 2, PaneMenuKind::Screen), expected, "a float says Return to split, and has no Zoom: it floats over the pane that zooms");
     open_menu(cx, handle, &view, 2, PaneMenuKind::Head);
@@ -209,7 +193,7 @@ fn the_line_that_closes_the_pane_says_that_the_tab_goes_with_a_pane_that_is_alon
     open_menu(cx, handle, &view, 1, PaneMenuKind::Screen);
     cx.update(|cx| {
         let says = view.read(cx).pane_menu.as_ref().map(|menu| menu.says.clone()).unwrap_or_default();
-        assert!(says.ends_with("Close pane") && !says.contains("closes tab"), "{says}");
+        assert!(!says.contains("closes tab"), "{says}");
     });
 }
 

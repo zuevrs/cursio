@@ -5,6 +5,10 @@
 //! until the pointer is sixteen points off, so a half is easy to find and a small shake of the hand does not lose it. A room whose half is ten points or less has no
 //! middle to find. What the drag has done is one flag of the drag itself (`Drag::at_middle`): a divider picked up at an even split is not yet held.
 //!
+//! The tap (b3438): Rex Beta gives one soft tap on the trackpad (`NSHapticFeedbackManager`, the alignment pattern) each time a dragged divider snaps to the middle. GPUI has no
+//! haptic call of its own, so the tap is the one that the rail's pull makes (`macos::tap`), asked on the move that takes the divider to the middle and moves it there, once for
+//! each time (`takes_the_middle`), where the rail's `haptics` switch allows it. A Mac with no Force Touch trackpad feels nothing, as it does for the rail.
+//!
 //! The zone: the gap between two panes is eight points and is all the room a divider takes, but the place that takes hold of it is sixteen points across, the
 //! gap and four points of each pane that borders it. The zone lies under the panes, so whatever a pane draws over its edge (a scrollbar, a button of its head, a
 //! card) still takes its own press, and the divider has what they leave.
@@ -42,6 +46,16 @@ pub(super) fn snapped(wanted: f32, usable: f32, held: bool) -> Option<f32> {
     }
     let reach = if held { STAY } else { CAPTURE };
     ((wanted - 0.5).abs() * usable <= reach).then_some(0.5)
+}
+
+/// How far the share of a divider has to move for a move to be a snap: less than this is where it was.
+const MOVED_LEAST: f32 = 0.001;
+
+/// Whether a move of a drag has just taken the divider to the middle (b3438): the drag did not hold it there before the move (`held_before`), it does now (`held_now`), and the
+/// share is not where it was already (`before` and `now`). A divider that is picked up at an even split is where it was, and one that stays at the middle while the hand shakes
+/// is held already: neither is a snap, and a tap says that something moved.
+pub(super) fn takes_the_middle(held_before: bool, held_now: bool, before: f32, now: f32) -> bool {
+    held_now && !held_before && (now - before).abs() > MOVED_LEAST
 }
 
 /// The share that the first side of the split `parent` divides along `axis` takes when the pointer is at `position` (a window coordinate along the axis), and whether

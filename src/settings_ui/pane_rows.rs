@@ -7,7 +7,7 @@ use crate::config::{FADE_STEPS, FadeInactive, FocusBorderAnimation, FocusBorderC
 
 /// What the row of autobalance says under its title, and the words a search for it goes by.
 pub(super) const AUTOBALANCE: (&str, &str) = (
-    "Evens out a tab's panes whenever one opens or closes",
+    "Evens out a tab's panes whenever one opens or closes, but for a divider that you dragged: it stays where you put it",
     "autobalance auto balance equalize even same size equal split pane panes resize open close new automatic share width height divider drag",
 );
 
@@ -65,6 +65,16 @@ pub(super) fn border_animation_about_as(windows: bool) -> &'static str {
     }
 }
 
+/// What the row `Rim light on the line` says under its title (`focus_border_sheen`, b3448), one sentence with no full stop as the rows beside it have, and what the search matches it
+/// against: the page's row and the search's table share them.
+pub(super) const BORDER_SHEEN_ABOUT: &str = tr_const!("The line is lighter at the bottom right, as light lies on a rim");
+pub(super) const BORDER_SHEEN_WORDS: &str = "focus border highlight active pane edge outline line sheen rim light gradient shine glow bright lighter corner";
+
+/// What the row `Pane buttons at rest` says under its title (`pane_buttons_at_rest`, b3452), one sentence with no full stop as the rows beside it have, and what the search matches it
+/// against: the page's row and the search's table share them. What it says is what ON does, since off is how the window always was.
+pub(super) const PANE_BUTTONS_REST_ABOUT: &str = tr_const!("On keeps them in sight, faint, until the pointer comes");
+pub(super) const PANE_BUTTONS_REST_WORDS: &str = "pane head header buttons tools rest faint dim visible always show hover clear split zoom close menu icons opacity";
+
 /// The row of focus that follows the pointer.
 pub(super) const FOCUS_MOUSE: (&str, &str) = (
     "A pane gets the keyboard when the pointer moves over it, without a click",
@@ -108,10 +118,13 @@ impl SettingsView {
             Pick::FocusBorderAnimation,
             cx,
         );
+        let sheen = self.switch("focus-border-sheen", self.config.focus_border_sheen, Pick::FocusBorderSheen, cx);
+        let rest = self.switch("pane-buttons-at-rest", self.config.pane_buttons_at_rest, Pick::PaneButtonsAtRest, cx);
         let follows = self.switch("focus-follows-mouse", self.config.focus_follows_mouse, Pick::FocusFollowsMouse, cx);
         vec![
             Item::Heading("Panes"),
             self.row("Keep panes even", AUTOBALANCE.0, AUTOBALANCE.1, autobalance),
+            self.row(tr!("Pane buttons at rest"), tr!(PANE_BUTTONS_REST_ABOUT), PANE_BUTTONS_REST_WORDS, rest),
             self.row("Fade panes that are not in front", FADE.0, FADE.1, fade),
             self.row("Amount of the fade", FADE_AMOUNT.0, FADE_AMOUNT.1, amount),
             self.row("Fade panes when the window is in the back", FADE_WINDOW.0, FADE_WINDOW.1, window),
@@ -120,6 +133,7 @@ impl SettingsView {
             self.row("Palette colour for the line", BORDER_PALETTE.0, BORDER_PALETTE.1, palette),
             self.row("Strength of the line", BORDER_STRENGTH.0, BORDER_STRENGTH.1, strength),
             self.row("Movement of the line", border_animation_about(), BORDER_ANIMATION.1, animation),
+            self.row(tr!("Rim light on the line"), tr!(BORDER_SHEEN_ABOUT), BORDER_SHEEN_WORDS, sheen),
             self.row("Focus follows mouse", FOCUS_MOUSE.0, FOCUS_MOUSE.1, follows),
         ]
     }

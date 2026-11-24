@@ -709,6 +709,8 @@ impl Workspace {
                     Command::LockProjectTabs => front.and_then(|tab| self.tab_group(tab)).is_some_and(|root| !self.is_project_locked(root)),
                     Command::UnlockProjectTabs => front.and_then(|tab| self.tab_group(tab)).is_some_and(|root| self.is_project_locked(root)),
                     Command::CloseOtherTabs | Command::CloseTabsToTheRight => self.tabs.len() > 1,
+                    // The panes of the tab in front, the floats counted: there is another to close when it has more than the one that has the keyboard (b1618).
+                    Command::CloseOtherPanes => front.is_some_and(|tab| self.float.panes(tab).len() > 1),
                     // The tab that was in front before this one, when it is still there (`tab_history.rs`): the same question as closing the tab in front asks.
                     Command::GoToRecentTab => self.tab_to_return_to(self.active).is_some(),
                     // Two agents are what there is to go between (`agent_walk.rs`): a window with one has no other to go to.

@@ -12,7 +12,7 @@ const AREA: Rect = Rect { x: 12.0, y: 44.0, w: 1000.0, h: 600.0 };
 const GAP: f32 = 8.0;
 
 fn row(first: PaneId, second: PaneId) -> Node {
-    Node::Split { axis: Axis::Columns, ratio: 0.5, first: Box::new(Node::Leaf(first)), second: Box::new(Node::Leaf(second)) }
+    Node::Split { axis: Axis::Columns, ratio: 0.5, placed: false, first: Box::new(Node::Leaf(first)), second: Box::new(Node::Leaf(second)) }
 }
 
 #[test]
@@ -126,7 +126,7 @@ fn the_box_is_where_the_carried_pane_would_be_after_the_drop() {
 
 #[test]
 fn the_box_of_each_side_agrees_with_the_drop_in_a_tree_of_three() {
-    let root = Node::Split { axis: Axis::Columns, ratio: 0.5, first: Box::new(Node::Leaf(1)), second: Box::new(row(2, 3)) };
+    let root = Node::Split { axis: Axis::Columns, ratio: 0.5, placed: false, first: Box::new(Node::Leaf(1)), second: Box::new(row(2, 3)) };
     for side in [Side::Left, Side::Right, Side::Up, Side::Down] {
         let lands = landing(&root, AREA, 3, 1, side).expect("a place");
         let after = layout::rearrange(&root, 3, 1, side).unwrap().layout(AREA, GAP);

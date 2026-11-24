@@ -645,6 +645,9 @@ pub enum Command {
     /// The update that waits is installed as soon as no agent of the window is at work (`workspace/update_window.rs`, b3538; Option-Shift-Command-U; Rex's `client.update.accept_when_idle`). Offered only where
     /// the window can install an update itself (a Windows build that runs from the folders of the setup) and has one to install; where it cannot, the key says so.
     InstallUpdateWhenIdle,
+    /// Closes every other pane of the tab that has the keyboard, the floats among them, and keeps the pane that has it (Rex's `pane.close_others`, b1618); a pane where an agent works or
+    /// waits for an answer asks first, as it does for the `Close other panes` line of the pane's menu. It is listed while the tab has more than one pane, and has no key of its own.
+    CloseOtherPanes,
 }
 
 impl Command {
@@ -882,6 +885,7 @@ impl Command {
         Command::GlanceAtBar,
         Command::GlanceAtHeads,
         Command::InstallUpdateWhenIdle,
+        Command::CloseOtherPanes,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1123,6 +1127,7 @@ impl Command {
             Command::CopyThreadLink => tr_const!("Copy link to this Thread"),
             Command::GlanceAtBar => tr_const!("Show the bar for a few seconds"),
             Command::GlanceAtHeads => tr_const!("Show the pane heads for a few seconds"),
+            Command::CloseOtherPanes => tr_const!("Close other panes"),
         }
     }
 
@@ -1414,6 +1419,7 @@ impl Command {
             | Command::RevealPaneHead
             | Command::ExportThreadMarkdown
             | Command::GoToDirectory
+            | Command::CloseOtherPanes
             | Command::RestartShell => return None,
             Command::ToggleFullScreen => "toggle-full-screen",
             Command::ZenMode => "zen-mode",
@@ -1769,6 +1775,7 @@ impl Command {
             Command::CopyThreadLink => tr_const!("copy link thread deeplink deep url address share agent session clipboard cursio open conversation chat"),
             Command::GlanceAtBar => tr_const!("bar top buttons tabs tab list strip toolbar chrome peek glance show reveal hidden away hide moment few seconds"),
             Command::GlanceAtHeads => tr_const!("pane heads header headers title bar buttons peek glance show reveal hidden away hide moment few seconds"),
+            Command::CloseOtherPanes => tr_const!("close panes others rest all but except kill remove end keep only this one pane split tab"),
         }
     }
 }

@@ -774,7 +774,9 @@ impl TerminalView {
 
     // ---- links -----------------------------------------------------------
 
-    fn link_under(&self, position: Point<Pixels>, cx: &App) -> Option<Link> {
+    /// The link or the path that is under `position` (a window coordinate), as the pointer has it with ⌘ held: asked also by the window when it makes the menu of the pane,
+    /// whose first lines are for what the right button is on (`workspace::menus::link_lines`).
+    pub(crate) fn link_under(&self, position: Point<Pixels>, cx: &App) -> Option<Link> {
         let (column, row) = self.cell_at(position, cx);
         // The row that stands for a fold has no text of its own, and what it leaves out is not under the pointer.
         if self.fold.as_ref().is_some_and(|screen| matches!(screen.rows.get(row), Some(Shown::More(_)))) {

@@ -55,6 +55,10 @@ pub enum Node {
         axis: Axis,
         /// The share of the space the first child gets.
         ratio: f32,
+        /// A hand put the divider where it is (`set_ratio`: a drag, or the keys that move a divider), and an even-out that follows a pane opening or closing
+        /// leaves it there (`balance_unplaced`). A double click on the divider (`reset_ratio`) and Equalize panes (`balance`) take the mark away. It is the
+        /// split's own: it goes with the split through a close, a swap and a split of a pane beside it, and a new split has none. It is not saved with the layout.
+        placed: bool,
         first: Box<Node>,
         second: Box<Node>,
     },
@@ -119,6 +123,7 @@ impl Node {
                 ratio,
                 first,
                 second,
+                ..
             } => NodeState::Split {
                 axis: match axis {
                     Axis::Columns => AxisState::Columns,
@@ -155,6 +160,8 @@ impl Node {
                             AxisState::Rows => Axis::Rows,
                         },
                         ratio: ratio.clamp(0.05, 0.95),
+                        // The marks are not in the saved file: the first pane that opens after a start evens every divider, as it always did.
+                        placed: false,
                         first: Box::new(first),
                         second: Box::new(second),
                     }),
@@ -180,6 +187,7 @@ impl Node {
                 *self = Node::Split {
                     axis,
                     ratio: 0.5,
+                    placed: false,
                     first: Box::new(Node::Leaf(target)),
                     second: Box::new(Node::Leaf(new)),
                 };
@@ -214,12 +222,14 @@ impl Node {
             Node::Split {
                 axis,
                 ratio,
+                placed,
                 first,
                 second,
             } => match (first.remove(target), second.remove(target)) {
                 (Some(first), Some(second)) => Some(Node::Split {
                     axis,
                     ratio,
+                    placed,
                     first: Box::new(first),
                     second: Box::new(second),
                 }),
@@ -244,6 +254,7 @@ impl Node {
                 ratio,
                 first,
                 second,
+                ..
             } => {
                 let (a, bar, b) = divide(area, *axis, *ratio, gap);
                 out.dividers.push(Divider {
@@ -263,10 +274,13 @@ impl Node {
     }
 
     /// Moves the divider of the split at `path` so that the first child gets
-    /// `ratio` of the space.
+    /// `ratio` of the space. It is a hand that does this (a drag, the keys that move a divider), so the split is marked as placed (`balance_unplaced` leaves it).
     pub fn set_ratio(&mut self, path: &[bool], ratio: f32) {
         match (self, path.split_first()) {
-            (Node::Split { ratio: own, .. }, None) => *own = ratio,
+            (Node::Split { ratio: own, placed, .. }, None) => {
+                *own = ratio;
+                *placed = true;
+            }
             (Node::Split { first, second, .. }, Some((&second_child, rest))) => {
                 if second_child {
                     second.set_ratio(rest, ratio);
@@ -279,11 +293,13 @@ impl Node {
     }
 
     /// Resets the divider of the split at `path` to an even `0.5` (`50/50`) share,
-    /// leaving other splits in the tree untouched. Returns `true` if a split was found at `path`.
+    /// leaving other splits in the tree untouched. The split is no longer placed: the next even-out may take it where the panes' count says.
+    /// Returns `true` if a split was found at `path`.
     pub fn reset_ratio(&mut self, path: &[bool]) -> bool {
         match (self, path.split_first()) {
-            (Node::Split { ratio, .. }, None) => {
+            (Node::Split { ratio, placed, .. }, None) => {
                 *ratio = 0.5;
+                *placed = false;
                 true
             }
             (Node::Split { first, second, .. }, Some((&second_child, rest))) => {
@@ -315,13 +331,28 @@ impl Node {
     /// Gives every pane the same room along each way it is split: a row of three is a third each, where every split at a half (what a split gives) leaves a half and
     /// two quarters. A split takes a share of its two sides that is as many panes as each side lays out along the split's own axis (a side that is split across it
     /// counts for the larger of its two), so panes of one row are even whatever the tree that holds them. What the window does for Equalize panes (Rex Beta shares
-    /// a split by the count of panes too) and for `autobalance_panes` when a pane opens or closes.
+    /// a split by the count of panes too). Every divider is taken, the ones that a hand placed too, and none is placed after it: Equalize panes is that
+    /// (`balance_unplaced` is what `autobalance_panes` does when a pane opens or closes).
     pub fn balance(&mut self) {
-        if let Node::Split { axis, ratio, first, second } = self {
+        if let Node::Split { axis, ratio, placed, first, second } = self {
             first.balance();
             second.balance();
             let (a, b) = (first.span(*axis), second.span(*axis));
             *ratio = a as f32 / (a + b) as f32;
+            *placed = false;
+        }
+    }
+
+    /// `balance` for a pane that opened or closed (`autobalance_panes`): a divider that a hand placed (`set_ratio`) keeps its share, and the splits
+    /// below and above it are given theirs as before, so the panes on either side of it are still even among themselves.
+    pub fn balance_unplaced(&mut self) {
+        if let Node::Split { axis, ratio, placed, first, second } = self {
+            first.balance_unplaced();
+            second.balance_unplaced();
+            if !*placed {
+                let (a, b) = (first.span(*axis), second.span(*axis));
+                *ratio = a as f32 / (a + b) as f32;
+            }
         }
     }
 
@@ -519,17 +550,17 @@ impl Node {
                 };
                 let (new, old) = (Box::new(Node::Leaf(new)), Box::new(Node::Leaf(id)));
                 if new_first {
-                    Node::Split { axis, ratio: share, first: new, second: old }
+                    Node::Split { axis, ratio: share, placed: false, first: new, second: old }
                 } else {
-                    Node::Split { axis, ratio: 1.0 - share, first: old, second: new }
+                    Node::Split { axis, ratio: 1.0 - share, placed: false, first: old, second: new }
                 }
             }
             Node::Leaf(id) => Node::Leaf(id),
-            Node::Split { axis, ratio, first, second } if first.contains(target) => {
-                Node::Split { axis, ratio, first: Box::new(first.insert_leaf(target, new, side, share)), second }
+            Node::Split { axis, ratio, placed, first, second } if first.contains(target) => {
+                Node::Split { axis, ratio, placed, first: Box::new(first.insert_leaf(target, new, side, share)), second }
             }
-            Node::Split { axis, ratio, first, second } => {
-                Node::Split { axis, ratio, first, second: Box::new(second.insert_leaf(target, new, side, share)) }
+            Node::Split { axis, ratio, placed, first, second } => {
+                Node::Split { axis, ratio, placed, first, second: Box::new(second.insert_leaf(target, new, side, share)) }
             }
         }
     }
@@ -544,8 +575,8 @@ impl Node {
                 Node::Leaf(id) if *id == a => Node::Leaf(b),
                 Node::Leaf(id) if *id == b => Node::Leaf(a),
                 Node::Leaf(id) => Node::Leaf(*id),
-                Node::Split { axis, ratio, first, second } => {
-                    Node::Split { axis: *axis, ratio: *ratio, first: Box::new(trade(first, a, b)), second: Box::new(trade(second, a, b)) }
+                Node::Split { axis, ratio, placed, first, second } => {
+                    Node::Split { axis: *axis, ratio: *ratio, placed: *placed, first: Box::new(trade(first, a, b)), second: Box::new(trade(second, a, b)) }
                 }
             }
         }
@@ -657,6 +688,7 @@ fn even_along(axis: Axis, ids: &[PaneId]) -> Node {
         [first, rest @ ..] => Node::Split {
             axis,
             ratio: (1.0 / ids.len() as f32).clamp(0.1, 0.9),
+            placed: false,
             first: Box::new(Node::Leaf(*first)),
             second: Box::new(even_along(axis, rest)),
         },
@@ -675,12 +707,14 @@ fn preset_ids(kind: &str, ids: &[PaneId], ratio: f32) -> Node {
         "row" => Node::Split {
             axis: Axis::Columns,
             ratio,
+            placed: false,
             first: Box::new(Node::Leaf(*first)),
             second: Box::new(even_along(Axis::Columns, rest)),
         },
         "col" => Node::Split {
             axis: Axis::Rows,
             ratio,
+            placed: false,
             first: Box::new(Node::Leaf(*first)),
             second: Box::new(even_along(Axis::Rows, rest)),
         },
@@ -690,6 +724,7 @@ fn preset_ids(kind: &str, ids: &[PaneId], ratio: f32) -> Node {
             Node::Split {
                 axis: Axis::Rows,
                 ratio,
+                placed: false,
                 first: Box::new(even_along(Axis::Columns, top)),
                 second: Box::new(even_along(Axis::Columns, bottom)),
             }
@@ -697,6 +732,7 @@ fn preset_ids(kind: &str, ids: &[PaneId], ratio: f32) -> Node {
         "grid" => Node::Split {
             axis: Axis::Columns,
             ratio,
+            placed: false,
             first: Box::new(Node::Leaf(*first)),
             second: Box::new(even_along(Axis::Columns, rest)),
         },
@@ -704,6 +740,7 @@ fn preset_ids(kind: &str, ids: &[PaneId], ratio: f32) -> Node {
         _ => Node::Split {
             axis: Axis::Rows,
             ratio,
+            placed: false,
             first: Box::new(Node::Leaf(*first)),
             second: Box::new(even_along(Axis::Columns, rest)),
         },
@@ -738,6 +775,10 @@ mod swap_tests;
 #[cfg(test)]
 #[path = "layout_balance_tests.rs"]
 mod balance_tests;
+
+#[cfg(test)]
+#[path = "layout_placed_tests.rs"]
+mod placed_tests;
 
 #[cfg(test)]
 mod tests {

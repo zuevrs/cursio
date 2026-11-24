@@ -191,6 +191,7 @@ fn part_of(command: Command) -> Part {
         ClosePane => Part::In(40),
         CloseTab => Part::In(22),
         CloseOtherTabs => Part::In(3),
+        CloseOtherPanes => Part::In(3),
         CloseTabsToTheRight => Part::In(3),
         CloseProjectTabs => Part::In(2),
         ReopenClosedTab => Part::In(10),
@@ -1734,7 +1735,7 @@ fn saved_and_read_again(ws: &Workspace, cx: &gpui_kit::App) -> Vec<String> {
 fn same_tree(a: &Node, b: &Node) -> bool {
     match (a, b) {
         (Node::Leaf(x), Node::Leaf(y)) => x == y,
-        (Node::Split { axis: ax, ratio: ar, first: af, second: asec }, Node::Split { axis: bx, ratio: br, first: bf, second: bs }) => {
+        (Node::Split { axis: ax, ratio: ar, first: af, second: asec, .. }, Node::Split { axis: bx, ratio: br, first: bf, second: bs, .. }) => {
             ax == bx && (ar.clamp(0.05, 0.95) - br.clamp(0.05, 0.95)).abs() < 1e-6 && same_tree(af, bf) && same_tree(asec, bs)
         }
         _ => false,
@@ -1745,7 +1746,7 @@ fn same_tree(a: &Node, b: &Node) -> bool {
 fn tree_text(node: &Node) -> String {
     match node {
         Node::Leaf(id) => id.to_string(),
-        Node::Split { axis, ratio, first, second } => format!("({axis:?} {ratio:.4} {} {})", tree_text(first), tree_text(second)),
+        Node::Split { axis, ratio, first, second, .. } => format!("({axis:?} {ratio:.4} {} {})", tree_text(first), tree_text(second)),
     }
 }
 

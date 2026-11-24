@@ -50,7 +50,7 @@ fn open(cx: &mut TestAppContext, width: f32, layout: TabsLayout, style: PaneStyl
                 ws.config.tabs = layout;
                 tab_of(&mut ws, &panes, "front", window, cx);
                 if stacked && let [first, second] = panes[..] {
-                    ws.tabs[0].root = Node::Split { axis: Axis::Rows, ratio: 0.5, first: Box::new(Node::Leaf(first)), second: Box::new(Node::Leaf(second)) };
+                    ws.tabs[0].root = Node::Split { axis: Axis::Rows, ratio: 0.5, placed: false, first: Box::new(Node::Leaf(first)), second: Box::new(Node::Leaf(second)) };
                 }
                 tab_of(&mut ws, &[500], "other", window, cx);
                 ws.active = 0;

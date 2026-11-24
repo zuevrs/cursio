@@ -25,7 +25,7 @@ fn a_thread_with_a_page_that_has_the_keyboard(cx: &mut TestAppContext) -> Opened
             held.page = true;
         }
         let root = std::mem::replace(&mut ws.tabs[0].root, Node::Leaf(page));
-        ws.tabs[0].root = Node::Split { axis: Axis::Columns, ratio: 0.5, first: Box::new(root), second: Box::new(Node::Leaf(page)) };
+        ws.tabs[0].root = Node::Split { axis: Axis::Columns, ratio: 0.5, placed: false, first: Box::new(root), second: Box::new(Node::Leaf(page)) };
         ws.tabs[0].focused = page;
         ws.active = 0;
         ws

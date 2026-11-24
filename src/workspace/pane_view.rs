@@ -409,6 +409,24 @@ pub(super) fn with_head<E: Styled + InteractiveElement>(part: E, group: &SharedS
     if kept { part } else { part.opacity(0.0).group_hover(group.clone(), |style| style.opacity(1.0)) }
 }
 
+/// How clear the tools of a head are while the pointer is not on it, when `pane_buttons_at_rest` is on (b3452): Rex Beta draws them faint, not gone.
+const TOOLS_AT_REST: f32 = 0.35;
+
+/// Whether the tools of a head (its buttons) rest in sight while the pointer is elsewhere: the person asked for it (`pane_buttons_at_rest`), and the head is not
+/// one that is held whole already (a menu or a card of the pane is open, or `pane_head` is `always`: its buttons are drawn at full strength then) and not one that is
+/// not drawn at all (`pane_head` hidden, where the pane asks nothing).
+pub(super) fn tools_rest(asked: bool, held_open: bool, head_hidden: bool) -> bool {
+    asked && !held_open && !head_hidden
+}
+
+/// The box that holds a head's tools, faint until the pointer is on the head (`group`, the head's own band), and whole then, as the tools that wait for the pointer
+/// are (`with_head`). Their pictures wait for no group meanwhile (`controls::NO_GROUP`): it is this box that is clear and not they.
+pub(super) fn tools_at_rest<E: Styled + InteractiveElement>(tools: E, group: &SharedString) -> E {
+    // Two lines on purpose: the opacity of a box is how clear it is, not a colour made for a hover, and the table of hand-made hovers reads a line at a time.
+    let faint = tools.opacity(TOOLS_AT_REST);
+    faint.group_hover(group.clone(), |style| style.opacity(1.0))
+}
+
 /// The same for a chip that another module drew: it stands in a box of its own that takes its size, in the place it had.
 fn chip_with_head(chip: gpui_kit::AnyElement, group: &SharedString, kept: bool) -> gpui_kit::AnyElement {
     if kept {
@@ -1315,7 +1333,7 @@ impl Workspace {
             }
             return;
         }
-        self.drag = Some(Drag { path, axis, parent, at_middle: false });
+        self.drag = Some(Drag { path, axis, parent, at_middle: false, taps: 0 });
         cx.notify();
     }
 
@@ -1492,6 +1510,10 @@ impl Workspace {
         let at_rest = AtRest::of(asks);
         // With `pane_head` hidden, a head that asks the person nothing is not drawn at all, not even under the pointer, and keeps its room (`pane_head_shows.rs`).
         let head_hidden = self.head_is_hidden(id, asks);
+        // `pane_buttons_at_rest` (b3452): the head's tools stay in sight, faint, while the pointer is elsewhere, and come whole with the pointer on the head. Their pictures then wait for
+        // no group, and the box that holds them (`controls`, below) is what is faint.
+        let rests = tools_rest(self.config.pane_buttons_at_rest, held_open, head_hidden);
+        let buttons = if rests { SharedString::from(controls::NO_GROUP) } else { buttons };
         let letters = |words: &Option<String>| words.as_deref().map_or(0, |words| words.chars().count());
         // What plugins put in the head: icons before its own buttons, as many as the head has room for (else the pane's menu has them).
         // The head draws what the person did not hide (`chrome_buttons`); the buttons of plugins that are hidden are lines of the pane's menu.
@@ -1665,6 +1687,7 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(crate::design::rhythm::BETWEEN_BUTTONS))
+            .when(rests, |tools| probe::named(tools_at_rest(tools, &head_group), move || format!("pane-tools-rest-{id}")))
             .children(files_door)
             .children(window_door)
             .children(to_tab_button)

@@ -102,15 +102,18 @@ fn a_pane_in_view_is_never_lightened() {
     let active_root = Node::Split {
         axis: Axis::Columns,
         ratio: 0.5,
+        placed: false,
         first: Box::new(Node::Split {
             axis: Axis::Rows,
             ratio: 0.5,
+            placed: false,
             first: Box::new(Node::Leaf(1)),
             second: Box::new(Node::Leaf(2)),
         }),
         second: Box::new(Node::Split {
             axis: Axis::Rows,
             ratio: 0.5,
+            placed: false,
             first: Box::new(Node::Leaf(3)),
             second: Box::new(Node::Leaf(4)),
         }),

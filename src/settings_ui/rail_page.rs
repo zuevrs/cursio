@@ -14,11 +14,11 @@ pub(super) const TILE_KEYS_ROW: (&str, &str, &str) = (
     "Ctrl-Opt-1 to 9 open the card of the first nine tiles, from any app",
     "keys for the tiles tile shortcut ctrl control opt option number card rail open one two three nine first nine from any app global key",
 );
-/// The row of the taps for the pull of the rail (`rail::pull`): a Mac's alone, as the trackpad that taps is (`NSHapticFeedbackManager`), so a Windows page does not draw it (`mac_only::ABSENT`).
+/// The row of the taps for the pull of the rail (`rail::pull`), which is also the one switch of the tap that a pane divider gives when a drag takes it to the middle (b3438, `pane_divider.rs`): a Mac's alone, as the trackpad that taps is (`NSHapticFeedbackManager`), so a Windows page does not draw it (`mac_only::ABSENT`).
 pub(super) const HAPTICS_ROW: (&str, &str, &str) = (
     "Taps for the pull",
-    "A soft tap on the trackpad when you pull the rail out far enough for it to stay, and when it is pinned or given back",
-    "taps haptic haptics feedback trackpad force touch feel vibrate pull pin pinned unpin keep stays out rail plate bell",
+    "A soft tap on the trackpad when you pull the rail out far enough for it to stay, when it is pinned or given back, and when a divider that you drag takes the middle of its panes",
+    "taps haptic haptics feedback trackpad force touch feel vibrate pull pin pinned unpin keep stays out rail plate bell divider dividers drag dragged middle half snap panes pane",
 );
 /// The row of the peeks (`rail::peek`): the small plate that comes out of the rail's rest for a few seconds when an agent finishes or asks.
 pub(super) const PEEKS_ROW: (&str, &str, &str) = (

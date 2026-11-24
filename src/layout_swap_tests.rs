@@ -8,8 +8,9 @@ fn tree() -> Node {
     Node::Split {
         axis: Axis::Columns,
         ratio: 0.33,
+        placed: false,
         first: Box::new(Node::Leaf(1)),
-        second: Box::new(Node::Split { axis: Axis::Rows, ratio: 0.6, first: Box::new(Node::Leaf(2)), second: Box::new(Node::Leaf(3)) }),
+        second: Box::new(Node::Split { axis: Axis::Rows, ratio: 0.6, placed: false, first: Box::new(Node::Leaf(2)), second: Box::new(Node::Leaf(3)) }),
     }
 }
 
@@ -61,7 +62,7 @@ fn a_swap_with_the_only_pane_of_a_tab_needs_no_asking_for_nothing_ends() {
 
 #[test]
 fn a_swap_across_two_tabs_leaves_each_tab_its_shape_with_the_other_pane_in_it() {
-    let other = Node::Split { axis: Axis::Rows, ratio: 0.5, first: Box::new(Node::Leaf(7)), second: Box::new(Node::Leaf(8)) };
+    let other = Node::Split { axis: Axis::Rows, ratio: 0.5, placed: false, first: Box::new(Node::Leaf(7)), second: Box::new(Node::Leaf(8)) };
     let moved = move_pane(&tree(), Some(&other), 2, Place::Swap(8), false).unwrap();
     assert_eq!(moved.from.unwrap().leaves(), vec![1, 8, 3]);
     assert_eq!(moved.to.leaves(), vec![7, 2]);
