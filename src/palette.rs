@@ -3038,6 +3038,9 @@ impl Entry {
             show: Show::Nothing,
             copy: Some(whole),
             logo: Some(assets::FOLDER),
+        }
+    }
+
     /// A link of the list of `Open a link on the screen...` (`links::screen`, b3628): the words as the screen has them, and under them where it goes when that is another thing (a link that a
     /// program marked with words of its own) or, for a file, the folder that holds it (`~` for the home folder). What Return does is what a Command-click on the link does, and Shift and Return
     /// copy the address, or the whole path of a file. The words are in what finds the row, with the address.
