@@ -15,10 +15,10 @@ const ZOOM_DOT_TOP: f32 = 5.0;
 const ZOOM_DOT_RIGHT: f32 = 12.0;
 const ZOOM_DOT_SIZE: f32 = 5.0;
 
-/// A pane's rectangle `done` (0 to 1) of the way from where it was to where it is: quick at first, then settling. The snap of a float
-/// takes its way from here.
+/// A pane's rectangle `done` (0 to 1) of the way from where it was to where it is, on the spring that the panes of a split move on (`springs::PANE`,
+/// `split_motion`), so that a snap and a split are one curve: quick at first, a hair past the end and back. The snap of a float takes its way from here.
 pub(super) fn eased_rect(from: Rect, to: Rect, done: f32) -> Rect {
-    let way = springs::way(done.clamp(0.0, 1.0), widgets::settle);
+    let way = springs::PANE.ease(done.clamp(0.0, 1.0));
     let step = |from: f32, to: f32| from + (to - from) * way;
     Rect::new(step(from.x, to.x), step(from.y, to.y), step(from.w, to.w), step(from.h, to.h))
 }
@@ -320,13 +320,25 @@ mod tests {
     }
 
     #[test]
-    fn the_way_is_quick_at_first_and_settles() {
-        let (from, to) = (rect(0.0, 0.0, 100.0, 100.0), rect(0.0, 0.0, 500.0, 500.0));
-        let widths: Vec<f32> = (0..=10).map(|step| eased_rect(from, to, step as f32 / 10.0).w).collect();
-        assert!(widths.windows(2).all(|pair| pair[0] <= pair[1]), "it never goes back: {widths:?}");
-        // Halfway in time is most of the way in space, and the last tenth of the time is the least of it.
-        assert!(widths[5] > 300.0, "{widths:?}");
-        assert!(widths[10] - widths[9] < widths[1] - widths[0], "{widths:?}");
+    fn at_the_same_progress_the_snap_and_the_splits_spring_give_the_same_fraction() {
+        use crate::config::AnimationStyle;
+        // A move of one point in each of the four numbers of a box, so that each number of the box is the fraction itself.
+        let (from, to) = (rect(0.0, 0.0, 0.0, 0.0), rect(1.0, 1.0, 1.0, 1.0));
+        // The split moves a pane on a `Glide` of `springs::PANE` (`split_motion`): the same move, read `done` of the spring's run after it began.
+        let split = Glide::between(springs::PANE, quad(from), quad(to), Instant::now());
+        let run = springs::PANE.ease_run();
+        for style in [AnimationStyle::Snappy, AnimationStyle::Natural] {
+            springs::set_style(style);
+            for step in 1..20 {
+                let done = step as f32 / 20.0;
+                let snap = quad(eased_rect(from, to, done));
+                let theirs = split.after(run.mul_f32(done));
+                for (ours, split) in snap.iter().zip(theirs) {
+                    assert!((ours - split).abs() < 1e-3, "{style:?} at {done}: the snap is {snap:?}, the split's spring {theirs:?}");
+                }
+            }
+        }
+        springs::set_style(AnimationStyle::Snappy);
     }
 
     #[test]
