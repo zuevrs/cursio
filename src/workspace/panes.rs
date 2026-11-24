@@ -1426,11 +1426,11 @@ impl Workspace {
         }
     }
 
-    /// The lock that says Secure Keyboard Entry is on (`pane-secure-lock`), in the pane that has the keyboard. It is 12 points square and stands
-    /// at the pane's right edge, 8 points under the head: in the pane's right padding where that is 12 points or more, where it can never cover a
-    /// letter of the first row (where the padding is less, as the usual 10 is, the lock reaches into the screen by the difference). A Thread has none
-    /// (its field is not a terminal's), a pane under 200 points has none (no room), and the file can leave it out (`secure_input_indication = false`)
-    /// with secure input as it was.
+    /// The lock that says Secure Keyboard Entry is on (`pane-secure-lock`), in the pane that has the keyboard. It stands at the pane's right edge, 8 points
+    /// under the head, as tall as its glyph and no wider than the room that the pane leaves at that edge (`TerminalConfig::room_x`, which the file can make
+    /// less than the glyph is wide), so that it never lies over a letter of the first row: the glyph is drawn in the middle of that room, and its ink is
+    /// narrower than the room is at the usual width. A Thread has none (its field is not a terminal's), a pane under 200 points has none (no room), and the
+    /// file can leave it out (`secure_input_indication = false`) with secure input as it was.
     fn secure_lock(&self, rect: Rect, focused: bool, shows_chat: bool) -> Option<gpui_kit::AnyElement> {
         if !(self.secure_on && self.config.secure_input_indication && focused) || shows_chat || rect.w < SECURE_LOCK_LEAST {
             return None;
@@ -1443,7 +1443,8 @@ impl Workspace {
                     .absolute()
                     .top(px(SECURE_LOCK_TOP))
                     .right_0()
-                    .size(px(controls::ICON_SMALL))
+                    .w(px(self.config.terminal.room_x().min(controls::ICON_SMALL)))
+                    .h(px(controls::ICON_SMALL))
                     .flex()
                     .items_center()
                     .justify_center()
