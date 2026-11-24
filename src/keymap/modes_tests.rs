@@ -307,7 +307,8 @@ fn leaving_a_mode_restores_the_base_table_exactly(cx: &mut gpui_kit::TestAppCont
 
 #[gpui_kit::test]
 fn an_entry_of_keys_turns_a_mode_on_by_the_chords_it_names(cx: &mut gpui_kit::TestAppContext) {
-    let keys = file(&format!("{PANES}\n[keys]\n\"key-mode:panes\" = [\"ctrl-g\", \"cmd-alt-g\"]\n"));
+    // Mended to the new fact (b3565): Control-G is Go to line's key in the viewer of a file, where a mode's entry on it is told as a clash, so the entry takes Control-O.
+    let keys = file(&format!("{PANES}\n[keys]\n\"key-mode:panes\" = [\"ctrl-o\", \"cmd-alt-g\"]\n"));
     assert_eq!(modes::problems(&keys), Vec::<String>::new());
     assert_eq!(
         modes::entries(&keys).map(|(id, entry, words)| (id, entry, words.len())).collect::<Vec<_>>(),
