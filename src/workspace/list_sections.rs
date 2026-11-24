@@ -93,7 +93,13 @@ impl Workspace {
             return;
         }
         match self.list.rename(old, &wanted) {
-            Some(_) => self.touch(cx),
+            Some(kept) => {
+                // The tabs that were closed in it come back in it under its new name (`ClosedTab::section`).
+                for closed in self.closed.iter_mut().filter(|closed| closed.section.as_deref() == Some(old)) {
+                    closed.section = Some(kept.clone());
+                }
+                self.touch(cx);
+            }
             None => cx.emit(WorkspaceEvent::Tell(tr_f!("A section named {name} is there already", name = wanted))),
         }
     }

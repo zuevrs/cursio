@@ -1538,6 +1538,9 @@ mod agent_window_move_tests;
 // The ways in to that window: the palette's command and the line of an agent's row, of its pane's head and of its tab.
 #[cfg(all(test, feature = "offscreen"))]
 mod agent_window_door_tests;
+// A tab that is closed and brought back stands in the section it stood in (`ClosedTab::section`, b3798).
+#[cfg(all(test, feature = "offscreen"))]
+mod closed_tab_section_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

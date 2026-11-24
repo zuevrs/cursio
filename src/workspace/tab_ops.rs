@@ -1122,6 +1122,8 @@ impl Workspace {
             seam,
             worn: terminal.worn().map(str::to_string),
             silent,
+            // The list lets go of a tab that is gone (`forget_gone_list`), so what it kept of this one goes with the record.
+            section: self.list.section_of(tab.id).map(str::to_string),
         })
     }
 
@@ -1268,6 +1270,9 @@ impl Workspace {
             }
         }
         self.set_pinned(id, closed.pinned, cx);
+        // The tab stands in the section it stood in, if that is still one (`ClosedTab::section`).
+        let section = closed.section.as_deref().and_then(|typed| self.list.named(typed)).map(str::to_string);
+        self.section_put(id, section.as_deref(), cx);
         let said = if resume.is_some() && blank {
             tr_f!("Reopened {title} (as a new Thread: nothing was said in it)", title = closed.title)
         } else if resume.is_some() {
