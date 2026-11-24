@@ -4008,6 +4008,7 @@ mod tests {
     mod serial_runtime;
     mod start_helpers;
     mod next_work_words;
+    mod handshake;
 
     fn words(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| item.to_string()).collect()
