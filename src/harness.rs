@@ -16,7 +16,7 @@
 //!                     (`first_mouse: true`) on an inactive window
 //! rclick 400 300      a right click at window coordinates (points)
 //! drag 100 200 300 200   a drag with the left button; add `alt` to hold ⌥ (it takes a rectangle), or `shift`
-//! hold 100 200 300 200   the same drag, not let go: it is held there (`key escape` lets go, `click` drops it)
+//! hold 100 200 300 200   the same drag, not let go: it is held there (`key escape` lets go, `click` drops it); in a run with `CURSIO_MOTION=1` a frame is drawn after each move
 //! drop 400 300 /a/x.txt "/b c/y"   files let go at a point of the window as a file manager lets them go (they come in over the point, move on it and are let go): what is
 //!                     under the point takes them as it takes a hand's drop, a pane, a Thread's field, the strip of tabs. Paths split at blanks, a name in double quotes keeps its own
 //! dclick 100 200 [triple] [drag 300 220]   a double click, or a triple one; with `drag` the last press is taken to the second point before
@@ -3268,6 +3268,11 @@ async fn mouse_drag(
                 cx,
             );
         });
+        // A carried card leans with the pointer's speed between two frames that were drawn (`tabs::lean`), and a script draws none between two moves. Where the run is asked to show motion on the
+        // wall clock (`CURSIO_MOTION=1`) a frame is drawn after each move, as a window that is looked at draws them; every other run, which takes its pictures of how things end, is as it was.
+        if crate::widgets::moves() && !crate::widgets::step_mode() {
+            draw_now(window, cx);
+        }
     }
     if !let_go {
         return;
