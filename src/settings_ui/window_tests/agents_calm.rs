@@ -234,6 +234,7 @@ const PAGE_WORDS: &[(&str, &str)] = &[
     ("agent-page-has-skills-value", "how many there are, at the right of a line of what it has: words, and the line takes the press"),
     ("agent-page-has-subagents-says", "the names under a line of what it has: words, and the line takes the press"),
     ("agent-page-helper-value", "the word at the right of the line of what a helper may do: words, and the line holds its own menu"),
+    ("agent-page-hooks-says*", "the quiet words under the title of the line of hooks and skill, the first of them whether a pane of the agent was heard (b3985): words, not a control"),
     ("agent-page-hooks-value", "the word at the right of the line of hooks and skill: words, and the button of the line is held to the rule"),
     ("agent-page-mode-says", "the quiet line under a line of how it starts: words, not a control"),
     ("agent-page-model-hint", "the line under the rows of how it starts, which says where a model is set: words, not a control"),

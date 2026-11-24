@@ -29,10 +29,14 @@ impl SettingsView {
     pub(super) fn frame_cursio(&self, row: &Listed<'_>, data: &Data, window: &Window, cx: &mut Context<Self>) -> Item {
         let theme = self.theme;
         let ink = if data.status.fault { theme.warn } else { theme.text_dim };
-        // At its right, whether Cursio has heard a pane of the agent tell how it stands (`Heard 2m ago`, `Not heard yet`), which the old row said in the faint ink.
+        // Whether Cursio has heard a pane of the agent tell how it stands (`Heard 2m ago`, `Not heard yet`) is about the hooks, which are what tells it: it is the first of the quiet words under the title
+        // of the line `Hooks and skill` and does not stand at the right of `Status`, beside `Hooks are not installed`, where it read as if it were about that. An agent that has no such line (it has nothing of
+        // Cursio's to put in) keeps it at the right of `Status`: there is no row that it describes better.
         let heard = self.agent_heard(row.entry, self.row_stand(row.entry, &row.state, &row.line));
-        let mut lines: Vec<AnyElement> = vec![self.agent_page_line("agent-page-status".to_string(), tr!("Status"), heard, Some((data.status.words.clone(), ink)))];
-        lines.extend(self.cursio_hooks_line(row, cx));
+        let hooks = self.cursio_hooks_line(row, heard.clone(), cx);
+        let at_status = if hooks.is_some() { None } else { heard };
+        let mut lines: Vec<AnyElement> = vec![self.agent_page_line("agent-page-status".to_string(), tr!("Status"), at_status, Some((data.status.words.clone(), ink)))];
+        lines.extend(hooks);
         lines.extend(self.cursio_health_line(row, cx));
         lines.push(self.cursio_tools_line(data.vendor, cx));
         lines.extend(self.cursio_helper_line(row));
@@ -110,11 +114,13 @@ impl SettingsView {
         Some(HooksLine { word, says, set_up, take_out })
     }
 
-    /// Hooks and skill: how far Cursio is set up in the agent, in a word, with the buttons that finish it or take it out. What the buttons do is what the old card's do (`setup_change`).
-    fn cursio_hooks_line(&self, row: &Listed<'_>, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// Hooks and skill: how far Cursio is set up in the agent, in a word, with the buttons that finish it or take it out. What the buttons do is what the old card's do (`setup_change`). `heard` is
+    /// whether a pane of the agent was heard to tell how it stands, which these are about: the first of the quiet words under the title.
+    fn cursio_hooks_line(&self, row: &Listed<'_>, heard: Option<String>, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = self.theme;
         let agent = row.agent;
         let hooks = self.cursio_hooks_facts(row)?;
+        let says: Vec<(String, Hsla)> = heard.into_iter().map(|words| (words, theme.text_dim)).chain(hooks.says).collect();
         let mut buttons: Vec<AnyElement> = Vec::new();
         if hooks.set_up {
             let mut button = widgets::button("agent-page-hooks-set-up", tr!("Set up"), Kind::Secondary, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.setup_change(agent, true, cx)));
@@ -146,7 +152,7 @@ impl SettingsView {
             .children(buttons)
             .into_any_element();
         // words-allow: the owner's own label of the row in his design of the page (`Hooks and skill`): `hooks` is the name of the kind, as the agents' own documents say it
-        Some(self.cursio_line("agent-page-hooks", tr!("Hooks and skill"), hooks.says, Some(control)))
+        Some(self.cursio_line("agent-page-hooks", tr!("Hooks and skill"), says, Some(control)))
     }
 
     /// What is wrong with how the agent stands that the head and the hooks line do not say, in one line with the one button of its fix (`The adapter is 2.3.0, this Cursio uses 2.6.0` and
