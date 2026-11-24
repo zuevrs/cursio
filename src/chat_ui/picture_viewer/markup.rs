@@ -183,7 +183,7 @@ pub(crate) fn marked_png(bgra: &[u8], size: (u32, u32), marks: &Marks) -> Result
     let mut pixels = bgra.to_vec();
     burn(&mut pixels, size, marks);
     // A PNG is red, green, blue, alpha.
-    for pixel in pixels.as_chunks_mut::<4>().0 {
+    for pixel in pixels.chunks_exact_mut(4) {
         pixel.swap(0, 2);
     }
     let image = image::RgbaImage::from_raw(size.0, size.1, pixels).ok_or_else(|| tr!("This picture cannot be drawn on.").to_string())?;
