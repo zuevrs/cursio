@@ -3793,7 +3793,7 @@ impl Render for TerminalView {
         // layer that is that much lower, so each stands where its row is; a pane at rest has them where they always were. The layer is laid at the offset of the frame before, which is all that is known
         // here, and the element of the pane (which comes after) moves it by what the offset of its own frame differs: a pane whose size is dragged has its rows glide (`resize_look`), and what stands on
         // them follows them in the same frame (`overlay_shift`).
-        let root = if shift == 0.0 && !self.resize_look.any() {
+        let root = if shift == 0.0 && self.resize_look == crate::resize_look::ResizeLook::OFF {
             root.children(images).children(blocks).children(folds).children(tsp_cards)
         } else {
             let layer = div().absolute().top(px(shift)).left(px(0.0)).size_full().children(images).children(blocks).children(folds).children(tsp_cards);
