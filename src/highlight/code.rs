@@ -440,6 +440,13 @@ fn is_op_byte(byte: u8) -> bool {
     matches!(byte, b'+' | b'-' | b'*' | b'/' | b'%' | b'=' | b'<' | b'>' | b'!' | b'&' | b'|' | b'^' | b'~' | b'?' | b':')
 }
 
+/// Whether a word of a shell is a flag of a command: one dash or two and a letter after them (`-j`, `-euo`, `--release`). A dash alone (the standard input), the `--` that ends the flags
+/// and a negative number are none.
+fn is_shell_flag(word: &str) -> bool {
+    let rest = word.strip_prefix("--").or_else(|| word.strip_prefix('-'));
+    rest.and_then(|rest| rest.chars().next()).is_some_and(char::is_alphabetic)
+}
+
 /// The signs that end a word of a shell.
 fn is_shell_special(byte: u8) -> bool {
     matches!(byte, b'|' | b'&' | b';' | b'<' | b'>' | b'(' | b')' | b'{' | b'}' | b'[' | b']' | b'=' | b'$' | b'`' | b'"' | b'\'' | b'\\' | b'!')
@@ -1392,6 +1399,9 @@ impl<'a> Lexer<'a, '_> {
             // (A pattern of a `case` such as `*` is no command.)
             self.t.put(at, end, Kind::Function);
             self.cmd = false;
+        } else if is_shell_flag(word) {
+            // A flag (`--release`, `-j`) is told from the command and from the values after it, as a key is told from its value (b3794).
+            self.t.put(at, end, Kind::Property);
         } else if word.bytes().all(|byte| byte.is_ascii_digit()) {
             self.t.put(at, end, Kind::Number);
         }

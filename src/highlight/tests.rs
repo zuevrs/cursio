@@ -228,23 +228,44 @@ fn python_golden() {
     ]);
 }
 
+// Mended to the new fact (b3794): the flags of a command (`-euo`, `-la`, `--flag`) are marked as a class of their own, which they were not.
 #[cfg(unix)]
 #[test]
 fn shell_golden() {
     golden(Lang::Shell, &[
-        ("#!/bin/bash\nset -euo pipefail", "#!/bin/bash/Comment set/Function"),
+        ("#!/bin/bash\nset -euo pipefail", "#!/bin/bash/Comment set/Function -euo/Property"),
         ("for f in *.rs; do echo \"$f is ${HOME}/x $(date)\"; done # trailing", "for/Control in/Control do/Control echo/Function \"/String $f/Variable  is /String ${HOME}/Variable /x /String $(/Variable date/Function )/Variable \"/String done/Control # trailing/Comment"),
         ("export PATH=\"$HOME/bin:$PATH\"", "export/Keyword PATH/Variable \"/String $HOME/Variable /bin:/String $PATH/Variable \"/String"),
         ("cat <<EOF\nhello $USER\nEOF\necho after", "cat/Function EOF/Constant hello /String $USER/Variable EOF/Constant echo/Function"),
-        ("if [ -f x ] && ls -la | grep 'a b'; then exit 1; fi", "if/Control ls/Function grep/Function 'a b'/String then/Control exit/Keyword 1/Number fi/Control"),
+        ("if [ -f x ] && ls -la | grep 'a b'; then exit 1; fi", "if/Control -f/Property ls/Function -la/Property grep/Function 'a b'/String then/Control exit/Keyword 1/Number fi/Control"),
         ("echo 'single $quoted' \"dbl $v\" \\$escaped", "echo/Function 'single $quoted'/String \"dbl /String $v/Variable \"/String \\$/Escape"),
-        ("cat file.txt | sort -u > out.txt 2>&1 &", "cat/Function sort/Function 2/Number 1/Number"),
+        ("cat file.txt | sort -u > out.txt 2>&1 &", "cat/Function sort/Function -u/Property 2/Number 1/Number"),
         ("case $1 in start) run;; *) usage;; esac", "case/Control $1/Variable in/Control run/Function usage/Function esac/Control"),
         ("foo() { local x=1; echo \"${x:-default}\"; }", "foo/Function local/Keyword x/Variable 1/Number echo/Function \"/String ${x:-default}/Variable \"/String"),
-        ("while read -r line; do echo \"$line\"; done < input.txt", "while/Control read/Function do/Control echo/Function \"/String $line/Variable \"/String done/Control"),
-        ("VAR=value cmd --flag=1 arg # comment", "VAR/Variable cmd/Function 1/Number # comment/Comment"),
+        ("while read -r line; do echo \"$line\"; done < input.txt", "while/Control read/Function -r/Property do/Control echo/Function \"/String $line/Variable \"/String done/Control"),
+        ("VAR=value cmd --flag=1 arg # comment", "VAR/Variable cmd/Function --flag/Property 1/Number # comment/Comment"),
         ("echo \"a\nb\" && cd \"$(dirname \"$0\")\"", "echo/Function \"a/String b\"/String cd/Function \"/String $(/Variable dirname/Function \"/String $0/Variable \"/String )/Variable \"/String"),
     ]);
+}
+
+/// The class of the stretch of `text` that holds `word` (its first appearance): what the highlighter says it is.
+fn kind_at(lang: Lang, text: &str, word: &str) -> Kind {
+    let at = text.find(word).expect("the word is in the text");
+    spans(lang, text).into_iter().find(|span| span.range.contains(&at)).map_or(Kind::Plain, |span| span.kind)
+}
+
+/// b3794: the flags of a command are told from the words round them, as a key is told from its value elsewhere: `--release` and `-j` are one class that is neither the command's nor a value's,
+/// and a dash that is no flag (the end of the flags, the standard input, a negative number) is not made one. The class is the highlighter's; the hue is the palette's.
+#[test]
+fn the_flags_of_a_shell_command_are_a_class_of_their_own_and_the_words_round_them_keep_theirs() {
+    let line = "cargo build --release -j 4";
+    let (long, short) = (kind_at(Lang::Shell, line, "--release"), kind_at(Lang::Shell, line, "-j"));
+    assert_eq!(long, Kind::Property, "a long flag is told from the words round it: {}", show(Lang::Shell, line));
+    assert_eq!(long, short, "a short flag is the same kind of word: {}", show(Lang::Shell, line));
+    assert_eq!(kind_at(Lang::Shell, line, "cargo"), Kind::Function, "the command is the command");
+    assert_eq!(kind_at(Lang::Shell, line, "build"), Kind::Plain, "its subcommand has no class of its own");
+    assert_eq!(kind_at(Lang::Shell, line, "4"), Kind::Number, "and a value is a value");
+    assert_eq!(show(Lang::Shell, "echo - -- -1"), "echo/Function", "a dash alone, the end of the flags and a negative number are no flags");
 }
 
 #[test]
@@ -378,12 +399,13 @@ fn diff_golden() {
     ]);
 }
 
+// Mended to the new fact (b3794): the flags of the commands of a `RUN` (`--release`, `-y`) are marked as the shell's are.
 #[test]
 fn dockerfile_golden() {
     golden(Lang::Dockerfile, &[
-        ("FROM rust:1.80 AS build\nRUN cargo build --release && echo \"$X\"\nCOPY . /app\n# c", "FROM/Keyword AS/Keyword RUN/Keyword cargo/Function echo/Function \"/String $X/Variable \"/String COPY/Keyword # c/Comment"),
+        ("FROM rust:1.80 AS build\nRUN cargo build --release && echo \"$X\"\nCOPY . /app\n# c", "FROM/Keyword AS/Keyword RUN/Keyword cargo/Function --release/Property echo/Function \"/String $X/Variable \"/String COPY/Keyword # c/Comment"),
         ("ENV A=1 \\\n    B=2\nWORKDIR /app", "ENV/Keyword A/Variable 1/Number B/Variable 2/Number WORKDIR/Keyword"),
-        ("RUN apt-get update \\\n && apt-get install -y curl", "RUN/Keyword apt-get/Function apt-get/Function"),
+        ("RUN apt-get update \\\n && apt-get install -y curl", "RUN/Keyword apt-get/Function apt-get/Function -y/Property"),
         ("CMD [\"a\", \"b\"]\nEXPOSE 80", "CMD/Keyword \"a\"/String \"b\"/String EXPOSE/Keyword 80/Number"),
     ]);
 }
@@ -418,10 +440,11 @@ fn markdown_golden() {
     ]);
 }
 
+// Mended to the new fact (b3794): the flags after the commands of a session (`--release`, `-la`) are marked as the shell's are.
 #[test]
 fn console_golden() {
     golden(Lang::Console, &[
-        ("$ cargo test --release\n   Compiling x v0.1\nuser@host:~$ ls -la", "cargo/Function ls/Function"),
+        ("$ cargo test --release\n   Compiling x v0.1\nuser@host:~$ ls -la", "cargo/Function --release/Property ls/Function -la/Property"),
         ("$ echo \"a\" \\\n> b\nout", "echo/Function \"a\"/String"),
         ("% git status # c\nOn branch main", "git/Function # c/Comment"),
         ("# make install\n$ x=1", "make/Function x/Variable 1/Number"),
@@ -435,7 +458,8 @@ fn console_golden() {
 fn signs_are_operators_and_punctuation_and_nothing_is_lost() {
     assert_eq!(marks(Lang::Rust, "let a = b + 1;", true), "let/Keyword =/Operator +/Operator 1/Number ;/Punct");
     assert_eq!(marks(Lang::Json, "{\"a\": [1, 2]}", true), "{/Punct \"a\"/Property :/Operator [/Punct 1/Number ,/Punct 2/Number ]}/Punct");
-    assert_eq!(marks(Lang::Shell, "ls | wc -l > f", true), "ls/Function |/Operator wc/Function >/Operator");
+    // Mended to the new fact (b3794): `-l` is a flag, a class of its own.
+    assert_eq!(marks(Lang::Shell, "ls | wc -l > f", true), "ls/Function |/Operator wc/Function -l/Property >/Operator");
     assert_eq!(marks(Lang::Css, "a { b: c; }", true), "a/Tag {/Punct b/Property :/Punct ;/Punct }/Punct");
 }
 
