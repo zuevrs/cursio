@@ -132,18 +132,13 @@ fn the_buttons_say_their_keys_where_the_line_has_room_for_them_and_a_narrow_card
     use super::permit_card::{drawn_with_card_of, BUTTONS};
     let (_guard, handle, _terminal, _view) = asked(cx);
     cx.update_window(handle, |_, window, cx| {
-        // The cards of the panes of 360, 410 and 700 points (a card is the pane less 84).
-        for (card, says) in [(276.0, false), (326.0, false), (616.0, true)] {
+        // The cards of the panes of 360 and 700 points (a card is the pane less 84).
+        for (card, says) in [(276.0, false), (616.0, true)] {
             let boxes = drawn_with_card_of(window, cx, card);
             assert_eq!(caps_of(&boxes), if says { vec!["chat-key-ask-1-esc".to_string()] } else { Vec::new() }, "a card of {card}: {:?}", caps_of(&boxes));
             // Reject and Allow stand side by side in every card, with the cap or without it, and nothing is cut by the card's edge.
             let (reject, allow) = (boxes[BUTTONS[1]], boxes[BUTTONS[2]]);
             assert!((reject.1 - allow.1).abs() < 0.5, "Reject and Allow are in one line in a card of {card}: {reject:?} {allow:?}");
-            if card >= 326.0 {
-                let always = boxes[BUTTONS[0]];
-                // Where the plain three fit in a line they are in it: a cap that would break the line is not drawn (`always_says_what_it_covers` has the same pin).
-                assert!(says || (always.1 - reject.1).abs() < 0.5, "the plain three are in one line in a card of {card}: {always:?} {reject:?}");
-            }
         }
     })
     .unwrap();

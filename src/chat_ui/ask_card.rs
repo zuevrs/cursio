@@ -231,6 +231,9 @@ pub(crate) struct Spec {
     /// How many more wait behind this one.
     pub behind: usize,
     pub foot: Foot,
+    /// The call that the permission asks about is a shell command (`shell_words::is_shell`): its buttons say what will happen (`Run`, `Always run`, `Skip`) and not what is allowed.
+    /// `spec_of` sets it with the words of `foot`; the card reads it for the words of the quiet button (`always_words::words_as`).
+    pub runs: bool,
     /// The card is the agent's permission that could not be told as buttons: a list of its offers in the agent's own words. A press on a
     /// row of it only selects and `Continue` lets the call go (`answers_by_pick`).
     pub permission_list: bool,
@@ -875,6 +878,7 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
         files: shape.files.clone(),
         behind: shape.behind,
         foot: Foot::Pick,
+        runs: false,
         permission_list: false,
         secret: false,
         sign_in: false,
@@ -915,9 +919,13 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
                     // The file that the call is on, where neither the question nor a line of the block names it (b628): `Read File?` over the
                     // dim line of the head, which is all that the card has for what an agent adds under the question.
                     spec.notes.extend(shape.path.as_deref().map(|path| cut_to(path, FILE_LINE)));
+                    // A shell command's buttons say what will happen: `Run` and `Skip`; every other kind of call keeps `Allow` and `Reject` (`shell_words`).
+                    let shell = shell_words::is_shell(kind);
+                    spec.runs = shell;
+                    let (allows, rejects) = if shell { (tr!(shell_words::RUN), tr!(shell_words::SKIP)) } else { (tr!("Allow"), tr!("Reject")) };
                     spec.foot = Foot::Permit {
-                        allow: Verb { label: tr!("Allow").to_string(), offer: allow },
-                        reject: plan.reject.map(|offer| Verb { label: tr!("Reject").to_string(), offer }),
+                        allow: Verb { label: allows.to_string(), offer: allow },
+                        reject: plan.reject.map(|offer| Verb { label: rejects.to_string(), offer }),
                         always: always.or_else(|| plan.always.map(|offer| Always { scope: ask.offers[offer].clone(), offer: Some(offer), covers: None })),
                     };
                     // A permission has no rows, and no words of its own to write.
@@ -1852,7 +1860,9 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
             // (`key_hints`) come after the words and never take their room: where the line has no room left for the caps beside the words that were chosen, the buttons say
             // none (a hint is not worth a second line of buttons).
             let others: Vec<&str> = reject.iter().map(|verb| verb.label.as_str()).chain(std::iter::once(allow.label.as_str())).collect();
-            let said = always.as_ref().map(|always| always_words::words(always, &others, look.across));
+            let said = always.as_ref().map(|always| {
+                if spec.runs { always_words::words_as(true, always, &others, look.across) } else { always_words::words(always, &others, look.across) }
+            });
             let caps = key_hints::fit(said.as_ref().map(|said| said.label.as_str()), &others, look.across);
             let says = |act: Act| if caps { key_hints::key_of(act, spec, draft, keyed).map(|key| (key, id)) } else { None };
             let mut buttons = Vec::new();
@@ -2151,6 +2161,7 @@ pub(crate) fn line(ask: &Ask, answer: &chat::Answer, kind: &str, from: Option<St
 mod plan_body;
 mod plan_steps;
 mod always_words;
+mod shell_words;
 pub(super) mod record;
 mod key_hints;
 pub(super) mod plan_ready;
@@ -2182,6 +2193,8 @@ mod plan_fold_move_tests;
 #[cfg(test)]
 mod secret_to_tests;
 #[cfg(test)]
+mod shell_words_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -2206,6 +2219,7 @@ mod tests {
             files: Vec::new(),
             behind: 0,
             foot: Foot::Pick,
+            runs: false,
             permission_list: false,
             secret: false,
             sign_in: false,
