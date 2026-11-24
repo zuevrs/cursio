@@ -31,6 +31,8 @@ fn open(cx: &mut TestAppContext, root: Option<&Path>) -> Opened {
         tab_of(&mut ws, &[1], "one", window, cx);
         ws.active = 0;
         ws.files.tree = root.map(crate::files::Tree::new);
+        // The panel follows the folder of the pane that has the keyboard, and a tree that a test sets is another folder's: it is said to be read for this pane already (as the other window tests of the panel do).
+        ws.files.following = ws.current_directory(cx);
         ws
     });
     settle(cx, handle);
