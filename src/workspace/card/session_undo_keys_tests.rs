@@ -129,7 +129,8 @@ fn a_field_that_has_the_keyboard_keeps_its_own_command_z_and_the_key_is_the_list
         window.render_frame(cx);
     })
     .expect("the window is open");
-    press_key(cx, handle, "cmd-z");
+    // The Undo that the field has is the main key of the system and Z (`ctrl-z` on Windows, where the list's own chord is no key of the table: `no_key` of `undo-archive`), so that is what is pressed for the field.
+    press_key(cx, handle, &crate::testkit::chords::secondary("z"));
     assert!(is_put_away(cx, &view, &list[0]), "the field took the key: the archive was not taken back from under a person who is typing");
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |ws, cx| ws.finish_naming(false, true, window, cx));
