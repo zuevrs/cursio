@@ -25,12 +25,12 @@ thread_local! {
     static PAINTED: std::cell::RefCell<Vec<Painted>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// One piece painted turned, for a test: the words, with how many glyphs the text system laid out for them, or the plate.
+/// One piece painted turned, for a test: the words, with how many glyphs the text system laid out for them, or the plate, with the box it filled (left, top, width, height).
 #[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Painted {
     Words { degrees: f32, glyphs: usize },
-    Plate { degrees: f32 },
+    Plate { degrees: f32, bounds: [f32; 4] },
 }
 
 /// The pieces painted turned on this thread since the last call, oldest first.
@@ -250,7 +250,8 @@ fn paint_filled(outer: Vec<Point<Pixels>>, inner: Option<Vec<Point<Pixels>>>, co
 }
 
 /// The plate of a card, laid over the card's box and filling it, behind what the card holds: its shadow, then its fill, then its ring, with the plate turned `degrees` about `pivot` (a point of
-/// the window). The box it stood in is written into `seen` for the next frame.
+/// the window). The box it stood in is written into `seen` for the next frame. It is put at the card's own corner: a box that is left to the room its card has for its words stands in that room,
+/// a padding's width in from the corner, and the plate would be drawn that far from the card it belongs to.
 pub fn plate(look: Plate, degrees: f32, pivot: (f32, f32), seen: Seen) -> impl IntoElement {
     canvas(
         move |bounds, _, _| seen.set(Some([f32::from(bounds.origin.x), f32::from(bounds.origin.y), f32::from(bounds.size.width), f32::from(bounds.size.height)])),
@@ -270,10 +271,17 @@ pub fn plate(look: Plate, degrees: f32, pivot: (f32, f32), seen: Seen) -> impl I
                 paint_filled(turned_outline(&drawn.outer, pivot, degrees), Some(turned_outline(inner, pivot, degrees)), colour, window);
             }
             #[cfg(test)]
-            PAINTED.with(|painted| painted.borrow_mut().push(Painted::Plate { degrees }));
+            PAINTED.with(|painted| {
+                painted.borrow_mut().push(Painted::Plate {
+                    degrees,
+                    bounds: [f32::from(bounds.origin.x), f32::from(bounds.origin.y), f32::from(bounds.size.width), f32::from(bounds.size.height)],
+                })
+            });
         },
     )
     .absolute()
+    .top_0()
+    .left_0()
     .size_full()
 }
 
