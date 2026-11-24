@@ -13,6 +13,10 @@
 //! A plan that reads as steps (`plan_steps::read`: a numbered or bulleted list, with a heading over it, notes under each step and words after it) is not
 //! set as words but as numbered rows on a thin rail, with the count in the head of the card (`count`) and the notes under each step in the quiet ink. It
 //! is cut at the same first screenful and has the same `show all`; anything that is not read as steps is the well it always was.
+//!
+//! Either way the plan can be shown as the Markdown it was written in (b3657; Cursor's plan editor has `Preview` and `Markdown` and a key between them): its lines as they are, in the mono face, in the
+//! same well, cut at the same first screenful with the same `show all`. The word in the head of the card (`mode`) and Shift-Command-V with the keyboard on the card go from one to the other
+//! (`Draft::plan_source`).
 
 use super::plan_steps::{Step, Steps};
 use super::*;
@@ -102,9 +106,12 @@ fn show_all(id: u64, look: &Look<'_>, whole: bool) -> AnyElement {
 /// The plan of the card, cut at the fold where it is long, with the button that shows all of it: `block` of `chat-ask-N-plan`. Steps where the plan reads as
 /// steps (`steps`, which the card read once for its head), the well of words where it does not.
 pub(super) fn block(spec: &Spec, draft: &Draft, look: &Look<'_>, plan: &str, steps: Option<&Steps>) -> AnyElement {
+    if draft.plan_source {
+        return well_block(spec, draft, look, plan, true);
+    }
     match steps {
         Some(steps) => steps_block(spec, draft, look, steps),
-        None => well_block(spec, draft, look, plan),
+        None => well_block(spec, draft, look, plan, false),
     }
 }
 
@@ -129,8 +136,8 @@ fn fold_view(look: &Look<'_>, id: u64, long: bool, whole: bool, cut: f32, body: 
     }
 }
 
-/// The plan as words, in its well.
-fn well_block(spec: &Spec, draft: &Draft, look: &Look<'_>, plan: &str) -> AnyElement {
+/// The plan as words, in its well; as the lines it was written in, in the same well, where `source` is true (b3657).
+fn well_block(spec: &Spec, draft: &Draft, look: &Look<'_>, plan: &str, source: bool) -> AnyElement {
     let theme = look.theme;
     let id = spec.id;
     let fold = fold_height(look.cap);
@@ -159,11 +166,64 @@ fn well_block(spec: &Spec, draft: &Draft, look: &Look<'_>, plan: &str) -> AnyEle
         };
         framed.into_any_element()
     };
-    let prose = div().w_full().child(prose_view_shared(("ask-plan", id as usize), SharedString::from(plan.to_string()), theme, &look.door)).into_any_element();
+    let prose = if source {
+        // Where the plan is cut and not on its way to whole, only the lines that can show in its first screenful are made: a card is made again for each frame.
+        let cut = long && !whole && look.plan_moving.is_none();
+        source_lines(plan, look, id, if cut { lines_that_show(fold) } else { usize::MAX })
+    } else {
+        div().w_full().child(prose_view_shared(("ask-plan", id as usize), SharedString::from(plan.to_string()), theme, &look.door)).into_any_element()
+    };
     // The box has the room of the well over and under the words, so the words are cut where the box is.
     let words = fold_view(look, id, long, whole, fold - 2.0 * design::SM, prose, held);
     let block = div().w_full().flex().flex_col().gap(px(design::XS)).child(words).when(long, |this| this.child(show_all(id, look, whole)));
     named(block, move || format!("chat-ask-{id}-plan")).into_any_element()
+}
+
+/// How many lines of the source can show in a first screenful of `fold` points, and one more for the half line at the cut: no line is drawn shorter than `LINE_LEAST`.
+fn lines_that_show(fold: f32) -> usize {
+    (fold / LINE_LEAST).ceil() as usize + 1
+}
+
+/// The plan as the lines it was written in (b3657), one under the other in the mono face, with the marks of its headings, lists and fences as they are: what Cursor's `Markdown` mode shows. No line is drawn
+/// shorter than `LINE_LEAST`, which is what `height_at_least` counts them by, so the first screenful never has a button under lines that fit in it; a blank line is a line, as it is in the file, and a
+/// line that is wider than the card goes on in the next. `chat-ask-plan-source-N` (a name that is no part of the family `chat-ask-N-*` that the layout lint holds apart). Only the first `most` lines are made.
+fn source_lines(plan: &str, look: &Look<'_>, id: u64, most: usize) -> AnyElement {
+    let theme = look.theme;
+    let size = code_text_size();
+    let line = (size * 1.45).max(LINE_LEAST);
+    let lines = plan.lines().take(most).map(|text| div().w_full().min_h(px(line)).child(SharedString::from(text.replace('\t', "    "))));
+    named(
+        div().w_full().flex().flex_col().font_family(look.mono.clone()).text_size(px(size)).line_height(px(line)).text_color(theme.text).children(lines),
+        move || format!("chat-ask-plan-source-{id}"),
+    )
+    .into_any_element()
+}
+
+/// The key that does the same as the word of the head from the keyboard, in the words of the system: Shift, Command and V on a Mac, Control, Shift and V on a PC (`ChatView::ask_key`).
+pub(crate) fn source_key() -> &'static str {
+    crate::keymap::live::chord_or("\u{21e7}\u{2318}V", "ctrl-shift-v")
+}
+
+/// The word in the head of the card that goes from the plan as it is set to the Markdown it was written in, and back (b3657): `Markdown` while the plan is set and `Preview` while the lines are the source,
+/// the two modes of Cursor's plan editor. A quiet word beside the count, a button with the key in its tip. `chat-ask-plan-mode-N` (a name that is no part of the family `chat-ask-N-*`).
+pub(super) fn mode(id: u64, theme: Theme, source: bool, on: On) -> AnyElement {
+    let (word, tip) = if source { (tr!("Preview"), tr!("Show the plan as it is set")) } else { (tr!("Markdown"), tr!("Show the plan as it was written")) };
+    let button = div()
+        .id(("ask-plan-mode", id as usize))
+        .flex_none()
+        .h(px(anatomy::HEAD_LINE))
+        .px(px(design::XS))
+        .flex()
+        .items_center()
+        .rounded(px(R_CONTROL))
+        .cursor_pointer()
+        .hover(move |style| style.bg(lit(theme, HOVER_STEP)))
+        .text_size(px(THREAD_META))
+        .text_color(dim(theme))
+        .tooltip(widgets::tip(tip, None, Some(source_key().to_string()), theme))
+        .child(SharedString::from(word))
+        .on_click(move |_: &ClickEvent, window, cx| on(Act::PlanSource(!source), window, cx));
+    named(button, move || format!("chat-ask-plan-mode-{id}")).into_any_element()
 }
 
 // ---- the plan as steps -------------------------------------------------------------------------------------------------
@@ -327,6 +387,15 @@ mod tests {
     /// A plan of `count` lines of `size` letters each, with a blank line after every third, as a person writes one.
     fn numbered(count: usize, size: usize) -> String {
         (1..=count).map(|n| format!("{n}. {}{}", "x".repeat(size), if n % 3 == 0 { "\n" } else { "" })).collect::<Vec<_>>().join("\n")
+    }
+
+    #[test]
+    fn the_source_makes_the_lines_that_fill_the_first_screenful_and_one_more() {
+        for fold in [FOLD_LEAST, 250.0, FOLD_LINES * PROSE_LINE_DRAWN] {
+            let made = lines_that_show(fold);
+            assert!(made as f32 * LINE_LEAST >= fold, "{made} lines of at least {LINE_LEAST} fill {fold}");
+            assert!((made - 1) as f32 * LINE_LEAST < fold + LINE_LEAST, "and not many more than that: {made}");
+        }
     }
 
     #[test]

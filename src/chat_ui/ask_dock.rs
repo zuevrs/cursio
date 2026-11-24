@@ -389,6 +389,19 @@ pub(super) fn ask_key_target(keys: &Keystroke, reach: usize, permits: bool, page
     written(keys).map_or(Keyed::Past, Keyed::Message)
 }
 
+/// Whether a press is the key between the plan of a card as it is set and the Markdown it was written in (b3657): V with Shift and the secondary modifier of the system, and no other (Command on a Mac,
+/// Control on a PC).
+fn toggles_the_plan_source(keys: &Keystroke) -> bool {
+    toggles_the_plan_source_as(crate::keymap::windows::windows_keys(), keys)
+}
+
+/// `toggles_the_plan_source` for a window of a PC (`pc`) or not, so that one test says both.
+fn toggles_the_plan_source_as(pc: bool, keys: &Keystroke) -> bool {
+    use crate::keymap::windows::{other_than_secondary_as, secondary_as};
+    let held = &keys.modifiers;
+    keys.key == "v" && held.shift && secondary_as(pc, held) && !other_than_secondary_as(pc, held) && !held.alt && !held.function
+}
+
 /// Where a key moves the keyboard among the buttons of a permission, which are `count` and in the order they are drawn, the primary one
 /// last (`Spec::permit_acts`): Tab and Right go to the next, Shift-Tab and Left to the one before, round the ends; from no button at
 /// all they begin at the primary one (Tab, Right) or at the first (Shift-Tab, Left). A key that is not for the buttons is nothing.
@@ -815,6 +828,7 @@ impl ChatView {
                 self.moves.borrow_mut().touched(&plan_key(&ask), widgets::now());
                 self.ask.draft.whole_plan = whole;
             }
+            Act::PlanSource(source) => self.ask.draft.plan_source = source,
             Act::Step(to) => self.ask_page(&ask, &spec, to, cx),
             // Looked at as large as the window goes. Nothing is answered; a picture that is only bytes is looked at too.
             Act::OpenPicture(at) => {
@@ -963,6 +977,13 @@ impl ChatView {
                 Keyed::Paste => return self.ask_paste_picture(window, cx) || self.ask_to_message(None, window, cx),
                 Keyed::Card | Keyed::Past => {}
             }
+        }
+        // Shift-Command-V with the keyboard on the card goes from the plan's steps (or words) to the Markdown it was written in, and back, as Cursor's plan editor has it (`planEditor.toggleMode`, b3657). In the field
+        // of the message the same chord is the paste of the words as they are (`PasteAsText`, which the field has first), so the card takes it only where the keyboard is not in the field.
+        if !in_field && spec.plan.is_some() && toggles_the_plan_source(keys) {
+            let source = !self.ask.draft.plan_source;
+            self.ask_act(Act::PlanSource(source), window, cx);
+            return true;
         }
         let modifiers = &keys.modifiers;
         let plain = !modifiers.control && !modifiers.platform && !modifiers.alt;
@@ -1256,6 +1277,18 @@ mod tests {
 
     fn message(text: &str) -> Keyed {
         Keyed::Message(text.to_string())
+    }
+
+    #[test]
+    fn shift_with_the_secondary_key_and_v_is_the_key_of_the_plan_source_and_no_other_chord_is() {
+        let toggles = |pc: bool, text: &str| toggles_the_plan_source_as(pc, &key(text));
+        assert!(toggles(false, "cmd-shift-v"), "Shift-Command-V on a Mac");
+        assert!(toggles(true, "ctrl-shift-v"), "and Shift-Control-V on a PC");
+        for other in ["cmd-v", "shift-v", "v", "ctrl-cmd-shift-v", "alt-cmd-shift-v", "cmd-shift-c", "cmd-shift-enter"] {
+            assert!(!toggles(false, other), "{other} is no key of the plan on a Mac");
+        }
+        assert!(!toggles(true, "cmd-shift-v"), "on a PC the Windows key is the system's and no part of it");
+        assert!(!toggles(true, "ctrl-v"), "and Control-V alone is the paste");
     }
 
     #[test]
