@@ -1,7 +1,7 @@
 //! The rows of the one list of tabs (`build130_tab_list_one_list`, groups 1 to 3, his A555 «формат скрытий и отображения не как рекс»): every row is ONE line
-//! at rest whatever the tab is (an agent with a Thread's title, an agent with none, a plain Terminal), 32 points, with nothing at its right; the close is
-//! built only under the pointer; the tab in front is one flat step of the ground and the tab pointed at the lighter one; and the eye's row is 46 points, a
-//! name over how its agent stands and the age at the end of that line. A window of GPUI's test platform with stand-in panes whose agents are set as the
+//! at rest whatever the tab is (an agent with a Thread's title, an agent with none, a plain Terminal), the one height of the table's `Tab` row, with nothing at its
+//! right; the close is built only under the pointer; the tab in front is one flat step of the ground and the tab pointed at the lighter one; and the eye's row is
+//! two lines, a name over how its agent stands and the age at the end of that line. A window of GPUI's test platform with stand-in panes whose agents are set as the
 //! server tells them.
 
 use super::door_tests::{pane_info, quiet_workspace, tab_of};
@@ -138,7 +138,6 @@ fn every_row_of_the_fixture_has_one_height_at_rest_an_agent_with_a_title_one_wit
     let rows = heights(cx, handle, 3);
     let one_line = scale::row_height(ScaleRow::Tab);
     assert_eq!(rows, vec![one_line; 3], "an agent with a Thread's title, one with none and a plain Terminal are one line of {one_line} each at rest");
-    assert_eq!(one_line, 32.0, "and a line is 32 points");
     // No row says anything at its right at rest: no x, and no age (the age is the eye's).
     assert!(spots(cx, handle, "side-age-").is_empty(), "no age at the end of a row at rest, outside the eye's list");
 }
@@ -187,7 +186,7 @@ fn a_tab_with_facts_is_one_line_unless_the_file_names_tab_facts_and_then_it_is_t
             ws
         }
     };
-    for (named, want) in [(false, 32.0), (true, 36.0)] {
+    for (named, want) in [(false, scale::row_height(ScaleRow::Tab)), (true, scale::row_height(ScaleRow::Two))] {
         let (_guard, handle, _view) = window(cx, build(named));
         cx.update_window(handle, |_, window, _| window.resize(gpui_kit::size(gpui_kit::px(1000.0), gpui_kit::px(700.0)))).unwrap();
         let boxes = spots(cx, handle, "side-tab-");
@@ -199,15 +198,14 @@ fn a_tab_with_facts_is_one_line_unless_the_file_names_tab_facts_and_then_it_is_t
 }
 
 #[gpui_kit::test]
-fn the_eye_has_rows_of_46_points_a_name_over_its_state_and_the_age_at_the_end_of_that_line(cx: &mut TestAppContext) {
+fn the_eye_has_rows_of_two_lines_a_name_over_its_state_and_the_age_at_the_end_of_that_line(cx: &mut TestAppContext) {
     let (_guard, handle, view, _clock) = open(cx, &[(BUSY, "Fix the build"), (WAITS, "Write the docs")], true);
     set(cx, &view, BUSY, agent(AgentState::Working, Some("Fix the build")));
     set(cx, &view, WAITS, agent(AgentState::Done, None));
     let boxes = spots(cx, handle, "side-");
     let tall = scale::row_height(ScaleRow::Agent);
-    assert_eq!(tall, 46.0, "the eye's row is Rex's 46");
     for ix in 0..2 {
-        assert_eq!(boxes[&format!("side-tab-{ix}")][3], tall, "row {ix} of the eye is 46 high: {boxes:?}");
+        assert_eq!(boxes[&format!("side-tab-{ix}")][3], tall, "row {ix} of the eye is {tall} high: {boxes:?}");
         assert!(boxes.contains_key(&format!("side-age-{ix}")), "row {ix} has its age at the end of the second line, always: {:?}", boxes.keys().collect::<Vec<_>>());
         let (row, age) = (boxes[&format!("side-tab-{ix}")], boxes[&format!("side-age-{ix}")]);
         assert!(age[0] + age[2] <= row[0] + row[2] - controls::SM + 0.5, "the age stands inside the row's padding");
@@ -221,7 +219,6 @@ fn the_rows_say_their_height_by_what_they_are_and_the_pins_are_mended_to_the_one
     assert_eq!(row_height(false, true), scale::row_height(ScaleRow::Two), "a person who named tab_facts keeps the two lines");
     assert_eq!(row_height(true, false), scale::row_height(ScaleRow::Agent), "the eye's row");
     assert_eq!(row_height(true, true), scale::row_height(ScaleRow::Agent), "the eye's row has no facts under it: they are in the card");
-    assert_eq!((row_height(false, false), row_height(true, false)), (32.0, 46.0));
 }
 
 #[test]

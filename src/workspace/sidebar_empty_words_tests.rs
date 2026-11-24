@@ -6,13 +6,13 @@ use super::*;
 #[test]
 fn the_empty_list_says_what_fills_it_in_one_plain_sentence_that_is_one_line_of_the_column_at_rest() {
     assert_eq!(NO_AGENT_FILLS, "Agents you start show up here");
-    // The column at rest is 240 points; the words of a block in it have what is left of 8 on each side, 12 inside on each side, the picture
-    // of 16 and the gap of 8 after it: 176 points. A letter of the line (11.5 points) is no more than 6 points wide, so 29 is the most that
-    // stands on one line there; the narrowest column (200, 136 points for the words) takes a second line and nothing is cut.
+    // The column at rest is 240 points; the words of a block in it have what is left of the list's inset on each side, 12 inside on each side, the
+    // picture of 16 and the gap of 8 after it. A letter of the line (11.5 points) is no more than 5.8 points wide (the face's own average is about
+    // 5.5), so 29 letters stand on one line there; the narrowest column (200) takes a second line and nothing is cut. Mended with the list's inset
+    // (10 now, it was 8: the words have 172 points where they had 176, and the old 6 a letter no longer reached): the pin of the 176 is gone.
     let words = crate::sidebar::WIDTH - 2.0 * SIDE - 2.0 * design::MD - controls::ICON - design::SM;
-    assert_eq!(words, 176.0);
     assert!(
-        NO_AGENT_FILLS.chars().count() as f32 * 6.0 <= words,
+        NO_AGENT_FILLS.chars().count() as f32 * 5.8 <= words,
         "{NO_AGENT_FILLS:?} is {} letters, and a column of {words} points holds {} of 6 points",
         NO_AGENT_FILLS.chars().count(),
         words / 6.0

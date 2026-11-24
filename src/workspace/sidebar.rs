@@ -11,11 +11,13 @@ use model::Row;
 use model::plate::{Plate, Spot};
 
 // How tall a row is, with the second line and with the title alone, is `scale::row_height` (it follows the density).
-/// The heading of a project, and the heading of a machine.
-pub(super) const HEADING: f32 = 28.0;
-/// The size of the `+` that a project's heading draws under the pointer (his A858, R7): the heading's line without its top padding (`HEADING` less 8), so that it fills the line.
-const HEADING_PLUS: f32 = HEADING - 8.0;
-const MACHINE: f32 = 32.0;
+/// The heading of a project, and the heading of a machine: one height, 25, which is what Rex's own list gives both.
+pub(super) const HEADING: f32 = 25.0;
+/// How much of a heading is left clear over its word, which sits in the line under it.
+pub(super) const HEADING_TOP: f32 = 6.0;
+/// The size of the `+` that a project's heading draws under the pointer (his A858, R7): the heading's line without its top padding (`HEADING` less `HEADING_TOP`), so that it fills the line.
+const HEADING_PLUS: f32 = HEADING - HEADING_TOP;
+const MACHINE: f32 = HEADING;
 /// How much of the column is left clear on each side of the rows (from the model).
 pub(super) const SIDE: f32 = model::INSET;
 /// How wide the edge is that is taken to make the column wider or narrower.
@@ -1789,7 +1791,7 @@ impl Workspace {
                 // The name starts where the marks of the rows do.
                 .px(px(controls::MD))
                 .h(px(HEADING))
-                .pt(px(8.0))
+                .pt(px(HEADING_TOP))
                 .flex_none()
                 .flex()
                 .items_center()

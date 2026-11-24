@@ -302,7 +302,7 @@ impl SettingsView {
                 .id(SharedString::from(name.clone()))
                 .relative()
                 .w_full()
-                .h(px(crate::scale::row_height(crate::scale::Row::Tab)))
+                .h(px(crate::scale::row_height(crate::scale::Row::Palette)))
                 .flex_none()
                 .px(px(controls::SM))
                 .flex()

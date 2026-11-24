@@ -2,7 +2,7 @@
 //! like and takes one away. The model keeps the names and who is in which; `sidebar::sections_in` makes a section a group with a heading of its own; this is what the window does about it: the
 //! heading, its menu, the lines that a tab's menu has for it, and what a drop does.
 
-use super::sidebar::{HEADING, SIDE};
+use super::sidebar::{HEADING, HEADING_TOP, SIDE};
 use super::*;
 use crate::design::{self, Tone};
 use crate::sidebar as model;
@@ -141,7 +141,7 @@ impl Workspace {
             // The name starts where the marks of the rows do.
             .px(px(controls::MD))
             .h(px(HEADING))
-            .pt(px(if renaming { 2.0 } else { 8.0 }))
+            .pt(px(if renaming { 2.0 } else { HEADING_TOP }))
             .flex_none()
             .flex()
             .items_center()

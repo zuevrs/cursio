@@ -240,7 +240,7 @@ fn an_earlier_session_has_the_line_and_the_room_only_with_the_choice(cx: &mut Te
     assert_eq!(said(cx, "Codex", Some(&digest(Vec::new()))).as_deref(), Some("Codex"), "a file that says no model is the same");
     let room = cx.update(|cx| workspace.read(cx).session_model_room());
     assert_eq!(room, crate::model_line::session_room());
-    assert_eq!(crate::scale::row_height(crate::scale::Row::Session) + room, crate::scale::row_height(crate::scale::Row::Agent), "the one line costs a Session row what it costs a tab's");
+    assert_eq!(room, crate::scale::row_height(crate::scale::Row::Agent) - crate::scale::row_height(crate::scale::Row::Tab), "the one line costs a Session row what it costs a tab's");
 }
 
 // ---- the rows that were left without the line (b885) ----

@@ -9,10 +9,10 @@ use crate::sessions::{self, ByModel};
 /// How many `char`s the line keeps before the ellipsis. The width of the row cuts it further (`truncate`); this is for a name that is longer than any row.
 pub const MOST: usize = 56;
 
-/// How much taller a row of the Sessions panel is with the line: what the eye's row has over a session's (`scale::Row::Agent` over `scale::Row::Session`:
-/// 46 over 32, and 40 over 28 in the compact density), so that the one line costs the same room in both lists and in both densities.
+/// How much taller a row of the Sessions panel is with the line: what the eye's row has over a tab's (`scale::Row::Agent` over `scale::Row::Tab`: 44 over 30, and 38 over
+/// 26 in the compact density), so that the one line costs the same room in both lists and in both densities.
 pub fn session_room() -> f32 {
-    crate::scale::row_height(crate::scale::Row::Agent) - crate::scale::row_height(crate::scale::Row::Session)
+    crate::scale::row_height(crate::scale::Row::Agent) - crate::scale::row_height(crate::scale::Row::Tab)
 }
 
 /// `Claude Code, Sonnet 5.5`: the agent's word and the model, a comma between. Either may be missing: a Thread whose agent lists no model has the agent's word
