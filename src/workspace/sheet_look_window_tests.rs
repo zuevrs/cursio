@@ -223,9 +223,10 @@ fn a_tab_of_one_pane_is_the_whole_sheet_with_its_four_corners_and_no_seam(cx: &m
 
 #[gpui_kit::test]
 fn the_pane_that_has_the_keyboard_has_its_line_over_a_sheet_even_at_the_defaults(cx: &mut TestAppContext) {
-    // On cards the line at the defaults is the pane's own border, and nothing is drawn over the panes for it.
+    // MENDED to the new fact: the line that a window has when the file says nothing is two points drawn over the panes as a sibling (`focus_border.rs`, the Settings pack b, part one), no longer the pane's
+    // own border of one point, so cards have the line over them at the defaults as a sheet has, and the panes are not told apart by it.
     let (_guard, handle, view, _restore) = open(cx, PaneSurface::Cards, &[A, B]);
-    assert!(drawn(cx, handle, "pane-focus-line").is_empty(), "no line over cards at the defaults: {:?}", drawn(cx, handle, "pane-focus-line"));
+    assert_eq!(drawn(cx, handle, "pane-focus-line"), ["pane-focus-line"], "one line over the cards at the defaults");
     // A pane of a sheet has no border of its own, so the line is drawn over it, at the pane that has the keyboard, in the corners that the pane has.
     choose(cx, handle, &view, |config| config.pane_surface = PaneSurface::Sheet);
     let line = spots(cx, handle, "pane-focus-line")["pane-focus-line"];
