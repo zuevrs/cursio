@@ -112,3 +112,6 @@ mod recent_keys_tests;
 // A key that runs several commands waits for the pane that has the keyboard to be ready before the next one goes (b3790).
 #[cfg(all(test, feature = "offscreen"))]
 mod run_commands_late_pane_tests;
+// The row of the Browser's hard reload (b3811): its words, its key in a key context of its own, and no chord bound twice in one context.
+#[cfg(test)]
+mod hard_reload_row_tests;

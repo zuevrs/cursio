@@ -49,6 +49,8 @@ impl Workspace {
                     self.reset_pane_terminal(id, cx);
                 }
             }
+            // The page of the Browser is asked of the server again, with nothing of it taken from the cache (the person's own pages are asked through the web view, `browser_send`).
+            Command::HardReload => self.browser_send(crate::browser::Cmd::HardReload),
             Command::ClosePane => {
                 if self.front_is_chosen() {
                     // Tabs were chosen and the one in front is among them: the key is for the lot (`tab_select.rs`).
@@ -561,13 +563,12 @@ impl Workspace {
     }
 
     pub(super) fn on_rename_tab(&mut self, _: &RenameTab, window: &mut Window, cx: &mut Context<Self>) {
-        // Shift with the reload key is the browser's hard reload while its page or its address has the keyboard, as the plain key is its reload (`on_open_history`): the tab is renamed
-        // from the palette, the menu or a double click there.
-        if self.browser_shown() && (self.browser_has_keyboard(window) || self.browser_address_has_keyboard(window, cx)) {
-            self.browser_send(crate::browser::Cmd::HardReload);
-            return;
-        }
         self.run_command(Command::RenameTab, window, cx);
+    }
+
+    /// Shift-Command-R while a Browser pane has the keyboard (the key context `Browser`, bound deeper than Rename tab's own use of the chord) or the palette's `Hard reload`.
+    pub(super) fn on_hard_reload(&mut self, _: &HardReload, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::HardReload, window, cx);
     }
 
     pub(super) fn on_close_pane(&mut self, _: &ClosePane, window: &mut Window, cx: &mut Context<Self>) {

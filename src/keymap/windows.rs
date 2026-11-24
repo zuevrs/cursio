@@ -31,7 +31,7 @@
 use super::bindings as table_bindings;
 use super::chord::{Chord, Mods};
 use super::layout::Layout;
-use super::table::{Bind, CHAT, PEEK_CONTEXT, PROMPT, Row};
+use super::table::{BROWSER_CONTEXT, Bind, CHAT, PEEK_CONTEXT, PROMPT, Row};
 use crate::config::KeysConfig;
 use gpui_kit::{App, KeyBinding, Modifiers};
 
@@ -173,6 +173,8 @@ pub static ENTRIES: &[Entry] = &[
     keys("focus-pane-down", &[at(WORKSPACE, &["alt-down"])]),
     keys("equalize-panes", &[at(WORKSPACE, &["ctrl-shift-e"])]),
     keys("rename-tab", &[at(WORKSPACE, &["alt-shift-r"])]),
+    // A browser's own key for the page again from the server: Control-Shift-R, which is Command history's in the Workspace and is taken from it only where a Browser pane has the keyboard.
+    keys("hard-reload", &[at(BROWSER_CONTEXT, &["ctrl-shift-r"])]),
     // Control, Shift and an arrow, and Control, Shift and a comma or a full stop, have no Command in them: they are the table's own.
     keys("park-pane", &[at(WORKSPACE, &["ctrl-shift-down"])]),
     keys("parked-panes", &[at(WORKSPACE, &["ctrl-shift-up"])]),

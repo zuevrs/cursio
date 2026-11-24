@@ -239,6 +239,9 @@ actions!(
         // The Shell menu's New Thread on Computer: the list of the computers that a Thread can be started on, and a pick starts it in that computer's window (b3539,
         // `workspace/palette.rs`: `open_thread_hosts`). It has Option-Shift-Command-N (`keymap/table.rs`).
         NewThreadOnComputer,
+        // The page of the Browser is asked for again, with nothing of it taken from the cache (`palette::Command::HardReload`, `workspace/actions.rs`: `on_hard_reload`; b3811).
+        // Its key is Shift-Command-R while a Browser pane has the keyboard, in a key context of its own (`keymap/table.rs`).
+        HardReload,
     ]
 );
 

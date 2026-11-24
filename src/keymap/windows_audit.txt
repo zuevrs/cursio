@@ -51,6 +51,7 @@ focus-pane-up | Workspace: alt-cmd-up | Workspace: alt-up
 focus-pane-down | Workspace: alt-cmd-down | Workspace: alt-down
 equalize-panes | Workspace: ctrl-cmd-= | Workspace: ctrl-shift-e
 rename-tab | Workspace: cmd-shift-r | Workspace: alt-shift-r
+hard-reload | Browser: cmd-shift-r | Browser: ctrl-shift-r
 park-pane | Workspace: ctrl-shift-down | Workspace: ctrl-shift-down
 parked-panes | Workspace: ctrl-shift-up | Workspace: ctrl-shift-up
 move-tab-left | Workspace: ctrl-shift-, ctrl-shift-pageup | Workspace: ctrl-shift-,
