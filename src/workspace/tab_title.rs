@@ -14,6 +14,11 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+/// How big the title of a tab in the strip is and how far its name stands from the folder after it, in points: what the strip sets the title in (`bar.rs`) and what the room for the word
+/// beside it is measured in (`tab_words::title_width`), so that the two cannot part.
+pub(super) const SIZE: f32 = 13.0;
+pub(super) const GAP: f32 = 6.0;
+
 /// How long the fade is, in points: about three letters of a title of 13.
 pub(super) const FADE: f32 = 24.0;
 

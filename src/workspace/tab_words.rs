@@ -14,8 +14,10 @@ pub(super) const SWAP: Duration = ms(350);
 /// The least width, in design points, of a tab that the strip gave a width (a cell, or the width of a strip that fills) for the capsule to have room beside a title that can be read: its marks and its
 /// x take about 60 of the width, the capsule about 63, so a title keeps about 60.
 const CAPSULE_FROM: f32 = 180.0;
-/// A tab that hugs its words is as wide as they need, to the most that a tab is (200): with the capsule it has room for a title of this many letters (the name and the folder after it).
-const MOST_LETTERS: usize = 12;
+/// A tab that hugs its words is as wide as they need, to the most that a tab is (`tabs::FILL_MOST`, 200): with the capsule it has what is left of that when its marks and its x (about 60) and the
+/// capsule (about 63) are taken, in points. That is room for about twelve letters of the title's type, and it is the width that is read and not the count: a title of wide letters (CJK, an emoji)
+/// has fewer in it and one of narrow letters has more.
+const TITLE_ROOM: f32 = crate::tabs::FILL_MOST - 60.0 - 63.0;
 /// How high the capsule is, how big its words are (Rex Beta's state capsule: 10.5 points in a pill whose corner is 7) and how much room it leaves at their sides.
 const HEIGHT: f32 = 14.0;
 const SIZE: f32 = 10.5;
@@ -23,12 +25,27 @@ const SIDE: f32 = 6.0;
 /// How much of the state's colour is behind the words.
 const FILL: f32 = 0.16;
 
-/// Whether a tab has room for the capsule beside its title, from the width the strip gave it (none is a tab that hugs its words) and how many letters its title has.
-pub(super) fn has_room(cell: Option<f32>, letters: usize) -> bool {
+/// Whether a tab has room for the capsule beside its title, from the width the strip gave it (none is a tab that hugs its words) and how wide its title is as it is set (`title_width`).
+pub(super) fn has_room(cell: Option<f32>, title: f32) -> bool {
     match cell {
         Some(width) => width >= CAPSULE_FROM,
-        None => letters <= MOST_LETTERS,
+        None => title <= TITLE_ROOM,
     }
+}
+
+/// How wide the title of a tab is as the strip sets it, in points of the design: the name at the size and in the weight of the titles of the strip and, after a gap, the folder in the plain weight
+/// (`tab_title::title`). The room for the capsule is read from this and not from a count of letters.
+pub(super) fn title_width(window: &Window, name: &str, folder: Option<&str>) -> f32 {
+    let part = |text: &str, weight: gpui_kit::FontWeight| -> f32 {
+        if text.is_empty() {
+            return 0.0;
+        }
+        let mut run = window.text_style().to_run(text.len());
+        run.font.weight = weight;
+        let line = window.text_system().shape_line(SharedString::from(text.to_string()), crate::scale::px(super::tab_title::SIZE), &[run], None);
+        crate::scale::design(f32::from(line.width))
+    };
+    part(name, gpui_kit::FontWeight::MEDIUM) + folder.map_or(0.0, |folder| super::tab_title::GAP + part(folder, gpui_kit::FontWeight::NORMAL))
 }
 
 /// The word of how a tab stands: `Needs you`, `Failed`, `Limit`, `Done` for what finished and was not looked at, `Working`.
@@ -59,14 +76,14 @@ impl Workspace {
         Some(Capsule { status, text: state_word(status) })
     }
 
-    /// For a test: what the capsule of the tab at `ix` says on a chip of the width `cell` whose title has `letters` letters, worked out from the panes as the strip works it out.
+    /// For a test: what the capsule of the tab at `ix` says on a chip of the width `cell` whose title is `title` points wide, worked out from the panes as the strip works it out.
     #[cfg(test)]
-    pub(super) fn tab_capsule_now(&self, ix: usize, cell: Option<f32>, letters: usize, cx: &gpui_kit::App) -> Option<Capsule> {
+    pub(super) fn tab_capsule_now(&self, ix: usize, cell: Option<f32>, title: f32, cx: &gpui_kit::App) -> Option<Capsule> {
         let tab = self.tabs.get(ix)?;
         let leaves = self.float.panes(tab);
         let badges = self.badges_told_by_program(&leaves, &self.agents(cx), cx);
         let status = mark::Status::most_pressing(badges.iter().map(|badge| badge.status()));
-        self.tab_capsule(tab, status, has_room(cell, letters))
+        self.tab_capsule(tab, status, has_room(cell, title))
     }
 }
 
@@ -103,14 +120,15 @@ pub(super) fn capsule_of(capsule: &Capsule, ix: usize, tab: u64, theme: Theme) -
 mod tests {
     use super::*;
 
+    // Mended to the new fact (b3918): the room of a tab that hugs its title is the width of the title as it is set (points), and no longer how many letters it has.
     #[test]
-    fn a_tab_that_hugs_its_words_has_room_by_its_title_and_one_of_a_width_has_room_by_the_width() {
-        assert!(has_room(None, 5), "a short title leaves room for the word");
-        assert!(has_room(None, MOST_LETTERS), "up to the most");
-        assert!(!has_room(None, MOST_LETTERS + 1), "a title that would be squeezed out has its mark and nothing else");
-        assert!(!has_room(Some(CAPSULE_FROM - 0.5), 1), "a narrow tab has its mark, whatever its title");
-        assert!(has_room(Some(CAPSULE_FROM), 40), "a tab of a width keeps its title cut and faded, as it does without the capsule");
-        assert!(has_room(Some(200.0), 5), "a tab is at most 200 wide, so a chip of the most has room");
+    fn a_tab_that_hugs_its_words_has_room_by_the_width_of_its_title_and_one_of_a_width_has_room_by_the_width() {
+        assert!(has_room(None, TITLE_ROOM / 2.0), "a short title leaves room for the word");
+        assert!(has_room(None, TITLE_ROOM), "up to the most");
+        assert!(!has_room(None, TITLE_ROOM + 0.5), "a title that would be squeezed out has its mark and nothing else");
+        assert!(!has_room(Some(CAPSULE_FROM - 0.5), 1.0), "a narrow tab has its mark, whatever its title");
+        assert!(has_room(Some(CAPSULE_FROM), 4.0 * TITLE_ROOM), "a tab of a width keeps its title cut and faded, as it does without the capsule");
+        assert!(has_room(Some(crate::tabs::FILL_MOST), TITLE_ROOM / 2.0), "a tab is at most as wide as it is, so a chip of the most has room");
     }
 
     #[test]

@@ -574,8 +574,9 @@ impl Workspace {
                 // The word of how the tab stands, after its title (`tab_words`, `tab_words.rs`): not on a tab that says a line in the place of its title, which says it already, nor where it has no room.
                 let capsule = (!compact && !renaming && announced.is_none())
                     .then(|| {
-                        let letters = name.chars().count() + suffix.as_ref().map_or(0, |folder| 1 + folder.chars().count());
-                        self.tab_capsule(tab, status, super::tab_words::has_room(cell, letters))
+                        // The room is the width that the title takes as it is set, and not a count of its letters: a wide letter (CJK, an emoji) is one letter and takes the room of two.
+                        let title = super::tab_words::title_width(window, &name, suffix.as_deref());
+                        self.tab_capsule(tab, status, super::tab_words::has_room(cell, title))
                     })
                     .flatten()
                     .map(|capsule| super::tab_words::capsule_of(&capsule, ix, tab.id, theme));
@@ -824,8 +825,8 @@ impl Workspace {
                                     let ink = (if active { theme.text } else { theme.text_dim }).opacity(title_clear);
                                     super::tab_title::crossing("tabs-title", thread, &SharedString::from(name.clone()), ix, |words, with_rest| {
                                         super::tab_title::title(
-                                            13.0,
-                                            6.0,
+                                            super::tab_title::SIZE,
+                                            super::tab_title::GAP,
                                             (words, ink, gpui_kit::FontWeight::MEDIUM),
                                             suffix.clone().filter(|_| with_rest).map(|folder| (SharedString::from(folder), theme.text_faint.opacity(title_clear))),
                                             ("tabs-title", ix),
@@ -1039,7 +1040,7 @@ impl Workspace {
         // (his A914c), and the list's own group `Earlier` is the door while the list stands in the layout, so the plan gives the bar none there.
         let sessions_drawn = doors.sessions == chrome_buttons::Home::Bar;
         let sessions_button = sessions_drawn.then(|| self.sessions_toggle(cx));
-        // The mark of a newer Cursio or agent stands in the foot of the list while the list is in the layout (`update_notice::foot_dot`, `side_column`): the bar has none then and
+        // The mark of a newer Cursio or agent stands in the foot of the list while the list is in the layout (`update_notice::foot_marks`, `side_column`): the bar has none then and
         // keeps no room for it.
         let mark_in_the_foot = doors.update == Some(chrome_buttons::Home::Foot);
         // What waits for the person is a count by the funnel in the foot while the list is in the layout and the Board's button is hidden (`funnel_count`, `side_column`): the bar does
