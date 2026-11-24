@@ -129,7 +129,7 @@ pub fn is_listed(row: &Row, activity: bool) -> bool {
 }
 
 /// What a row carries for the sorts of the list (`ListSort`) and for its sections besides its title: how long nothing happened in the tab, when the tab was first seen and the section of
-/// the person's own that it is in. The window fills it for its own rows; a row of another computer has none (`as_far`), and the list neither sorts nor sections those.
+/// the person's own that it is in. The window fills it for its own rows; a row of another computer keeps when its tab was opened and its section, but not how long it was quiet (`as_far`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Kept {
     /// For how long nothing happened in the tab, in seconds: 0 while an agent works in it, how long the look of its agent has held where it has one, else how long its panes have
@@ -567,12 +567,13 @@ pub fn place_rank(place: u32) -> u8 {
 
 /// The list put in the order of the sort (`list_sort`): inside each group the rows by `rank` (a row's rank is its place from `places_by`, or the place that it had when the pointer came onto
 /// the list, `workspace::hold_still`), and the groups by the best of their rows, the pinned group first and what is in no project last, as they always are. With `title` the projects stand by
-/// their names. Only this computer's rows are put in order: the rows of another computer are told as they stand there, and `tabs` changes nothing.
+/// their names. The rows of every computer are put in order the same way, each computer by the places of its own rows (the window asks for the one in front in `sections_counted_with` and for
+/// each of the others in `far_of`); `tabs` changes nothing.
 pub fn sorted(mut sections: Vec<Section>, sort: ListSort, rank: impl Fn(usize) -> u32) -> Vec<Section> {
     if sort == ListSort::Tabs {
         return sections;
     }
-    for section in sections.iter_mut().filter(|section| section.machine.is_none()) {
+    for section in &mut sections {
         for group in &mut section.groups {
             // `sort_by_key` is stable: rows of one rank keep the order the tabs have.
             group.rows.sort_by_key(|at| rank(*at));
@@ -683,13 +684,14 @@ pub fn folded(rows: &[Row], mut sections: Vec<Section>, is_folded: impl Fn(&std:
 /// (`build131_tab_list_computers_and_eye`, b754). The tab in front of that computer is not the one in front of the window, so the row is not
 /// picked; what the row would say of how long or of what the tab knows of itself would be stale a moment after it was told, and is left out so
 /// that a row that is told again is equal to the one before it (`Machines::set_tabs` tells nothing that did not change); and the lines of its
-/// busy panes are the one computer's window's own, so the row stands as one.
+/// busy panes are the one computer's window's own, so the row stands as one. When the tab was opened and the section it is in do not go stale, so they stay as they were told: the list
+/// in front sorts and groups the row by them as it does its own (`sorted`, `sections`); a row with no time of its own for `updated` comes after those that have one, in the order of the tabs.
 pub fn as_far(mut row: Row) -> Row {
     row.front = false;
     row.held = None;
     row.facts = Default::default();
     row.each = Vec::new();
-    row.kept = Kept::default();
+    row.kept.updated = None;
     row
 }
 

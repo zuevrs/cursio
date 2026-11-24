@@ -135,9 +135,10 @@ fn a_helper_stands_under_its_manager_only_in_the_managers_own_section() {
     assert!(apart.iter().all(|group| group == &[Nest::Alone]), "in two groups they stand apart, each alone: {apart:?}");
 }
 
+// Mended to the new fact (b3800, his A1072e): a row of another computer was in no section at all (its tab has no number here that a section of this list could name); it keeps the section that its own
+// window put it in (`as_far`), and the list in front groups it by that under the computer's heading, as it groups its own rows. It still never joins a section of this list.
 #[test]
-fn the_rows_of_another_computer_are_not_in_the_sections_of_this_one() {
-    // A row of another computer carries none of the marks of this list (`as_far`): its tab has no number here that a section could name.
+fn the_rows_of_another_computer_are_in_the_sections_of_their_own_computer_and_never_in_those_of_this_one() {
     let far = as_far(Row { machine: Some("build-box".to_string()), ..tab(1, "far one", None, Some("Review")) });
     let rows = [tab(0, "near", None, Some("Review")), far];
     let list = in_section_order(sections(&rows, false, &["build-box".to_string()]), &names(&["Review"]), true);
@@ -146,5 +147,6 @@ fn the_rows_of_another_computer_are_not_in_the_sections_of_this_one() {
     assert_eq!(own, [("Review", 1)], "this Mac's section holds the tab of this Mac");
     assert_eq!(list[1].machine.as_deref(), Some("build-box"));
     assert_eq!(list[1].groups.len(), 1);
-    assert_eq!(list[1].groups[0].section, None, "the other computer's tab is in no section of ours");
+    assert_eq!(list[1].groups[0].section.as_deref(), Some("Review"), "the other computer's tab is in the section that its own window put it in");
+    assert_eq!(list[1].groups[0].rows, [1], "under its own computer's heading, and not with the tab of this Mac");
 }

@@ -2061,7 +2061,12 @@ impl Workspace {
                     .map(|(at, row)| ((machines.active, row.tab), if sort == crate::config::ListSort::Tabs { model::urgency(row) } else { model::place_rank(places[at]) }))
                     .collect();
                 for (ix, chip) in machines.chips.iter().enumerate().filter(|(ix, _)| *ix != machines.active) {
-                    ranks.extend(machines.tabs_of(chip.name.as_ref()).iter().map(|row| ((ix, row.tab), model::urgency(row))));
+                    // The rows of another computer are put in order by the same sort, each computer by the places of its own rows (`far_of`).
+                    let far = machines.tabs_of(chip.name.as_ref());
+                    let far_places = model::places_by(&far, sort);
+                    ranks.extend(far.iter().enumerate().map(|(at, row)| {
+                        ((ix, row.tab), if sort == crate::config::ListSort::Tabs { model::urgency(row) } else { model::place_rank(far_places[at]) })
+                    }));
                 }
                 // The headings of the projects too, when the settings put the projects in an order (`project_order`): a project does not move under the pointer either.
                 if self.config.project_order != crate::config::ProjectOrder::Hand && self.machine.is_none() {

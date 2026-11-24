@@ -343,7 +343,13 @@ impl Workspace {
         let veiled = matches!(chip.status, Status::Reconnecting(_) | Status::Stuck(_));
         let reached = matches!(chip.status, Status::Ready | Status::Reconnecting(_) | Status::Stuck(_));
         let sections = model::sections(&rows, activity, &[]);
-        let sections = if activity && self.config.eye_group == crate::config::EyeGroup::NeedsYou {
+        // Put in order by the sort that the person chose, as the rows of the computer in front are (`sections_counted_with`), by the places of this computer's own rows; held under the pointer as theirs are
+        // (`hold_still`, b2855). The list of what goes on has its own order, as it has for them (`list_sort_now`).
+        let sort = self.list_sort_now();
+        let sections = if sort != crate::config::ListSort::Tabs {
+            let places = model::places_by(&rows, sort);
+            model::sorted(sections, sort, |at| u32::from(self.sidebar.hold.rank(&(ix, rows[at].tab), model::place_rank(places[at]))))
+        } else if activity && self.config.eye_group == crate::config::EyeGroup::NeedsYou {
             // Held under the pointer as the rows of the computer in front are (`hold_still`, b2855).
             model::by_need_ranked(&rows, sections, |row| self.sidebar.hold.rank(&(ix, row.tab), model::urgency(row)))
         } else {
