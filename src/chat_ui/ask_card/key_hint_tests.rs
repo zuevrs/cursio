@@ -1,7 +1,7 @@
 //! Which button of an ask says which key (`b2060`, N04), and that every cap reads on its button in every look. What the window draws and what the keys do
 //! are in `window_tests/ask_key_hints.rs`.
 
-use super::key_hints::{Key, Under, cap_colours, key_of};
+use super::key_hints::{Key, Under, cap_colours, key_of, room_for};
 use super::*;
 use crate::chat::{Ask, AskKind};
 use crate::theme::contrast;
@@ -61,17 +61,18 @@ fn return_is_said_by_the_button_the_keyboard_is_on_and_by_none_before_the_keyboa
             assert_eq!(key_of(act, &spec, &draft, false), None, "{act:?} with the cursor at {cursor:?} and the keyboard not used");
         }
     }
-    // Used: the button that the cursor is on says it, and no other.
+    // Used: the button that the cursor is on says Return, and no other does. MENDED to the new fact (b3605): `Always allow` has a key of its own, Shift and Return, which it says
+    // where the cursor is elsewhere; it was said by no key then.
     for (cursor, on) in [(0, Act::Always), (2, Act::Allow)] {
         draft.cursor = Some(cursor);
-        for act in [Act::Always, Act::Allow] {
-            assert_eq!(key_of(act, &spec, &draft, true), (act == on).then_some(Key::Return), "{act:?} with the cursor at {cursor}");
-        }
+        assert_eq!(key_of(Act::Allow, &spec, &draft, true), (on == Act::Allow).then_some(Key::Return), "Allow with the cursor at {cursor}");
+        let always = if on == Act::Always { Key::Return } else { Key::ShiftReturn };
+        assert_eq!(key_of(Act::Always, &spec, &draft, true), Some(always), "Always with the cursor at {cursor}");
     }
-    // On `Reject` Return says nothing new: Reject says Escape already.
+    // On `Reject` Return says nothing new: Reject says Escape already. `Always allow` still says its own key.
     draft.cursor = Some(1);
     assert_eq!(key_of(Act::Allow, &spec, &draft, true), None);
-    assert_eq!(key_of(Act::Always, &spec, &draft, true), None);
+    assert_eq!(key_of(Act::Always, &spec, &draft, true), Some(Key::ShiftReturn));
 }
 
 #[test]
@@ -109,4 +110,12 @@ fn a_cap_stands_off_the_fill_of_its_button_and_of_its_pointed_and_pressed_states
         }
     }
     assert!(flat.is_empty(), "a cap that is the colour of its button is no cap:\n{flat}");
+}
+
+#[test]
+fn a_cap_of_more_signs_asks_for_more_room_and_one_of_three_or_fewer_asks_the_same_as_any_other() {
+    // One sign, two signs and the word of Escape fit the room that a cap was given; the words of a PC's chord (`Shift+Enter`) are longer and the line is told so.
+    assert_eq!(room_for(Key::Return.cap()), room_for(Key::Esc.cap()));
+    assert_eq!(room_for("ab"), room_for(Key::Esc.cap()));
+    assert!(room_for("Shift+Enter") > room_for(Key::Esc.cap()), "a cap that writes a chord in words takes more room than one sign");
 }
