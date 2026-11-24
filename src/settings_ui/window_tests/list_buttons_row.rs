@@ -11,7 +11,9 @@ fn the_row_is_the_one_after_the_rows_about_the_list_and_has_a_probe_name_and_its
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(Page::Appearance, window, cx))).expect("the window is open");
     let at = |title: &str| items.iter().position(|item| matches!(item, Item::Row(row) if row.title == title)).unwrap_or_else(|| panic!("{title} is a row of the page"));
-    assert_eq!(at("Button order"), at("Model under Threads") + 1, "the row is the one after the rows about the list");
+    // Mended to the new fact (the row `Project order`, key `project_order`): it stands right after `Model under Threads`, for both are about what the list shows, and `Button order` follows it.
+    assert_eq!(at("Project order"), at("Model under Threads") + 1, "the order of the projects is the row after the rows about what the list says");
+    assert_eq!(at("Button order"), at("Project order") + 1, "and the row is the one after the rows about the list");
     assert!(at("Button order") > at("Tab list"), "and it is not one of the first rows of the page");
     let boxes = drawn(cx, handle);
     for name in ["settings-row-button-order", "list-buttons-standard", "list-buttons-reversed"] {

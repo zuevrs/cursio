@@ -265,7 +265,11 @@ fn a_key_that_cannot_be_changed_is_not_offered_to_another_command(cx: &mut TestA
     let key = quote.default_chords().first().expect("it has a key").to_string();
     plus(cx, handle, &view, "new-tab");
     hit(cx, handle, &key);
-    assert!(said(cx, &view).contains("from quote-selection"), "{}", said(cx, &view));
+    // Mended to the new fact (b3561: the row `select-all` has a key in the change that is looked at, so that place comes before the bar of a Thread in the table and is the first that a key is
+    // asked in): Command-L is Quote the selection's in a Thread and Add to prompt's in a change, and neither can be changed here, so the page names the one of the first place. What this test is
+    // about, that it is told as taken and that no Replace is offered for it, is as it was.
+    let told = said(cx, &view);
+    assert!(told.contains("from quote-selection") || told.contains("from add-to-prompt"), "{told}");
     let boxes = drawn(cx, handle);
     assert!(boxes.has("key-cancel-new-tab") && !boxes.has("key-replace-new-tab"), "no Replace for a key that is not changed here");
     assert!(picked.borrow().is_empty());
