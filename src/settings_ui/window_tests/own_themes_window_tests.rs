@@ -99,7 +99,8 @@ fn the_block_stands_after_the_rows_of_the_look_and_before_the_import_and_the_sea
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(Page::Appearance, window, cx))).expect("the window is open");
     let at = items.iter().position(|item| matches!(item, Item::Block { label, .. } if *label == "Your schemes")).expect("the block is on the page");
-    assert!(matches!(items[at + 1], Item::Break), "the import is a group of its own after it");
+    // MENDED to the new fact (b3521, the stacked landing of 2026-11-24, rule 8): the import is a card of its own that begins at its head `Import`, where it began at a `Break` before.
+    assert!(matches!(&items[at + 1], Item::Heading(heading) if *heading == "Import"), "the import is a card of its own after it, under its head");
     // MENDED to the new fact (rule 8, A1051a: no pin of which row it is): the rows of the look that other packs added come before it, so the test asks for a row and not for a title.
     assert!(matches!(&items[at - 1], Item::Row(_)), "after the last row of the look's own");
     for query in ["your schemes", "custom themes", "own colours", "filter schemes"] {
