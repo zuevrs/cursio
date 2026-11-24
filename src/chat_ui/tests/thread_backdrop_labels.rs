@@ -47,6 +47,26 @@ fn a_plugins_scene_that_is_named_like_one_of_ours_says_its_plugin_and_ours_keeps
     assert_eq!(rows[5..].to_vec(), ["Dusk (forest)", "Plain (forest)"]);
 }
 
+/// Two scenes of ONE plugin that have one name read alike even with the plugin said (b3045): each is then named by its place among the plugin's scenes of that name, after the plugin and a comma. A plugin that has the name once, and
+/// one that is named like it in another plugin, are as the plugin alone has always told them apart.
+#[test]
+fn two_scenes_of_one_plugin_with_one_name_are_told_apart_by_their_place_and_the_scene_that_is_alone_in_its_plugin_is_as_it_was() {
+    let rows = rows_of(&[("forest", "dusk", "Evening hills"), ("forest", "late", "Evening hills"), ("lake", "dusk", "Evening hills"), ("lake", "dawn", "Dawn")]);
+    assert_eq!(rows[..5].to_vec(), OURS, "the five of ours are called what they were");
+    assert_eq!(
+        rows[5..].to_vec(),
+        ["Evening hills (forest, 1)", "Evening hills (forest, 2)", "Evening hills (lake)", "Dawn"],
+        "the two of one plugin say their place, the one of another plugin says its plugin only, and the one that is not alike is what its plugin wrote"
+    );
+    // A plugin that lists the name once is as it was: told from the other plugin's scene by its plugin.
+    let once = rows_of(&[("forest", "dusk", "Evening hills"), ("lake", "dusk", "Evening hills")]);
+    assert_eq!(once[5..].to_vec(), ["Evening hills (forest)", "Evening hills (lake)"]);
+    // Two of one plugin that are also named like one of ours: the place, still.
+    let ours = rows_of(&[("forest", "a", "Dusk"), ("forest", "b", "Dusk")]);
+    assert_eq!(ours[..5].to_vec(), OURS);
+    assert_eq!(ours[5..].to_vec(), ["Dusk (forest, 1)", "Dusk (forest, 2)"]);
+}
+
 #[test]
 fn where_no_two_rows_are_alike_each_is_called_what_its_label_says_and_nothing_is_added() {
     {

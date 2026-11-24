@@ -13,7 +13,14 @@ impl Engine {
             self.air_suggestion(said, out);
         }
         if let Some(failure) = air::failure_of(update.get("_meta")) {
-            self.window(out, chat::Event::Failure { failure });
+            // A record with an id of its own is a row of the Thread, and an agent that writes one for each round of a loop would give the Thread a row for each, as a notice would: the records of
+            // a turn count with its red notes, and the ones past the bound are left out under one line that says so (`agent_note`). The record that comes with the answer to a prompt is one for
+            // the turn and is not counted.
+            match self.transcript.count_note(true) {
+                Counted::Row => self.window(out, chat::Event::Failure { failure }),
+                Counted::LeftOutLine => self.window(out, chat::Event::Note { text: notes_left_out_words(), bad: false }),
+                Counted::Nothing => {}
+            }
         }
     }
 

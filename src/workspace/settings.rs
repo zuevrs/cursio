@@ -303,6 +303,17 @@ impl Workspace {
         cx.emit(WorkspaceEvent::Setting(Pick::FileIcons(to)));
     }
 
+    /// The views that draw the rows of a Thread, which the settings of the Thread are pushed into (the loops of `apply_config`): the Thread of each pane, and with it the view of the side card
+    /// that is open beside it, which the card makes for itself and which is in no pane (b2958). One list, so that a setting that is given to the Thread is given to its side too.
+    fn thread_views(&self, cx: &gpui_kit::App) -> Vec<Entity<ChatView>> {
+        let mut views = Vec::new();
+        for chat in self.panes.values().filter_map(|pane| pane.chat.as_ref()) {
+            views.push(chat.clone());
+            views.extend(chat.read(cx).side_rows_view(cx));
+        }
+        views
+    }
+
     /// The config was changed: what can be taken up while the window is open
     /// is. (The keys that are registered with the system, and what is read
     /// once when Cursio opens, are for the next time.)
@@ -363,10 +374,8 @@ impl Workspace {
             // The heading of this Mac in the list of tabs is its name (`this_mac_label`): it is drawn again, and the Threads that say where they run
             // say it in the same word.
             let label = crate::sidebar::this_mac_label(&new.this_mac_name);
-            for pane in self.panes.values() {
-                if let Some(chat) = &pane.chat {
-                    chat.update(cx, |chat, cx| chat.set_this_mac(&label, cx));
-                }
+            for chat in self.thread_views(cx) {
+                chat.update(cx, |chat, cx| chat.set_this_mac(&label, cx));
             }
             cx.notify();
         }
@@ -566,10 +575,10 @@ impl Workspace {
             let web_links = new.terminal.web_links;
             for pane in self.panes.values() {
                 pane.view.update(cx, |view, _| view.web_links = web_links);
-                // The words of a Thread hold links too: they ask the same question (b2674).
-                if let Some(chat) = &pane.chat {
-                    chat.update(cx, |chat, _| chat.set_web_links(web_links));
-                }
+            }
+            // The words of a Thread hold links too: they ask the same question (b2674).
+            for chat in self.thread_views(cx) {
+                chat.update(cx, |chat, _| chat.set_web_links(web_links));
             }
         }
         if crate::config::LensDoors::of(&new.terminal) != crate::config::LensDoors::of(&old.terminal) {
@@ -620,10 +629,8 @@ impl Workspace {
         if new.show_thoughts() != old.show_thoughts() {
             // Every open Thread has rows for its thoughts, or has none, as the switch says, with no restart.
             let shown = new.show_thoughts();
-            for pane in self.panes.values() {
-                if let Some(chat) = &pane.chat {
-                    chat.update(cx, |chat, cx| chat.set_thoughts_shown(shown, cx));
-                }
+            for chat in self.thread_views(cx) {
+                chat.update(cx, |chat, cx| chat.set_thoughts_shown(shown, cx));
             }
         }
         if new.check_updates() != old.check_updates() {
@@ -654,37 +661,29 @@ impl Workspace {
         if new.thread_calls() != old.thread_calls() {
             // Every open Thread sets the work of a turn as the choice says (a run of calls as one closed line, or a row for each), with no restart.
             let calls = new.thread_calls();
-            for pane in self.panes.values() {
-                if let Some(chat) = &pane.chat {
-                    chat.update(cx, |chat, cx| chat.set_calls(calls, cx));
-                }
+            for chat in self.thread_views(cx) {
+                chat.update(cx, |chat, cx| chat.set_calls(calls, cx));
             }
         }
         if new.hide_calls() != old.hide_calls() {
             // Every open Thread has rows for its calls, or has none of some, as the choice says, with no restart.
             let hide = new.hide_calls();
-            for pane in self.panes.values() {
-                if let Some(chat) = &pane.chat {
-                    chat.update(cx, |chat, cx| chat.set_hide_calls(hide, cx));
-                }
+            for chat in self.thread_views(cx) {
+                chat.update(cx, |chat, cx| chat.set_hide_calls(hide, cx));
             }
         }
         if new.new_page() != old.new_page() {
             // The next message that is sent from the end of an open Thread gets a page, or does not, as the switch says.
             let on = new.new_page();
-            for pane in self.panes.values() {
-                if let Some(chat) = &pane.chat {
-                    chat.update(cx, |chat, _| chat.set_new_page(on));
-                }
+            for chat in self.thread_views(cx) {
+                chat.update(cx, |chat, _| chat.set_new_page(on));
             }
         }
         if new.thread_width() != old.thread_width() || new.wrap_code() != old.wrap_code() {
             // Every open Thread lays its rows out by the new width and wrap, with no restart.
             let (width, wrap) = (new.thread_width(), new.wrap_code());
-            for pane in self.panes.values() {
-                if let Some(chat) = &pane.chat {
-                    chat.update(cx, |chat, cx| chat.set_column_look(width, wrap, cx));
-                }
+            for chat in self.thread_views(cx) {
+                chat.update(cx, |chat, cx| chat.set_column_look(width, wrap, cx));
             }
         }
         if new.font.code_mono() != old.font.code_mono() || (new.font.code_size - old.font.code_size).abs() > f32::EPSILON {
@@ -693,65 +692,51 @@ impl Workspace {
             let mono = SharedString::from(new.font.code_mono().to_string());
             let percent = new.font.code_size;
             crate::code_look::set(percent);
-            for pane in self.panes.values() {
-                if let Some(chat) = &pane.chat {
-                    chat.update(cx, |chat, cx| chat.set_code_look(mono.clone(), percent, cx));
-                }
+            for chat in self.thread_views(cx) {
+                chat.update(cx, |chat, cx| chat.set_code_look(mono.clone(), percent, cx));
             }
             cx.notify();
         }
         if new.thread_text() != old.thread_text() {
             // Every open Thread sets the agent's words a step smaller or larger and measures its rows again, with no restart.
             let step = new.thread_text();
-            for pane in self.panes.values() {
-                if let Some(chat) = &pane.chat {
-                    chat.update(cx, |chat, cx| chat.set_thread_text(step, cx));
-                }
+            for chat in self.thread_views(cx) {
+                chat.update(cx, |chat, cx| chat.set_thread_text(step, cx));
             }
         }
         if new.send_with() != old.send_with() || new.send_while_working() != old.send_while_working() {
             // Every open Thread says its keys as the rows say and a press does as they say, with no restart.
             let (with, at_work) = (new.send_with(), new.send_while_working());
-            for pane in self.panes.values() {
-                if let Some(chat) = &pane.chat {
-                    chat.update(cx, |chat, cx| chat.set_send_keys(with, at_work, cx));
-                }
+            for chat in self.thread_views(cx) {
+                chat.update(cx, |chat, cx| chat.set_send_keys(with, at_work, cx));
             }
         }
         if new.queue_send_now() != old.queue_send_now() {
             // Every open Thread does with Send now on a message that waits as the row says, and its button says it, with no restart.
             let way = new.queue_send_now();
-            for pane in self.panes.values() {
-                if let Some(chat) = &pane.chat {
-                    chat.update(cx, |chat, cx| chat.set_queue_send(way, cx));
-                }
+            for chat in self.thread_views(cx) {
+                chat.update(cx, |chat, cx| chat.set_queue_send(way, cx));
             }
         }
         if new.draw_visuals != old.draw_visuals {
             // A block of a visual in an open Thread turns into the page that it draws, or back into the code it was written as, with no restart.
             let on = new.draw_visuals;
-            for pane in self.panes.values() {
-                if let Some(chat) = &pane.chat {
-                    chat.update(cx, |chat, cx| chat.set_draws_visuals(on, cx));
-                }
+            for chat in self.thread_views(cx) {
+                chat.update(cx, |chat, cx| chat.set_draws_visuals(on, cx));
             }
         }
         if new.suggest_next() != old.suggest_next() {
             // The empty field of an open Thread offers the prediction of the next message, or does not, as the switch says, with no restart.
             let on = new.suggest_next();
-            for pane in self.panes.values() {
-                if let Some(chat) = &pane.chat {
-                    chat.update(cx, |chat, cx| chat.set_suggest_next(on, cx));
-                }
+            for chat in self.thread_views(cx) {
+                chat.update(cx, |chat, cx| chat.set_suggest_next(on, cx));
             }
         }
         if (new.sticky_prompt(), new.sticky_todos()) != (old.sticky_prompt(), old.sticky_todos()) {
             // The two cards at the top of an open Thread are drawn or left out as the switches say, with no restart.
             let (prompt, todos) = (new.sticky_prompt(), new.sticky_todos());
-            for pane in self.panes.values() {
-                if let Some(chat) = &pane.chat {
-                    chat.update(cx, |chat, cx| chat.set_sticky_cards(prompt, todos, cx));
-                }
+            for chat in self.thread_views(cx) {
+                chat.update(cx, |chat, cx| chat.set_sticky_cards(prompt, todos, cx));
             }
         }
         if new.show_tips != old.show_tips {
@@ -955,6 +940,11 @@ impl Workspace {
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "agent_tools_door_tests.rs"]
 mod agent_tools_door_tests;
+
+// What the settings give every open Thread reaches the view of an open side card too (b2958).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "side_settings_window_tests.rs"]
+mod side_settings_window_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod tests {

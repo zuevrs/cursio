@@ -1365,6 +1365,11 @@ impl ChatView {
     /// Says something to the agent. Whether it was sent: when it was not (the link to the session server is down or being mended,
     /// or a sign-in goes on: see `Terminal::send_chat`) the chat says so in a note, and whoever meant to say it keeps what it had.
     pub(super) fn tell(&mut self, input: &chat::Input, cx: &mut Context<Self>) -> bool {
+        // The question before a cold resume stands over the field: no line of the person reaches the agent until it is answered, by whichever road it was sent. `send` has asked already and
+        // `flush_held` asks again before the held lines go, so `Say again`, an offer or a slash line wait here as Return does (b2956); the sender keeps what it had.
+        if self.cold_ask_stands() && matches!(input, chat::Input::Say { .. } | chat::Input::SendNow { .. }) {
+            return false;
+        }
         #[cfg(all(test, feature = "offscreen"))]
         {
             window_tests::told(input);

@@ -119,7 +119,11 @@ pub(super) fn folder_cut(folder: &str, most: usize) -> String {
     let begins_a_part = folder[..folder.len() - tail.len()].ends_with(parts) || tail.starts_with(parts);
     // A cut that fell inside a part of the path leaves the half of a word: that part is let go and what is left begins at the next one.
     let rest = if begins_a_part { tail } else { tail.split_once(parts).map(|(_, rest)| rest).filter(|rest| !rest.is_empty()).unwrap_or(tail) };
-    format!("\u{2026}/{}", rest.trim_start_matches(parts))
+    // The mark that stands for what was cut is a separator of the folder's own text, and no other: a path of `\` has `\` after the ellipsis and a path of `/` has `/` (the folder of a Thread that
+    // runs on another system is that system's text, whatever this one parts names with, b2922).
+    let both = ['/', '\\'];
+    let mark = [rest, folder].iter().find_map(|text| text.chars().find(|letter| both.contains(letter))).unwrap_or('/');
+    format!("\u{2026}{mark}{}", rest.trim_start_matches(both))
 }
 
 /// The quiet word of a card that does something (`Review`, `Undo all`, `Steer`): no outline, a tone under it while the pointer is on it. The one shape of it,
