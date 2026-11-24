@@ -1,6 +1,7 @@
 //! The command that the person gave for a new Worktree (`worktree_made_command`) in the window's New worktree: the window makes the worktree, runs the command in the new folder (after the
 //! project's own setup, if it has one: `worktree::own_command_tests`), and only then does the Thread go on in it. A command that does not end well is told in a line and the Thread goes on all
-//! the same. The scene and its helpers are those of `tests.rs`; the command writes the word `ran` to a file, which every shell that a computer starts a setup with says in one way.
+//! the same. The scene and its helpers are those of `tests.rs`; the command writes the word `ran` to a file, which every shell that a computer starts a setup with says in one way
+//! when there is a space before the `>` (`echo ran>file` is `echo` given the word `ran>file` to PowerShell, which writes nothing: `worktree::own_command_tests`).
 
 use super::*;
 use std::cell::RefCell;
@@ -40,7 +41,7 @@ fn the_command_of_the_config_runs_in_the_new_worktree_before_the_thread_goes_on_
     let tasks = dir.join("tasks");
     let scene = scene(cx, 77, &app, &tasks);
     let said = told(cx, &scene);
-    config_says(cx, &scene, "echo ran> own.txt");
+    config_says(cx, &scene, "echo ran > own.txt");
     make(cx, &scene, 77);
     let (pane, folder) = front(cx, &scene);
     let folder = folder.expect("the new Thread has a folder");
