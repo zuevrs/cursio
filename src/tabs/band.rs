@@ -118,7 +118,7 @@ mod tests {
         let (_, down) = reach.hold((50.0, 4000.0), chip);
         let (_, up) = reach.hold((50.0, -4000.0), chip);
         assert!(down > 8.0 && down <= 8.0 + MOST, "{down}");
-        assert!(up < 4.0 && up >= 4.0 - MOST, "{up}");
+        assert!((4.0 - MOST..4.0).contains(&up), "{up}");
     }
 
     #[test]

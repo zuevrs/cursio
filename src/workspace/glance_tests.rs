@@ -13,7 +13,7 @@ const BAR_KEY: &str = "alt-cmd-b";
 
 /// The keys the window has, as the app binds them.
 fn keys(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::app::bind_keys(cx));
+    cx.update(crate::app::bind_keys);
 }
 
 fn strip_up(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> bool {

@@ -70,7 +70,7 @@ fn what_was_read_is_kept_and_what_failed_is_asked_again_only_after_a_while() {
     let soon = now + Duration::from_secs(60);
     assert!(to_read(&pr, &read, soon).is_empty(), "what came is kept and what failed a minute ago is left alone");
     let later = now + RETRY_AFTER + Duration::from_secs(1);
-    assert_eq!(to_read(&pr, &read, later), [two.clone()], "what failed is asked again after the wait, and what came is never asked again");
+    assert_eq!(to_read(&pr, &read, later), std::slice::from_ref(&two), "what failed is asked again after the wait, and what came is never asked again");
     read.insert(two.clone(), read_now(Ok(Annotated::default())));
     assert!(to_read(&pr, &read, later).is_empty(), "a check that GitHub has nothing to say of is read once");
     // After a push the checks are others: what was read of a check that is gone, or no longer fails, is dropped.
