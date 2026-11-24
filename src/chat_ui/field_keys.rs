@@ -1,6 +1,7 @@
 //! Two chords of the field that Cursor's Composer has and the Thread had no word for (his A1065a on b3291): Shift-Command-/ goes to the next level of how much the agent thinks, and
 //! Command-. opens the menu of the access. Command-/ alone is the first menu of the model (`opens_the_models` in `render.rs`); these two are told from it by Shift and by the key. The
-//! table binds none of the three, so the Thread reads them from the field where it reads Option-Command-L, and a chord is a person's own word: what is written in the field stays.
+//! table binds none of the three, so the Thread reads them from the field where it reads Option-Command-L, and a chord is a person's own word: what is written in the field stays. A third
+//! chord of the same kind, Shift-Command-I, edits the nearest message of the person (`edits_the_nearest`, b3594).
 
 use super::*;
 use crate::chat_offer::{Builtin, Pick};
@@ -20,6 +21,19 @@ pub(super) fn cycles_the_effort(pc: bool, keys: &Keystroke) -> bool {
 /// Whether a press opens the menu of the access: the secondary key and the full stop, and no other modifier: Command-. on a Mac and Control-. on a PC.
 pub(super) fn opens_the_access(pc: bool, keys: &Keystroke) -> bool {
     keys.key == "." && crate::keymap::windows::secondary_alone_as(pc, &keys.modifiers)
+}
+
+/// Whether a press edits the nearest message of the person (b3594): Shift-Command-I on a Mac, as Cursor's own key for it is, and Control-Alt-M on a PC, which is its key there. No other
+/// modifier is part of it. On a PC, Control and Alt together is also what the AltGr key of a keyboard sends, and where that key types a letter with the M the press is the letter, which the field
+/// takes and not the chord (`opens_the_plan` keeps clear of it the same way). A Mac reads the press as it always did.
+pub(super) fn edits_the_nearest(pc: bool, keys: &Keystroke) -> bool {
+    let held = &keys.modifiers;
+    let secondary_only = crate::keymap::windows::secondary_as(pc, held) && !crate::keymap::windows::other_than_secondary_as(pc, held);
+    if pc {
+        keys.key == "m" && secondary_only && held.alt && !held.shift && keys.key_char.is_none()
+    } else {
+        keys.key.eq_ignore_ascii_case("i") && secondary_only && held.shift && !held.alt
+    }
 }
 
 /// The level after the one that is in use, round to the first after the last: none where there is no other level to go to, and the first where the agent has not said which one is in use.
@@ -95,6 +109,22 @@ mod tests {
         for key in [".", "cmd-.", "ctrl-shift-.", "ctrl-alt-.", "ctrl-cmd-.", "ctrl-/", "ctrl-,"] {
             assert!(!opens_the_access(true, &keys(key)), "{key} does not open it on a PC");
         }
+    }
+
+    #[test]
+    fn the_nearest_message_is_edited_with_shift_and_the_secondary_key_and_i_on_a_mac_and_with_control_alt_and_m_on_a_pc() {
+        assert!(edits_the_nearest(false, &keys("cmd-shift-i")), "Shift-Command-I on a Mac");
+        for key in ["i", "cmd-i", "shift-i", "cmd-alt-i", "cmd-alt-shift-i", "ctrl-cmd-shift-i", "ctrl-shift-i", "cmd-shift-m", "ctrl-alt-m", "cmd-shift-l"] {
+            assert!(!edits_the_nearest(false, &keys(key)), "{key} does not edit it on a Mac");
+        }
+        assert!(edits_the_nearest(true, &keys("ctrl-alt-m")), "Control-Alt-M on a PC");
+        for key in ["m", "ctrl-m", "alt-m", "ctrl-alt-shift-m", "ctrl-cmd-alt-m", "ctrl-alt-i", "ctrl-shift-i", "cmd-shift-i", "ctrl-alt-l"] {
+            assert!(!edits_the_nearest(true, &keys(key)), "{key} does not edit it on a PC");
+        }
+        // The AltGr key that types a letter with the M is the letter's, which the field takes.
+        let mut typed = keys("ctrl-alt-m");
+        typed.key_char = Some("\u{b5}".into());
+        assert!(!edits_the_nearest(true, &typed), "a press that types a letter is the letter");
     }
 
     #[test]

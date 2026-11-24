@@ -235,3 +235,5 @@ mod computer_row;
 mod page_picture_names;
 // Where a key that steps a list goes: after the one that is on, round to the first, over the places that are passed (b3576, b3589).
 mod key_steps;
+// Which message of the person the key that edits the nearest one opens, from the rows of the last frame (b3594).
+mod nearest_message;

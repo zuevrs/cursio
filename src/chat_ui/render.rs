@@ -1473,6 +1473,11 @@ impl ChatView {
                         this.find_step_by_key(forward, window, cx);
                         cx.stop_propagation();
                     }
+                    // Shift-Command-I (Control-Alt-M on a PC) edits the message of the person that stands at the top of the list, as Cursor's key does (b3594).
+                    if field_keys::edits_the_nearest(crate::keymap::windows::windows_keys(), keys) {
+                        this.edit_nearest(window, cx);
+                        cx.stop_propagation();
+                    }
                     // Control-1..9 (or Option-1..9) picks a row of the question that waits without leaving the field.
                     if (keys.modifiers.control || keys.modifiers.alt)
                         && !keys.modifiers.platform
