@@ -107,6 +107,15 @@ projects	-	Commands of a Worktree
 projects	-	Remove agent Co-Authored-By line
 projects	-	Show ignored files
 projects	-	Worktree folder
+projects	editor-kinds	Rust
+projects	editor-kinds	Python
+projects	editor-kinds	JavaScript and TypeScript
+projects	editor-kinds	Go
+projects	editor-kinds	Java and Kotlin
+projects	editor-kinds	Swift
+projects	editor-kinds	C and C++
+projects	editor-kinds	Markdown
+projects	your-projects	Your projects
 terminal	-	Copy on select
 terminal	-	Flash copied text
 terminal	-	Ask before pasting several lines

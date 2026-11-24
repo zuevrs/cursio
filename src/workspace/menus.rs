@@ -842,7 +842,7 @@ impl Workspace {
         };
         let far = self.far.is_some();
         let (theme, this) = (self.theme, cx.entity().downgrade());
-        let door = self.editor_door_words().map(|(editor, title, _)| (editor, title));
+        let door = self.editor_door_words(Some(&path)).map(|(editor, title, _)| (editor, title));
         let mut items = Self::files_menu_items(dir, far, mark.is_some(), &agent, door.as_ref());
         if !prompt {
             items.retain(|(_, key, _)| !key.starts_with("mention"));

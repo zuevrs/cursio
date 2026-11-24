@@ -700,3 +700,11 @@ mod tab_words;
 mod agents_profile_menus;
 // The switch `Show tips in a new Thread` behind More on the Agents page (b3395): on until the file says off, a press writes its key, a file that says off opens More, and a search finds it.
 mod show_tips_switch;
+// The fold `Editor for a kind of file` of the Projects page (`[editor_kinds]`): shut until a kind is named, a choice for each kind, a pick that writes and one that takes the key out.
+mod editor_kinds_row;
+// The fold `Your projects` of the Projects page: a name and a logo for a project (`[projects."/folder"]`), shut until one is given, a form with `Use` and `Use the folder's name`, a name that is too long refused.
+mod your_projects;
+// The end of the fold `Your projects`: where a project is set up, `Remove` that asks first and names what stays on the disk, the projects that were taken out and `Put back`.
+mod your_projects_remove;
+// One account for a project, the last row of the account block of an agent on the Agents page: a project, the account it works on, and the readers that read it there.
+mod account_project_row;

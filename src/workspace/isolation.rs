@@ -228,7 +228,7 @@ impl Workspace {
         }
         .map(|holder| worktree::shown(&holder, home.as_deref()));
         Some(Isolation {
-            project: projects::name_of(&project.main),
+            project: self.config.project_label(&project.main),
             worktree: held.wanted,
             bases: held.bases.clone(),
             base: held.base,

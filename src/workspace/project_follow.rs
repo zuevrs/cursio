@@ -286,22 +286,40 @@ impl Workspace {
                     let found = self.panes.values().find_map(|pane| pane.project.as_ref().filter(|found| found.root == *root));
                     let branch = found.and_then(|found| found.branch.clone());
                     let kind = found.map_or(projects::Kind::Git, |found| found.kind);
-                    (Entry::project(root, branch.as_deref(), kind, home.as_deref(), open), open)
+                    // A folder over there is not one of this Mac, whose tables name the projects: it is its own name.
+                    (Entry::project(root, &projects::name_of(root), branch.as_deref(), kind, home.as_deref(), open), open)
                 })
                 .collect();
         }
         let home = crate::procinfo::home();
         // What was worked in lately comes first (repositories and the folders that were opened, which have no branch to say); then what
         // was found in the folders that are named, by name. A folder that is gone is left out, saying nothing.
-        projects::listed(self.projects.recents.list(), &self.projects.scanned)
+        self.listed_projects()
             .into_iter()
             .map(|root| {
                 let open = self.tab_in(&root, cx).is_some();
                 let kind = projects::kind_of(&root);
                 let branch = (kind == projects::Kind::Git).then(|| files::branch_of(&root)).flatten();
-                (Entry::project(&root, branch.as_deref(), kind, home.as_deref(), open), open)
+                (Entry::project(&root, &self.config.project_label(&root), branch.as_deref(), kind, home.as_deref(), open), open)
             })
             .collect()
+    }
+
+    /// The projects of this Mac that the window lists, in the order of `project_entries`: what the fold `Your projects` of the settings lets a person give a name and a logo to. A
+    /// Computer's folders are not ones whose tables this Mac has, so a window of one lists none.
+    pub(crate) fn known_projects(&self) -> Vec<PathBuf> {
+        if self.machine.is_some() {
+            return Vec::new();
+        }
+        self.listed_projects()
+    }
+
+    /// The projects of this Mac that are listed: what was worked in lately and what was found (`projects::listed`), less the ones that were taken out of the list (`removed` in the
+    /// table of the project, which Settings, Projects writes). Taking one out forgets nothing and deletes nothing: the list leaves it out, and putting it back lists it where it was.
+    pub(super) fn listed_projects(&self) -> Vec<PathBuf> {
+        let mut listed = projects::listed(self.projects.recents.list(), &self.projects.scanned);
+        listed.retain(|root| !self.config.project_removed(root));
+        listed
     }
 
     /// The tab that has a pane in a project, from the one in front on: one
@@ -484,10 +502,16 @@ impl Workspace {
     /// worked in, and so it stays one after a restart. A repository is one already, and the home folder and the root of the disk never
     /// are. What a computer has is its own: nothing is remembered of it here.
     pub(super) fn remember_started_in(&mut self, dir: &Path, cx: &mut Context<Self>) {
-        if self.machine.is_none()
-            && let Some(found) = projects::find_in(dir, Some(dir), crate::procinfo::home().as_deref())
-            && self.projects.recents.touch(&found.root)
-        {
+        if self.machine.is_some() {
+            return;
+        }
+        let Some(found) = projects::find_in(dir, Some(dir), crate::procinfo::home().as_deref()) else { return };
+        // A folder that is opened on purpose is a project that is listed: one that was taken out of the list is put back by it (the shell writes the key out of the file).
+        if self.config.project_removed(&found.root) {
+            let key = self.config.project_table_key(&found.root).map_or_else(|| found.root.to_string_lossy().into_owned(), str::to_string);
+            cx.emit(WorkspaceEvent::Setting(Pick::ProjectRemoved(key, false)));
+        }
+        if self.projects.recents.touch(&found.root) {
             self.files.following = None;
             self.touch(cx);
         }

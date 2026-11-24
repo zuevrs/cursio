@@ -55,7 +55,7 @@ fn stands(found: &[editor::Found]) -> Stands {
 
 /// The editors that are installed, as the row asks. A test says its own (`set_test_editors`): which editors a Mac has is whose Mac it is
 /// (a runner has none that the `PATH` finds), and a test of the page must not depend on it.
-fn found_now() -> Vec<editor::Found> {
+pub(super) fn found_now() -> Vec<editor::Found> {
     #[cfg(test)]
     if let Some(found) = TEST_EDITORS.with(|slot| slot.borrow().clone()) {
         return found;
@@ -90,13 +90,13 @@ fn line_of(ask: &editor::Ask, found: &[editor::Found]) -> String {
 }
 
 /// What the row offers: Auto (`None`) and then each installed editor, in the order of the table.
-fn choices(found: &[editor::Found]) -> Vec<Option<Editor>> {
+pub(super) fn choices(found: &[editor::Found]) -> Vec<Option<Editor>> {
     std::iter::once(None).chain(found.iter().map(|have| Some(have.editor))).collect()
 }
 
 /// Which of the choices is lit: the editor the config names when it is one of them, else Auto (the key left out, `auto`, a word that is no
 /// editor's, or an editor that is gone).
-fn lit_of(word: Option<&str>, choices: &[Option<Editor>]) -> usize {
+pub(super) fn lit_of(word: Option<&str>, choices: &[Option<Editor>]) -> usize {
     match editor::word_of(word) {
         Word::Named(named) => choices.iter().position(|choice| *choice == Some(named)).unwrap_or(0),
         Word::Auto | Word::Other => 0,
@@ -108,7 +108,7 @@ fn label_of(choice: Option<Editor>) -> &'static str {
     choice.map_or("Auto", Editor::name)
 }
 
-fn word_of_choice(choice: Option<Editor>) -> String {
+pub(super) fn word_of_choice(choice: Option<Editor>) -> String {
     choice.map_or(editor::AUTO, Editor::word).to_string()
 }
 
@@ -146,7 +146,7 @@ impl SettingsView {
             editor::Environment::Is(editor, name) => Some((editor, name)),
             _ => None,
         };
-        editor::Ask { word: self.config.editor.as_deref(), last: self.last_editor, env }
+        editor::Ask { word: self.config.editor.as_deref(), last: self.last_editor, env, ..editor::Ask::default() }
     }
 
     /// The editor that a door started last, as the window knows it.

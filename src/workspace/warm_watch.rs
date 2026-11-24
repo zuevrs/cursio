@@ -206,10 +206,10 @@ fn touch(hasher: &mut impl std::hash::Hasher, path: &Path) {
     seen.hash(hasher);
 }
 
-/// What the adapter of `product`, the agent's own program, its sign-in and the tools that a Thread is given are, as one number: a holder whose number is no
-/// longer the one it was started with is let go of (`Why::Changed`). Only the existence, the size and the time of a file are read, and whether a variable is
-/// set: nothing of a session, and nothing a sign-in keeps.
-pub(super) fn stamp_of(product: Product, agent: &[String], tools: &str) -> u64 {
+/// What the adapter of `product`, the agent's own program, its sign-in (the account the agent works on in `folder`, where the project of that folder has one of its own) and the tools that a Thread
+/// is given are, as one number: a holder whose number is no longer the one it was started with is let go of (`Why::Changed`). Only the existence, the size and the time of a file are read, and whether
+/// a variable is set: nothing of a session, and nothing a sign-in keeps.
+pub(super) fn stamp_of(product: Product, agent: &[String], tools: &str, folder: &Path) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     tools.hash(&mut hasher);
@@ -239,7 +239,7 @@ pub(super) fn stamp_of(product: Product, agent: &[String], tools: &str) -> u64 {
     for name in signed_in.vars {
         std::env::var_os(name).is_some_and(|value| !value.is_empty()).hash(&mut hasher);
     }
-    crate::accounts::active_env_in(&crate::accounts::accounts_dir(), product, 0).hash(&mut hasher);
+    crate::accounts::active_env_for_in(&crate::accounts::accounts_dir(), product, Some(folder), 0).hash(&mut hasher);
     hasher.finish()
 }
 
@@ -344,7 +344,7 @@ impl Workspace {
             .iter()
             .map(|slot| {
                 let tools = self.tools_for_line(Some(&slot.folder), &slot.line);
-                (slot.product, slot.folder.clone(), stamp_of(slot.product, &agent_words(&slot.line), tools.word()))
+                (slot.product, slot.folder.clone(), stamp_of(slot.product, &agent_words(&slot.line), tools.word(), &slot.folder))
             })
             .collect();
         let held: Vec<Held> = self
@@ -478,7 +478,7 @@ impl Workspace {
             self.warm.cool(product, now);
             return;
         };
-        let stamp = stamp_of(product, &agent, tools.word());
+        let stamp = stamp_of(product, &agent, tools.word(), &folder);
         let Ok(child) = spawn_holder(&args, &folder) else {
             self.warm.cool(product, now);
             return;
@@ -556,7 +556,7 @@ impl Warm {
             line: line.to_string(),
             began,
             ready,
-            stamp: stamp_of(product, &agent_words(line), crate::config::Config::default().chat_tools().word()),
+            stamp: stamp_of(product, &agent_words(line), crate::config::Config::default().chat_tools().word(), folder),
             socket: socket.to_path_buf(),
             child: None,
         });

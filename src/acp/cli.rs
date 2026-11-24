@@ -476,9 +476,10 @@ pub(super) fn account_product(command: &[String], own: &dyn Fn(&str) -> bool) ->
     (!own(var)).then_some(product)
 }
 
-/// What the environment of an agent is given for its account: the variable, and the folder of the profile in use under `base`.
-fn account_env_in(base: &Path, command: &[String], own: &dyn Fn(&str) -> bool) -> Option<(&'static str, PathBuf)> {
-    crate::accounts::active_env_in(base, account_product(command, own)?, 0)
+/// What the environment of an agent is given for its account: the variable, and the folder of the profile that the agent works on under `base`: the account of the project that `folder` (where the
+/// agent starts) is in, where that project has one of its own, and the one in use everywhere else.
+fn account_env_in(base: &Path, command: &[String], own: &dyn Fn(&str) -> bool, folder: &Path) -> Option<(&'static str, PathBuf)> {
+    crate::accounts::active_env_for_in(base, account_product(command, own)?, Some(folder), 0)
 }
 
 /// `cursio acp`.
@@ -769,7 +770,7 @@ pub(super) fn agent_command(start: &Start) -> Built {
     }
     // The account in use is put in the environment of the agent, once, here: what the person set in theirs is theirs. What was put is kept for
     // the engine, which looks at the store when a turn begins and begins the agent again when the account in use is not this one.
-    let account = account_env_in(accounts, command, own).map(|(var, dir)| {
+    let account = account_env_in(accounts, command, own, cwd).map(|(var, dir)| {
         cmd.env(var, &dir);
         dir
     });
@@ -1587,6 +1588,8 @@ fn run(mut options: Options) -> i32 {
     let own_env = |name: &str| std::env::var_os(name).is_some();
     if let Some(product) = account_product(&configured, &own_env) {
         engine.watch_account(accounts.clone(), product, agent.as_ref().and_then(|agent| agent.account.clone()));
+        // The account is the one of the project that the folder is in, where that project has one of its own: it is asked about with the folder (`Engine::account_moved`).
+        engine.watches_folder(cwd.clone());
     }
     // A turn that fails in a way that may pass is sent again by itself (`engine/retry.rs`); `CURSIO_RETRY_WAIT_MS` is for the tests that
     // watch it (a number of milliseconds for each wait, or `hold` to keep the first wait for a picture).
@@ -2572,17 +2575,17 @@ mod tests {
         // b79: the test calls the function that `start_agent_in` calls (it was a copy of its lines, and `now` is not asked of the store any more).
         let claude_cmd = words(&["claude-agent-acp"]);
         assert_eq!(
-            account_env_in(&base, &claude_cmd, &|_| false),
+            account_env_in(&base, &claude_cmd, &|_| false, &base),
             Some(("CLAUDE_CONFIG_DIR", base.join("claude").join("work")))
         );
         assert_eq!(
-            account_env_in(&base, &claude_cmd, &|name| name == "CLAUDE_CONFIG_DIR"),
+            account_env_in(&base, &claude_cmd, &|name| name == "CLAUDE_CONFIG_DIR", &base),
             None
         );
 
         let omp_cmd = words(&["omp", "--mode", "rpc"]);
         assert_eq!(
-            account_env_in(&base, &omp_cmd, &|_| false),
+            account_env_in(&base, &omp_cmd, &|_| false, &base),
             Some(("PI_CODING_AGENT_DIR", base.join("omp").join("team")))
         );
 

@@ -18,6 +18,10 @@
 //! helper never starts with more power than its Manager, `server_power.rs`). Raising it is the general step: the same switch, in All
 //! projects. A value above the general one in the file is not applied, and is told.
 //!
+//! WHAT A PERSON SAYS OF A PROJECT is in the same table but is not on that list: `name`, `logo` and `removed` (`ABOUT`) are facts about the project (what it is called where it is drawn, the mark before that name,
+//! and whether Cursio leaves it out of its lists), not settings that hold over a general one, so a project has them or has not, and there is nothing for them to differ from. They belong to the one
+//! folder whose table says them and to none of the folders under it (`Config::project_label`); a key that is wrong is told, left out, and left in the file, as any other.
+//!
 //! WHICH FOLDER. A pane's folder is in the project whose table is of the DEEPEST folder that is the pane's folder, one of the folders
 //! above it, or one of those of the project it is a copy of (a linked worktree is its main project's: `projects::main_project_of`). Two
 //! spellings are one folder when the disk says so: its own identity (device and inode) is what is compared, which is the same through a
@@ -195,6 +199,40 @@ pub fn lowered(asked: ChatTools, general: ChatTools) -> ChatTools {
     if above_general(asked, general) { general } else { asked }
 }
 
+/// The most letters of a project's name that are drawn: a longer one is cut at the last whole letter (`graphemes::head`).
+pub const NAME_MOST: usize = 40;
+
+/// The most letters of a project's logo: one picture (a family of emoji is seven letters) or a few letters of text. A longer one is cut as a name is.
+pub const LOGO_MOST: usize = 8;
+
+/// What a person says of a project besides the settings that may differ, and why a project may say each. They are not on `ALLOWED`: nothing is general for them to differ from. Only the test that
+/// pins the list reads it.
+#[cfg(test)]
+pub const ABOUT: [(&str, &str); 3] = [
+    ("name", "what the project is called wherever Cursio draws it, where the name of its folder is not what the person calls it"),
+    ("logo", "a mark that stands before the name wherever it is drawn: one picture or a few letters that tell the project apart at a glance"),
+    ("removed", "whether Cursio leaves the project out of its lists: the folder and its Worktrees stay on the disk, and its name and logo are kept for the day it is put back"),
+];
+
+/// What a project's table says of the project itself: its name, its logo, and whether it is taken out of the lists. Left out, a project is drawn by the name of its folder, with no logo, and is listed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct About {
+    pub name: Option<String>,
+    pub logo: Option<String>,
+    pub removed: bool,
+}
+
+/// A word of a project's table that is text on one line: without the spaces round it, cut at `most` letters (to the last whole one), and none where it is blank, has a line break or another
+/// control character in it, or is no text.
+fn text_of(value: &toml::Value, most: usize) -> Option<String> {
+    let text = value.as_str()?.trim();
+    if text.is_empty() || text.contains(char::is_control) {
+        return None;
+    }
+    let cut = crate::graphemes::head(text, most).trim_end();
+    (!cut.is_empty()).then(|| cut.to_string())
+}
+
 /// What one project's table says of the notifications, key by key.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Notify {
@@ -212,6 +250,7 @@ pub struct Table {
     chat_tools: Option<ChatTools>,
     checkpoints: Option<bool>,
     notifications: Notify,
+    about: About,
 }
 
 impl Table {
@@ -233,6 +272,18 @@ impl Table {
                     None => problems.push(format!("{label}.checkpoints is not true or false: the general one is used")),
                 },
                 "notifications" => kept.read_notifications(label, value, problems),
+                "name" => match text_of(value, NAME_MOST) {
+                    Some(name) => kept.about.name = Some(name),
+                    None => problems.push(format!("{label}.name is not a name (words on one line): the name of the folder is used")),
+                },
+                "logo" => match text_of(value, LOGO_MOST) {
+                    Some(logo) => kept.about.logo = Some(logo),
+                    None => problems.push(format!("{label}.logo is not a logo (one picture or a few letters on one line): none is drawn")),
+                },
+                "removed" => match value.as_bool() {
+                    Some(gone) => kept.about.removed = gone,
+                    None => problems.push(format!("{label}.removed is not true or false: the project stays in the lists")),
+                },
                 other => problems.push(format!("{label}.{other} is not a setting that a project can change ({}): ignored, and left in the file", what_may_differ())),
             }
         }
@@ -394,6 +445,16 @@ impl Projects {
         self.entries.iter().map(|entry| entry.key.as_str())
     }
 
+    /// The table that is of exactly this folder, and of none above it or of the project it is a copy of: what a person says OF a project (`About`) is of that project alone. The words of the
+    /// folder are compared as the file wrote it cleaned, with no look at the disk.
+    fn entry_of(&self, folder: &Path) -> Option<&Entry> {
+        if self.entries.is_empty() {
+            return None;
+        }
+        let folder = cleaned(folder);
+        self.entries.iter().find(|entry| crate::os_fs::same_place(&entry.folder, &folder))
+    }
+
     /// The table that holds for `dir` (see the head of this file for which). `home` is what `~` stands for where the project is looked for.
     fn entry_for(&self, dir: &Path, home: Option<&Path>) -> Option<&Entry> {
         if self.entries.is_empty() || !dir.is_absolute() {
@@ -541,6 +602,49 @@ impl Config {
     /// general number or a project's own, whichever is less (0 is Off). How often the window looks for such agents is set by it.
     pub fn agent_idle_anywhere(&self) -> u64 {
         shortest(self.notifications.agent_idle, self.projects.entries.iter().map(|entry| entry.table.notifications.agent_idle))
+    }
+
+    /// What the file says of the project at `folder` itself (its own table; the folders under it are not it): nothing, for a project that has no table or says none of the three.
+    pub fn project_about(&self, folder: &Path) -> About {
+        self.projects.entry_of(folder).map(|entry| entry.table.about.clone()).unwrap_or_default()
+    }
+
+    /// What the project is called where it is drawn: the name that was given it, else the name of its folder (`projects::name_of`).
+    pub fn project_name(&self, folder: &Path) -> String {
+        self.projects.entry_of(folder).and_then(|entry| entry.table.about.name.clone()).unwrap_or_else(|| crate::projects::name_of(folder))
+    }
+
+    /// The logo that was given the project, if one was.
+    pub fn project_logo(&self, folder: &Path) -> Option<&str> {
+        self.projects.entry_of(folder)?.table.about.logo.as_deref()
+    }
+
+    /// The words that draw the project: its logo and a space before its name, or the name alone. A project that was given neither is its folder's name, as it always was.
+    pub fn project_label(&self, folder: &Path) -> String {
+        match self.project_logo(folder) {
+            Some(logo) => format!("{logo} {}", self.project_name(folder)),
+            None => self.project_name(folder),
+        }
+    }
+
+    /// Whether the project was taken out of the lists (`removed = true`).
+    pub fn project_removed(&self, folder: &Path) -> bool {
+        self.projects.entry_of(folder).is_some_and(|entry| entry.table.about.removed)
+    }
+
+    /// The folders that were taken out of the lists, in the order of the file.
+    pub fn projects_removed(&self) -> Vec<PathBuf> {
+        self.projects.entries.iter().filter(|entry| entry.table.about.removed).map(|entry| entry.folder.clone()).collect()
+    }
+
+    /// The folders that were given a name or a logo, in the order of the file.
+    pub fn projects_given_words(&self) -> Vec<PathBuf> {
+        self.projects.entries.iter().filter(|entry| entry.table.about.name.is_some() || entry.table.about.logo.is_some()).map(|entry| entry.folder.clone()).collect()
+    }
+
+    /// The folder as the file wrote it in the header of the table of that project, if it has one: what a change to its table is written under, so that a project is never given a second table.
+    pub fn project_table_key(&self, folder: &Path) -> Option<&str> {
+        self.projects.entry_of(folder).map(|entry| entry.key.as_str())
     }
 }
 

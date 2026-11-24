@@ -1557,6 +1557,8 @@ impl Shell {
         };
         // The project the front tab is in, for the pages with a setting that a project may say for itself (`This project`).
         let front = self.workspace().and_then(|workspace| workspace.read(cx).front_project());
+        // The projects the window lists, for the fold `Your projects` of the Projects page: a name and a logo for each.
+        let known = local.read(cx).known_projects();
         // The Thread in front, for the page of its agent: its rows say what the Thread uses beside what the agent's file says.
         let thread = self.workspace().and_then(|workspace| workspace.read(cx).front_thread(cx));
         // Where the Subscriptions page reads what the agents used from: the projects of the window in front, here or on its Computer.
@@ -1569,6 +1571,7 @@ impl Shell {
             view.set_plugins(plugins, hosted, cx);
             view.set_plugin_progress(progress, cx);
             view.set_project(front, cx);
+            view.set_known_projects(known, window, cx);
             view.agent_page_thread(thread, cx);
             if let Some((source, month)) = subscriptions {
                 view.set_subscriptions(source, month, cx);
@@ -2037,9 +2040,12 @@ impl Shell {
                 (workspace.theme, workspace.theme_choice())
             };
             let trouble = self.problems();
+            // A project that was taken out, or put back, is in the list of the fold `Your projects` or is not.
+            let known = self.local().read(cx).known_projects();
             settings.update(cx, |settings, cx| {
                 settings.set_theme(theme, cx);
                 settings.show(&new, choice, cx);
+                settings.set_known_projects(known, window, cx);
                 settings.set_trouble(trouble, cx);
             });
         }

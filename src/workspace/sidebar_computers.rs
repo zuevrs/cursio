@@ -363,7 +363,7 @@ impl Workspace {
         let chosen = chip.is_remote() && crate::computer_looks::is_hidden(&self.config.computers_hidden, chip.name.as_ref());
         let unticked = chip.is_remote() && is_unticked(&self.config.computers_shown, chip.name.as_ref());
         let left_out = unticked || is_left_out(self.config.computers_only_online, chip.status, false, !rows.is_empty()) || is_chosen_out(chosen, false, !rows.is_empty()) || (filtering && sections.is_empty());
-        Far { afters: Self::sidebar_after_words(&rows), rows, sections, folded, away, veiled, reached, left_out, activity, with_model }
+        Far { afters: Self::sidebar_after_words(&rows, &crate::projects::name_of), rows, sections, folded, away, veiled, reached, left_out, activity, with_model }
     }
 
     /// The places of the keys down the list as it is drawn when another computer is open beside this one: the rows of each computer under its heading,

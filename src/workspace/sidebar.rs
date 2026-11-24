@@ -916,7 +916,7 @@ impl Workspace {
         force: Option<FoldSaid<'_>>,
     ) -> (Vec<model::Section>, usize) {
         // With the strip's scope on, the list that has its chip shows the tabs of that project only (`model::sections_in`): `narrowed` says this list has it.
-        let sections = model::sections_in(self.strip_scope.as_deref().filter(|_| narrowed), rows, self.sidebar.activity, &[]);
+        let sections = model::sections_named(self.strip_scope.as_deref().filter(|_| narrowed), rows, self.sidebar.activity, &[], &|root| self.config.project_label(root));
         // The projects in the order that the settings ask for (`project_order`), before the order of the eye: what stands alike there keeps this order.
         let sections = self.order_projects(rows, sections);
         let sort = self.list_sort_now();
@@ -1225,7 +1225,8 @@ impl Workspace {
     /// What each row of the sidebar says after its title when another row has that title: its folder or project (`tabs::place_after`),
     /// and when two rows of one title are in the same place (or have no place and run an agent), `· 2`, `· 3`… so the second row is
     /// told from the first.
-    fn sidebar_after_words(rows: &[Row]) -> Vec<Option<String>> {
+    /// `name` is what a project is called where it is drawn (`Config::project_label`); a list of another computer says its folders' own names.
+    fn sidebar_after_words(rows: &[Row], name: &dyn Fn(&Path) -> String) -> Vec<Option<String>> {
         let titles: Vec<&str> = rows.iter().map(|row| row.title.as_str()).collect();
         let twins = tabs::shared_names(&titles);
         let places: Vec<Option<String>> = rows
@@ -1235,7 +1236,7 @@ impl Workspace {
                 if !twins[ix] {
                     return None;
                 }
-                let project = row.project.as_deref().map(crate::projects::name_of);
+                let project = row.project.as_deref().map(name);
                 tabs::place_after(&row.title, row.folder.as_deref(), project.as_deref())
             })
             .collect();
@@ -2014,7 +2015,7 @@ impl Workspace {
                 ranks
             });
             // Which tabs have a name that another has: those say where they are.
-            let afters = Self::sidebar_after_words(&rows);
+            let afters = Self::sidebar_after_words(&rows, &|root| self.config.project_label(root));
             let (count, front) = {
                 let machines = self.machines.read(cx);
                 (machines.chips.len(), machines.active)
@@ -3240,7 +3241,7 @@ impl Workspace {
         }
         // The last group of the list: closed or open, how many rows it has, and which of them the keyboard has picked.
         out.push_str(&self.describe_earlier(cx));
-        let afters = Self::sidebar_after_words(&rows);
+        let afters = Self::sidebar_after_words(&rows, &|root| self.config.project_label(root));
         let machines = self.machines.read(cx);
         let (sections, front_away) = self.sidebar_sections_counted(&rows, self.list_narrowed_now(), cx);
         for (ix, chip) in machines.chips.iter().enumerate() {

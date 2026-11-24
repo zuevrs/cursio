@@ -76,7 +76,7 @@ impl SettingsView {
     pub(super) fn project_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let theme = self.theme;
         let rows = self.root_rows(cx);
-        let found = roots_found_line(self.roots_found.as_deref(), !self.config.project_roots.is_empty());
+        let found = roots_found_line(self.roots_found.as_deref(), !self.config.project_roots.is_empty(), &|project| self.config.project_label(project));
         let chips = self.root_suggestions(cx);
         let any_chip = !chips.is_empty();
         let list = if rows.is_empty() {
@@ -133,6 +133,9 @@ impl SettingsView {
         items.extend(self.clean_items(cx));
         // And the two caps on the Worktrees of Tasks, which are off until a number is stepped to (b3715).
         items.extend(self.cap_items(cx));
+        // Which program opens each kind of file is a fold after those rows and not between them (a fold is a card of its own: in the middle of the rows it would leave the rows after it a card with no head): shut
+        // until a kind is named, and nothing above it moves.
+        items.extend(self.editor_kinds_items(cx));
         // The two commands of a Worktree stand after the rows of the Worktrees: they are what a person who has those wants next, and nothing above them moves.
         items.push(self.worktree_commands_card(window, cx));
         // What the branch of a new Task begins with belongs to the Worktrees above it, and is the last part of the page.
@@ -141,6 +144,8 @@ impl SettingsView {
             words: branch_prefix_row::BRANCH_WORDS,
             body: self.branch_prefix_block(window, cx).into_any_element(),
         });
+        // A name and a logo for a project, and the projects that were taken out of the list: the fold after the last part of the page, which nothing above it moves for.
+        items.extend(self.your_projects_items(window, cx));
         items
     }
 
@@ -154,8 +159,10 @@ impl SettingsView {
         ];
         rows.extend(self.clean_searchable());
         rows.extend(self.cap_searchable());
+        rows.extend(self.editor_kinds_searchable());
         rows.push((super::worktree_command_rows::COMMANDS_TITLE, String::new(), super::worktree_command_rows::COMMANDS_WORDS, None));
         rows.push((tr!(branch_prefix_row::BRANCH_TITLE), String::new(), branch_prefix_row::BRANCH_WORDS, None));
+        rows.push(self.your_projects_searchable());
         rows
     }
 
@@ -163,13 +170,15 @@ impl SettingsView {
     /// of the Worktrees rows (`clean_describe`).
     pub(super) fn projects_describe(&self) -> String {
         format!(
-            "  projects: {} [field: {}] [ssh line: {}]\n{}{}{}",
+            "  projects: {} [field: {}] [ssh line: {}]\n{}{}{}{}{}",
             what_it_is(),
             if self.roots_field_shown() { "shown" } else { "behind Type a path" },
             if self.config.machines.is_empty() { "none" } else { "shown" },
             self.clean_describe(),
             self.cap_describe(),
+            self.editor_kinds_describe(),
             self.worktree_commands_describe(),
+            self.your_projects_describe(),
         )
     }
 

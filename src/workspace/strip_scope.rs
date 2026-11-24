@@ -154,7 +154,8 @@ pub(super) fn plan(facts: &Facts, query: &str, typed: Option<PathBuf>) -> Vec<Li
     if facts.shows_all() && said(tr!("All projects")) {
         lines.push(Line::Row(Target::All));
     }
-    lines.extend(facts.listed.iter().filter(|listed| said(&listed.name)).map(|listed| Line::Row(Target::Project(listed.root.clone()))));
+    // A project that was given another name is still found by the name of its folder.
+    lines.extend(facts.listed.iter().filter(|listed| said(&listed.name) || said(&projects::name_of(&listed.root))).map(|listed| Line::Row(Target::Project(listed.root.clone()))));
     let mut doors: Vec<Target> = Vec::new();
     if facts.local && said(tr!("Open Folder\u{2026}")) {
         doors.push(Target::OpenFolder);
@@ -356,7 +357,7 @@ impl Workspace {
     /// What the chip says: the scope's project, or `All projects`.
     pub(super) fn scope_label(&self) -> String {
         match &self.strip_scope {
-            Some(root) => projects::name_of(root),
+            Some(root) => self.config.project_label(root),
             None => tr!("All projects").to_string(),
         }
     }
@@ -572,7 +573,7 @@ impl Workspace {
                 }
                 None => listed.push(Listed {
                     root: root.to_path_buf(),
-                    name: projects::name_of(root),
+                    name: self.config.project_label(root),
                     tabs: 1,
                     status,
                     locked: self.is_project_locked(root),

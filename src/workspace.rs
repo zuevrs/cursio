@@ -1392,6 +1392,18 @@ mod plugin_prompt;
 mod plugin_prompt_window_tests;
 // The cross of the line of tips under the field of the empty Thread: the setting is written off and the Threads are told (`chat_ui::tips`, b3395).
 mod tips;
+// Which program opens each kind of file: the editor that the config names for the kind of the file (`[editor_kinds]`, through `editor::Ask`), and the one editor for every other.
+#[cfg(all(test, feature = "offscreen"))]
+mod editor_kinds_tests;
+// The name and the logo of a project, wherever the window draws it (`[projects."/folder"]`, `Config::project_label`), and the lint that no place names a project by its folder without saying why.
+#[cfg(all(test, feature = "offscreen"))]
+mod project_name_tests;
+// A project taken out of the list (`removed` of `[projects."/folder"]`): in no list of the window, nothing on the disk touched, listed again where it was once it is put back, and put back by a folder that is opened on purpose.
+#[cfg(all(test, feature = "offscreen"))]
+mod project_remove_tests;
+// The account that a Thread goes on under after its limit: the one its folder is on, which is the project's where the project has one of its own (`accounts::use_for_project_in`).
+#[cfg(all(test, feature = "offscreen"))]
+mod limit_go_on_project_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -2701,7 +2713,7 @@ impl Workspace {
         }
         let project = self
             .tab_root_at(self.active)
-            .map(|root| projects::name_of(&root))
+            .map(|root| self.config.project_label(&root))
             .or_else(|| {
                 let name = self.sessions_project_name("");
                 (!name.is_empty() && name != projects::NO_PROJECT).then_some(name)

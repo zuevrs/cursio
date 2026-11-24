@@ -8,7 +8,7 @@ use crate::workspace::goto::{self, Given, Heard};
 use gpui_kit::TestAppContext;
 
 fn heard_of(list: &[sessions::Past]) -> Vec<Heard> {
-    list.iter().map(|past| Heard { past: past.clone(), project: "project".to_string() }).collect()
+    list.iter().map(|past| Heard { past: past.clone(), root: std::path::PathBuf::from("/work/project") }).collect()
 }
 
 #[test]
@@ -19,7 +19,7 @@ fn the_search_calls_a_session_by_its_name_and_says_archived_where_it_says_how_lo
         "rows-named" => Given { name: Some("Release notes".to_string()), archived: false, note: None },
         _ => Given::default(),
     };
-    let entries = goto::session_entries_of(&heard_of(&list), given, SystemTime::now());
+    let entries = goto::session_entries_of(&heard_of(&list), given, crate::projects::name_of, SystemTime::now());
     let titles: Vec<&str> = entries.iter().map(|entry| entry.title.as_str()).collect();
     assert_eq!(titles, ["Fix the loader", "Release notes", "Tune the build"], "the name the person gave, and the archived one last though it is the newest");
     let detail = |at: usize| entries[at].detail.clone().unwrap_or_default();

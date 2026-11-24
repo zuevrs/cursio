@@ -756,7 +756,9 @@ impl Workspace {
         // What the environment names that is none of the editors of the table (`nvim`) is left to what it did before; one that is (`code`) is Auto's
         // to take (`editor::auto`).
         let other = matches!(crate::editor::environment(), crate::editor::Environment::Other);
-        far || crate::editor::wants_door(self.config.editor.as_deref(), other, &crate::editor::found())
+        // A file whose kind has an editor of its own (`[editor_kinds]`) goes through the doors when that editor is installed, whatever the one editor's word is.
+        let path = self.files.card.preview.as_ref().map(|preview| preview.path.as_path());
+        far || crate::editor::wants_door_for(&self.editor_ask_for(path), other, &crate::editor::found())
     }
 
     /// Which editor is meant for a file of this Mac, from the config and the environment as they are now (`editing`).
@@ -1291,7 +1293,7 @@ impl Workspace {
     fn preview_editor_button(&self, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let id = "preview-open-editor";
-        let words = if self.preview_uses_door() { self.editor_door_words() } else { None };
+        let words = if self.preview_uses_door() { self.editor_door_words(self.files.card.preview.as_ref().map(|preview| preview.path.as_path())) } else { None };
         let (title, hint) = match words {
             Some((_, title, hint)) => (title, hint),
             None => (

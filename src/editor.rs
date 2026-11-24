@@ -573,6 +573,26 @@ pub struct Ask<'a> {
     pub last: Option<Editor>,
     /// What `$VISUAL` or `$EDITOR` name, when that is an editor of the table (`environment`).
     pub env: Option<(Editor, &'static str)>,
+    /// The kind of the file that is to be opened (`FileKind::of`): none for a folder and for a file that is of none of the kinds, and for a door that opens no file.
+    pub kind: Option<FileKind>,
+    /// The config's `[editor_kinds]` as it was read: the editor that each kind opens in. Left out, every file opens in the one editor, as every file did.
+    pub kinds: Option<&'a crate::config::EditorKinds>,
+}
+
+impl<'a> Ask<'a> {
+    /// The word of the editor that the config names for the kind of the file, when it names one.
+    fn kind_word(&self) -> Option<&'a str> {
+        self.kinds.zip(self.kind).and_then(|(kinds, kind)| kind.word_in(kinds))
+    }
+
+    /// The editor of the table that the config names for the kind of the file and that is installed: the file's own editor. An editor that is not installed, and a word that is
+    /// no editor of the table, name none: the file opens in the one editor.
+    fn kind_editor<'f>(&self, found: &'f [Found]) -> Option<&'f Found> {
+        match word_of(self.kind_word()) {
+            Word::Named(editor) => found.iter().find(|have| have.editor == editor),
+            Word::Auto | Word::Other => None,
+        }
+    }
 }
 
 /// An ask that says only the config's word: Auto then has neither a last editor nor an environment to go by.
@@ -624,10 +644,11 @@ pub fn choose<'a>(which: Which, ask: impl Into<Ask<'a>>, found: &[Found]) -> Cho
     match which {
         Which::Is(editor) => have(editor).map_or(Chosen::Absent(editor), |have| Chosen::Is(have.clone())),
         Which::Chosen => {
-            let named = match word_of(ask.word) {
+            // The editor that the config names for the kind of the file comes first; every other file, and a kind whose editor is not here, go to the one editor.
+            let named = ask.kind_editor(found).or_else(|| match word_of(ask.word) {
                 Word::Named(editor) => have(editor),
                 Word::Auto | Word::Other => None,
-            };
+            });
             match named {
                 Some(have) => Chosen::Is(have.clone()),
                 None => auto(&ask, found).map_or(Chosen::Nobody, |(have, _)| Chosen::Is(have)),
@@ -645,6 +666,12 @@ pub fn wants_door(word: Option<&str>, env_names_another: bool, found: &[Found]) 
         Word::Other => false,
         Word::Auto => !env_names_another && !found.is_empty(),
     }
+}
+
+/// `wants_door` for the file that `ask` is about: a file whose kind names an editor of the table that is installed goes through the doors, whatever the one editor's word is
+/// (an app of the Mac, a program of a terminal); every other file is as `wants_door` says of the config's word.
+pub fn wants_door_for(ask: &Ask, env_names_another: bool, found: &[Found]) -> bool {
+    ask.kind_editor(found).is_some() || wants_door(ask.word, env_names_another, found)
 }
 
 /// Whether the palette lists a command of `which`: an installed editor's own, or the chosen one when something is installed.
@@ -687,7 +714,7 @@ pub fn plan<'a>(which: Which, ask: impl Into<Ask<'a>>, found: &[Found], place: &
     // For a folder of another computer Auto goes by the editors that can open one: the one that was opened last may be a Sublime that cannot.
     // An editor the config names, and is there, is the person's word and stands.
     let capable: Vec<Found> = found.iter().filter(|have| have.editor.opens_remote()).cloned().collect();
-    let named_and_there = matches!(word_of(ask.word), Word::Named(named) if found.iter().any(|have| have.editor == named));
+    let named_and_there = ask.kind_editor(found).is_some() || matches!(word_of(ask.word), Word::Named(named) if found.iter().any(|have| have.editor == named));
     let found = if place.there.is_some() && matches!(which, Which::Chosen) && !named_and_there && !capable.is_empty() { &capable[..] } else { found };
     let have = match choose(which, ask, found) {
         Chosen::Is(have) => have,
@@ -842,6 +869,11 @@ mod find_tests;
 mod language_tests;
 #[cfg(test)]
 mod table_tests;
+// The kinds of file that an editor can be named for (`[editor_kinds]`).
+mod kinds;
+pub use kinds::FileKind;
+#[cfg(test)]
+mod kinds_tests;
 
 #[cfg(test)]
 mod tests {

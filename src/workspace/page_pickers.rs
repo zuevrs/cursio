@@ -315,7 +315,12 @@ impl Workspace {
         }
         let local = self.machine.is_none();
         let home = if local { crate::procinfo::home() } else { self.projects.far_home.clone() };
-        let recent = if local { projects::listed(self.projects.recents.list(), &[]) } else { self.projects.recents.list().to_vec() };
+        // The projects that were taken out of the list (`removed`, Settings, Projects) are not among the folders it offers.
+        let recent: Vec<PathBuf> = if local {
+            projects::listed(self.projects.recents.list(), &[]).into_iter().filter(|root| !self.config.project_removed(root)).collect()
+        } else {
+            self.projects.recents.list().to_vec()
+        };
         let current = match pane {
             Some(id) => self.folder_of_pane(id, cx),
             None => super::start_directory(),

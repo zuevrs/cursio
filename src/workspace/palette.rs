@@ -324,7 +324,7 @@ impl Workspace {
             let folder = match (tint, roots[index]) {
                 _ if browser => Some(self.browser_page_url().to_string()).filter(|url| !url.is_empty()),
                 (Some(_), Some(root)) => {
-                    let name = projects::name_of(root);
+                    let name = self.config.project_label(root);
                     let inside = terminal
                         .cwd
                         .as_deref()
@@ -374,6 +374,8 @@ impl Workspace {
                 entry = entry.copying(&cwd.to_string_lossy());
             }
             if let Some(root) = roots[index] {
+                // Found by the name that was given to its project, and by its folder's name too: either is what a person looks for.
+                words.push(self.config.project_label(root));
                 words.push(projects::name_of(root));
             }
             if !browser {
@@ -437,7 +439,7 @@ impl Workspace {
                 self.editor_command_entry(command, entry, editors)
             }
             // The editor is this Mac's whatever computer the pane is on, so the row does not say "on devbox"; it says which editor.
-            Command::OpenScrollbackInEditor => self.chosen_editor_shown(entry, editors),
+            Command::OpenScrollbackInEditor => self.chosen_editor_shown(entry, editors, None),
             Command::Files if self.files.open => entry.showing(Show::On),
             Command::ToggleGlass if self.look.glass => while_on(command, entry).showing(Show::On),
             Command::ToggleSecureKeyboardEntry if self.config.secure_keyboard_entry => while_on(command, entry).showing(Show::On),

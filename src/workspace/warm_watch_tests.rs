@@ -99,10 +99,11 @@ fn the_line_a_holder_was_started_for_has_no_session_no_old_taking_and_the_tools_
 #[test]
 fn what_an_adapter_was_started_against_changes_with_the_tools_and_the_agent_and_with_nothing_that_is_read_of_a_session() {
     let agent = words(&["npx", "-y", "@agentclientprotocol/claude-agent-acp@0.99.0"]);
-    let base = stamp_of(Product::Claude, &agent, "none");
-    assert_eq!(base, stamp_of(Product::Claude, &agent, "none"), "the same facts, the same number");
-    assert_ne!(base, stamp_of(Product::Claude, &agent, "read"), "the tools a Thread is given");
-    assert_ne!(base, stamp_of(Product::OpenCode, &words(&["opencode", "acp"]), "none"), "another agent");
+    let here = std::env::temp_dir();
+    let base = stamp_of(Product::Claude, &agent, "none", &here);
+    assert_eq!(base, stamp_of(Product::Claude, &agent, "none", &here), "the same facts, the same number");
+    assert_ne!(base, stamp_of(Product::Claude, &agent, "read", &here), "the tools a Thread is given");
+    assert_ne!(base, stamp_of(Product::OpenCode, &words(&["opencode", "acp"]), "none", &here), "another agent");
 }
 
 // ---- the look

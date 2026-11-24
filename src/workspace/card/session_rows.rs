@@ -1795,7 +1795,7 @@ impl Workspace {
         let under = (self.session_quiet_room() > 0.0 && !naming)
             .then(|| {
                 let branch = if show.has(Piece::Branch) { self.session_branch(&item.cwd) } else { None };
-                let pieces = quiet_pieces(show, &projects::name_of(&item.cwd), branch.as_deref(), &item.agent, model_words.is_some());
+                let pieces = quiet_pieces(show, &self.config.project_label(&item.cwd), branch.as_deref(), &item.agent, model_words.is_some());
                 quiet_line(&pieces, model_words.as_deref())
             })
             .flatten();
@@ -1808,7 +1808,7 @@ impl Workspace {
         let copy = if self.session_all() { None } else { self.copy_name_of(&item.cwd) };
         // The end of the row (b3720): the state of the pull request of the branch it ran on, then where, then when: `Open · fix-loader · 3m`. Each is said only where its switch is
         // on (`Show`). In the list of every folder the folder has the place of the time, as it always had, unless its switch puts the folder under the title.
-        let folder = projects::name_of(&item.cwd);
+        let folder = self.config.project_label(&item.cwd);
         let (place, when) = if self.session_all() && !show.has(Piece::Folder) { (Some(folder.as_str()), "") } else { (copy.as_deref(), when.as_str()) };
         let meta = session_show::end_words(show, item.pr.map(session_prs::state_word).map(|word| tr!(word)), place, when);
         // What a click does: from the file, the agent's own screen; from an agent's answer, a Thread (or the agent's own screen, where it has
@@ -2526,7 +2526,7 @@ impl Workspace {
             // The pieces of the quiet line that the person switched on (b3720), said only where one is on, so that every other report is what it was.
             let subtitle = if show.subtitle() {
                 let branch = if show.has(Piece::Branch) { self.session_branch(&item.cwd) } else { None };
-                let pieces = quiet_pieces(show, &projects::name_of(&item.cwd), branch.as_deref(), &item.agent, self.config.list_rows.shows_model());
+                let pieces = quiet_pieces(show, &self.config.project_label(&item.cwd), branch.as_deref(), &item.agent, self.config.list_rows.shows_model());
                 if pieces.is_empty() { String::new() } else { format!(" [{}: {}]", session_show::DUMP_SUBTITLE, pieces.join(session_show::SEP)) }
             } else {
                 String::new()
@@ -2542,7 +2542,7 @@ impl Workspace {
                 if mark.is_some_and(|mark| mark.name.is_some()) { "named " } else { "" },
                 tabs::first_non_empty([self.session_given(&item.key).as_deref(), Some(item.title.as_str())], &item.agent),
                 item.agent,
-                projects::name_of(&item.cwd),
+                self.config.project_label(&item.cwd),
             ));
         }
     }

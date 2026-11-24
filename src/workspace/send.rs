@@ -88,7 +88,7 @@ impl Workspace {
     pub fn quick_project(&self, cx: &gpui_kit::App) -> Option<String> {
         let folder = self.current_directory(cx)?;
         let root = projects::find(&folder, crate::procinfo::home().as_deref()).map_or(folder, |found| found.root);
-        Some(projects::name_of(&root))
+        Some(self.config.project_label(&root))
     }
 
     /// Says words to the agent of a pane and brings nothing forward. A conversation takes them as a message of its own (an agent at work

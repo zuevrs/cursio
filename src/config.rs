@@ -4860,6 +4860,10 @@ pub struct Config {
     /// A named editor that is not installed is Auto's, and the file is left as it is. What else the head of a file takes is still taken: the name of an
     /// app of the Mac (`BBEdit`), or a program of a terminal (`nvim`), which runs in a tab; then `$VISUAL`, `$EDITOR`, and the app the Mac has for the file.
     pub editor: Option<String>,
+    /// The editor that a kind of file opens in, over the one above: `[editor_kinds]` with a key for each kind (`rust`, `python`, `script`, `go`, `jvm`, `swift`, `c`, `markdown`) and the word of an
+    /// editor as `editor` has it. A kind that the table does not name, a folder, and a file that is of none of the kinds open in `editor`, as every file did; a kind whose editor is not installed
+    /// opens in `editor` too. Settings, Projects has the fold `Editor for a kind of file`.
+    pub editor_kinds: EditorKinds,
     /// Runs that start by themselves, one `[[schedule]]` each; the session server keeps them.
     #[serde(rename = "schedule")]
     pub schedules: Schedules,
@@ -5499,6 +5503,7 @@ impl Default for Config {
             worktree_max_gb: 0,
             task_worktree: TaskWorktree::default(),
             editor: None,
+            editor_kinds: EditorKinds::default(),
             schedules: Schedules::default(),
             services: Services::default(),
             next_waiting: String::new(),
@@ -6139,6 +6144,7 @@ impl Config {
         config.worktree_max_gb = config.worktree_max_gb.min(MOST_WORKTREE_GB);
         config.next_waiting = config.next_waiting.trim().to_string();
         config.editor = config.editor.take().map(|name| name.trim().to_string()).filter(|name| !name.is_empty());
+        config.editor_kinds.settled();
         // The blanks round the path of a chosen browser are not part of it, and one of only blanks is none.
         config.browser_path = config.browser_path.take().map(|path| path.trim().to_string()).filter(|path| !path.is_empty());
         // A machine needs a name to be told apart by and somewhere to go;
@@ -7571,6 +7577,14 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # of a file also takes an app of the Mac (by its name) or a program that runs in a terminal tab, as before.
 # editor = "zed"
 
+# The editor that a kind of file opens in, over the one above: a key for each of rust, python, script (JavaScript and
+# TypeScript), go, jvm (Java, Kotlin and Scala), swift, c (C and C++) and markdown, with a word as `editor` has it. A kind that is
+# left out, a folder and any other file open in the editor above, and so does a kind whose editor is not installed. Settings,
+# Projects has the fold "Editor for a kind of file".
+# [editor_kinds]
+# rust = "zed"
+# markdown = "vscode"
+
 # Your own agents, or a known one started differently. The command is typed
 # into a new shell, so aliases and version managers apply.
 #
@@ -7750,13 +7764,21 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # watch = false
 
 # A few settings can differ for one project (Settings, "This project", writes them here). The
-# folder is the project's, from the root or from ~. Only these keys may be said: default_chat_agent,
+# folder is the project's, from the root or from ~. Only these settings may differ: default_chat_agent,
 # the level of the tools of a Thread (chat_tools), the keeping of files at each turn (checkpoints),
 # and the notifications' enabled, bell, programs, finished_after and agent_idle. What a table
 # leaves out is the general setting. A project may turn the tools of its Threads down, never
 # above the general level. A file inside the project's folder is never read.
 # [projects."/Users/you/code/scratch"]
 # default_chat_agent = "Gemini CLI"
+# A project may also be called what you like (name), and have a mark before its name wherever it
+# is drawn (logo). Settings, Projects, "Your projects" writes them. What a table leaves out is the
+# folder's name and no logo. A project with removed set to true is taken out of Cursio's lists
+# and nothing else: its folder and its Worktrees stay on the disk, and Put back, in the same place
+# in Settings, takes the key out again.
+# name = "Scratch pad"
+# logo = "S"
+# removed = false
 # [projects."/Users/you/code/scratch".notifications]
 # bell = false
 "##;
@@ -11273,6 +11295,9 @@ pub use agent_start::card_of_line;
 #[cfg(test)]
 mod agent_start_tests;
 pub mod project;
+// The editor that a kind of file opens in, `[editor_kinds]` (Settings, Projects, `Editor for a kind of file`).
+mod editor_kinds;
+pub use editor_kinds::EditorKinds;
 
 #[cfg(test)]
 mod project_tests;
@@ -11750,3 +11775,11 @@ mod tab_words_keys_tests;
 // `show_tips` (his A1065, b3395): the quiet line of tips under the field of the empty Thread, on unless the file says `false`; the key, what Settings writes, the template and the reference.
 #[cfg(test)]
 mod show_tips_tests;
+
+// The table `[editor_kinds]` (pack_wv_set_rest_a, item 4): the editor that a kind of file opens in; the default, what the file's words give, a bad word, the pick, the template's line and the reference's row.
+#[cfg(test)]
+mod editor_kinds_tests;
+
+// What a person says OF a project (pack_wv_set_rest_a, items 2 and 3): its name, its logo, whether it is taken out of the lists; read, told when wrong, written and taken out again.
+#[cfg(test)]
+mod project_about_tests;

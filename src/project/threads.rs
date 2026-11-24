@@ -208,7 +208,7 @@ pub fn read_from(past: &[Past], root: &Path, own: Option<&str>, id: &str, tail: 
 /// The same, from what this computer's agents have: the Threads of the project at `root`. Refused where this computer's agents' folders
 /// are not known.
 pub fn read(root: &Path, own: Option<&str>, id: &str, tail: Option<usize>) -> Result<String, String> {
-    let Some(homes) = crate::sessions::Homes::here() else {
+    let Some(homes) = crate::sessions::Homes::here_for(Some(root)) else {
         return Err("Cursio does not know where this computer's agents keep their Threads".to_string());
     };
     let past = project_past(root, &homes, &crate::config::data_dir(), crate::sessions::wall_now());

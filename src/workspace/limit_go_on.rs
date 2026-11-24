@@ -25,7 +25,7 @@ use super::*;
 use crate::chat::ChatLog;
 use crate::config::LimitWait;
 use crate::vendors::power::{self, Level};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
 /// How many times one Thread goes on by itself in a day. A window of five hours resets five times a day at the most, so six is room for a
@@ -47,7 +47,7 @@ pub(crate) struct Plan {
     pub row: usize,
     /// How many Stops had been asked in the Thread (`ChatView::stops_pressed`).
     pub stops: u32,
-    /// The folder of the account that the agent used, none where it has none (`accounts::active_env`).
+    /// The folder of the account that the agent used, none where it has none (`account_of`: the project's account where its folder is in one that has one).
     pub account: Option<PathBuf>,
     /// What the Thread may do without asking when its stop was read: the reset goes on only with as much power as that or less (a mode that the
     /// person chose in between, or a restart of the agent with other words, never makes a message that nobody typed more powerful than the Thread was).
@@ -200,10 +200,11 @@ fn level_of(line: Option<&str>, log: Option<&ChatLog>) -> Level {
     }
 }
 
-/// The folder of the account that the agent of a Thread runs under now, none where the agent is none that has accounts or has not been given one.
-fn account_of(who: &str) -> Option<PathBuf> {
+/// The folder of the account that the agent of a Thread runs under now, none where the agent is none that has accounts or has not been given one: the account of the project that holds the folder
+/// the Thread works in, where the project has one of its own, and the one in use everywhere else.
+pub(super) fn account_of(who: &str, folder: Option<&Path>) -> Option<PathBuf> {
     let product = crate::accounts::product_for_command(&[], who)?;
-    crate::accounts::active_env(product).map(|(_, dir)| dir)
+    crate::accounts::active_env_for(product, folder).map(|(_, dir)| dir)
 }
 
 /// The time of day on this computer's clock at a moment, `22:05`. A picture and a script that run with a clock of their own say the same time
@@ -257,12 +258,14 @@ impl Workspace {
         let id = self.pane_of_thread(thread, cx)?;
         let pane = self.panes.get(&id)?;
         let chat = pane.chat.as_ref()?;
-        let log = pane.terminal.read(cx).chat()?;
+        let terminal = pane.terminal.read(cx);
+        let log = terminal.chat()?;
         if !limit_resume::stands_at(log, Some(row)) {
             return None;
         }
-        let level = level_of(pane.terminal.read(cx).chat_command(), Some(log));
-        Some(Plan { row, stops: chat.read(cx).stops_pressed(), account: account_of(&log.who), level })
+        let level = level_of(terminal.chat_command(), Some(log));
+        let folder = terminal.cwd.clone().or_else(|| log.folder());
+        Some(Plan { row, stops: chat.read(cx).stops_pressed(), account: account_of(&log.who, folder.as_deref()), level })
     }
 
     /// The limit of a Thread has reset and the person asked it to go on by itself: whether it did. It says `continue` as the person's own
@@ -284,7 +287,7 @@ impl Workspace {
                 plan,
                 standing: log.is_some_and(|log| limit_resume::stands_at(log, wait.row)),
                 stops_now: chat.read(cx).stops_pressed(),
-                account_now: log.and_then(|log| account_of(&log.who)),
+                account_now: log.and_then(|log| account_of(&log.who, terminal.cwd.clone().or_else(|| log.folder()).as_deref())),
                 drafting: !chat.read(cx).draft(cx).trim().is_empty(),
                 level: level_of(terminal.chat_command(), log),
                 goings_today,

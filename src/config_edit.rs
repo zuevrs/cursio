@@ -352,6 +352,9 @@ pub enum Pick {
     TellAgents(bool),
     /// The editor that "Open in Editor" means, by its word: `cursor`, `zed` or `vscode` (`editor`).
     Editor(String),
+    /// The editor that a kind of file opens in, by the key of the kind (`rust`, `markdown`, ...) and the word of the editor (`editor_kinds.KIND`). The word is as `Editor` has it, and Auto (or a blank)
+    /// takes the key out: the kind is then the one editor's again.
+    EditorKind(&'static str, String),
     /// Whether an agent may bring a tab to the front of the window (`agents_may_focus`).
     AgentsMayFocus(bool),
     /// Whether a zsh, bash or fish that Cursio starts is made to say where its prompts and commands are (`terminal.shell_integration`):
@@ -809,6 +812,22 @@ pub enum Pick {
     ShowWindowOnLaunch(bool),
     /// What the libraries under the window say that the window's log keeps (`log_level`, b3638): the level, written as its word.
     LogLevel(config::LogLevel),
+    /// The name that a project is drawn by, wherever it is drawn (`name` of its table `[projects."folder"]`, `config/project.rs`): the folder as the file writes that table, and the words; none, or
+    /// nothing but blanks, takes the key out and the project is its folder's name again.
+    ProjectName(String, Option<String>),
+    /// The mark that stands before the name of a project (`logo` of its table); none, or nothing but blanks, takes the key out.
+    ProjectLogo(String, Option<String>),
+    /// Whether a project is taken out of Cursio's lists (`removed` of its table): `false` takes the key out, and the project is listed again. Nothing on the disk is touched either way.
+    ProjectRemoved(String, bool),
+}
+
+/// What the name or the logo of a project writes: the words, trimmed, in the table of the project; no words, or nothing but blanks, take the key out (the project is then as it was
+/// before it was given any: its folder's name, and no logo).
+fn about_change(folder: &str, key: &'static str, words: Option<&str>) -> Vec<Change> {
+    match words.map(str::trim).filter(|words| !words.is_empty()) {
+        Some(words) => vec![Change::SetForProject { folder: folder.to_string(), table: "", key, value: Setting::Text(words.to_string()) }],
+        None => vec![Change::ResetForProject { folder: folder.to_string(), table: "", key }],
+    }
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -960,6 +979,8 @@ impl Pick {
             // Auto is the key left out: a file that never named an editor stays as it was, and one that did loses the line.
             Pick::Editor(word) if word.trim().is_empty() || word.trim().eq_ignore_ascii_case(crate::config::EDITOR_AUTO) => vec![Change::Unset { table: "", key: "editor" }],
             Pick::Editor(word) => one("", "editor", Setting::Text(word.clone())),
+            Pick::EditorKind(kind, word) if word.trim().is_empty() || word.trim().eq_ignore_ascii_case(crate::config::EDITOR_AUTO) => vec![Change::Unset { table: "editor_kinds", key: kind }],
+            Pick::EditorKind(kind, word) => one("editor_kinds", kind, Setting::Text(word.trim().to_string())),
             Pick::Dictation(on) => one("voice", "enabled", Setting::Bool(*on)),
             Pick::DictationMode(mode) => one(
                 "voice",
@@ -1351,6 +1372,10 @@ impl Pick {
             Pick::TrackpadGestures(on) => one("", "trackpad_gestures", Setting::Bool(*on)),
             Pick::ShowWindowOnLaunch(on) => one("", "show_window_on_launch", Setting::Bool(*on)),
             Pick::LogLevel(level) => one("", "log_level", Setting::Text(level.word().to_string())),
+            Pick::ProjectName(folder, words) => about_change(folder, "name", words.as_deref()),
+            Pick::ProjectLogo(folder, words) => about_change(folder, "logo", words.as_deref()),
+            Pick::ProjectRemoved(folder, true) => vec![Change::SetForProject { folder: folder.clone(), table: "", key: "removed", value: Setting::Bool(true) }],
+            Pick::ProjectRemoved(folder, false) => vec![Change::ResetForProject { folder: folder.clone(), table: "", key: "removed" }],
         }
     }
 

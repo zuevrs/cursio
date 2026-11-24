@@ -93,7 +93,8 @@ impl Workspace {
         if !limit_resume::stands_at(log, Some(row)) {
             return ResumeState::Unavailable;
         }
-        let (level, account, stops) = (level_of(terminal.chat_command(), Some(log)), account_of(&log.who), said.stops);
+        let folder = terminal.cwd.clone().or_else(|| log.folder());
+        let (level, account, stops) = (level_of(terminal.chat_command(), Some(log)), account_of(&log.who, folder.as_deref()), said.stops);
         let goings_today = self.limit_waits.go_on.goings_peek(thread, crate::limits::now());
         // What would hold the Thread if it were asked for this very moment: only what the person cannot undo by a press counts (its power, its account, the day's count), not
         // a draft or a Stop that came after.

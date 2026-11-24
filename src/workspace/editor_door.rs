@@ -34,22 +34,23 @@ impl Workspace {
         if command != Command::OpenInEditor {
             return entry;
         }
-        self.chosen_editor_shown(entry, found)
+        let subject = self.editor_subject();
+        self.chosen_editor_shown(entry, found, subject.as_ref().map(|(path, _)| path.as_path()))
     }
 
-    /// The row of a door that has no editor of its own, with the name of the editor it opens in at its right (`Zed`). A named
-    /// editor that is gone is Auto's now, so the row never says `not found`: `Absent` is only for a door that names its editor.
-    pub(super) fn chosen_editor_shown(&self, entry: Entry, found: &[editor::Found]) -> Entry {
-        match editor::choose(Which::Chosen, self.editor_ask(), found) {
+    /// The row of a door that has no editor of its own, with the name of the editor it opens in at its right (`Zed`): for the file at `path` when there is one, whose kind may have an
+    /// editor of its own (`[editor_kinds]`). A named editor that is gone is Auto's now, so the row never says `not found`: `Absent` is only for a door that names its editor.
+    pub(super) fn chosen_editor_shown(&self, entry: Entry, found: &[editor::Found], path: Option<&Path>) -> Entry {
+        match editor::choose(Which::Chosen, self.editor_ask_for(path), found) {
             Chosen::Is(have) => entry.showing(Show::Value(have.editor.name().to_string())),
             Chosen::Absent(_) | Chosen::Nobody => entry,
         }
     }
 
-    /// What the chosen editor's entry in a menu or a tip says here: the editor, its title ("Open in Zed", and "Open in Zed on
-    /// devbox" for a project of another computer) and the line under it. None when no editor can be meant.
-    pub(super) fn editor_door_words(&self) -> Option<(Editor, String, String)> {
-        let editor = match editor::choose(Which::Chosen, self.editor_ask(), &editor::found()) {
+    /// What the chosen editor's entry in a menu or a tip says here, for the file at `path` (the editor of its kind, where the config names one): the editor, its title ("Open in Zed", and
+    /// "Open in Zed on devbox" for a project of another computer) and the line under it. None when no editor can be meant.
+    pub(super) fn editor_door_words(&self, path: Option<&Path>) -> Option<(Editor, String, String)> {
+        let editor = match editor::choose(Which::Chosen, self.editor_ask_for(path), &editor::found()) {
             Chosen::Is(have) => have.editor,
             Chosen::Absent(_) | Chosen::Nobody => return None,
         };
@@ -80,7 +81,7 @@ impl Workspace {
             },
         };
         let place = Place { path, line, there };
-        match editor::started(which, self.editor_ask(), &editor::found(), &place) {
+        match editor::started(which, self.editor_ask_for(Some(&place.path)), &editor::found(), &place) {
             Ok(editor) => self.remember_editor(editor, cx),
             Err(said) => cx.emit(WorkspaceEvent::Tell(said)),
         }
@@ -89,11 +90,17 @@ impl Workspace {
     /// What decides which editor "the chosen one" is: the config's word, the editor a door started last, and the editor that `$VISUAL` or `$EDITOR`
     /// names (`editor::auto`).
     pub(super) fn editor_ask(&self) -> editor::Ask<'_> {
+        self.editor_ask_for(None)
+    }
+
+    /// `editor_ask` for the file at `path`: its kind (`editor::FileKind`) and the config's `[editor_kinds]` go with it, so that a file whose kind has an editor of its own opens there
+    /// and every other file, a folder and a door that opens no file (`None`) go to the one editor.
+    pub(super) fn editor_ask_for(&self, path: Option<&Path>) -> editor::Ask<'_> {
         let env = match editor::environment() {
             editor::Environment::Is(editor, name) => Some((editor, name)),
             _ => None,
         };
-        editor::Ask { word: self.config.editor.as_deref(), last: self.last_editor, env }
+        editor::Ask { word: self.config.editor.as_deref(), last: self.last_editor, env, kind: path.and_then(editor::FileKind::of), kinds: Some(&self.config.editor_kinds) }
     }
 
     /// The editor that a door started last: what Auto takes first, and what the settings say it is.

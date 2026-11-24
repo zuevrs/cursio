@@ -456,8 +456,19 @@ impl Engine {
     /// Notes the limit and rotates the account where that is asked. True when the account in use was switched to another.
     pub(super) fn note_rate_limit_in(&mut self, base: &Path, error_text: &str, out: &mut Vec<Out>) -> bool {
         let now = crate::limits::now();
-        let outcome = crate::accounts::product_for_command(&self.opts.command, &self.who)
-            .and_then(|product| crate::accounts::on_rate_limit_in(base, product, error_text, now));
+        let product = crate::accounts::product_for_command(&self.opts.command, &self.who);
+        // A project that works on an account of its own: the limit is that account's and nothing is rotated. The account in use did not run into it, and the project stays on the account it was given.
+        let of_project = product.and_then(|product| crate::accounts::note_limit_of_project_in(base, product, self.watched_folder(), error_text, now));
+        if let Some((account, not_saved)) = of_project {
+            let note = match not_saved {
+                Some(why) => format!("Rate limit reached on profile {account}; {}", crate::accounts::could_not_save(&why)),
+                None => format!("Rate limit reached on profile {account}; this project works on it and stays on it"),
+            };
+            let shown = self.look.yellow(&format!("  {note}"));
+            self.note(out, &shown);
+            return false;
+        }
+        let outcome = product.and_then(|product| crate::accounts::on_rate_limit_in(base, product, error_text, now));
         let rotated = outcome.as_ref().is_some_and(|outcome| outcome.auto_rotated);
         let note = outcome.map(|outcome| outcome.note()).unwrap_or_else(|| {
             "Rate limit reached on profile default; next ready profile: none (add one with `cursio account add`)".to_string()

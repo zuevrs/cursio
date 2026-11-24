@@ -434,7 +434,7 @@ impl SettingsView {
             }
         }
         all.truncate(PROJECT_CHIPS);
-        all.into_iter().map(|root| (projects::name_of(&root), projects::shown(&root, home.as_deref()))).collect()
+        all.into_iter().map(|root| (self.config.project_label(&root), projects::shown(&root, home.as_deref()))).collect()
     }
 
     /// Where: the projects that are known as chips, `Choose…`, and the folder as it is typed under them.

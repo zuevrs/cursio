@@ -554,7 +554,7 @@ impl Workspace {
         let given = self.session_given(&item.key);
         let title = tabs::first_non_empty([given.as_deref(), Some(item.title.as_str())], &item.agent);
         let home = crate::procinfo::home();
-        let folder_name = projects::name_of(&running.folder);
+        let folder_name = self.config.project_label(&running.folder);
         // The one fact of the chip: what the agent says it is doing, where it says, and the folder where it does not (the tip says both).
         let chip_words = running.doing.map_or_else(|| folder_name.clone(), |doing| doing.word().to_string());
         let chip_ink = if running.doing.is_some_and(Doing::asks) { theme.warn } else { theme.text_faint };
@@ -629,7 +629,7 @@ impl Workspace {
         }
         out.push_str(&format!("sessions running group: {}{}\n", list.len(), if self.files.card.running.folded { " (folded)" } else { "" }));
         for (ix, running) in list.iter().enumerate() {
-            let folder = projects::name_of(&running.folder);
+            let folder = self.config.project_label(&running.folder);
             let doing = running.doing.map_or_else(String::new, |doing| format!("{}, ", doing.word()));
             let line = format!(
                 "sessions running row {ix}: {} \"{}\" in {folder}, {doing}{} ({})\n",

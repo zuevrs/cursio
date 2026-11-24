@@ -848,7 +848,7 @@ impl Workspace {
         let id = tab.id;
         match self.tab_group(tab).map(Path::to_path_buf) {
             Some(root) => {
-                let name = projects::name_of(&root);
+                let name = self.config.project_label(&root);
                 self.set_kept_with(id, Some(root), cx);
                 self.say_here(format!("Kept with {name}: it stays among that project's tabs"), false, cx);
             }
@@ -954,7 +954,7 @@ impl Workspace {
             let pinned: Vec<bool> = self.tabs.iter().map(|tab| tab.pinned).collect();
             tabs::of_project(&groups, &pinned, &root).into_iter().map(|ix| self.tabs[ix].id).collect()
         };
-        let name = projects::name_of(&root);
+        let name = self.config.project_label(&root);
         if doomed.is_empty() {
             self.say_here(format!("The tabs of {name} are pinned: there is none to close"), true, cx);
             return;
