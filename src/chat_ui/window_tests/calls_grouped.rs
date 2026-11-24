@@ -101,7 +101,8 @@ fn the_line_says_its_new_count_in_place_and_no_row_comes_or_goes_while_the_calls
     cx.update_window(handle, |_, window, cx| {
         at_rest(window, cx);
         // The first call makes the run (the thought is the first row of it): the line stands where the thought stood.
-        assert_eq!(view.read(cx).runs_describe(cx), vec!["run 1: Explored 1 file".to_string()]);
+        // Mended to the new fact (b3958): the one file that the run read is said by its name, and counted once it is more than one.
+        assert_eq!(view.read(cx).runs_describe(cx), vec!["run 1: Explored file1.rs".to_string()]);
         // A second of frames lets the page and the line of the work settle: what is read from here on is what the calls do.
         let settled = a_second(window, cx).pop().expect("a frame");
         let line = line_place(&settled).expect("the line is drawn");

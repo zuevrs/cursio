@@ -1894,7 +1894,9 @@ pub(super) fn fold_words_of_run_in(
 
 /// `fold_words_of_run_in` in its parts (`activity::Phrase`: the action, the details, the stat and how long the calls took), for the line that sets each in its own
 /// ink. `batch_open` says that the batch that the run is of is still open (`batch_open`), and the verb that leads is the present one then (`Running 69 commands`): the
-/// words are the same and the verb turns to the past, in place, when the batch settles (b2489). `tell_took` puts how long the calls took after the stat (b2111).
+/// words are the same and the verb turns to the past, in place, when the batch settles (b2489). `tell_took` puts how long the calls took after the stat (b2111). The words of the
+/// tests count every file, as the places that have no room for a name do (`fold_phrase_of_run_as`).
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn fold_phrase_of_run(
     items: &[Item],
@@ -1904,6 +1906,23 @@ pub(super) fn fold_phrase_of_run(
     batch_open: bool,
     worked: Option<u64>,
     took_secs: Option<u64>,
+    child: impl Fn(usize) -> bool,
+) -> (activity::Phrase, u32) {
+    fold_phrase_of_run_as(items, ix, count, tell_took, batch_open, worked, took_secs, activity::Files::Counted, child)
+}
+
+/// `fold_phrase_of_run` for a Thread that has room for names: where `files` is `Named` a run that changed one file says it by its name (`Edited foo.rs`) and a run that began with
+/// one file that was read says that (`Explored foo.rs`); a run of more files counts them (b3958).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn fold_phrase_of_run_as(
+    items: &[Item],
+    ix: usize,
+    count: usize,
+    tell_took: bool,
+    batch_open: bool,
+    worked: Option<u64>,
+    took_secs: Option<u64>,
+    files: activity::Files,
     child: impl Fn(usize) -> bool,
 ) -> (activity::Phrase, u32) {
     let rest = items.get(ix..).unwrap_or(&[]);
@@ -1925,7 +1944,7 @@ pub(super) fn fold_phrase_of_run(
         }
         return (activity::fold_phrase(None, &tally, false), tally.failed);
     }
-    let phrase = activity::fold_phrase(None, &tally, batch_open);
+    let phrase = activity::fold_phrase_as(None, &tally, batch_open, files);
     if phrase.is_empty() {
         return (worked.map(|secs| activity::Phrase::said(worked_words(secs))).unwrap_or(phrase), tally.failed);
     }
@@ -1963,7 +1982,9 @@ impl ChatView {
         let at_work = run_at_work(&log.items, ix + count, working);
         let batch = batch_open(&log.items, ix + count, working, counted_out);
         let tell_took = self.calls == Calls::Grouped && !at_work;
-        let (phrase, failed) = fold_phrase_of_run(&log.items, ix, count, tell_took, batch && !settled, worked, Some(took.as_secs()), counted_out);
+        // A Thread that has room names the one file that a batch is about (`Edited foo.rs`, as Cursor's line does); a narrow one counts it (`Edited 1 file`), as every place without room for a name does (b3958).
+        let files = if self.narrow_class() == narrow::Class::Wide { activity::Files::Named } else { activity::Files::Counted };
+        let (phrase, failed) = fold_phrase_of_run_as(&log.items, ix, count, tell_took, batch && !settled, worked, Some(took.as_secs()), files, counted_out);
         (phrase, failed, at_work, batch)
     }
 }

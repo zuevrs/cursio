@@ -78,8 +78,9 @@ fn describe(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Vec<String> {
 fn the_line_of_a_batch_at_work_has_its_action_its_details_and_its_stat_in_one_row_from_the_edge_of_the_text(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, _terminal, view) = window(cx, first_batch(), 860.0);
-    // What the dump says of the run is the line as it settles: the same words in the past.
-    assert_eq!(describe(cx, &view), vec!["run 1: Edited 1 file, explored 1 file, ran 1 command +2 -1".to_string()]);
+    // What the dump says of the run is the line as it settles: the same words in the past. Mended to the new fact (b3958): the one file that was changed is said by its name; the
+    // one that was read after it is one of the things looked at, and is counted.
+    assert_eq!(describe(cx, &view), vec!["run 1: Edited lib.rs, explored 1 file, ran 1 command +2 -1".to_string()]);
     let found = boxes(cx, handle);
     let names: Vec<_> = found.keys().filter(|name| name.starts_with("chat-run")).collect();
     assert!(found.contains_key("chat-runverb-1") && found.contains_key("chat-runverb-1-at-work"), "the action of a batch that is open is swept, and says so: {names:?}");
@@ -116,7 +117,7 @@ fn the_action_turns_to_the_past_in_the_same_place_when_the_agent_says_something_
     // Mended to the new fact (the words of the line are 15, `THREAD_ROW`, where they were 14): `Editing` and `Edited` differ by 9 points at 15 (by 8 at 14), and the stat is that much to the left.
     assert!((stat.0 - plus.0).abs() <= 9.5, "and so does the stat, but for the width of the verb, which is a word longer or shorter than `Editing`: {plus:?} then {stat:?}");
     // The words that the dump gives are the same as they were.
-    assert_eq!(describe(cx, &view), vec!["run 1: Edited 1 file, explored 1 file, ran 1 command +2 -1".to_string()]);
+    assert_eq!(describe(cx, &view), vec!["run 1: Edited lib.rs, explored 1 file, ran 1 command +2 -1".to_string()]);
 }
 
 #[gpui_kit::test]

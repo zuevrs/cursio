@@ -62,7 +62,8 @@ fn a_run_whose_turn_time_is_told_says_what_was_done_and_the_failure_when_it_is_c
     assert!(!opened.contains_key(&format!("chat-tool-out-{FAILED}")), "a press on the line opens the run and no command in it");
 
     // The dump of the Thread says what the picture says (b2112, b2499): what was done, the note and the number of the calls that failed, shut and the same once the run is open.
-    let dumped = ["run 1: Explored 1 file, ran 3 commands \u{b7} last command failed | failed: 2"];
+    // Mended to the new fact (b3958): the Thread has room for a name, so the one file that the run began with is said by its name (`Explored lib.rs`), here and in the lines below; the words of the data keep the count.
+    let dumped = ["run 1: Explored lib.rs, ran 3 commands \u{b7} last command failed | failed: 2"];
     assert_eq!(dumped_shut, dumped, "the dump of the closed run says what was done, as the line does");
     assert_eq!(dumped_opened, dumped, "and the same words once the run is open");
 }
@@ -78,7 +79,7 @@ fn a_run_with_no_time_told_says_what_was_done_on_its_closed_line_as_on_its_opene
     assert!(!shut.contains_key(&format!("chat-tool-{FAILED}")) && opened.contains_key(&format!("chat-tool-{FAILED}")), "the press opened the run");
     assert!((opened[&note].0 - shut[&note].0).abs() < 1.5, "the same words, so the note stands where it stood: {:?} then {:?}", shut[&note], opened[&note]);
     assert_eq!(dumped_shut, dumped_opened, "the dump says the same words of the run shut and open, as the line does");
-    assert!(dumped_shut[0].starts_with(&format!("run {FIRST}: {}", words.0)), "{dumped_shut:?}");
+    assert!(dumped_shut[0].starts_with(&format!("run {FIRST}: Explored lib.rs, ran 3 commands")), "{dumped_shut:?}");
 }
 
 /// What the calls of the turn took, as the window saw them: the read 2 seconds, the build 3, and the two tests 4 and 5. A call is timed only when the window saw it at work,
@@ -103,12 +104,12 @@ fn the_line_of_a_grouped_run_says_how_long_its_calls_took_once_the_turn_is_over(
     super::effort_card_frames::bring_to_front(cx, handle);
     let bare = settled(cx, handle, &view, 900.0);
     let before = cx.update(|cx| view.read(cx).runs_describe(cx));
-    assert_eq!(before, ["run 1: Explored 1 file, ran 3 commands \u{b7} last command failed | failed: 2"], "calls that were never seen at work have no time to say");
+    assert_eq!(before, ["run 1: Explored lib.rs, ran 3 commands \u{b7} last command failed | failed: 2"], "calls that were never seen at work have no time to say");
 
     the_calls_took(&view, cx);
     let timed = settled(cx, handle, &view, 900.0);
     let after = cx.update(|cx| view.read(cx).runs_describe(cx));
-    assert_eq!(after, ["run 1: Explored 1 file, ran 3 commands \u{b7} 14s \u{b7} last command failed | failed: 2"], "the four calls took 2, 3, 4 and 5 seconds, and the line says so after what was done");
+    assert_eq!(after, ["run 1: Explored lib.rs, ran 3 commands \u{b7} 14s \u{b7} last command failed | failed: 2"], "the four calls took 2, 3, 4 and 5 seconds, and the line says so after what was done");
     let name = format!("chat-fold-{FIRST}");
     assert!(timed[&name].2 > bare[&name].2 + 12.0, "the line is drawn with the time: it was {:?} wide and is {:?}", bare[&name], timed[&name]);
     assert_eq!(timed[&name].3, bare[&name].3, "as tall as before");
@@ -122,5 +123,5 @@ fn the_line_of_a_run_that_shows_every_call_says_no_time_of_its_calls(cx: &mut Te
     the_calls_took(&view, cx);
     settled(cx, handle, &view, 900.0);
     let said = cx.update(|cx| view.read(cx).runs_describe(cx));
-    assert_eq!(said, ["run 1: Explored 1 file, ran 3 commands \u{b7} last command failed | failed: 2"], "a Thread of every call says what was done, as it did, and nothing of the time");
+    assert_eq!(said, ["run 1: Explored lib.rs, ran 3 commands \u{b7} last command failed | failed: 2"], "a Thread of every call says what was done, as it did, and nothing of the time");
 }
