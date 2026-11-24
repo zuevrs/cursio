@@ -29,7 +29,7 @@ use gpui_kit::{
 
 mod ended;
 pub use ended::{
-    DeadEnd, DeadEndButton, Ended, NotBroughtBack, Why, action_here, ended_from_log, ended_reason, end_thread, install_line_of, install_probe_of, install_words_of,
+    DeadEnd, DeadEndButton, Ended, NotBroughtBack, Why, action_here, ended_from_log, ended_reason, end_thread, install_line_of, install_note_of, install_probe_of, install_words_of,
     is_ended_item, is_ended_note, not_brought_back_events, not_installed_reason, program_missing, start_buttons, who_of_command,
     NOT_RESUMED_BUSY, NOT_RESUMED_RECONNECTING, NOT_RESUMED_UNKNOWN,
 };
@@ -1352,6 +1352,8 @@ impl States {
         let install = (kind == DeadEnd::NotInstalled).then(|| install_line_of(who, command.as_deref())).flatten();
         // An agent whose card has no line for this system and says where to look (Cursor Agent on Windows) has those words where the line would be, and nothing to type.
         let look_at = (kind == DeadEnd::NotInstalled).then(|| install_words_of(who, command.as_deref())).flatten();
+        // What the line needs of the computer and does not say (dsh's npm line asks for a newer Node): one plain sentence under the line, where the line is shown.
+        let install_note = (kind == DeadEnd::NotInstalled && self.how).then(|| install_note_of(who, command.as_deref())).flatten();
         let missing = match kind {
             DeadEnd::NotInstalled => command.as_deref().is_none_or(program_missing),
             _ => command.as_deref().is_some_and(program_missing),
@@ -1511,6 +1513,7 @@ impl States {
                     || "chat-ended-install-line".to_string(),
                 )
             }))
+            .children(install_note.map(|note| named(div().text_size(px(META)).text_color(dim).child(SharedString::from(tr!(note))), || "chat-ended-install-note".to_string())))
             .children(refusal.map(|said| named(div().text_size(px(META)).text_color(dim).child(SharedString::from(said)), || "chat-state-refusal".to_string())))
             .when(!lines.is_empty(), |card| card.child(toggle).children(doing).children(shown));
         named(Self::centred().child(named(card, || "chat-state-card".to_string())), || "chat-state-failed".to_string()).into_any_element()

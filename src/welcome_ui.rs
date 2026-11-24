@@ -533,6 +533,9 @@ impl WelcomeView {
                         // Where the card has no line for this system and says where to look: the words, and no control to type them.
                         firstrun::GetIt::Words(words) => out.push_str(&format!("    install: {}: {words}\n", agent.title())),
                     }
+                    if let Some(note) = firstrun::install_note(agent) {
+                        out.push_str(&format!("    install note: {}: {}\n", agent.title(), tr!(note)));
+                    }
                 }
             }
         } else if let Some(line) = plan::ready_line(&self.ready_and_not_failed(&readiness)) {
@@ -963,6 +966,7 @@ impl WelcomeView {
             let id = format!("agent-install-terminal-{slug}");
             let name = id.clone();
             let title_id = format!("first-tab-install-name-{slug}");
+            let note_id = format!("first-tab-install-note-{slug}");
             let control = match how {
                 firstrun::GetIt::Line(line) => Some(named(
                     widgets::button(SharedString::from(id), firstrun::INSTALL_IN_A_TERMINAL, Kind::Quiet, theme)
@@ -992,6 +996,10 @@ impl WelcomeView {
                         .children(control.map(|control| div().flex_none().mx(px(-14.0)).child(control))),
                 )
                 .child(command_box(&theme, how.text()))
+                // What the line needs of the computer and does not say (dsh's npm line asks for a newer Node), as one plain sentence under it.
+                .children(firstrun::install_note(agent).map(|note| {
+                    named(div().min_w_0().text_size(px(11.5)).line_height(px(16.0)).text_color(theme.text_dim).child(SharedString::from(tr!(note))), move || note_id)
+                }))
         }))
     }
 
