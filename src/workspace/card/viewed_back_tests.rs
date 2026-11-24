@@ -70,7 +70,7 @@ fn the_palette_offers_the_way_back_while_files_are_listed_also_when_all_are_view
 
 #[gpui_kit::test]
 fn a_window_with_no_project_shown_is_not_offered_the_way_back_and_it_does_nothing(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = window(cx, |window, cx| quiet_workspace(window, cx));
+    let (_guard, handle, view) = window(cx, quiet_workspace);
     assert!(!offered(cx, &view), "no folder is shown, so no file is listed");
     assert_eq!(back(cx, handle, &view), None);
 }

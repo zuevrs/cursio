@@ -16,7 +16,7 @@ const BAR_KEY: &str = "alt-cmd-b";
 
 /// The keys the window has, as the app binds them.
 fn keys(cx: &mut TestAppContext) {
-    cx.update(|cx| crate::app::bind_keys(cx));
+    cx.update(crate::app::bind_keys);
 }
 
 /// The tile and the name of a head, whether GPUI draws them: not clear, not hidden, and with a box.
