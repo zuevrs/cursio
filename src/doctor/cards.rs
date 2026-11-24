@@ -184,6 +184,7 @@ fn card(spec: &VendorSpec, adapters: &[crate::adapters::Adapter]) -> Value {
         "acp_argv": spec.default_acp_command.map(|line| line.split_whitespace().collect::<Vec<_>>()),
         // `version` is the one the card pins (fix153 t1), null where a line names none: what `cursio adapters` installs and nothing newer.
         "adapter": adapter.map(|adapter| json!({"name": adapter.name, "package": adapter.package, "version": adapter.pin})),
+        // The palette reads the cell for the entry of the agent (`agents::starts_as_chat_unless_told`); here it is only printed, and no other code reads it.
         "starts_as_thread": spec.starts_as_thread,
         "requires_base_binary_on_path": spec.requires_base_binary_on_path,
         "tools_door": door_word(spec.tools_door),

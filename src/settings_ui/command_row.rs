@@ -10,7 +10,7 @@
 use super::*;
 use crate::command_link::first_run::{self, Marker};
 use crate::command_link::world::{Made, World};
-use crate::command_link::{self, Outside, State};
+use crate::command_link::{self, OnWindows, Outside, State};
 use gpui_kit::ClipboardItem;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -64,12 +64,13 @@ impl Press {
     }
 }
 
-/// What the row knows besides how the disk stands: what the first run did about the link (`command_link::first_run`), and where a copy that is not in
-/// Applications stands, with the line for a person to run where there is one.
+/// What the row knows besides how the disk stands: what the first run did about the link (`command_link::first_run`), where a copy that is not in
+/// Applications stands, with the line for a person to run where there is one, and, on a Windows, where this program is and whether the PATH finds a `cursio`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Facts {
     pub first: Option<Marker>,
     pub outside: Option<(Outside, Option<String>)>,
+    pub windows: Option<OnWindows>,
 }
 
 /// What the row shows for one state: the words under the title, whether they say something went wrong, the buttons, and the line a
@@ -90,8 +91,32 @@ fn app_of(program: &Path) -> &Path {
 /// What the row says for how things stand (none while the shell is still being asked) and for what the last press said (its words, and
 /// whether it went wrong). Paths are written from the home folder as the person says them.
 pub(super) fn row_view(standing: Option<&State>, said: Option<&(String, bool)>, home: &Path, facts: &Facts) -> RowView {
+    // On a Windows Cursio makes no link and asks no shell: the row says what `cursio doctor` says of the PATH, with nothing to press, whatever a Mac would say of how the disk stands.
+    let (detail, presses, describe) = match (standing, facts.windows.as_ref()) {
+        (Some(_), Some(on)) => (command_link::windows_words(on), Vec::new(), windows_describe(on)),
+        _ => standing_view(standing, home, facts),
+    };
+    match said {
+        Some((words, wrong)) => RowView { detail: words.clone(), wrong: *wrong, presses, describe: format!("{describe}, said \"{words}\"") },
+        None => RowView { detail, wrong: false, presses, describe },
+    }
+}
+
+/// What a script reads of a Windows: whether the PATH finds a `cursio`, and where. The two openings are words of the dump (like `checking`) and not of the window, so they stand by themselves.
+const DESCRIBE_ON_PATH: &str = "windows on the path";
+const DESCRIBE_OFF_PATH: &str = "windows not on the path this program";
+
+fn windows_describe(on: &OnWindows) -> String {
+    match &on.on_path {
+        Some(at) => format!("{DESCRIBE_ON_PATH} {at}"),
+        None => format!("{DESCRIBE_OFF_PATH} {}", on.exe),
+    }
+}
+
+/// The words, the buttons and the line of a script for a Mac that stands in the state `standing` says (none while the shell is still being asked).
+fn standing_view(standing: Option<&State>, home: &Path, facts: &Facts) -> (String, Vec<Press>, String) {
     let shown = |path: &Path| command_link::shown(path, Some(home));
-    let (detail, presses, describe) = match standing {
+    match standing {
         None => ("Looking at your shell\u{2026}".to_string(), Vec::new(), "checking".to_string()),
         // A person who removed the link is not given one again by Cursio itself: the row says so, and the button is theirs.
         Some(State::Missing { place: Some(place) }) if facts.first == Some(Marker::Removed) => (
@@ -148,10 +173,6 @@ pub(super) fn row_view(standing: Option<&State>, said: Option<&(String, bool)>, 
             vec![Press::Again],
             "unknown".to_string(),
         ),
-    };
-    match said {
-        Some((words, wrong)) => RowView { detail: words.clone(), wrong: *wrong, presses, describe: format!("{describe}, said \"{words}\"") },
-        None => RowView { detail, wrong: false, presses, describe },
     }
 }
 
@@ -194,6 +215,7 @@ impl CommandLine {
             self.facts.first = first_run::read(&crate::config::data_dir());
         }
         self.facts.outside = world.outside();
+        self.facts.windows = world.windows().cloned();
     }
 
     /// Keeps what a press did to the link: the mark in the data folder where the Mac is this one, and in memory either way.
@@ -327,3 +349,6 @@ mod tests;
 
 #[cfg(test)]
 mod first_run_tests;
+
+#[cfg(test)]
+mod windows_tests;

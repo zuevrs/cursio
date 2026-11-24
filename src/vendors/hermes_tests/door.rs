@@ -44,7 +44,7 @@ fn hermes_is_a_product_to_go_back_to_by_what_it_says_when_it_is_asked_and_the_wo
 
 #[test]
 fn a_palette_entry_of_it_starts_its_screen_unless_the_person_said_otherwise_and_the_door_changes_nothing_of_that() {
-    // `starts_as_thread` is false in the card (`card.rs`), and the palette's entry of an agent starts the screen unless the name is one that starts as a Thread (`agents::CHAT_FIRST`) or the
+    // `starts_as_thread` is false in the card (`card.rs`), and the palette's entry of an agent starts the screen unless the cell of its card says a Thread (`agents::starts_as_chat_unless_told`) or the
     // person said so. Before the door the Thread had no switch to its screen (`Product::named` found no product): the door adds the switch and changes no entry. What the new tab's page opens
     // is the page's own, and in a real window it opened a Thread for it, before the door and as it does for the other agents that were given one.
     assert!(!hermes().starts_as_thread);

@@ -66,7 +66,7 @@ impl Engine {
         if !self.chat.on || self.busy() || self.session.is_none() || !self.can_wake() {
             return;
         }
-        let shown = self.look.dim("\u{b7} the agent was let go to save memory: a message brings it back");
+        let shown = self.look.dim(&format!("\u{b7} {}", tr!("the agent was let go to save memory: a message brings it back")));
         self.note(out, &shown);
         out.push(Out::Sleep);
         self.enter(Phase::Asleep);
@@ -96,7 +96,7 @@ impl Engine {
         self.window(out, chat::Event::Asleep { on: false });
         let hello = chat::Event::Hello { who: self.who.clone(), cwd: tidy_home(&self.opts.cwd), ready: false, session: Some(session.clone()) };
         self.window(out, hello);
-        let note = self.look.dim(&format!("waking {}\u{2026}", self.who));
+        let note = self.look.dim(&tr_f!("waking {who}\u{2026}", who = self.who));
         self.note(out, &note);
         out.push(Out::Wake { session });
         self.initialize(out);
@@ -116,7 +116,7 @@ impl Engine {
         if self.told.as_ref().is_some_and(|told| told.state.is_some()) {
             self.tell(Told::default(), out);
         }
-        let back = self.look.dim(&format!("{} is back", self.who));
+        let back = self.look.dim(&tr_f!("{who} is back", who = self.who));
         self.note(out, &back);
         self.enter(Phase::Idle);
         self.instructions_begin();

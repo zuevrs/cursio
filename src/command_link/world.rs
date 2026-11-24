@@ -5,10 +5,11 @@
 //! them, so there the same code (`state`, `install`, `remove`: nothing is faked but the disk and what the shell says) acts on a Mac that
 //! is made of a few entries in memory, with the same words and the same paths every time. `CURSIO_FAKE_COMMAND_LINK` names which Mac:
 //! the app that is missing a link (the default), one that has nowhere to put it, one that has it, one whose link is stale, one with a
-//! `cursio` of somebody else's, one whose shell cannot be asked, and one whose Cursio is not in Applications.
+//! `cursio` of somebody else's, one whose shell cannot be asked, one whose Cursio is not in Applications, and two Windows, one whose PATH has
+//! no `cursio` and one whose PATH has it.
 
 use super::first_run::{self, FirstRun};
-use super::{Disk, Done, Entry, Gathered, Know, Outside, RealDisk, State, by_hand_for};
+use super::{Disk, Done, Entry, Gathered, Know, OnWindows, Outside, RealDisk, State, by_hand_for};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -30,6 +31,10 @@ pub enum Made {
     Unknown,
     /// This Cursio is not in Applications.
     Outside,
+    /// A Windows, where Cursio makes no link and the PATH has no `cursio`.
+    Windows,
+    /// A Windows whose PATH has a `cursio`.
+    WindowsOnPath,
 }
 
 impl Made {
@@ -42,6 +47,8 @@ impl Made {
             "elsewhere" => Made::Elsewhere,
             "unknown" => Made::Unknown,
             "outside" => Made::Outside,
+            "windows" => Made::Windows,
+            "windows_on_path" => Made::WindowsOnPath,
             _ => Made::Missing,
         }
     }
@@ -157,16 +164,23 @@ pub struct World {
     /// The program of this Cursio as it runs, wherever it stands: what the words about a copy outside Applications and the line to link it by hand are
     /// made from (`gathered.binary` is only a program that a link to can last).
     running: Option<PathBuf>,
+    /// What a Windows has to say of the command (`OnWindows`), where this is one: Cursio makes no link there, and the row tells where the `cursio` of the PATH is instead of what a Mac
+    /// would say of a copy that is not in Applications.
+    windows: Option<OnWindows>,
 }
 
 /// The made-up home, and where Cursio stands in it.
 const HOME: &str = "/Users/demo";
 const APP: &str = "/Applications/Cursio.app/Contents/MacOS/cursio";
+/// The made-up Windows: where Cursio runs, as `cursio doctor` writes it, and the `cursio` that the PATH finds when it finds one.
+const WINDOWS_APP: &str = r"C:\Users\demo\AppData\Local\Programs\Cursio\cursio.exe";
+const WINDOWS_EXE: &str = r"%LOCALAPPDATA%\Programs\Cursio\cursio.exe";
+const WINDOWS_ON_PATH: &str = r"~\.local\bin\cursio.exe";
 
 impl World {
-    /// This Mac, with the login shell asked for what it searches: slow, so it runs out of the way of the window.
+    /// This computer, with the login shell asked for what it searches (where it has one): slow, so it runs out of the way of the window.
     pub fn real() -> World {
-        World { gathered: Gathered::of_this_app().with_shell_path(), disk: Box::new(RealDisk), running: std::env::current_exe().ok() }
+        World { gathered: Gathered::of_this_app().with_shell_path(), disk: Box::new(RealDisk), running: std::env::current_exe().ok(), windows: OnWindows::here() }
     }
 
     /// A Mac made of a few entries in memory.
@@ -189,6 +203,8 @@ impl World {
             Made::Elsewhere => (Some(APP), Some(vec!["/opt/homebrew/bin", local.as_str()]), disk.entry_in("/opt/homebrew/bin", Entry::Other)),
             Made::Unknown => (Some(APP), None, disk),
             Made::Outside => (None, Some(vec![local.as_str(), "/usr/bin"]), disk),
+            // A Windows has no Applications and no shell to ask: nothing of a Mac is known of it.
+            Made::Windows | Made::WindowsOnPath => (None, None, disk),
         };
         let gathered = Gathered {
             binary: binary.map(PathBuf::from),
@@ -196,8 +212,17 @@ impl World {
             home: PathBuf::from(HOME),
         };
         // The made-up copy that is outside stands in a folder of Downloads, which is where a person who has not moved it yet has it.
-        let running = Some(PathBuf::from(if made == Made::Outside { "/Users/demo/Downloads/Cursio.app/Contents/MacOS/cursio" } else { APP }));
-        World { gathered, disk: Box::new(disk), running }
+        let running = Some(PathBuf::from(match made {
+            Made::Outside => "/Users/demo/Downloads/Cursio.app/Contents/MacOS/cursio",
+            Made::Windows | Made::WindowsOnPath => WINDOWS_APP,
+            _ => APP,
+        }));
+        let windows = match made {
+            Made::Windows => Some(OnWindows { exe: WINDOWS_EXE.to_string(), on_path: None }),
+            Made::WindowsOnPath => Some(OnWindows { exe: WINDOWS_EXE.to_string(), on_path: Some(WINDOWS_ON_PATH.to_string()) }),
+            _ => None,
+        };
+        World { gathered, disk: Box::new(disk), running, windows }
     }
 
     /// The Mac to act on now: the made-up one where a test or a script runs, this one otherwise.
@@ -234,9 +259,15 @@ impl World {
         by_hand_for(&self.know(), &*self.disk).or_else(|| self.outside().and_then(|(_, command)| command))
     }
 
-    /// Where this copy stands when it is not in Applications: which kind of place, and the line for a person to run where there is one.
+    /// What a Windows has to say of the command, where this is one.
+    pub fn windows(&self) -> Option<&OnWindows> {
+        self.windows.as_ref()
+    }
+
+    /// Where this copy stands when it is not in Applications: which kind of place, and the line for a person to run where there is one. A Windows has no Applications to stand outside of: its
+    /// words are `windows`'s.
     pub fn outside(&self) -> Option<(Outside, Option<String>)> {
-        if self.gathered.binary.is_some() {
+        if self.gathered.binary.is_some() || self.windows.is_some() {
             return None;
         }
         let running = self.running.as_deref()?;

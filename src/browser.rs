@@ -528,12 +528,16 @@ pub fn opened_at(profile: &str) -> Option<std::time::SystemTime> {
     std::fs::metadata(data_for(profile).join("opened")).and_then(|meta| meta.modified()).ok()
 }
 
+/// The folder that keeps the browser of a profile: below `browser`, and named by the name of the profile with the letters that a folder name cannot be trusted with changed to `_`. A name that
+/// was changed has the first eight letters of the hash of the name as it was written after them, for `a b` and `a_b`, or two words of an alphabet that is not Latin, would be one folder with one
+/// set of logins. A name that is safe already is its own folder, as it always was (the name of no profile is safe and empty).
 fn data_for(profile: &str) -> PathBuf {
     let safe: String = profile
         .chars()
         .map(|ch| if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' { ch } else { '_' })
         .collect();
-    config::data_dir().join("browser").join(safe)
+    let folder = if safe == profile && !safe.is_empty() { safe } else { format!("{safe}-{}", &crate::sha256::hex(profile.as_bytes())[..8]) };
+    config::data_dir().join("browser").join(folder)
 }
 
 fn socket_for(profile: &str) -> PathBuf {
@@ -3135,6 +3139,8 @@ mod start_tests;
 #[path = "browser_bounds_tests.rs"]
 mod bounds_tests;
 #[cfg(test)]
+mod profile_folder_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -3612,8 +3618,11 @@ mod tests {
     #[test]
     fn profiles_cannot_leave_their_place() {
         let path = data_for("../../etc");
-        assert!(path.ends_with("browser/______etc"), "{}", path.display());
-        assert!(socket_for("a b").ends_with("browser/a_b/host.sock"));
+        // Mended to the new fact (b3130): a name that was changed has the hash of the name after its safe letters, so that it is no other name's folder. The pin said the safe letters alone.
+        assert!(path.parent().is_some_and(|parent| parent.ends_with("browser")), "{}", path.display());
+        assert!(path.file_name().is_some_and(|name| name.to_string_lossy().starts_with("______etc-")), "{}", path.display());
+        assert_eq!(socket_for("a b"), data_for("a b").join("host.sock"));
+        assert!(socket_for("a_b").ends_with("browser/a_b/host.sock"), "a name that is safe keeps its folder");
     }
 
     #[cfg(unix)]

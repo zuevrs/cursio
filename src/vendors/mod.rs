@@ -339,6 +339,9 @@ mod hermes_sessions_tests;
 // What the power reader reads of a line that hides its start in the ways of a Windows shell: an encoded script, `iex`, a name in a variable, the one word of `Start-Process -ArgumentList` (b2682).
 #[cfg(test)]
 mod power_hidden_tests;
+// What the first screen promises of Grok, whose hooks are not run in a folder until it is trusted (b3249).
+#[cfg(test)]
+mod grok_gives_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
@@ -487,7 +490,8 @@ pub struct VendorSpec {
     pub aliases: &'static [&'static str],
     /// The default ACP command line (`Product::adapter` and `agents::KNOWN`).
     pub default_acp_command: Option<&'static str>,
-    /// Whether the agent starts as a Thread by default rather than in its own screen.
+    /// Whether the entry of the agent in the palette starts as a Thread by default rather than in its own screen: `agents::starts_as_chat_unless_told` reads it, and the settings
+    /// `acp_agents` and `own_screen_agents` say otherwise. Nothing else reads it: what the page of a new tab opens is the page's own, and `cursio doctor` only prints the cell.
     pub starts_as_thread: bool,
     /// Whether the ACP adapter (such as `npx -y pi-acp`) still requires `tui_binary` on `PATH`.
     pub requires_base_binary_on_path: bool,
@@ -1411,6 +1415,12 @@ pub trait VendorAskedStore: Send + Sync {
     /// it is the ordinary empty room. None is known for the other agents, which is what this says.
     fn is_placeholder(&self, _title: &str) -> bool {
         false
+    }
+
+    /// Whether the agent answers `session/list` with its sessions when it is asked. One that does not (Gemini CLI answers `Method not found`) is asked all the same and lists what Cursio kept, the Threads
+    /// that it began, and the Agents page says that of it and not that it lists them.
+    fn lists_when_asked(&self) -> bool {
+        true
     }
 
     /// Whether this card can read the last things said in a session from the agent's own record on THIS computer (OpenCode: its database, through the `sqlite3` program, which a Mac has and Windows has not, and only where OpenCode has made one):

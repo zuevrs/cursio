@@ -126,8 +126,8 @@ impl Confirm {
     /// The question, in words.
     pub fn words(&self) -> String {
         match self {
-            Confirm::Overwrite(path) => format!("{path} is there already. Replace it?"),
-            Confirm::Big(size) => format!("This file is {}. Move it?", megabytes(*size)),
+            Confirm::Overwrite(path) => tr_f!("{path} is there already. Replace it?", path = path),
+            Confirm::Big(size) => tr_f!("This file is {size}. Move it?", size = megabytes(*size)),
         }
     }
 }
@@ -195,25 +195,25 @@ fn stat_of(ssh: &dyn Ssh, host: &str, path: &str) -> Result<Stat, String> {
     if done.code != 0 {
         return Err(failed(host, &done));
     }
-    Stat::parse(&done.stdout).ok_or_else(|| format!("{host} did not answer as it should."))
+    Stat::parse(&done.stdout).ok_or_else(|| tr_f!("{host} did not answer as it should.", host = host))
 }
 
 fn failed(host: &str, done: &Executed) -> String {
     let said = done.stderr.trim();
-    if said.is_empty() { format!("{host} could not do it (it said {})", done.code) } else { format!("{host} could not do it: {said}") }
+    if said.is_empty() { tr_f!("{host} could not do it (it said {code})", host = host, code = done.code) } else { tr_f!("{host} could not do it: {said}", host = host, said = said) }
 }
 
 /// What it takes to send `local` to `typed` on the far end: a folder there that is named gets the file under its own name;
 /// a name that is a file is written over (with a yes); a name that is nothing, in a folder that is there, is made. A folder
 /// that is not there is not made, and neither is anything that is not a file or a folder.
 pub fn prepare_send(ssh: &dyn Ssh, host: &str, local: &Path, typed: &str) -> Result<Plan, String> {
-    let name = local.file_name().and_then(|name| name.to_str()).filter(|name| is_file_name(name)).ok_or("That is not a file that can be sent.")?;
+    let name = local.file_name().and_then(|name| name.to_str()).filter(|name| is_file_name(name)).ok_or(tr!("That is not a file that can be sent."))?;
     let meta = std::fs::metadata(local).map_err(|error| crate::io_words::cannot("read", local.display(), &error))?;
     if !meta.is_file() {
-        return Err(format!("{} is not a file: only files are sent.", local.display()));
+        return Err(tr_f!("{path} is not a file: only files are sent.", path = local.display()));
     }
     if typed.trim().is_empty() {
-        return Err("Say where on that computer it goes: a folder, or a name.".to_string());
+        return Err(tr!("Say where on that computer it goes: a folder, or a name.").to_string());
     }
     let first = stat_of(ssh, host, typed.trim())?;
     let (target, confirm_overwrite) = match first.kind {
@@ -223,20 +223,20 @@ pub fn prepare_send(ssh: &dyn Ssh, host: &str, local: &Path, typed: &str) -> Res
             match second.kind {
                 Kind::Nothing => (second.path, false),
                 Kind::File(_) => (second.path, true),
-                Kind::Folder => return Err(format!("{inside} is a folder there: choose another name.")),
-                Kind::Other => return Err(format!("{inside} is not a file there, and is not written over.")),
+                Kind::Folder => return Err(tr_f!("{inside} is a folder there: choose another name.", inside = inside)),
+                Kind::Other => return Err(tr_f!("{inside} is not a file there, and is not written over.", inside = inside)),
             }
         }
         Kind::File(_) => (first.path, true),
         Kind::Nothing if typed.trim().ends_with('/') => {
-            return Err(format!("The folder {} is not there on {host}. Cursio does not make folders: make it there first.", first.path));
+            return Err(tr_f!("The folder {folder} is not there on {host}. Cursio does not make folders: make it there first.", folder = first.path, host = host));
         }
         Kind::Nothing if first.parent_is_folder => (first.path, false),
         Kind::Nothing => {
             let folder = first.path.rsplit_once('/').map_or("", |(folder, _)| folder);
-            return Err(format!("The folder {folder} is not there on {host}. Cursio does not make folders: make it there first."));
+            return Err(tr_f!("The folder {folder} is not there on {host}. Cursio does not make folders: make it there first.", folder = folder, host = host));
         }
-        Kind::Other => return Err(format!("{} is not a file or a folder there, and is not written over.", first.path)),
+        Kind::Other => return Err(tr_f!("{path} is not a file or a folder there, and is not written over.", path = first.path)),
     };
     let size = meta.len();
     let mut confirm = Vec::new();
@@ -253,32 +253,32 @@ pub fn prepare_send(ssh: &dyn Ssh, host: &str, local: &Path, typed: &str) -> Res
 /// must be there (none is made); a file of that name here is written over only with a yes.
 pub fn prepare_fetch(ssh: &dyn Ssh, host: &str, typed: &str, into: &Path) -> Result<Plan, String> {
     if typed.trim().is_empty() {
-        return Err("Say which file on that computer.".to_string());
+        return Err(tr!("Say which file on that computer.").to_string());
     }
     let found = stat_of(ssh, host, typed.trim())?;
     let size = match found.kind {
         Kind::File(size) => size,
-        Kind::Folder => return Err(format!("{} is a folder: only files are fetched.", found.path)),
-        Kind::Nothing => return Err(format!("There is no file {} on {host}.", found.path)),
-        Kind::Other => return Err(format!("{} is not a file there.", found.path)),
+        Kind::Folder => return Err(tr_f!("{path} is a folder: only files are fetched.", path = found.path)),
+        Kind::Nothing => return Err(tr_f!("There is no file {path} on {host}.", path = found.path, host = host)),
+        Kind::Other => return Err(tr_f!("{path} is not a file there.", path = found.path)),
     };
     let name = base_of(&found.path);
     if !is_file_name(name) {
-        return Err(format!("{} has a name that cannot be a file here.", found.path));
+        return Err(tr_f!("{path} has a name that cannot be a file here.", path = found.path));
     }
     // The far end only puts the home folder in front of what was typed, so the last name is the one that was typed. One that answers
     // with another name is not the file that was asked about, and a name it picked is not made a file here (`.bash_profile` for `notes.txt`).
     if name != base_of(typed.trim()) {
-        return Err(format!("{host} did not answer as it should."));
+        return Err(tr_f!("{host} did not answer as it should.", host = host));
     }
     if !into.is_dir() {
-        return Err(format!("The folder {} is not there. Cursio does not make folders: make it first.", into.display()));
+        return Err(tr_f!("The folder {folder} is not there. Cursio does not make folders: make it first.", folder = into.display()));
     }
     let target = into.join(name);
     let mut confirm = Vec::new();
     let mut seen = Seen::Nothing;
     match std::fs::symlink_metadata(&target) {
-        Ok(meta) if meta.is_dir() => return Err(format!("{} is a folder here: choose another folder.", target.display())),
+        Ok(meta) if meta.is_dir() => return Err(tr_f!("{path} is a folder here: choose another folder.", path = target.display())),
         Ok(meta) => {
             seen = Seen::of(&meta);
             confirm.push(Confirm::Overwrite(target.to_string_lossy().into_owned()));
@@ -309,7 +309,7 @@ pub enum Failure {
 impl Failure {
     pub fn words(&self) -> String {
         match self {
-            Failure::Cancelled => "Cancelled. Nothing was left behind.".to_string(),
+            Failure::Cancelled => tr!("Cancelled. Nothing was left behind.").to_string(),
             Failure::Said(said) => said.clone(),
         }
     }
@@ -374,9 +374,10 @@ pub fn send(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell: &
         Err(_) if cancel.load(Ordering::SeqCst) => Err(Failure::Cancelled),
         Err(said) => Err(Failure::Said(said)),
         Ok(done) if done.code == 0 => Ok(()),
-        Ok(done) if done.code == SHORT => Err(Failure::Said(format!(
-            "The file came short to {host} ({}): it was not put in place, and nothing was left there. The file may have changed while it was sent.",
-            done.stderr.trim()
+        Ok(done) if done.code == SHORT => Err(Failure::Said(tr_f!(
+            "The file came short to {host} ({said}): it was not put in place, and nothing was left there. The file may have changed while it was sent.",
+            host = host,
+            said = done.stderr.trim()
         ))),
         Ok(done) => Err(Failure::Said(failed(host, &done))),
     }
@@ -392,7 +393,11 @@ pub fn upload_dropped(ssh: &dyn Ssh, host: &str, files: &[PathBuf], folder: &str
         match prepare_send(ssh, host, file, &inside) {
             Err(why) => said.push(format!("{name}: {why}")),
             Ok(plan) if !plan.confirm.is_empty() => {
-                said.push(format!("{name} was not sent. {} Send it from the computer's row in the settings, which asks first.", plan.confirm[0].words()))
+                said.push(tr_f!(
+                    "{name} was not sent. {question} Send it from the computer's row in the settings, which asks first.",
+                    name = name,
+                    question = plan.confirm[0].words()
+                ))
             }
             Ok(plan) => match send(ssh, host, &plan, cancel, &mut |_| {}) {
                 Ok(()) => sent.push(name),
@@ -401,7 +406,7 @@ pub fn upload_dropped(ssh: &dyn Ssh, host: &str, files: &[PathBuf], folder: &str
         }
     }
     if !sent.is_empty() {
-        said.insert(0, format!("Sent {} to {host}:{inside}", sent.join(", ")));
+        said.insert(0, tr_f!("Sent {names} to {host}:{inside}", names = sent.join(", "), host = host, inside = inside));
     }
     said.join(" ")
 }
@@ -411,7 +416,7 @@ pub fn upload_dropped(ssh: &dyn Ssh, host: &str, files: &[PathBuf], folder: &str
 pub fn fetch(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell: &mut dyn FnMut(u64)) -> Result<(), Failure> {
     let target = PathBuf::from(&plan.to);
     let (Some(folder), Some(name)) = (target.parent(), target.file_name().and_then(|name| name.to_str())) else {
-        return Err(Failure::Said(format!("{} is not a place a file can go to.", plan.to)));
+        return Err(Failure::Said(tr_f!("{path} is not a place a file can go to.", path = plan.to)));
     };
     let part = folder.join(format!(".{name}.cursio-part-{}", std::process::id()));
     // What comes from another computer is the person's, and is private until they say otherwise: the file that is made for it is
@@ -422,7 +427,7 @@ pub fn fetch(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell: 
         .create_new(true)
         .mode(mode)
         .open(&part)
-        .map_err(|error| Failure::Said(format!("cannot write in {}: {}", folder.display(), crate::io_words::why(&error))))?;
+        .map_err(|error| Failure::Said(tr_f!("cannot write in {folder}: {why}", folder = folder.display(), why = crate::io_words::why(&error))))?;
     let gone = |failure: Failure| {
         let _ = std::fs::remove_file(&part);
         failure
@@ -442,9 +447,11 @@ pub fn fetch(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell: 
         return Err(gone(Failure::Said(crate::io_words::cannot("write", part.display(), &error))));
     }
     if written != plan.size {
-        return Err(gone(Failure::Said(format!(
-            "{written} bytes came and {} were expected: the file changed on {host} while it was fetched, or the connection broke. It was not put in place.",
-            plan.size
+        return Err(gone(Failure::Said(tr_f!(
+            "{written} bytes came and {size} were expected: the file changed on {host} while it was fetched, or the connection broke. It was not put in place.",
+            written = written,
+            size = plan.size,
+            host = host
         ))));
     }
     // The yes was given for what was there when the plan was made, minutes ago perhaps: a file that was made or changed since is not
@@ -452,13 +459,14 @@ pub fn fetch(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell: 
     if let Some(seen) = &plan.seen {
         let changed = Seen::at(&target) != *seen;
         if changed {
-            return Err(gone(Failure::Said(format!(
-                "{} changed while you looked: what came was not put in place. Fetch it again to see what is there now.",
-                target.display()
+            return Err(gone(Failure::Said(tr_f!(
+                "{path} changed while you looked: what came was not put in place. Fetch it again to see what is there now.",
+                path = target.display()
             ))));
         }
     }
-    crate::os_fs::rename_over(&part, &target).map_err(|error| gone(Failure::Said(format!("cannot put {} in place: {}", target.display(), crate::io_words::why(&error)))))
+    crate::os_fs::rename_over(&part, &target)
+        .map_err(|error| gone(Failure::Said(tr_f!("cannot put {path} in place: {why}", path = target.display(), why = crate::io_words::why(&error)))))
 }
 
 // ---- the path that is typed, and what the far disk offers for it -------------------------------------------------------

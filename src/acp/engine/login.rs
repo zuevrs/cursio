@@ -53,7 +53,7 @@ impl Engine {
             return;
         }
         let name = shown_name(&name, provider);
-        self.window(out, chat::Event::Note { text: format!("Signing in to {name}\u{2026}"), bad: false });
+        self.window(out, chat::Event::Note { text: tr_f!("Signing in to {who}\u{2026}", who = name), bad: false });
         out.push(Out::Agent(notice("omp/login", json!({"providerId": provider, "name": name}))));
     }
 
@@ -86,12 +86,12 @@ impl Engine {
         let words = text(update, "instructions").and_then(|words| crate::wire::tidy(words, WORDS_CHARS));
         if !is_sign_in_page(address) {
             let shown = crate::wire::tidy(address, WORDS_CHARS).unwrap_or_default();
-            let said = format!("Signing in to {name}: omp asked for a page that is not a plain https address, so it was not opened: {shown}");
+            let said = tr_f!("Signing in to {name}: omp asked for a page that is not a plain https address, so it was not opened: {shown}", name = name, shown = shown);
             self.window(out, chat::Event::Note { text: said, bad: true });
             return;
         }
         self.window(out, chat::Event::OpenUrl { url: address.to_string() });
-        let mut said = format!("Signing in to {name}: the page is {address}");
+        let mut said = tr_f!("Signing in to {name}: the page is {address}", name = name, address = address);
         if let Some(words) = words {
             said.push_str(&format!(". {words}"));
         }
@@ -102,10 +102,10 @@ impl Engine {
     pub(super) fn login_done(&mut self, update: &Value, out: &mut Vec<Out>) {
         let name = shown_name(text(update, "name").unwrap_or_default(), text(update, "providerId").unwrap_or_default());
         match update.get("error") {
-            None => self.window(out, chat::Event::Note { text: format!("Signed in to {name}."), bad: false }),
+            None => self.window(out, chat::Event::Note { text: tr_f!("Signed in to {name}.", name = name), bad: false }),
             Some(why) => {
-                let why = why.as_str().and_then(|why| crate::wire::tidy(why, WORDS_CHARS)).unwrap_or_else(|| "omp gave no reason".to_string());
-                self.window(out, chat::Event::Note { text: format!("Signing in to {name} failed: {why}"), bad: true });
+                let why = why.as_str().and_then(|why| crate::wire::tidy(why, WORDS_CHARS)).unwrap_or_else(|| tr!("omp gave no reason").to_string());
+                self.window(out, chat::Event::Note { text: tr_f!("Signing in to {name} failed: {why}", name = name, why = why), bad: true });
             }
         }
     }

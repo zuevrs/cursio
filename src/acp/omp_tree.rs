@@ -73,7 +73,7 @@ pub fn answer(line: &str) -> Option<Answer> {
     }
     if head.contains("\"success\":false") {
         let said = serde_json::from_str::<Value>(line).ok().and_then(|value| value.get("error").and_then(Value::as_str).map(str::to_string));
-        return Some(Answer::Failed(said.filter(|words| !words.trim().is_empty()).unwrap_or_else(|| "omp could not read the tree".to_string())));
+        return Some(Answer::Failed(said.filter(|words| !words.trim().is_empty()).unwrap_or_else(|| tr!("omp could not read the tree").to_string())));
     }
     let found = scan(line);
     let raws: Vec<Raw> = found.entries.iter().filter_map(|&(from, to)| raw_of(&line[from..to])).collect();

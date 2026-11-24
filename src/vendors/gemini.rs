@@ -401,6 +401,10 @@ impl super::VendorAskedStore for GeminiAsked {
     fn has_content(&self, dir: &Path, who: &str, cwd: &Path, id: &str) -> bool {
         crate::asked::has_content(dir, who, cwd, id)
     }
+
+    fn lists_when_asked(&self) -> bool {
+        false
+    }
 }
 
 impl VendorHooks for GeminiHooks {

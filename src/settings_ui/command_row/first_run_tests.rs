@@ -15,7 +15,7 @@ fn linked() -> State {
 }
 
 fn first(marker: Marker) -> Facts {
-    Facts { first: Some(marker), outside: None }
+    Facts { first: Some(marker), ..Facts::default() }
 }
 
 #[test]
@@ -53,7 +53,7 @@ fn a_person_who_removed_the_link_is_told_that_cursio_does_not_put_it_back_by_its
 #[test]
 fn a_copy_in_a_folder_of_downloads_says_why_in_one_line_and_gives_the_line_to_run() {
     let command = "ln -sf '/Users/me/Downloads/Cursio.app/Contents/MacOS/cursio' '/Users/me/.local/bin/cursio'".to_string();
-    let facts = Facts { first: None, outside: Some((Outside::Elsewhere, Some(command.clone()))) };
+    let facts = Facts { outside: Some((Outside::Elsewhere, Some(command.clone()))), ..Facts::default() };
     let said = row_view(Some(&State::NotInApplications), None, &home(), &facts);
     assert!(said.detail.starts_with("This copy is not in Applications, so Cursio left the command alone: a link to it would break when it moves."), "{}", said.detail);
     assert!(said.detail.ends_with(&format!("To link it yourself, run: {command}")), "{}", said.detail);
@@ -65,7 +65,7 @@ fn a_copy_in_a_folder_of_downloads_says_why_in_one_line_and_gives_the_line_to_ru
 #[test]
 fn a_copy_on_a_disk_image_or_run_from_a_moved_place_is_told_to_go_to_applications_and_is_given_no_line() {
     for (kind, describe) in [(Outside::Image, "on a disk image"), (Outside::Moved, "moved by macOS")] {
-        let facts = Facts { first: None, outside: Some((kind, None)) };
+        let facts = Facts { outside: Some((kind, None)), ..Facts::default() };
         let said = row_view(Some(&State::NotInApplications), None, &home(), &facts);
         assert!(said.detail.contains("move it to Applications") || said.detail.contains("drag it to Applications"), "{}", said.detail);
         assert!(!said.detail.contains("ln -s") && said.presses.is_empty(), "a link that would not last is not offered: {said:?}");

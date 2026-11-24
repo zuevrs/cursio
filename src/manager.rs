@@ -148,12 +148,12 @@ fn one_line_of(said: &str) -> String {
 pub fn line_words(kind: FeedKind, took: Option<u64>) -> String {
     let state = |state: AgentState| crate::activity::state_word(Some(state));
     match (kind, took) {
-        (FeedKind::Started, _) => "Started".to_string(),
-        (FeedKind::Finished, Some(secs)) if secs > 0 => format!("{} in {}", state(AgentState::Done), crate::elapsed::span(secs)),
+        (FeedKind::Started, _) => tr!("Started").to_string(),
+        (FeedKind::Finished, Some(secs)) if secs > 0 => tr_f!("{state} in {span}", state = state(AgentState::Done), span = crate::elapsed::span(secs)),
         (FeedKind::Finished, _) => state(AgentState::Done).to_string(),
         (FeedKind::Waiting, _) => state(AgentState::Waiting).to_string(),
         (FeedKind::Failed, _) => state(AgentState::Error).to_string(),
-        (FeedKind::Ended, _) => "Ended".to_string(),
+        (FeedKind::Ended, _) => tr!("Ended").to_string(),
     }
 }
 
@@ -190,7 +190,7 @@ pub struct Count {
 
 /// How many panes want the person, in the one way every count says it (`Count::words`, `family::with_standing`): `1 needs you`, `2 need you`.
 pub fn needs_you_words(count: usize) -> String {
-    if count == 1 { "1 needs you".to_string() } else { format!("{count} need you") }
+    tr_n!(count, "{n} needs you", "{n} need you")
 }
 
 impl Count {
@@ -203,18 +203,18 @@ impl Count {
     pub fn words(self) -> String {
         let mut parts: Vec<String> = Vec::new();
         if self.working > 0 {
-            parts.push(format!("{} working", self.working));
+            parts.push(tr_f!("{count} working", count = self.working));
         }
         if self.asking > 0 {
             parts.push(needs_you_words(self.asking));
         }
         if self.failed > 0 {
-            parts.push(format!("{} failed", self.failed));
+            parts.push(tr_f!("{count} failed", count = self.failed));
         }
         if self.done > 0 {
-            parts.push(format!("{} done", self.done));
+            parts.push(tr_f!("{count} done", count = self.done));
         }
-        if parts.is_empty() { "nothing running".to_string() } else { parts.join(", ") }
+        if parts.is_empty() { tr!("nothing running").to_string() } else { parts.join(", ") }
     }
 }
 
@@ -248,9 +248,14 @@ impl Line {
         format!("{} | {}{times} | {}{}{said}", self.name, self.words, self.ago, if self.there { "" } else { " | gone" })
     }
 
+    /// How many times the pane did it, in words (`3 times`): what a sentence of the line says where the sign of `times_words` is not wanted.
+    fn times_said(&self) -> String {
+        tr_n!(self.times, "{n} time", "{n} times")
+    }
+
     /// The whole of the line in one sentence, for a line that has to leave a part of itself out: `reviewer: Needs you, 3 times, 4m ago`.
     pub fn whole(&self) -> String {
-        let times = if self.times > 1 { format!(", {} times", self.times) } else { String::new() };
+        let times = if self.times > 1 { format!(", {}", self.times_said()) } else { String::new() };
         format!("{}: {}{times}, {}", self.name, self.words, self.ago)
     }
 
@@ -262,7 +267,7 @@ impl Line {
         let title = if name_cut || age_left_out {
             self.whole()
         } else if self.times > 1 {
-            format!("{}, {} times", self.words, self.times)
+            format!("{}, {}", self.words, self.times_said())
         } else if self.said.is_some() {
             self.words.clone()
         } else {
@@ -287,7 +292,7 @@ pub fn lines(told: &[Told], now: Instant, name_of: impl Fn(u32) -> Option<String
             let name = name_of(event.pane)
                 .filter(|name| !name.trim().is_empty())
                 .or_else(|| Some(event.name.clone()).filter(|name| !name.is_empty()))
-                .unwrap_or_else(|| format!("agent {}", event.pane));
+                .unwrap_or_else(|| tr_f!("agent {pane}", pane = event.pane));
             Line {
                 n: event.n,
                 pane: event.pane,
