@@ -570,6 +570,15 @@ const ROWS: &[Row] = &[
         rate: Rate::Refresh,
         reason: "`busy` is false when no hop is on its way and a hop is over in 0.3 s; with the switch off, a stepped clock or no motion wanted no hop begins, so nothing asks",
     },
+    // A NEW row (b3345): the tab, or the card of a row, that is carried down the list leans with the pointer's speed and swings back to level.
+    Row {
+        file: "src/tabs/lean.rs",
+        calls: 1,
+        what: "the pill that follows the pointer while a tab is carried down the list, and the card of a row carried to a pane, lean with the pointer's speed and swing back to level (a spring, at rest in about half a second)",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "`Swing::wants_frame` is false when the pointer is read as at rest and the angle has come to where it goes, with a stepped clock and where motion is not wanted; a pill that is carried and not moved asks nothing",
+    },
     // The sample under the Cursor rows of the Terminal page (b3458): a cursor on a few commands that plays a named look of the trail.
     Row {
         file: "src/settings_ui/trail_preview.rs",
