@@ -630,6 +630,9 @@ fn field_keys_as(pc: bool) -> Vec<KeyBinding> {
         KeyBinding::new("ctrl-f", MoveRight, IN),
         // omp's own key for its history of prompts, in the Thread's field (an omp Thread only: another agent's field has no use for it).
         KeyBinding::new("ctrl-r", crate::actions::OpenPromptHistory, COMPOSER),
+        // Cursor's key for the next mode (`cycleMode`): in the Thread's field Shift-Tab asks the agent for the mode that follows the one that is on (`chat_ui::key_steps`). Where the agent lists
+        // none to step, or a permission waits for the keyboard, the handler lets the key go on, so that the keyboard goes back or to the card as it did.
+        KeyBinding::new("shift-tab", crate::actions::CycleMode, COMPOSER),
         // Cursor's key for a paste of the words as they are. In the Thread's field and in the box that edits a message it is the paste that
         // a long text does not fold into a chip; a field that has no use for it takes no action, and the key does nothing there.
         KeyBinding::new(if pc { "ctrl-shift-v" } else { "cmd-shift-v" }, crate::actions::PasteAsText, IN),

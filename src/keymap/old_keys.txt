@@ -291,6 +291,7 @@ ctrl-h	input::Backspace	Input
 ctrl-b	input::MoveLeft	Input
 ctrl-f	input::MoveRight	Input
 ctrl-r	cursio::OpenPromptHistory	Composer > Input
+shift-tab	cursio::CycleMode	Composer > Input
 cmd-shift-v	cursio::PasteAsText	Input
 up	input::MoveUp	Composer > Input
 down	input::MoveDown	Composer > Input

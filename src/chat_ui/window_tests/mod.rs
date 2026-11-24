@@ -802,6 +802,8 @@ mod queue_walk_held;
 mod draft_keeps_chips;
 // The card over the row of chips takes a press on it for itself: no message that lies under it opens (b3889).
 mod foot_card_press;
+// The two keys that step what an agent has a list of from the field: Shift-Tab for the mode, Shift-Command-/ for how much the model thinks (b3576, b3589).
+mod key_steps;
 // The status bar of the Thread (the chain of where it works and where it runs) that the setting `show_status_bar` turns off (b3559).
 mod status_bar_off;
 // The chip that says the branch is marked, and dims, while a switch of branch runs in the Thread's folder (b3413).
