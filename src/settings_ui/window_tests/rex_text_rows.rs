@@ -225,3 +225,25 @@ fn a_family_that_has_one_weight_turns_the_weight_row_off_with_a_line_and_one_tha
     click(cx, handle, "font-weight-light");
     assert_eq!(picked.borrow().last(), Some(&Pick::FontWeight(FontWeight::Light)), "a press picks");
 }
+
+/// A person looks for the Weight row by a word of the line it says under its title, and the line is one of two (`weight_words`): the one for a family that has one weight is not the one for a family that
+/// has more. The table of the search is made with no text system to ask which family the panes are drawn in has, so it holds the words of both lines, and a word of either finds the row.
+#[gpui_kit::test]
+fn the_weight_row_is_found_by_a_word_of_the_line_it_says_in_either_of_its_states(cx: &mut TestAppContext) {
+    let _one = crate::termfont::one_weight_in_test(&["Monaco"]);
+    for (family, fixed) in [("Monaco", true), ("Menlo", false)] {
+        let (guard, handle, view) = settings_window(cx, Page::Terminal, &said(&format!("[font]\nfamily = \"{family}\"\n")));
+        assert_eq!(weight_line(cx, handle, &view), terminal_page::weight_words(fixed), "{family}: the page says the line of its state");
+        for word in terminal_page::weight_words(fixed).split_whitespace().filter(|word| word.chars().count() > 4) {
+            let found = cx.update(|cx| view.read(cx).found_rows(word));
+            assert!(
+                found.iter().any(|hit| hit.page == Page::Terminal && hit.title == "Weight"),
+                "{family}: `{word}` is a word of what the row says ({:?}) and the search does not find the row by it: {:?}",
+                terminal_page::weight_words(fixed),
+                found.iter().map(|hit| hit.title).collect::<Vec<_>>()
+            );
+        }
+        // One window at a time: the guard is the lock of the window tests.
+        drop(guard);
+    }
+}

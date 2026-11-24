@@ -4953,12 +4953,7 @@ impl SettingsView {
                     "font ligatures ligature arrows programming code calt terminal forms jetbrains mono fira code cascadia never across a change of colour nor at the cursor",
                     None,
                 ),
-                (
-                    tr!("Weight"),
-                    tr!("A family without that weight is drawn regular").to_string(),
-                    "font weight light medium regular thin heavy terminal",
-                    None,
-                ),
+                (tr!("Weight"), tr!("A family without that weight is drawn regular").to_string(), terminal_page::WEIGHT_WORDS, None),
                 (tr!("Font style"), tr!(terminal_page::FONT_STYLE.0).to_string(), terminal_page::FONT_STYLE.1, None),
                 (tr!("Cell width"), tr!(terminal_page::CELL_WIDTH.0).to_string(), terminal_page::CELL_WIDTH.1, None),
                 (tr!("Thicker text"), tr!(terminal_page::THICKEN.0).to_string(), terminal_page::THICKEN.1, None),

@@ -57,6 +57,10 @@ pub(super) fn weight_words(fixed: bool) -> &'static str {
     if fixed { tr!("Fixed by the font") } else { tr!("A family without that weight is drawn regular") }
 }
 
+/// The words a search for the Weight row goes by: the row's own and the ones of the line it says when the family has one weight only (`weight_words`). Which of the two lines the row says is told by the
+/// text system, which the table of the search is made without, so both are held here and a word of either finds the row.
+pub(super) const WEIGHT_WORDS: &str = "font weight light medium regular thin heavy terminal fixed by the font";
+
 /// What the row of the recently used paths says under its title, and the words a search for it goes by.
 pub(super) const RECENT_PATHS: (&str, &str) = (
     tr_const!("Insert recent path also lists the paths of the commands you ran, not only the folders of your panes"),
@@ -1864,7 +1868,7 @@ impl SettingsView {
                 "font ligatures ligature arrows programming code calt terminal forms jetbrains mono fira code cascadia never across a change of colour nor at the cursor",
                 ligatures,
             ),
-            self.row(tr!("Weight"), weight_words(fixed), "font weight light medium regular thin heavy terminal", weight),
+            self.row(tr!("Weight"), weight_words(fixed), WEIGHT_WORDS, weight),
             self.row(tr!("Font style"), tr!(FONT_STYLE.0), FONT_STYLE.1, style),
             self.row(tr!("Cell width"), tr!(CELL_WIDTH.0), CELL_WIDTH.1, width_stepper),
             self.row(tr!("Thicker text"), tr!(THICKEN.0), THICKEN.1, thicken),
