@@ -2796,6 +2796,7 @@ impl Shell {
     /// The window changed hands: when it lost the keyboard to another program
     /// and is meant to leave then, it leaves.
     pub fn activation_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.tell_presence(window, cx);
         if window.is_window_active() {
             // "Reduce motion" can be switched while Cursio is away, and macOS tells no one: it is read each time.
             if !self.scripted {
@@ -2832,6 +2833,17 @@ impl Shell {
             && self.shown_at.elapsed() > Duration::from_millis(600)
         {
             self.hide(window, cx);
+        }
+    }
+
+    /// Tells the server of every computer that this window is connected to whether the window is away: not the one the person is working in, or hidden (`Request::Away`). The server tells
+    /// the windows attached to it how many others there are and how many of those are away (`workspace::card::session_presence`), so a window that is not looked at says so to the others.
+    fn tell_presence(&self, window: &Window, cx: &mut Context<Self>) {
+        let away = !(self.visible && notify::window_active(window));
+        for machine in &self.list {
+            if let Slot::Ready { workspace, .. } = &machine.slot {
+                workspace.read(cx).tell_away(away);
+            }
         }
     }
 

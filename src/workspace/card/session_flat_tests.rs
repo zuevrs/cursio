@@ -165,14 +165,16 @@ fn the_rows_at_work_obey_the_field_a_word_typed_and_an_agent_chosen_in_the_funne
     // A word typed: the rows that have it stay. Without the words of the field, three rows at work would stand over a list of one
     // session and read as if they matched, now that no heading says that they are a block of their own.
     type_in_the_field(cx, handle, &view, "loader");
-    assert_eq!(at_work(cx, &view), [2], "only the row that says `loader` stays");
-    assert_eq!(rows_at_work(cx, handle), 1, "and the frame draws that one");
+    // Mended to the new fact of b3723: the agent whose tab is in front (the first, `Review the plan`) keeps its row whatever is typed, so it stands beside the row that says
+    // `loader`; these lines said `[2]` and one row.
+    assert_eq!(at_work(cx, &view), [1, 2], "the row that says `loader` stays, and the one in front");
+    assert_eq!(rows_at_work(cx, handle), 2, "and the frame draws those two");
     assert_eq!(drawn(cx, handle, "session-earlier-"), ["session-earlier-0"], "beside the session that has the word");
 
-    // A word that no row at work has: none stands, and the sessions that are over answer alone.
+    // A word that no row at work has: only the one in front stands (b3723; it was none), and the sessions that are over answer alone.
     type_in_the_field(cx, handle, &view, "changelog");
-    assert_eq!(at_work(cx, &view), Vec::<PaneId>::new());
-    assert_eq!(rows_at_work(cx, handle), 0);
+    assert_eq!(at_work(cx, &view), [1]);
+    assert_eq!(rows_at_work(cx, handle), 1);
     assert_eq!(drawn(cx, handle, "session-earlier-"), ["session-earlier-0"], "the session of the changelog is the list");
 
     // The field emptied, and an agent chosen in the funnel: the rows of the other agent go.
@@ -180,8 +182,9 @@ fn the_rows_at_work_obey_the_field_a_word_typed_and_an_agent_chosen_in_the_funne
     assert_eq!(rows_at_work(cx, handle), 3, "an empty field lets them all through again");
     cx.update(|cx| view.update(cx, |ws, cx| ws.choose_session_agent(Some("codex"), cx)));
     settle(cx, handle);
-    assert_eq!(at_work(cx, &view), [2], "only the Codex at work stays");
-    assert_eq!(rows_at_work(cx, handle), 1);
+    // Mended to the new fact of b3723: the Claude whose tab is in front keeps its row beside the Codex that was chosen; these lines said `[2]` and one row.
+    assert_eq!(at_work(cx, &view), [1, 2], "the Codex at work stays, and the Claude in front");
+    assert_eq!(rows_at_work(cx, handle), 2);
 }
 
 /// A key pressed where the keyboard is, and the frames after it.
@@ -201,6 +204,12 @@ fn the_keys_walk_the_rows_that_the_field_leaves_and_not_the_rows_that_it_takes_a
     let at = [("Review the plan", "Claude"), ("Fix the loader", "Codex"), ("Tune the build", "Claude")];
     let (_guard, handle, view) = panel_at_work(cx, &at, list);
     settle(cx, handle);
+    // Mended to the new fact of b3723: the agent whose tab is in front keeps its row whatever is typed, so the tab of the row that says `loader` is brought to the front, and the
+    // two rows that the field takes away are the others, as this test has always said.
+    cx.update(|cx| view.update(cx, |ws, cx| {
+        ws.active = ws.tabs.iter().position(|tab| tab.focused == 2).expect("the pane has a tab");
+        cx.notify();
+    }));
     type_in_the_field(cx, handle, &view, "loader");
     assert_eq!((at_work(cx, &view).len(), drawn(cx, handle, "session-earlier-").len()), (1, 1));
     cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.focus_sessions_panel(window, cx))).expect("the window is open");

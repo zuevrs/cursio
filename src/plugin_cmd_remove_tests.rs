@@ -75,11 +75,15 @@ fn a_removal_with_no_server_takes_the_same_places_and_the_config_forgets_the_plu
 }
 
 #[test]
-fn the_request_to_remove_is_asked_for_by_its_own_word_that_the_greeting_lists_last() {
+fn the_request_to_remove_is_asked_for_by_its_own_word_that_the_greeting_lists_after_wake_mode() {
     use crate::wire::{self, Request};
     assert_eq!(wire::READS_PLUGIN_REMOVE, "plugin_remove");
     assert_eq!(Request::PluginRemove { id: "demo".into(), from_pane: false }.needs_read(), Some(wire::READS_PLUGIN_REMOVE));
-    assert_eq!(wire::reads().last().map(String::as_str), Some(wire::READS_PLUGIN_REMOVE), "a new word goes at the end of the list");
+    // Mended to the new fact (b3716): the word `away` was put after it, so it is no longer the last of the list. A new word still goes at the end, so this one
+    // stays right after the word that was last before it.
+    let words = wire::reads();
+    let at = words.iter().position(|word| word == wire::READS_PLUGIN_REMOVE).expect("the greeting lists it");
+    assert_eq!(at.checked_sub(1).and_then(|before| words.get(before)).map(String::as_str), Some(wire::READS_WAKE_MODE), "a new word goes at the end of the list");
     let turn_on = Request::PluginSetEnabled { id: "demo".into(), enabled: true, from_pane: false };
     assert_eq!(turn_on.needs_read(), None, "what came before is not asked for by a word");
 }

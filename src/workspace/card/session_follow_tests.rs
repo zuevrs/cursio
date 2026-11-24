@@ -119,8 +119,8 @@ fn the_ring_that_walks_the_earlier_sessions_and_pages_over_them_stays_in_the_lis
     let (_guard, handle, view) = panel_at_work(cx, &agents(3), earlier);
     cx.update(|cx| {
         view.update(cx, |ws, cx| {
-            // All that were read are listed, so the list is as long as the walk.
-            ws.files.card.more = true;
+            // All that were read are listed (b3722: `more` is how many rows were asked for, so it is as many as can be read), so the list is as long as the walk.
+            ws.files.card.more = READ_ALL;
             cx.notify();
         })
     });

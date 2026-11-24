@@ -106,7 +106,8 @@ fn the_keys_walk_on_to_more_the_agents_that_load_and_the_fold_and_press_them(cx:
     press_key(cx, handle, "down");
     assert_eq!(pick(cx, &view), 12);
     press_key(cx, handle, "enter");
-    assert!(cx.update(|cx| view.read(cx).files.card.more), "Enter pressed More sessions");
+    // Mended to the new fact of b3722: `more` counts the rows that were asked for and no longer says whether they were.
+    assert!(cx.update(|cx| view.read(cx).files.card.more > 0), "Enter pressed More sessions");
     assert!(!spots(cx, handle, "session-").contains_key("session-more"), "and the line is gone");
     assert_eq!(pick(cx, &view), 12, "the ring is on the first row that came");
 

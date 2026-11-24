@@ -29,6 +29,13 @@ const WHEN_WIDTH: f32 = 220.0;
 /// How wide the words for the next run are in a wide window (`in 13h`, `in 12h 40m`, `Due now`): the same in every row, also in a row that has none, so
 /// that the words of the time and the words for the last run line up whichever row says what. A narrow window gives each its own width.
 const NEXT_WIDTH: f32 = 72.0;
+/// How big the mark of the agent that an automation starts is, before its name.
+const AVATAR: f32 = 20.0;
+/// One dot of the small chart of a row's last runs, and the gap between two of them.
+const SPARK_DOT: f32 = 5.0;
+const SPARK_GAP: f32 = 3.0;
+/// How wide the chart is with all its dots: the same room in every row, so that the word for the last run lines up whichever row has how many runs.
+const SPARK_WIDTH: f32 = MOST_HISTORY as f32 * SPARK_DOT + (MOST_HISTORY - 1) as f32 * SPARK_GAP;
 
 /// What the search of the settings finds the page's blocks by, besides their words over them.
 /// Besides what the blocks said before, it keeps the words of the strip and of the line about the file that this page no longer has
@@ -87,6 +94,10 @@ struct CachedRow {
     when: String,
     /// How its last run went, in one word.
     result: &'static str,
+    /// How its last runs went, the oldest first: the dots of the small chart before that word.
+    recent: Vec<Status>,
+    /// What the card of the agent that it starts calls it, when its word names one: the mark before its name.
+    agent: Option<&'static str>,
     /// When it comes next, said first when the row is open (an event has no next time).
     next_line: Option<String>,
     /// How long to the next run, for the line at rest (`in 13h`, `Due now`): nothing for what has no next time, as `next_line`.
@@ -167,6 +178,31 @@ fn result_of(history: &[Run], name: &str) -> &'static str {
         Some(Status::TimedOut) => "Timed out",
         Some(Status::Skipped) => "Skipped",
     }
+}
+
+/// How the last runs of a schedule went, the oldest first, as many as the history of a row lists (`MOST_HISTORY`): what the dots of the chart say. A schedule that has
+/// not run has none.
+fn recent_of(history: &[Run], name: &str) -> Vec<Status> {
+    let mut recent: Vec<Status> = history_of(history, name, MOST_HISTORY).into_iter().map(|run| run.status).collect();
+    recent.reverse();
+    recent
+}
+
+/// The dot of a run in the chart: how that run ended, in the tones of the dot at the head of the row.
+fn spark_ink(status: Status, theme: &Theme) -> Hsla {
+    match status {
+        Status::Done => theme.ok,
+        Status::Failed | Status::TimedOut => theme.danger,
+        Status::NeedsYou => theme.waiting,
+        Status::Running => theme.working(),
+        Status::Skipped => theme.text_faint,
+    }
+}
+
+/// What the card of the agent that an automation starts calls it, where the agent's word names a card: a word that none names is a command and has no mark.
+fn agent_of(schedule: &ScheduleConfig) -> Option<&'static str> {
+    let word = schedule.agent.as_deref()?;
+    crate::vendors::by_name(word).map(|vendor| vendor.spec().display_name)
 }
 
 /// What an open row says first: when the automation comes next, as "Next: tomorrow 03:00 (in 3h)". An event has no next time (its own
@@ -346,6 +382,8 @@ impl SettingsView {
             standing: standing_of(schedule.enabled, history, &schedule.name),
             when: when_line(schedule, history),
             result: result_of(history, &schedule.name),
+            recent: recent_of(history, &schedule.name),
+            agent: agent_of(schedule),
             next_line: next_line(schedule, history, now),
             next: next_short(schedule, history, now),
             what: what_words(schedule),
@@ -486,12 +524,29 @@ impl SettingsView {
                 move || format!("schedule-next-{n}"),
             )
         });
+        // The mark of the agent that it starts, before its name: an automation that runs a command has none.
+        let avatar = cached.agent.map(|title| named(crate::welcome_ui::agent_tile(theme, title, AVATAR, None), move || format!("schedule-avatar-{n}")));
+        // A small chart of how its last runs went, the oldest at the left and the newest beside the word for how it went; a narrow window keeps the word alone.
+        let spark = (!narrow).then(|| {
+            named(
+                div()
+                    .flex_none()
+                    .w(px(SPARK_WIDTH))
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .gap(px(SPARK_GAP))
+                    .children(cached.recent.iter().map(|&status| widgets::dot(spark_ink(status, &theme), SPARK_DOT))),
+                move || format!("schedule-spark-{n}"),
+            )
+        });
         let press = named(
             self.row_stop(
             self.press_area()
                 .id(("schedule-row", ix))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.show_schedule_history(&press_name, cx)))
                 .child(widgets::dot(dot, 8.0))
+                .children(avatar)
                 .child(named(
                     div()
                         .flex_1()
@@ -522,6 +577,7 @@ impl SettingsView {
                 // A wide window keeps the place of the next run in a row that has none, so that the rows line up.
                 .when(next.is_none() && !narrow, |line| line.child(div().flex_none().w(px(NEXT_WIDTH))))
                 .children(next)
+                .children(spark)
                 .child(named(
                     div().flex_none().w(px(RESULT_WIDTH)).whitespace_nowrap().text_right().text_size(px(12.0)).text_color(ink).child(cached.result),
                     move || format!("schedule-result-{n}"),
@@ -761,7 +817,7 @@ impl SettingsView {
         }
         for (ix, schedule) in self.config.schedules.list.iter().enumerate() {
             out.push_str(&format!(
-                "    {}: {} | {} | {} | next {} | last {}{}{}{}\n",
+                "    {}: {} | {} | {} | next {} | last {}{}{}{}{}{}\n",
                 ix + 1,
                 schedule.name,
                 if schedule.enabled { "on" } else { "off" },
@@ -776,6 +832,11 @@ impl SettingsView {
                     .get(&schedule.name)
                     .filter(|said| said.stands(history))
                     .map_or(String::new(), |said| format!(" | said {:?}{}", said.text, if said.wrong { " (wrong)" } else { "" })),
+                // The chart of the last runs, the oldest first, and the mark of the agent: said only where the row has them, so that every other report is what it was.
+                Some(recent_of(history, &schedule.name))
+                    .filter(|recent| !recent.is_empty())
+                    .map_or(String::new(), |recent| format!(" | runs {}", recent.iter().map(|status| status.word()).collect::<Vec<_>>().join(","))),
+                agent_of(schedule).map_or(String::new(), |title| format!(" | agent {title}")),
             ));
         }
         for problem in &self.config.schedules.problems {

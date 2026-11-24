@@ -13,6 +13,7 @@ use super::session_note_rows;
 use super::session_prs::{self, DUMP_PR, Pick, pick_counts, pr_funnel};
 use super::session_select::ChosenRow;
 use super::session_stands::Posture;
+use super::session_show::{self, Piece, quiet_line, quiet_pieces, show_funnel};
 use crate::session_notes::Notes;
 use super::session_tail::{only_in_archived, tail_of, Tail};
 use super::*;
@@ -24,17 +25,30 @@ pub(super) const READ_PROJECT: usize = 200;
 pub(super) const READ_ALL: usize = 240;
 /// How many of the rows under the days show before "More sessions": a filter looks through all that were read.
 const SHOWN: usize = 12;
+/// How many rows one press of "More sessions" lists (b3722): Cursor's list lists eight at a time, and a project of two hundred sessions had
+/// two hundred rows after one press here.
+pub(super) const MORE_STEP: usize = 8;
 
-/// How many of the `rest` rows under the days are listed: all of them once "More sessions" was pressed, or while a filter is at work (it looks
-/// through all that were read), else the first `SHOWN`.
-pub(super) fn rest_shown(more: bool, filter: &Filter, rest: usize) -> usize {
-    if more || filter.narrows() { rest } else { SHOWN.min(rest) }
+/// How many of the `rest` rows under the days are listed: the first `SHOWN` and `more` after them (each press of "More sessions" adds `MORE_STEP` to `more`), or all of
+/// them while a filter is at work (it looks through all that were read). One row is never left out under a line of its own, as Cursor's list does not leave one: where a
+/// single row would stay behind, it is listed.
+pub(super) fn rest_shown(more: usize, filter: &Filter, rest: usize) -> usize {
+    if filter.narrows() {
+        return rest;
+    }
+    let shown = SHOWN.saturating_add(more).min(rest);
+    if rest - shown == 1 { rest } else { shown }
 }
 
-/// Whether the list that `More sessions` listed has a way back, `Show fewer` (build164 s4): more than the first `SHOWN` rows are listed and no
+/// Whether the list that `More sessions` listed has a way back, `Show fewer` (build164 s4): some presses were made, more than the first `SHOWN` rows are there and no
 /// filter is at work, for the filter looks through all of them and there is no shorter list to go back to.
-pub(super) fn folds_back(more: bool, filter: &Filter, rest: usize) -> bool {
-    more && !filter.narrows() && rest > SHOWN
+pub(super) fn folds_back(more: usize, filter: &Filter, rest: usize) -> bool {
+    more > 0 && !filter.narrows() && rest > SHOWN
+}
+
+/// How many rows the next press of "More sessions" lists: what `rest_shown` gives after it, less what it gives now.
+pub(super) fn next_batch(more: usize, filter: &Filter, rest: usize) -> usize {
+    rest_shown(more.saturating_add(MORE_STEP), filter, rest) - rest_shown(more, filter, rest)
 }
 /// How many of them are read for what they used and how they ended: the newest ones, which are the ones that are seen.
 pub(super) const DIGESTS: usize = 24;
@@ -167,17 +181,20 @@ pub(super) fn arrange_noted(items: &[Item], marks: &Marks, notes: &Notes, machin
     let words: Vec<String> = filter.text.split_whitespace().map(crate::fold::lower).collect();
     let mut out = Arranged::default();
     for (at, item) in items.iter().enumerate() {
-        if !filter.agents.is_empty() && !filter.agents.contains(&agent_key(&item.agent)) {
+        // A pinned session stays whatever the head asks for (b3723; in Cursor's list a row is shown when it is pinned, or passes the filter, or is one that is kept in view): the
+        // person put it there to come back to it, and words and chips are for finding the others.
+        let kept = marks.pinned(&item.key);
+        if !kept && !filter.agents.is_empty() && !filter.agents.contains(&agent_key(&item.agent)) {
             continue;
         }
-        if !filter.prs.is_empty() && !filter.prs.contains(&Pick::of(item.pr)) {
+        if !kept && !filter.prs.is_empty() && !filter.prs.contains(&Pick::of(item.pr)) {
             continue;
         }
-        // A session that is over stands as the rest of the ways an agent can stand, and no other.
-        if !filter.states.is_empty() && !filter.states.contains(&Posture::Rest) {
+        // A session that is over stands as the rest of the ways an agent can stand, and no other. A pinned row stays whatever chip is on (b3723), this one too.
+        if !kept && !filter.states.is_empty() && !filter.states.contains(&Posture::Rest) {
             continue;
         }
-        if !words.is_empty() {
+        if !kept && !words.is_empty() {
             let hay = crate::fold::lower(&format!(
                 "{} {} {} {} {}",
                 marks.name(&item.key).unwrap_or_default(),
@@ -580,6 +597,10 @@ pub(super) enum SessionDo {
     MoveNew,
     /// Take it out of its group.
     MoveOut,
+    /// Put the branch that its folder is on on the clipboard (`session_prs::copy_where_lines`).
+    CopyBranch,
+    /// Put the link of the pull request of that branch on the clipboard.
+    CopyPull,
 }
 
 /// The lines of the menu of a session, in order. What a session cannot do is not offered: a chat only where the agent can be
@@ -986,7 +1007,7 @@ impl Workspace {
             return;
         }
         self.files.card.all_folders = all;
-        self.files.card.more = false;
+        self.files.card.more = 0;
         self.touch(cx);
         self.card_follow(cx);
         cx.notify();
@@ -1288,7 +1309,7 @@ impl Workspace {
         // The two runs of the list: how many rows `Archive all` would put away and how many `Mark all as read` would take the mark from.
         let (archive_all, mark_read) = self.bulk_counts(cx);
         let had_lines = !lines.is_empty();
-        let (by, by_hand) = (self.files.card.groups.by, self.files.card.groups.by_hand);
+        let (by, by_hand, show) = (self.files.card.groups.by, self.files.card.groups.by_hand, self.files.card.groups.show);
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(176.0));
             for (n, line) in lines.into_iter().enumerate() {
@@ -1380,6 +1401,8 @@ impl Workspace {
                 menu = pr_funnel(menu, this.clone(), theme, pr_counts, pr_on, had_lines);
             }
             menu = group_funnel(menu, this.clone(), theme, by, by_hand, had_lines || pr_known);
+            // What the rows say, apart under the ways to group (`session_show`).
+            menu = show_funnel(menu, this.clone(), theme, show);
             // The two runs of the list, apart under the rest: the rows that are not pinned put away, and the mark `Active again` taken from the rows that came back. A line is there only
             // where it has something to do.
             let mut apart = false;
@@ -1520,13 +1543,13 @@ impl Workspace {
         let row_total = layout.rows.len();
         // A row that has a note, or whose note is being typed, is taller than the others by its line, and the head of a group is not as tall as a row, so the entries are
         // counted by their own heights; with none of that in the list they are all one height and are counted as they always were.
-        let model_room = self.session_model_room();
-        let heights: Option<Vec<f32>> = (layout.grouped() || layout.rows.iter().any(|&at| self.note_room(&items[at].key) > 0.0 || model_room > 0.0)).then(|| {
+        let quiet_room = self.session_quiet_room();
+        let heights: Option<Vec<f32>> = (layout.grouped() || layout.rows.iter().any(|&at| self.note_room(&items[at].key) > 0.0 || quiet_room > 0.0)).then(|| {
             entries
                 .iter()
                 .map(|entry| match *entry {
                     Entry::Head(_) => HEAD_HEIGHT,
-                    Entry::Row(at) => row_h + model_room + self.note_room(&items[at].key),
+                    Entry::Row(at) => row_h + quiet_room + self.note_room(&items[at].key),
                 })
                 .collect()
         });
@@ -1599,7 +1622,9 @@ impl Workspace {
             _ => None,
         });
         if hidden > 0 {
-            list = list.child(self.more_row(hidden, ring_on(&Tail::More), cx));
+            // The panel says how many are not listed; the list of tabs says `Show N more`, and N is what the press lists.
+            let said = if card.in_list.get() { next_batch(card.more, filter, arranged.rest.len()) } else { hidden };
+            list = list.child(self.more_row(said, ring_on(&Tail::More), cx));
         } else if folds {
             list = list.child(self.fewer_row(ring_on(&Tail::More), cx));
         }
@@ -1763,28 +1788,29 @@ impl Workspace {
         // For `list_rows = "with_model"`: the agent and the model that used most, as one quiet line under the title (the row is taller by its room whether or
         // not the title is being typed, as the list counted it).
         let model_words = self.session_model_words(&item.agent, digest).filter(|_| !naming);
+        // What the person switched on under `Show` (b3720) stands in the same line, before the model's words: the folder, the branch, the agent. A row has the room of the line
+        // whether or not it has anything to say in it (`session_quiet_room`), so that the rows are of one height; a row with nothing to say has its title alone in that room, as
+        // a row of the model's words with none to say always had.
+        let show = card.groups.show;
+        let under = (self.session_quiet_room() > 0.0 && !naming)
+            .then(|| {
+                let branch = if show.has(Piece::Branch) { self.session_branch(&item.cwd) } else { None };
+                let pieces = quiet_pieces(show, &projects::name_of(&item.cwd), branch.as_deref(), &item.agent, model_words.is_some());
+                quiet_line(&pieces, model_words.as_deref())
+            })
+            .flatten();
         // The one thing besides the title: when, or in the list of all folders where (no word of a day stands over the rows any more: the
         // list is one run, newest first). A session that was in a copy of the project (a task's) says which copy, before when.
-        let when = item.at.map(|at| crate::elapsed::ago_at(now, at)).unwrap_or_default();
+        let when = item.at.map(|at| crate::elapsed::short_at(now, at)).unwrap_or_default();
         // The copy it was in is asked for once for the row: its meta says it, and so does the card (`session_facts`). The list of every folder asks for none, for
         // what finds it reads the project's folders from the disk and a row is drawn at every frame; there the row says the folder and the card has no line for a copy.
         // The words are the ones that the list kept for the folder (`copy_name_of`, b3763), so the disk is asked once for the list and not at each frame for each row.
         let copy = if self.session_all() { None } else { self.copy_name_of(&item.cwd) };
-        let meta = if self.session_all() {
-            projects::name_of(&item.cwd)
-        } else {
-            match copy.clone() {
-                Some(copy) if when.is_empty() => copy,
-                Some(copy) => format!("{copy} \u{b7} {when}"),
-                None => when,
-            }
-        };
-        // The state of the pull request of the branch it ran on stands first, before the time: `Open · 3m`.
-        let meta = match item.pr.map(session_prs::state_word) {
-            Some(word) if meta.is_empty() => tr!(word).to_string(),
-            Some(word) => format!("{} \u{b7} {meta}", tr!(word)),
-            None => meta,
-        };
+        // The end of the row (b3720): the state of the pull request of the branch it ran on, then where, then when: `Open · fix-loader · 3m`. Each is said only where its switch is
+        // on (`Show`). In the list of every folder the folder has the place of the time, as it always had, unless its switch puts the folder under the title.
+        let folder = projects::name_of(&item.cwd);
+        let (place, when) = if self.session_all() && !show.has(Piece::Folder) { (Some(folder.as_str()), "") } else { (copy.as_deref(), when.as_str()) };
+        let meta = session_show::end_words(show, item.pr.map(session_prs::state_word).map(|word| tr!(word)), place, when);
         // What a click does: from the file, the agent's own screen; from an agent's answer, a Thread (or the agent's own screen, where it has
         // one here). Which of the two is asked when the click is made (`session_default_go`): a screen is a fact of the disk, and a row is drawn
         // at every frame. Going back as a Thread from a row that has a screen is the line "Open as thread" of the menu (`menu_lines`).
@@ -1846,9 +1872,10 @@ impl Workspace {
                             .child(SharedString::from(title.clone())),
                         move || format!("session-title-{ix}"),
                     ));
-                match model_words {
+                let subtitle = show.subtitle();
+                match under {
                     None => title_line.flex_1().into_any_element(),
-                    // The title and, under it, the agent and the model in the quiet ink of the row's other words.
+                    // The title and, under it, the quiet line in the ink of the row's other words: what the person switched on, and the agent and the model.
                     Some(said) => div()
                         .flex_1()
                         .min_w_0()
@@ -1857,7 +1884,7 @@ impl Workspace {
                         .child(title_line)
                         .child(probe::named(
                             div().min_w_0().truncate().text_size(px(line_size)).line_height(px(15.0)).text_color(theme.text_faint).child(SharedString::from(said)),
-                            move || format!("session-model-{ix}"),
+                            move || if subtitle { format!("session-sub-{ix}") } else { format!("session-model-{ix}") },
                         ))
                         .into_any_element(),
                 }
@@ -1928,7 +1955,7 @@ impl Workspace {
                 .into_any_element(),
             });
         }
-        let row = calm::list_row_with_cover(("session-earlier", ix), calm::session_row_height() + self.session_model_room(), theme)
+        let row = calm::list_row_with_cover(("session-earlier", ix), calm::session_row_height() + self.session_quiet_room(), theme)
             .group(group.clone())
             .on_hover(cx.listener(move |this, on: &bool, _, _| this.row_pointed(ix, *on)))
             .when(chosen, |row| super::picked_row(row, theme))
@@ -2173,7 +2200,7 @@ impl Workspace {
                     self.press_tail(stop, cx);
                     if matches!(stop, Tail::Archived | Tail::OnlyArchived) {
                         self.ring_follows(&root, running.len(), &Tail::Archived, cx);
-                    } else if matches!(stop, Tail::More) && !self.files.card.more {
+                    } else if matches!(stop, Tail::More) && self.files.card.more == 0 {
                         // `Show fewer` was pressed: the rows it folded away were under the ring, and `More sessions` is where they began.
                         self.ring_follows(&root, running.len(), &Tail::More, cx);
                     }
@@ -2255,6 +2282,13 @@ impl Workspace {
         if session_markdown::offered(&seen, local) {
             let after_copy = lines.iter().position(|line| line.1 == "copy-command").or_else(|| lines.iter().position(|line| line.1 == "copy-id")).map_or(lines.len(), |at| at + 1);
             lines.insert(after_copy, (tr!("Copy session as markdown").to_string(), "copy-markdown".to_string(), SessionDo::CopyMarkdown));
+        }
+        // Where its work stands: the branch its folder is on and the link of that branch's pull request, each only where there is one to copy, among the lines that copy
+        // (before the session as a document, which is the last of them).
+        let (has_branch, has_link) = (self.session_branch(&item.cwd).is_some(), self.session_pull(&item.cwd).is_some_and(|pull| pull.url.is_some()));
+        if has_branch || has_link {
+            let after_copy = lines.iter().position(|line| line.1 == "copy-command").or_else(|| lines.iter().position(|line| line.1 == "copy-id")).map_or(lines.len(), |at| at + 1);
+            lines.splice(after_copy..after_copy, session_prs::copy_where_lines(has_branch, has_link));
         }
         // What carries the session on (a fork, a hand-off to another agent) comes after the rest, apart.
         let first_carry = lines.len();
@@ -2353,6 +2387,18 @@ impl Workspace {
                     cx.emit(WorkspaceEvent::Tell("Copied the command that resumes it".to_string()));
                 }
             }
+            SessionDo::CopyBranch => {
+                if let Some(branch) = self.session_branch(&item.cwd) {
+                    cx.write_to_clipboard(ClipboardItem::new_string(branch));
+                    cx.emit(WorkspaceEvent::Tell(tr!("Branch copied").to_string()));
+                }
+            }
+            SessionDo::CopyPull => {
+                if let Some(link) = self.session_pull(&item.cwd).and_then(|pull| pull.url.clone()) {
+                    cx.write_to_clipboard(ClipboardItem::new_string(link));
+                    cx.emit(WorkspaceEvent::Tell(tr!("Pull request link copied").to_string()));
+                }
+            }
             SessionDo::Carry(carry) => {
                 if let Seen::File(past) = seen {
                     match carry {
@@ -2386,6 +2432,7 @@ impl Workspace {
     pub(in crate::workspace) fn sessions_describe(&self, out: &mut String, cx: &gpui_kit::App) {
         let Some(root) = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf()) else { return };
         let card = &self.files.card;
+        let show = card.groups.show;
         let filter = self.session_filter(cx);
         out.push_str(&format!(
             "sessions list: scope {}; filter \"{}\"; agents {}; archived {}\n",
@@ -2397,6 +2444,14 @@ impl Workspace {
         // How the agents stand that the list is of, said only when some are asked for, so that every other report is what it was.
         if !filter.states.is_empty() {
             out.push_str(&format!("sessions states: {}\n", filter.states.iter().map(|posture| posture.slug()).collect::<Vec<_>>().join(",")));
+        }
+        // Who else is attached to the server (b3716), said only where another window is, so that every other report is what it was.
+        if let Some(told) = &card.attached {
+            out.push_str(&told.describe());
+        }
+        // What the rows say (b3720), said only where it is not as it begins.
+        if !show.is_default() {
+            out.push_str(&format!("sessions show: {}\n", show.said()));
         }
         let Some(cached) = self.cached_sessions(&root, cx) else { return };
         let items = &cached.items;
@@ -2461,8 +2516,16 @@ impl Workspace {
             } else {
                 String::new()
             };
+            // The pieces of the quiet line that the person switched on (b3720), said only where one is on, so that every other report is what it was.
+            let subtitle = if show.subtitle() {
+                let branch = if show.has(Piece::Branch) { self.session_branch(&item.cwd) } else { None };
+                let pieces = quiet_pieces(show, &projects::name_of(&item.cwd), branch.as_deref(), &item.agent, self.config.list_rows.shows_model());
+                if pieces.is_empty() { String::new() } else { format!(" [{}: {}]", session_show::DUMP_SUBTITLE, pieces.join(session_show::SEP)) }
+            } else {
+                String::new()
+            };
             out.push_str(&format!(
-                "session {ix}: {}{}{} \"{}\" ({}, {}){group}{pr}{noted}{model_line}\n",
+                "session {ix}: {}{}{} \"{}\" ({}, {}){group}{pr}{noted}{model_line}{subtitle}\n",
                 if mark.is_some_and(|mark| mark.pinned) { "pinned " } else { "" },
                 match card.marks.standing(&item.key, item.at) {
                     Standing::Archived => "archived ",
@@ -3089,3 +3152,33 @@ mod next_agent_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_chosen_tests.rs"]
 mod session_chosen_tests;
+
+// Who else is attached to the server that holds this window's panes: the quiet line under the sessions (b3716).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_presence_tests.rs"]
+mod session_presence_tests;
+
+// The ring round the dot of a running row that says how far the agent has come (b3717).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_ring_tests.rs"]
+mod session_ring_tests;
+
+// The two lines of a session's menu that copy where its work stands: the branch and the link of its pull request (b3718).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_copy_where_tests.rs"]
+mod session_copy_where_tests;
+
+// `More sessions` lists a batch of rows at a time and a key presses it (b3722).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_more_tests.rs"]
+mod session_more_tests;
+
+// What a search or a chosen agent leaves in the list: the pinned rows and the agent in front (b3723).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_keep_tests.rs"]
+mod session_keep_tests;
+
+// The five switches `Show` of the funnel and the line they put under a row's title (b3720).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_show_tests.rs"]
+mod session_show_tests;

@@ -446,6 +446,8 @@ impl Workspace {
                 }
             }
         }));
+        // The server is told whether this window is away, which is how it comes to tell this window who else is attached (b3716): after the news is taken, so that the first word is heard.
+        self.session.tell_away(!notify::window_active(window));
         self.start_asking_for_runs(window, cx);
         self.plugins_ask();
         self.start_update_check(cx);
@@ -512,6 +514,8 @@ impl Workspace {
             News::PluginCompose { plugin, pane, text } => self.plugin_compose(&plugin, pane, &text, window, cx),
             News::TurnHold { pane, hold } => self.turn_hold_told(pane, hold, cx),
             News::PluginPlace { plugin, place, chip } => self.plugin_place(plugin, place, chip, cx),
+            // Who else is attached to the server: one quiet line at the foot of the Sessions list (b3716).
+            News::Attached { others, away, away_for } => self.attached_told(others, away, away_for, cx),
             News::TabOpened { name, panes, layout, ratio, focus, .. } => {
                 self.adopt_tab(name, &panes, layout.as_deref(), ratio, focus, window, cx);
             }

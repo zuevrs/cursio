@@ -1863,6 +1863,8 @@ pub struct Server {
     memory: server_lineage::Memory,
     /// How often each pane asked the windows for a banner (`cursio notify`): 5 in a minute, the rest are dropped.
     banners: Mutex<crate::notify_verb::Pace>,
+    /// What the windows said of themselves with `Request::Away`, for the count of the others that each is told (`server_presence`).
+    presence: presence::Presence,
 }
 
 #[derive(Default)]
@@ -2133,6 +2135,7 @@ impl Server {
             stop_wake: Condvar::new(),
             memory: server_lineage::Memory::default(),
             banners: Mutex::new(crate::notify_verb::Pace::default()),
+            presence: presence::Presence::default(),
         })
     }
 
@@ -5430,6 +5433,8 @@ impl Server {
                     client.reply(&Reply::Error { pane: Some(pane), message });
                 }
             },
+            // A window is away or back: it is told who else is attached, and so are the others (`server_presence`).
+            Request::Away { away } => self.window_away(client, away),
             Request::RunSchedule { name } => match crate::scheduler::run_now(&name) {
                 Ok(text) => {
                     client.reply(&Reply::Text { pane: 0, text });
@@ -5898,6 +5903,8 @@ impl Server {
         lock(&self.clients).push(client.clone());
         // What was seated or ended while the welcome was made and the window was put among the windows was told to the windows that were there, and not to this one.
         self.tell_what_changed_since(&client, &told);
+        // The windows that count the others are told that there is one more (`server_presence`).
+        self.window_joined(&client);
         let (lag, mine, server) = (client.lag.clone(), Arc::downgrade(&client), Arc::downgrade(self));
         std::thread::Builder::new()
             .name("client writes".into())
@@ -5987,6 +5994,7 @@ impl Server {
         self.clear_client_waits(client.id);
         self.forget_surfaces_of(client.id);
         lock(&self.clients).retain(|other| other.id != client.id);
+        self.forget_presence(&client);
         let panes: Vec<Arc<Pane>> = lock(&self.panes).values().cloned().collect();
         for pane in panes {
             self.leave_pane(&pane, client.id);
@@ -7208,6 +7216,15 @@ mod typed_start_tests;
 #[cfg(test)]
 #[path = "server_reply_flood_tests.rs"]
 mod reply_flood_tests;
+
+/// Who else is attached to this server: the windows that said `Request::Away` are told how many others there are, how many of those are away and for how long (b3716).
+#[path = "server_presence.rs"]
+mod presence;
+
+/// What each window is told of the others, when, and that a window of an older build is told nothing.
+#[cfg(test)]
+#[path = "server_presence_tests.rs"]
+mod presence_tests;
 
 /// A shell that is started anew in the place of the pane that held it (`build81`, f6, `Request::Restart`): the folder, the name, the parent and the
 /// helpers of the old pane go to the new one, and what the old one showed stays above a quiet mark.

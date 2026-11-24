@@ -769,6 +769,9 @@ pub enum Request {
     /// was kept is said now, once, and the turn counts done. It is the one way a hold is let go, besides the agent beginning a new turn: no plugin has a call
     /// that says it. Answered with `Ok`; `Error` for a pane that is not there and for one whose turn is not held.
     TurnRelease { pane: u32 },
+    /// A window says that it is away (`away`: it is not the one the person is using, or it is hidden) or back, and by saying it once says that it reads `Reply::Attached`: the server tells
+    /// that to the windows that have said this and to no other, since a window of an older build cannot read it. Not answered. Only a server that said `away` in `Welcome::reads` can read it.
+    Away { away: bool },
 }
 
 /// A request from the command line or a tool to start several programs at once as one tab.
@@ -838,6 +841,7 @@ impl Request {
             Request::Notify { .. } => Some(READS_NOTIFY),
             Request::WakeMode { .. } => Some(READS_WAKE_MODE),
             Request::PluginRemove { .. } => Some(READS_PLUGIN_REMOVE),
+            Request::Away { .. } => Some(READS_AWAY),
             _ => None,
         }
     }
@@ -853,10 +857,19 @@ pub const READS_NOTIFY: &str = "notify";
 pub const READS_WAKE_MODE: &str = "wake_mode";
 /// A server that says this reads `Request::PluginRemove` (`cursio plugin remove`).
 pub const READS_PLUGIN_REMOVE: &str = "plugin_remove";
+/// A server that says this reads `Request::Away` (a window that is away or back) and tells the windows that said it `Reply::Attached`.
+pub const READS_AWAY: &str = "away";
 
 /// All of them: what a server of this build says.
 pub fn reads() -> Vec<String> {
-    vec![READS_FLOAT.to_string(), READS_RESTART.to_string(), READS_NOTIFY.to_string(), READS_WAKE_MODE.to_string(), READS_PLUGIN_REMOVE.to_string()]
+    vec![
+        READS_FLOAT.to_string(),
+        READS_RESTART.to_string(),
+        READS_NOTIFY.to_string(),
+        READS_WAKE_MODE.to_string(),
+        READS_PLUGIN_REMOVE.to_string(),
+        READS_AWAY.to_string(),
+    ]
 }
 
 /// When a helper wakes the Manager that started it: what `cursio agent start --notify` says, and what the row of a helper in a window can change. A wake is the report
@@ -1467,6 +1480,17 @@ pub enum Reply {
         place: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         chip: Option<crate::plugin_proto::PlaceChip>,
+    },
+    /// Who else is attached to this server (`Request::Away`): how many OTHER windows there are (`others`), how many of those said that they are away (`away`), and how long the one that has
+    /// been away the longest has been, in milliseconds as of the moment of telling (`away_for_ms`; a length and not a time of day, so that two computers whose clocks differ agree). Told
+    /// to each window that has said `Away`, with its own count, when that window says it and whenever another window comes, goes, or says it is away or back; never to a window that has not.
+    Attached {
+        #[serde(default)]
+        others: u32,
+        #[serde(default)]
+        away: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        away_for_ms: Option<u64>,
     },
 }
 
@@ -2718,3 +2742,7 @@ mod welcome_build_tests;
 /// The hold that a plugin that checks turns puts on the end of a turn, and the person's `Done anyway` (b1508).
 #[cfg(test)]
 mod turn_hold_tests;
+
+/// The words that say who else is attached to the server (`Request::Away`, `Reply::Attached`; b3716).
+#[cfg(test)]
+mod away_tests;

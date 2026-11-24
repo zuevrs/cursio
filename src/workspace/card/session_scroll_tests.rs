@@ -68,8 +68,9 @@ fn panel_with_agents_at_work(cx: &mut TestAppContext, agents: PaneId, list: Vec<
         ws.files.tree = Some(files::Tree::far(root.clone()));
         ws.files.sessions.open = true;
         ws.files.sessions.width = Some(244.0);
-        // All that were read are listed: the list has to be long enough to scroll past twelve rows of Running.
-        ws.files.card.more = true;
+        // All that were read are listed (b3722: `more` is how many rows were asked for, so it is as many as can be read): the list has to be long enough to scroll
+        // past twelve rows of Running.
+        ws.files.card.more = READ_ALL;
         ws.files.card.set_test_earlier(root, list);
         ws
     });

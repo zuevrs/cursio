@@ -41,6 +41,8 @@ fn later() -> Vec<(Request, &'static str)> {
         (Request::WakeMode { pane: 1, mode: WakeMode::default() }, "wake_mode"),
         (Request::Ran { pane: 1, level: None }, "none"),
         (Request::TurnRelease { pane: 1 }, "none"),
+        // b3716: a window says it is away only to a server that said `away`, and by saying it once says that it reads `Reply::Attached`.
+        (Request::Away { away: true }, "away"),
     ]);
     later
 }

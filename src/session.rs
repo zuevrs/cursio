@@ -184,6 +184,9 @@ pub enum News {
     /// A plugin filled a place of the window, or took what it put there away (`Reply::PluginPlace`): the window shows it, and ignores it when it shows another Computer.
     /// Kept for a window that is not listening yet, as the panels are, for the server tells a window that joins what each place holds at once.
     PluginPlace { plugin: String, place: String, chip: Option<crate::plugin_proto::PlaceChip> },
+    /// Who else is attached to the server (`Reply::Attached`): how many other windows, how many of those are away, and for how long the one that went away first has been, as of the
+    /// moment the server told it (the window adds the time since from its own clock). Told after this window said that it is away or here (`Session::tell_away`) and whenever that changes.
+    Attached { others: u32, away: u32, away_for: Option<Duration> },
 }
 
 /// Whether an error from the server is about a plugin: the host starts its errors with a small word that says why, and the rest
@@ -851,6 +854,8 @@ struct Shared {
     /// What each plugin put in each place of the window when the server last said it, while nothing listened (`Reply::PluginPlace`; the newest of a place, and none for a chip
     /// that was taken away), for the reason that `plugin_surfaces` is kept.
     plugin_places: Mutex<std::collections::BTreeMap<(String, String), crate::plugin_proto::PlaceChip>>,
+    /// What this window last said of itself to the server (`Request::Away`: away or here), none until it has said: said again to a server that a mended link brings, which has forgotten it.
+    away: Mutex<Option<bool>>,
     /// The presses of Bring back that the server has not answered, oldest first, each with the Manager, the helper's entry and when it was
     /// sent: the server answers a start in the order of the starts, and a window starts nothing else with `Launch`.
     backs: Mutex<std::collections::VecDeque<(u32, u64, Instant)>>,
@@ -1107,6 +1112,7 @@ impl Session {
             tabs_opened: Mutex::new(Vec::new()),
             plugin_surfaces: Mutex::new(std::collections::BTreeMap::new()),
             plugin_places: Mutex::new(std::collections::BTreeMap::new()),
+            away: Mutex::new(None),
             backs: Mutex::new(std::collections::VecDeque::new()),
             received: AtomicU64::new(0),
         });
@@ -1417,6 +1423,7 @@ impl Session {
                 tabs_opened: Mutex::new(Vec::new()),
                 plugin_surfaces: Mutex::new(std::collections::BTreeMap::new()),
                 plugin_places: Mutex::new(std::collections::BTreeMap::new()),
+                away: Mutex::new(None),
                 backs: Mutex::new(std::collections::VecDeque::new()),
                 received: AtomicU64::new(0),
             }),
@@ -1805,6 +1812,13 @@ impl Session {
         if let Some(colors) = lock(&self.shared.palette).clone() {
             let _ = open.writer.send(wire::control(&Request::Palette { colors }));
         }
+        // And whether this window is away, where the new server reads it: it knows nothing of what the old one was told.
+        let away = *lock(&self.shared.away);
+        if let Some(away) = away
+            && open.reads.iter().any(|word| word == wire::READS_AWAY)
+        {
+            let _ = open.writer.send(wire::control(&Request::Away { away }));
+        }
         *lock(&self.shared.link) = Link::Up(open.writer);
         let _ = Session::listen(&self.shared, open.reader);
     }
@@ -1817,6 +1831,20 @@ impl Session {
             ask_after_key(&self.shared);
         }
         sent
+    }
+
+    /// Says that this window is away (another program has the keyboard, or it is hidden) or back, to a server that reads it (`Request::Away`): by it the server knows that this window
+    /// reads `Reply::Attached`, and tells it how many other windows are attached (`News::Attached`). What was said is kept and said again to the server that a mended link brings; the
+    /// same word again is not sent.
+    pub fn tell_away(&self, away: bool) {
+        {
+            let mut said = lock(&self.shared.away);
+            if *said == Some(away) {
+                return;
+            }
+            *said = Some(away);
+        }
+        self.request(&Request::Away { away });
     }
 
     pub fn set_palette(&self, palette: &TermPalette) {
@@ -2332,6 +2360,13 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
     if let Some(colors) = lock(&shared.palette).clone() {
         let _ = writer.send(wire::control(&Request::Palette { colors }));
     }
+    // And whether this window is away, where the server reads it: a server that was started anew has not been told, and one that was there counts the old connection as gone.
+    let away = *lock(&shared.away);
+    if let Some(away) = away
+        && lock(&shared.reads).iter().any(|word| word == wire::READS_AWAY)
+    {
+        let _ = writer.send(wire::control(&Request::Away { away }));
+    }
     if manager {
         for pane in feed_heads {
             let _ = writer.send(wire::control(&Request::Feed { pane }));
@@ -2652,6 +2687,9 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
             }
             Outgoing::Reply(Reply::PluginCompose { plugin, pane, text }) => bring_news(shared, News::PluginCompose { plugin, pane, text }),
             Outgoing::Reply(Reply::TurnHold { pane, hold }) => bring_news(shared, News::TurnHold { pane, hold }),
+            Outgoing::Reply(Reply::Attached { others, away, away_for_ms }) => {
+                bring_news(shared, News::Attached { others, away, away_for: away_for_ms.map(Duration::from_millis) });
+            }
             Outgoing::Reply(Reply::PluginPlace { plugin, place, chip }) => {
                 // Kept while nothing listens, as the panels are: the server says what every place holds to a window that joins, at once.
                 let news_guard = lock(&shared.news);
@@ -4875,6 +4913,9 @@ sleep 30
         assert!(!server.heard_within(Duration::from_millis(300)).iter().any(|item| matches!(item, Heard::Hello(_))));
         assert_eq!(session.condition(), Condition::Up);
     }
+
+    /// What a window says of itself to its server, and what it makes of the count that comes back (b3716).
+    mod away;
 }
 
 /// What a window is asked while a program prints a great deal (r3 of `build82_terminal_feel`): one wake for a burst, and nothing lost.
