@@ -786,3 +786,11 @@ mod tips_line;
 mod branch_unworked;
 // A call of computer use as a row of its own: the verb, the caption of its picture and where the pointer was (b3377).
 mod computer_row;
+// `/shell LINE`: the line is asked of the agent in words, the name alone keeps itself in the field, and a turn at work is not put to it (b3392).
+mod shell_command;
+// The two chords of the field that Cursor's Composer has: the next level of how much the agent thinks, and the menu of the access (b3291).
+mod field_keys_press;
+// The way out of a failed turn that wrote something has Continue beside Try again, and one that wrote nothing has Try again alone (b3290).
+mod failed_card_continue;
+// `Checkout {branch}` on the line that says the folder is on another branch than the Thread: the press, the three choices where changes stand in the way, and what the Thread says (b3288).
+mod branch_checkout;

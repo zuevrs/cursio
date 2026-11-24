@@ -77,6 +77,7 @@ mod branch_chip;
 pub use branch_chip::{BranchChip, BranchTone, WhereNow, branch_dot};
 // The line over the field that says the folder is on another branch than the Thread.
 mod branch_notice;
+pub use branch_notice::{CheckoutAnswer, CheckoutWay};
 // Whether the prompt cache of a Claude Thread is probably warm: the words of the context ring's tooltip and the line over the field that says it has expired.
 mod cache_hint;
 // What a Thread keeps between frames for the foot of its card (the plan's way back, its branch, when its agent last answered).
@@ -420,6 +421,14 @@ mod edit_session;
 mod dictation_bar;
 // The quiet line of tips under the field of the empty Thread, and the cross that sends it away (b3395).
 mod tips;
+// `/shell LINE`: the line is asked of the agent in words, which runs it in its own terminal by its own leave (b3392).
+mod shell_line;
+// The two chords of the field that Cursor's Composer has for its menus: the next level of how much the agent thinks, and the menu of the access (b3291).
+mod field_keys;
+// A failed turn that wrote something offers `Continue` beside `Try again`: what the turn wrote is read off the Thread's rows (b3290).
+mod failed_continue;
+// `Mark as unread` on a Thread: where the read mark stands goes back over the work of the last turn, so that its `New` line comes back (b3289).
+mod mark_unread;
 
 // Where a gap or an edge of the Thread may stand is written down once, with the reason of each number, in `tests/thread_set.rs`, and two lints read the drawing
 // of 24 states at 410, 700 and 1100 points against it (`window_tests/thread_gaps_lint.rs`, `thread_edges_lint.rs`): a number that moves in the table below or in
@@ -1161,6 +1170,9 @@ pub enum ChatEvent {
     /// The cross of the line of tips under the field of the empty Thread was pressed (`tips`): the window writes the setting `show_tips` off, as the switch of the settings does, and tells
     /// the Threads that are open (`Workspace::tips_dismissed`). The Thread that was pressed has stopped showing the line already.
     TipsOff,
+    /// The button `Checkout {branch}` of the line over the field, or the choice that it asked for (`Stash`, `Commit`, `Discard`): the window takes the folder of this Thread back to `branch`
+    /// (`Workspace::git_checkout`) and tells the Thread what came of it (`ChatView::checkout_answer`).
+    Checkout { branch: String, way: CheckoutWay },
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}

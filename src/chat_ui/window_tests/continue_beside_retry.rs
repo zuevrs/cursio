@@ -40,8 +40,9 @@ fn the_last_stopped_line_offers_continue_beside_try_again_and_the_press_tells_th
 }
 
 #[gpui_kit::test]
-fn a_failed_turn_offers_try_again_and_no_continue(cx: &mut TestAppContext) {
-    // A failure is not his Stop: the line offers Try again and nothing else.
+fn a_failed_turn_that_wrote_nothing_offers_try_again_and_no_continue(cx: &mut TestAppContext) {
+    // A failure is not his Stop, and a turn that wrote nothing has nothing to go on from: the line offers Try again and nothing else. Mended to the new fact (b3290): a failed turn
+    // that wrote something has Continue beside Try again too (`failed_card_continue.rs`); this fixture writes nothing.
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, failed_after(5));
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(900.0)));

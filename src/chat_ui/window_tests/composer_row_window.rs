@@ -14,7 +14,7 @@ fn hello(who: &str) -> Event {
 }
 
 /// One step of a hand, in an update of the window of its own (a menu is gone after the update that shut it).
-fn step<R>(cx: &mut TestAppContext, handle: AnyWindowHandle, what: impl FnOnce(&mut Window, &mut App) -> R) -> R {
+pub(super) fn step<R>(cx: &mut TestAppContext, handle: AnyWindowHandle, what: impl FnOnce(&mut Window, &mut App) -> R) -> R {
     cx.update_window(handle, |_, window, cx| what(window, cx)).unwrap()
 }
 
@@ -22,7 +22,7 @@ fn seen(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Boxes {
     step(cx, handle, drawn_again)
 }
 
-fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
+pub(super) fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
     step(cx, handle, |window, cx| click_on(window, cx, name));
 }
 
@@ -210,12 +210,12 @@ fn the_ring_is_calm_grey_to_75_warn_from_75_and_danger_from_90_in_both_looks(cx:
 
 // ---- the chain
 
-fn on_branch(now: &Rc<RefCell<WhereNow>>, branch: &str) {
+pub(super) fn on_branch(now: &Rc<RefCell<WhereNow>>, branch: &str) {
     *now.borrow_mut() = WhereNow { branch: Some(branch.to_string()), worktree: false };
 }
 
 /// A Thread whose folder is on `branch` for the window, with the pull request `pull_request` if there is one; what the window says of the folder is read from `now` each time.
-fn thread_on(cx: &mut TestAppContext, branch: &str, pull_request: Option<BranchChip>) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>, Rc<RefCell<WhereNow>>) {
+pub(super) fn thread_on(cx: &mut TestAppContext, branch: &str, pull_request: Option<BranchChip>) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>, Rc<RefCell<WhereNow>>) {
     let (guard, handle, terminal, view) = chat_window(cx, true, vec![hello("Claude Code"), claude_in("default")]);
     let now = Rc::new(RefCell::new(WhereNow::default()));
     on_branch(&now, branch);
@@ -360,7 +360,9 @@ fn the_line_comes_when_the_folder_goes_to_another_branch_and_goes_when_the_branc
     let line = notice_in(&drift).unwrap_or_else(|| panic!("somebody switched the folder: {:?}", names_with(&drift, "chat-")));
     assert!(drift.contains_key("chat-where-notice-code"), "the two names as code: {:?}", names_with(&drift, "chat-where-notice"));
     assert!(line.1 + line.3 <= drift["chat-field"].1 + 0.5, "over the field, not in it: {line:?} {:?}", drift["chat-field"]);
-    assert!(!drift.keys().any(|name| name.starts_with("chat-where-notice-") && name.ends_with("button")), "told and never acted on: no button");
+    // Mended to the new fact (b3288): the line has the way back in a button of its own, and where nothing stands in the way it asks nothing else (`branch_checkout.rs` has the presses).
+    assert!(drift.contains_key("chat-where-checkout"), "the line has the way back as a button: {:?}", names_with(&drift, "chat-where"));
+    assert!(!drift.contains_key("chat-where-stash") && !drift.contains_key("chat-where-commit") && !drift.contains_key("chat-where-discard"), "and asks nothing yet");
     on_branch(&now, "main");
     let back = step(cx, handle, |window, cx| drawn_at(window, cx, 860.0));
     assert!(notice_in(&back).is_none(), "the folder is on the Thread's branch again: {:?}", names_with(&back, "chat-"));

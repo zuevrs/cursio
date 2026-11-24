@@ -200,6 +200,8 @@ pub(super) enum HeaderMenuDo {
     ExportThread,
     /// Writes the Thread of the pane to a file as the Markdown document that `CopyThreadMarkdown` puts on the clipboard (`workspace/thread_export.rs`): the line that follows `ExportThread`.
     ExportThreadMarkdown,
+    /// Brings the `New` line of the Thread in the pane back over the work of its last turn (`workspace/thread_unread.rs`, b3289): a line of the head menu of a Thread that has work that was looked at.
+    MarkThreadUnread,
 }
 
 /// The name of the head menu's line for an agent's settings: omp's keeps the name that its scripts click, and the pages that read the
@@ -1084,6 +1086,10 @@ impl Workspace {
             rows.push((tr!("Export Thread\u{2026}").to_string(), "export-thread".to_string(), HeaderMenuDo::ExportThread, true));
             rows.push((tr!("Export Thread as markdown\u{2026}").to_string(), "export-thread-markdown".to_string(), HeaderMenuDo::ExportThreadMarkdown, true));
         }
+        // The work of the last turn that the reader has looked at can be marked as not seen: the `New` line comes back over it.
+        if self.can_mark_thread_unread(id, cx) {
+            rows.push((tr!("Mark as unread").to_string(), "mark-thread-unread".to_string(), HeaderMenuDo::MarkThreadUnread, true));
+        }
         // The pane's own number, which `cursio ps` prints and `cursio read` and `cursio send` take: every pane has one to copy.
         rows.push(("Copy pane number".to_string(), "copy-pane-number".to_string(), HeaderMenuDo::CopyPaneNumber, true));
         // What the foot line, the agents and the commands told, kept in a list: the row says how many problems in it nobody has looked at (facts never count). Every head has it, the one
@@ -1181,6 +1187,7 @@ impl Workspace {
             HeaderMenuDo::CopyThreadMarkdown => self.copy_thread_markdown(id, cx),
             HeaderMenuDo::ExportThread => self.export_thread(id, window, cx),
             HeaderMenuDo::ExportThreadMarkdown => self.export_thread_markdown(id, window, cx),
+            HeaderMenuDo::MarkThreadUnread => self.mark_thread_unread(id, cx),
         }
         cx.notify();
     }

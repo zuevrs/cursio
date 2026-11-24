@@ -1,0 +1,114 @@
+//! Two chords of the field that Cursor's Composer has and the Thread had no word for (his A1065a on b3291): Shift-Command-/ goes to the next level of how much the agent thinks, and
+//! Command-. opens the menu of the access. Command-/ alone is the first menu of the model (`opens_the_models` in `render.rs`); these two are told from it by Shift and by the key. The
+//! table binds none of the three, so the Thread reads them from the field where it reads Option-Command-L, and a chord is a person's own word: what is written in the field stays.
+
+use super::*;
+use crate::chat_offer::{Builtin, Pick};
+use gpui_kit::Keystroke;
+use std::cell::Cell;
+use std::rc::Rc;
+
+/// Whether a press goes to the next level of the effort: the secondary key of the system, Shift and the slash, and no other modifier: Shift-Command-/ on a Mac and Shift-Control-/ on a PC.
+/// macOS tells the shifted slash of a US keyboard as a `?` that has taken the Shift into it (GPUI does so for every key that is not a lower case letter), and a layout that keeps the two
+/// apart tells the slash with Shift held: both are the chord.
+pub(super) fn cycles_the_effort(pc: bool, keys: &Keystroke) -> bool {
+    let held = &keys.modifiers;
+    let slash = (keys.key == "/" && held.shift) || (keys.key == "?" && !held.shift);
+    slash && crate::keymap::windows::secondary_as(pc, held) && !held.alt && !crate::keymap::windows::other_than_secondary_as(pc, held)
+}
+
+/// Whether a press opens the menu of the access: the secondary key and the full stop, and no other modifier: Command-. on a Mac and Control-. on a PC.
+pub(super) fn opens_the_access(pc: bool, keys: &Keystroke) -> bool {
+    keys.key == "." && crate::keymap::windows::secondary_alone_as(pc, &keys.modifiers)
+}
+
+/// The level after the one that is in use, round to the first after the last: none where there is no other level to go to, and the first where the agent has not said which one is in use.
+pub(super) fn next_level(rows: &[Pick]) -> Option<&Pick> {
+    if rows.len() < 2 {
+        return None;
+    }
+    let at = rows.iter().position(|row| row.current).map_or(0, |at| (at + 1) % rows.len());
+    rows.get(at)
+}
+
+impl ChatView {
+    /// Shift-Command-/: how much the agent thinks goes to its next level, as a press on a row of the model's menu would set it (`change`), and the Thread says so in the words of the typed
+    /// `/thinking`. An agent that has no levels, or whose levels its own settings force, has none to go to.
+    pub(super) fn cycle_effort_by_key(&mut self, cx: &mut Context<Self>) {
+        let Some(talk) = self.talk(cx) else { return };
+        let rows = crate::chat_offer::picks(&talk, Builtin::Thinking, "");
+        let Some(next) = next_level(&rows) else { return };
+        let called = chat::setting_notes::Called { what: next.what, title: next.title.clone() };
+        self.change(&next.id, &next.value, Some(&called), false, cx);
+    }
+
+    /// Command-.: the menu of the access opens at the next draw, as a press on its chip opens it (`access_entry` hands the ask to the chip that is drawn). A Thread whose bar has no chip of
+    /// the access, or has it behind its overflow, has nothing to open, and the ask is dropped with the frame.
+    pub(super) fn open_access_by_key(&mut self, cx: &mut Context<Self>) {
+        self.row.access_by_key.set(true);
+        cx.notify();
+    }
+
+    /// At the start of each draw: what a key asked of the chips is handed to this frame's chips, once. The cell is made again by every frame, so an ask that no chip took is not kept for a later one.
+    pub(super) fn serve_key_asks(&mut self) {
+        self.row.access_now = Rc::new(Cell::new(self.row.access_by_key.replace(false)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn keys(text: &str) -> Keystroke {
+        crate::testkit::keys::parse(text).expect("a key")
+    }
+
+    fn level(value: &str, current: bool) -> Pick {
+        Pick { id: "effort".into(), value: value.into(), title: value.to_uppercase(), note: String::new(), current, what: "Thinking" }
+    }
+
+    #[test]
+    fn the_effort_cycles_with_the_secondary_key_shift_and_the_slash_and_with_no_other_modifier() {
+        // A Mac: Shift-Command-/ arrives as the `?` that has taken the Shift in, and as a slash with Shift held where a layout keeps them apart.
+        for key in ["cmd-?", "cmd-shift-/"] {
+            assert!(cycles_the_effort(false, &keys(key)), "{key} cycles it on a Mac");
+        }
+        for key in ["/", "?", "cmd-/", "shift-/", "ctrl-shift-/", "ctrl-cmd-?", "alt-cmd-?", "alt-cmd-shift-/", "cmd-shift-.", "cmd-."] {
+            assert!(!cycles_the_effort(false, &keys(key)), "{key} does not cycle it on a Mac");
+        }
+        // A PC: Control, which is its secondary key; the Windows key is the system's own.
+        for key in ["ctrl-?", "ctrl-shift-/"] {
+            assert!(cycles_the_effort(true, &keys(key)), "{key} cycles it on a PC");
+        }
+        for key in ["/", "ctrl-/", "shift-/", "cmd-shift-/", "ctrl-cmd-?", "ctrl-alt-?", "ctrl-alt-shift-/", "ctrl-shift-."] {
+            assert!(!cycles_the_effort(true, &keys(key)), "{key} does not cycle it on a PC");
+        }
+    }
+
+    #[test]
+    fn the_access_opens_with_the_secondary_key_and_the_full_stop_and_with_no_other_modifier() {
+        assert!(opens_the_access(false, &keys("cmd-.")), "Command-. opens it on a Mac");
+        for key in [".", "ctrl-.", "cmd-shift-.", "alt-cmd-.", "ctrl-cmd-.", "cmd-/", "cmd-,"] {
+            assert!(!opens_the_access(false, &keys(key)), "{key} does not open it on a Mac");
+        }
+        assert!(opens_the_access(true, &keys("ctrl-.")), "Control-. opens it on a PC");
+        for key in [".", "cmd-.", "ctrl-shift-.", "ctrl-alt-.", "ctrl-cmd-.", "ctrl-/", "ctrl-,"] {
+            assert!(!opens_the_access(true, &keys(key)), "{key} does not open it on a PC");
+        }
+    }
+
+    #[test]
+    fn the_next_level_is_the_one_after_the_one_in_use_round_to_the_first_and_none_where_there_is_no_other() {
+        let at = |rows: &[Pick]| next_level(rows).map(|row| row.value.clone());
+        let rows = [level("low", false), level("medium", true), level("high", false)];
+        assert_eq!(at(&rows), Some("high".to_string()));
+        let last = [level("low", false), level("medium", false), level("high", true)];
+        assert_eq!(at(&last), Some("low".to_string()), "after the last comes the first");
+        let first = [level("low", true), level("medium", false)];
+        assert_eq!(at(&first), Some("medium".to_string()));
+        let unknown = [level("low", false), level("medium", false)];
+        assert_eq!(at(&unknown), Some("low".to_string()), "where the agent has not said which is in use, the first");
+        assert_eq!(at(&[level("low", true)]), None, "one level is nothing to go to");
+        assert_eq!(at(&[]), None, "no levels, no change");
+    }
+}

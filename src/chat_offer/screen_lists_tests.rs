@@ -74,7 +74,8 @@ fn a_card_lists_a_name_once_and_never_one_that_is_answered_before_its_list_is_re
             assert!(!TERMINAL_ONLY.contains(name), "{who}: /{name} is on the common list already, which every agent has");
             // The window's own command of the name is answered first (`said`), so a name that the window runs would never be read from the list: only `/compact`, which the
             // window leaves to the agent, is looked up on the card.
-            assert!(Builtin::named(name).is_none_or(Builtin::is_said), "{who}: /{name} is a command of the window's own");
+            // Mended to the new fact (b3392): `/shell` is the window's own and gives way to a card that lists the name (`said` and `offers` look the card up first), as Cursor Agent's does.
+            assert!(Builtin::named(name).is_none_or(|own| own.is_said() || own == Builtin::Shell), "{who}: /{name} is a command of the window's own");
         }
     }
     assert!(VendorId::Grok.spec().screen_only.is_empty(), "Grok's card lists no command of its screen: none has been read from the program");
@@ -119,7 +120,10 @@ fn a_name_on_one_agents_card_is_no_other_agents_screen_command() {
         for other in cards().into_iter().filter(|other| other.id != card.id) {
             let talk = thread_of(other, &ADVERTISED);
             // A name that the other agent's own card lists, the common list has, or omp's own windows answer is answered there; the rest is words for its model.
-            let theirs = card.screen_only.iter().filter(|name| !other.screen_only.contains(name) && !TERMINAL_ONLY.contains(name) && Sheet::named(&talk, name).is_none());
+            // (Mended to the new fact, b3392: `/shell` is the window's own wherever the card of the agent does not list it, so it is no words for the model of the others.)
+            let theirs = card.screen_only.iter().filter(|name| {
+                !other.screen_only.contains(name) && !TERMINAL_ONLY.contains(name) && Sheet::named(&talk, name).is_none() && Builtin::named(name) != Some(Builtin::Shell)
+            });
             for name in theirs {
                 assert_eq!(said(&talk, &[], &format!("/{name} x")), Said::Agent, "{}: /{name} is on the card of {}, not on this one", other.display_name, card.display_name);
             }

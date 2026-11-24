@@ -9,6 +9,7 @@ use super::*;
 use gpui_kit::component::Selectable;
 use gpui_kit::component::popover::Popover;
 use gpui_kit::{Anchor, Context, DismissEvent, Focusable as _};
+use std::cell::Cell;
 
 /// The name that a script and a test know the menu of a drop-down by: it stands inside the arrival, so that the fade can be read off it.
 pub const DROPDOWN: &str = "dropdown-menu";
@@ -28,6 +29,7 @@ pub trait DropdownFramed: Styled + Selectable + InteractiveElement + IntoElement
             trigger: self,
             build: Rc::new(build),
             on_open_change: None,
+            open_by: None,
         }
     }
 }
@@ -47,12 +49,20 @@ pub struct FramedDropdown<T: Selectable + IntoElement + 'static> {
     trigger: T,
     build: BuildMenu,
     on_open_change: Option<WhenOpened>,
+    open_by: Option<Rc<Cell<bool>>>,
 }
 
 impl<T: Selectable + IntoElement + 'static> FramedDropdown<T> {
     /// Tells when the menu opens or shuts: the new state of it, whether by a press on the button, a key or a click away from it.
     pub fn on_open_change(mut self, callback: impl Fn(&bool, &mut Window, &mut App) + 'static) -> Self {
         self.on_open_change = Some(Rc::new(callback));
+        self
+    }
+
+    /// The menu opens in a frame whose `wish` is set, where it is not open already, and the window is told as a press tells it (`on_open_change`). The wish is the caller's to make for one
+    /// frame only: it is read at every frame that the button is drawn in, and a menu that was dismissed is not opened again by one that is still set.
+    pub fn opened_by(mut self, wish: Rc<Cell<bool>>) -> Self {
+        self.open_by = Some(wish);
         self
     }
 }
@@ -67,11 +77,17 @@ impl<T: Selectable + IntoElement + 'static> RenderOnce for FramedDropdown<T> {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state = window.use_keyed_state(self.id.clone(), cx, |_, _| Held::default());
         let build = self.build;
+        // A wish that the menu open is served where it is not open yet. What asks for it is being drawn now, so the window is told after the frame, as a press on the button tells it.
+        let wished = self.open_by.as_ref().is_some_and(|wish| wish.get()) && state.read(cx).menu.is_none();
+        if wished && let Some(announce) = self.on_open_change.clone() {
+            window.defer(cx, move |window, cx| announce(&true, window, cx));
+        }
         Popover::new(SharedString::from(format!("popover:{}", self.id)))
             .appearance(false)
             .overlay_closable(false)
             .trigger(self.trigger)
             .anchor(self.anchor)
+            .when(wished, |this| this.open(true))
             .when_some(self.on_open_change, |this, callback| this.on_open_change(move |open, window, cx| callback(open, window, cx)))
             .content(move |_, window, cx| {
                 // The content is asked for on every frame: the menu is made once, and again after it was dismissed.

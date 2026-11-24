@@ -272,6 +272,9 @@ impl Workspace {
                 }
                 // The cross of the line of tips under the field of the empty Thread: the setting that turns them off is written, and every Thread is told (`tips.rs`).
                 ChatEvent::TipsOff => this.tips_dismissed(cx),
+                // The button of the line over the field that says the folder is on another branch than the Thread: the folder goes back to the Thread's branch, with what the person chose
+                // for the changes that stand in the way (`git_bar/checkout.rs`).
+                ChatEvent::Checkout { branch, way } => this.git_checkout(id, branch.clone(), *way, cx),
             });
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat = Some(chat);

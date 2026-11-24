@@ -1550,6 +1550,12 @@ pub(super) fn retry_button_as(primary: bool, theme: Theme, view: &WeakEntity<Cha
 /// whether its last step finished before it goes on); only its place is new, the last `Stopped` line, beside `Try again`. It is the same raised button, with the
 /// sign of a play before its word. Named `chat-stopped-continue`.
 pub(super) fn continue_button(theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    continue_button_named("chat-stopped-continue", theme, view, cx)
+}
+
+/// `continue_button` under the name of the line that has it: the way out of a failed turn that wrote something has the same button, `chat-failed-continue` (b3290), so that a script
+/// tells the two lines apart.
+pub(super) fn continue_button_named(name: &'static str, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let view = view.clone();
     let look = ButtonCustomVariant::new(cx)
         .color(crate::design::fill(&theme, crate::design::Tone::Raised))
@@ -1557,7 +1563,7 @@ pub(super) fn continue_button(theme: Theme, view: &WeakEntity<ChatView>, cx: &Ap
         .hover(theme.pill_hover)
         .active(crate::design::press(&theme));
     named(
-        Button::new("chat-stopped-continue")
+        Button::new(name)
             .icon(Icon::empty().path(assets::PLAY))
             .label(SharedString::from(tr!(chat_states::words::CONTINUE).to_string()))
             .custom(look)
@@ -1568,11 +1574,11 @@ pub(super) fn continue_button(theme: Theme, view: &WeakEntity<ChatView>, cx: &Ap
             .rounded(px(crate::design::R_SMALL))
             .text_size(px(THREAD_META))
             .tab_stop(true)
-            .key_context(crate::controls::stop_context("chat-stopped-continue"))
+            .key_context(crate::controls::stop_context(name))
             .on_click(move |_: &ClickEvent, _, cx| {
                 view.update(cx, |this, cx| this.continue_after_stop(cx)).ok();
             }),
-        || "chat-stopped-continue".to_string(),
+        move || name.to_string(),
     )
     .into_any_element()
 }
@@ -1650,6 +1656,8 @@ pub(super) fn failure_ways(this: &ChatView, ix: usize, words: &str, who: &str, m
     // A way to sign in that the agent has is its own screen; an agent with none to go to (one that Cursio does not know, dsh with no
     // `tui` profile) says only what happened, and offers the retry that every line has. Two ways that come to the same are one button.
     let mut offered: Vec<chat_states::Action> = Vec::new();
+    // Whether `Try again` is among the ways out: `Continue` goes beside it, and beside no other way (b3290).
+    let mut tries_again = false;
     for action in [plain.action.clone(), plain.also.clone()].into_iter().flatten() {
         let action = chat_states::action_here(action, who, local);
         if !offered.contains(&action) {
@@ -1674,7 +1682,10 @@ pub(super) fn failure_ways(this: &ChatView, ix: usize, words: &str, who: &str, m
                             .dropdown_framed(Anchor::BottomLeft, model_menu::list_menu(model_menu::Part::Model, &control, live, view));
                         action_els.push(named(div().flex_none().child(chip), || "chat-error-model".to_string()).into_any_element());
                     }
-                    None => action_els.push(retry_button_as(first, theme, view, cx)),
+                    None => {
+                        tries_again = true;
+                        action_els.push(retry_button_as(first, theme, view, cx));
+                    }
                 }
             }
             chat_states::Action::SwitchAccount { profile } => {
@@ -1729,8 +1740,16 @@ pub(super) fn failure_ways(this: &ChatView, ix: usize, words: &str, who: &str, m
                     .into_any_element(),
                 );
             }
-            chat_states::Action::TryAgain => action_els.push(retry_button_as(first, theme, view, cx)),
+            chat_states::Action::TryAgain => {
+                tries_again = true;
+                action_els.push(retry_button_as(first, theme, view, cx));
+            }
         }
+    }
+    // A failed turn that had written something also offers `Continue`, as the line of a stopped turn does: `Try again` says the message once more from the beginning, and `Continue` goes on from
+    // where the agent stopped (`continue_after_stop`). A turn that wrote nothing has nothing to go on from, and a failure whose way out is another one (a limit, an account) has none of it.
+    if tries_again && this.terminal.read(cx).chat().is_some_and(|log| super::failed_continue::wrote_something(&log.items, ix)) {
+        action_els.push(continue_button_named("chat-failed-continue", theme, view, cx));
     }
     // The limit line's second, quiet action (b2064): `Resume at 18:40` asks the window to go on by itself when the limit resets, and once it is asked for the line reads
     // `Resuming at 18:40 · Cancel` in the place of its buttons (`resume_at.rs`). Read off `this`, as the rest of this function is: the view cannot be read while it draws.

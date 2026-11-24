@@ -519,6 +519,8 @@ impl Workspace {
 mod slash;
 // The card of what a turn did in git (`b2072`, N17): made from what HEAD's log says when a turn that this follow saw ends.
 mod turn_card;
+// `Checkout {branch}` of the line over the field that says the folder is on another branch than the Thread: the folder goes back to the Thread's branch (b3288).
+mod checkout;
 
 #[cfg(test)]
 mod tests {

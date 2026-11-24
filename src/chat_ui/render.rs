@@ -289,6 +289,8 @@ impl ChatView {
         file_chip::keep_root(cx.entity_id(), if self.local { self.agent_root(cx) } else { None });
         // This draw gives the platform the field's input handler, so a letter no longer has to be put in by hand (`letter_on_words`).
         self.letters_by_hand = false;
+        // The key of the access menu is a wish for the chip of this frame only (`field_keys`).
+        self.serve_key_asks();
         // Controls that only some rows have are made again by the rows that are drawn now, and are not known where they were.
         forget_named("chat-unqueue-");
         forget_named("chat-send-now-");
@@ -309,6 +311,7 @@ impl ChatView {
         forget_named("chat-find-");
         forget_named("chat-retry");
         forget_named("chat-stopped-continue");
+        forget_named("chat-failed-continue");
         forget_named("chat-error-");
         forget_named("chat-note-");
         forget_named("msg-");
@@ -1424,6 +1427,15 @@ impl ChatView {
                     // Command-/ (Control-/ on a PC) opens the first menu of the model from the field, as Cursor's key does, and the tip of the model's chip says so.
                     if opens_the_models(crate::keymap::windows::windows_keys(), keys) {
                         this.ask_model_menu_by_key(cx);
+                        cx.stop_propagation();
+                    }
+                    // Shift-Command-/ (Control-Shift-/ on a PC) goes on to the next level of how much the agent thinks, as Cursor's key cycles its parameter; Command-. (Control-.) opens the menu of the access.
+                    if field_keys::cycles_the_effort(crate::keymap::windows::windows_keys(), keys) {
+                        this.cycle_effort_by_key(cx);
+                        cx.stop_propagation();
+                    }
+                    if field_keys::opens_the_access(crate::keymap::windows::windows_keys(), keys) {
+                        this.open_access_by_key(cx);
                         cx.stop_propagation();
                     }
                     // Control-1..9 (or Option-1..9) picks a row of the question that waits without leaving the field.

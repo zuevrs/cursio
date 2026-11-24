@@ -1422,6 +1422,10 @@ mod pane_reset_window_tests;
 // The room that the head counts for its quiet tools (`pane_view::header_fit_with`).
 #[cfg(test)]
 mod pane_tools_tests;
+// `Mark as unread` in the head menu of a Thread: the `New` line comes back over the work of its last turn (`b3289`, `thread_unread`).
+mod thread_unread;
+#[cfg(all(test, feature = "offscreen"))]
+mod thread_unread_tests;
 
 // The panes of a tab as one surface cut by thin lines, the second look beside the cards (`pane_surface`, b3440): the drawing, and the tests of the arithmetic of it as the window lays it out.
 mod sheet_look;

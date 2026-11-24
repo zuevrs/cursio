@@ -424,13 +424,13 @@ impl ChatView {
         let words = field::foot_words(SharedString::from(plan.words.clone())).min_w_0().truncate();
         parts.push(named(if own_ink { words.text_color(ink) } else { words }, || "chat-access-words".to_string()).into_any_element());
         let tall = tall(&plan, room);
-        let chip = self.setting_chip(cx, at, &plan.option, parts, fill, hover, tall, menu(&plan, live.clone(), view));
+        let chip = self.setting_chip_wished(cx, at, &plan.option, parts, fill, hover, tall, menu(&plan, live.clone(), view), self.row.access_now.clone());
         let chip = named(named(chip, || "chat-access".to_string()), || "chat-opt-mode".to_string());
         // Where the bar has no room for the words of the level and has for its picture, the chip is the picture alone (`slots::compact_helps`): the same chip, the same names and the same
         // menu, and the tip says the level and what it allows, as the words did.
         let marks = mark(false);
         let compact = (!marks.is_empty()).then(|| {
-            let small = self.setting_chip(cx, at, &plan.option, marks, fill, hover, tall, menu(&plan, live.clone(), view));
+            let small = self.setting_chip_wished(cx, at, &plan.option, marks, fill, hover, tall, menu(&plan, live.clone(), view), self.row.access_now.clone());
             let tip = widgets::tip_of(plan.words.clone(), plan.level.map(Level::allows), theme);
             let small = div().id(("chat-access-small", at)).flex_none().tooltip(tip).child(small);
             named(named(small, || "chat-access".to_string()), || "chat-opt-mode".to_string()).into_any_element()

@@ -439,6 +439,41 @@ impl ChatView {
         menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
         mark_only: bool,
     ) -> Div {
+        self.framed_chip(cx, at, id, parts, fill, hover, tall, menu, mark_only, None)
+    }
+
+    /// `setting_chip` whose menu opens in the frame where `wish` is set (the key of the access, `field_keys`): the wish is the frame's own, so that a chip that is not drawn does not keep it for a later one.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn setting_chip_wished(
+        &self,
+        cx: &mut Context<Self>,
+        at: usize,
+        id: &str,
+        parts: Vec<AnyElement>,
+        fill: gpui_kit::Hsla,
+        hover: gpui_kit::Hsla,
+        tall: f32,
+        menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
+        wish: std::rc::Rc<std::cell::Cell<bool>>,
+    ) -> Div {
+        self.framed_chip(cx, at, id, parts, fill, hover, tall, menu, false, Some(wish))
+    }
+
+    /// The chip of a setting and its drop-down: what `setting_chip` and `setting_chip_wished` make.
+    #[allow(clippy::too_many_arguments)]
+    fn framed_chip(
+        &self,
+        cx: &mut Context<Self>,
+        at: usize,
+        id: &str,
+        parts: Vec<AnyElement>,
+        fill: gpui_kit::Hsla,
+        hover: gpui_kit::Hsla,
+        tall: f32,
+        menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
+        mark_only: bool,
+        wish: Option<std::rc::Rc<std::cell::Cell<bool>>>,
+    ) -> Div {
         let button = self.chip_button_as(cx, at, id, parts, fill, hover, mark_only);
         // The field of an empty Thread stands in the middle of the pane, and an open menu is told to it (`newroom`): `tall` is how tall the menu is
         // by its plan (`newroom::menus`), and where it opens is what `menu_way` says of the room over the chip and under it. A menu that has a
@@ -449,6 +484,10 @@ impl ChatView {
         let chip = button.dropdown_framed(way.anchor(), menu).on_open_change(move |open, _, cx| {
             view.update(cx, |this, cx| this.menu_changed(*open, at, way, tall, None, limit, cx)).ok();
         });
+        let chip = match wish {
+            Some(wish) => chip.opened_by(wish),
+            None => chip,
+        };
         self.chip_frame(id, chip)
     }
 
