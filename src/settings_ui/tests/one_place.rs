@@ -72,6 +72,7 @@ fn the_switches() -> Vec<Switch> {
         boolean("match_program_background", Pick::MatchProgramBackground, |config| config.terminal.match_program_background),
         boolean("match_program_head", Pick::MatchProgramHead, |config| config.terminal.match_program_head),
         boolean("selection_round", Pick::SelectionRound, |config| config.terminal.selection_round),
+        boolean("display_p3", Pick::DisplayP3, |config| config.terminal.display_p3),
         Switch {
             table: "terminal",
             key: "padding_colour",

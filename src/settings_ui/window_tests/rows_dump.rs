@@ -92,7 +92,8 @@ fn the_rows_of_every_page_are_listed_before_and_after_for_windows_and_for_the_sy
     // Mended to the NEW fact (b3493): the row `Show window on launch` is a Mac's own key too (a PC always opens the window), so it is a seventh that a Windows page does not have.
     // Mended to the NEW fact (b3305): the row `Pane glass` is a Mac's own too (the layer of glass under a pane is the system's liquid glass, `macos::place_pane_glass`; Windows has none to ask), so it is an eighth that a Windows page does not have (seven on the stack before the pack).
     // Mended to the NEW fact: the row `App icon artwork` (the Dock's artwork, `dock_icon.rs`) is a Mac's own too, so it is a ninth that a Windows page does not have.
-    assert_eq!(gone.len(), 9, "the nine rows that only a Mac has are the ones that go: {:?}", gone.iter().map(|row| &row.2).collect::<Vec<_>>());
+    // Mended to the NEW fact (b3498): the row `Use Display P3` is a Mac's own too (the colour space of the window's layer is a Mac's to tag, `macos::set_display_p3`), so it is a tenth that a Windows page does not have.
+    assert_eq!(gone.len(), 10, "the ten rows that only a Mac has are the ones that go: {:?}", gone.iter().map(|row| &row.2).collect::<Vec<_>>());
     assert!(after.iter().all(|row| before.contains(row)), "a row of Windows that was not there before");
     assert_ne!(text_of(&after), text_of(&mac), "a Windows window says some rows in its own words");
     if let Some(folder) = std::env::var_os("CURSIO_ROWS_DUMP") {

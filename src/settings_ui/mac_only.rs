@@ -100,9 +100,11 @@ impl MacOnly {
 /// to a person who looks for it; these are hidden, so that what a person looks for on Windows (`menu bar click`, `secure input`) is not found in a row that is not
 /// there. Each is `(the page, the title of the row)`, the title as the page says it. (The icon itself and the login item were here until
 /// `build300_win_long_tail_window_place`: Windows has both now, `tray.rs` and `login_item/run.rs`.)
-const ABSENT: [(Page, &str); 9] = [
+const ABSENT: [(Page, &str); 10] = [
     (Page::Terminal, "Secure Keyboard Entry"),
     (Page::Terminal, "Protect password prompts"),
+    // The colour space of a window's layer is the Mac's own (`macos::set_display_p3`); a Windows window has no such choice to make (b3498).
+    (Page::Terminal, tr_const!("Use Display P3")),
     (Page::Shortcuts, MacOnly::MenuBarClick.title()),
     // The keys of the rail's tiles are registered with the Mac's own call, like the keys above that work from any app; on Windows there is none to switch.
     (Page::Rail, "Keys for the tiles"),
@@ -145,11 +147,11 @@ pub(super) fn left_out(windows: bool, page: Page, items: Vec<Item>) -> Vec<Item>
 
 /// The switches that only a Mac has and that the palette would make a command of (`switches::facts`): the protection of password prompts on the Terminal page
 /// (the lock that the Mac's keyboard layer keeps), and the quiet while a Focus is on, on the Notifications page (b2336: it asks the Mac's Focus, which Windows has
-/// no word for). On Windows the palette makes no `Enable` or `Disable` for either. The other lock,
+/// no word for), and the matching of the window's colours as Display P3 or sRGB (b3498: the colour space of a Mac's layer). On Windows the palette makes no `Enable` or `Disable` for any of them. The other lock,
 /// `secure-keyboard-entry`, has a command of its own, which carries the flag of the command table (`palette::Command::only_on_a_mac`); a test holds the
 /// two to each other. The switch of the Dock badge is not here: since `build209_win_notifications_taskbar` (n5, n6) the number is laid over the button of
 /// the window on the taskbar, so on Windows the switch changes what the window does, and the palette makes its command there as on a Mac.
-const MAC_SWITCHES: [&str; 2] = ["auto-secure-input", "told-focus-mute"];
+const MAC_SWITCHES: [&str; 3] = ["auto-secure-input", "told-focus-mute", "display-p3"];
 
 /// Whether the switch called `id` is one that only a Mac has: the palette makes no command of it on Windows.
 pub(super) fn switch_is_a_macs(id: &str) -> bool {
@@ -233,6 +235,8 @@ mod tests {
             [
                 ("Terminal", "Secure Keyboard Entry"),
                 ("Terminal", "Protect password prompts"),
+                // Mended to the NEW fact (b3498): the colour space of a window's layer is the Mac's own call, so the row `Use Display P3` is hidden on Windows.
+                ("Terminal", "Use Display P3"),
                 // Mended to the NEW fact (build300, items 1 and 3): the menu bar icon (a tray icon on a PC) and the login item are not hidden on Windows now, they work there.
                 ("Keyboard", "Click on the menu bar icon"),
                 // Mended to the new fact (build274, the keys of the tiles): Ctrl-Opt-1 to 9 are a Mac's own call, so their row on the Rail page is hidden on Windows.
@@ -251,7 +255,7 @@ mod tests {
         );
         assert_eq!(ABSENT[0].1, MacOnly::SecureKeyboardEntry.title(), "Secure Keyboard Entry is one of the six too, and is named as they are");
         assert_eq!(ABSENT[1].1, MacOnly::PasswordPrompts.title(), "Protect password prompts is one of the six, and is named as they are");
-        assert_eq!(ABSENT[2].1, MacOnly::MenuBarClick.title(), "the click on the menu bar icon is one of the six, and is named as they are");
+        assert_eq!(ABSENT[3].1, MacOnly::MenuBarClick.title(), "the click on the menu bar icon is one of the six, and is named as they are");
         for (page, title) in ABSENT {
             assert!(absent_on(true, page, title), "{title} is hidden on Windows");
             assert!(!absent_on(false, page, title), "{title} is drawn on a Mac and on Linux");
@@ -264,7 +268,8 @@ mod tests {
         // Mended to the NEW fact (build209, n5 and n6): the Dock badge has its controls on Windows, where the number is laid over the button on the taskbar, so its
         // switch is made a command there too and is no longer in the list (it was the second of two).
         // Mended to the NEW fact (b2336, his A994): the switch of the Focus is a Mac's alone too, so it is the second of two again.
-        assert_eq!(MAC_SWITCHES, ["auto-secure-input", "told-focus-mute"]);
+        // Mended to the NEW fact (b3498): the switch `Use Display P3` is a Mac's alone too (the colour space of a layer), so it is the third of three.
+        assert_eq!(MAC_SWITCHES, ["auto-secure-input", "told-focus-mute", "display-p3"]);
         assert!(switch_is_a_macs("auto-secure-input"), "the protection of password prompts is a Mac's alone");
         assert!(switch_is_a_macs("told-focus-mute"), "the Focus is a Mac's alone");
         for id in ["visual-bell", "secure-keyboard-entry", "notifications", "dock-badge", ""] {

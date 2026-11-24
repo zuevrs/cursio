@@ -1964,6 +1964,14 @@ impl Shell {
                 }
             }
         }
+        // How the Mac matches the window's colours to the screen (`display_p3`, b3498): the layer of the window is told, and nothing is dressed again.
+        if new.terminal.display_p3 != old.terminal.display_p3 {
+            for machine in &self.list {
+                if let Slot::Ready { workspace, .. } = &machine.slot {
+                    workspace.update(cx, |workspace, cx| workspace.set_display_p3(new.terminal.display_p3, window, cx));
+                }
+            }
+        }
         // The contrast of the words of the window (`text_contrast`, b2025): each window dresses itself again, and the settings window follows it below.
         if new.text_contrast != old.text_contrast {
             for machine in &self.list {

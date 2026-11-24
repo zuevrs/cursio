@@ -391,6 +391,16 @@ pub const SWITCHES: &[Switch] = &[
         hand: Hand::Own("ToggleExtendedPalette"),
     },
     Switch {
+        id: "display-p3",
+        page: Page::Terminal,
+        named: tr_const!("Display P3"),
+        words: "wide gamut colour color space srgb vivid saturated screen monitor display p3 profile",
+        on: |config| config.terminal.display_p3,
+        pick: Pick::DisplayP3,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
         id: "selection-round",
         page: Page::Terminal,
         named: "round selection corners",
