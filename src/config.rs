@@ -4770,6 +4770,10 @@ pub struct Config {
     /// Thread in a web view that has no network, no files, no clipboard and no way to start a program. Off unless the file says `true`: the block stays the code it was
     /// written as, and the agents that take a system prompt (Claude Code and Codex) are not told of it. A window whose build has no web view shows the source either way.
     pub draw_visuals: bool,
+    /// Whether the empty Thread has a quiet line of tips under its field (b3395): one tip of Cursio at a time, in the faintest ink, changing by itself, with a cross that sends it
+    /// away. On unless the file says `false`. A Thread that has said something, one that waits for its agent and one that has a state over it never have it, whatever this says.
+    /// Settings, Agents, More has the switch `Show tips in a new Thread`, and the cross of the line writes this key off.
+    pub show_tips: bool,
     /// What the plus of the bar, the New Tab key, the first button of the window with no tab open and the first tab of a window with nothing
     /// saved open: `thread` (a new tab is the page of tiles that makes it a Thread of the agent chosen on it, or a Terminal; a split of a Thread opens the page too) or `terminal`
     /// (a new tab is a plain shell and there is no page). The other kind has its own key either way. Not said, `thread` (and `terminal` in a window that a script drives). Read it through `new_tab`.
@@ -5471,6 +5475,7 @@ impl Default for Config {
             chat_tools: None,
             client_prompt: ClientPrompt::default(),
             draw_visuals: false,
+            show_tips: true,
             new_tab: None,
             scratch_threads: None,
             checkpoints: None,
@@ -7204,6 +7209,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # chart, a mockup, a demo), shown in the Thread in a view that has no network, no files and no clipboard. false (the
 # default): the block stays code, and Claude Code and Codex are not told of it. (The settings, Agents, More, switch it.)
 # draw_visuals = false
+# Whether the empty Thread has a quiet line of tips under its field: one tip of Cursio at a time (a key, a command, what a / or an @ in the
+# field opens), in the faintest ink, changing by itself, with a cross that sends it away. true (the default) or false. It is only ever under
+# the field of a Thread that has said nothing, and where the pane has room for it. (The settings, Agents, More, switch it; the cross writes false.)
+# show_tips = true
 # What the plus of the bar, the New Tab key (Cmd-T), the first button of the window with no tab open and
 # the first tab of a window with nothing saved start: "thread" (the default; a Thread, with the agent
 # that you used last in the project, and the agent is chosen in the Thread) or "terminal" (a plain shell,
@@ -11737,3 +11746,7 @@ mod bold_italic_tests;
 // `tab_words` (his A1065, b3317 and b3318): the words that the tabs say, the word of how an agent stands and the line it waits with.
 #[cfg(test)]
 mod tab_words_keys_tests;
+
+// `show_tips` (his A1065, b3395): the quiet line of tips under the field of the empty Thread, on unless the file says `false`; the key, what Settings writes, the template and the reference.
+#[cfg(test)]
+mod show_tips_tests;

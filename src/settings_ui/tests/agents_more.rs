@@ -10,7 +10,7 @@ fn opens(file: &str) -> bool {
 }
 
 /// Every row that `More` has a state of, as a file would move it, with the row it is.
-const MOVED: [(&str, &str); 20] = [
+const MOVED: [(&str, &str); 21] = [
     ("Programs to follow", "agent_programs = [\"my-agent\"]"),
     ("Agents in the palette", "[[agents]]\nname = \"mine\"\ncommand = \"mine --go\""),
     ("Let agents bring a tab to the front", "agents_may_focus = true"),
@@ -27,6 +27,7 @@ const MOVED: [(&str, &str); 20] = [
     ("Suggest next message", "suggest_next = false"),
     ("Pin the message at the top", "sticky_prompt = false"),
     ("Pin the to-dos at the top", "sticky_todos = false"),
+    ("Show tips in a new Thread", "show_tips = false"),
     ("Agents may start agents", "[orchestration]\nenabled = false"),
     ("Levels down", "[orchestration]\nmax_depth = 2"),
     ("Agents each", "[orchestration]\nmax_children = 3"),
@@ -34,7 +35,7 @@ const MOVED: [(&str, &str); 20] = [
 ];
 
 /// What a file says when it says what is already so, in as many words: not a change.
-const SAID: [&str; 13] = [
+const SAID: [&str; 14] = [
     "",
     "diff_view = \"unified\"",
     "thread_text = \"normal\"",
@@ -47,6 +48,7 @@ const SAID: [&str; 13] = [
     "checkpoints = true",
     "resume_agents = true\nagents_may_focus = false",
     "draw_visuals = false",
+    "show_tips = true",
     "[orchestration]\nenabled = true\nmax_depth = 1\nmax_children = 6",
 ];
 

@@ -1390,6 +1390,8 @@ mod luau_half_window_tests;
 mod plugin_prompt;
 #[cfg(all(test, feature = "offscreen"))]
 mod plugin_prompt_window_tests;
+// The cross of the line of tips under the field of the empty Thread: the setting is written off and the Threads are told (`chat_ui::tips`, b3395).
+mod tips;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

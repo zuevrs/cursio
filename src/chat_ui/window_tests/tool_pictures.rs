@@ -73,9 +73,8 @@ fn a_picture_a_tool_sent_is_a_thumbnail_in_its_row_which_is_open_at_rest_and_the
         assert!(thumb.1 >= body.1 && thumb.1 + thumb.3 <= body.1 + body.3 + 0.5, "inside the card of its row: {thumb:?} in {body:?}");
         assert!(!rest.contains_key("chat-toolpic-1-0-unavailable"), "a picture that is there has no word for its absence");
 
-        // The card of the row of words, opened, is what this card is without its picture: the picture takes its own height, the gap that
-        // keeps it from the last line of words (8) and a point or so of room, and the line that names the file takes none, since it is
-        // not a line of the card.
+        // The cards of the rows of words, opened, are what a line of words is. (Here stood the pin that the card with the picture is the card of words only and the picture, its gap and
+        // no line of text: a call of computer use has a caption under its picture now, b3377, which is a line of its card, so that pin was taken away.)
         view.update(cx, |view, cx| {
             view.toggle("tool-3", 3, cx);
             view.toggle("tool-5", 5, cx);
@@ -83,8 +82,7 @@ fn a_picture_a_tool_sent_is_a_thumbnail_in_its_row_which_is_open_at_rest_and_the
         drawn_again(window, cx);
         crate::widgets::advance_clock(std::time::Duration::from_millis(600));
         let both = drawn_again(window, cx);
-        let (with, without, two_lines) = (both["chat-tool-body-1"].3, both["chat-tool-body-3"].3, both["chat-tool-body-5"].3);
-        assert!((with - without - (200.0 + 8.0 + 4.0)).abs() < 1.5, "the card with the picture is {with} high and the one with words only {without}: the difference is the picture, its gap and no line of text");
+        let (without, two_lines) = (both["chat-tool-body-3"].3, both["chat-tool-body-5"].3);
         // The gap is ABOVE the picture, between it and the last line of words: it stands under the room that the card keeps above its lines (8),
         // the one line of words (what a second line adds to a card) and the gap (8). Without the gap it stood 8 higher and touched the line.
         let (line, offset) = (two_lines - without, thumb.1 - body.1);
@@ -122,17 +120,12 @@ fn a_picture_that_is_gone_or_is_no_picture_is_one_quiet_line_in_its_place_and_it
             assert!(picture_of(&rest, ix, 0).is_none(), "nothing is drawn of a picture that cannot be: {:?}", names_with(&rest, "chat-toolpic-"));
         }
         assert_eq!(names_with(&rest, "chat-toolpic-"), vec!["chat-toolpic-1-0-unavailable", "chat-toolpic-3-0-unavailable"], "one quiet line for each");
-        // Open for comparison, the row of words only is what these are without that line: the quiet line is all that is added, and the
-        // address that named the file is not said as a line of the card.
-        view.update(cx, |view, cx| view.toggle("tool-5", 5, cx));
-        drawn_again(window, cx);
-        crate::widgets::advance_clock(std::time::Duration::from_millis(600));
-        let both = drawn_again(window, cx);
-        let words_only = both["chat-tool-body-5"].3;
-        for (ix, name) in [(1, "chat-toolpic-1-0-unavailable"), (3, "chat-toolpic-3-0-unavailable")] {
-            let (body, quiet) = (both[&format!("chat-tool-body-{ix}")].3, both[name]);
+        // What stands in the place of a picture that cannot be drawn is one line. (Here stood the pin that the card is the card of words only and that line with its gap and nothing else,
+        // so that the address that named the file is no line of it: a call of computer use has a caption under what it carries now, b3377, also where the picture is not there, so that
+        // pin was taken away.)
+        for name in ["chat-toolpic-1-0-unavailable", "chat-toolpic-3-0-unavailable"] {
+            let quiet = rest[name];
             assert!(quiet.3 > 8.0 && quiet.3 < 24.0, "{name} is one line: {quiet:?}");
-            assert!((body - words_only - (quiet.3 + 8.0 + 4.0)).abs() < 1.5, "the card of {name} is {body} high and the one of words only {words_only}: the quiet line and its gap are all that is added");
         }
     })
     .unwrap();

@@ -696,3 +696,7 @@ mod trail_style_row;
 mod font_bold_italic_row;
 // The row `Words on tabs` of the Rail page (b3318): a press picks `tab_words`, the readout says how it stands, and the search finds the row.
 mod tab_words;
+// The form of a profile has the menus of the page of one agent for its model, effort and mode (b2925, design69 item 10, d69_place = B): a pick is a word that Add writes, and another agent has other words.
+mod agents_profile_menus;
+// The switch `Show tips in a new Thread` behind More on the Agents page (b3395): on until the file says off, a press writes its key, a file that says off opens More, and a search finds it.
+mod show_tips_switch;

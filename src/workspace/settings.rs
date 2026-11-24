@@ -746,6 +746,10 @@ impl Workspace {
                 }
             }
         }
+        if new.show_tips != old.show_tips {
+            // The line of tips under the field of an empty Thread comes or goes in every open Thread with the switch, with no restart.
+            self.tips_told(new.show_tips, cx);
+        }
         if new.model_stars != old.model_stars {
             // A file that was edited by hand (or by another Cursio) is what the lists of models star from the next time they open.
             self.model_stars_pushed(cx);

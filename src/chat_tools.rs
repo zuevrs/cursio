@@ -267,10 +267,14 @@ pub fn step_words(tool: &Tool) -> Option<String> {
         _ => return None,
     }
     // The tool of a server: the row says `Calling` and the two names, and so does the line, in the place of the whole name as a verb; Cursio's own question tool is a
-    // question put to the person, as the row says it.
+    // question put to the person, and a tool of computer use is computer use, as the row says them.
     if let Some((server, name)) = server_of(title) {
         if server == crate::mcp_setup::NAME && name == crate::mcp::ask::NAME {
             return Some(tr!("Asking questions").to_string());
+        }
+        // Computer use is what the step IS (Cursor's line says `Using computer`), as the row says it, and not the names of a server and a tool.
+        if computer_use(title) {
+            return Some(tr!(USING_COMPUTER).to_string());
         }
         return Some(format!("{} {server} {name}", tr!("Calling")));
     }
@@ -639,6 +643,62 @@ pub fn is_own_question_tool(title: &str) -> bool {
         return false;
     };
     after.trim() == tool
+}
+
+// ---- computer use ---------------------------------------------------------------------------------------------------------
+
+/// What the row of a call of computer use says while the call goes on and when it is gone, and what the line over the field says of it going on (Cursor's words for the step).
+pub const USING_COMPUTER: &str = tr_const!("Using computer");
+pub const USED_COMPUTER: &str = tr_const!("Used computer");
+/// What a picture that such a call carries is, in the card of its row: what the agent saw, and the same with `(full)` where the call named no window, app, region or zoom.
+pub const SCREENSHOT: &str = tr_const!("Computer use screenshot");
+pub const SCREENSHOT_FULL: &str = tr_const!("Computer use screenshot (full)");
+
+/// Whether a call is of computer use: a tool by which the agent sees a screen or drives one. Cursio's own tools of the screen (`screen_click`, `screen_screenshot`... of the server that
+/// Cursio gives a Thread) are, every tool of a server that is called `computer-use`, and the tool that computer use is called by on a server of its own (`computer`, `computer_use`,
+/// `ComputerUse`, `computer_20250124`). A name is read without its case, its underscores and its dashes, and the date of a version is no part of it. A tool of another server that only
+/// begins like that (`computers`, `computer_list`) is not, and neither is a name that is no tool of a server.
+pub fn computer_use(title: &str) -> bool {
+    let Some((server, name)) = server_of(title) else { return false };
+    if server == crate::mcp_setup::NAME {
+        return name.starts_with("screen_");
+    }
+    plain(&server) == "computeruse" || is_the_computer(&name)
+}
+
+/// A name without its case, its underscores, its dashes and its spaces.
+fn plain(words: &str) -> String {
+    words.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+/// Whether the name of a tool is that of the computer itself (`computer`, `computer_use`, `ComputerUse`, `computer_20250124`), a tool whose name says nothing of what a call of it does:
+/// that is what it was given (`action: left_click`). The row of such a call has no name to say after its verb.
+pub fn is_the_computer(name: &str) -> bool {
+    plain(name).strip_prefix("computer").is_some_and(|rest| rest.strip_prefix("use").unwrap_or(rest).chars().all(|c| c.is_ascii_digit()))
+}
+
+/// The value of one key in the line of what a call was given (`args_of`: `x: 412, y: 220, window: 12`).
+fn arg_of<'a>(args: &'a str, key: &str) -> Option<&'a str> {
+    args.split(", ").find_map(|part| part.strip_prefix(key)?.strip_prefix(": "))
+}
+
+/// Where a call of computer use left the pointer, where it was given a place: the `x` and `y` of a click, a move or a scroll, the `to_x` and `to_y` where it dragged (the pointer is
+/// where it let go). In whole points, as the screen tools say them; none where the call was given one number or none, or numbers that are not.
+pub fn pointer_of(args: &str) -> Option<(i64, i64)> {
+    let number = |key: &str| arg_of(args, key)?.trim().parse::<f64>().ok().filter(|number| number.is_finite()).map(|number| number.round() as i64);
+    let at = |x: &str, y: &str| Some((number(x)?, number(y)?));
+    at("to_x", "to_y").or_else(|| at("x", "y"))
+}
+
+/// What the picture that a call of computer use carries is, from what the call was given: `SCREENSHOT`, and `SCREENSHOT_FULL` where no window, app, region or zoom was named.
+pub fn screenshot_caption(args: Option<&str>) -> &'static str {
+    let named = args.is_some_and(|args| ["window", "app", "region", "zoom"].iter().any(|key| arg_of(args, key).is_some()));
+    if named { tr!(SCREENSHOT) } else { tr!(SCREENSHOT_FULL) }
+}
+
+/// Where the pointer was, in words.
+pub fn position_words((x, y): (i64, i64)) -> String {
+    tr_f!("Cursor position {x}, {y}", x = x, y = y)
 }
 
 // ---- the tree of child agents ---------------------------------------------------------------------------------------------

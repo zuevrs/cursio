@@ -169,10 +169,10 @@ impl CataloguePage {
     }
 
     /// Every field of the page, for the theme to be told of: the form of an agent of your own, the name of a new account, the search of
-    /// `Find an agent` and the five of the form of a profile.
-    pub(super) fn themed_fields(&self) -> [&Entity<Field>; 10] {
-        let [name, model, effort, mode, when] = self.profiles.fields();
-        [&self.name, &self.line, &self.env, &self.accounts.name, &self.find.search, name, model, effort, mode, when]
+    /// `Find an agent` and the two of the form of a profile (its model, effort and mode are menus).
+    pub(super) fn themed_fields(&self) -> [&Entity<Field>; 7] {
+        let [name, when] = self.profiles.fields();
+        [&self.name, &self.line, &self.env, &self.accounts.name, &self.find.search, name, when]
     }
 
     pub(super) fn entry(&self, id: &str) -> Option<&Entry> {
@@ -533,7 +533,7 @@ impl SettingsView {
     /// `Find an agent`.
     pub fn type_catalogue(&mut self, which: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         // `profile-name`, `profile-model`, `profile-effort`, `profile-mode`, `profile-when`: the form of the card `Profiles`, which is under the list and
-        // not in the fold.
+        // not in the fold (the model, the effort and the mode are menus there, and the step says the word that stands in one).
         if let Some(field) = which.strip_prefix("profile-") {
             self.type_profile(field, text, window, cx);
             return;
