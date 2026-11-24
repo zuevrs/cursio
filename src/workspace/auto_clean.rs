@@ -88,7 +88,7 @@ impl Workspace {
             return;
         }
         let file = self.auto_clean.file.clone().unwrap_or_else(history_file);
-        let projects = projects::listed(self.projects.recents.list(), &self.projects.scanned);
+        let projects = self.listed_projects();
         // The folders that the panes of this window are in: a Worktree that one is in stays (its tab is open).
         let open: Vec<PathBuf> = self.panes.values().filter_map(|pane| pane.terminal.read(cx).cwd.clone()).collect();
         let held = cap::Ask { now, caps, open: open.clone() };

@@ -23,10 +23,10 @@ const VISITED: usize = 64;
 /// How many Threads that were opened from a message may be waiting to begin at once.
 const WAITING_HITS: usize = 8;
 
-/// A session of an agent, and the name of the project it is in (for the line under its title).
+/// A session of an agent, and the folder of the project it is in (what the project is called is told where the row is made, `session_entries_of`: the person may have named it since the sessions were read).
 pub(super) struct Heard {
     pub(super) past: sessions::Past,
-    pub(super) project: String,
+    pub(super) root: PathBuf,
 }
 
 /// What the Sessions panel keeps of a session, which the one search says too: the name the person gave it, whether it is put away, and the
@@ -204,7 +204,18 @@ impl Workspace {
         let (words, no_words) = self.goto_words(cx);
         // The text of the files (`%`) is looked through where the project is: here, or on the Computer, as the Files tree asks it for the names.
         let text_in = root.clone().map(|root| crate::palette::TextIn { root, far: self.far.clone() });
-        Sources { files, root, no_files, history, no_history, words, no_words, text_in }
+        // What the projects that were given a name or a logo are called, for the rows that name the project of a Thread (`Sources::project_name`).
+        let labels = Arc::new(
+            self.config
+                .projects_given_words()
+                .into_iter()
+                .map(|folder| {
+                    let label = self.config.project_label(&folder);
+                    (folder, label)
+                })
+                .collect(),
+        );
+        Sources { files, root, no_files, history, no_history, words, no_words, text_in, labels }
     }
 
     /// The index of the words said in the Threads, as it is now, and why there is none when there is none. When it was never read or is old,
@@ -370,7 +381,9 @@ impl Workspace {
         let stale = self.goto.sessions.as_ref().is_none_or(|(at, _)| at.elapsed() >= SESSIONS_FRESH);
         if stale && self.goto.reading_sessions.is_none() {
             let mut roots: Vec<PathBuf> = Vec::new();
-            for root in self.tab_root_at(self.active).into_iter().chain(self.projects.recents.list().iter().cloned()) {
+            // The projects that were taken out of the list (`removed`, Settings, Projects) have no sessions offered here.
+            let recent = self.projects.recents.list().iter().filter(|root| !self.config.project_removed(root)).cloned();
+            for root in self.tab_root_at(self.active).into_iter().chain(recent) {
                 if !roots.contains(&root) {
                     roots.push(root);
                 }
@@ -405,7 +418,7 @@ impl Workspace {
             return Vec::new();
         };
         let now = sessions::wall_now();
-        session_entries_of(heard, |past| self.given_in_the_panel(past), now)
+        session_entries_of(heard, |past| self.given_in_the_panel(past), |root| self.config.project_label(root), now)
     }
 
     /// What the Sessions panel keeps of a session that the search lists: the name (the marks first, then the names an older layout
@@ -554,12 +567,11 @@ fn read_goto_sessions(
 ) -> Vec<Heard> {
     let mut heard: Vec<Heard> = Vec::new();
     for root in roots {
-        let project = projects::name_of(root);
         // The Threads of a project are listed by ONE function, the one that the `@` list and the tool that reads a Thread use (f7 of `fix110`): this
         // search had a combiner of its own, which listed a dsh session twice (once as its log, once as what dsh says it has).
         for past in crate::project::threads::listed(root, homes, dir, each, now) {
             if !heard.iter().any(|known| known.past.product == past.product && known.past.id == past.id) {
-                heard.push(Heard { past, project: project.clone() });
+                heard.push(Heard { past, root: root.clone() });
             }
         }
     }
@@ -571,13 +583,15 @@ fn read_goto_sessions(
 /// Builds the palette session entries from `heard`: each is called by the name the person gave it (`given`), and says how long ago it
 /// was, or, for a session that was put away, `Archived` in that place. The sessions that were put away come after the others, so that of
 /// two that match as well it is the one in the list that is first (the ranking keeps the order of those that tie).
-pub(super) fn session_entries_of(heard: &[Heard], given: impl Fn(&sessions::Past) -> Given, now: SystemTime) -> Vec<Entry> {
+///
+/// `label` says what the project of a session is called where it is drawn (`Config::project_label`).
+pub(super) fn session_entries_of(heard: &[Heard], given: impl Fn(&sessions::Past) -> Given, label: impl Fn(&Path) -> String, now: SystemTime) -> Vec<Entry> {
     let (mut listed, mut away) = (Vec::new(), Vec::new());
     for found in heard {
         let given = given(&found.past);
         let title = given.name.as_deref().unwrap_or(found.past.title.as_str());
         let when = if given.archived { ARCHIVED_SAID.to_string() } else { crate::elapsed::ago_at(now, found.past.at) };
-        let entry = Entry::session(&found.past, title, &found.project, &when).with_note(given.note.as_deref());
+        let entry = Entry::session(&found.past, title, &label(&found.root), &when).with_note(given.note.as_deref());
         if given.archived { away.push(entry) } else { listed.push(entry) }
     }
     listed.extend(away);

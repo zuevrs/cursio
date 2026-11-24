@@ -175,7 +175,7 @@ impl Workspace {
     pub(super) fn repository_parent(&self) -> PathBuf {
         let home = crate::procinfo::home();
         let roots: Vec<PathBuf> = self.config.project_roots.iter().filter_map(|named| projects::expand_root(named, home.as_deref())).collect();
-        let known = projects::listed(self.projects.recents.list(), &self.projects.scanned);
+        let known = self.listed_projects();
         let worktrees = self.config.worktree_dir.as_deref().and_then(|dir| worktree::resolve_dir(dir, home.as_deref()).ok());
         default_parent(&roots, &known, worktrees.as_deref(), home.as_deref())
     }

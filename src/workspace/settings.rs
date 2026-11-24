@@ -47,7 +47,7 @@ impl Workspace {
             return None;
         }
         let found = self.focused_pane()?.project.as_ref()?;
-        Some((found.root.clone(), crate::projects::name_of(&found.root)))
+        Some((found.root.clone(), self.config.project_label(&found.root)))
     }
 
     /// The Thread that the front tab shows, with the agent it is of and the chips it holds (what it began with), for the page of that agent in Settings: its rows say what the Thread uses
@@ -308,6 +308,14 @@ impl Workspace {
     /// once when Cursio opens, are for the next time.)
     pub fn apply_config(&mut self, new: &Config, cx: &mut Context<Self>) {
         let old = std::mem::replace(&mut self.config, new.clone());
+        if new.projects_removed() != old.projects_removed() {
+            // The lists of projects are made when they are asked for and leave out what was taken out (`listed_projects`); a strip that was scoped to a project that was taken out is every project again.
+            if self.strip_scope.as_deref().is_some_and(|root| new.project_removed(root)) {
+                self.strip_scope = None;
+                self.touch(cx);
+            }
+            cx.notify();
+        }
         // The lock of Secure Keyboard Entry is drawn from this key as the frame is made: a change of it is drawn at once.
         if new.secure_input_indication != old.secure_input_indication {
             cx.notify();

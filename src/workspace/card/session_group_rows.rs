@@ -122,7 +122,15 @@ impl Workspace {
                 Standing::Back => Phase::Back,
                 Standing::Listed => Phase::Earlier,
             };
-            let place = if view.by.reads_places() { card.place_of(&item.cwd, home.as_deref()) } else { session_groups::folder_of(&item.cwd) };
+            let place = if view.by.reads_places() {
+                // What the head of a group of a project says is the name that the file gives the project (`Config::project_label`), put over the one that the memo of the card keeps for the
+                // folder, so that a name that was just changed in Settings is the one drawn. The group of a folder says the folder's own name.
+                let mut place = card.place_of(&item.cwd, home.as_deref());
+                place.project_name = self.config.project_label(Path::new(&place.project));
+                place
+            } else {
+                session_groups::folder_of(&item.cwd)
+            };
             Row { at, updated: item.at, agent: item.agent.clone(), phase, place, mine: mine_of(at) }
         };
         let pinned: Vec<Row> = arranged.pinned.iter().map(row).collect();

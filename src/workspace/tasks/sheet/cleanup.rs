@@ -90,7 +90,7 @@ impl Workspace {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let work = self.cleanup_look(place.clone(), root.clone(), cx);
-        let project = crate::projects::name_of(&root);
+        let project = self.config.project_label(&root);
         self.task = Some(Dialog::Cleanup(Box::new(CleanSheet {
             place,
             machine: self.machine.clone(),

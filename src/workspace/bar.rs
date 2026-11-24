@@ -263,7 +263,7 @@ impl Workspace {
     /// stand (what asks of the user, what failed, what is at work). A click puts the tabs back.
     fn folded_chip(&self, root: &Path, members: &[usize], cell: Option<f32>, cx: &Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        let named = projects::name_of(root);
+        let named = self.config.project_label(root);
         let (label, _) = tabs::label_of(&named);
         let first = members.first().copied().unwrap_or(0);
         let id = self.tabs.get(first).map_or(0, |tab| tab.id);
@@ -1767,7 +1767,7 @@ impl Workspace {
         // The colour the person gave the project is a small mark after its name (`project_colour.rs`).
         let colour = self.project_mark(root.as_deref(), "projects-chip-colour".to_string());
         let (name, branch) = match found {
-            Some(found) => (projects::name_of(&found.root), found.branch),
+            Some(found) => (self.config.project_label(&found.root), found.branch),
             None => (tr!("Projects").to_string(), None),
         };
         probe::named(

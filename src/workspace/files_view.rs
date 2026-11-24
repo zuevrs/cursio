@@ -66,12 +66,12 @@ pub(super) struct Place {
 }
 
 impl Place {
-    /// `found` is what was found for the pane (`projects::find_in`), `folder` the folder that its files are shown for. Nothing when
-    /// the window has neither.
-    pub(super) fn of(found: Option<&projects::Found>, folder: Option<&Path>) -> Option<Place> {
+    /// `found` is what was found for the pane (`projects::find_in`), `folder` the folder that its files are shown for, `label` what a project is called where it is drawn
+    /// (`Config::project_label`). Nothing when the window has neither.
+    pub(super) fn of(found: Option<&projects::Found>, folder: Option<&Path>, label: impl Fn(&Path) -> String) -> Option<Place> {
         match (found, folder) {
-            (Some(found), _) => Some(Place { name: found.project().name, repository: found.kind == projects::Kind::Git }),
-            (None, Some(folder)) => Some(Place { name: projects::name_of(folder), repository: false }),
+            (Some(found), _) => Some(Place { name: label(&found.root), repository: found.kind == projects::Kind::Git }),
+            (None, Some(folder)) => Some(Place { name: label(folder), repository: false }),
             (None, None) => None,
         }
     }
@@ -107,7 +107,7 @@ impl Workspace {
     /// has none yet; and `nothing` where there is no folder to show.
     fn project_name(&self, nothing: &str) -> String {
         match (&self.machine, self.files.tree.as_ref()) {
-            (_, Some(tree)) => projects::name_of(tree.root()),
+            (_, Some(tree)) => self.config.project_label(tree.root()),
             (Some(machine), None) => machine.clone(),
             (None, None) => nothing.to_string(),
         }
@@ -115,7 +115,7 @@ impl Workspace {
 
     /// The place that the pane in front is in, as the panels at its sides name it (`Place`).
     pub(super) fn place(&self) -> Option<Place> {
-        Place::of(self.focused_pane().and_then(|pane| pane.project.as_ref()), self.files.tree.as_ref().map(|tree| tree.root()))
+        Place::of(self.focused_pane().and_then(|pane| pane.project.as_ref()), self.files.tree.as_ref().map(|tree| tree.root()), |root| self.config.project_label(root))
     }
 
     /// What the panels call the place of the pane in front, as text for a scripted run: what the head of the sessions calls it (the head of
@@ -913,13 +913,13 @@ mod tests {
             (None, None, None),
         ];
         for (found, files, want) in table {
-            let place = Place::of(found, files.map(Path::new));
+            let place = Place::of(found, files.map(Path::new), projects::name_of);
             let got = place.as_ref().map(|place| (place.name.as_str(), (place.this(), place.no_sessions())));
             assert_eq!(got, want, "found {found:?}, files at {files:?}");
         }
         // The files call a folder what the head of the sessions calls it.
         let beta = Path::new("/work/beta");
-        assert_eq!(Place::of(None, Some(beta)).map(|place| place.name), Some(projects::name_of(beta)));
+        assert_eq!(Place::of(None, Some(beta), projects::name_of).map(|place| place.name), Some(projects::name_of(beta)));
     }
 
     /// A key as the window hears it: what it is called, what it typed, and what is held with it.

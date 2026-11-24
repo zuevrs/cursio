@@ -454,6 +454,11 @@ pub fn sections(rows: &[Row], activity: bool, others: &[String]) -> Vec<Section>
 /// heading by the rule that a list of one group has none; a list that also keeps pinned tabs has two groups, and they keep their headings to be told apart. The rows of
 /// another computer are not the scope's, as its folders are not: they are left as they were. Without a scope this is `sections`.
 pub fn sections_in(scope: Option<&std::path::Path>, rows: &[Row], activity: bool, others: &[String]) -> Vec<Section> {
+    sections_named(scope, rows, activity, others, &crate::projects::name_of)
+}
+
+/// `sections_in` with the heading of a project given by `name`: what the project is called where it is drawn (`Config::project_label`), where `sections_in` says the name of its folder.
+pub fn sections_named(scope: Option<&std::path::Path>, rows: &[Row], activity: bool, others: &[String], name: &dyn Fn(&std::path::Path) -> String) -> Vec<Section> {
     let left_out = |row: &Row| row.machine.is_none() && crate::tabs::out_of_scope(scope, row.project.as_deref(), row.pinned, row.front);
     let mut machines: Vec<Option<String>> = vec![None];
     machines.extend(others.iter().cloned().map(Some));
@@ -484,7 +489,7 @@ pub fn sections_in(scope: Option<&std::path::Path>, rows: &[Row], activity: bool
                         name: match (row.pinned, section, row.project.as_deref()) {
                             (true, _, _) => tr!(PINNED).to_string(),
                             (false, Some(section), _) => section.to_string(),
-                            (false, None, project) => project.map_or_else(|| tr!(OTHER).to_string(), crate::projects::name_of),
+                            (false, None, project) => project.map_or_else(|| tr!(OTHER).to_string(), name),
                         },
                         rows: vec![at],
                         headed: true,

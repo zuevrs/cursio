@@ -36,6 +36,8 @@ pub(super) struct Accounts {
     pub(super) removing: Option<(Product, String)>,
     /// What was said last, and of which agent.
     pub(super) said: Option<(Product, Said)>,
+    /// The project that the row of an agent's account for a project is about, once another was chosen in it (`account_project.rs`).
+    pub(super) project: Option<(Product, std::path::PathBuf)>,
     pub(super) name: Entity<Field>,
     /// Where the profiles are (`accounts::accounts_dir()`; a test says its own).
     pub(super) base: std::path::PathBuf,
@@ -125,7 +127,7 @@ thread_local! {
 impl Accounts {
     pub(super) fn new(theme: Theme, window: &mut Window, cx: &mut Context<SettingsView>) -> Accounts {
         let said = MADE.with(|made| made.borrow_mut().take()).map(|(product, text)| (product, Said::Made(text)));
-        Accounts { open: None, renaming: None, removing: None, said, name: field("A name, like work", theme, window, cx), base: accounts::accounts_dir() }
+        Accounts { open: None, renaming: None, removing: None, said, project: None, name: field("A name, like work", theme, window, cx), base: accounts::accounts_dir() }
     }
 }
 
@@ -142,7 +144,7 @@ impl SettingsView {
     }
 
     /// The accounts of `product`, as the store has them.
-    fn account_names(&self, product: Product) -> Vec<accounts::ProfileInfo> {
+    pub(super) fn account_names(&self, product: Product) -> Vec<accounts::ProfileInfo> {
         accounts::list_in(&self.catalogue.accounts.base, Some(product), crate::limits::now())
     }
 
@@ -201,11 +203,13 @@ impl SettingsView {
             };
             div().flex().flex_col().gap(px(2.0)).child(div().flex().items_center().gap(px(controls::SM)).child(switched).child(label)).children(failed)
         });
+        // The last of the block: what gives a project an account of its own (`account_project.rs`).
+        let project = self.project_account_row(product, cx);
         let list = self.account_list(product, cx);
-        if list.is_empty() && form.is_none() && said_line.is_none() && switch.is_none() {
+        if list.is_empty() && form.is_none() && said_line.is_none() && switch.is_none() && project.is_none() {
             return None;
         }
-        Some(div().flex_none().flex().flex_col().gap(px(controls::SM)).children(list).children(form).children(said_line).children(switch))
+        Some(div().flex_none().flex().flex_col().gap(px(controls::SM)).children(list).children(form).children(said_line).children(switch).children(project))
     }
 
     /// The form of a new account is opened for `product` with the keyboard in it, or put away with its field emptied.
@@ -407,6 +411,7 @@ impl SettingsView {
                 let (slug, on) = (accounts::product_slug(product), accounts::auto_rotate_in(&page.base, product));
                 out.push_str(&format!("  accounts {slug}: {} accounts, moves to the next at a limit {}\n", profiles.len(), if on { "on" } else { "off" }));
             }
+            out.push_str(&self.project_accounts_describe(product));
         }
         out
     }

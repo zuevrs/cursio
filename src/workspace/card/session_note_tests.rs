@@ -192,12 +192,12 @@ fn the_one_search_says_the_start_of_the_note_in_the_quiet_line_of_a_session_and_
     use crate::palette::goto::{rank, Cand};
     let list = [past("note-find-1", "Fix the loader", 30), past("note-find-2", "Write the changelog", 90)];
     let heard: Vec<crate::workspace::goto::Heard> =
-        list.iter().map(|past| crate::workspace::goto::Heard { past: past.clone(), project: "api".to_string() }).collect();
+        list.iter().map(|past| crate::workspace::goto::Heard { past: past.clone(), root: std::path::PathBuf::from("/work/api") }).collect();
     let given = |past: &sessions::Past| crate::workspace::goto::Given {
         note: (past.id == "note-find-2").then(|| "the release is blocked on legal".to_string()),
         ..Default::default()
     };
-    let entries = crate::workspace::goto::session_entries_of(&heard, given, SystemTime::now());
+    let entries = crate::workspace::goto::session_entries_of(&heard, given, crate::projects::name_of, SystemTime::now());
     let detail = |at: usize| entries[at].detail.clone().unwrap_or_default();
     assert!(!detail(0).contains("legal"), "a session with no note says what it always said: {}", detail(0));
     assert!(detail(0).starts_with("Claude Code \u{b7} api \u{b7} "), "that is whose it is, where and how long ago: {}", detail(0));

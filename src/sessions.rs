@@ -772,11 +772,19 @@ impl Homes {
     /// The ones of this user, from the environment. omp and pi are told their folder by the same variable
     /// (`PI_CODING_AGENT_DIR`: omp is a fork of pi), so where it is set they have one folder between them.
     pub fn here() -> Option<Homes> {
+        Homes::here_for(None)
+    }
+
+    /// `here` for the work in `folder`: where the project of that folder works on an account of its own (`accounts::use_for_project_in`), the account that holds the sessions of the folder is that
+    /// one; everywhere else, and for no folder, it is the one in use.
+    pub fn here_for(folder: Option<&Path>) -> Option<Homes> {
         let home = crate::procinfo::home()?;
         let env = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
         let env_of = |spec: &crate::vendors::VendorSpec| spec.config_env_vars.iter().find_map(|name| env(name));
         let active_home = |product: Product| {
-            crate::accounts::active_dir(product).filter(|dir| profile_dir_has_sessions(product, dir))
+            crate::accounts::active_env_for(product, folder)
+                .map(|(_, dir)| dir)
+                .filter(|dir| profile_dir_has_sessions(product, dir))
         };
         Some(Homes::of(
             &home,
@@ -791,9 +799,15 @@ impl Homes {
     /// An active account profile directory overrides the default home only when it already contains session data.
     #[cfg(test)]
     pub fn here_in(home: &Path, accounts_base: &Path, env: impl Fn(&str) -> Option<PathBuf>, now: i64) -> Homes {
+        Homes::here_for_in(home, accounts_base, env, now, None)
+    }
+
+    /// `here_in` for the work in `folder` (`here_for`).
+    #[cfg(test)]
+    pub fn here_for_in(home: &Path, accounts_base: &Path, env: impl Fn(&str) -> Option<PathBuf>, now: i64, folder: Option<&Path>) -> Homes {
         let env_of = |spec: &crate::vendors::VendorSpec| spec.config_env_vars.iter().find_map(|name| env(name));
         let active_home = |product: Product| {
-            crate::accounts::active_env_in(accounts_base, product, now)
+            crate::accounts::active_env_for_in(accounts_base, product, folder, now)
                 .map(|(_, dir)| dir)
                 .filter(|dir| profile_dir_has_sessions(product, dir))
         };

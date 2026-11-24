@@ -85,6 +85,12 @@ mod general_page;
 mod ask_first;
 mod command_row;
 mod editor_row;
+// The fold `Editor for a kind of file` after the rows of the Files panel on the Projects page (`[editor_kinds]`).
+mod editor_kinds_row;
+// The fold `Your projects` at the end of the Projects page: a name and a logo for a project, and the projects that were taken out of the list (`[projects."/folder"]`).
+mod your_projects;
+// Its end: where the project is set up, `Remove` with the question it asks first, and the projects that were taken out with `Put back`.
+mod your_projects_remove;
 pub(crate) mod login_item;
 mod keys;
 mod keyboard_page;
@@ -774,6 +780,16 @@ fn advanced_set(page: Page, config: &Config, limits_on: bool) -> Vec<&'static st
         Page::Terminal if !config.terminal.history_file.trim().is_empty() => vec![ADVANCED_TERMINAL],
         Page::Agents if catalogue_page::more::more_is_set(config) => vec![ADVANCED_AGENTS],
         Page::Tools if tools_page::more_is_set(config, limits_on) => vec![tools_page::ADVANCED_TOOLS],
+        Page::Projects => {
+            let mut open = Vec::new();
+            if editor_kinds_row::kinds_are_set(config) {
+                open.push(editor_kinds_row::ADVANCED_KINDS);
+            }
+            if your_projects::words_are_set(config) {
+                open.push(your_projects::YOURS);
+            }
+            open
+        }
         _ => Vec::new(),
     }
 }
@@ -1191,6 +1207,8 @@ pub struct SettingsView {
     this_mac_name: Entity<Field>,
     /// The fields of the card `Commands of a Worktree` of the Projects page (`worktree_command_rows.rs`).
     worktree_commands: worktree_command_rows::WorktreeCommands,
+    /// The fold `Your projects` of the Projects page (`your_projects.rs`): the projects the window lists, and the one that its form is about.
+    yours: your_projects::Yours,
     /// The field of the Keyboard page's row `Filter` (`keyboard_page::narrowed`): what is typed narrows the list of commands, and none of it is written. The page is drawn again at each
     /// letter.
     keys_filter: Entity<Field>,
@@ -1380,6 +1398,7 @@ impl SettingsView {
             terminal_command,
             this_mac_name,
             worktree_commands,
+            yours: your_projects::Yours::default(),
             keys_filter,
             _keys_filter_changes: keys_filter_changes,
             send_words,
@@ -1451,6 +1470,10 @@ impl SettingsView {
         let before = self.groups_set(self.page);
         self.config = config.clone();
         self.absent = row_reset::absent_keys(config);
+        // The strip that says `This project` names it as the file now does.
+        if let Some(front) = &mut self.front {
+            front.name = config.project_label(&front.root);
+        }
         for group in self.groups_set(self.page) {
             if !before.contains(&group) {
                 self.expanded_advanced.insert(group);
@@ -2132,7 +2155,7 @@ impl SettingsView {
         if !self.config.project_roots.is_empty()
             && let Some(found) = &self.roots_found
         {
-            let names: Vec<String> = found.iter().map(|project| projects::name_of(project)).collect();
+            let names: Vec<String> = found.iter().map(|project| self.config.project_label(project)).collect();
             out.push_str(&format!("  projects found: {}\n", names.join(", ")));
         }
         if let Some(note) = &self.root_note {
@@ -6009,13 +6032,13 @@ fn missing_folders(folders: &[std::path::PathBuf]) -> Vec<std::path::PathBuf> {
 /// What the scan of the folders named in the settings found, in a line: a few names, and how many more. `None` when no folder is
 /// named, and `Looking for git repositories...` while the scan has not answered. The scan finds git repositories only: a folder that was opened is a
 /// project too, but it is not found by looking, and so the line never says what a project is.
-fn roots_found_line(found: Option<&[std::path::PathBuf]>, any_named: bool) -> Option<String> {
+fn roots_found_line(found: Option<&[std::path::PathBuf]>, any_named: bool, label: &dyn Fn(&std::path::Path) -> String) -> Option<String> {
     match (found, any_named) {
         (_, false) => None,
         (None, true) => Some(tr!("Looking for git repositories\u{2026}").to_string()),
         (Some([]), true) => Some(tr!("No git repository found in these folders").to_string()),
         (Some(found), true) => {
-            let names: Vec<String> = found.iter().take(8).map(|project| projects::name_of(project)).collect();
+            let names: Vec<String> = found.iter().take(8).map(|project| label(project)).collect();
             let more = found.len().saturating_sub(names.len());
             let list = names.join(", ");
             Some(if more > 0 { tr_f!("Found {}: {} and {more} more", found.len(), list, more = more) } else { tr_f!("Found {}: {}", found.len(), list) })

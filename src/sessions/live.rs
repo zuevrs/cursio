@@ -140,9 +140,10 @@ pub fn has_content(product: Product, homes: &Homes, cwd: &Path, id: &str) -> boo
     listed(product, homes, &roots_of(cwd), Reach::one(id)).iter().any(|past| past.id == id) || filed::anywhere(product, homes, id).is_some()
 }
 
-/// The same, among the agents of this computer. `who` is what the chat list calls the agent.
+/// The same, among the agents of this computer. `who` is what the chat list calls the agent. The session is looked for where the agent that was in `cwd` keeps its files: on the account of
+/// the project of `cwd`, where that project has one of its own (`Homes::here_for`).
 pub fn has_content_here(product: Product, who: &str, cwd: &Path, id: &str) -> bool {
-    has_content_of(product, who, Homes::here().as_ref(), &crate::config::data_dir(), cwd, id)
+    has_content_of(product, who, Homes::here_for(Some(cwd)).as_ref(), &crate::config::data_dir(), cwd, id)
 }
 
 /// The session `id` of `product`, which was in `cwd`, as the files of its agent give it: `file` is the one that says what was done in it
@@ -157,7 +158,7 @@ pub fn past_of(product: Product, homes: &Homes, cwd: &Path, id: &str) -> Option<
 
 /// The same, among the agents of this computer.
 pub fn past_here(product: Product, cwd: &Path, id: &str) -> Option<Past> {
-    past_of(product, homes_here().as_ref()?, cwd, id)
+    past_of(product, homes_here_for(Some(cwd)).as_ref()?, cwd, id)
 }
 
 /// The same with the places to look given: the homes of the agents whose files are read, and the folder of what agents said they
@@ -176,7 +177,7 @@ pub fn has_content_of(product: Product, who: &str, homes: Option<&Homes>, dir: &
 
 /// The same, among the agents of this computer.
 pub fn live_here(product: Product, cwd: &Path, since: impl Into<Since>, not: &[String]) -> Option<Past> {
-    live_of(product, homes_here().as_ref(), &crate::config::data_dir(), cwd, since, not)
+    live_of(product, homes_here_for(Some(cwd)).as_ref(), &crate::config::data_dir(), cwd, since, not)
 }
 
 /// Where the agents of this computer keep their files: `Homes::here`, and in a test the homes that the test said (`homes_for_test`), so that a
@@ -184,13 +185,19 @@ pub fn live_here(product: Product, cwd: &Path, since: impl Into<Since>, not: &[S
 /// read the real homes in a test, and a switch that must find the session an agent wrote since its pane began could not be tried (fix174, the
 /// matrix of `workspace::switch_matrix_tests`).
 pub fn homes_here() -> Option<Homes> {
+    homes_here_for(None)
+}
+
+/// `homes_here` for the work in `folder`: the files of the account that the project of the folder works on, where it has one of its own (`Homes::here_for`).
+pub fn homes_here_for(folder: Option<&Path>) -> Option<Homes> {
     #[cfg(test)]
     {
+        let _ = folder;
         TEST_HOMES.with(|homes| homes.borrow().clone())
     }
     #[cfg(not(test))]
     {
-        Homes::here()
+        Homes::here_for(folder)
     }
 }
 
@@ -218,7 +225,7 @@ pub fn written_of(product: Product, homes: Option<&Homes>, cwd: &Path, id: &str)
 
 /// The same, among the agents of this computer.
 pub fn written_here(product: Product, cwd: &Path, id: &str) -> bool {
-    written_of(product, homes_here().as_ref(), cwd, id)
+    written_of(product, homes_here_for(Some(cwd)).as_ref(), cwd, id)
 }
 
 #[cfg(test)]

@@ -90,7 +90,7 @@ fn for_a_folder_of_another_computer_auto_goes_by_the_editors_that_can_open_one_a
 #[test]
 fn a_word_that_is_passed_as_the_config_alone_is_an_ask_with_neither_a_last_editor_nor_an_environment() {
     let ask: Ask = Some("zed").into();
-    assert_eq!(ask, Ask { word: Some("zed"), last: None, env: None });
+    assert_eq!(ask, Ask { word: Some("zed"), last: None, env: None, kind: None, kinds: None });
     let none: Ask = None.into();
     assert_eq!(none, Ask::default());
 }

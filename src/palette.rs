@@ -2429,8 +2429,9 @@ impl Entry {
     }
 
     /// A project that was worked in lately: its name, and where it is and which branch it is on. A folder with no git has no branch to
-    /// say, and says `Folder` in its place, quietly, so that the two kinds are told apart at a glance.
-    pub fn project(root: &Path, branch: Option<&str>, kind: crate::projects::Kind, home: Option<&Path>, open: bool) -> Entry {
+    /// say, and says `Folder` in its place, quietly, so that the two kinds are told apart at a glance. `label` is what the project is called where it is drawn (its name, and its
+    /// logo before it where it was given one: `Config::project_label`).
+    pub fn project(root: &Path, label: &str, branch: Option<&str>, kind: crate::projects::Kind, home: Option<&Path>, open: bool) -> Entry {
         use crate::projects::Kind;
         let mut detail = crate::projects::shown(root, home);
         // The facts of the row follow one another with a dot between them, and each is a word or a few that stand on their own.
@@ -2448,7 +2449,7 @@ impl Entry {
         }
         Entry {
             choice: Choice::Project(root.to_path_buf()),
-            title: crate::projects::name_of(root),
+            title: label.to_string(),
             detail: Some(detail),
             keywords: found_by(match kind {
                 Kind::Git => tr_const!("project folder repo repository git switch go to open recent"),
@@ -2481,9 +2482,9 @@ impl Entry {
 
     /// A message of a Thread that says the words: the sentence, with the words lit, and quietly after it whose it is (what you said, else
     /// the agent that said it is the mark of the row), how long ago, the project and the name of the Thread. The name is last because a
-    /// row that is narrow cuts the quiet line at its end, and what is cut is then the name, which the sentence has half said already.
-    pub fn words(hit: &crate::session_index::Hit, now: SystemTime) -> Entry {
-        let project = crate::projects::name_of(Path::new(&hit.cwd));
+    /// row that is narrow cuts the quiet line at its end, and what is cut is then the name, which the sentence has half said already. `project` is what the project of the Thread is
+    /// called where it is drawn (`Config::project_label`).
+    pub fn words(hit: &crate::session_index::Hit, now: SystemTime, project: &str) -> Entry {
         let ago = crate::elapsed::ago_at(now, crate::asked::time_of_secs(hit.at).unwrap_or(UNIX_EPOCH));
         let cut = crate::graphemes::head(hit.title.trim(), WORDS_TITLE);
         let thread = if cut.len() < hit.title.trim().len() { format!("{cut}\u{2026}") } else { cut.to_string() };
@@ -2848,6 +2849,19 @@ pub struct Sources {
     /// Where the words typed after `%` are looked for in the text of the files (b1620): the project of the pane in front and, when it is on
     /// another computer, the connection to it. None when the pane is in no project (`no_files` says why).
     pub text_in: Option<TextIn>,
+    /// What the projects that were given a name or a logo are called where they are drawn, by their folders (`Config::project_label`); a project that was given neither is not here and
+    /// is its folder's name (`project_name`).
+    pub labels: Arc<Vec<(PathBuf, String)>>,
+}
+
+impl Sources {
+    /// What the project at `folder` is called in a row of the palette: the words that were given it, else the name of its folder.
+    pub fn project_name(&self, folder: &Path) -> String {
+        match self.labels.iter().find(|(root, _)| crate::os_fs::same_place(root, folder)) {
+            Some((_, label)) => label.clone(),
+            None => crate::projects::name_of(folder),
+        }
+    }
 }
 
 /// What the window gives the one search to begin with.
@@ -3979,7 +3993,7 @@ fn across(entries: &[Entry], one: &One, query: &str) -> Vec<Row> {
         .collect();
     if let Some(found) = words_found(one, query, goto::most_rows(Kind::Words, goto::How::Typed), &titled) {
         let now = crate::sessions::wall_now();
-        rows.extend(found.hits.iter().map(|hit| words_row(hit, now, Kind::Words.heading())));
+        rows.extend(found.hits.iter().map(|hit| words_row(hit, now, Kind::Words.heading(), &one.sources)));
         if found.more > 0 {
             rows.push(Row::grouped(Entry::more(Kind::Words, found.more), Kind::Words.heading()));
         }
@@ -3996,8 +4010,8 @@ fn words_found(one: &One, query: &str, most: usize, titled: &[(crate::sessions::
     (!found.hits.is_empty()).then_some(found)
 }
 
-fn words_row(hit: &crate::session_index::Hit, now: SystemTime, group: &'static str) -> Row {
-    Row { entry: Entry::words(hit, now), matched: hit.marks.clone(), matched_detail: Vec::new(), group }
+fn words_row(hit: &crate::session_index::Hit, now: SystemTime, group: &'static str, sources: &Sources) -> Row {
+    Row { entry: Entry::words(hit, now, &sources.project_name(Path::new(&hit.cwd))), matched: hit.marks.clone(), matched_detail: Vec::new(), group }
 }
 
 /// A prefix and nothing after it: all there is of that kind. The files are those that were picked before: the rest of them are looked
@@ -4046,7 +4060,7 @@ fn within(entries: &[Entry], one: &One, narrow: Narrow, query: &str) -> Vec<Row>
             .collect(),
         Narrow::Words => {
             let now = crate::sessions::wall_now();
-            words_found(one, query, most, &[]).map(|found| found.hits.iter().map(|hit| words_row(hit, now, "")).collect()).unwrap_or_default()
+            words_found(one, query, most, &[]).map(|found| found.hits.iter().map(|hit| words_row(hit, now, "", &one.sources)).collect()).unwrap_or_default()
         }
         // `set bell`: the words are looked for among the switches, whose own words (what the page says of each) find them as well.
         // They are a table with the page's own order: the words decide, not the length of a name (`rank_table`, b596).
@@ -5575,7 +5589,7 @@ mod tests {
     #[test]
     fn a_project_of_windows_is_said_and_copied_without_the_long_spelling_that_canonicalize_gives() {
         use crate::projects::Kind;
-        let entry = Entry::project(Path::new(r"\\?\C:\work\dockyard"), Some("main"), Kind::Git, None, false);
+        let entry = Entry::project(Path::new(r"\\?\C:\work\dockyard"), "dockyard", Some("main"), Kind::Git, None, false);
         assert_eq!(entry.detail.as_deref(), Some("C:\\work\\dockyard \u{b7} main"));
         assert_eq!(entry.copy.as_deref(), Some(r"C:\work\dockyard"));
         // What it opens is the place as it was found.
@@ -5587,11 +5601,11 @@ mod tests {
         let home = Path::new("/Users/me");
         let mut all = entries();
         use crate::projects::Kind;
-        all.push(Entry::project(Path::new("/Users/me/code/dockyard"), Some("main"), Kind::Git, Some(home), false));
-        all.push(Entry::project(Path::new("/Users/me/work/billing-api"), Some("feature/x"), Kind::Git, Some(home), true));
-        all.push(Entry::project(Path::new("/opt/tools"), None, Kind::Git, Some(home), false));
+        all.push(Entry::project(Path::new("/Users/me/code/dockyard"), "dockyard", Some("main"), Kind::Git, Some(home), false));
+        all.push(Entry::project(Path::new("/Users/me/work/billing-api"), "billing-api", Some("feature/x"), Kind::Git, Some(home), true));
+        all.push(Entry::project(Path::new("/opt/tools"), "tools", None, Kind::Git, Some(home), false));
         // A folder with no git says `Folder` where a repository says its branch, and is not found as a repository.
-        all.push(Entry::project(Path::new("/Users/me/Notes"), None, Kind::Folder, Some(home), false));
+        all.push(Entry::project(Path::new("/Users/me/Notes"), "Notes", None, Kind::Folder, Some(home), false));
         let titles = |query: &str| -> Vec<String> {
             rank(&all, query).iter().map(|hit| all[hit.entry].title.clone()).collect()
         };

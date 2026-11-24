@@ -18,6 +18,8 @@ pub(super) struct Watch {
     /// The folder that was put in the environment of the process that runs, as `cli::start_agent_in` told it; none when no profile was in
     /// use when it began.
     began_with: Option<PathBuf>,
+    /// The folder the agent works in, which its account is asked with: a project may have an account of its own (`accounts::use_for_project_in`). None asks for the one in use alone.
+    folder: Option<PathBuf>,
 }
 
 /// That the first of what waits in the queue is the turn that was held back for the agent to be begun again (`hold_for_account`), and how it
@@ -35,7 +37,19 @@ impl Engine {
     /// Tells the engine where the account profiles are, which agent they are for and what the process that runs was begun with: an agent
     /// that has no profiles, or whose account the person set in the environment of their own, is not watched and is never begun again.
     pub(crate) fn watch_account(&mut self, base: PathBuf, product: crate::sessions::Product, began_with: Option<PathBuf>) {
-        self.account = Some(Watch { base, product, began_with });
+        self.account = Some(Watch { base, product, began_with, folder: None });
+    }
+
+    /// Tells the engine the folder the agent works in, so that the account it looks for when a turn begins is the one that the project of that folder works on, where it has an account of its own.
+    pub(crate) fn watches_folder(&mut self, folder: PathBuf) {
+        if let Some(watch) = self.account.as_mut() {
+            watch.folder = Some(folder);
+        }
+    }
+
+    /// The folder the agent works in, as it was told (`watches_folder`): what a limit is asked with, since the account that ran into it is the one of the project that holds the folder.
+    pub(super) fn watched_folder(&self) -> Option<&Path> {
+        self.account.as_ref()?.folder.as_deref()
     }
 
     /// Tells the engine what the process that runs was begun with, when it was begun again for another reason than an account (a sign-in
@@ -61,7 +75,7 @@ impl Engine {
     /// no profile in use, or no store) the process stays as it is: nothing was switched to.
     pub(super) fn account_moved(&self) -> Option<PathBuf> {
         let watch = self.account.as_ref()?;
-        let (_, now) = crate::accounts::active_env_in(&watch.base, watch.product, 0)?;
+        let (_, now) = crate::accounts::active_env_for_in(&watch.base, watch.product, watch.folder.as_deref(), 0)?;
         (watch.began_with.as_ref() != Some(&now)).then_some(now)
     }
 

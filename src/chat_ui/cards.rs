@@ -1633,9 +1633,7 @@ pub(super) struct FailureWays {
 /// stands in the foot), so what it needs of the view is read off `this` and never through the view's handle, which cannot be read then.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn failure_ways(this: &ChatView, ix: usize, words: &str, who: &str, model_setting: Option<chat::Setting>, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> FailureWays {
-    let next_profile = crate::accounts::product_for_command(&[], who)
-        .and_then(crate::accounts::another_ready_profile)
-        .map(|p| p.profile);
+    let next_profile = this.account_to_switch_to(who, cx).map(|p| p.profile);
     // Where no account of the agent is ready, a limit may be got round with another agent that is (`continue_with`): asked of the window for a limit only.
     // A refusal of the agent's provider (`engine::own_log`) is asked the same for its second way out: another agent that is ready.
     let clean = chat_states::clean_error_words(words);

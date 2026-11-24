@@ -423,11 +423,17 @@ pub(crate) fn with_test_omp_env<T>(
 /// `agent` in the one `PI_CONFIG_DIR` names, or the active account profile (`accounts::active_env(Product::Omp)`),
 /// or `.omp/agent` in the home folder.
 pub fn omp_folder() -> PathBuf {
+    omp_folder_for(None)
+}
+
+/// `omp_folder` for the work in `folder`: where the project of that folder has an account of its own (`accounts::use_for_project_in`), the folder of that account is where omp keeps its things for the
+/// folder; everywhere else, and for no folder, it is the one in use.
+pub fn omp_folder_for(folder: Option<&Path>) -> PathBuf {
     #[cfg(test)]
     if let Some((home, vars, accounts_base)) = TEST_OMP_ENV.with(|cell| cell.borrow().clone()) {
         let account = accounts_base
             .as_deref()
-            .and_then(|base| crate::accounts::active_env_in(base, Product::Omp, 0))
+            .and_then(|base| crate::accounts::active_env_for_in(base, Product::Omp, folder, 0))
             .map(|(_, dir)| dir);
         return omp_folder_from(
             &home,
@@ -438,7 +444,7 @@ pub fn omp_folder() -> PathBuf {
     omp_folder_from(
         &crate::procinfo::home().unwrap_or_default(),
         |variable| std::env::var_os(variable),
-        crate::accounts::active_env(Product::Omp).map(|(_, dir)| dir),
+        crate::accounts::active_env_for(Product::Omp, folder).map(|(_, dir)| dir),
     )
 }
 

@@ -203,7 +203,7 @@ impl SettingsView {
             let days: Vec<String> = spend.days.iter().map(|kinds| sessions::tokens_said(kinds.total())).collect();
             let _ = writeln!(out, "  usage days: {}", days.join(" "));
             for (root, kinds) in &spend.projects {
-                let _ = writeln!(out, "  usage project: {} {}", crate::projects::name_of(root), used::spent_said(&self.config, kinds));
+                let _ = writeln!(out, "  usage project: {} {}", self.config.project_label(root), used::spent_said(&self.config, kinds));
             }
         }
         out

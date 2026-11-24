@@ -7,6 +7,9 @@ use super::*;
 pub(super) struct Fields {
     /// The prefix of the branch of a new Task (`branch_prefix_row.rs`, the key `worktree_branch_prefix`): what is in use, so that it can be changed by editing it.
     pub(super) branch_prefix: Entity<Field>,
+    /// The name and the logo of the project that the fold `Your projects` is about (`your_projects.rs`, the keys `name` and `logo` of `[projects."folder"]`): what the project was given, or nothing.
+    pub(super) project_name: Entity<Field>,
+    pub(super) project_logo: Entity<Field>,
 }
 
 impl Fields {
@@ -17,11 +20,14 @@ impl Fields {
             field.preset(crate::worktree::prefix_of(config.worktree_branch_prefix.as_deref()), window, cx);
             field
         });
-        Fields { branch_prefix }
+        // Nothing is in them until a project is the form's: the hint says what a project is called when it was given nothing.
+        let project_name = cx.new(|cx| Field::new(tr!("The name of its folder"), theme, 13.0, window, cx));
+        let project_logo = cx.new(|cx| Field::new(tr!("Logo"), theme, 13.0, window, cx));
+        Fields { branch_prefix, project_name, project_logo }
     }
 
-    pub(super) fn all(&self) -> [&Entity<Field>; 1] {
-        [&self.branch_prefix]
+    pub(super) fn all(&self) -> [&Entity<Field>; 3] {
+        [&self.branch_prefix, &self.project_name, &self.project_logo]
     }
 
     /// Whether one of them has the keyboard.
@@ -35,6 +41,8 @@ impl SettingsView {
     pub(super) fn fields_enter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.fields.branch_prefix.read(cx).focus.is_focused(window) {
             self.use_branch_prefix(window, cx);
+        } else if self.fields.project_name.read(cx).focus.is_focused(window) || self.fields.project_logo.read(cx).focus.is_focused(window) {
+            self.use_project_words(window, cx);
         }
     }
 }

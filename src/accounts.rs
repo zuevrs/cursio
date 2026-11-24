@@ -547,6 +547,10 @@ struct ProductStore {
     active: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     auto_rotate: Option<bool>,
+    /// The projects that work on an account of their own: the folder of the project, as the person's settings name it, and the name of the account. A folder that is in none of them,
+    /// and every folder while this is empty, works on the one in use (`active`), as it always did.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    projects: BTreeMap<String, String>,
     #[serde(default)]
     profiles: BTreeMap<String, StoredProfile>,
 }
@@ -573,6 +577,8 @@ fn load_store(base: &Path) -> Store {
         if ps.active.as_deref().is_some_and(|name| valid_profile_name(name).is_err()) {
             ps.active = None;
         }
+        // A project that names an account that is no name, or has no folder to be a project of, is not read; a name that is a name but no account is looked at when the folder is asked about.
+        ps.projects.retain(|folder, account| !folder.trim().is_empty() && valid_profile_name(account).is_ok());
     }
     store
 }
@@ -986,6 +992,10 @@ pub fn rename_in_a_click(base: &Path, product: Product, from: &str, to: &str, no
     if ps.active.as_deref() == Some(from) {
         ps.active = Some(to.to_string());
     }
+    // The projects that work on it go on working on it, by its new name.
+    for account in ps.projects.values_mut().filter(|account| account.as_str() == from) {
+        *account = to.to_string();
+    }
     if let Err(why) = save_store_in_a_click(base, &store) {
         if moves {
             let _ = crate::os_fs::rename_over(&new, &old);
@@ -1014,6 +1024,8 @@ pub fn remove_in_a_click(base: &Path, product: Product, profile: &str) -> Result
         if ps.active.as_deref() == Some(profile) {
             ps.active = None;
         }
+        // The projects that worked on it are on the one in use again.
+        ps.projects.retain(|_, account| account.as_str() != profile);
     }
     // The store is written first, so that a store that cannot be written leaves the account whole, and a folder that cannot be deleted is listed again as the account it is.
     save_store_in_a_click(base, &store)?;
@@ -1055,7 +1067,8 @@ pub fn active_profile_in(base: &Path, product: Product, now: i64) -> Option<Prof
     Some(build_profile_info(base, &store, product, active, now))
 }
 
-/// Returns the active profile directory for `product`, if an active profile is configured.
+/// Returns the active profile directory for `product`, if an active profile is configured: for the readers that have no folder to ask with (`cursor_store::thread_base`, which a test does not run).
+#[cfg(not(test))]
 pub fn active_dir(product: Product) -> Option<PathBuf> {
     active_env(product).map(|(_, dir)| dir)
 }
@@ -1075,6 +1088,85 @@ pub fn active_env_in(base: &Path, product: Product, _now: i64) -> Option<(&'stat
 /// Returns the environment variable override `(ENV_VAR, dir)` for `product`'s active profile in `accounts_dir()`.
 pub fn active_env(product: Product) -> Option<(&'static str, PathBuf)> {
     active_env_in(&accounts_dir(), product, limits::now())
+}
+
+// ---- one account for a project ---------------------------------------------------------------------------------------------
+
+/// The account that the project of `folder` works on, when it has one of its own (`use_for_project_in`): the project is the deepest of the stored folders that `folder` is in (or is a copy of: a
+/// Worktree of the project is the project's), and its account has to be one that is there. None where no stored project holds the folder, or its account is gone: the folder works on the one in use.
+fn project_account_of(base: &Path, store: &Store, product: Product, folder: &Path) -> Option<String> {
+    let ps = store.products.get(product_slug(product)).filter(|ps| !ps.projects.is_empty())?;
+    let names = profile_names_in(base, store, product);
+    ps.projects
+        .iter()
+        .filter(|(project, account)| names.contains(account) && crate::projects::belongs_to(Path::new(project.as_str()), folder))
+        .max_by_key(|(project, _)| Path::new(project.as_str()).components().count())
+        .map(|(_, account)| account.clone())
+}
+
+/// Returns the `(ENV_VAR, dir)` of the account that an agent that works in `folder` runs on: the account of the project that holds the folder, where it has one of its own, and the one in use
+/// everywhere else, and for no folder (`active_env_in`). What an agent that begins a turn asks, with the folder it works in (`acp::Engine::account_moved`); `_now` stays for the callers that pass it.
+pub fn active_env_for_in(base: &Path, product: Product, folder: Option<&Path>, _now: i64) -> Option<(&'static str, PathBuf)> {
+    let var = env_var(product)?;
+    let store = load_store(base);
+    let own = folder.and_then(|folder| project_account_of(base, &store, product, folder));
+    let name = own.or_else(|| store.products.get(product_slug(product)).and_then(|ps| ps.active.clone()))?;
+    Some((var, profile_dir_in(base, product, &name)))
+}
+
+/// `active_env_for_in` in `accounts_dir()`.
+pub fn active_env_for(product: Product, folder: Option<&Path>) -> Option<(&'static str, PathBuf)> {
+    active_env_for_in(&accounts_dir(), product, folder, limits::now())
+}
+
+/// The account that the project of `folder` works on, when it has one of its own (`active_env_for_in` asks the same): for the places that move an account for a Thread, which must first
+/// know whether the Thread is on the one in use at all.
+pub fn project_account_in(base: &Path, product: Product, folder: &Path) -> Option<String> {
+    project_account_of(base, &load_store(base), product, folder)
+}
+
+/// A limit that an agent ran into where `folder` is. Where the project of the folder works on an account of its own the limit is that account's: it is noted against it, as `on_rate_limit_in`
+/// notes one against the account in use, and nothing is rotated, since the account in use did not run into it and a project that was given an account stays on it. `Some((account, why))` where
+/// it is so, with the cause when the note could not be kept; None for every other folder, whose limit is the one in use's (`on_rate_limit_in`).
+pub fn note_limit_of_project_in(base: &Path, product: Product, folder: Option<&Path>, error_message: &str, now: i64) -> Option<(String, Option<String>)> {
+    env_var(product)?;
+    let account = project_account_in(base, product, folder?)?;
+    let reset_at = parse_reset_at(error_message, now);
+    let not_saved = set_status_in(base, product, &account, QuotaStatus::Exhausted { reset_at }, now).err();
+    Some((account, not_saved))
+}
+
+/// The projects of `product` that work on an account of their own, with the account, in the order of their folders: only those whose account is there.
+pub fn projects_in(base: &Path, product: Product) -> Vec<(PathBuf, String)> {
+    let store = load_store(base);
+    let names = profile_names_in(base, &store, product);
+    store.products.get(product_slug(product)).map_or_else(Vec::new, |ps| {
+        ps.projects.iter().filter(|(_, account)| names.contains(account)).map(|(folder, account)| (PathBuf::from(folder), account.clone())).collect()
+    })
+}
+
+/// Gives the project at `folder` the account `profile` of `product` (`Some`), or takes the account it was given away so that the project works on the one in use again (`None`). The folder
+/// has to be a whole path, and the account one that is there; nothing is written otherwise. A project that the store has under another spelling of the folder is the same one. The store is
+/// written as a click writes it (`save_store_in_a_click`).
+pub fn use_for_project_in(base: &Path, product: Product, folder: &Path, profile: Option<&str>) -> Result<(), String> {
+    let _ = env_var(product).ok_or_else(|| format!("{} does not support account profiles", product.name()))?;
+    if !folder.is_absolute() {
+        return Err(format!("A project is a whole path, and {:?} is not one", folder.display().to_string()));
+    }
+    let profile = profile.map(valid_profile_name).transpose()?;
+    let _lock = lock_store(base)?;
+    let mut store = load_store(base);
+    if let Some(profile) = profile
+        && !profile_names_in(base, &store, product).iter().any(|name| name == profile)
+    {
+        return Err(format!("There is no account called {profile}"));
+    }
+    let ps = store.products.entry(product_slug(product).to_string()).or_default();
+    ps.projects.retain(|stored, _| !crate::os_fs::same_place(Path::new(stored.as_str()), folder));
+    if let Some(profile) = profile {
+        ps.projects.insert(folder.to_string_lossy().into_owned(), profile.to_string());
+    }
+    save_store_in_a_click(base, &store)
 }
 
 /// Whether at least one profile is configured under `base`.
@@ -1443,9 +1535,18 @@ pub fn another_ready_profile_in(base: &Path, product: Product, now: i64) -> Opti
     None
 }
 
-/// Returns another ready profile for `product` in `accounts_dir()`.
-pub fn another_ready_profile(product: Product) -> Option<ProfileInfo> {
-    another_ready_profile_in(&accounts_dir(), product, limits::now())
+/// `another_ready_profile_in` for a Thread that works in `folder`: none where the project of the folder works on an account of its own, which `Switch account` would not move (it writes the
+/// account in use, and the project stays on the account it was given).
+pub fn another_ready_profile_for_in(base: &Path, product: Product, folder: Option<&Path>, now: i64) -> Option<ProfileInfo> {
+    if folder.is_some_and(|folder| project_account_in(base, product, folder).is_some()) {
+        return None;
+    }
+    another_ready_profile_in(base, product, now)
+}
+
+/// Returns another ready profile for `product` in `accounts_dir()`, for a Thread that works in `folder` (`another_ready_profile_for_in`).
+pub fn another_ready_profile_for(product: Product, folder: Option<&Path>) -> Option<ProfileInfo> {
+    another_ready_profile_for_in(&accounts_dir(), product, folder, limits::now())
 }
 
 /// Cycles to the next available profile for `product` (or the next profile in rotation if all are exhausted)
@@ -1711,6 +1812,9 @@ mod twins_tests;
 // The order of the Accounts page: the one in use, the one the rotation moves to next, and the windows each was told (b2756).
 #[cfg(all(test, feature = "gui"))]
 mod standing_tests;
+// One account for a project (`products.<agent>.projects`): a project that has an account of its own is read on it, and every other folder on the one in use.
+#[cfg(test)]
+mod project_tests;
 
 #[cfg(test)]
 mod tests {

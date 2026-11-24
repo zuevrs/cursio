@@ -7,7 +7,7 @@ use super::{Spent, Subs};
 use crate::design::{self, Surface as _, Tone};
 use crate::scale::px;
 use crate::theme::Theme;
-use crate::{controls, pricing, probe, projects, sessions, widgets};
+use crate::{controls, pricing, probe, sessions, widgets};
 use gpui_kit::{AnyElement, ClickEvent, Context, Div, Hsla, InteractiveElement as _, IntoElement, ParentElement, SharedString, StatefulInteractiveElement as _, Styled, div};
 
 /// A row of a list of the card: the least that the pointer finds (`controls::HIT`).
@@ -87,7 +87,7 @@ pub(super) fn sections(subs: &Subs, spent: &Spent, config: &crate::config::Confi
         let total: u64 = spend.projects.iter().map(|(_, kinds)| kinds.total()).sum();
         let shown = if subs.folders_all { spend.projects.len() } else { MODELS_SHOWN.min(spend.projects.len()) };
         out.extend(spend.projects.iter().take(shown).enumerate().map(|(ix, (root, kinds))| {
-            line(format!("card-usage-folder-{ix}"), projects::name_of(root), None, kinds.total() as f32 / total.max(1) as f32, kinds.total(), None, theme)
+            line(format!("card-usage-folder-{ix}"), config.project_label(root), None, kinds.total() as f32 / total.max(1) as f32, kinds.total(), None, theme)
         }));
         if spend.projects.len() > MODELS_SHOWN {
             out.push(more_row("card-usage-folders-more", subs.folders_all, spend.projects.len() - MODELS_SHOWN, |subs| &mut subs.folders_all, cx, theme));

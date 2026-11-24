@@ -107,7 +107,7 @@ impl Workspace {
             self.say_here("This tab is not in a project: there is nothing to lock".to_string(), true, cx);
             return;
         };
-        let name = projects::name_of(&root);
+        let name = self.config.project_label(&root);
         self.set_project_locked(root, lock, cx);
         self.say_here(said_when(&name, lock), false, cx);
     }
@@ -152,7 +152,7 @@ impl Workspace {
     pub(super) fn project_menu_do(&mut self, root: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         self.sidebar.menu = None;
         self.focus_current(window, cx);
-        let (name, lock) = (projects::name_of(&root), !self.is_project_locked(&root));
+        let (name, lock) = (self.config.project_label(&root), !self.is_project_locked(&root));
         if self.set_project_locked(root, lock, cx) {
             self.say_here(said_when(&name, lock), false, cx);
         }

@@ -373,7 +373,7 @@ impl Workspace {
                 // The project it was kept with.
                 tab.kept_with
                     .as_deref()
-                    .map(|root| format!(" [kept with: {}]", projects::name_of(root)))
+                    .map(|root| format!(" [kept with: {}]", self.config.project_label(root)))
                     .unwrap_or_default(),
                 // Pinned to the start of the row.
                 if tab.pinned { " [pinned]" } else { "" },
@@ -449,7 +449,7 @@ impl Workspace {
                         if let Some(project) = self.panes.get(&id).and_then(|pane| pane.project.as_ref()) {
                             link.push_str(&format!(
                                 " [project: {}{}]",
-                                projects::name_of(&project.root),
+                                self.config.project_label(&project.root),
                                 project.branch.as_ref().map(|branch| format!(" on {branch}")).unwrap_or_default()
                             ));
                         }
@@ -555,7 +555,7 @@ impl Workspace {
                     .sum();
                 out.push_str(&format!(
                     "folded: {} ({} tabs{})\n",
-                    projects::name_of(&root),
+                    self.config.project_label(&root),
                     members.len(),
                     if asking > 0 { format!(", {asking} asking") } else { String::new() }
                 ));
@@ -567,7 +567,7 @@ impl Workspace {
         out.push_str(&match self.bar_project().filter(|_| !self.files.card.in_list.get() && self.vertical()) {
             Some(found) => format!(
                 "bar: projects chip: {}{}\n",
-                projects::name_of(&found.root),
+                self.config.project_label(&found.root),
                 found.branch.map(|branch| format!(" on {branch}")).unwrap_or_default()
             ),
             None => "bar: projects chip: none\n".to_string(),

@@ -32,9 +32,9 @@ fn hit_at(at: u64) -> Hit {
 #[test]
 fn the_row_of_a_message_whose_time_is_no_time_says_the_first_day_of_the_clock_and_is_made() {
     let now = SystemTime::now();
-    let at_the_start = Entry::words(&hit_at(0), now);
+    let at_the_start = Entry::words(&hit_at(0), now, "api");
     for at in [u64::MAX, 1 << 62, 253_402_300_800] {
-        let entry = Entry::words(&hit_at(at), now);
+        let entry = Entry::words(&hit_at(at), now, "api");
         assert_eq!(entry.detail, at_the_start.detail, "{at}");
         assert_eq!(entry.title, at_the_start.title, "{at}");
     }

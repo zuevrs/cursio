@@ -191,7 +191,7 @@ impl ChatView {
         let now = crate::limits::now();
         // As the card has it, another agent is asked about only where no account of this one is ready to switch to (the dump has never said
         // `Switch account`: it leaves the accounts out, so a line with one ready says what it always said).
-        let account_ready = crate::accounts::product_for_command(&[], &log.who).and_then(crate::accounts::another_ready_profile).is_some();
+        let account_ready = self.account_to_switch_to(&log.who, cx).is_some();
         log.items
             .iter()
             .enumerate()
@@ -1305,6 +1305,14 @@ impl ChatView {
         if self.say_again(retry.text, retry.files, cx) {
             self.retry_said = Some((retry.row, rows));
         }
+    }
+
+    /// The account of the agent `who` that `Switch account` could move this Thread to: none where the folder the Thread works in is in a project that works on an account of its own. The
+    /// switch writes the account in use, which such a Thread is not on, so it would offer a move that changes nothing for it and moves every other folder.
+    pub(super) fn account_to_switch_to(&self, who: &str, cx: &App) -> Option<crate::accounts::ProfileInfo> {
+        let terminal = self.terminal.read(cx);
+        let folder = terminal.cwd.clone().or_else(|| terminal.chat().and_then(|log| log.folder()));
+        crate::accounts::product_for_command(&[], who).and_then(|product| crate::accounts::another_ready_profile_for(product, folder.as_deref()))
     }
 
     /// `Switch account` on the line of a limit (b219): the account that agents are started with changes, and the window is asked to start

@@ -1044,3 +1044,5 @@ mod dsh_replay_size;
 mod todo_list_and_minute;
 // `Send now` that stops the turn (`Input::SendNowStopping`, the choice `interrupt` of `queue_send_now`): no agent is steered by it, every agent is asked to stop.
 mod send_now_stopping;
+// One account for a project: the agent that starts in a project that has an account of its own runs on it, and one that starts elsewhere on the one in use.
+mod account_project;
