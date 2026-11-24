@@ -53,7 +53,7 @@ fn a_window_in_glass_wears_the_fills_of_the_table_and_one_in_classic_wears_none(
     assert!((glass.glass_fills.side.a - side).abs() < 1e-6, "the sidebar: {:?}", glass.glass_fills.side);
     assert!((glass.glass_fills.panel.a - panel).abs() < 1e-6, "the panels: {:?}", glass.glass_fills.panel);
     assert!((glass.glass_fills.well.a - well).abs() < 1e-6, "the wells: {:?}", glass.glass_fills.well);
-    assert!(glass.glass_fills.rim.a > 0.0 && glass.glass_fills.top.a > 0.0, "the line of a well and the lighter top edge are there");
+    assert!(glass.glass_fills.top.a > 0.0, "the lighter top edge is there");
     // Back to Classic: the fills are gone and the theme is the one the window began in.
     wear(cx, handle, &workspace, InterfaceStyle::Classic);
     assert_eq!(theme(cx), classic, "Classic is what it was");

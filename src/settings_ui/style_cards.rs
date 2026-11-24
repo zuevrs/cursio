@@ -275,7 +275,7 @@ impl SettingsView {
             .p(px(controls::XS))
             .rounded(px(controls::RADIUS_BIG))
             .tone(&self.theme, Tone::Well)
-            .when(self.theme.glass, |track| track.edged(self.theme.glass_fills.rim))
+            .when(self.theme.glass, |track| track.edge(&self.theme, Tone::Well))
             .max_w(px(track_width()))
             .min_w_0()
             .children(cards);

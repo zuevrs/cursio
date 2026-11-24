@@ -655,13 +655,11 @@ pub fn keyed_edge_of(theme: &Theme, fill: Hsla, firm: bool) -> Hsla {
     mix(theme.outline_of(fill), text, KEYED_EDGE_STEP)
 }
 
-/// The colour of the edge of a box filled with this tone: what `line` is to a divider. On the Glass the edge of a well is its rim, the text's colour
-/// at the alpha that reads 3 : 1 on every surface the well is sunk into over the worst desktop (`GlassFills::rim`): a fill the desktop shows through
-/// has no fixed colour for a line of 7 per cent to be told from.
+/// The colour of the edge of a box filled with this tone: what `line` is to a divider. It is ONE function for every well, pill, dropdown and track, on the Glass as in every other look
+/// (his A1085c, «как меня заебали везде эти белые полосы выделения»): 7 per cent of the text mixed into the well's own fill. The Glass had a rim for a well, the text's colour at the alpha that
+/// reads 3 : 1 over the worst desktop (146 of 255 round the foot pill, 69 to 113 round a chip), and every field, pill and dropdown of the Settings was outlined brighter than any card; it is gone, and
+/// the sunken tone tells where a well ends as it does in Classic. A person who asks the system for Increase contrast has the firm edge (`edge_step`).
 pub fn edge(theme: &Theme, on: Tone) -> Hsla {
-    if theme.glass && on == Tone::Well {
-        return theme.glass_fills.rim;
-    }
     // What floats has the one ring of the steps (`EDGE_POP`, 12 per cent), clearer than the 7 per cent of a card on a pane or a field.
     if on == Tone::Floating {
         return floating_edge(theme, EDGE_POP, crate::access::increase_contrast());
@@ -1301,7 +1299,8 @@ mod tests {
                 assert_eq!(selected(&glass, tone).a, alpha, "{name}: selected on {tone:?} keeps the alpha");
                 assert_eq!(pressed(&glass, tone).a, alpha, "{name}: pressed on {tone:?} keeps the alpha");
             }
-            assert_eq!(edge(&glass, Tone::Well), glass.glass_fills.rim, "{name}: the edge of a well is the rim");
+            // Mended for his A1085c: this said the edge of a well on the glass was its rim (3 : 1 over the worst desktop, 146 of 255); the rim is gone and a well has the edge of the design on its own fill.
+            assert_eq!(edge(&glass, Tone::Well), edge_on(&glass, fill(&glass, Tone::Well)), "{name}: the edge of a well on the glass is the edge of the design on the well's own fill");
             assert!(quiet(&glass).fill.a < 1.0, "{name}: the quiet button is see-through on the glass");
             assert_eq!(quiet(&glass).ink, glass.text, "{name}: and its words are the text");
         }

@@ -1014,8 +1014,8 @@ pub fn segmented(theme: Theme) -> Div {
         .p(px(HAIR))
         .rounded(px(RADIUS_CARD))
         .tone(&theme, Tone::Well)
-        // On the Glass the well is see-through, so it has the line that tells where it ends (`GlassFills::rim`, 3 : 1 on what it is sunk into).
-        .when(theme.glass, |track| track.edged(theme.glass_fills.rim))
+        // On the Glass the well is see-through, so it has the line that tells where it ends: the edge of the design on its own fill, as every well has (his A1085c: it was the rim of 3 : 1, 147 of 255).
+        .when(theme.glass, |track| track.edge(&theme, Tone::Well))
         .child(segment_glide::under_the_choices(theme, std::panic::Location::caller()))
         .on_children_prepainted(|_, window, _| segment_glide::close(window))
 }
@@ -1096,7 +1096,7 @@ pub fn picture_track(theme: &Theme) -> Div {
         .p(px(XS))
         .rounded(px(RADIUS_BIG))
         .tone(theme, Tone::Well)
-        .when(theme.glass, |track| track.edged(theme.glass_fills.rim))
+        .when(theme.glass, |track| track.edge(theme, Tone::Well))
 }
 
 /// One picture to choose by, with its word under it: the one that is chosen is raised in the track, as a segment is. What a

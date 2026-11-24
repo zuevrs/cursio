@@ -2,23 +2,22 @@
 //! every pair is read over the two worst desktops there could be, a white one and a black one: for each of the schemes of the catalogue, at both
 //! strengths of the glass, on every surface of `Theme::glass_surfaces` (the pane, the sidebar, a panel, a well sunk into the pane and into a
 //! panel, the chosen choice raised in a track, and each of those pointed at, picked and pressed), the words read 4.5 to 1 (7 to 1 on the pane),
-//! the words that say how an agent stands (`warn`, `ok`, `danger`) 4.5 to 1, the dots (`waiting`, `done`) and the ring of the keyboard and the
-//! line round a control 3 to 1. The number of pairs that were read is a number of this file (`PAIRS_PER_SCHEME`) and is said in the report, so a
+//! the words that say how an agent stands (`warn`, `ok`, `danger`) 4.5 to 1, the dots (`waiting`, `done`) and the ring of the keyboard 3 to 1 (the line round a well was
+//! asked 3 to 1 too until his A1085c took the rim of the glass away: a well has the edge of the design, `design::edge`, and that pin went with it). The number of pairs that were read is a number of this file (`PAIRS_PER_SCHEME`) and is said in the report, so a
 //! surface or a colour that is dropped from the loop is seen as a change of a number and not as a test that still passes.
 //!
 //! Mended to the new fact (b2898, the owner's A1024, W1): the QUIET words (`text_dim`, `text_faint`) are read on a typical desktop (`TYPICAL_DESKTOP`) at their own floors (4.6 and 4.5 to 1) and over the two worst
 //! desktops only at a mark's 3 to 1 (`QUIET_WORST_LEAST`); every other colour is asked what it was asked.
 //!
-//! Increase contrast is read as the two functions that it changes (`design::edge_step`, `line_step`): the line round a control is never fainter
-//! than the firm edge, so the system's switch has nothing to add to it, and the hairline of a panel is firmer than it was.
+//! Increase contrast is read as the two functions that it changes (`design::edge_step`, `line_step`): the hairline of a panel is firmer than it was.
 
 use super::*;
 use crate::design;
 use crate::glass_style::{Alphas, Platform, Strength};
 
 /// The colours that a surface of the Glass is read with over a WORST desktop, each with the least it must read: the words, the quiet and the quieter words (a mark's 3 to 1 there, `QUIET_WORST_LEAST`), the three
-/// words of a state, the two dots of one, the ring of the keyboard and the line round a control.
-fn asked(glass: &Theme, pane: bool) -> [(&'static str, Hsla, f32); 10] {
+/// words of a state, the two dots of one and the ring of the keyboard (the line round a control was one more until his A1085c took the rim of the glass away).
+fn asked(glass: &Theme, pane: bool) -> [(&'static str, Hsla, f32); 9] {
     [
         ("text", glass.text, if pane { 7.0 } else { 4.5 }),
         ("dim words", glass.text_dim, QUIET_WORST_LEAST),
@@ -29,19 +28,19 @@ fn asked(glass: &Theme, pane: bool) -> [(&'static str, Hsla, f32); 10] {
         ("waiting dot", glass.waiting, 3.0),
         ("done dot", glass.done, 3.0),
         ("keyboard ring", glass.focus, FOCUS_LEAST),
-        ("rim of a control", glass.glass_fills.rim, RIM_LEAST),
     ]
 }
 
 /// What one surface asks of one colour: a hair under the number, as the rounding of the sRGB bytes allows.
 const SLACK: f32 = 0.01;
 
-/// How many pairs are read for one scheme: two strengths; over each of two worst desktops the surfaces of `glass_surfaces` and the ten colours of `asked` on each, and over a typical desktop the same surfaces and the two
+/// How many pairs are read for one scheme: two strengths; over each of two worst desktops the surfaces of `glass_surfaces` and the nine colours of `asked` on each, and over a typical desktop the same surfaces and the two
 /// quiet words (`quiet_over_a_typical_desktop`).
 /// The surfaces are the pane, the sidebar, a panel, a well on the pane, a well on a panel, the chosen choice in either track, and the four steps
 /// of a panel and of a well on the pane and on the panel (hover, picked, pressed and the quiet button's own press).
 const SURFACES: usize = 7 + 2 * 2 * 4;
-const PAIRS_PER_SCHEME: usize = 2 * (2 * SURFACES * 10 + SURFACES * 2);
+// Mended to the new fact (his A1085c): nine colours are asked, not ten; the rim of a control that was the tenth is gone.
+const PAIRS_PER_SCHEME: usize = 2 * (2 * SURFACES * 9 + SURFACES * 2);
 
 /// Reads every pair of one glass, a colour on a surface of `glass_surfaces`, over the two worst desktops as the hold reads them (`Theme::held_desktop`: a dark look's under the tint that the system lays
 /// over the blur, where the glass has `tint_counted`), and puts a line in `under` for each that reads under its number. `name` is the look and the strength, for the lines. Returns how many pairs it read.
@@ -236,7 +235,7 @@ fn an_off_switch_reads_3_to_1_on_the_one_tone_pane_of_the_tinted_glass_over_both
 }
 
 #[test]
-fn increase_contrast_has_nothing_to_add_to_the_line_round_a_control_and_makes_the_hairline_of_a_panel_firmer() {
+fn increase_contrast_makes_the_hairline_of_a_panel_firmer() {
     // The two numbers that the system's switch changes.
     assert!(design::edge_step(true) > design::edge_step(false), "the firm edge is firmer");
     assert!(design::line_step(true) > design::line_step(false), "the firm divider is firmer");
@@ -244,12 +243,6 @@ fn increase_contrast_has_nothing_to_add_to_the_line_round_a_control_and_makes_th
         for strength in [Strength::Calm, Strength::Clear] {
             let glass = Theme::from_scheme(scheme).glassy_with(strength);
             let name = format!("{} ({strength:?})", scheme.name);
-            assert!(
-                glass.glass_fills.rim.a >= design::edge_step(true) - 1e-6,
-                "{name}: the rim of a control ({}) is never fainter than the firm edge ({})",
-                glass.glass_fills.rim.a,
-                design::edge_step(true)
-            );
             // The hairline of a panel is the text mixed into the panel's own colour, a step of it: the firm step is the plain one made more of.
             let panel = Hsla { a: 1.0, ..glass.glass_fills.panel };
             let plain = mix(panel, Hsla { a: 1.0, ..glass.text }, design::edge_step(false));
@@ -283,7 +276,7 @@ fn a_look_with_a_mid_grey_ground_and_a_transparent_selection_has_a_glass_that_re
             for (what, colour, _) in asked(&glass, true) {
                 assert!([colour.h, colour.s, colour.l, colour.a].iter().all(|part| part.is_finite()), "{family:?} {bg:06x}: {what} is not a colour: {colour:?}");
             }
-            for fill in [glass.glass_fills.side, glass.glass_fills.panel, glass.glass_fills.well, glass.glass_fills.rim, glass.glass_fills.top] {
+            for fill in [glass.glass_fills.side, glass.glass_fills.panel, glass.glass_fills.well, glass.glass_fills.top] {
                 assert!([fill.h, fill.s, fill.l].iter().all(|part| part.is_finite()) && (0.0..=1.0).contains(&fill.a), "{family:?} {bg:06x}: {fill:?}");
             }
         }
