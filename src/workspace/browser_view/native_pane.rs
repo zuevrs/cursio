@@ -26,6 +26,8 @@ use crate::config::BrowserView;
 use log::warn;
 
 mod suggest;
+#[cfg(all(feature = "offscreen", target_os = "macos"))]
+mod stand_in;
 #[cfg(all(test, windows, feature = "native-browser"))]
 mod chords_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -302,6 +304,9 @@ impl Workspace {
         if self.browser.native_seen.map(|(seen, _)| seen) != Some(said) {
             // The system is asked what it can do only where the file wants native pages (where it says nothing, the default does): a window of the pictures never opens WebKit.
             let wanted = said.unwrap_or(model::DEFAULT_VIEW) == BrowserView::Native && model::resolve(said, web::caps()) == BrowserView::Native;
+            // A scripted run that asks for the stand-in draws the pane of the person's pages around a host that draws none (`stand_in.rs`).
+            #[cfg(all(feature = "offscreen", target_os = "macos"))]
+            let wanted = wanted || stand_in::asked();
             self.browser.native_seen = Some((said, wanted));
         }
         if !self.browser.native_seen.is_some_and(|(_, wanted)| wanted) {
@@ -331,7 +336,11 @@ impl Workspace {
         };
         let (wake, woken) = futures::channel::mpsc::unbounded::<()>();
         let events = Events::new(wake);
-        let host: Rc<dyn Host> = match web::create(window, events.clone(), &root) {
+        #[cfg(all(feature = "offscreen", target_os = "macos"))]
+        let made = if stand_in::asked() { Ok(Box::new(stand_in::Pages::new(events.clone())) as Box<dyn Host>) } else { web::create(window, events.clone(), &root) };
+        #[cfg(not(all(feature = "offscreen", target_os = "macos")))]
+        let made = web::create(window, events.clone(), &root);
+        let host: Rc<dyn Host> = match made {
             Ok(host) => Rc::from(host),
             Err(why) => {
                 warn!("the native page was not made: {why}");
