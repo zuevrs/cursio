@@ -818,15 +818,21 @@ impl Workspace {
                             .when(cell.is_some(), |this| this.flex_1().justify_between())
                             .child(match announced {
                                 Some(told) => super::tab_announce::title_of(&told, ix, theme),
-                                None => super::tab_title::title(
-                                    13.0,
-                                    6.0,
-                                    (SharedString::from(name), (if active { theme.text } else { theme.text_dim }).opacity(title_clear), gpui_kit::FontWeight::MEDIUM),
-                                    suffix.map(|folder| (SharedString::from(folder), theme.text_faint.opacity(title_clear))),
-                                    ("tabs-title", ix),
-                                )
-                                .flex_shrink(1.0)
-                                .into_any_element(),
+                                None => {
+                                    // A Thread's name changes in front of the eye when its agent names the session: the new words come in and the old go out together (`tab_title::crossing`).
+                                    let thread = self.panes.get(&naming).is_some_and(|pane| pane.chat.is_some()).then_some(tab.id);
+                                    let ink = (if active { theme.text } else { theme.text_dim }).opacity(title_clear);
+                                    super::tab_title::crossing("tabs-title", thread, &SharedString::from(name.clone()), ix, |words, with_rest| {
+                                        super::tab_title::title(
+                                            13.0,
+                                            6.0,
+                                            (words, ink, gpui_kit::FontWeight::MEDIUM),
+                                            suffix.clone().filter(|_| with_rest).map(|folder| (SharedString::from(folder), theme.text_faint.opacity(title_clear))),
+                                            ("tabs-title", ix),
+                                        )
+                                        .flex_shrink(1.0)
+                                    })
+                                }
                             })
                             // The x is in a box of its own: the button has a negative margin all round (its hit box is wider than its face), and a
                             // negative margin straight in the row makes the row measure the x as nothing, so the tab was as narrow as its least

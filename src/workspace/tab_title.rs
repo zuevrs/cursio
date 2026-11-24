@@ -8,7 +8,11 @@
 //! in the frame that draws it, as `overview::fit::Forms` does, and nothing is a frame late. It keeps the whole words (the tab's tip and card say them); only what is drawn is faded.
 
 use super::*;
+use crate::design::motion::{Curve, SLOWER};
 use gpui_kit::{App, Bounds, Element, FontWeight, GlobalElementId, InspectorElementId, LayoutId, Pixels, ShapedLine, Style, TextAlign, TextRun, relative, size};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 /// How long the fade is, in points: about three letters of a title of 13.
 pub(super) const FADE: f32 = 24.0;
@@ -148,6 +152,73 @@ impl Element for FadedLine {
     }
 }
 
+/// How long a name that changed takes to cross into the new words: 300 ms, ease in and out, which is how the session titles of Cursor's list change their words (b3419).
+pub(super) const CROSSFADE: Duration = SLOWER;
+
+/// How many names are kept in mind at most: a window has a few dozen tabs, and what is kept only decides whether a change is a change.
+const MOST_KEPT: usize = 256;
+
+/// What one place that says the name of a tab said last, the words before them, how many times they have changed and when they did.
+struct Said {
+    shown: SharedString,
+    was: Option<SharedString>,
+    changes: u32,
+    since: Instant,
+}
+
+/// Looks at `name`, which a place says now, against what that place said before (`said`), and tells, for the time of a crossfade after a change, the words that were said before and which
+/// change this is. The first time a name is seen is no change (a tab that has just come, a window that has just opened), and the same words again are none.
+fn remember(said: &mut Option<Said>, name: &SharedString, now: Instant) -> Option<(SharedString, u32)> {
+    let said = said.get_or_insert_with(|| Said { shown: name.clone(), was: None, changes: 0, since: now });
+    if said.shown != *name {
+        said.was = Some(std::mem::replace(&mut said.shown, name.clone()));
+        said.changes += 1;
+        said.since = now;
+    }
+    said.was.clone().filter(|_| now.saturating_duration_since(said.since) < CROSSFADE).map(|was| (was, said.changes))
+}
+
+std::thread_local! {
+    /// What each place that says a tab's name said last, by the place and the tab (`remember`). A window is one thread.
+    static SAID: RefCell<HashMap<(&'static str, u64), Option<Said>>> = RefCell::new(HashMap::new());
+}
+
+/// The words that the place `place` said for the tab `tab` before `name`, and which change this is, for as long as one crosses into the other; none where motion is not wanted. The memory is
+/// kept for every call, so that the words are known when motion comes back.
+fn crossfade(place: &'static str, tab: u64, name: &SharedString) -> Option<(SharedString, u32)> {
+    let before = SAID.with(|all| {
+        let mut all = all.borrow_mut();
+        if all.len() > MOST_KEPT {
+            all.clear();
+        }
+        remember(all.entry((place, tab)).or_default(), name, widgets::now())
+    });
+    before.filter(|_| widgets::moves())
+}
+
+/// The line that says the name of a tab (`line(words, with_rest)`: the same line for any words, with what is quietly said after the name only where `with_rest`), as the tab's title in the strip
+/// and in the list. `tab` is the tab's id where its name may change in front of the eye (a Thread, whose agent names the session) and none where it may not, and then the line is drawn as it
+/// is. When the name has just changed the new words come in and the old ones go out together, the old laid over the new in the same place (b3419); the old are named `PLACE-old-IX`.
+pub(super) fn crossing(
+    place: &'static str,
+    tab: Option<u64>,
+    name: &SharedString,
+    ix: usize,
+    line: impl Fn(SharedString, bool) -> gpui_kit::Div,
+) -> gpui_kit::AnyElement {
+    let before = tab.and_then(|tab| crossfade(place, tab, name).map(|(was, changes)| (tab, was, changes)));
+    let Some((tab, was, changes)) = before else {
+        probe::forget_exact(&format!("{place}-old-{ix}"));
+        return line(name.clone(), true).into_any_element();
+    };
+    // A change in the middle of a crossing is another crossing: the animations start again from their ends.
+    let key = tab.wrapping_add(u64::from(changes) << 40);
+    let coming = line(name.clone(), true).with_animation(("title-in", key), Animation::new(CROSSFADE), |line, done| line.opacity(Curve::EASE_IN_OUT.at(done)));
+    let going = probe::named(div().absolute().top_0().left_0().size_full().overflow_hidden().child(line(was, false)), move || format!("{place}-old-{ix}"))
+        .with_animation(("title-out", key), Animation::new(CROSSFADE), |line, done| line.opacity(1.0 - Curve::EASE_IN_OUT.at(done)));
+    div().relative().min_w_0().flex_shrink(1.0).child(coming).child(going).into_any_element()
+}
+
 /// The line of a name and what is quietly said after it, `size` points high, `gap` points apart, as `name_and_rest::name_and_rest` draws it, and the same pieces by the same names
 /// (`PREFIX-name-IX` and `PREFIX-rest-IX`, from `id`): the name keeps its room when there is little (the rest is cut first) and each piece that is cut fades out over its last letters.
 pub(super) fn title(
@@ -216,6 +287,37 @@ mod tests {
         let clear = clearness(&stands, 140.0, 30.0);
         assert_eq!(clear[0], 1.0, "the fade does not take the whole of a small room: {clear:?}");
         assert_eq!(clearness(&stands, 140.0, 0.0), vec![0.0; 20], "no room is no letter");
+    }
+
+    #[test]
+    fn a_name_that_changes_is_said_with_the_words_before_it_for_the_time_of_a_crossfade_and_not_at_first_sight() {
+        let start = Instant::now();
+        let mut said = None;
+        let first: SharedString = "New Thread".into();
+        assert_eq!(remember(&mut said, &first, start), None, "the first sight of a name is no change");
+        assert_eq!(remember(&mut said, &first, start + Duration::from_secs(5)), None, "the same words again are none");
+        let named: SharedString = "Fix the login".into();
+        let at = start + Duration::from_secs(9);
+        assert_eq!(remember(&mut said, &named, at), Some((first.clone(), 1)), "the agent named the session: the words before it are given");
+        assert_eq!(remember(&mut said, &named, at + CROSSFADE / 2), Some((first.clone(), 1)), "and still are half way through");
+        assert_eq!(remember(&mut said, &named, at + CROSSFADE), None, "when the time has gone the crossing is over");
+        assert_eq!(remember(&mut said, &named, at + CROSSFADE * 5), None, "and it stays over");
+        let again: SharedString = "Fix the login redirect".into();
+        let later = at + CROSSFADE * 6;
+        assert_eq!(remember(&mut said, &again, later), Some((named.clone(), 2)), "another change is the second, from what was shown last");
+        let third: SharedString = "Fix the login loop".into();
+        assert_eq!(remember(&mut said, &third, later + CROSSFADE / 3), Some((again, 3)), "a change in the middle of a crossing crosses from the words that were on the way in");
+    }
+
+    #[test]
+    fn what_each_place_said_for_each_tab_is_kept_apart() {
+        let start = Instant::now();
+        let (mut strip, mut list): (Option<Said>, Option<Said>) = (None, None);
+        let (short, long): (SharedString, SharedString) = ("Fix".into(), "Fix the login".into());
+        assert_eq!(remember(&mut strip, &short, start), None);
+        assert_eq!(remember(&mut list, &long, start), None, "the list said other words from the first: that is no change of its own");
+        assert_eq!(remember(&mut list, &long, start + Duration::from_millis(10)), None, "and the strip's words do not touch it");
+        assert_eq!(remember(&mut strip, &short, start + Duration::from_millis(10)), None);
     }
 
     #[test]
