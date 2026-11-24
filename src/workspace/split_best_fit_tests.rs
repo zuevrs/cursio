@@ -223,30 +223,37 @@ fn a_pane_a_good_deal_taller_than_wide_is_split_down_where_a_hair_is_still_squar
     assert!(tab_now(cx, &workspace).0.starts_with("(1-"), "two points taller than wide is taller: {}", tab_now(cx, &workspace).0);
 }
 
+/// The number of the stand-in pane that the two tests below divide. The session behind the test window counts the panes that a split makes up from 2, so a stand-in numbered 2 had the number of
+/// the pane that its own split made, and the shape read `(1|(2-2))` for a split that put the new pane below the old, for one that put it above, and for a keyboard that stayed where it was: the
+/// asserts that read the shape could not tell those apart. A number that the count does not reach tells the old pane from the new one.
+const OLD: PaneId = 40;
+
 /// The pane is judged, not the window: in a wide window two panes side by side are each tall, so the command divides the one that has the
 /// keyboard into rows, and when that one is made wide again it is divided into columns.
 #[gpui_kit::test]
 fn the_pane_is_judged_and_not_the_window(cx: &mut TestAppContext) {
-    let (_guard, handle, workspace) = open(cx, 900.0, 700.0, &[1, 2]);
-    let (first, second) = (pane_rect(cx, handle, &workspace, 1), pane_rect(cx, handle, &workspace, 2));
+    let (_guard, handle, workspace) = open(cx, 900.0, 700.0, &[1, OLD]);
+    let (first, second) = (pane_rect(cx, handle, &workspace, 1), pane_rect(cx, handle, &workspace, OLD));
     assert!(first.h > first.w && second.h > second.w, "two panes side by side in a window of 900 by 700 are tall: {first:?} {second:?}");
-    give_the_keyboard(cx, handle, &workspace, 2);
+    give_the_keyboard(cx, handle, &workspace, OLD);
     run_from_the_palette(cx, handle, &workspace);
     let (now, focused) = tab_now(cx, &workspace);
-    assert_eq!(now, format!("(1|(2-{focused}))"), "the second pane is tall and is divided into rows");
+    assert!(![1, OLD].contains(&focused), "the new pane has a number of its own, or the shape cannot tell it from the one it was made from: {now}");
+    assert_eq!(now, format!("(1|({OLD}-{focused}))"), "the second pane is tall and is divided into rows, the new pane below it");
 }
 
 /// A zoomed tab shows all its panes again when it is split (the rule of the two commands), so the pane is judged where it will be: in its place
 /// among the others, and not as the whole window that it fills while it is zoomed.
 #[gpui_kit::test]
 fn a_zoomed_pane_is_judged_by_its_place_among_the_others(cx: &mut TestAppContext) {
-    let (_guard, handle, workspace) = open(cx, 900.0, 700.0, &[1, 2]);
-    give_the_keyboard(cx, handle, &workspace, 2);
-    cx.update(|cx| workspace.update(cx, |ws, _| ws.tabs[0].zoomed = Some(2)));
+    let (_guard, handle, workspace) = open(cx, 900.0, 700.0, &[1, OLD]);
+    give_the_keyboard(cx, handle, &workspace, OLD);
+    cx.update(|cx| workspace.update(cx, |ws, _| ws.tabs[0].zoomed = Some(OLD)));
     settle(cx);
     run_from_the_palette(cx, handle, &workspace);
     let (now, focused) = tab_now(cx, &workspace);
-    assert_eq!(now, format!("(1|(2-{focused}))"), "its place is tall, though it fills a wide window while it is zoomed");
+    assert!(![1, OLD].contains(&focused), "the new pane has a number of its own, or the shape cannot tell it from the one it was made from: {now}");
+    assert_eq!(now, format!("(1|({OLD}-{focused}))"), "its place is tall, though it fills a wide window while it is zoomed, and the new pane is below it");
     assert!(cx.update(|cx| workspace.read(cx).tabs[0].zoomed.is_none()), "and the tab shows all its panes again, as a split does");
 }
 
