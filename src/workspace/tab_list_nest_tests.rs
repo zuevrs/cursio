@@ -89,7 +89,7 @@ fn remembered(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Option<bool>
 }
 
 #[gpui_kit::test]
-fn the_helpers_stand_under_their_manager_16_points_in_on_rows_of_32_points_wherever_their_tabs_are(cx: &mut TestAppContext) {
+fn the_helpers_stand_under_their_manager_16_points_in_on_rows_of_one_height_wherever_their_tabs_are(cx: &mut TestAppContext) {
     let (_guard, handle, _view, _clock) = crowd(cx);
     let rows = drawn(cx, handle);
     // The Terminal that stands between the Manager and its helpers in the row of tabs is listed after them: they hang from their Manager.
@@ -97,7 +97,8 @@ fn the_helpers_stand_under_their_manager_16_points_in_on_rows_of_32_points_where
     assert_eq!(order, [0, 2, 3, 4, 5, 6, 7, 8, 9, 1], "the helpers are right under the Manager, and the tab between them is after them");
     for pair in rows.windows(2) {
         let pitch = pair[1].1[1] - pair[0].1[1];
-        assert!((pitch - 32.0).abs() < 0.5, "a helper's row is as high as every row, 32 points: {pitch} between {} and {}", pair[0].0, pair[1].0);
+        let row = crate::scale::row_height(crate::scale::Row::Tab);
+        assert!((pitch - row).abs() < 0.5, "a helper's row is as high as every row, {row} points: {pitch} between {} and {}", pair[0].0, pair[1].0);
     }
     let piles = spots(cx, handle, "side-pile-");
     let x = |place: usize| piles[&format!("side-pile-{place}")][0];

@@ -12,12 +12,12 @@ use gpui_kit::TestAppContext;
 #[test]
 fn a_vertical_tab_with_facts_is_a_two_line_row_and_not_a_third_line_taller() {
     // With its name alone a tab is a row of one line; with the line of facts a person asked the list for (`tab_facts` named in the file), it is a row of two.
-    // The eye's row is its own, 46 (`build130_tab_list_one_list`: it was the row of two lines, 36, with the state at 11.5).
+    // The eye's row is its own (`build130_tab_list_one_list`: it was the row of two lines, 36, with the state at 11.5).
     assert_eq!(row_height(false, false), scale::row_height(Row::Tab));
     assert_eq!(row_height(false, true), scale::row_height(Row::Two), "the facts are the second line");
     assert_eq!(row_height(true, false), scale::row_height(Row::Agent));
     assert_eq!(row_height(true, true), scale::row_height(Row::Agent), "what the agent does is the second line, and the facts are in the card of the row");
-    assert_eq!((row_height(false, false), row_height(false, true)), (controls::ROW, controls::ROW_TWO));
+    assert_eq!(row_height(false, true), controls::ROW_TWO);
     assert_eq!(row_height(false, true), 36.0);
 }
 

@@ -45,9 +45,9 @@ pub fn width(window_width: f32, vertical: bool, chosen: Option<f32>) -> f32 {
 }
 
 /// How much of the column is left clear on each side of a row, and how round a row is when it is lit (the one in front,
-/// the one under the mouse, the one a tab is carried over): 8 points and `design::R_CONTROL`. A tab, a machine and the
-/// picture of a tab that was just closed are all made of the two, so that they stay one shape.
-pub const INSET: f32 = 8.0;
+/// the one under the mouse, the one a tab is carried over): 10 points (Rex's own list leaves the same) and `design::R_CONTROL`.
+/// A tab, a machine and the picture of a tab that was just closed are all made of the two, so that they stay one shape.
+pub const INSET: f32 = 10.0;
 #[cfg(test)]
 pub const ROW_RADIUS: f32 = crate::design::R_CONTROL;
 
@@ -1146,8 +1146,7 @@ mod tests {
     }
 
     #[test]
-    fn rows_are_inset_by_eight_points_and_round_like_a_control() {
-        assert_eq!((INSET, ROW_RADIUS), (8.0, crate::design::R_CONTROL));
+    fn a_lit_row_has_round_corners_and_is_no_capsule() {
         // A corner is round, not a capsule: it is less than half of the least a row is tall (a title alone, compact).
         assert!(ROW_RADIUS * 2.0 < crate::config::Density::Compact.row_height(crate::scale::Row::Tab));
     }

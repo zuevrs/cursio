@@ -181,7 +181,8 @@ fn a_plus_is_drawn_on_the_heading_of_a_project_under_the_pointer_and_on_no_other
     assert_eq!(plus_names(cx, handle), ["side-project-new-0"], "the heading that the pointer is on has its plus, and no other");
     let seen = spots(cx, handle, "side-");
     let (heading, plus) = (seen["side-heading-0"], seen["side-project-new-0"]);
-    assert!((plus[2] - 20.0).abs() < 0.5 && (plus[3] - 20.0).abs() < 0.5, "the plus fills the line of the heading: {plus:?}");
+    let line = sidebar::HEADING - sidebar::HEADING_TOP;
+    assert!((plus[2] - line).abs() < 0.5 && (plus[3] - line).abs() < 0.5, "the plus fills the line of the heading: {plus:?} in a line of {line}");
     assert!(plus[0] >= heading[0] && plus[0] + plus[2] <= heading[0] + heading[2], "inside the heading: {plus:?} in {heading:?}");
     assert!(plus[1] >= heading[1] && plus[1] + plus[3] <= heading[1] + heading[3], "and on its line: {plus:?} in {heading:?}");
     let chevron = seen["side-fold-chevron-0"];

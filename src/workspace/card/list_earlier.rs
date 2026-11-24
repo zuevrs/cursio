@@ -20,7 +20,7 @@ use super::*;
 use crate::design;
 use crate::sidebar as model;
 use crate::workspace::sidebar::fade::Fade;
-use crate::workspace::sidebar::{HEADING, SIDE};
+use crate::workspace::sidebar::{HEADING, HEADING_TOP, SIDE};
 use model::EarlierRow;
 
 /// How long what was read of the sessions is believed while the group is shut: the word says how many there are, so a minute is soon enough.
@@ -234,7 +234,7 @@ impl Workspace {
             // The word starts where the marks of the rows do.
             .px(px(controls::MD))
             .h(px(HEADING))
-            .pt(px(8.0))
+            .pt(px(HEADING_TOP))
             .flex_none()
             .flex()
             .items_center()

@@ -122,7 +122,8 @@ fn the_cards_behind_the_front_mark_stand_at_least_three_points_before_the_title_
     let names: Vec<[f32; 4]> = (0..COUNTS.len()).map(|n| all[&format!("side-title-name-{n}")]).collect();
     for (n, panes) in COUNTS.iter().enumerate() {
         let row = all[&format!("side-tab-{n}")];
-        assert!((row[3] - 32.0).abs() < 0.5, "the row of {panes} agents is {} high: the list keeps its pitch of 32", row[3]);
+        let pitch = crate::scale::row_height(crate::scale::Row::Tab);
+        assert!((row[3] - pitch).abs() < 0.5, "the row of {panes} agents is {} high: a pile of cards does not make a row taller than the list's own {pitch}", row[3]);
         assert!((names[n][0] - names[0][0]).abs() < 0.5, "the title of the row of {panes} agents starts at {} and the first at {}: a pile moves no title", names[n][0], names[0][0]);
         // A tab of one agent has its one card in the same box, which stands far from the title.
         let pile = all[&format!("side-pile-{n}")];

@@ -143,7 +143,7 @@ pub enum Row {
     /// A row of two lines whose second is a quiet line of facts (a tab of a list that was asked to say them, `tab_facts`).
     Two,
     /// A tab of the list of what goes on (the eye): its name, under it how its agent stands at 11 points, and the age at the end of that
-    /// line. Rex's row of the same list is 46 (the one list, `build130_tab_list_one_list`).
+    /// line. Rex's row of the same list is 44.
     Agent,
     /// A row of the palette.
     Palette,
@@ -155,9 +155,11 @@ pub enum Row {
 /// What the compact density takes off a row of a list, in design points.
 const COMPACT_CUT: f32 = 4.0;
 
-/// How tall the row of the list of what goes on is (Rex's is 46 to 47 on the frames of its video), and what the compact density takes off it: six,
-/// so that the cut is the 13 per cent that a row of another height loses (four would be 9).
-const AGENT_ROW: f32 = 46.0;
+/// How tall a tab of the list is, and the row of the list of what goes on with the line under its name: 30 and 44, the heights that Rex's own code gives its list (the 46 that
+/// stood here was read from the frames of its video). The compact density takes four off a tab and six off the other, the 13 per cent that a row of another height loses (four off
+/// the 44 would be 9).
+const TAB_ROW: f32 = 30.0;
+const AGENT_ROW: f32 = 44.0;
 const AGENT_CUT: f32 = 6.0;
 
 /// How tall a line of the panel at the right is, a file of the tree and a changed file, and what the compact density takes off it. The study
@@ -167,16 +169,15 @@ const AGENT_CUT: f32 = 6.0;
 const PANEL_ROW: f32 = 26.0;
 const PANEL_CUT: f32 = 2.0;
 
-/// The comfortable height of each row and its compact one, in design points. Every list has two heights and no more: a row of one line
-/// is `controls::ROW` (32, compact 28) and a row of two lines `controls::ROW_TWO` (36, compact 32); the exceptions are the row of the list of
-/// what goes on, which has room for a name and a state at 11 points and an age (`AGENT_ROW`, 46, compact 40), and the two rows of the panel at
-/// the right (`PANEL_ROW`, 26, compact 24). A page's own rows (`Setting`, `Listed`) are as tall as their words and the room round them make them,
-/// and these are the least they are.
+/// The comfortable height of each row and its compact one, in design points. A row of one line of a list or a menu is `controls::ROW` (32, compact 28) and a row of two lines
+/// `controls::ROW_TWO` (36, compact 32); the exceptions are the tab of the sidebar's list (`TAB_ROW`, 30, compact 26), the row of the list of what goes on, which has room for a
+/// name and a state at 11 points and an age (`AGENT_ROW`, 44, compact 38), and the two rows of the panel at the right (`PANEL_ROW`, 26, compact 24). A page's own rows (`Setting`,
+/// `Listed`) are as tall as their words and the room round them make them, and these are the least they are.
 const ROWS: [(Row, f32, f32); 9] = [
     (Row::Session, crate::controls::ROW, crate::controls::ROW - COMPACT_CUT),
     (Row::Change, PANEL_ROW, PANEL_ROW - PANEL_CUT),
     (Row::File, PANEL_ROW, PANEL_ROW - PANEL_CUT),
-    (Row::Tab, crate::controls::ROW, crate::controls::ROW - COMPACT_CUT),
+    (Row::Tab, TAB_ROW, TAB_ROW - COMPACT_CUT),
     (Row::Two, crate::controls::ROW_TWO, crate::controls::ROW_TWO - COMPACT_CUT),
     (Row::Agent, AGENT_ROW, AGENT_ROW - AGENT_CUT),
     (Row::Palette, crate::controls::ROW, crate::controls::ROW - COMPACT_CUT),
@@ -273,8 +274,8 @@ mod tests {
     }
 
     #[test]
-    fn every_row_of_a_list_is_32_points_and_one_of_two_lines_36_and_compact_takes_4_off_both_in_both_densities() {
-        for row in [Row::Session, Row::Tab, Row::Palette] {
+    fn a_row_of_one_line_is_32_points_and_one_of_two_lines_36_and_compact_takes_4_off_both_in_both_densities() {
+        for row in [Row::Session, Row::Palette] {
             assert_eq!((Density::Comfortable.row_height(row), Density::Compact.row_height(row)), (32.0, 28.0), "{row:?} has one line");
         }
         // design65 (his A949j, the table over `HEAD_EDGE` in `workspace/card.rs`): the panel at the right has its own height, 26 and 24 compact, for
@@ -284,8 +285,6 @@ mod tests {
             assert!((22.0..=28.0).contains(&Density::Comfortable.row_height(row)), "{row:?} stays between the two references");
         }
         assert_eq!((Density::Comfortable.row_height(Row::Two), Density::Compact.row_height(Row::Two)), (36.0, 32.0), "two lines");
-        // The one list (build130_tab_list_one_list): the row of the list of what goes on is the one exception, a name and a state and an age (Rex's 46).
-        assert_eq!((Density::Comfortable.row_height(Row::Agent), Density::Compact.row_height(Row::Agent)), (46.0, 40.0), "the eye's row");
         // The one height is the library's pitch of a menu as well, so that no list or menu is paced by itself.
         assert_eq!(Density::Comfortable.row_height(Row::Palette), crate::controls::ROW);
         assert_eq!(crate::controls::ROW, crate::controls::MENU_PITCH);

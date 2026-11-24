@@ -461,7 +461,7 @@ impl Workspace {
                 .mx(px(SIDE))
                 .px(px(controls::MD))
                 .h(px(HEADING))
-                .pt(px(8.0))
+                .pt(px(HEADING_TOP))
                 .flex_none()
                 .flex()
                 .items_center()
