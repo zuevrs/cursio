@@ -17,6 +17,10 @@ impl Workspace {
         if self.zen_on() && super::zen::brings_chrome_back(command) {
             self.leave_zen(window, cx);
         }
+        // Find in a file that is read over the panes is the file's while the keyboard is in it (`card/preview/find.rs`).
+        if self.preview_command(&command, window, cx) {
+            return;
+        }
         match command {
             // A Thread, or a plain shell where `new_tab` says so; New Terminal is the shell whatever it says (`agent_switch.rs`).
             Command::NewTab => self.open_new_tab(window, cx),
@@ -459,6 +463,7 @@ impl Workspace {
             }
             Command::AskOnTheSide => self.ask_on_the_side_in_front(window, cx),
             Command::NextUnviewed => self.viewed_walk(window, cx),
+            Command::PreviousFile => self.viewed_back(window, cx),
             Command::MarkAllViewed => self.viewed_mark_all(cx),
             Command::ClearViewed => self.viewed_clear(cx),
             Command::ContinueFromSummary => self.carry_on_here(window, cx),

@@ -696,6 +696,10 @@ pub enum Command {
     /// The keys of the window as one page to read (Cursor's `keybindingHelp`, Rex Beta's list of its keys): every command that has a key now, under the heading of its group on the Keyboard page of
     /// Settings, with the keys it has; what is typed finds a row by its name or by its keys, and Return only closes the page (`workspace/key_help.rs`). Control-Shift-/.
     ShowKeyboardShortcuts,
+    /// The review of the Changes list (`card::viewed`): opens the file that is listed before the one that is open (the last when none is open), going round at the start, whether
+    /// it is viewed or not: the way back that stands beside `NextUnviewed`. Listed while files are listed. It has no key of its own: the key that would pair with `⌥⌘V` is the
+    /// Mac's for pasting as plain text.
+    PreviousFile,
 }
 
 impl Command {
@@ -854,6 +858,7 @@ impl Command {
         Command::InstallCommandLine,
         Command::AskOnTheSide,
         Command::NextUnviewed,
+        Command::PreviousFile,
         Command::MarkAllViewed,
         Command::ClearViewed,
         Command::ContinueFromSummary,
@@ -1111,6 +1116,7 @@ impl Command {
             Command::InstallCommandLine => tr_const!("Install the cursio command"),
             Command::AskOnTheSide => tr_const!("Ask on the side"),
             Command::NextUnviewed => tr_const!("Next unviewed file"),
+            Command::PreviousFile => tr_const!("Previous file"),
             Command::MarkAllViewed => tr_const!("Mark all viewed"),
             Command::ClearViewed => tr_const!("Clear viewed"),
             Command::ContinueFromSummary => tr_const!("Continue from a summary"),
@@ -1467,6 +1473,7 @@ impl Command {
             | Command::ListingLens
             | Command::PointAtScreen
             | Command::MarkAllViewed
+            | Command::PreviousFile
             | Command::ClearViewed
             | Command::ContinueFromSummary
             | Command::CopyPaneNumber
@@ -1800,6 +1807,7 @@ impl Command {
             Command::InstallCommandLine => tr_const!("command line cli cursio command path link symlink shell terminal install uninstall repair usr local bin homebrew type"),
             Command::AskOnTheSide => tr_const!("side question aside btw beside thread fork read only context quick ask without adding another"),
             Command::NextUnviewed => tr_const!("review viewed next unread unseen file changes walk go open diff read"),
+            Command::PreviousFile => tr_const!("review previous before back last file changes walk go open diff read"),
             Command::MarkAllViewed => tr_const!("review viewed mark all read seen tick done changes files diff"),
             Command::ClearViewed => tr_const!("review viewed clear reset unmark unread untick forget changes files diff"),
             Command::ContinueFromSummary => tr_const!("carry on new session start over again fresh summary earlier thread agent go on resume restart context"),

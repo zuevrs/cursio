@@ -44,6 +44,7 @@ mod table;
 use table::Form;
 mod outline;
 mod pages;
+mod find;
 #[cfg(test)]
 mod page_table_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -92,6 +93,8 @@ mod blame_tests;
 // Copy remote URL puts the link to the file on the host of the remote on the clipboard.
 #[cfg(all(test, feature = "offscreen"))]
 mod remote_link_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod find_window_tests;
 
 /// What is known of the file that is looked at.
 pub(super) enum Shown {
@@ -235,6 +238,8 @@ pub(super) struct Preview {
     line: Option<usize>,
     /// The helpers that open over the file: the bar that asks for a line (`go_to`).
     aids: aids::Aids,
+    /// The row of the find under the head while it is open: what is looked for in the lines and where the look stands (`find.rs`).
+    finding: Option<find::Finding>,
 }
 
 impl Preview {
@@ -386,6 +391,7 @@ fn put_read(preview: &mut Preview, read: Result<(u64, Shown), String>, note: Opt
     if preview.aids.blame.is_some() {
         blame::ask(preview, cx);
     }
+    preview.find_again(cx);
 }
 
 /// How the file is opened to be worked on: in an app of the Mac, in the editor of a terminal in a tab of its own, or as the
@@ -597,6 +603,7 @@ impl Workspace {
             at: None,
             line: None,
             aids: aids::Aids::default(),
+            finding: None,
         });
         self.files_menu = None;
         window.focus(&self.peek_focus, cx);
@@ -610,8 +617,8 @@ impl Workspace {
     /// to stays, and so do the lines that were picked while the file still has them, and a table stays a table while the text of a file that may be
     /// a table stays its text. The disk is asked about it (one look, out of the way of the window) at most once in `PREVIEW_EVERY` and the file is
     /// read only when it has changed, so nothing is read for every frame; `forced` is for when the folder was heard to change (`card_catch_up`),
-    /// which does not wait for the time. A file of another computer, a picture and a plugin's document are not looked at again here, and the
-    /// viewer has no find to keep in step.
+    /// which does not wait for the time. A file of another computer, a picture and a plugin's document are not looked at again here; the find of a text that
+    /// is read again looks in it again (`put_read`).
     pub(in crate::workspace) fn preview_follow(&mut self, forced: bool, cx: &mut Context<Self>) {
         let every = self.safety_net(PREVIEW_EVERY);
         let now = crate::widgets::now();
@@ -826,8 +833,8 @@ impl Workspace {
     /// The keys of the place: Esc puts the file away, the arrows and the page keys scroll it, Home and End go to its ends.
     pub(super) fn preview_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(preview) = self.files.card.preview.as_ref() else { return };
-        // The bar that asks for a line has the keyboard: what is typed in its field is not a key of the file (a space is a space there, and an arrow moves the caret).
-        if self.preview_go_to_has_keyboard(window, cx) || self.page_find_has_keyboard(window, cx) {
+        // A bar over the file has the keyboard, the one that asks for a line or the find of a page or of the lines: what is typed in its field is not a key of the file (a space is a space there, and an arrow moves the caret).
+        if self.preview_go_to_has_keyboard(window, cx) || self.page_find_has_keyboard(window, cx) || self.preview_find_in_field(window, cx) {
             return;
         }
         let count = match preview.file() {
@@ -868,6 +875,11 @@ impl Workspace {
                 // The bar of the find of a page, with the keyboard gone out of its field, is put away the same way.
                 if self.page_find_is_open() {
                     self.page_find_close(window, cx);
+                    return;
+                }
+                // The row of the find of the lines is shut the same way.
+                if self.files.card.preview.as_ref().is_some_and(|preview| preview.finding.is_some()) {
+                    self.preview_find_close(window, cx);
                     return;
                 }
                 // The lines that were picked are let go first, and the file is put away by the next Esc.
@@ -956,6 +968,7 @@ impl Workspace {
         if let Some(lines) = preview.picked {
             out.push_str(&format!("preview picked: {}\n", lines.range()));
         }
+        preview.find_describe(out);
         if matches!(preview.file(), Shown::Text { page: Some(_), .. }) {
             out.push_str(&format!("preview page: {}\n", if preview.page == Page::Rendered { "rendered" } else { "raw" }));
         }
@@ -1394,6 +1407,7 @@ impl Workspace {
                 || "file-preview-at-note".to_string(),
             )
         });
+        let lines_find_bar = self.preview_find_bar(preview, cx);
         let plugin_body = drawn.and_then(|open| match (open.side, &open.asking) {
             (Side::Preview, Asking::Drawn { view, .. }) => {
                 view.update(cx, |view, cx| view.set_theme(theme, cx));
@@ -1519,6 +1533,8 @@ impl Workspace {
                     let since = blame::now();
                     // The colours are fitted to what the card is filled with, as the chat's are to its blocks.
                     let palette = highlight::palette_on(&theme, theme.overlay);
+                    // The places of the find that are lit in the lines that are drawn, and the one that is looked at.
+                    let lit = preview.finding.as_ref().filter(|_| preview.finds_in()).map(|finding| (finding.found.clone(), finding.at));
                     let this = cx.entity();
                     let list = uniform_list("preview-lines", shown.len(), move |range, _, _| {
                         range
@@ -1526,11 +1542,10 @@ impl Workspace {
                                 let line = ix + 1;
                                 let row = &shown[ix];
                                 let on = picked.is_some_and(|picked| picked.contains(line));
-                                let text = gpui_kit::StyledText::new(row.text.clone()).with_highlights(
-                                    row.parts.iter().filter(|(_, kind)| !palette.is_text(*kind)).map(|(part, kind)| {
-                                        (part.clone(), gpui_kit::HighlightStyle { color: Some(palette.color(*kind)), ..Default::default() })
-                                    }),
-                                );
+                                let words = row.parts.iter().filter(|(_, kind)| !palette.is_text(*kind)).map(|(part, kind)| {
+                                    (part.clone(), gpui_kit::HighlightStyle { color: Some(palette.color(*kind)), ..Default::default() })
+                                });
+                                let text = gpui_kit::StyledText::new(row.text.clone()).with_highlights(find::lit(words, lit.as_ref(), ix, &theme));
                                 // The number is what is clicked to pick the line, and with Shift the lines up to it.
                                 let number = probe::named(
                                     div()
@@ -1640,7 +1655,7 @@ impl Workspace {
             .on_action(cx.listener(|this, _: &crate::actions::SelectAllText, _, cx| this.preview_select_all(cx)))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.preview_key(event, window, cx)))
             .child(widgets::arrive(
-                widgets::card_of(theme, crate::design::CARD).size_full().flex().flex_col().child(header).children(go_bar).children(find_bar).children(note).children(not_pdf).children(at_line).child(body),
+                widgets::card_of(theme, crate::design::CARD).size_full().flex().flex_col().child(header).children(go_bar).children(find_bar).children(lines_find_bar).children(note).children(not_pdf).children(at_line).child(body),
                 "preview-card",
             ))
             .into_any_element()
@@ -1848,6 +1863,7 @@ mod tests {
             at: None,
             line: None,
             aids: aids::Aids::default(),
+            finding: None,
         }
     }
 

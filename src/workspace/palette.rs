@@ -679,6 +679,7 @@ impl Workspace {
                     // The review of the Changes list (`card::viewed`): a walk and "Mark all viewed" while a listed file is not viewed, and
                     // "Clear viewed" while a file of the project is.
                     Command::NextUnviewed | Command::MarkAllViewed => self.viewed_can_mark(),
+                    Command::PreviousFile => self.viewed_can_walk(),
                     Command::ClearViewed => self.viewed_can_clear(),
                     Command::ArchiveTask => in_task,
                     Command::ClearBuildOutput => in_task,

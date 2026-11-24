@@ -313,6 +313,8 @@ pub enum Bar {
     Thread,
     /// The bar under the head of a change that is looked at over the panes (b3573).
     Diff,
+    /// The row of the find in a file that is read over the panes (`workspace/card/preview/find.rs`).
+    File,
 }
 
 impl Bar {
@@ -327,6 +329,9 @@ impl Bar {
             (Bar::Diff, Switch::Case) => "peek-find-case",
             (Bar::Diff, Switch::Word) => "peek-find-word",
             (Bar::Diff, Switch::Regex) => "peek-find-regex",
+            (Bar::File, Switch::Case) => "file-find-case",
+            (Bar::File, Switch::Word) => "file-find-word",
+            (Bar::File, Switch::Regex) => "file-find-regex",
         }
     }
 
@@ -335,6 +340,7 @@ impl Bar {
             Bar::Terminal => "find-empty",
             Bar::Thread => "chat-find-empty",
             Bar::Diff => "peek-find-empty",
+            Bar::File => "file-find-empty",
         }
     }
 }

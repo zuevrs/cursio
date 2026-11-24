@@ -1,5 +1,5 @@
-//! The keys of a change that is read over the panes (b3596, b3617, b3618), in a window of GPUI's test platform: a folder of the test's own with real git, the change over
-//! the panes, the keys pressed through the window's own dispatch. `⌥H` is the file before this one, as `[` is, and `⌥F5` is the next piece, as `n` is (the two moves that
+//! The keys of a change that is read over the panes (b3596, b3617, b3618, b3615), in a window of GPUI's test platform: a folder of the test's own with real git, the change over
+//! the panes, the keys pressed through the window's own dispatch. `⌥H` is the file before this one, as `[` is, and `⌥F5` and `⌥J` are the next piece, as `n` is (the moves that
 //! another editor's diff puts on Alt); the keys that scroll the change are the ones that the reference names, so a person who looks for them finds them there.
 
 use super::more_tests::{Folder, Scene, frame, git, offset_of, open, press, project, scene};
@@ -44,8 +44,9 @@ fn alt_h_goes_to_the_file_before_this_one_as_the_bracket_does(cx: &mut TestAppCo
     assert_eq!(path_of(cx, &scene), "a.txt", "⌥H is the file before");
     press(cx, &scene, "alt-h");
     assert_eq!(path_of(cx, &scene), "a.txt", "and at the first of them there is none before it");
-    // The other Alt chords are no keys of the change, with Shift held it is no ⌥H, and the brackets do what they did.
-    press(cx, &scene, "alt-j");
+    // The other Alt chords are no keys of the change, with Shift held it is no ⌥H, and the brackets do what they did. Mended to the new fact (b3615): `⌥J` is the next
+    // piece now, so `⌥K` stands for the chords that are none.
+    press(cx, &scene, "alt-k");
     press(cx, &scene, "alt-shift-h");
     assert_eq!(path_of(cx, &scene), "a.txt");
     press(cx, &scene, "]");
@@ -79,6 +80,37 @@ fn alt_f5_goes_to_the_next_piece_as_n_does(cx: &mut TestAppContext) {
     press(cx, &scene, "alt-shift-f5");
     press(cx, &scene, "f5");
     assert_eq!(offset_of(cx, &scene), now);
+}
+
+#[gpui_kit::test]
+fn alt_j_goes_to_the_next_piece_as_n_and_alt_f5_do(cx: &mut TestAppContext) {
+    // The same twenty pieces, a hundred lines apart.
+    let at: Vec<usize> = (50..2000).step_by(100).collect();
+    let project = project("alt_j", 2000, &at);
+    let scene = scene(cx, project.path(), false);
+    open(cx, &scene, "f.txt", files::Mark::Modified, Some(gitops::Scope::Unstaged));
+    assert_eq!(offset_of(cx, &scene), 0.0, "a change is read from its top");
+    press(cx, &scene, "n");
+    let by_n = offset_of(cx, &scene);
+    assert!(by_n < -100.0, "n goes down to the next piece: {by_n}");
+    press(cx, &scene, "home");
+    assert_eq!(offset_of(cx, &scene), 0.0);
+    press(cx, &scene, "alt-j");
+    assert_eq!(offset_of(cx, &scene), by_n, "⌥J goes where n goes");
+    press(cx, &scene, "alt-j");
+    let second = offset_of(cx, &scene);
+    assert!(second < by_n - 100.0, "and on to the one after it: {second}");
+    // ⌥F5 goes on from where ⌥J left it: they are one walk.
+    press(cx, &scene, "alt-f5");
+    assert!(offset_of(cx, &scene) < second - 100.0, "⌥F5 is the next piece after the one ⌥J went to: {}", offset_of(cx, &scene));
+    // With Shift held it is no ⌥J of ours, and the plain letter is a line down, as it was.
+    let now = offset_of(cx, &scene);
+    press(cx, &scene, "alt-shift-j");
+    assert_eq!(offset_of(cx, &scene), now);
+    press(cx, &scene, "home");
+    press(cx, &scene, "j");
+    let line = offset_of(cx, &scene);
+    assert!(line < 0.0 && line > by_n, "J goes down a few lines and not to a piece: {line} against {by_n}");
 }
 
 #[gpui_kit::test]
@@ -136,7 +168,7 @@ fn the_reference_names_every_key_that_moves_in_a_change() {
         .and_then(|rest| rest.split("**Size and look**").next())
         .expect("the reference has the keys of a change you are reading");
     let named = named_keys(section);
-    for key in ["↓", "J", "↑", "K", "Space", "PageDown", "PageUp", "Home", "End", "N", "⌥F5", "P", "]", "[", "⌥H", "Z", "⇧Z", "Esc"] {
+    for key in ["↓", "J", "↑", "K", "Space", "PageDown", "PageUp", "Home", "End", "N", "⌥F5", "⌥J", "P", "]", "[", "⌥H", "Z", "⇧Z", "Esc"] {
         assert!(named.contains(key), "{key} is a key of a change that is read and the reference does not name it; it names {named:?}");
     }
 }

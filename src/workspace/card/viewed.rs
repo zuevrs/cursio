@@ -251,6 +251,18 @@ pub(in crate::workspace) fn next_where(total: usize, from: Option<usize>, wanted
     (0..total).map(|step| (start + step) % total).find(|&at| wanted(at))
 }
 
+/// The walk of "the previous file": the place, in the order the `total` files are listed, of the one before `from`, coming round from the start to the end of the
+/// list. `from` is the file that is open, none when there is none: the walk then begins at the last. None where nothing is listed. A file is not passed by for being
+/// viewed: it is the way back to one that was looked at, and the tick is no reason to skip it.
+pub(in crate::workspace) fn before(total: usize, from: Option<usize>) -> Option<usize> {
+    match from {
+        Some(at) if at < total => Some((at + total - 1) % total),
+        // A place past the end (the list shrank while the file was open) is the end: the walk goes on from the last.
+        _ if total > 0 => Some(total - 1),
+        _ => None,
+    }
+}
+
 thread_local! {
     /// What is marked as viewed in the window of this thread: see the top of the file. A test is a thread of its own, so it has a store of
     /// its own and starts with none.
@@ -693,18 +705,39 @@ impl Workspace {
     pub(in crate::workspace) fn viewed_walk(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(folder) = self.viewed_folder() else { return };
         let rows = self.viewed_rows();
-        let from = self
-            .files
-            .card
-            .peek
-            .as_ref()
-            .and_then(|peek| rows.iter().position(|(row, scope)| row.file.path == peek.path && *scope == peek.scope));
+        let from = self.viewed_open_place(&rows);
         let Some(at) = next_where(rows.len(), from, |at| {
             let (row, scope) = &rows[at];
             face_of(&folder, &row.file.path, scope_code(*scope)) != Face::Viewed
         }) else {
             return;
         };
+        self.viewed_go_to(&rows, at, window, cx);
+    }
+
+    /// "Previous file": the file listed before the one that is open (the last of the list when none is) is opened, going round at the start, viewed or not. With no
+    /// project shown, or nothing listed, nothing happens.
+    pub(in crate::workspace) fn viewed_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.viewed_folder().is_none() {
+            return;
+        }
+        let rows = self.viewed_rows();
+        let Some(at) = before(rows.len(), self.viewed_open_place(&rows)) else { return };
+        self.viewed_go_to(&rows, at, window, cx);
+    }
+
+    /// Whether files are listed to walk back through: what "Previous file" is for.
+    pub(in crate::workspace) fn viewed_can_walk(&self) -> bool {
+        self.viewed_folder().is_some() && !self.viewed_rows().is_empty()
+    }
+
+    /// Where the change that is open stands among `rows`: none when no change is open, or it is of a file that is not listed.
+    fn viewed_open_place(&self, rows: &[(Row, Option<gitops::Scope>)]) -> Option<usize> {
+        self.files.card.peek.as_ref().and_then(|peek| rows.iter().position(|(row, scope)| row.file.path == peek.path && *scope == peek.scope))
+    }
+
+    /// The change of the row at `at` is opened over the panes, in the panel of the Changes (which opens where it is shut), with the row picked in its list.
+    fn viewed_go_to(&mut self, rows: &[(Row, Option<gitops::Scope>)], at: usize, window: &mut Window, cx: &mut Context<Self>) {
         let (row, scope) = &rows[at];
         let change = crate::disk::Change { path: row.file.path.clone(), mark: self.viewed_mark_of(row) };
         if !(self.files.open && self.files.card.view == super::View::Changes) {
@@ -1225,3 +1258,6 @@ mod narrow_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "file_icons_window_tests.rs"]
 mod file_icons_tests;
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "viewed_back_tests.rs"]
+mod back_tests;
