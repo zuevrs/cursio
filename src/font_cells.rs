@@ -229,6 +229,53 @@ impl Thin {
     }
 }
 
+/// Which of the bold and italic faces of the font a pane draws a program's bold and italic text in (`[font] bold_italic`): both, which is what a pane always did, only the bold, only the
+/// italic, or neither. A face that is not drawn leaves the text in the regular one, which is what a program that makes much of its bold wants held back and what a font with a poor italic needs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BoldItalic {
+    #[default]
+    Both,
+    Bold,
+    Italic,
+    Neither,
+}
+
+impl BoldItalic {
+    /// The four, in the order the setting lists them.
+    pub const ALL: [BoldItalic; 4] = [BoldItalic::Both, BoldItalic::Bold, BoldItalic::Italic, BoldItalic::Neither];
+
+    /// The setting a word names, in any case; what is not one is none. `true` and `false` are read as the switch they were: both faces, and none.
+    pub fn from_word(word: &str) -> Option<BoldItalic> {
+        match word.trim().to_ascii_lowercase().as_str() {
+            "both" | "on" | "yes" | "true" => Some(BoldItalic::Both),
+            "bold" => Some(BoldItalic::Bold),
+            "italic" => Some(BoldItalic::Italic),
+            "neither" | "none" | "off" | "no" | "false" => Some(BoldItalic::Neither),
+            _ => None,
+        }
+    }
+
+    /// How the file says it.
+    pub fn word(self) -> &'static str {
+        match self {
+            BoldItalic::Both => "both",
+            BoldItalic::Bold => "bold",
+            BoldItalic::Italic => "italic",
+            BoldItalic::Neither => "neither",
+        }
+    }
+
+    /// Whether the bold face is drawn for text that asks for bold.
+    pub fn bold(self) -> bool {
+        matches!(self, BoldItalic::Both | BoldItalic::Bold)
+    }
+
+    /// Whether the italic face is drawn for text that asks for italic.
+    pub fn italic(self) -> bool {
+        matches!(self, BoldItalic::Both | BoldItalic::Italic)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

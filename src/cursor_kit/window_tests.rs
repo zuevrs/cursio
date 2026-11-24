@@ -652,3 +652,5 @@ fn the_fade_key_set_while_the_cursor_blinks_changes_how_it_goes_at_the_next_fram
 // What the window paints for a cursor that jumped, and the frames it asks for (build186, l3).
 mod trail_walk;
 mod glow_walk;
+// What the window paints for a jump in one of the named looks (`cursor_trail_style`, b3458).
+mod effect_walk;

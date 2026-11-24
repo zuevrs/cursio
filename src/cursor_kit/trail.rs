@@ -70,16 +70,22 @@ pub fn alpha(weight: f32, age: Duration) -> f32 {
     STRENGTH * weight * fade(age)
 }
 
-/// How long it is from `age` to the next frame of a trail that is fading: the steps of `FRAME` counted from its start, and its end at `LIFE`, so that
-/// the last frame is the one that has no trail to draw. None once it is over: a trail that has run out asks for nothing.
+/// How long it is from `age` to the next frame of a trail that is fading and lives `life` (`LIFE` for the cells, a named look's own for the others, `TrailStyle::life`): the steps of `FRAME`
+/// counted from its start, and its end at `life`, so that the last frame is the one that has no trail to draw. None once it is over: a trail that has run out asks for nothing.
 ///
 /// The steps are fixed by the start of the trail, never by the time of the frame that asks: a frame that the window draws for another reason asks for
 /// the same next time as the one before it, so it moves no timer and adds no frame (as the blink's `next_frame_by` does).
-pub fn next_frame(age: Duration) -> Option<Duration> {
-    if age >= LIFE {
+pub fn next_frame_within(life: Duration, age: Duration) -> Option<Duration> {
+    if age >= life {
         return None;
     }
     let steps = age.as_nanos() / FRAME.as_nanos() + 1;
     let step = Duration::from_nanos((steps * FRAME.as_nanos()) as u64);
-    Some(step.min(LIFE) - age)
+    Some(step.min(life) - age)
+}
+
+/// `next_frame_within` for the cells' own `LIFE`: what the tests of the cells ask.
+#[cfg(test)]
+pub fn next_frame(age: Duration) -> Option<Duration> {
+    next_frame_within(LIFE, age)
 }

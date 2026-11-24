@@ -4,7 +4,7 @@
 //!
 //! Three keys of `[terminal]` are behind it: `cursor_shape` (what is drawn: what the program asks for, or one shape that stays), `cursor_blink`
 //! and `cursor_fade`; a fourth, `cursor_trail` (off unless it is asked for, `build186`, l3), lets a cursor that jumped leave a short trail of fading
-//! cells (`trail.rs`); a fifth, `cursor_glow` (off unless it is asked for, b2511), puts a soft light in the cursor's own colour behind a cursor that is
+//! cells (`trail.rs`), in the look that `cursor_trail_style` names (the cells, or a named look drawn as shapes: `effect.rs`); a fifth, `cursor_glow` (off unless it is asked for, b2511), puts a soft light in the cursor's own colour behind a cursor that is
 //! drawn solid and brightens it for a moment when the keyboard comes to the pane (`glow.rs`). A glide and a pulse are not in the kit (the study's way B).
 //!
 //! The blink asks for a frame the way the field of glyphs behind an empty Thread does (`chat_ui/glyph_field/rhythm.rs`): ONE task sleeps until the cursor's
@@ -12,7 +12,7 @@
 //! pane has not the keyboard, the window is not in front, motion is off, the cursor is hidden or drawn as an outline) no task is asleep and
 //! nothing asks for anything.
 
-use crate::config::{CursorBlink, CursorShapeSetting, TerminalConfig};
+use crate::config::{CursorBlink, CursorShapeSetting, TerminalConfig, TrailStyle};
 use crate::design::motion::{self, Curve, Move};
 use crate::view::TerminalView;
 use crate::widgets;
@@ -20,6 +20,8 @@ use alacritty_terminal::vte::ansi::CursorShape;
 use gpui_kit::{App, BorderStyle, BoxShadow, Bounds, Context, Corners, Hsla, Pixels, Task, Window, fill, outline, point, px, quad, size};
 use std::time::{Duration, Instant};
 
+pub mod demo;
+pub mod effect;
 pub mod glow;
 pub mod trail;
 
@@ -34,6 +36,8 @@ pub struct Keys {
     pub half: Duration,
     /// Whether a cursor that jumped leaves a short trail (`cursor_trail`): off unless the file says on.
     pub trail: bool,
+    /// The look of that trail (`cursor_trail_style`): the cells, which is how it always was, unless the file names another.
+    pub style: TrailStyle,
     /// Whether a cursor that is drawn solid has a glow behind it, which brightens when the keyboard comes to the pane (`cursor_glow`): off unless the file says on.
     pub glow: bool,
 }
@@ -47,6 +51,7 @@ impl Keys {
             fade: config.cursor_fade,
             half: Duration::from_millis(u64::from(config.blink_half_ms())),
             trail: config.cursor_trail,
+            style: config.cursor_trail_style,
             glow: config.cursor_glow,
         }
     }
@@ -417,11 +422,25 @@ pub struct Facts {
     pub in_front: bool,
 }
 
-/// A trail that is fading: the cells the cursor crossed, and when it jumped.
+/// A trail that is fading: the cells the cursor crossed, the two cells it jumped between, the look it was given, and when it jumped.
 #[derive(Clone, Debug)]
 struct Lit {
     cells: Vec<trail::Cell>,
+    from: (usize, usize),
+    to: (usize, usize),
+    style: TrailStyle,
     began: Instant,
+}
+
+/// A jump whose trail is a named look and still to be seen: what `effect::pieces` turns into shapes (`Cursor::jump_at`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Jump {
+    pub style: TrailStyle,
+    /// The cell the cursor left and the one it came to, as (row, column).
+    pub from: (usize, usize),
+    pub to: (usize, usize),
+    /// How long ago it jumped.
+    pub age: Duration,
 }
 
 /// What a pane keeps for its cursor: the keys of the config, the blink's life, the trail that is fading, if one is, and the flash of the glow, if it is seen.
@@ -507,15 +526,16 @@ impl Cursor {
         }
         let cells = trail::cells(from, facts.cell);
         if !cells.is_empty() {
-            self.trail = Some(Lit { cells, began: now });
+            self.trail = Some(Lit { cells, from, to: facts.cell, style: self.keys.style, began: now });
         }
     }
 
     /// How long it is to the next frame of the trail that is fading, none when there is none. A trail that has run out, or that the setting or the
     /// system's wish for less motion no longer allows, is let go here, so that a pane at rest holds nothing and asks for nothing.
     fn trail_wait(&mut self, now: Instant) -> Option<Duration> {
-        let age = now.saturating_duration_since(self.trail.as_ref()?.began);
-        let wait = if self.keys.trail && widgets::moves() { trail::next_frame(age) } else { None };
+        let lit = self.trail.as_ref()?;
+        let age = now.saturating_duration_since(lit.began);
+        let wait = if self.keys.trail && widgets::moves() { trail::next_frame_within(lit.style.life(), age) } else { None };
         if wait.is_none() {
             self.trail = None;
         }
@@ -525,11 +545,19 @@ impl Cursor {
     /// The cells of the trail that is fading, with how strong each is at `now` (`trail::alpha`, to be laid over the cursor's colour): none when
     /// there is no trail, the setting is off or motion is not wanted. The cells whose strength has run out are left out.
     pub fn trail_at(&self, now: Instant) -> Vec<(trail::Cell, f32)> {
-        let Some(lit) = self.trail.as_ref().filter(|_| self.keys.trail && widgets::moves()) else {
+        let Some(lit) = self.trail.as_ref().filter(|lit| self.keys.trail && widgets::moves() && lit.style == TrailStyle::Cells) else {
             return Vec::new();
         };
         let age = now.saturating_duration_since(lit.began);
         lit.cells.iter().map(|cell| (*cell, trail::alpha(cell.weight, age))).filter(|(_, alpha)| *alpha > 0.0).collect()
+    }
+
+    /// The jump that is fading in a named look, with how long ago it was: none when there is no trail, the setting is off, motion is not wanted, the look is the cells (which `trail_at` has)
+    /// or the look has lived its life.
+    pub fn jump_at(&self, now: Instant) -> Option<Jump> {
+        let lit = self.trail.as_ref().filter(|lit| self.keys.trail && widgets::moves() && lit.style != TrailStyle::Cells)?;
+        let age = now.saturating_duration_since(lit.began);
+        (age < lit.style.life()).then_some(Jump { style: lit.style, from: lit.from, to: lit.to, age })
     }
 
     /// Whether the keyboard is in this pane in the frame that `facts` tells of: if it came in this one (the frame before had it not), and a glow is wanted that can be seen, the glow flashes.
@@ -618,3 +646,6 @@ mod trail_tests;
 // The numbers of the glow behind a cursor (`cursor_glow`, b2511), as data.
 #[cfg(test)]
 mod glow_tests;
+// The named looks of the cursor's trail (`cursor_trail_style`, b3458), as data.
+#[cfg(test)]
+mod effect_tests;

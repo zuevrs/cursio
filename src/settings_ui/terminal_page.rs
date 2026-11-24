@@ -39,6 +39,12 @@ pub(super) const CURSOR_GLOW: (&str, &str) = (
     tr_const!("A soft light behind the cursor, brighter for a moment when a pane gets the keyboard"),
     "cursor glow light halo shine bloom flash arrive focus keyboard motion animation reduce terminal pane caret",
 );
+/// What the row of the trail's look says under its title, and the words a search for it goes by (b3458): the cells that a trail always was, and the named looks that are drawn as shapes. The sentence is one
+/// line with no full stop, as the rows beside it have.
+pub(super) const TRAIL_STYLE: (&str, &str) = (
+    tr_const!("The look of the cursor trail; the sample under the rows plays the one chosen"),
+    "trail style look cursor shader shaders effect effects warp sweep comet blaze tapered rainbow gradient frozen cells streak animation preview sample terminal pane caret",
+);
 
 /// What the copy flash's row says under its title, and the words a search for it goes by.
 pub(super) const COPY_FLASH: (&str, &str) = (
@@ -161,6 +167,12 @@ fn faces_a_test_says() -> Option<Vec<crate::font_face::Face>> {
     None
 }
 
+/// What the row `Bold and italic` says under its title (`font.bold_italic`, b3496), and what the search matches it against: which of the two faces a program's text is drawn in. The sentence is one line with no
+/// full stop, as the rows beside it have.
+pub(super) const BOLD_ITALIC: (&str, &str) = (
+    tr_const!("Which faces bold and italic text is drawn in; one that is left out is drawn regular"),
+    "font bold italic faces face oblique slanted slant heavy emphasis style render draw program text regular plain both neither font-bold-italic",
+);
 /// What the two rows of the code say under their titles (`font.code_family`, `font.code_size`), and what the search matches them against: the code of a Thread, its diffs and the files that are
 /// previewed, which are set in the panes' font and at the size they have always had until a person says otherwise. Each sentence is one line with no full stop, as the rows beside them have.
 pub(super) const CODE_FONT: (&str, &str) = (
@@ -1366,6 +1378,25 @@ impl SettingsView {
         let trail = self.switch("cursor-trail", terminal.cursor_trail, Pick::CursorTrail, cx);
         // The glow is its own switch too, and needs no blink: it is the light behind a cursor that is drawn solid (b2511).
         let glow = self.switch("cursor-glow", terminal.cursor_glow, Pick::CursorGlow, cx);
+        // The look of the trail: the cells it always was, or a named one (`cursor_trail_style`). It can be chosen while the switch is off, and the sample under the rows shows it either way.
+        let style = self.segments(
+            "cursor-trail-style",
+            &[
+                (tr!("Cells"), config::TrailStyle::Cells),
+                (tr!("Warp"), config::TrailStyle::Warp),
+                (tr!("Sweep"), config::TrailStyle::Sweep),
+                (tr!("Comet"), config::TrailStyle::Comet),
+                (tr!("Blaze"), config::TrailStyle::Blaze),
+                (tr!("Blaze tapered"), config::TrailStyle::BlazeTapered),
+                (tr!("Blaze no trail"), config::TrailStyle::BlazeNoTrail),
+                (tr!("Rainbow"), config::TrailStyle::Rainbow),
+                (tr!("Gradient"), config::TrailStyle::Gradient),
+                (tr!("Frozen"), config::TrailStyle::Frozen),
+            ],
+            terminal.cursor_trail_style,
+            Pick::CursorTrailStyle,
+            cx,
+        );
         vec![
             Item::Heading(tr!("Cursor")),
             self.row(tr!("Shape"), tr!(CURSOR_SHAPE.0), CURSOR_SHAPE.1, shape),
@@ -1374,7 +1405,10 @@ impl SettingsView {
             self.row(tr!("Blink interval"), tr!(CURSOR_BLINK_INTERVAL.0), CURSOR_BLINK_INTERVAL.1, interval),
             self.row(tr!("Fade"), self.fade_words(), CURSOR_FADE.1, fade),
             self.row(tr!("Cursor trail"), tr!(CURSOR_TRAIL.0), CURSOR_TRAIL.1, trail),
+            words_named(self.row(tr!("Trail style"), tr!(TRAIL_STYLE.0), TRAIL_STYLE.1, style), "settings-words-cursor-trail-style"),
             words_named(self.row(tr!("Cursor glow"), tr!(CURSOR_GLOW.0), CURSOR_GLOW.1, glow), "settings-words-cursor-glow"),
+            // The sample takes the card's last place and not the place under the look: a card has eight rows at the most, and the Block ends it.
+            Item::Block { label: tr!("Cursor preview"), words: "cursor preview sample trail style shape try press click terminal pane", body: self.trail_preview(cx) },
         ]
     }
 
@@ -1443,17 +1477,22 @@ impl SettingsView {
     }
 
     /// What the cursor rows say, for tests and scripts: what is chosen, and whether the fade row has the look of what does nothing. The trail is
-    /// said last, so that every older reading of the line (`fade on`, `(dimmed: the blink is off)`) is still in it as it was (`build186`, l4); the glow follows it for the same reason (b2511).
-    pub(super) fn describe_cursor(&self) -> String {
+    /// said last, so that every older reading of the line (`fade on`, `(dimmed: the blink is off)`) is still in it as it was (`build186`, l4); the glow follows it for the same reason (b2511), and the look
+    /// of the trail and where the cursor of the sample is, and whether a trail runs in it, follow the glow (b3458).
+    pub(super) fn describe_cursor(&self, cx: &gpui_kit::App) -> String {
         let terminal = &self.config.terminal;
         format!(
-            "  cursor: shape {}, blink {}, fade {}{}, trail {}, glow {}\n",
+            "  cursor: shape {}, blink {}, fade {}{}, trail {}, glow {}, style {}, preview {}:{} {}\n",
             terminal.cursor_shape.word(),
             terminal.cursor_blink.word(),
             if terminal.cursor_fade { "on" } else { "off" },
             if self.fade_matters() { "" } else { " (dimmed: the blink is off)" },
             if terminal.cursor_trail { "on" } else { "off" },
             if terminal.cursor_glow { "on" } else { "off" },
+            terminal.cursor_trail_style.word(),
+            self.trail_demo.at().0,
+            self.trail_demo.at().1,
+            if self.trail_demo.running(crate::cursor_kit::clock(cx)) { "running" } else { "idle" },
         )
     }
 
@@ -1472,11 +1511,12 @@ impl SettingsView {
     pub(super) fn describe_cells(&self) -> String {
         let font = &self.config.font;
         format!(
-            "  cell: width {} ({:.0}%), thicker text {}\n  thinner text: {}\n  code: font {}, size {:.0}%\n",
+            "  cell: width {} ({:.0}%), thicker text {}\n  thinner text: {}\n  bold and italic: {}\n  code: font {}, size {:.0}%\n",
             font.cell_width.word(),
             font.cell_width.approx_percent(font.size).round(),
             font.thicken.word(),
             font.thin.word(),
+            font.bold_italic.word(),
             if font.code_family.trim().is_empty() { "same as the panes" } else { font.code_family.trim() },
             font.code_size,
         )
@@ -1660,6 +1700,19 @@ impl SettingsView {
             Pick::FontThin,
             cx,
         );
+        // Which of the two faces a program's text is drawn in (`font.bold_italic`).
+        let bold_italic = self.segments(
+            "font-bold-italic",
+            &[
+                (tr!("Both"), config::BoldItalic::Both),
+                (tr!("Bold only"), config::BoldItalic::Bold),
+                (tr!("Italic only"), config::BoldItalic::Italic),
+                (tr!("Neither"), config::BoldItalic::Neither),
+            ],
+            font.bold_italic,
+            Pick::FontBoldItalic,
+            cx,
+        );
         // The code of a Thread, its diffs and the files that are previewed, in a card of their own under the font: a list of families, and a size as a share of the usual one.
         let code_font = self.code_font_select(&families, cx);
         let code_percent = font.code_size.round();
@@ -1708,6 +1761,8 @@ impl SettingsView {
             // The other way, right after it: the text drawn lighter than its weight (`font.thin`).
             self.row(tr!("Thinner text"), tr!(THIN.0), THIN.1, thin),
             self.row(tr!("Force bold and italic styles"), tr!(FORCE_STYLES.0), FORCE_STYLES.1, forced),
+            // The faces of the text, after the weight's rows: which of the bold and italic a program's text is drawn in (`font.bold_italic`).
+            self.row(tr!("Bold and italic"), tr!(BOLD_ITALIC.0), BOLD_ITALIC.1, bold_italic),
             Item::Block {
                 label: tr!("Fallback fonts"),
                 words: "font fallback symbols nerd powerline icons emoji missing glyph tofu terminal",
@@ -1917,8 +1972,9 @@ impl SettingsView {
                     .flex()
                     .items_center()
                     .gap(crate::scale::raw(size * 0.6))
-                    .child(div().font_weight(gpui_kit::FontWeight::BOLD).child("bold"))
-                    .child(div().italic().child("italic"))
+                    // The two words are drawn in the faces that the setting leaves them (`font.bold_italic`): what a pane does with the text that asks for them.
+                    .child(if look.draws_bold { div().font_weight(gpui_kit::FontWeight::BOLD) } else { div() }.child("bold"))
+                    .child(if look.draws_italic { div().italic() } else { div() }.child("italic"))
                     .child(div().underline().child("underline"))
                     .child(div().line_through().child("strike")),
             );

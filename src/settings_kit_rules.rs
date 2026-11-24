@@ -105,7 +105,8 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     ("Terminal", "Selection", 1, "one row and a block of colours under its head: the Terminal page's own item"),
     // Mended to the new fact (b3494, b3497): the rows `Font style` (a face of the family by name) and `Force bold and italic styles` are the ninth and the tenth of the card `Terminal font`
     // (Family, Size, Line height, Ligatures, Weight, Cell width, Thicker text and Thinner text were eight). The card is to be cut into two when the page is looked at, and the exception says so until then.
-    ("Terminal", "Terminal font", 10, "ten rows of the font under one head: Font style and Force bold and italic styles came to the eight; the card is to be cut into two"),
+    // Mended again to the new fact (b3496): the row `Bold and italic` (key `font.bold_italic`) stands after `Thinner text` too, with the rows of the weight: eleven rows of the card `Terminal font`.
+    ("Terminal", "Terminal font", 11, "eleven rows of the font under one head: Font style, Force bold and italic styles and Bold and italic came to the eight; the card is to be cut into two"),
     // Mended to the new fact (agent_page_retire): the pointer row `Customize` that stood alone at the top of the Agents page is gone with the old list; the page's one door to Customize is
     // the button under the list of agents (`agents-customize`), which is no row of a card.
     // Mended to the new fact (design38_helpers_fold): the row `Helpers open` (where a helper opens: in a tab or beside its Manager) is one more row of this fold, 22 -> 23.
