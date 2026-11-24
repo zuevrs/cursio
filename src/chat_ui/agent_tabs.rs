@@ -229,6 +229,8 @@ pub(super) struct Facts<'a> {
     pub(super) when: &'a dyn Fn(&str) -> Option<String>,
     /// Whether the models of the agent with this key are being read now (`models_probe::reading`).
     pub(super) reading: &'a dyn Fn(&str) -> bool,
+    /// How many models the Thread's own agent listed and how many of them the window was told, where its list was more than a window takes (`ChatLog::models_cut`): its tab says so once.
+    pub(super) cut: Option<(usize, usize)>,
 }
 
 /// What tab `at` lists for `query`. A tab of the Thread's own agent lists what its menu of models always listed (Fast mode, the models by group, the starred ones first
@@ -270,7 +272,17 @@ fn own(who: &Who, query: &str, facts: &Facts<'_>) -> Vec<Entry> {
             Line::Level(_) | Line::Context(_) | Line::Note(_) => None,
         })
         .collect();
-    if out.is_empty() { vec![Entry::Quiet(tr!(NO_MODELS))] } else { out }
+    let mut out = if out.is_empty() { vec![Entry::Quiet(tr!(NO_MODELS))] } else { out };
+    // The agent listed more models than a window takes and the list has the first of them (`ask_fit::fit_list`): the list says so once, as its last quiet line, whatever was typed, for the
+    // model that was looked for may be in what was left out (and `No model matches` alone would say that the agent has none).
+    out.extend(facts.cut.map(|(offered, held)| Entry::Said { words: cut_words(offered, held), probe: "chat-model-cut" }));
+    out
+}
+
+/// What the list of models says where it is the first of more: how many the agent offered and how many the list has (the same shape as the card of a question that was told in part,
+/// `The agent offered 40 choices; the card has the first 12`).
+fn cut_words(offered: usize, held: usize) -> String {
+    tr_f!("The agent offered {} models; the list has the first {}", crate::diff::thousands(offered), crate::diff::thousands(held))
 }
 
 fn other(who: &Who, query: &str, facts: &Facts<'_>) -> Vec<Entry> {

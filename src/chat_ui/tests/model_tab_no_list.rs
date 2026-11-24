@@ -38,7 +38,7 @@ fn lines(tabs: &Tabs, at: usize, query: &str, kept: &[(&str, &[(&str, &str)])], 
     let starred = |_: &str| -> Vec<String> { Vec::new() };
     let when = |_: &str| -> Option<String> { None };
     let being_read = |key: &str| reading.iter().any(|agent| key_of(agent) == key);
-    agent_tabs::entries(tabs, at, query, &Facts { own: &own, seen: &seen, starred: &starred, when: &when, reading: &being_read })
+    agent_tabs::entries(tabs, at, query, &Facts { own: &own, seen: &seen, starred: &starred, when: &when, reading: &being_read, cut: None })
 }
 
 #[test]

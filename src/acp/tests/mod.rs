@@ -16,6 +16,7 @@ mod dialects;
 mod windows_exit_codes;
 mod options;
 mod models_odd_turn;
+mod models_cut_told;
 mod omp_host_tools;
 mod plans;
 pub(crate) mod sessions;

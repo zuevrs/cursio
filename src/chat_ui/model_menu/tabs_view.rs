@@ -172,7 +172,9 @@ impl AgentTabs {
         };
         let when = |key: &str| crate::small_jobs::kept_ago(key, std::time::SystemTime::now());
         let reading = |key: &str| crate::models_probe::reading(key);
-        agent_tabs::entries(&self.tabs, self.at, &self.query, &Facts { own: &self.control, seen: &seen, starred: &starred, when: &when, reading: &reading })
+        // The list of the Thread's own agent was cut to what a window takes: the engine told how many models there were and how many it kept (`ChatLog::models_cut`).
+        let cut = chat.as_ref().and_then(|chat| chat.read(cx).terminal.read(cx).chat().and_then(|log| log.models_cut));
+        agent_tabs::entries(&self.tabs, self.at, &self.query, &Facts { own: &self.control, seen: &seen, starred: &starred, when: &when, reading: &reading, cut })
     }
 
     /// The words in the field are different: the list is the one for the new words, and with words typed the first row that is left is lit, so that Return takes it.

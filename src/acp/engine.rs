@@ -176,6 +176,8 @@ pub(super) struct Telling {
     settings: Option<chat::Event>,
     /// The commands of its own that the agent has, as they are now (no part of the conversation either).
     commands: Option<chat::Event>,
+    /// How many models the agent listed and how many of them the window is told, while the list is cut to what a window takes (`ask_fit::models_cut`; no part of the conversation).
+    models_cut: Option<chat::Event>,
     /// How much of its context the session uses, and what it cost, as it is now (nor is this).
     usage: Option<chat::Event>,
     /// The models that served the answers and the edits that omp refused, as it said last (`Event::Stats`; nor is this part of the conversation, and the
@@ -1423,8 +1425,11 @@ impl Engine {
         if !self.chat.on {
             return;
         }
-        // A list that the agent gives whole is told, and kept for a window that comes later, as the part of it that a window takes.
+        // A list that the agent gives whole is told, and kept for a window that comes later, as the part of it that a window takes; how many models the agent listed is told beside it,
+        // where the list was cut, so that the menu of models can say so (`ask_fit::models_cut`).
+        let listed = ask_fit::models_in(&event);
         let event = ask_fit::fit_list(event);
+        let cut = ask_fit::models_cut(listed, &event, self.chat.models_cut.is_some());
         // What puts a row in the conversation waits while the row of the turn that was just over is kept (`keep.rs`).
         let Some(event) = self.keep_holds_back(event) else {
             return;
@@ -1444,6 +1449,8 @@ impl Engine {
             chat::Event::Loading { .. } => self.chat.loading = Some(event.clone()),
             chat::Event::Settings { .. } => self.chat.settings = Some(event.clone()),
             chat::Event::Commands { .. } => self.chat.commands = Some(event.clone()),
+            // Kept while the list is cut; a list that is whole again says it once and is forgotten.
+            chat::Event::ModelsCut { offered, held } => self.chat.models_cut = (offered > held).then(|| event.clone()),
             chat::Event::Usage { .. } => self.chat.usage = Some(event.clone()),
             chat::Event::Stats { .. } => self.chat.stats = Some(event.clone()),
             chat::Event::Todos { .. } => self.chat.todos = Some(event.clone()),
@@ -1503,6 +1510,10 @@ impl Engine {
                 self.chat.keep(&event);
             }
             _ => self.chat.keep(&event),
+        }
+        // The cut of the models goes where the settings it comes of go: told with them, kept with them, and put in one piece with them where a session is being opened.
+        if let Some(cut) = cut {
+            self.window(out, cut);
         }
         // A session that is being opened in place of this one is kept for the window, and is told to it in one piece when it is open
         // (`swap_done`): the Thread that is shown stays as it is until then.
@@ -1631,6 +1642,9 @@ impl Engine {
         }
         if let Some(settings) = self.chat.settings.clone() {
             out.push(Out::Chat(settings));
+        }
+        if let Some(cut) = self.chat.models_cut.clone() {
+            out.push(Out::Chat(cut));
         }
         for facts in self.chat.models.clone() {
             out.push(Out::Chat(facts));
