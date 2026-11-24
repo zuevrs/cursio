@@ -30,7 +30,7 @@ fn walk(items: &[Item], held: &mut Held) {
             Item::Pointer(row) => held.pointers.push(row.title),
             Item::Block { label, .. } | Item::Card { label, .. } => held.titles.push(label),
             Item::Advanced(inner) => walk(&inner.items, held),
-            Item::Heading(_) | Item::Trouble(_) | Item::About(_) | Item::Break => {}
+            Item::Heading(_) | Item::Trouble(_) | Item::About(_) | Item::Break | Item::Banner(_) => {}
         }
     }
 }
