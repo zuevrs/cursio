@@ -33,7 +33,7 @@ use gpui_kit::TestSupportExt as _;
 use crate::scale::px;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, AnyView, App, Bounds, BoxShadow, Div, ElementId, Entity, FocusHandle, FontWeight, Hsla,
-    InteractiveElement, Interactivity, IntoElement, KeyDownEvent, MouseButton, ParentElement, Pixels, RenderOnce, ScrollHandle,
+    InteractiveElement, Interactivity, IntoElement, KeyDownEvent, MouseButton, ParentElement, Pixels, RenderOnce, Role, ScrollHandle,
     SharedString, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window, anchored, div, point, };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -991,8 +991,9 @@ pub fn chosen_lift(theme: &Theme, at: usize, chosen: Option<usize>) -> Option<Di
 /// track that is made with no id of its own needs none. A choice that is chosen and stands in no track fills itself, as it always did.
 pub fn segment(id: impl Into<ElementId>, label: impl Into<SharedString>, active: bool, theme: Theme) -> Stateful<Div> {
     let id = id.into();
+    let label: SharedString = label.into();
     let chosen = segment_glide::id_of(&id);
-    div()
+    let segment = div()
         .id(id)
         .h(px(ICON_BUTTON))
         .px(px(MD))
@@ -1007,7 +1008,8 @@ pub fn segment(id: impl Into<ElementId>, label: impl Into<SharedString>, active:
         .when(active, |segment| segment.text_color(ink(State::Active, &theme)))
         .when(!active, |segment| segment.text_color(ink(State::Rest, &theme)).eased_hover_press_tone(&theme, Tone::Well))
         .children(active.then(|| segment_glide::chosen_mark(chosen, theme)))
-        .child(label.into())
+        .child(label.clone());
+    announce_choice(segment, &label, active)
 }
 
 /// The track that holds a row of choices that are pictures (see `picture_choice`): the well of `segmented`, with the corners of
@@ -1032,7 +1034,7 @@ pub fn picture_track(theme: &Theme) -> Div {
 /// click does is for the caller to add. The picture is cut to the small corners, so that its edge is the colour of what is drawn
 /// in it and never a line.
 pub fn picture_choice(id: impl Into<ElementId>, label: &'static str, active: bool, picture: impl IntoElement, theme: &Theme) -> Stateful<Div> {
-    div()
+    let choice = div()
         .id(id)
         .flex_none()
         .flex()
@@ -1052,7 +1054,46 @@ pub fn picture_choice(id: impl Into<ElementId>, label: &'static str, active: boo
                 .font_weight(if active { FontWeight::MEDIUM } else { FontWeight::NORMAL })
                 .text_color(ink(if active { State::Active } else { State::Rest }, theme))
                 .child(label),
-        )
+        );
+    announce_choice(choice, label, active)
+}
+
+/// What a screen reader says of one choice among a few: its words, then whether it is the one that is chosen, `Dark, Selected` and `Light, Not selected`. What a
+/// person who sees the page reads off the raised fill, the ring or the tick, a person who does not hears in these two words, so the unchosen choices say it too and
+/// are not left to be told by the silence.
+pub fn choice_spoken(label: &str, chosen: bool) -> String {
+    format!("{label}, {}", if chosen { tr!("Selected") } else { tr!("Not selected") })
+}
+
+/// Gives a choice to a screen reader: a radio button whose name is its words and its state (`choice_spoken`). It is for the choices that this file draws and for the
+/// ones that a page makes of its own (a picture to choose by, a row of a list, an icon of a few); the library's tabs say their state themselves and are not given it
+/// twice. A choice that has no words of its own (an icon, which is named by its tip) is left as it is: a name made of the state alone would tell nothing.
+pub fn announce_choice<E: StatefulInteractiveElement>(choice: E, label: &str, chosen: bool) -> E {
+    if label.is_empty() {
+        return choice;
+    }
+    #[cfg(test)]
+    SPOKEN.with(|list| list.borrow_mut().push((label.to_string(), chosen)));
+    choice.role(Role::RadioButton).aria_label(SharedString::from(choice_spoken(label, chosen)))
+}
+
+// The choices that were given to a screen reader since the last `forget_spoken`, as `(words, chosen)` in the order they were drawn. GPUI's tree of the window for a
+// screen reader cannot be read in a test, so a test asks what was said here. A window is one thread, so this is a list for each test.
+#[cfg(test)]
+thread_local! {
+    static SPOKEN: std::cell::RefCell<Vec<(String, bool)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The choices that `announce_choice` was given since the last `forget_spoken`.
+#[cfg(test)]
+pub fn spoken_choices() -> Vec<(String, bool)> {
+    SPOKEN.with(|list| list.borrow().clone())
+}
+
+/// Puts the list of `spoken_choices` away, so that what a test reads is what the next frame drew.
+#[cfg(test)]
+pub fn forget_spoken() {
+    SPOKEN.with(|list| list.borrow_mut().clear());
 }
 
 // ---- what cannot be taken back -----------------------------------------------------------------------------------------
@@ -1894,59 +1935,58 @@ impl RenderOnce for Select {
         let rows = options.iter().enumerate().map(|(ix, label)| {
             let slug = crate::probe::slug(label, || ix.to_string());
             let (state, on_pick, put_away, try_on) = (state.clone(), on_pick.clone(), put_away.clone(), try_on.clone());
-            crate::probe::named(
-                div()
-                    .id(ElementId::NamedChild(Arc::new(child("row")), ix.to_string().into()))
-                    .flex_none()
-                    .w_full()
-                    .h(px(MENU_PITCH))
-                    .px(px(SM))
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(SM))
-                    .rounded(px(design::R_SMALL))
-                    .cursor_pointer()
-                    .text_size(px(12.5))
-                    .text_color(theme.text)
-                    .hover_tone(&theme, Tone::Floating)
-                    .pressed_tone(&theme, Tone::Floating)
-                    .when(ix == cursor, |row| row.selected_tone(&theme, Tone::Floating))
-                    // The row the pointer is on is the row the keys are on, so that one row is lit and Return takes the one that is.
-                    .on_hover({
-                        let state = state.clone();
-                        move |on, window, cx| {
-                            if *on && state.read(cx).cursor != ix {
-                                state.update(cx, |state, cx| {
-                                    state.cursor = ix;
-                                    cx.notify();
-                                });
-                                try_on(Some(ix), window, cx);
-                            }
+            // What a screen reader says of the row is its words and whether it is the one that is chosen (`announce_choice`), as the tick says it to the eye.
+            let row = div()
+                .id(ElementId::NamedChild(Arc::new(child("row")), ix.to_string().into()))
+                .flex_none()
+                .w_full()
+                .h(px(MENU_PITCH))
+                .px(px(SM))
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(SM))
+                .rounded(px(design::R_SMALL))
+                .cursor_pointer()
+                .text_size(px(12.5))
+                .text_color(theme.text)
+                .hover_tone(&theme, Tone::Floating)
+                .pressed_tone(&theme, Tone::Floating)
+                .when(ix == cursor, |row| row.selected_tone(&theme, Tone::Floating))
+                // The row the pointer is on is the row the keys are on, so that one row is lit and Return takes the one that is.
+                .on_hover({
+                    let state = state.clone();
+                    move |on, window, cx| {
+                        if *on && state.read(cx).cursor != ix {
+                            state.update(cx, |state, cx| {
+                                state.cursor = ix;
+                                cx.notify();
+                            });
+                            try_on(Some(ix), window, cx);
                         }
-                    })
-                    .on_click(move |_, window, cx| {
-                        put_away(cx);
-                        on_pick(ix, window, cx);
-                    })
-                    .child(match leading.as_ref() {
-                        Some(lead) => div()
-                            .min_w_0()
-                            .flex()
-                            .items_center()
-                            .gap(px(SM))
-                            .child(crate::probe::named(div().flex_none().size(px(SELECT_LEAD)).child((**lead)(ix)), {
-                                let slug = slug.clone();
-                                move || format!("{name}-{slug}-lead")
-                            }))
-                            .child(div().min_w_0().truncate().child(label.clone())),
-                        None => div().min_w_0().truncate().child(label.clone()),
-                    })
-                    .when(Some(ix) == chosen, |row| {
-                        row.child(crate::probe::named(div().flex_none().child(glyph(assets::CHECK, ICON_SMALL, theme.text)), move || format!("select-{name}-tick")))
-                    }),
-                move || format!("{name}-{slug}"),
-            )
+                    }
+                })
+                .on_click(move |_, window, cx| {
+                    put_away(cx);
+                    on_pick(ix, window, cx);
+                })
+                .child(match leading.as_ref() {
+                    Some(lead) => div()
+                        .min_w_0()
+                        .flex()
+                        .items_center()
+                        .gap(px(SM))
+                        .child(crate::probe::named(div().flex_none().size(px(SELECT_LEAD)).child((**lead)(ix)), {
+                            let slug = slug.clone();
+                            move || format!("{name}-{slug}-lead")
+                        }))
+                        .child(div().min_w_0().truncate().child(label.clone())),
+                    None => div().min_w_0().truncate().child(label.clone()),
+                })
+                .when(Some(ix) == chosen, |row| {
+                    row.child(crate::probe::named(div().flex_none().child(glyph(assets::CHECK, ICON_SMALL, theme.text)), move || format!("select-{name}-tick")))
+                });
+            crate::probe::named(announce_choice(row, label, Some(ix) == chosen), move || format!("{name}-{slug}"))
         });
         let area = div()
             .id(child("area"))
@@ -2066,6 +2106,10 @@ mod stop_first_frame_window_tests;
 #[cfg(test)]
 #[path = "controls/page_keys_tests.rs"]
 mod page_keys_tests;
+// What a screen reader is told of a choice among a few: its words and whether it is the one that is chosen.
+#[cfg(test)]
+#[path = "controls/spoken_choice_tests.rs"]
+mod spoken_choice_tests;
 
 /// What the tests of the hit areas ask of a frame: the controls it drew under their names for the scripts (`probe::all`) that are under
 /// `HIT` in a side, as `name: width x height` lines, but the ones that `excused` names, each with the reason that it is not hit with

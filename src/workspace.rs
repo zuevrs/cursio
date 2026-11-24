@@ -1351,6 +1351,9 @@ mod focus_sheen_tests;
 // The tools of a pane's head kept in sight at rest (`pane_buttons_at_rest`, b3452).
 #[cfg(all(test, feature = "offscreen"))]
 mod pane_buttons_rest_tests;
+// What `animation_style` does to the panes, the line round the pane in front and the list of tabs: Off is at once, Natural is slower and swings past, the sidebar glides unless Off.
+#[cfg(all(test, feature = "offscreen"))]
+mod animation_style_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -2823,6 +2826,8 @@ impl Workspace {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::frame_log::count("workspace");
+        // How the panes, the line round the pane in front and the list of tabs move is this window's word (`animation_style`), said before anything of them is laid out.
+        crate::design::springs::set_style(self.config.animation_style);
         self.note_full_screen(window, cx);
         self.note_view_ticks(cx);
         // The last tab closed leaves the window as it is, with nothing to start from but one button (`empty_window.rs`).

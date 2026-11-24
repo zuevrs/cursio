@@ -175,7 +175,7 @@ impl Workspace {
     /// drawn no more (the motion clock stands still in a stepped run, which is moved by hand).
     pub(super) fn split_slides(&self, panes: &[(PaneId, Rect)], window: &mut Window, cx: &mut Context<Self>) -> Vec<Slide> {
         probe::forget_named("pane-motion-");
-        if !widgets::moves() {
+        if !crate::design::springs::chrome_moves() {
             return Vec::new();
         }
         let Some(tab) = self.tabs.get(self.active) else {

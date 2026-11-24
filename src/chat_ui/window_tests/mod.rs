@@ -765,3 +765,5 @@ mod row_menu;
 mod first_click;
 // A press on the head of the card of a turn's changes opens what changed in every file that it lists, and the next press, with each open, puts them all away.
 mod fold_all;
+// What Send now on a line that waits tells the program, by the choice `queue_send_now`: a stop and a send unless the settings say steer.
+mod queue_send_now;

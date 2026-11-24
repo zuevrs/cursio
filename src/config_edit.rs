@@ -518,6 +518,10 @@ pub enum Pick {
     FocusBorderAnimation(crate::config::FocusBorderAnimation),
     /// Whether that line has a rim light (`focus_border_sheen`).
     FocusBorderSheen(bool),
+    /// Whether the line round the pane that has the keyboard is drawn at all (`focus_border`).
+    FocusBorder(bool),
+    /// How much of its own colour that line is drawn with (`focus_border_opacity`).
+    FocusBorderOpacity(f32),
     /// Whether a pane gets the keyboard when the pointer moves over it (`focus_follows_mouse`).
     FocusFollowsMouse(bool),
     /// What a new tab opens (`new_tab`: a Thread unless the file says `terminal`; the row `New tab opens` of the General page).
@@ -530,6 +534,8 @@ pub enum Pick {
     SendWith(config::SendWith),
     /// What the key that sends does while the agent works (`send_while_working`: `queue` unless the file says `steer`; the row `While the agent works` of the Agents page).
     SendWhileWorking(config::SendWhileWorking),
+    /// What `Send now` on a message that waits does while the agent works (`queue_send_now`: `interrupt` unless the file says `steer`; the row `Send now on a waiting message` of the Agents page).
+    QueueSendNow(config::QueueSendNow),
     /// How wide the column of a Thread is at most (`thread_width`: `normal` unless the file says otherwise; the row `Thread width` of the Agents page).
     ThreadWidth(config::ThreadWidth),
     /// Whether long lines of code, of a diff and of what a command printed wrap (`wrap_code`: off unless the file says so; the row `Wrap long lines` of the Agents page).
@@ -730,6 +736,10 @@ pub enum Pick {
     ChainHints(bool),
     /// Whether the window moves less (`reduce_motion`): all three words are written, `auto` too, so that a press that goes back and forth changes one key in place.
     ReduceMotion(config::ReduceMotion),
+    /// How the panes, the line round the pane in front and the list of tabs move (`animation_style`).
+    AnimationStyle(config::AnimationStyle),
+    /// Which artwork of the app's icon the Dock shows (`app_icon_art`).
+    AppIconArt(config::AppIconArt),
     /// The colours that a change is drawn in (`diff_colours`): all three words are written, `standard` too, for the same reason.
     DiffColours(config::DiffColours),
     /// How much of the desktop shows through the Glass (`glass_amount`): the steps, as the stepper of the row goes (`GlassAmount::snapped` keeps a number that the file would not read in range).
@@ -1140,12 +1150,15 @@ impl Pick {
             Pick::FocusBorderStrength(strength) => one("", "focus_border_strength", Setting::Text(strength.word().to_string())),
             Pick::FocusBorderAnimation(animation) => one("", "focus_border_animation", Setting::Text(animation.word().to_string())),
             Pick::FocusBorderSheen(on) => one("", "focus_border_sheen", Setting::Bool(*on)),
+            Pick::FocusBorder(on) => one("", "focus_border", Setting::Bool(*on)),
+            Pick::FocusBorderOpacity(opacity) => one("", "focus_border_opacity", Setting::Float(tidy(*opacity))),
             Pick::FocusFollowsMouse(on) => one("", "focus_follows_mouse", Setting::Bool(*on)),
             Pick::NewTab(opens) => one("", "new_tab", Setting::Text(opens.word().to_string())),
             Pick::ThreadCalls(calls) => one("", "thread_calls", Setting::Text(calls.word().to_string())),
             Pick::HideCalls(hide) => one("", "hide_calls", Setting::Text(hide.word().to_string())),
             Pick::SendWith(with) => one("", "send_with", Setting::Text(with.word().to_string())),
             Pick::SendWhileWorking(way) => one("", "send_while_working", Setting::Text(way.word().to_string())),
+            Pick::QueueSendNow(way) => one("", "queue_send_now", Setting::Text(way.word().to_string())),
             Pick::ThreadWidth(width) => one("", "thread_width", Setting::Text(width.word().to_string())),
             Pick::WrapCode(on) => one("", "wrap_code", Setting::Bool(*on)),
             Pick::SwitchCarries(carries) => one("", "switch_carries", Setting::Text(carries.word().to_string())),
@@ -1267,6 +1280,8 @@ impl Pick {
             Pick::MergeDropAgentLine(on) => one("", "merge_drop_agent_line", Setting::Bool(*on)),
             Pick::ChainHints(on) => one("", "chain_hints", Setting::Bool(*on)),
             Pick::ReduceMotion(motion) => one("", "reduce_motion", Setting::Text(motion.word().to_string())),
+            Pick::AnimationStyle(style) => one("", "animation_style", Setting::Text(style.word().to_string())),
+            Pick::AppIconArt(art) => one("", "app_icon_art", Setting::Text(art.word().to_string())),
             Pick::DiffColours(choice) => one("", "diff_colours", Setting::Text(choice.word().to_string())),
             Pick::GlassAmount(steps) => one("", "glass_amount", Setting::Int(i64::from(config::GlassAmount::snapped(i64::from(*steps)).0))),
             Pick::FontThin(how) => one("font", "thin", Setting::Text(how.word().to_string())),

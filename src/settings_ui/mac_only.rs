@@ -100,7 +100,7 @@ impl MacOnly {
 /// to a person who looks for it; these are hidden, so that what a person looks for on Windows (`menu bar click`, `secure input`) is not found in a row that is not
 /// there. Each is `(the page, the title of the row)`, the title as the page says it. (The icon itself and the login item were here until
 /// `build300_win_long_tail_window_place`: Windows has both now, `tray.rs` and `login_item/run.rs`.)
-const ABSENT: [(Page, &str); 8] = [
+const ABSENT: [(Page, &str); 9] = [
     (Page::Terminal, "Secure Keyboard Entry"),
     (Page::Terminal, "Protect password prompts"),
     (Page::Shortcuts, MacOnly::MenuBarClick.title()),
@@ -114,6 +114,8 @@ const ABSENT: [(Page, &str); 8] = [
     (Page::General, tr_const!("Show window on launch")),
     // The layer of glass under each pane is a view of the Mac's own system (`macos::place_pane_glass`); Windows has one backdrop for the whole window and none for a pane.
     (Page::Appearance, tr_const!("Pane glass")),
+    // The Dock is the Mac's: the artwork of the icon that stands in it (`dock_icon.rs`) has nothing to set on Windows, whose icon is the one of the program.
+    (Page::General, tr_const!("App icon artwork")),
 ];
 
 /// Whether the row titled `title` on `page` is one that a window of Windows (`windows`) has not, and so does not draw or look through. A title that the page asks for through `tr!` is
@@ -243,6 +245,8 @@ mod tests {
                 ("General", "Show window on launch"),
                 // Mended to the new fact (the glass under each pane): the layer is a view of the Mac's own system, so its row is hidden on Windows.
                 ("Appearance", "Pane glass"),
+                // Mended to the NEW fact: the artwork of the icon in the Dock is the Mac's alone, so its row on the General page is hidden on Windows too.
+                ("General", "App icon artwork"),
             ]
         );
         assert_eq!(ABSENT[0].1, MacOnly::SecureKeyboardEntry.title(), "Secure Keyboard Entry is one of the six too, and is named as they are");

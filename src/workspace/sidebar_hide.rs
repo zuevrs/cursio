@@ -482,7 +482,7 @@ impl Workspace {
         let moment = self.hide_moment(cx);
         let now = widgets::now();
         let up = self.sidebar.hiding.drawer.settle(&moment, now);
-        let moves = widgets::moves();
+        let moves = crate::design::springs::chrome_moves();
         if up != self.sidebar.hiding.was_up {
             let hiding = &mut self.sidebar.hiding;
             let from = hiding.glide.map_or(if hiding.was_up { 1.0 } else { 0.0 }, |glide| glide.at(now));

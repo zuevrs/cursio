@@ -5,8 +5,10 @@
 //! in Resources by `bundle.sh`. Outside a bundle (`cargo run`) there is no such file and the Dock keeps what it has; and when the
 //! bundle names an icon of the new form (`CFBundleIconName`, from Icon Composer) macOS 26 and later follow the look by
 //! themselves, so this does nothing there; older systems do not read that form and still get the file for their look from here.
+//! The row `App icon artwork` (`app_icon_art`) puts one of the two files over the look: `choose` sets the light or the dark artwork whatever the Mac is, and Automatic is all of the above.
 //! A scripted run never gets here (`Shell::set_up_summoning` returns first).
 
+use crate::config::AppIconArt;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{AllocAnyThread, MainThreadMarker, define_class, msg_send};
@@ -14,10 +16,40 @@ use objc2_app_kit::{NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplicatio
 use objc2_foundation::{NSArray, NSBundle, NSObject, NSObjectProtocol, NSString, ns_string};
 use std::ffi::c_void;
 use std::sync::Once;
+use std::sync::atomic::{AtomicU8, Ordering};
 
 /// The file in the bundle's Resources, without its `.icns`, that the Dock shows when the Mac is `dark`.
 pub fn app_icon_for(dark: bool) -> &'static str {
     if dark { "AppIconDark" } else { "AppIcon" }
+}
+
+/// The file in Resources that the Dock shows for the artwork `art` on a Mac that is `system_dark`: Automatic is the one for the Mac's look, Light and Dark are the artwork that was asked for
+/// whatever the look is.
+pub fn icon_file(art: AppIconArt, system_dark: bool) -> &'static str {
+    match art {
+        AppIconArt::Auto => app_icon_for(system_dark),
+        AppIconArt::Light => app_icon_for(false),
+        AppIconArt::Dark => app_icon_for(true),
+    }
+}
+
+/// The artwork that `app_icon_art` says, as the number it is kept by: 0 Automatic, 1 Light, 2 Dark.
+static ART: AtomicU8 = AtomicU8::new(0);
+
+fn art_code(art: AppIconArt) -> u8 {
+    match art {
+        AppIconArt::Auto => 0,
+        AppIconArt::Light => 1,
+        AppIconArt::Dark => 2,
+    }
+}
+
+fn art_chosen() -> AppIconArt {
+    match ART.load(Ordering::Relaxed) {
+        1 => AppIconArt::Light,
+        2 => AppIconArt::Dark,
+        _ => AppIconArt::Auto,
+    }
 }
 
 /// The system's major version (26 for macOS 26.5) from the kernel's product version, or `None` when it cannot be read.
@@ -56,7 +88,7 @@ fn set_icon(mtm: MainThreadMarker) {
         let best = app.effectiveAppearance().bestMatchFromAppearancesWithNames(&looks);
         best.is_some_and(|name| name.isEqualToString(NSAppearanceNameDarkAqua))
     };
-    let name = NSString::from_str(app_icon_for(dark));
+    let name = NSString::from_str(icon_file(art_chosen(), dark));
     let Some(path) = NSBundle::mainBundle().pathForResource_ofType(Some(&name), Some(ns_string!("icns"))) else {
         return;
     };
@@ -84,6 +116,29 @@ define_class!(
     }
 );
 
+/// Whether the system draws the app's icon itself in the Mac's look: the bundle names an icon of the new form and the system is one that reads it.
+fn system_draws_the_icon() -> bool {
+    NSBundle::mainBundle().objectForInfoDictionaryKey(ns_string!("CFBundleIconName")).is_some() && draws_new_icon_itself(system_major())
+}
+
+/// Puts the artwork that `app_icon_art` says in the Dock now, and keeps it there (`set_icon` reads it whenever the look changes). Light and Dark are set as the Dock's image, over what the
+/// system draws by itself; Automatic gives the bundle's own icon back where the system draws it, and the file for the Mac's look where it does not. Nothing is done when the choice is
+/// the one that is in the Dock already.
+pub fn choose(art: AppIconArt) {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    if ART.swap(art_code(art), Ordering::Relaxed) == art_code(art) {
+        return;
+    }
+    if art == AppIconArt::Auto && system_draws_the_icon() {
+        // SAFETY: no image gives the app's own icon back; it is set from the main thread.
+        unsafe { NSApplication::sharedApplication(mtm).setApplicationIconImage(None) };
+    } else {
+        set_icon(mtm);
+    }
+}
+
 /// Sets the Dock's icon now, and again whenever the Mac changes its look. Once: a second window does not watch again.
 pub fn follow_appearance() {
     static ONCE: Once = Once::new();
@@ -91,8 +146,7 @@ pub fn follow_appearance() {
         return;
     };
     ONCE.call_once(|| {
-        let named = NSBundle::mainBundle().objectForInfoDictionaryKey(ns_string!("CFBundleIconName")).is_some();
-        if named && draws_new_icon_itself(system_major()) {
+        if system_draws_the_icon() {
             return;
         }
         set_icon(mtm);
@@ -133,6 +187,18 @@ mod tests {
             put_icon.contains(&format!("<key>CFBundleIconName</key><string>{}</string>", app_icon_for(false))),
             "icon/put_icon.sh names the compiled icon as the package and the plain file are named"
         );
+    }
+
+    /// The artwork that the file asks for is the one that is set: Automatic is the Mac's look, and Light and Dark are their own file on a light Mac and on a dark one.
+    #[test]
+    fn automatic_follows_the_look_and_light_and_dark_are_their_artwork_whatever_the_look_is() {
+        for dark in [false, true] {
+            assert_eq!(icon_file(AppIconArt::Auto, dark), app_icon_for(dark), "Automatic is the file of the Mac's look");
+            assert_eq!(icon_file(AppIconArt::Light, dark), app_icon_for(false), "Light is the light artwork, the Mac dark or not: {dark}");
+            assert_eq!(icon_file(AppIconArt::Dark, dark), app_icon_for(true), "Dark is the dark artwork, the Mac dark or not: {dark}");
+        }
+        let files: std::collections::BTreeSet<&str> = AppIconArt::ALL.iter().flat_map(|art| [false, true].map(|dark| icon_file(*art, dark))).collect();
+        assert_eq!(files.len(), 2, "the two artworks that Cursio has, and no third file: {files:?}");
     }
 
     /// The new form of the icon is the system's to draw on macOS 26 and later only: an older system has to be given the file for

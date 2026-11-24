@@ -309,7 +309,7 @@ impl ChatView {
         let all_gone = rows.is_empty();
         // `Move to side` is in the menu of a line where this Thread may be asked something on the side and none is open (`queue_to_side`).
         let side_ok = !self.side_is_open() && self.side_offer(cx).is_ok();
-        let send_now_tip = self.terminal.read(cx).chat().and_then(|log| log.send_now_tip());
+        let send_now_tip = send_ways::queue_send_tip(self.queue_send, self.terminal.read(cx).chat().and_then(|log| log.send_now_tip()));
         // A steer that came back says so over the line it is about, in the words of the note that the Thread has of it (`ChatLog::steer_back_for`).
         let back = rows.first().and_then(|(_, text, _)| self.terminal.read(cx).chat().and_then(|log| log.steer_back_for(text).map(str::to_string)));
         let mut entries: Vec<AnyElement> = rows

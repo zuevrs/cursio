@@ -55,12 +55,12 @@ fn another_agents_initialize(top_meta: Option<Value>) -> Value {
     result
 }
 
-fn says_it_steers() -> Option<Value> {
+pub(super) fn says_it_steers() -> Option<Value> {
     Some(json!({"steering": {"supported": true}}))
 }
 
 /// A Thread with Claude Code that was begun and said `first`; `top_meta` is the `_meta` at the top of its `initialize` answer.
-fn at_work(top_meta: Option<Value>) -> Talk {
+pub(super) fn at_work(top_meta: Option<Value>) -> Talk {
     let mut talk = Talk::new(Options { command: claude_command(), prompt: Some("first".into()), ..chatty() });
     talk.ev(Ev::Start);
     assert_eq!(talk.sent[0]["method"], "initialize");

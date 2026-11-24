@@ -3481,6 +3481,28 @@ impl SendWhileWorking {
     }
 }
 
+/// What `Send now` does with a message that waits while the agent has a turn at work (`queue_send_now`): `interrupt` (not
+/// said) stops the turn and sends the message first, as a turn of its own, whichever agent it is; `steer` puts it into the turn at once, where the agent takes a message into a turn
+/// (an agent that cannot stops the turn, as `interrupt` does). It is the press on a line of the queue, in the menu of the line or by the keys of the queue; the key of the field that
+/// sends is the other choice (`send_while_working`) and is not changed by this one.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum QueueSendNow {
+    #[default]
+    Interrupt,
+    Steer,
+}
+
+impl QueueSendNow {
+    /// The word that the file has for it (`queue_send_now = "steer"`), as the settings row writes it.
+    pub fn word(self) -> &'static str {
+        match self {
+            QueueSendNow::Interrupt => "interrupt",
+            QueueSendNow::Steer => "steer",
+        }
+    }
+}
+
 /// How wide the column of a Thread is at most (`thread_width`): `narrow` (a little less than it was), `normal` (780 points, the width it has always had) or `wide` (no cap:
 /// the messages and the field are as wide as the pane). A pane that is narrower than the column has all of itself either way.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -4700,6 +4722,9 @@ pub struct Config {
     /// What the key that sends does while the agent works: `queue` (not said: the message waits for the turn to end) or `steer` (it goes into the turn at once, where
     /// the agent takes it). Read it through `send_while_working()`; the file's own word is kept so that a default is not written out.
     pub send_while_working: Option<SendWhileWorking>,
+    /// What `Send now` on a message that waits does while the agent works: `interrupt` (not said: the turn is stopped and the message goes first) or `steer` (it goes into the
+    /// turn where the agent takes a message in). Read it through `queue_send_now()`; the file's own word is kept so that a default is not written out.
+    pub queue_send_now: Option<QueueSendNow>,
     /// How wide the column of a Thread is at most: `narrow`, `normal` (not said: 780 points, as it has always been) or `wide` (no cap). Read it through `thread_width()`;
     /// the file's own word is kept so that a default is not written out.
     pub thread_width: Option<ThreadWidth>,
@@ -4881,6 +4906,11 @@ pub struct Config {
     /// Whether the window moves less than it would: `auto` (the default) follows System Settings, Accessibility, Display, Reduce motion;
     /// `on` and `off` are Cursio's own word over the system's (`access.rs`).
     pub reduce_motion: ReduceMotion,
+    /// How the panes, the line round the pane that has the keyboard and the list of tabs move (`animation_style`): `snappy` (the default, the way they always moved), `natural`
+    /// (a little slower, with a slight swing past the end) or `off` (at once). `reduce_motion` is stronger than all three.
+    pub animation_style: AnimationStyle,
+    /// Which artwork of the app's icon the Dock shows on a Mac (`app_icon_art`): `auto` (the default) is the one for the Mac's look, `light` and `dark` are that artwork whatever the look is.
+    pub app_icon_art: AppIconArt,
     /// Secure Keyboard Entry (macOS): while the window is in front, no other program can read what is typed into it. On here means on for as
     /// long as the window is in front, as the item of Terminal's menu is; off (the default) leaves it to `auto_secure_input` (`secure_input.rs`).
     pub secure_keyboard_entry: bool,
@@ -4975,7 +5005,7 @@ pub struct Config {
     /// The colour of the line round the pane that has the keyboard (`focus_border_color`): `default` is the faint line of the theme that has always been there;
     /// `accent` and `text` are the theme's; `red`, `green`, `yellow`, `blue`, `magenta` and `cyan` are of the colour scheme's own palette.
     pub focus_border_color: FocusBorderColor,
-    /// How thick that line is (`focus_border_strength`): `thin` is the one point that it always was, `normal` is two and `strong` three.
+    /// How thick that line is (`focus_border_strength`): `normal` is two points, as it is unless the file says; `thin` is one and `strong` three.
     pub focus_border_strength: FocusBorderStrength,
     /// How that line goes from one pane to the next (`focus_border_animation`): `none` moves it at once, as it always did; `fade` and `glide` take
     /// 0.18 s, and only where motion is wanted (`reduce_motion` takes them away).
@@ -4983,6 +5013,11 @@ pub struct Config {
     /// Whether that line has a rim light (`focus_border_sheen`, b3448): it goes from its colour at the top left corner of the pane to the same colour taken 30 per cent of the
     /// way to white at the bottom right one. Off unless the file says on: the plain line that it always was.
     pub focus_border_sheen: bool,
+    /// Whether the line round the pane that has the keyboard is drawn at all (`focus_border`: on unless the file says off). Off, the pane in front looks as the others do; the colour, the
+    /// strength, the opacity and the movement of the line are kept for when it is on again.
+    pub focus_border: bool,
+    /// How much of its own colour that line is drawn with (`focus_border_opacity`, 0.1 to 1.0, 1.0 unless the file says); a number outside that is held to it, and one that is not a number is 1.0.
+    pub focus_border_opacity: f32,
     /// Whether a pane gets the keyboard when the pointer moves over it, without a click (`focus_follows_mouse`: off unless the file says on).
     pub focus_follows_mouse: bool,
     /// `off`, `option` or `always`: whether a swipe of two fingers on the trackpad puts the list of the vertical tabs away and brings it back
@@ -5276,6 +5311,7 @@ impl Default for Config {
             new_page: None,
             send_with: None,
             send_while_working: None,
+            queue_send_now: None,
             thread_width: None,
             wrap_code: None,
             model_stars: std::collections::BTreeMap::new(),
@@ -5329,6 +5365,8 @@ impl Default for Config {
             agent_update_return: None,
             update_channel: None,
             reduce_motion: ReduceMotion::Auto,
+            animation_style: AnimationStyle::Snappy,
+            app_icon_art: AppIconArt::Auto,
             secure_keyboard_entry: false,
             auto_secure_input: true,
             secure_input_indication: true,
@@ -5359,9 +5397,11 @@ impl Default for Config {
             fade_amount: FADE_DEFAULT,
             fade_window_inactive: false,
             focus_border_color: FocusBorderColor::Default,
-            focus_border_strength: FocusBorderStrength::Thin,
+            focus_border_strength: FocusBorderStrength::Normal,
             focus_border_animation: FocusBorderAnimation::None,
             focus_border_sheen: false,
+            focus_border: true,
+            focus_border_opacity: LINE_OPACITY_DEFAULT,
             focus_follows_mouse: false,
             sidebar_swipe: SidebarSwipe::Off,
             trackpad_gestures: true,
@@ -5606,6 +5646,11 @@ impl Config {
     /// What the key that sends does while the agent works: queue the message unless the file says steer.
     pub fn send_while_working(&self) -> SendWhileWorking {
         self.send_while_working.unwrap_or_default()
+    }
+
+    /// What `Send now` on a message that waits does while the agent works: stop the turn and send the message first, unless the file says steer.
+    pub fn queue_send_now(&self) -> QueueSendNow {
+        self.queue_send_now.unwrap_or_default()
     }
 
     /// How wide the column of a Thread is at most: 780 points unless the file says another step.
@@ -6059,6 +6104,15 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Display, Reduce motion), "on" and "off" are Cursio's own word over it. Read
 # when Cursio starts or the file changes.
 # reduce_motion = "auto"
+
+# How the panes, the line round the pane in front and the list of tabs move: "snappy" (quick, no swing, as they always did), "natural" (a little
+# slower, with a slight swing past the end) or "off" (they are at their places at once). Reduce motion is stronger than all three. Read when the
+# file changes.
+# animation_style = "snappy"
+
+# Which artwork the app's icon shows in the Dock (a Mac): "auto" (the light one on a light Mac and the dark one on a dark Mac), "light" or "dark" (that
+# artwork whatever the Mac's look is). Read when the file changes.
+# app_icon_art = "auto"
 
 # How big the interface is, in per cent: 85 to 140, in steps of 5. The text of
 # the panes has its own size, font.size below. Command-Option-plus, minus and
@@ -6957,6 +7011,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # message into a turn (the others queue it). With Return as the key that sends, Command and Return
 # does the other of the two. (The settings, Agents, More, choose it.)
 # send_while_working = "queue"
+# What Send now does with a message that waits in the strip while the agent works. "interrupt": the
+# turn is stopped and the message goes first, as a turn of its own. "steer": it goes into the turn at
+# once, where the agent takes a message into a turn (the others stop the turn). (The settings,
+# Agents, More, choose it.)
+# queue_send_now = "interrupt"
 # How wide the column of a thread is at most. "normal": 780 points, as it has always been.
 # "narrow": a little narrower, for shorter lines. "wide": no cap, the messages and the field are as
 # wide as the pane. (The settings, Agents, More, choose it.)
@@ -7215,13 +7274,17 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # The line round the pane that has the keyboard (drawn when a tab has several panes). Its colour: "default" (the theme's own faint line, as it has
 # always been), "accent", "text", or a colour of the scheme's palette: "red", "green", "yellow", "blue", "magenta" or "cyan".
 # focus_border_color = "default"
-# How thick that line is: "thin" (one point, as it has always been), "normal" (two) or "strong" (three).
-# focus_border_strength = "thin"
+# How thick that line is: "thin" (one point), "normal" (two, as it is unless you say) or "strong" (three).
+# focus_border_strength = "normal"
 # How that line goes from one pane to the next: "none" (at once, as it always did), "fade" (it goes out at the old pane as it comes in at the new one) or
 # "glide" (it slides from one pane's box to the other's). A window that is set to reduce motion has none of the two.
 # focus_border_animation = "none"
 # Give that line a rim light: it goes from its colour at the top left corner of the pane to a lighter one at the bottom right.
 # focus_border_sheen = false
+# Draw the line at all. Off, the pane that has the keyboard looks as the others do; the colour, strength and movement above are kept for when it is on again.
+# focus_border = true
+# How much of its own colour the line is drawn with, from 0.1 to 1.0; a number outside that is held to it.
+# focus_border_opacity = 1.0
 # Give a pane the keyboard when the pointer moves over it, without a click. It never takes the keyboard from a text field, a menu, a sheet or the palette
 # (only from another pane), while a menu or a drag is open, while the window is not in front, or from a pane that asks you for something.
 # focus_follows_mouse = false
@@ -11024,12 +11087,20 @@ mod rex_text_keys_tests;
 #[cfg(test)]
 mod pane_keys_tests;
 
+// How the panes, the line round the pane in front and the list of tabs move: Snappy, Natural or not at all (`animation_style`).
+mod animation_style;
+pub use animation_style::AnimationStyle;
+
+// Which artwork of the app's icon the Dock shows: the Mac's own look, the light one or the dark one (`app_icon_art`).
+mod app_icon_art;
+pub use app_icon_art::AppIconArt;
+
 // What the file may say of how a pane looks when it is not in front, and of the line round the pane that is (build107, t2 and t3).
 mod pane_look;
-pub use pane_look::{FADE_DEFAULT, FadeInactive, FocusBorderAnimation, FocusBorderColor, FocusBorderStrength};
+pub use pane_look::{FADE_DEFAULT, FadeInactive, FocusBorderAnimation, FocusBorderColor, FocusBorderStrength, LINE_OPACITY_DEFAULT};
 // What the settings page and the window read: the headless server has neither (the tests read the two functions).
 #[cfg(any(feature = "gui", test))]
-pub use pane_look::{fade_amount_of, fade_step};
+pub use pane_look::{fade_amount_of, fade_step, line_opacity_of, line_opacity_step};
 #[cfg(feature = "gui")]
 pub use pane_look::FADE_STEPS;
 
@@ -11350,3 +11421,19 @@ mod focus_sheen_keys_tests;
 // `pane_buttons_at_rest` (b3452): the tools of a pane's head kept in sight, faint, off unless the file says true.
 #[cfg(test)]
 mod pane_buttons_rest_keys_tests;
+
+// `queue_send_now`: what Send now on a message that waits does while the agent works, a stop and a send unless the file says steer.
+#[cfg(test)]
+mod queue_send_tests;
+
+// `focus_border` and `focus_border_opacity`: the line round the pane in front may be turned off and drawn with less of its colour.
+#[cfg(test)]
+mod focus_line_tests;
+
+// `animation_style`: Snappy, Natural or Off for the panes, the line round the pane in front and the list of tabs.
+#[cfg(test)]
+mod animation_style_tests;
+
+// `app_icon_art`: the artwork of the app's icon, Automatic, Light or Dark.
+#[cfg(test)]
+mod app_icon_art_tests;

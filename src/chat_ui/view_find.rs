@@ -542,10 +542,10 @@ impl ChatView {
     }
 
     /// "Send now" on the message that waits at `place` among those that wait: the program asks the agent to stop what it is doing and
-    /// says this message first (`Engine::send_now`); the others stay queued, in their order. The window moves nothing itself: it is told
-    /// of each move, as of everything else that goes on in the program.
+    /// says this message first (`Engine::send_now`), or, where the choice `queue_send_now` is `steer`, puts it into the turn where the agent takes a message in; the others stay
+    /// queued, in their order. The window moves nothing itself: it is told of each move, as of everything else that goes on in the program.
     pub(crate) fn queue_send_now(&mut self, place: usize, text: String, cx: &mut Context<Self>) {
-        if !self.tell(&chat::Input::SendNow { at: place, text }, cx) {
+        if !self.tell(&send_ways::queue_send_input(self.queue_send, place, text), cx) {
             return;
         }
         self.sync(cx);

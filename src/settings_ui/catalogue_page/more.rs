@@ -7,7 +7,7 @@
 
 use super::*;
 use crate::checkpoint::Limits;
-use crate::config::{HideCalls, SendWhileWorking, SendWith, SwitchCarries, ThreadCalls, ThreadSleep, ThreadWidth};
+use crate::config::{HideCalls, QueueSendNow, SendWhileWorking, SendWith, SwitchCarries, ThreadCalls, ThreadSleep, ThreadWidth};
 use crate::config::project::{Key, View};
 use crate::keymap::live::chord_or;
 
@@ -59,6 +59,11 @@ pub(in crate::settings_ui) const SEND_WHILE_WORKING: &str = tr_const!("While the
 pub(in crate::settings_ui) const SEND_WHILE_WORKING_ABOUT: &str =
     tr_const!("What the key that sends does with a message. Queue: it waits for the turn to end. Steer: it goes into the turn at once, where the agent takes a message in.");
 pub(in crate::settings_ui) const SEND_WHILE_WORKING_WORDS: &str = "queue steer send message while agent works working busy turn follow up interrupt return enter thread chat";
+/// What `Send now` on a message that waits does while the agent works (`queue_send_now`): the turn is stopped and the message goes first, or it goes into the turn.
+pub(in crate::settings_ui) const QUEUE_SEND_NOW: &str = tr_const!("Send now on a waiting message");
+pub(in crate::settings_ui) const QUEUE_SEND_NOW_ABOUT: &str =
+    tr_const!("Stop and send ends the turn and goes first. Steer puts the message into the turn.");
+pub(in crate::settings_ui) const QUEUE_SEND_NOW_WORDS: &str = "send now queue queued waiting message strip interrupt stop steer turn agent works working busy first thread chat";
 /// The two rows about how the lines of a Thread are set: how wide the column is, and whether long lines of code wrap.
 pub(in crate::settings_ui) const THREAD_WIDTH: &str = tr_const!("Thread width");
 pub(in crate::settings_ui) const THREAD_WIDTH_ABOUT: &str = tr_const!("How wide the messages and the field are. Wide uses the whole pane.");
@@ -143,6 +148,7 @@ pub(in crate::settings_ui) fn more_is_set(config: &Config) -> bool {
         || config.new_page() != start.new_page()
         || config.send_with() != start.send_with()
         || config.send_while_working() != start.send_while_working()
+        || config.queue_send_now() != start.queue_send_now()
         || config.thread_width() != start.thread_width()
         || config.wrap_code() != start.wrap_code()
         || config.retry_failed_turns() != start.retry_failed_turns()
@@ -246,6 +252,15 @@ impl SettingsView {
             cx,
         );
         inside.push(self.row(tr!(SEND_WHILE_WORKING), tr!(SEND_WHILE_WORKING_ABOUT), SEND_WHILE_WORKING_WORDS, send_while_working));
+        // What the press on Send now of a line of the queue does, beside the keys of the field that it is the other half of.
+        let queue_send_now = self.segments(
+            "settings-queue-send-now",
+            &[(tr!("Stop and send"), QueueSendNow::Interrupt), (tr!("Steer"), QueueSendNow::Steer)],
+            config.queue_send_now(),
+            Pick::QueueSendNow,
+            cx,
+        );
+        inside.push(self.row(tr!(QUEUE_SEND_NOW), tr!(QUEUE_SEND_NOW_ABOUT), QUEUE_SEND_NOW_WORDS, queue_send_now));
         // How the lines of a Thread are set: how wide the column is, and whether the long lines of code wrap.
         let thread_width = self.segments(
             "settings-thread-width",

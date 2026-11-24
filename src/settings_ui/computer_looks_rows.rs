@@ -74,16 +74,15 @@ impl SettingsView {
             .enumerate()
             .map(|(at, word)| {
                 let (list, who) = (self.config.computer_icons.clone(), name.to_string());
-                named(
-                    controls::icon_button(("machine-icon", ix * computer_looks::ICONS.len() + at), computer_looks::asset_for(Some(word), true), theme)
-                        .selected(chosen.map_or(at == 0, |one| one == word))
-                        .tooltip(widgets::tip(computer_looks::label(word), None, None, theme))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            this.pick(Pick::ComputerIcons(computer_looks::with_icon(&list, &who, (at != 0).then_some(word))), cx)
-                        })),
-                    move || format!("machine-icon-{ix}-{word}"),
-                )
-                .into_any_element()
+                let on = chosen.map_or(at == 0, |one| one == word);
+                // An icon has no words on it; a screen reader is told its name, which the tip has, and whether it is the one that is chosen.
+                let icon = controls::icon_button(("machine-icon", ix * computer_looks::ICONS.len() + at), computer_looks::asset_for(Some(word), true), theme)
+                    .selected(on)
+                    .tooltip(widgets::tip(computer_looks::label(word), None, None, theme))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.pick(Pick::ComputerIcons(computer_looks::with_icon(&list, &who, (at != 0).then_some(word))), cx)
+                    }));
+                named(controls::announce_choice(icon, computer_looks::label(word), on), move || format!("machine-icon-{ix}-{word}")).into_any_element()
             })
             .collect();
         let line_of = |text: SharedString, color: Hsla| div().text_size(px(12.0)).line_height(px(17.0)).text_color(color).child(text);

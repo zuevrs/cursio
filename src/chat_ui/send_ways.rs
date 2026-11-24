@@ -15,8 +15,27 @@
 //! reads `ChatView::send_describe`.
 
 use super::*;
-use crate::config::{SendWhileWorking, SendWith};
+use crate::config::{QueueSendNow, SendWhileWorking, SendWith};
 use crate::keymap::live::chord_or;
+
+/// What a press of `Send now` on a message that waits says to the program, for the choice `queue_send_now`: `interrupt` asks it to stop the turn and send the message first,
+/// whichever agent it is; `steer` leaves it to the agent's own way (the message goes into the turn where the agent takes one in, and the turn is stopped where it does not).
+pub(super) fn queue_send_input(way: QueueSendNow, at: usize, text: String) -> chat::Input {
+    match way {
+        QueueSendNow::Interrupt => chat::Input::SendNowStopping { at, text },
+        QueueSendNow::Steer => chat::Input::SendNow { at, text },
+    }
+}
+
+/// The tip of the `Send now` button of a line of the queue, which is also what decides its word (no tip: the line says `Steer`). Where the turn is stopped, which is every agent's way
+/// under `interrupt`, it is the honest line that the message starts as a new turn; under `steer` it is what the agent's own way says (`ChatLog::send_now_tip`: none where the agent
+/// takes the message into the turn that is at work).
+pub(super) fn queue_send_tip(way: QueueSendNow, agents_own: Option<&'static str>) -> Option<&'static str> {
+    match way {
+        QueueSendNow::Interrupt => Some(crate::vendors::SEND_NOW_NEW_TURN_TIP),
+        QueueSendNow::Steer => agents_own,
+    }
+}
 
 /// What a press of a send key does with the words that are written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -261,6 +280,16 @@ impl ChatView {
             return;
         }
         self.send_choice = wanted;
+        cx.notify();
+    }
+
+    /// What `Send now` on a message that waits does, as the settings say it (`Config::queue_send_now`): a Thread that is open takes it up at once, with no restart. The word and the tip
+    /// of the button follow it in the next frame (`queue_send_tip`).
+    pub fn set_queue_send(&mut self, way: QueueSendNow, cx: &mut Context<Self>) {
+        if way == self.queue_send {
+            return;
+        }
+        self.queue_send = way;
         cx.notify();
     }
 

@@ -396,6 +396,10 @@ pub(super) const TEXT_SMOOTHING_WORDS: &str =
 pub(super) fn reduce_motion_about() -> &'static str {
     tr!("On changes tabs and panels at once")
 }
+/// What the row `Animation style` says under its title (`animation_style`): what the two words that are not Snappy do, in the page's one short sentence with no full stop. The row and the search's
+/// table share it. It is about the panes, the line round the pane in front and the list of tabs; Reduce motion is stronger.
+pub(super) const ANIMATION_STYLE_ABOUT: &str = tr_const!("Natural swings a little; Off moves panes and the list at once");
+pub(super) const ANIMATION_STYLE_WORDS: &str = "animation style snappy natural off bounce spring overshoot swing motion panes pane line border sidebar list tabs glide slide speed quick slow instant none";
 pub(super) const REDUCE_MOTION_WORDS: &str = "reduce motion animations animation animate tabs panels panes glide gliding slide hop fade movement less motion still instant off on automatic system accessibility";
 /// What the row `Diff colours` says under its title (`diff_colours`), one short line as the rows beside it have: what the two other choices are for. The page's row and the search's table
 /// share them, and the words are those a person who cannot tell a green from a red, or wants the marks louder, looks for them by.
@@ -549,6 +553,18 @@ impl SettingsView {
             &[(tr!("Automatic"), config::ReduceMotion::Auto), (tr!("On"), config::ReduceMotion::On), (tr!("Off"), config::ReduceMotion::Off)],
             config.reduce_motion,
             Pick::ReduceMotion,
+            cx,
+        );
+        // How the panes, the line round the pane in front and the list of tabs move (`animation_style`): quick and without a swing, a little slower with a slight swing, or not at all.
+        let animation_style = self.segments(
+            "animation-style",
+            &[
+                (tr!("Snappy"), config::AnimationStyle::Snappy),
+                (tr!("Natural"), config::AnimationStyle::Natural),
+                (tr!("Off"), config::AnimationStyle::Off),
+            ],
+            config.animation_style,
+            Pick::AnimationStyle,
             cx,
         );
         // The colours that an added line and a removed line are drawn in (`diff_colours`): the green and the red of the look, a pair that stays two colours without them, or marks that read further.
@@ -793,6 +809,8 @@ impl SettingsView {
             self.row(tr!("Tint with theme"), tr!(TINT_WITH_THEME_ABOUT), TINT_WITH_THEME_WORDS, tint_with_theme),
             // How much the window moves (`reduce_motion`, a key that only the file had): beside the other row that is for a person who finds the window hard on the eyes, after the rows that a script clicks.
             self.row(tr!("Reduce motion"), reduce_motion_about(), REDUCE_MOTION_WORDS, reduce_motion),
+            // How the panes, the line round the pane in front and the list of tabs move, under the row that says whether things move at all.
+            self.row(tr!("Animation style"), tr!(ANIMATION_STYLE_ABOUT), ANIMATION_STYLE_WORDS, animation_style),
             // What a line that was added and a line that was taken away are drawn in (`diff_colours`): beside the other rows for a person who has trouble with the window's colours, after the rows that a script clicks.
             self.row(tr!("Diff colours"), diff_colours_about(), DIFF_COLOURS_WORDS, diff_colours),
             // When the head of a pane is drawn (`pane_head`): after the rows that a script clicks without scrolling and before the import, as `Text contrast` stands.

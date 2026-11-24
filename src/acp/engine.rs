@@ -1836,6 +1836,7 @@ impl Engine {
                 }
             }
             chat::Input::SendNow { at, text } => self.send_now(at, &text, out),
+            chat::Input::SendNowStopping { at, text } => self.send_now_stopping(at, &text, out),
             chat::Input::Step { ask, to, chosen, text } => self.step_questions(ask, to, &chosen, text.as_deref(), out),
             chat::Input::OpenSession { session } => self.open_session(session, out),
             // omp's model window opened: the list is asked for again, and it comes back as the facts of the models (`omp_model_facts`).

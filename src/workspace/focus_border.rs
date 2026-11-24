@@ -1,8 +1,9 @@
 //! The line round the pane that has the keyboard, as the person chose it: its colour, its strength and whether it fades or glides from one pane to the
 //! next (item t3 of `build107_rex_p1a_panes_focus_and_fade`).
 //!
-//! Today's line is the pane's own border of `Theme::pane_focus`, one point, drawn in a tab that has more than one pane, and it moves at once. The three
-//! settings at their defaults keep exactly that and the pane's element is not touched. Any other choice is drawn as a sibling of the panes, over them, as the
+//! The line that was there before anything about it could be chosen is the pane's own border of `Theme::pane_focus`, one point, drawn in a tab that has more than one pane, and it moves at once. The choice
+//! `thin`, in the theme's colour, with no movement and all of its colour, keeps exactly that and the pane's element is not touched. Any other choice, and the two points that a window has when the file says nothing,
+//! is drawn as a sibling of the panes, over them, as the
 //! rings of `pane_ring` are: a stronger line takes no room from what the pane holds (the pane keeps its one point of border,
 //! in the colour of any pane that has not the keyboard), and a line that glides or fades may be on its way between two panes, which no border of one pane
 //! can be. Where motion is not wanted (`widgets::moves`) the line is at the new pane at once, whatever was chosen.
@@ -17,8 +18,8 @@
 //! pane while it is on its way goes on from where it is drawn, at the speed it has. The fade is the table's Fade spring, which only changes a strength.
 
 use super::*;
-use crate::config::{FocusBorderAnimation, FocusBorderColor, FocusBorderStrength};
 use crate::design::continuous::{Area, Radii, plan};
+use crate::config::{FocusBorderAnimation, FocusBorderColor, FocusBorderStrength, LINE_OPACITY_DEFAULT, line_opacity_of};
 use crate::design::skin::Skin;
 use gpui_kit::{Bounds, FillOptions, PathBuilder, PathStyle, Pixels, Point, canvas, linear_color_stop, linear_gradient, point};
 use crate::design::springs::{self, Glide};
@@ -33,13 +34,30 @@ fn fade_time() -> Duration {
 }
 
 /// What was chosen, read from the settings.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Look {
     pub(super) colour: FocusBorderColor,
     pub(super) strength: FocusBorderStrength,
     pub(super) animation: FocusBorderAnimation,
     /// The rim light (`focus_border_sheen`): the line goes from its colour to a lighter one across the pane.
     pub(super) sheen: bool,
+    /// Whether the line is drawn at all (`focus_border`).
+    pub(super) on: bool,
+    /// How much of its own colour it is drawn with, 0.1 to 1.0 (`focus_border_opacity`, read through `line_opacity_of`).
+    pub(super) opacity: f32,
+}
+
+impl Default for Look {
+    fn default() -> Look {
+        Look {
+            colour: FocusBorderColor::default(),
+            strength: FocusBorderStrength::default(),
+            animation: FocusBorderAnimation::default(),
+            sheen: false,
+            on: true,
+            opacity: LINE_OPACITY_DEFAULT,
+        }
+    }
 }
 
 impl Look {
@@ -49,12 +67,20 @@ impl Look {
             strength: config.focus_border_strength,
             animation: config.focus_border_animation,
             sheen: config.focus_border_sheen,
+            on: config.focus_border,
+            opacity: line_opacity_of(config.focus_border_opacity),
         }
     }
 
-    /// The line that has always been drawn: the pane's own, one point, in `pane_focus`, with no animation. Nothing here is drawn for it.
+    /// The one point line that was drawn before anything about it could be chosen: the pane's own border, in `pane_focus`, with no animation. Nothing here is drawn for it, and it is no longer
+    /// what a window has when the file says nothing (the line is two points then, drawn over the pane): it is what a person chooses with `thin` and the theme's own colour.
     pub(super) fn is_today(self) -> bool {
-        self == Look::default()
+        self.on
+            && !self.sheen
+            && self.opacity == LINE_OPACITY_DEFAULT
+            && self.colour == FocusBorderColor::Default
+            && self.strength == FocusBorderStrength::Thin
+            && self.animation == FocusBorderAnimation::None
     }
 }
 
@@ -114,7 +140,7 @@ impl Memory {
                     (zoom::rect_of(cue.glide.at(now)), glide)
                 });
                 let begun = carried
-                    .or_else(|| rect_of(&self.drawn, was).map(|there| (there, Glide::between(springs::SOFT, zoom::quad(there), to, now))));
+                    .or_else(|| rect_of(&self.drawn, was).map(|there| (there, Glide::between(springs::pane(), zoom::quad(there), to, now))));
                 if let Some((from_rect, glide)) = begun {
                     self.runs += 1;
                     self.cue = Some(Cue { to: focused, from: was, from_rect, glide, run: self.runs, at: now });
@@ -178,13 +204,19 @@ fn paint_rim(bounds: Bounds<Pixels>, width: f32, from: Hsla, to: Hsla, window: &
     }
 }
 
+/// The colour the line is drawn in: the person's colour with the opacity that was chosen, and then the part of it that a window that is not in front keeps (`strength`).
+fn line_colour(look: Look, theme: &Theme, strength: f32) -> Hsla {
+    theme.focus_line(look.colour).opacity(strength * look.opacity)
+}
+
 /// The elements that draw the line over the panes: the line at the pane that has the keyboard, and, while a fade is on its way, the one that goes out at
 /// the pane that had it. `panes` are where the panes are drawn now, `cue` is what `Memory::look` said.
 pub(super) fn elements(look: Look, focused: PaneId, panes: &[(PaneId, Rect)], cue: Option<Cue>, theme: &Theme, strength: f32) -> Vec<gpui_kit::AnyElement> {
     // `strength` is how much of the line's own colour is drawn: all of it, or the part that a window that is not in front keeps (`pane_fade::AWAY_LINE`).
     let base = theme.focus_line(look.colour);
-    let colour = base.opacity(strength);
-    let rim = look.sheen.then(|| rim_of(base).opacity(strength));
+    let colour = line_colour(look, theme, strength);
+    // The far end of the rim has the transparency of the line's own colour, the opacity of the line (`focus_border_opacity`) included.
+    let rim = look.sheen.then(|| rim_of(base).opacity(strength * look.opacity));
     let width = look.strength.width();
     let rect_of = |id: PaneId| panes.iter().find(|(pane, _)| *pane == id).map(|(_, rect)| *rect);
     let Some(rect) = rect_of(focused) else {
@@ -192,7 +224,7 @@ pub(super) fn elements(look: Look, focused: PaneId, panes: &[(PaneId, Rect)], cu
     };
     let named = |line: gpui_kit::Div| probe::named(line, || "pane-focus-line".into());
     // Where motion is not wanted the line is at the new pane at once, and nothing of the old one is drawn.
-    let moves = widgets::moves();
+    let moves = springs::chrome_moves();
     let cue = cue.filter(|_| moves);
     let mut drawn = Vec::with_capacity(2);
     match (look.animation, cue) {
@@ -241,7 +273,7 @@ impl Workspace {
         let look = Look::of(&self.config);
         let tab = self.tabs[self.active].id;
         let cue = self.focus_edge.look(tab, focused, panes, widgets::now());
-        if look.is_today() || panes.len() < 2 {
+        if !look.on || look.is_today() || panes.len() < 2 {
             return Vec::new();
         }
         elements(look, focused, panes, cue, &self.theme, self.fades.line_strength())
@@ -260,17 +292,44 @@ mod tests {
         [(1, Rect::new(0.0, 0.0, 400.0, 300.0)), (2, Rect::new(408.0, 0.0, 400.0, 300.0))]
     }
 
+    // DELETED the pin of the look at the defaults (`the_look_at_the_defaults_is_the_line_that_was_always_there`): it fixed the look, the defaults are no longer the one point line of before, and no new
+    // pin says what they are. What stays is the logic of `is_today`: only the one point line in the theme's colour with no movement leaves the drawing to the pane's own border.
     #[test]
-    fn the_look_at_the_defaults_is_the_line_that_was_always_there() {
-        let config = Config::default();
-        assert!(Look::of(&config).is_today());
+    fn the_one_point_line_that_was_there_before_is_the_only_look_that_leaves_the_drawing_to_the_panes_own_border() {
+        let defaults = Look::of(&Config::default());
+        assert_eq!(defaults, Look::default(), "a window that is told nothing and one that is not read from a file are one look");
+        assert!(Look { strength: FocusBorderStrength::Thin, ..defaults }.is_today(), "thin, in the theme's colour, with no movement, is the one point line of before");
         for changed in [
-            Config { focus_border_color: FocusBorderColor::Accent, ..Config::default() },
-            Config { focus_border_strength: FocusBorderStrength::Normal, ..Config::default() },
-            Config { focus_border_animation: FocusBorderAnimation::Fade, ..Config::default() },
+            Config { focus_border_color: FocusBorderColor::Accent, focus_border_strength: FocusBorderStrength::Thin, ..Config::default() },
+            Config { focus_border_strength: FocusBorderStrength::Strong, ..Config::default() },
+            Config { focus_border_strength: FocusBorderStrength::Thin, focus_border_animation: FocusBorderAnimation::Fade, ..Config::default() },
         ] {
             assert!(!Look::of(&changed).is_today());
         }
+    }
+
+    #[test]
+    fn a_line_that_is_off_or_drawn_with_less_of_its_colour_is_not_the_line_that_was_always_there() {
+        // The one point thickness is chosen in each, so that it is the switch or the opacity alone that makes the line another.
+        let thin = Config { focus_border_strength: FocusBorderStrength::Thin, ..Config::default() };
+        assert!(Look::of(&thin).is_today());
+        for changed in [Config { focus_border: false, ..thin.clone() }, Config { focus_border_opacity: 0.5, ..thin.clone() }] {
+            assert!(!Look::of(&changed).is_today(), "{changed:?}: the pane's own border is the line only when nothing about it was chosen");
+        }
+        let held = |said: f32| Look::of(&Config { focus_border_opacity: said, ..Config::default() }).opacity;
+        assert_eq!((held(5.0), held(0.0), held(-3.0), held(f32::NAN), held(f32::INFINITY)), (1.0, 0.1, 0.1, 1.0, 1.0), "held to the range, and a number that is none is all of the colour");
+    }
+
+    #[test]
+    fn the_line_is_drawn_with_the_opacity_that_was_chosen_of_its_colour_and_of_the_part_that_a_window_in_the_back_keeps() {
+        use crate::theme::{Appearance, Theme};
+        let theme = Theme::new(Appearance::Dark);
+        let (full, half) = (Look::default(), Look { opacity: 0.5, ..Look::default() });
+        let own = theme.focus_line(full.colour);
+        assert_eq!(line_colour(full, &theme, 1.0), own, "all of it at full opacity and in a window in front");
+        assert!((line_colour(half, &theme, 1.0).a - own.a * 0.5).abs() < 1e-6, "half of it at half opacity");
+        assert!((line_colour(half, &theme, 0.5).a - own.a * 0.25).abs() < 1e-6, "and the two cuts are one on the other");
+        assert_eq!((line_colour(half, &theme, 1.0).h, line_colour(half, &theme, 1.0).s, line_colour(half, &theme, 1.0).l), (own.h, own.s, own.l), "the colour is the same, only less of it");
     }
 
     #[test]

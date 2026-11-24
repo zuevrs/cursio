@@ -2017,6 +2017,11 @@ impl Shell {
             self.put_the_app_kind(cx);
             self.take_the_keyboard_back(window, cx);
         }
+        // The artwork of the Dock icon (`app_icon_art`) is put at once, and only when the file moved it.
+        #[cfg(target_os = "macos")]
+        if !self.scripted && new.app_icon_art != old.app_icon_art {
+            crate::dock_icon::choose(new.app_icon_art);
+        }
         // The window's own keys are bound again as the file now says them (the Keyboard page, or a hand in the file), and the menu bar and the
         // palette read them anew. Nothing else about the window waits for a restart.
         if new.keys != old.keys {
@@ -2269,6 +2274,8 @@ impl Shell {
             self.register_shortcuts();
             // The Dock's icon is the light one or the dark one, as the Mac is.
             crate::dock_icon::follow_appearance();
+            // The artwork that the file asks for goes over it (`app_icon_art`; Automatic is what the line above did).
+            crate::dock_icon::choose(self.config.app_icon_art);
             // A window that moves between two looks of its own follows the Mac's light and dark (`theme_light`, `theme_dark`).
             crate::system_look::watch();
             // Finder's Open in Cursio is answered by the app (`services.rs`).

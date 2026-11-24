@@ -522,7 +522,7 @@ pub fn settle(time: f32) -> f32 {
 /// moves with the list's edge, so that however the list is brought, the list in the layout, the panes that give way to it, the head's corner room, the drawer and the panel that crosses to
 /// the other edge are at the same share of their way at every moment. It is 0 at the start and 1 at the end.
 pub fn list_way(done: f32) -> f32 {
-    crate::design::motion::SIDEBAR.curve.at(done)
+    crate::design::springs::way(done, |done| crate::design::motion::SIDEBAR.curve.at(done))
 }
 
 /// The time of what moves with the tab list's edge: the list in the layout, the panes that give way to it, the drawer, the panel that crosses (`design::motion::SIDEBAR`, 300 ms).

@@ -664,3 +664,13 @@ mod command_line_windows;
 
 // The row of an automation: the mark of the agent that it starts and the small chart of its last runs (b3714).
 mod schedule_runs;
+// The row `Send now on a waiting message` of the Agents page, behind More: a pill of two words that picks `queue_send_now`, and the fold that opens when it is not as it starts.
+mod queue_send_now_row;
+// What a screen reader is told of the choices of the Settings: the cards of the theme and of the tabs and the rows of an open list say their words and whether each is the chosen one.
+mod spoken_choices;
+// The rows `Highlight the pane in front` and `Opacity of the line` of the Terminal page: the switch and the stepper of tenths pick their keys, the dump says them, and the search finds them.
+mod focus_line_rows;
+// The row `Animation style` of Appearance, right after `Reduce motion`: Snappy, Natural and Off pick `animation_style`, the dump says it, and the search finds the row.
+mod animation_style_row;
+// The row `App icon artwork` of General, right after `Show app icon`: Automatic, Light and Dark pick `app_icon_art`, the dump says it, the search finds it, and a Windows page has none.
+mod app_icon_art_row;

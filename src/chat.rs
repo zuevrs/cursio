@@ -1244,6 +1244,10 @@ pub enum Input {
     /// `Sign in at the terminal` was pressed while the agent signed itself in (`Event::SignInByAgent`): the attempt in the browser is given up and the card's own line is run at the
     /// terminal of this pane, as `Sign in` runs it for an agent whose page ends in a code. An agent whose card has no such line ignores it, and so does a Thread that is not signing in.
     SignInAtTerminal,
+    /// "Send now" that stops the turn (`queue_send_now = "interrupt"`): as `SendNow`, with the one difference that an agent that could take the message into the turn is not
+    /// asked to, so the turn that goes on is asked to stop for it and the message goes first, as a turn of its own, whichever agent it is. A program that does not know this
+    /// word does nothing with it.
+    SendNowStopping { at: usize, text: String },
 }
 
 /// An event as it is written on the screen, where only a window that knows of
@@ -4773,6 +4777,7 @@ mod tests {
             Input::Attach { ask: 3, files: vec!["/p/a b.txt".into(), "/p/\u{e9}.png".into()] },
             Input::Attach { ask: 3, files: vec![] },
             Input::OpenLater { ask: 7 },
+            Input::SendNowStopping { at: 1, text: "go first".into() },
         ] {
             let written = input_command(&input);
             let json = written.strip_prefix("\x1b]7701;").and_then(|rest| rest.strip_suffix('\x07')).unwrap();

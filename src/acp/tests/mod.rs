@@ -1042,3 +1042,5 @@ mod account_limits;
 mod dsh_replay_size;
 // A to-do with no words does not take the list of the others with it, and the time of a subagent that rounds up to sixty seconds is a minute.
 mod todo_list_and_minute;
+// `Send now` that stops the turn (`Input::SendNowStopping`, the choice `interrupt` of `queue_send_now`): no agent is steered by it, every agent is asked to stop.
+mod send_now_stopping;

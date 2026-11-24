@@ -217,11 +217,12 @@ fn enter_and_space_say_the_lit_line_now_and_the_others_stay_as_they_are(cx: &mut
     press(cx, handle, "up");
     forget_told();
     let after = press(cx, handle, "enter");
-    assert_eq!(said_so(), [Input::SendNow { at: 0, text: "one".into() }], "the first line is asked to go first");
+    // MENDED to the new fact: the settings say nothing, which is `interrupt`, so the press stops the turn (`SendNowStopping`) where it used to be the plain `SendNow`.
+    assert_eq!(said_so(), [Input::SendNowStopping { at: 0, text: "one".into() }], "the first line is asked to go first");
     assert_eq!(waiting(cx, &terminal), ["one", "two", "three"], "the window moves nothing itself: the program says what changed");
     assert_eq!(lit(&after), Some(0), "the keyboard stays on the line until the program has taken it");
     forget_told();
     press(cx, handle, "down");
     press(cx, handle, "space");
-    assert_eq!(said_so(), [Input::SendNow { at: 1, text: "two".into() }], "Space does what Enter does");
+    assert_eq!(said_so(), [Input::SendNowStopping { at: 1, text: "two".into() }], "Space does what Enter does");
 }
