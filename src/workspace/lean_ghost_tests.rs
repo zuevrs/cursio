@@ -36,7 +36,12 @@ fn pointer_after(cx: &mut TestAppContext, handle: AnyWindowHandle, ms: u64, (x, 
 
 /// The angles that the plate was painted at, oldest first.
 fn plates(painted: &[Painted]) -> Vec<f32> {
-    painted.iter().filter_map(|piece| if let Painted::Plate { degrees } = piece { Some(*degrees) } else { None }).collect()
+    painted.iter().filter_map(|piece| if let Painted::Plate { degrees, .. } = piece { Some(*degrees) } else { None }).collect()
+}
+
+/// The box that the last plate in `painted` filled.
+fn plate_box(painted: &[Painted]) -> Option<[f32; 4]> {
+    painted.iter().rev().find_map(|piece| if let Painted::Plate { bounds, .. } = piece { Some(*bounds) } else { None })
 }
 
 /// The box of what is carried, whose probe name starts with `prefix`, in a frame drawn as a picture that is kept still: no motion in it, whatever the window is showing.
@@ -234,5 +239,25 @@ fn the_card_takes_the_same_box_whether_it_leans_or_not(cx: &mut TestAppContext) 
     assert!(plates(&lean::painted()).is_empty(), "a picture that is kept still has no lean");
     for (tilted, flat) in leaning.iter().zip(plain) {
         assert!((tilted - flat).abs() <= 0.5, "a lean paints turned and lays out where it did: {leaning:?} against {plain:?}");
+    }
+}
+
+#[gpui_kit::test]
+fn the_plate_of_a_leaning_pill_and_of_a_leaning_card_fills_the_box_that_each_takes(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    // The plate is painted over the box of what is carried, whatever the lean: it is the thing that is turned, and the box that the window reads is where it was laid out.
+    for (prefix, pill) in [("side-ghost-", true), ("tab-ghost", false)] {
+        let (_guard, handle) =
+            if pill { carried(cx, Says { words: Some("Add under the Manager".into()), refuses: false }) } else { carried_card(cx, false) };
+        pointer_after(cx, handle, 0, (4.0, 200.0));
+        for frame in 1..=20u32 {
+            pointer_after(cx, handle, 16, (4.0, 200.0 + 10.0 * frame as f32));
+        }
+        let _ = lean::painted();
+        let taken = spots(cx, handle, prefix).values().next().copied().expect("what is carried is drawn");
+        let filled = plate_box(&lean::painted()).expect("what is carried leans, and its plate is painted");
+        for (plate, laid) in filled.iter().zip(taken) {
+            assert!((plate - laid).abs() <= 0.5, "{prefix}: the plate fills the box that is laid out: {filled:?} against {taken:?}");
+        }
     }
 }
