@@ -113,8 +113,13 @@ fn the_folder_that_is_picked_is_gone_to_by_a_cd_that_the_pane_is_given_and_runs(
     teach(cx, &workspace, &place);
     press(cx, handle, "cmd-shift-g");
     press(cx, handle, "enter");
-    let quoted = crate::view::shell_quote(&place.plain.to_string_lossy()).expect("a name with no control character");
-    assert_eq!(sent_to(cx, &workspace, 1), format!("\u{15}cd {quoted}\r").into_bytes(), "the line is cleared, `cd` into the folder is typed whole and quoted, and it is run");
+    // The line that takes a shell into the folder is of the shell's own kind (`os_shell::typed_form`): `cd` and the name quoted for a Unix shell, `Set-Location -LiteralPath` for the PowerShell that a pane has on Windows.
+    let line = if cfg!(windows) {
+        super::go_to_directory::cd_command(&place.plain).expect("a name with no control character")
+    } else {
+        format!("cd {}", crate::view::shell_quote(&place.plain.to_string_lossy()).expect("a name with no control character"))
+    };
+    assert_eq!(sent_to(cx, &workspace, 1), format!("\u{15}{line}\r").into_bytes(), "the line is cleared, the line that goes into the folder is typed whole and quoted, and it is run");
     assert!(sent_to(cx, &workspace, 2).is_empty(), "the other pane was sent nothing");
     assert!(!palette_is_open(cx, &workspace), "the list is put away by the pick");
 }
