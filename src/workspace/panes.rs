@@ -316,6 +316,8 @@ impl Workspace {
             zen: None,
             #[cfg(test)]
             agent: None,
+            #[cfg(test)]
+            moved: Vec::new(),
         }
     }
 

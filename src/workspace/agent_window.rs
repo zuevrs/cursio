@@ -2,20 +2,27 @@
 //!
 //! The window that has the agent in a tab can give it up: the agent leaves the tab (the tab goes with it when it was the tab's only pane) and shows in a second window
 //! of this process, a Thread or a terminal as it was. It MOVES: the agent's program, its session and its connection are the same, one place holds it at a time, and there
-//! is never a second view of one session. Closing the second window puts the agent back as a tab of the window it came from.
+//! is never a second view of one session. Closing the second window puts the agent back as a tab of the window it came from, at the place its tab stood.
 //!
 //! The second window is a `Workspace` of its own on the SAME connection to the session server (`Session` is a handle that clones), so it starts no server and
 //! reads no layout. It differs from the first window in what it does not do, each of which is a way the first one touches what a second must leave alone:
 //!
 //! - it does not write the layout file: `persist` is false for it (`Workspace::build`), which is what both writers of `state.json` ask (`touch` through `save_soon`, and
 //!   `save_now` at a quit or a close, each through `layout_to_save`) and what makes it keep no closed tabs. The layout file is the first window's, and it saves the agent that
-//!   is out in a window of its own as the tab it was;
+//!   is out in a window of its own as the tab it was (`tabs_with_moved`), so that a quit takes it home with the others;
 //! - it does not restore the panes the server kept (`Workspace::restore` would put every pane of the server in it as a tab), and it does not listen to the server's news
-//!   (`Session::news` has one listener, and it is the first window's); it looks for quiet agents itself (`start_looking_for_quiet`);
+//!   (`Session::news` has one listener, and it is the first window's: the news of the agent's pane is told on to this window, `tell_agent_window`); it looks for quiet
+//!   agents itself (`start_looking_for_quiet`);
 //! - it has no list of tabs, no project chip, no Sessions panel and no panel beside the pane: it is in Zen mode for good (`Zen::locked`), so the window is the pane and its head;
+//! - it has a list of the computers of its own, so that what it says of how many panes ask for a look (`report_attention`) is not written over what the first window said; the
+//!   first window counts the agent that is out when it says its own;
 //! - it opens no `window.sock` (the door of the command line is opened once, in `app::run`) and starts no rail, hotkey or voice, which are the shell's, once for the process;
 //! - what only the shell does (the settings, the notices, the inbox, a quit) is asked of the first window, through the workspace the agent came from (`Home`): an event
 //!   that the agent's window cannot answer is told again by that workspace, which the shell hears.
+//!
+//! What a pane carries from one window to the other is the program's own entity (`Terminal`, the same in both), the names and the mark the pane had, and the name of its tab.
+//! The views are made again by the window that takes the agent: the words in the Thread's field and the place it is read at go by the stores that the Thread already keeps them
+//! in (`draft_save_now`, `reading_place`), and what waits for an answer is in the program's own log, which the new Thread reads.
 
 #[cfg(test)]
 use super::*;
@@ -38,18 +45,62 @@ pub(crate) fn is_agent(window: WindowId, cx: &App) -> bool {
     cx.try_global::<AgentWindows>().is_some_and(|open| open.0.contains(&window))
 }
 
-// Everything below has no caller outside the tests until the line `Move to window` of a row's menu and of the palette exists.
+// What the places that must know of an agent in a window of its own ask has no answer but "none" until the line `Move to window` of a row's menu and of the palette exists:
+// nothing is taken out before it, and the code that does it is built for the tests only.
+#[cfg(not(test))]
+mod none_yet {
+    use super::super::*;
+
+    impl Workspace {
+        pub(in crate::workspace) fn has_moved_agents(&self) -> bool {
+            false
+        }
+
+        pub(in crate::workspace) fn tabs_with_moved(&self, tabs: Vec<TabState>, active: usize, _cx: &gpui_kit::App) -> (Vec<TabState>, usize) {
+            (tabs, active)
+        }
+
+        pub(in crate::workspace) fn tell_agent_window(&mut self, _news: &News, _cx: &mut Context<Self>) -> bool {
+            false
+        }
+
+        pub(in crate::workspace) fn raise_agent_window(&self, _pane: PaneId, _cx: &mut Context<Self>) -> bool {
+            false
+        }
+
+        pub(in crate::workspace) fn moved_holder_of_session(&self, _session: &str, _cx: &gpui_kit::App) -> Option<crate::chat_states::Holder> {
+            None
+        }
+
+        pub(in crate::workspace) fn moved_attention(&self, _cx: &gpui_kit::App) -> usize {
+            0
+        }
+    }
+}
+
 #[cfg(test)]
-pub(in crate::workspace) use held::{Carried, Home, open_agent_window};
+pub(in crate::workspace) use held::{Carried, Home, Seat, open_agent_window};
 
 #[cfg(test)]
 mod held {
     use super::*;
+    use crate::chat_ui::reading_place;
     use gpui_kit::{AnyWindowHandle, Bounds, Pixels, WeakEntity, WindowBounds};
+
+    /// Where an agent that was taken out of a window is now, and where its tab stood: what the layout file saves it by, and what brings it back.
+    pub(in crate::workspace) struct Seat {
+        /// The agent's pane.
+        pub(in crate::workspace) pane: PaneId,
+        /// Where its tab stood among the tabs, for the way back and for the layout file.
+        pub(in crate::workspace) at: usize,
+        /// The window it is in, and the workspace of that window.
+        pub(in crate::workspace) window: AnyWindowHandle,
+        pub(in crate::workspace) workspace: WeakEntity<Workspace>,
+    }
 
     /// What the window of an agent knows of the window the agent came from.
     pub(in crate::workspace) struct Home {
-        /// The workspace of that window: it tells again what the shell is to hear.
+        /// The workspace of that window: it tells again what the shell is to hear, and takes the agent back.
         pub(in crate::workspace) workspace: WeakEntity<Workspace>,
         pub(in crate::workspace) window: AnyWindowHandle,
     }
@@ -67,9 +118,10 @@ mod held {
         project: Option<Found>,
         page: bool,
         picture_told: bool,
-        /// What the tab it was in was called, and the project it was kept with.
+        /// What the tab it was in was called, the project it was kept with, and whether it was pinned.
         tab_name: Option<String>,
         kept_with: Option<PathBuf>,
+        pinned: bool,
     }
 
     impl Carried {
@@ -87,6 +139,25 @@ mod held {
                 picture_told: false,
                 tab_name: None,
                 kept_with: None,
+                pinned: false,
+            }
+        }
+
+        /// The pane that a window lets go of, with what its tab said of it.
+        fn from_pane(id: PaneId, pane: Pane, tab_name: Option<String>, kept_with: Option<PathBuf>, pinned: bool) -> Carried {
+            Carried {
+                id,
+                terminal: pane.terminal,
+                chat_shown: pane.chat_shown,
+                own_name: pane.own_name,
+                given_name: pane.given_name,
+                mark: pane.mark,
+                project: pane.project,
+                page: pane.page,
+                picture_told: pane.picture_told,
+                tab_name,
+                kept_with,
+                pinned,
             }
         }
     }
@@ -97,7 +168,8 @@ mod held {
         pub(in crate::workspace) config: Config,
         pub(in crate::workspace) session: Session,
         pub(in crate::workspace) machine: Option<String>,
-        pub(in crate::workspace) machines: Entity<Machines>,
+        /// The name of this Mac in the list of the computers that the new window has to itself.
+        pub(in crate::workspace) this_mac: String,
         pub(in crate::workspace) font_size: f32,
         pub(in crate::workspace) bounds: Bounds<Pixels>,
         pub(in crate::workspace) home: Home,
@@ -110,32 +182,46 @@ mod held {
     /// first window can do asked of it.
     pub(in crate::workspace) struct AgentWindow {
         workspace: Entity<Workspace>,
+        /// The agent's pane.
+        pane: PaneId,
+        /// Whether the agent was given back or is gone, so that a window that goes after says nothing more of it.
+        settled: bool,
+        /// How many panes of this window asked for a look when the window it came from was last told.
+        told_attention: usize,
         _events: Subscription,
+        _attention: Subscription,
     }
 
     /// Opens the window of an agent: a second window of this process, dressed as the first is (`app::window_options`), with a workspace of its own that holds `carried` and
-    /// nothing else. Where the system will not make a window, nothing is changed and the agent stays where it is.
-    pub(in crate::workspace) fn open_agent_window(setup: Setup, carried: Carried, cx: &mut App) -> Option<(AnyWindowHandle, Entity<Workspace>)> {
-        let Setup { scheme, config, session, machine, machines, font_size, bounds, home } = setup;
+    /// nothing else. Where the system will not make a window nothing is changed: the agent is given back, to stay where it was.
+    pub(in crate::workspace) fn open_agent_window(setup: Setup, carried: Carried, cx: &mut App) -> Result<(AnyWindowHandle, Entity<Workspace>), Box<Carried>> {
+        let Setup { scheme, config, session, machine, this_mac, font_size, bounds, home } = setup;
         let options = crate::app::window_options(&config, WindowBounds::Windowed(bounds), None, true, true);
         let look = crate::theme::Theme::from_scheme(scheme);
         let behind = crate::backdrop::chosen(config.interface_style);
-        let mut made = None;
+        let machines = cx.new(|_| Machines::new(this_mac, Vec::new()));
+        let (id, terminal) = (carried.id, carried.terminal.clone());
+        let (mut waiting, mut made) = (Some(carried), None);
         let opened = crate::theme::open_window(options, cx, |window, cx| {
             #[cfg(target_os = "macos")]
             crate::macos::prepare_window(window, scheme.family, look.tint);
             #[cfg(windows)]
             crate::backdrop::wear(window, behind, scheme.family == Appearance::Dark, look.tint);
             let _ = (&look, &behind);
+            let carried = waiting.take().expect("the window is built once");
             let workspace = cx.new(|cx| Workspace::for_agent_window(scheme, config, session, machine, machines, font_size, home, window, cx));
             workspace.update(cx, |workspace, cx| {
                 workspace.receive_pane(carried, None, window, cx);
             });
             made = Some(workspace.clone());
-            cx.new(|cx| AgentWindow::new(workspace, window, cx))
+            cx.new(|cx| AgentWindow::new(workspace, id, window, cx))
         });
-        let (handle, _) = opened.ok()?;
-        Some((handle, made?))
+        match (opened, made) {
+            (Ok((handle, _)), Some(workspace)) => Ok((handle, workspace)),
+            // The system made no window: what was to go in it is given back, and it is the same program that the person had (its names and its mark are what a window that was
+            // built and did not open would have had to lose).
+            _ => Err(Box::new(waiting.unwrap_or_else(|| Carried::of(id, terminal)))),
+        }
     }
 
     impl Workspace {
@@ -171,7 +257,7 @@ mod held {
                 config: self.config.clone(),
                 session: self.session.clone(),
                 machine: self.machine.clone(),
-                machines: self.machines.clone(),
+                this_mac: self.machines.read(cx).chips[0].name.to_string(),
                 font_size: self.font_size,
                 bounds,
                 home: Home { workspace: cx.entity().downgrade(), window: window.window_handle() },
@@ -182,7 +268,7 @@ mod held {
         /// program is the one the pane had: its views are made here, over the same terminal, and the Thread is made as it is for a pane that came from the server (`chat_changed`),
         /// which is where it takes its draft and its place back.
         pub(in crate::workspace) fn receive_pane(&mut self, carried: Carried, at: Option<usize>, window: &mut Window, cx: &mut Context<Self>) -> PaneId {
-            let Carried { id, terminal, chat_shown, own_name, given_name, mark, project, page, picture_told, tab_name, kept_with } = carried;
+            let Carried { id, terminal, chat_shown, own_name, given_name, mark, project, page, picture_told, tab_name, kept_with, pinned } = carried;
             self.add_pane(id, terminal, window, cx);
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat_shown = chat_shown;
@@ -197,7 +283,7 @@ mod held {
             let tab = self.next_tab;
             self.next_tab += 1;
             let place = at.map_or(self.tabs.len(), |at| at.min(self.tabs.len()));
-            self.tabs.insert(place, Tab { id: tab, root: Node::Leaf(id), focused: id, name: tab_name, kept_with, pinned: false, zoomed: None });
+            self.tabs.insert(place, Tab { id: tab, root: Node::Leaf(id), focused: id, name: tab_name, kept_with, pinned, zoomed: None });
             self.active = place;
             self.scroll_to_tab(place);
             self.focus_current(window, cx);
@@ -205,25 +291,273 @@ mod held {
             cx.notify();
             id
         }
+
+        /// Takes the agent in pane `id` out of this window into a window of its own, and says whether it is in one afterwards: an agent that is out already is not taken out again, its
+        /// window is brought to the front (one place holds a session). The agent's tab goes with it where it was the tab's only pane, and the tab that comes to the front is the one that
+        /// closing it would bring.
+        pub(in crate::workspace) fn move_pane_to_window(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) -> bool {
+            if self.raise_agent_window(id, cx) {
+                return true;
+            }
+            // A page is no agent, and has no program to move.
+            if !self.panes.get(&id).is_some_and(|pane| pane.browser.is_none()) {
+                return false;
+            }
+            let setup = self.agent_setup(window, cx);
+            let Some((carried, at)) = self.release_pane(id, window, cx) else {
+                return false;
+            };
+            match open_agent_window(setup, carried, cx) {
+                Ok((handle, workspace)) => {
+                    self.moved.push(Seat { pane: id, at, window: handle, workspace: workspace.downgrade() });
+                    // The last tab that leaves is the last tab that closes, to the shell: it decides what a window with none shows.
+                    if self.tabs.is_empty() {
+                        cx.emit(WorkspaceEvent::Emptied);
+                    }
+                    self.touch(cx);
+                    cx.notify();
+                    true
+                }
+                Err(carried) => {
+                    // The system would not make a window: the agent is where it was.
+                    self.receive_pane(*carried, Some(at), window, cx);
+                    self.say_here(tr!("Cursio could not open a window for this agent").to_string(), true, cx);
+                    false
+                }
+            }
+        }
+
+        /// Lets go of the pane `id` without ending its program, and gives what the pane carries with the place its tab had. The tab goes with it where it was the tab's only pane, and
+        /// the tab that comes to the front is chosen as when a tab is closed by hand; a pane that stands beside others leaves the others as closing it would, and one that floats
+        /// gives the keyboard back to the pane it floated over. It is not the closing of a tab: nothing is put in the list of the tabs that were closed, the program is not asked to
+        /// end, and what the pane has on disk (the words in its field, the folder made for a Thread that said nothing) stays.
+        pub(in crate::workspace) fn release_pane(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) -> Option<(Carried, usize)> {
+            let ix = self.tabs.iter().position(|tab| self.float.holds(tab, id))?;
+            if !self.panes.contains_key(&id) {
+                return None;
+            }
+            self.keep_thread_for_the_move(id, cx);
+            let tab_id = self.tabs[ix].id;
+            let (tab_name, kept_with, pinned) = (self.tabs[ix].name.clone(), self.tabs[ix].kept_with.clone(), self.tabs[ix].pinned);
+            if let Some(float) = self.float.get(tab_id, id).copied() {
+                let tab = &self.tabs[ix];
+                let owner = layout::keep_zoom(tab.zoomed, &tab.root).unwrap_or_else(|| self.float.owner(tab, &float));
+                self.float.take(tab_id, id);
+                if self.tabs[ix].focused == id {
+                    self.tabs[ix].focused = owner;
+                }
+            } else {
+                self.dock_beside_last(ix, id);
+                let order = self.tabs[ix].root.leaves();
+                let position = order.iter().position(|pane| *pane == id).unwrap_or(0);
+                let root = std::mem::replace(&mut self.tabs[ix].root, Node::Leaf(id));
+                match root.remove(id) {
+                    Some(rest) => {
+                        let tab = &mut self.tabs[ix];
+                        tab.root = rest;
+                        tab.zoomed = layout::keep_zoom(tab.zoomed, &tab.root);
+                        if tab.focused == id {
+                            let remaining = tab.root.leaves();
+                            tab.focused = order
+                                .iter()
+                                .skip(position + 1)
+                                .chain(order.iter().take(position).rev())
+                                .copied()
+                                .find(|pane| remaining.contains(pane))
+                                .unwrap_or(remaining[0]);
+                        }
+                    }
+                    None => {
+                        // The only pane of a tab is the tab: it goes, and the tab in front gives way to the tab the person came to it from, as when the tab's x is pressed.
+                        let back_to = if ix == self.active { self.tab_to_return_to(ix) } else { None };
+                        let removed = self.tabs.remove(ix);
+                        self.goto.forget_tab(removed.id);
+                        self.forget_gone_chosen();
+                        self.float.forget_tab(removed.id);
+                        if !self.tabs.is_empty() {
+                            if let Some(at) = back_to.and_then(|back| self.tabs.iter().position(|tab| tab.id == back)) {
+                                self.go_back_to(at);
+                            } else if ix < self.active || self.active >= self.tabs.len() {
+                                self.active = self.active.saturating_sub(1).min(self.tabs.len() - 1);
+                            }
+                            self.keep_to_scope(ix);
+                        }
+                    }
+                }
+            }
+            let pane = self.panes.remove(&id)?;
+            let carried = Carried::from_pane(id, pane, tab_name, kept_with, pinned);
+            if !self.tabs.is_empty() {
+                self.focus_current(window, cx);
+            }
+            self.touch(cx);
+            cx.notify();
+            Some((carried, ix))
+        }
+
+        /// What the Thread of pane `id` keeps for the Thread that takes the agent up in another window: the words in its field are written where a Thread looks for them (by its
+        /// session and by the number of its pane), and the place it is read at is kept by its session.
+        fn keep_thread_for_the_move(&self, id: PaneId, cx: &App) {
+            let Some(pane) = self.panes.get(&id) else { return };
+            let Some(chat) = pane.chat.as_ref() else { return };
+            chat.read(cx).draft_save_now(cx);
+            let terminal = pane.terminal.read(cx);
+            if let Some(session) = terminal.chat().and_then(|log| log.session.clone()) {
+                reading_place::keep_for(&session, chat.read(cx).reading_place(cx), terminal.chat());
+            }
+        }
+
+        /// The agent that was out in a window of its own comes back as a tab, at the place its tab stood.
+        pub(in crate::workspace) fn take_back(&mut self, carried: Carried, window: &mut Window, cx: &mut Context<Self>) {
+            let at = self.moved.iter().position(|seat| seat.pane == carried.id).map(|ix| self.moved.remove(ix).at);
+            self.receive_pane(carried, at, window, cx);
+        }
+
+        /// The agent in pane `id` is not in a window of its own any more, and is nowhere (its program ended): its place in the layout is let go of.
+        fn forget_seat(&mut self, id: PaneId, cx: &mut Context<Self>) {
+            self.moved.retain(|seat| seat.pane != id);
+            self.touch(cx);
+            cx.notify();
+        }
+
+        pub(in crate::workspace) fn has_moved_agents(&self) -> bool {
+            !self.moved.is_empty()
+        }
+
+        /// The tabs of the layout as they are saved, with each agent that is out in a window of its own put back as the tab it was, at the place its tab stood: the layout file of the
+        /// window is where a restart finds them, and the agent that was out comes back with the others. `active` follows its tab where a tab is put in before it.
+        pub(in crate::workspace) fn tabs_with_moved(&self, mut tabs: Vec<TabState>, mut active: usize, cx: &gpui_kit::App) -> (Vec<TabState>, usize) {
+            let mut seats: Vec<&Seat> = self.moved.iter().collect();
+            seats.sort_by_key(|seat| seat.at);
+            for seat in seats {
+                let Some(tab) = seat.workspace.upgrade().and_then(|workspace| workspace.read(cx).state(cx).tabs.into_iter().next()) else {
+                    continue;
+                };
+                let had = tabs.len();
+                let place = seat.at.min(had);
+                tabs.insert(place, tab);
+                if had > 0 && place <= active {
+                    active += 1;
+                }
+            }
+            (tabs, active)
+        }
+
+        /// Brings the window that holds the agent in pane `id` to the front, and says whether there is one.
+        pub(in crate::workspace) fn raise_agent_window(&self, id: PaneId, cx: &mut Context<Self>) -> bool {
+            let Some(seat) = self.moved.iter().find(|seat| seat.pane == id) else {
+                return false;
+            };
+            let _ = seat.window.update(cx, |_, window, _| window.activate_window());
+            true
+        }
+
+        /// The news of a pane that is in a window of its own is for that window, which has the pane: told there, and no longer this window's. Whether it was.
+        pub(in crate::workspace) fn tell_agent_window(&mut self, news: &News, cx: &mut Context<Self>) -> bool {
+            let pane = match news {
+                News::Appeared(info) => info.id,
+                News::Named { pane, .. } | News::Manager { pane, .. } | News::TurnHold { pane, .. } | News::PluginCompose { pane, .. } => *pane,
+                News::Gone(pane) | News::Refused(pane) | News::Feed(pane) | News::Parent(pane) | News::Closed(pane) | News::WakeMode(pane) => *pane,
+                News::BackFailed { manager, .. } => *manager,
+                News::Banner { pane: Some(pane), .. } => *pane,
+                _ => return false,
+            };
+            let Some(seat) = self.moved.iter().find(|seat| seat.pane == pane) else {
+                return false;
+            };
+            let (window, workspace, news) = (seat.window, seat.workspace.clone(), news.clone());
+            let _ = window.update(cx, |_, window, cx| {
+                let _ = workspace.update(cx, |workspace, cx| workspace.on_news(news, window, cx));
+            });
+            true
+        }
+
+        /// The pane of an agent that is out in a window of its own that is in `session` and has not ended, with the name of its tab: a session that a pane holds is not gone back to a
+        /// second time, wherever the pane is (`holder_of_session`).
+        pub(in crate::workspace) fn moved_holder_of_session(&self, session: &str, cx: &gpui_kit::App) -> Option<crate::chat_states::Holder> {
+            self.moved.iter().find_map(|seat| {
+                let workspace = seat.workspace.upgrade()?;
+                let workspace = workspace.read(cx);
+                let held = workspace.panes.get(&seat.pane).is_some_and(|pane| Self::session_at_work(pane.terminal.read(cx)) == Some(session));
+                held.then(|| crate::chat_states::Holder { pane: seat.pane, tab: workspace.tab_label(0, cx).0 })
+            })
+        }
+
+        /// How many panes of the windows of agents ask for a look: the first window counts them with its own, for the chip of the computer and the Dock.
+        pub(in crate::workspace) fn moved_attention(&self, cx: &gpui_kit::App) -> usize {
+            self.moved.iter().filter_map(|seat| seat.workspace.upgrade()).map(|workspace| workspace.read(cx).attention()).sum()
+        }
     }
 
     impl AgentWindow {
-        fn new(workspace: Entity<Workspace>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        fn new(workspace: Entity<Workspace>, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) -> Self {
             let id = window.window_handle().window_id();
             cx.default_global::<AgentWindows>().0.push(id);
             // Whatever ends the window, it is no longer one that holds an agent.
             cx.on_release(move |_, cx| cx.default_global::<AgentWindows>().0.retain(|open| *open != id)).detach();
             let events = cx.subscribe_in(&workspace, window, |this, _, event: &WorkspaceEvent, window, cx| this.on_event(event, window, cx));
-            AgentWindow { workspace, _events: events }
+            let attention = cx.observe(&workspace, |this, workspace, cx| {
+                let asking = workspace.read(cx).attention();
+                this.tell_attention(asking, cx);
+            });
+            // The red button: the agent goes back before the window does. The key of the window and the command are asked the same way (`give_back`).
+            let this = cx.entity().downgrade();
+            window.on_window_should_close(cx, move |window, cx| {
+                if let Some(this) = this.upgrade() {
+                    this.update(cx, |this, cx| this.give_back(window, cx));
+                }
+                true
+            });
+            AgentWindow { workspace, pane, settled: false, told_attention: 0, _events: events, _attention: attention }
         }
 
         /// What the workspace of the window says: the last pane was closed and the window has nothing left to show, so it goes; anything else is for the shell, which the window the
         /// agent came from is in touch with.
         fn on_event(&mut self, event: &WorkspaceEvent, window: &mut Window, cx: &mut Context<Self>) {
             match event {
-                WorkspaceEvent::Emptied => window.remove_window(),
+                WorkspaceEvent::Emptied => {
+                    // The agent is gone (its program ended or it was closed): the window it came from forgets its place, and there is nothing to give back.
+                    self.settled = true;
+                    let (id, home) = (self.pane, self.workspace.read(cx).agent.as_ref().map(|home| home.workspace.clone()));
+                    if let Some(home) = home {
+                        let _ = home.update(cx, |home, cx| home.forget_seat(id, cx));
+                    }
+                    window.remove_window();
+                }
                 other => self.ask_home(other.clone(), cx),
             }
+        }
+
+        /// The window is closing: the agent goes back to the window it came from as a tab, at the place its tab stood, with the words in its field and the place it is read at. Asked
+        /// by the red button and by the key of the window; said once.
+        fn give_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+            if std::mem::replace(&mut self.settled, true) {
+                return;
+            }
+            let id = self.pane;
+            let Some((home, home_window)) = self.workspace.read(cx).agent.as_ref().map(|home| (home.workspace.clone(), home.window)) else {
+                return;
+            };
+            let released = self.workspace.update(cx, |workspace, cx| workspace.release_pane(id, window, cx));
+            let Some((carried, _)) = released else {
+                let _ = home.update(cx, |home, cx| home.forget_seat(id, cx));
+                return;
+            };
+            // Where the window it came from is gone too, the agent is not given to anybody: the server still has the pane, and the layout file has its tab.
+            let _ = home_window.update(cx, |_, home_window, cx| {
+                let _ = home.update(cx, |home, cx| home.take_back(carried, home_window, cx));
+            });
+        }
+
+        /// How many panes of this window ask for a look, told to the window it came from, which counts them with its own.
+        fn tell_attention(&mut self, asking: usize, cx: &mut Context<Self>) {
+            if std::mem::replace(&mut self.told_attention, asking) == asking {
+                return;
+            }
+            let Some(home) = self.workspace.read(cx).agent.as_ref().map(|home| home.workspace.clone()) else {
+                return;
+            };
+            let _ = home.update(cx, |home, cx| home.report_attention(cx));
         }
 
         /// What only the shell does is asked of the window the agent came from: it tells the event again, as its own, and the shell hears it from there. The size of the letters is
@@ -283,7 +617,10 @@ mod held {
                 .on_action(|_: &Minimize, window, _| window.minimize_window())
                 .on_action(|_: &Zoom, window, _| window.zoom_window())
                 .on_action(|_: &ToggleFullScreen, window, _| window.toggle_fullscreen())
-                .on_action(cx.listener(|_, _: &CloseWindow, window, _| window.remove_window()))
+                .on_action(cx.listener(|this, _: &CloseWindow, window, cx| {
+                    this.give_back(window, cx);
+                    window.remove_window();
+                }))
                 .on_action(cx.listener(|this, _: &OpenSettings, _, cx| this.ask_home(WorkspaceEvent::Settings, cx)))
                 .on_action(cx.listener(|this, _: &OpenWelcome, _, cx| this.ask_home(WorkspaceEvent::Welcome, cx)))
                 .on_action(cx.listener(|this, _: &OpenCustomize, _, cx| this.ask_home(WorkspaceEvent::Customize(None, None), cx)))

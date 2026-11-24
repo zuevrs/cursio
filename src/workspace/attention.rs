@@ -471,6 +471,10 @@ impl Workspace {
     /// Something happened to the panes that this window did not do: the
     /// command line started one, named one, or closed one.
     pub(super) fn on_news(&mut self, news: News, window: &mut Window, cx: &mut Context<Self>) {
+        // The news of a pane that is in a window of its own is that window's (`agent_window.rs`).
+        if self.tell_agent_window(&news, cx) {
+            return;
+        }
         match news {
             News::Appeared(info) => self.adopt(&info, window, cx),
             News::Named { pane, name } => {
@@ -796,8 +800,9 @@ impl Workspace {
     /// clicked.
     pub fn reveal(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(ix) = self.tabs.iter().position(|tab| self.float.holds(tab, id)) else {
-            // A parked pane that is asked for is dealt into the tab in front: that is how it is brought in front of the user.
-            return self.is_parked(id) && self.deal_back(id, window, cx);
+            // An agent in a window of its own is brought in front by bringing its window (`agent_window.rs`); a parked pane that is asked for is dealt into the tab in front:
+            // that is how it is brought in front of the user.
+            return self.raise_agent_window(id, cx) || (self.is_parked(id) && self.deal_back(id, window, cx));
         };
         self.active = ix;
         self.tabs[ix].focused = id;

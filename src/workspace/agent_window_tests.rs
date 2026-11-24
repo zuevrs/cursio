@@ -13,14 +13,14 @@ use gpui_kit::test::TestWindowExt as _;
 use std::cell::RefCell;
 
 /// The name that the first window of these tests is for: a computer's layout has a file of its own, so what is written here is not what another test writes.
-const COMPUTER: &str = "agent-window-test";
+pub(super) const COMPUTER: &str = "agent-window-test";
 
-fn pane_info(id: PaneId) -> PaneInfo {
+pub(super) fn pane_info(id: PaneId) -> PaneInfo {
     PaneInfo { pid: id + 100, process: "cursio".to_string(), cwd: Some("/tmp".to_string()), ..pane_info_for_test(id) }
 }
 
 /// The words of a Thread that was answered, which make a stand-in terminal a conversation.
-fn a_conversation() -> Vec<crate::chat::Event> {
+pub(super) fn a_conversation() -> Vec<crate::chat::Event> {
     vec![
         crate::chat::Event::Reset,
         crate::chat::Event::Hello { who: "Claude Code".into(), cwd: "/tmp".into(), ready: true, session: None },
@@ -31,7 +31,7 @@ fn a_conversation() -> Vec<crate::chat::Event> {
 
 /// The first window: a workspace that writes its layout (`persist`), over a session of the test that keeps none, so that a write is the workspace's own doing and a test can tell
 /// whose. The computer is named, for the reason `COMPUTER` gives.
-fn a_first_window(cx: &mut gpui_kit::TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
+pub(super) fn a_first_window(cx: &mut gpui_kit::TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
     popover_kit::window(cx, |window, cx| {
         let session = Session::connect(false).expect("test session");
         session.close();
@@ -42,7 +42,7 @@ fn a_first_window(cx: &mut gpui_kit::TestAppContext) -> (crate::probe::WindowGua
 }
 
 /// A tab of one pane in the first window, so that the window has a layout to save.
-fn give_a_tab(cx: &mut gpui_kit::TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, id: PaneId) {
+pub(super) fn give_a_tab(cx: &mut gpui_kit::TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, id: PaneId) {
     let _ = handle.update(cx, |_, window, cx| {
         workspace.update(cx, |ws, cx| {
             let attached = ws.attach_pane(&pane_info(id), window, cx);
@@ -55,7 +55,7 @@ fn give_a_tab(cx: &mut gpui_kit::TestAppContext, handle: AnyWindowHandle, worksp
 }
 
 /// A pane that the server of the test never heard of, to be carried into a window: a Thread when `thread`.
-fn a_pane_to_carry(cx: &mut gpui_kit::TestAppContext, workspace: &Entity<Workspace>, id: PaneId, thread: bool) -> Carried {
+pub(super) fn a_pane_to_carry(cx: &mut gpui_kit::TestAppContext, workspace: &Entity<Workspace>, id: PaneId, thread: bool) -> Carried {
     let events = a_conversation();
     cx.update(|cx| {
         let (session, palette) = (workspace.read(cx).session.clone(), workspace.read(cx).theme.term);
@@ -70,20 +70,20 @@ fn a_pane_to_carry(cx: &mut gpui_kit::TestAppContext, workspace: &Entity<Workspa
 }
 
 /// Opens the window of an agent for `carried`, from the first window, as the window that has the agent would.
-fn open_for(
+pub(super) fn open_for(
     cx: &mut gpui_kit::TestAppContext,
     handle: AnyWindowHandle,
     first: &Entity<Workspace>,
     carried: Carried,
 ) -> (AnyWindowHandle, Entity<Workspace>) {
     let setup = handle.update(cx, |_, window, cx| first.update(cx, |ws, cx| ws.agent_setup(window, cx))).expect("the first window is open");
-    let opened = cx.update(|cx| open_agent_window(setup, carried, cx)).expect("a window for the agent");
+    let Ok(opened) = cx.update(|cx| open_agent_window(setup, carried, cx)) else { panic!("the system made no window for the agent") };
     cx.run_until_parked();
     opened
 }
 
 /// Two frames of a window, as it is drawn while its pane is in front.
-fn draw(cx: &mut gpui_kit::TestAppContext, handle: AnyWindowHandle) {
+pub(super) fn draw(cx: &mut gpui_kit::TestAppContext, handle: AnyWindowHandle) {
     for _ in 0..2 {
         cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
     }
