@@ -85,6 +85,9 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     // Mended to the new fact (the stack of 2026-11-24, rule 8): the card `Tab list` had seven rows on main; the Keys pack d added `Switch tabs with the wheel` (b1850 B3) and the Sidebar pack a added `Sidebar text size`
     // (b3485): nine, one over the cap of eight. It is to be cut into two cards with the rest of the page, and the exception says so until then.
     ("Appearance", "Tab list", 9, "nine rows about the list of tabs under one head: seven on main, the wheel of the Keys pack d and the text size of the Sidebar pack a; the page is to be cut into cards"),
+    // Mended to the new fact (the stack of 2026-11-24, rule 8): the card `Startup` of General had six rows on main; `Show window on launch`, `Use trackpad gestures` and the Settings pack b's `App icon artwork` (b3491) are
+    // three more under the same head: nine, one over the cap of eight. It is to be cut into two cards with the rest of the page, and the exception says so until then.
+    ("General", "Startup", 9, "nine rows about how the app starts and what it keeps awake under one head: six on main and three of the packs of the wave; the page is to be cut into cards"),
     // Mended to the new fact (b2336): the row `Stay quiet in a Focus` is the first of the rows under the grid (the tone is the grid's Sound column, which has no master of its own, so its Focus stands under the grid and
     // not with the switches of the banners and the badge), one more row of this card, 8 -> 9, and `Bell` is no longer its first.
     // Mended to the new fact (b2780): the row `Warn when a limit is near` (the earlier line of a limit in the Thread, key `limit_near`) is one more of the rows under the grid, 9 -> 10.

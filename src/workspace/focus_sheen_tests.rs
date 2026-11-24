@@ -24,8 +24,11 @@ fn the_far_end_of_the_rim_is_lighter_than_the_line_and_keeps_its_transparency() 
 #[test]
 fn the_sheen_is_off_in_the_look_that_every_window_had_and_a_look_of_its_own_when_it_is_on() {
     assert!(!Look::default().sheen);
-    assert!(Look::default().is_today(), "nothing is drawn over the panes at the defaults");
-    let on = Look { sheen: true, ..Look::default() };
+    // Mended to the new fact (b3446): the line is two points at the defaults and is drawn over the pane, so the defaults are no longer the look that every window had; the one point line of the theme's colour is.
+    assert!(!Look::default().is_today(), "the line of two points is drawn over the panes at the defaults");
+    let thin = Look { strength: FocusBorderStrength::Thin, ..Look::default() };
+    assert!(thin.is_today(), "nothing is drawn over the panes for the one point line");
+    let on = Look { sheen: true, ..thin };
     assert!(!on.is_today(), "the sheen alone is a line that is drawn over the panes");
     let mut config = crate::config::Config::default();
     assert!(!Look::of(&config).sheen);

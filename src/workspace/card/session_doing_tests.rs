@@ -56,7 +56,8 @@ fn the_funnel_keeps_the_agents_that_stand_as_it_was_asked_and_the_sessions_that_
     assert_eq!(listed(cx, &view), (vec![1, 2, 3], 1), "nothing asked for: every row");
 
     choose(cx, handle, "sessions-state-asks");
-    assert_eq!(listed(cx, &view), (vec![2], 0), "the one that needs the person; a session that is over needs nobody");
+    // Mended to the new fact (b3723): the agent in front keeps its row whatever chip is on, so the first, which works and is in front, stands beside the one that asks.
+    assert_eq!(listed(cx, &view), (vec![1, 2], 0), "the one that needs the person, and the agent in front; a session that is over needs nobody");
     choose(cx, handle, "sessions-state-works");
     assert_eq!(listed(cx, &view), (vec![1, 2], 0), "the states chosen add up, as the agents' chips do");
     choose(cx, handle, "sessions-state-asks");
@@ -65,10 +66,11 @@ fn the_funnel_keeps_the_agents_that_stand_as_it_was_asked_and_the_sessions_that_
     assert_eq!(listed(cx, &view), (vec![1, 2, 3], 1), "no state chosen is all of them");
 
     choose(cx, handle, "sessions-state-unseen");
-    assert_eq!(listed(cx, &view), (vec![3], 0), "the one that finished and was not looked at");
+    // Mended to the new fact (b3723): the agent in front stays.
+    assert_eq!(listed(cx, &view), (vec![1, 3], 0), "the one that finished and was not looked at, and the agent in front");
     choose(cx, handle, "sessions-state-unseen");
     choose(cx, handle, "sessions-state-rest");
-    assert_eq!(listed(cx, &view), (Vec::new(), 1), "the rest: the sessions that are over, and no agent here is quiet");
+    assert_eq!(listed(cx, &view), (vec![1], 1), "the rest: the sessions that are over, no agent here is quiet, and the agent in front stays");
 }
 
 #[gpui_kit::test]
@@ -87,10 +89,11 @@ fn an_agent_that_is_quiet_is_of_the_rest_and_one_that_was_marked_as_unread_is_on
     settle(cx, handle);
     assert_eq!(listed(cx, &view).0, [1, 2], "both have a row");
     choose(cx, handle, "sessions-state-rest");
-    assert_eq!(listed(cx, &view), (vec![2], 1), "a quiet agent is of the rest, with the sessions that are over");
+    // Mended to the new fact (b3723): the agent in front keeps its row whatever chip is on.
+    assert_eq!(listed(cx, &view), (vec![1, 2], 1), "a quiet agent is of the rest, with the sessions that are over, and the agent in front stays");
     choose(cx, handle, "sessions-state-rest");
     // Marked for a look (Mark as unread), it is one that was not seen.
     cx.update(|cx| view.update(cx, |ws, _| ws.panes.get_mut(&2).expect("the pane").attention = true));
     choose(cx, handle, "sessions-state-unseen");
-    assert_eq!(listed(cx, &view), (vec![2], 0), "it is among those that were not looked at");
+    assert_eq!(listed(cx, &view), (vec![1, 2], 0), "it is among those that were not looked at, and the agent in front stays");
 }
