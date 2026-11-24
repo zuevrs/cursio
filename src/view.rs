@@ -411,6 +411,8 @@ pub struct TerminalView {
     /// The room under the last row of the pane's text, in points (`terminal.padding_y`): the body is laid out with it, and the band that
     /// `padding_colour` paints under the cells is as deep.
     pub padding_y: f32,
+    /// Where the text stands when the pane is not a whole number of rows tall (`terminal.grid_anchor`, b3505): the spare height is under the last row, or above the first.
+    pub anchor: crate::config::GridAnchor,
     /// Which of the lenses over a block's output have their doors shown (`terminal.lens_*`); see `lens_shown`.
     pub lenses: crate::config::LensDoors,
     /// When the bar over the history is drawn (`terminal.scrollbar`); see `scrollbar_layer`.
@@ -548,6 +550,7 @@ impl TerminalView {
             force_palette: false,
             padding: crate::config::PADDING_USUAL,
             padding_y: crate::config::PADDING_Y_USUAL,
+            anchor: crate::config::GridAnchor::default(),
             lenses: crate::config::LensDoors::default(),
             scrollbar: crate::config::ScrollbarSetting::default(),
             ground: crate::ground::Ground::default(),
@@ -2171,6 +2174,14 @@ impl TerminalView {
     pub fn set_padding_y(&mut self, padding_y: f32, cx: &mut Context<Self>) {
         if (self.padding_y - padding_y).abs() > f32::EPSILON {
             self.padding_y = padding_y;
+            cx.notify();
+        }
+    }
+
+    /// Where the text stands in the pane, as `[terminal] grid_anchor` says: the next frame draws the rows from there. The program is told no size for it.
+    pub fn set_anchor(&mut self, anchor: crate::config::GridAnchor, cx: &mut Context<Self>) {
+        if self.anchor != anchor {
+            self.anchor = anchor;
             cx.notify();
         }
     }

@@ -182,6 +182,7 @@ terminal	-	Selection colours
 terminal	-	Keep panes even
 terminal	-	Pane buttons at rest
 terminal	-	Smooth resizing
+terminal	-	Terminal anchoring
 terminal	-	Fade panes that are not in front
 terminal	-	Amount of the fade
 terminal	-	Fade panes when the window is in the back

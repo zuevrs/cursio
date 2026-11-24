@@ -2,6 +2,8 @@
 //! text is (`[font] thicken`). Plain functions with no window in them, so that the tests need no fonts and can say that a width of
 //! 130 percent still leaves a grid that fits its pane.
 
+use crate::config::GridAnchor;
+
 /// The least and the most a cell may be made, as a share (in percent) of the width its font gives it. Outside of these a pane's
 /// rows run into each other or leave a gap that is no longer a spacing, and a program that draws boxes with characters falls apart.
 pub const CELL_WIDTH_PERCENT: (f32, f32) = (80.0, 130.0);
@@ -146,6 +148,19 @@ pub fn cell_box(advance: f32, setting: CellWidth, scale: f32) -> CellBox {
 /// than two (a pane that is narrower than that is held at two, as it always was).
 pub fn columns(width: f32, cell: f32) -> usize {
     ((width / cell).floor() as i64).max(2) as usize
+}
+
+/// How far the rows of a pane are moved down so that the height they do not fill lies above them, for the anchor the pane has (`terminal.grid_anchor`, b3505): none for `top`, which leaves
+/// that height under the last row as it always was; for `bottom`, all of what `rows` rows of `cell` points leave of `height` points, taken down to a whole device pixel (`scale` of them to a
+/// point) so that the text of the pane is not laid on half of one.
+pub fn anchor_drop(anchor: GridAnchor, height: f32, rows: usize, cell: f32, scale: f32) -> f32 {
+    match anchor {
+        GridAnchor::Top => 0.0,
+        GridAnchor::Bottom => {
+            let spare = (height - rows as f32 * cell).max(0.0);
+            (spare * scale).floor() / scale
+        }
+    }
 }
 
 /// How heavy the text of a pane is drawn: as the font draws it (`off`), or with a second stroke laid beside the first.
@@ -468,3 +483,8 @@ mod tests {
         }
     }
 }
+
+// How far the rows of a pane are moved down for the anchor it has (`grid_anchor`, b3505).
+#[cfg(test)]
+#[path = "font_cells_anchor_tests.rs"]
+mod anchor_tests;

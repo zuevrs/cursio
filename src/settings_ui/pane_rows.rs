@@ -3,7 +3,7 @@
 //! cursor's and the scrolling's rows do (`terminal_page.rs`).
 
 use super::*;
-use crate::config::{FADE_STEPS, FadeInactive, FocusBorderAnimation, FocusBorderColor, FocusBorderStrength, fade_step, line_opacity_of, line_opacity_step};
+use crate::config::{FADE_STEPS, FadeInactive, FocusBorderAnimation, FocusBorderColor, FocusBorderStrength, GridAnchor, fade_step, line_opacity_of, line_opacity_step};
 
 /// What the row of autobalance says under its title, and the words a search for it goes by.
 pub(super) const AUTOBALANCE: (&str, &str) = (
@@ -95,6 +95,12 @@ pub(super) const SMOOTH_RESIZE: (&str, &str) = (
     "smooth resizing resize reflow text follow drag divider window edge program told size once stops redraw flicker settle winch terminal pane smoothly",
 );
 
+/// The row `Terminal anchoring` (`grid_anchor`, b3505): what it says under its title, and the words a search for it goes by.
+pub(super) const GRID_ANCHOR: (&str, &str) = (
+    tr_const!("Experimental: where the spare height of a pane goes, under the last row or above the first"),
+    "terminal anchoring anchor grid pin text top bottom pane spare height row foot experimental experiment resize",
+);
+
 impl SettingsView {
     /// The part of the Terminal page that is about the panes of a tab.
     pub(super) fn pane_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
@@ -151,11 +157,19 @@ impl SettingsView {
         let (colour, palette, strength, animation, opacity) = (dim(colour), dim(palette), dim(strength), dim(animation), dim(opacity));
         let follows = self.switch("focus-follows-mouse", self.config.focus_follows_mouse, Pick::FocusFollowsMouse, cx);
         let smooth = self.switch("smooth-resize", self.config.terminal.smooth_resize, Pick::SmoothResize, cx);
+        let anchor = self.segments(
+            "terminal-anchor",
+            &[(tr!("Top"), GridAnchor::Top), (tr!("Bottom"), GridAnchor::Bottom)],
+            self.config.terminal.grid_anchor,
+            Pick::GridAnchor,
+            cx,
+        );
         vec![
             Item::Heading("Panes"),
             self.row("Keep panes even", AUTOBALANCE.0, AUTOBALANCE.1, autobalance),
             self.row(tr!("Pane buttons at rest"), tr!(PANE_BUTTONS_REST_ABOUT), PANE_BUTTONS_REST_WORDS, rest),
             self.row(tr!("Smooth resizing"), tr!(SMOOTH_RESIZE.0), SMOOTH_RESIZE.1, smooth),
+            self.row(tr!("Terminal anchoring"), tr!(GRID_ANCHOR.0), GRID_ANCHOR.1, anchor),
             self.row("Fade panes that are not in front", FADE.0, FADE.1, fade),
             self.row("Amount of the fade", FADE_AMOUNT.0, FADE_AMOUNT.1, amount),
             self.row("Fade panes when the window is in the back", FADE_WINDOW.0, FADE_WINDOW.1, window),
@@ -180,7 +194,7 @@ impl SettingsView {
     pub(super) fn describe_panes(&self) -> String {
         let on = |yes: bool| if yes { "on" } else { "off" };
         format!(
-            "  panes: autobalance {}, fade {} amount {:.1}{} window {}, line {} {} {}, focus follows mouse {}, smooth resizing {}\n",
+            "  panes: autobalance {}, fade {} amount {:.1}{} window {}, line {} {} {}, focus follows mouse {}, smooth resizing {}, anchor {}\n",
             on(self.config.autobalance_panes),
             self.config.fade_inactive.word(),
             fade_step(self.config.fade_amount),
@@ -191,6 +205,7 @@ impl SettingsView {
             self.config.focus_border_animation.word(),
             on(self.config.focus_follows_mouse),
             on(self.config.terminal.smooth_resize),
+            self.config.terminal.grid_anchor.word(),
         ) + &format!(
             "  focus line: {}, opacity {}%\n",
             on(self.config.focus_border),

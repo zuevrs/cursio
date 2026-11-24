@@ -39,6 +39,7 @@ const LINES: &[(&str, &str, &[&str])] = &[
     ("selection_bg", "| `[terminal]` |", &["`selection_bg` and `selection_fg`", "`\"#rrggbb\"`", "1.5 to 1", "2.5 to 1", "beside its field"]),
     ("display_p3", "| `[terminal]` |", &["`display_p3` (on unless turned off; a Mac only)", "wide Display P3 gamut", "sRGB", "`Use Display P3`", "`Disable Display P3`"]),
     ("smooth_resize", "| `[terminal]` |", &["`smooth_resize` (off unless asked for)", "stood still", "`Smooth resizing`", "`Disable smooth resizing`"]),
+    ("grid_anchor", "| `[terminal]` |", &["`grid_anchor` (`top` unless", "experimental", "above the first row", "`Terminal anchoring`"]),
 ];
 
 fn row(start: &str) -> &'static str {

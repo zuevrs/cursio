@@ -132,6 +132,7 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("text-contrast-*", "a segment: the pill of a tab whose root is 24 high (b2025: Normal and Higher, how far the words of the window stand from what is behind them)"),
     ("text-smoothing-*", "a segment: the pill of a tab whose root is 24 high (b2899: System and Thinner, how a Mac draws pale text on a dark look)"),
     ("pane-head-*", "a segment: the pill of a tab whose root is 24 high (Always, On hover and Hidden, when the head of a pane is drawn)"),
+    ("terminal-anchor-*", "a segment: the pill of a tab whose root is 24 high (b3505: Top and Bottom, where the spare height of a pane goes)"),
     // Mended to the new fact (his A1062f, rule 8): the track of the row `Display language` is a track of segments like the four above.
     ("language-*", "a segment: the pill of a tab whose root is 24 high (his A1062f: English, Русский and Automatic, the language of the window's words)"),
     // MENDED to the new fact (the row `Reduce motion`, rule 8): its three segments are of the one kind that the others are, 18 high in a root of 24 that takes the press; the rule is not loosened.

@@ -724,6 +724,46 @@ impl<'de> Deserialize<'de> for TrailStyle {
     }
 }
 
+/// Where the text of a pane stands when the pane is not a whole number of rows tall, as `[terminal] grid_anchor` says it (b3505, experimental; Rex Beta pins the terminal's grid to the top or
+/// the bottom of the pane). `top` is what the panes have always done: the spare height is under the last row. `bottom` puts it above the first row, so that the last row keeps its place
+/// against the foot of the pane, and the prompt does not move while the pane is made taller or shorter by less than a row.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GridAnchor {
+    #[default]
+    Top,
+    Bottom,
+}
+
+impl GridAnchor {
+    /// The anchor a word names, in any case; what is not an anchor is none.
+    pub fn from_word(word: &str) -> Option<GridAnchor> {
+        match word.trim().to_ascii_lowercase().as_str() {
+            "top" => Some(GridAnchor::Top),
+            "bottom" => Some(GridAnchor::Bottom),
+            _ => None,
+        }
+    }
+
+    /// How the file says it.
+    pub fn word(self) -> &'static str {
+        match self {
+            GridAnchor::Top => "top",
+            GridAnchor::Bottom => "bottom",
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for GridAnchor {
+    /// A word that is no anchor, or a value that is no word, is `top` with a note: where the text stands is not a reason to refuse the whole file.
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = toml::Value::deserialize(deserializer)?;
+        Ok(value.as_str().and_then(GridAnchor::from_word).unwrap_or_else(|| {
+            note!("config: terminal.grid_anchor {value} is not top or bottom; top is used");
+            GridAnchor::Top
+        }))
+    }
+}
+
 /// When the bar over a pane's history is drawn, as `[terminal] scrollbar` says it. `automatic` is what the panes have always done (the library's way:
 /// it shows while the history is moved or pointed at and fades after); `always` shows it whenever there is history to scroll; `never` draws none,
 /// and the wheel, the keys and a drag in the text still scroll.
@@ -1556,6 +1596,9 @@ pub struct TerminalConfig {
     /// Whether a program is told the size of its pane only once the size has stood still for a moment (`smooth_resize`, b3500; Rex Beta's `Smooth terminal resizing`), in place of every
     /// size that a drag of a divider or of the window's edge passes. The text that the window shows follows the edge at each frame either way. Off unless the file says on.
     pub smooth_resize: bool,
+    /// Where the text of a pane stands when the pane is not a whole number of rows tall (`grid_anchor`, b3505, experimental): `top` keeps the spare height under the last row, as it always was,
+    /// and `bottom` puts it above the first, so that the last row keeps its place against the foot of the pane. The program is told no other size for it.
+    pub grid_anchor: GridAnchor,
 }
 
 impl TerminalConfig {
@@ -1735,6 +1778,7 @@ impl Default for TerminalConfig {
             resize_rewrap: ResizeRewrap::default(),
             display_p3: true,
             smooth_resize: false,
+            grid_anchor: GridAnchor::Top,
         }
     }
 }
@@ -7085,6 +7129,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # at once. On, the program in it is told the size once the size has stood still for a moment, not every size on the
 # way, so that a prompt or a full-screen program draws itself once and not at each step.
 # smooth_resize = false
+# Where the text of a pane stands when the pane is not a whole number of rows tall (experimental): "top" leaves the spare height under the
+# last row, as it always was; "bottom" puts it above the first row, so that the last row keeps its place against the foot of the pane.
+# grid_anchor = "top"
 
 # [window]
 # width = 1180
@@ -11934,3 +11981,8 @@ mod extended_palette_family_tests;
 // `terminal.smooth_resize` (b3500): a program told the size of its pane once the size has stood still, off unless the file says `true`; the key, the template and what a word instead of a yes or a no does.
 #[cfg(test)]
 mod smooth_resize_tests;
+
+
+// `terminal.grid_anchor` (b3505, experimental): where the spare height of a pane goes, `top` unless the file says `bottom`; the key, its words, the template and what a word that is neither does.
+#[cfg(test)]
+mod grid_anchor_tests;
