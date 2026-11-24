@@ -60,6 +60,7 @@ pub(crate) fn supported() -> bool {
 }
 
 /// How much of the window's tint a pane's layer takes: the card's own fill is over it as well, so half.
+#[cfg(target_os = "macos")]
 const TINT_SHARE: f32 = 0.5;
 
 impl Workspace {

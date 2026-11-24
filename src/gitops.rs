@@ -174,7 +174,10 @@ mod remote_link;
 #[cfg(all(test, feature = "gui"))]
 mod remote_link_tests;
 #[cfg(feature = "gui")]
-pub use remote_link::{NoLink, file_link};
+pub use remote_link::file_link;
+// The window only names what stopped a link in its tests; the words of it are said by the method `words`.
+#[cfg(all(test, feature = "gui"))]
+pub use remote_link::NoLink;
 /// The stashes of a project: changes put aside, put back and thrown away (`cursio git stash`; the quiet row of the Changes panel).
 pub mod stash;
 #[cfg(test)]
