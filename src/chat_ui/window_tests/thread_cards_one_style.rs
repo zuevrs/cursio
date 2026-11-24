@@ -121,6 +121,26 @@ fn three_files_are_listed_whole_with_no_row_that_shows_more_and_the_foot_is_only
     .unwrap();
 }
 
+/// A card that changed more files than it will list (`MOST_EDITED`) ends, once it is opened, in words that say where the others are (`and 5 more in Review`): a row of words keeps the
+/// room that a row's mark has, so that its words stand in the column where the names of the files stand and not at the card's edge (b3795). A relation of the left edges, no number.
+#[gpui_kit::test]
+fn the_words_that_say_where_the_files_past_the_cap_are_stand_where_the_names_of_the_files_do(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, files(105));
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn(window, cx, 860.0, 4200.0);
+        let (at, _) = the_card(&boxes);
+        let ix: usize = at.parse().expect("the card is named by the place of its end of turn");
+        view.update(cx, |view, cx| view.toggle(&format!("edits-more-{ix}"), ix, cx));
+        drawn(window, cx, 860.0, 4200.0);
+        crate::widgets::advance_clock(std::time::Duration::from_millis(600));
+        let boxes = drawn(window, cx, 860.0, 4200.0);
+        let (name, words) = (boxes.get(&format!("chat-changed-name-{at}-0")), boxes.get(&format!("chat-edits-more-left-{at}")));
+        let (name, words) = (name.expect("the name of the first file is drawn"), words.expect("the words that say where the other files are are drawn"));
+        assert!(near(words.0, name.0), "the words of the last line of the card begin where the names of its files begin: {words:?} {name:?}");
+    })
+    .unwrap();
+}
+
 fn waiting(text: &str, files: &[&str]) -> Event {
     Event::User { text: text.into(), queued: true, files: files.iter().map(|file| file.to_string()).collect() }
 }
