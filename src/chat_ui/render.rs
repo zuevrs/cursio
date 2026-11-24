@@ -862,6 +862,13 @@ impl ChatView {
                     cx.propagate();
                 }
             }))
+            // Shift-Tab steps the agent's mode (`key_steps`); a permission that waits has the key first (it brings the keyboard to its card, in the handler of the keys below), and an agent with no
+            // mode to step leaves it to the window, which moves the keyboard back.
+            .on_action(cx.listener(|this, _: &crate::actions::CycleMode, _, cx| {
+                if this.ask.permit || !this.step_mode(cx) {
+                    cx.propagate();
+                }
+            }))
             // The keys that bring back what was sent, and the paste of a picture, are asked before the
             // field is: it would move its caret, or take the paste for words, once they got to it.
             .capture_action(cx.listener(|this, _: &MoveUp, window, cx| {

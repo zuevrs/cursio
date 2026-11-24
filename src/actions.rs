@@ -242,6 +242,8 @@ actions!(
         // The page of the Browser is asked for again, with nothing of it taken from the cache (`palette::Command::HardReload`, `workspace/actions.rs`: `on_hard_reload`; b3811).
         // Its key is Shift-Command-R while a Browser pane has the keyboard, in a key context of its own (`keymap/table.rs`).
         HardReload,
+        // Shift-Tab in the field of the Thread: the agent is asked for the next mode of its list (`chat_ui/key_steps.rs`, b3576).
+        CycleMode,
     ]
 );
 

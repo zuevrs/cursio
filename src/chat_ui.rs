@@ -287,6 +287,8 @@ mod picture_viewer;
 pub use picture_viewer::{Marked, PictureViewer};
 // A diagram of a reply as a picture of its own: `Expand` opens it in the viewer, and the menu of its message copies it as an image (b3398).
 mod diagram_image;
+// The two keys that step what an agent has a list of from the field: Shift-Tab the mode, Shift-Command-/ how much the model thinks (b3576, b3589).
+mod key_steps;
 // The sheet that lists the pictures of a Thread side by side; a press on a tile asks the window for the viewer.
 mod gallery;
 pub use gallery::{GalleryEvent, PictureGallery};
