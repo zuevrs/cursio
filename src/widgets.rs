@@ -514,7 +514,13 @@ pub fn deterministic_clock() -> bool {
 /// view that the dot is in, for as long as an agent is at work; with `with_max_fps` a timer asks for the next one, so the pulse is drawn in
 /// steps that the eye does not take for steps.
 fn pulse() -> Animation {
-    Animation::new(Motion::PULSE).repeat().with_max_fps(Motion::paced(Motion::PULSE_FPS))
+    pulse_over(Motion::PULSE)
+}
+
+/// The pulse over `time`: a loop that asks for its frames by a timer (`Motion::PULSE_FPS`) and never at every refresh of the display. The breath of a dot is `Motion::PULSE`; a chip that waits
+/// takes longer (`waiting`).
+fn pulse_over(time: Duration) -> Animation {
+    Animation::new(time).repeat().with_max_fps(Motion::paced(Motion::PULSE_FPS))
 }
 
 /// A dot that breathes while something is going on. Where the window was asked for less motion it is a slow pulse of its opacity alone (`quiet`), and it sits still where nothing may fade.
@@ -529,6 +535,23 @@ pub fn breathing(dot: Div, id: impl Into<ElementId>) -> AnyElement {
         dot.opacity(0.3 + 0.7 * (1.0 - (delta * 2.0 - 1.0).abs()))
     })
     .into_any_element()
+}
+
+/// How long a chip that names what is being done dims and comes back, once: two seconds, as the branch segment of Cursor's status bar pulses while a switch of branch runs.
+const WAIT_PULSE: Duration = Duration::from_millis(2000);
+
+/// How clear a chip is that waits, `done` of the way through one dimming: whole at the start and at the end, two fifths of that in the middle, on the curve of a swing (slow at both turns).
+fn wait_clearness(done: f32) -> f32 {
+    0.4 + 0.6 * (0.5 + 0.5 * (done * std::f32::consts::TAU).cos())
+}
+
+/// A chip that names what is being done, dimmed and brought back again and again for as long as it is (`WAIT_PULSE`), and plain where motion is not wanted. `id` tells it from the other things that
+/// pulse; the animation starts from the beginning when the chip is drawn after having been plain.
+pub fn waiting<E: Styled + IntoElement + 'static>(element: E, id: impl Into<ElementId>) -> AnyElement {
+    if !moves() || step_mode() {
+        return element.into_any_element();
+    }
+    element.with_animation(id, pulse_over(WAIT_PULSE), |element, done| element.opacity(wait_clearness(done))).into_any_element()
 }
 
 /// How far into its way something is, from how far into its time: quick at

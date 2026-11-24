@@ -47,6 +47,8 @@ impl Workspace {
             // What git says of that folder for the line over the field that offers the next step (a commit, a push, a pull request).
             let git = workspace.clone();
             let halfway = workspace.clone();
+            // Whether a switch of branch is running in that folder now: the chip that says the branch pulses while it does.
+            let switching = workspace.clone();
             // How the words that send a person to the agent's own screen name the way: the button, or its key where the person hid the button.
             let screen_way = workspace.clone();
             // Whether another computer is open beside this Mac: what the row over the field of a Thread in a Small pane says of where it runs.
@@ -98,6 +100,7 @@ impl Workspace {
                 }));
                 // A switch of branch that a hook stopped halfway in the folder of this pane: the pill that offers a commit is off while it stands.
                 chat.set_halfway_source(std::rc::Rc::new(move |cx: &gpui_kit::App| halfway.upgrade()?.read(cx).halfway_words_of(id)));
+                chat.set_switching_source(std::rc::Rc::new(move |cx: &gpui_kit::App| switching.upgrade().is_some_and(|workspace| workspace.read(cx).switching_in(id))));
                 chat.set_screen_way_source(std::rc::Rc::new(move |cx: &gpui_kit::App| {
                     screen_way.upgrade().map_or(crate::chat_offer::ScreenWay::Button, |workspace| workspace.read(cx).screen_way_of())
                 }));
