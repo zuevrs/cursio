@@ -1852,3 +1852,5 @@ mod windows_terminal_tests;
 mod padding_tests;
 #[cfg(all(test, feature = "gui"))]
 mod theme_file_tests;
+#[cfg(test)]
+mod json_shape_tests;
