@@ -15,8 +15,9 @@ fn png(name: &str) -> PathBuf {
     path
 }
 
+/// The address of a file as the engine writes it: a Windows path is `file:///C:/...`, which `file://C:\...` is not.
 fn address(path: &Path) -> String {
-    format!("file://{}", path.display())
+    crate::testkit::file_address(path)
 }
 
 /// A one-pixel PNG as the base64 of a `data:` address.
