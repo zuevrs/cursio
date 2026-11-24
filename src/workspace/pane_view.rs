@@ -2333,21 +2333,16 @@ impl Workspace {
         // The head is the card's first child, or, in the bar's row, a box over the card (`head_row.rs`).
         let (inside, above) = if in_row.is_some() { (None, Some(header)) } else { (Some(header), None) };
         // Every card has its line on all four sides and a round corner at all four corners, wherever it stands (`one_surface.rs`).
-        // The corner bends continuously, as Rex Beta's do, and a box of GPUI can only be round: the box keeps the card's place, room, clip and lift, and its fill and its line are the two skins
+        // The corner bends continuously, as Rex Beta's do, and a box of GPUI can only be round: the box keeps the card's place, room and lift (what it holds is clipped by the box inside it, `held`), and its fill and its line are the two skins
         // (`design::skin`), the fill as the first child, under what the card holds, and the line as the last, over it, as a box paints them. The box says its border and no colour for it, and no fill.
         // The card of the Glass lies on the window's ground, so it is filled with what the ground leaves of its share (`card_on_ground`), and a pane hides what the table says (`fix412`).
         // The line that was chosen (`focus_border`) is drawn over the panes; the pane's own border is the faint one of every pane then.
         // A pane of a sheet (`sheet_look`) has the corners that are the sheet's and neither a line nor a lift of its own: the sheet lays one of each round the whole.
         let skin = shape.skin().over_the_border(gpui_kit::px(1.0));
-        let card = sheet_look::rounded_by(div().flex().flex_col().border_1(), shape.radii)
-            // A card shows what is in it and nothing past its edge: a Thread that is given less room than its card and its field ask for (a sign-in card has its least height) is
-            // cut at the card and is not drawn over the card below (fix390, A790). A glide's box clips the same way (`split_motion::slide_card`).
-            .overflow_hidden()
-            // A card of the Glass of a Mac casts nothing: Rex's is a fill and, in Dark, a line. Classic keeps its lift.
-            .shadow(pane_fade::lift(&theme, fade.surface))
-            // A pane of a sheet has none of its own: the sheet lays the one lift under the whole of it (`sheet_look::sheet_under`).
-            .when(!shape.alone, |card| card.shadow(Vec::new()))
-            .child(skin.fill(ground.unwrap_or(theme.card_on_ground()).opacity(clear)).element())
+        // A card shows what is in it and nothing past its edge: a Thread that is given less room than its card and its field ask for (a sign-in card has its least height) is
+        // cut at the card and is not drawn over the card below (fix390, A790). A glide's box clips the same way (`split_motion::slide_card`). The box that clips is the one inside the card's point of
+        // border and not the card's own: a renderer that clips at the padding edge (GPUI Fast, the one that ships) would clip the card's line, which lies over the border, away with it (his A1085g).
+        let held = sheet_look::rounded_by(div().flex().flex_col().flex_1().min_h_0().overflow_hidden(), sheet_look::inside_the_border(shape.radii))
             .when_some(pane.flash, |this, flash| {
                 let glow = sheet_look::rounded_by(div().absolute().top_0().left_0().size_full(), shape.radii)
                     .border_2()
@@ -2374,7 +2369,14 @@ impl Workspace {
             // While a row of an earlier session is carried: the pane takes it, and the session goes back here (`session_drop`).
             .children(self.session_drop_zone(id, cx))
             // The card that the pane's name is typed in, under its head (`pane_names.rs`).
-            .children(self.pane_naming_card(id, rect, in_row.map_or(head_style.height, |_| 0.0), cx))
+            .children(self.pane_naming_card(id, rect, in_row.map_or(head_style.height, |_| 0.0), cx));
+        let card = sheet_look::rounded_by(div().flex().flex_col().border_1(), shape.radii)
+            // A card of the Glass of a Mac casts nothing: Rex's is a fill and, in Dark, a line. Classic keeps its lift.
+            .shadow(pane_fade::lift(&theme, fade.surface))
+            // A pane of a sheet has none of its own: the sheet lays the one lift under the whole of it (`sheet_look::sheet_under`).
+            .when(!shape.alone, |card| card.shadow(Vec::new()))
+            .child(skin.fill(ground.unwrap_or(theme.card_on_ground()).opacity(clear)).element())
+            .child(held)
             .when(shape.alone, |card| card.child(skin.ring(self.card_edge(focused).opacity(clear), gpui_kit::px(1.0)).element()));
         let outer = match in_row {
             None => card.id(("pane", id)).absolute().left(px(rect.x)).top(px(rect.y)).w(px(rect.w)).h(px(rect.h)),

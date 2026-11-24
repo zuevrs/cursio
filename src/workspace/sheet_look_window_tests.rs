@@ -240,3 +240,11 @@ fn the_pane_that_has_the_keyboard_has_its_line_over_a_sheet_even_at_the_defaults
     choose(cx, handle, &view, |config| config.pane_surface = PaneSurface::Cards);
     assert_eq!(drawn(cx, handle, "pane-focus-line"), ["pane-focus-line"], "and the cards have their one line again");
 }
+
+/// His A1085g: what a card holds is clipped by a box one point inside the card's corners (`sheet_look::inside_the_border`) and not by the card's own box, whose line lies over the point of border
+/// and which a renderer that clips at the padding edge would clip away. A corner that is square (a pane of a sheet is round only where the sheet is) stays square.
+#[test]
+fn what_a_card_holds_is_clipped_one_point_inside_its_corners_and_a_square_corner_stays_square() {
+    let inside = super::sheet_look::inside_the_border(Radii { top_left: 10.0, top_right: 0.0, bottom_right: 10.0, bottom_left: 0.5 });
+    assert_eq!((inside.top_left, inside.top_right, inside.bottom_right, inside.bottom_left), (9.0, 0.0, 9.0, 0.0));
+}

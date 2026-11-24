@@ -686,6 +686,22 @@ pub fn popover_edge(popover: Hsla, popover_foreground: Hsla) -> Hsla {
     ring_of(popover, popover_foreground, EDGE_POP, crate::access::increase_contrast())
 }
 
+/// How much of the text's colour the one line round a card is in a Dark look: 3.5 per cent, which on a card that reads 33 of 255 is a line of 40, seven levels over it. Rex Beta's
+/// card has its line at 28 on a card of 21, the same seven levels (his A692), and it was twelve here (`Theme::card_border` is 5.5 per cent of the text, a figure that the
+/// rails, the code blocks and the cards of a Thread keep): the card's own line was the strongest hairline of the window.
+pub const CARD_LINE_STEP: f32 = 0.035;
+
+/// The colour of the one line round a card, and of the same line along the edge of the list when the pointer brings it out over the panes (`sidebar_hide::render_drawer`), so that a
+/// list put away by hand and one that comes by the pointer end at the same line, and a sheet's lines are the card's (`design::sheet::line_colour`). A Dark look takes `CARD_LINE_STEP` of the
+/// colour that `Theme::card_border` is made of; a Light look keeps the card's own alpha. A card that has no outline (`Workspace::card_has_outline`, a Light look of the Glass) has none.
+pub fn card_line(theme: &Theme) -> Hsla {
+    if theme.appearance == Appearance::Dark {
+        Hsla { a: CARD_LINE_STEP, ..theme.card_border }
+    } else {
+        theme.card_border
+    }
+}
+
 // ---- the steps of what floats -----------------------------------------------------------------------------------------
 
 // What comes over the rest has three steps and a frame takes everything from one of them (`build165`, from the study of surfaces `research39`; the numbers and
@@ -1750,3 +1766,5 @@ mod keyed_edge_tests;
 mod continuous_tests;
 #[cfg(test)]
 mod sheet_tests;
+#[cfg(test)]
+mod card_line_tests;

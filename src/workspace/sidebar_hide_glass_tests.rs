@@ -195,7 +195,8 @@ fn a_list_at_the_right_has_its_drawer_cut_the_other_way_round(cx: &mut TestAppCo
     }
     let (_, x, y) = places[0];
     assert!(cut_under(&seen, x, y), "a pane is laid under the strip");
-    for beside in [PANE_BESIDE_THE_RIGHT_LIST.0, drawer[0] - 20.0, drawer[0] - 1.0] {
+    // Mended to the new fact (his A1085g; rule 8): the first column beside the strip, `drawer[0] - 1.0`, now carries the card's one line (`design::card_line`, as where the list is docked), so the pane is read from the column after it.
+    for beside in [PANE_BESIDE_THE_RIGHT_LIST.0, drawer[0] - 20.0, drawer[0] - 2.0] {
         assert!(within_a_level(seen.colour_at(beside, y), whole.colour_at(beside, y)), "the pane is whole at {beside}, beside the strip: {:?} for {:?}", seen.colour_at(beside, y), whole.colour_at(beside, y));
     }
 }

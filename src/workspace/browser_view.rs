@@ -51,6 +51,9 @@ mod seat_tests;
 // The head of a Browser pane as the head of a Thread (b2357).
 #[cfg(all(test, feature = "offscreen"))]
 mod head_like_thread_tests;
+// The drawer of the list that hides keeps its flat fill only while a native page is drawn over the window (his A1085g).
+#[cfg(all(test, feature = "offscreen"))]
+mod drawer_fill_tests;
 // The address of a Browser head stands still, and the one `...` has the page's lines and the pane's.
 #[cfg(all(test, feature = "offscreen"))]
 mod head_steady_tests;

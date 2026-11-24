@@ -668,22 +668,24 @@ impl Workspace {
         };
         // The head is the card's first child, or, in the bar's row, a box over the card (`head_row.rs`).
         let (inside, above) = if in_row.is_some() { (None, Some(header)) } else { (Some(header), None) };
-        // As the card of a Thread or a terminal: the box keeps the room, the clip and the lift, and its fill (first) and its line (last) are skins with continuous corners (`design::skin`).
+        // As the card of a Thread or a terminal: the box keeps the room and the lift, what it holds is clipped by the box inside its point of border (`held`: the clip must not be the card's own, which
+        // a renderer that clips at the padding edge would take the line away with, his A1085g), and its fill (first) and its line (last) are skins with continuous corners (`design::skin`).
         // On a sheet (`sheet_look`) the card has the corners that are the sheet's and neither a line nor a lift of its own.
         let shape = self.card_shape(id);
         let skin = shape.skin().over_the_border(gpui_kit::px(1.0));
+        let held = super::super::sheet_look::rounded_by(div().flex().flex_col().flex_1().min_h_0().overflow_hidden(), super::super::sheet_look::inside_the_border(shape.radii))
+            .children(inside)
+            .child(body)
+            // While a pane is carried: where it would go if it were dropped against an edge of this one.
+            .children(self.drop_zones(id, rect, cx));
         let card = super::super::sheet_look::rounded_by(div().flex().flex_col().border_1(), shape.radii)
-            .overflow_hidden()
             .shadow(super::super::pane_fade::lift(&theme, fade.surface))
             .when(!shape.alone, |card| card.shadow(Vec::new()))
             .text_color(theme.text)
             // A key that is not the page's (Escape ends a pick, the window's own keys) comes up to the pane from the page or the address that has the keyboard.
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.browser_pane_key(event, window, cx)))
             .child(skin.fill(theme.card_on_ground().opacity(clear)).element())
-            .children(inside)
-            .child(body)
-            // While a pane is carried: where it would go if it were dropped against an edge of this one.
-            .children(self.drop_zones(id, rect, cx))
+            .child(held)
             .when(shape.alone, |card| card.child(skin.ring(self.card_edge(focused).opacity(clear), gpui_kit::px(1.0)).element()));
         // The page and the address bar are both inside the box that has the key context `Browser`, in the bar's row as well (the head is over the card there), so that the keys of the Browser's
         // own (`hard-reload`) are heard from either and from nowhere else.

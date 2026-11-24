@@ -324,10 +324,15 @@ fn a_list_put_away_by_its_button_comes_out_at_the_left_edge_over_panes_that_do_n
     for here in ["sidebar", "side-list", "new-tab", "side-tab-0", "side-tab-1"] {
         assert!(seen.contains_key(here), "the column of the list is in it: {here} in {:?}", names(&seen));
     }
-    // Mended to the new fact by his A1018 (rule 8): the drawer's first row used to have `tabs-list`, "the button that puts the drawer away". The drawer is the list's own column now, so where
-    // the list has its hide button it has the panel sign that brings the list back (`side-show`); `tabs-list` is the bar's, for a list that hides itself, which this one does not.
-    assert!(seen.contains_key("side-show"), "its first row has the panel sign that brings the list back: {:?}", names(&seen));
-    assert!(!seen.contains_key("tabs-list") && !seen.contains_key("tabs-layout") && !seen.contains_key("side-hide"), "and no menu sign, no layout button and no hide button: {:?}", names(&seen));
+    // Mended to the new fact by his A1085h (rule 8; before it, by his A1018): the drawer's first row used to have the panel sign that brings the list back (`side-show`), and before that `tabs-list`.
+    // He does not want the sign there («зачем там показывать иконку сайдбара»): the head holds the search and nothing else. `tabs-list` is the bar's, for a list that hides itself, which this one does not.
+    assert!(seen.contains_key("side-search"), "its first row has the search: {:?}", names(&seen));
+    // `side-show` is not read here: in this window the bar draws its own door (under the drawer, which covers it), and a name is one box; the drawer's own head is read where the bar draws none, below.
+    assert!(
+        !seen.contains_key("tabs-list") && !seen.contains_key("tabs-layout") && !seen.contains_key("side-hide"),
+        "and no menu sign, no layout button and no hide button: {:?}",
+        names(&seen)
+    );
     assert_eq!(panes_begin(cx, &workspace), begin, "the panes did not move for it");
     assert_eq!(column(cx, &workspace, 860.0), 0.0, "and the layout still has no column");
     assert!(away(cx, &workspace), "the list is still put away: the drawer is a look at it");
@@ -378,13 +383,15 @@ fn in_the_drawer(at: [f32; 4]) -> bool {
 }
 
 /// The drawer of a list that a hand put away is the list's own column floated over the panes (his A1018, «она же должна быть в футтере. т.е. при наведении открывается совсем другой
-/// сайдбар»): the search and the chip of the projects in its head, the funnel, the one menu and the plus in its foot, and, where the list has its hide button, the panel sign that brings
-/// the list back into the layout. The three-line sign `tabs-list` is the bar's, for a list that hides itself, and is not in it. While the drawer is drawn the bar and the corner draw none of
-/// these doors, and the one menu has no line for the funnel (it is in the foot) and has one for the Sessions (the drawer has no group for them: their panel is beside the panes).
+/// сайдбар»): the search and the chip of the projects in its head, the funnel, the one menu and the plus in its foot, and NO panel sign in its head (his A1085h, «зачем там показывать
+/// иконку сайдбара»: it had one for the way back into the layout, and the way back is now the bar's own button, the palette, the View menu and the swipe). The three-line sign `tabs-list` is
+/// the bar's, for a list that hides itself, and is not in it. While the drawer is drawn the bar and the corner draw none of these doors, and the one menu has no line for the funnel (it is in
+/// the foot) and has one for the Sessions (the drawer has no group for them: their panel is beside the panes).
 #[gpui_kit::test]
-fn the_drawer_of_a_list_put_away_by_hand_is_the_lists_own_column_and_its_panel_sign_brings_the_list_back(cx: &mut TestAppContext) {
+fn the_drawer_of_a_list_put_away_by_hand_is_the_lists_own_column_with_no_panel_sign_in_its_head(cx: &mut TestAppContext) {
     // `Hover`: the corner draws nothing of its own at rest and the pill is not up while the pointer is at the edge, so what a frame names then is the drawer's own.
     let (_guard, handle, workspace) = open(cx, 860.0, TabsLayout::Vertical, TabsHide::Never, ChromeWhenListAway::Hover);
+    // The list's own head, in the layout, keeps the button that puts the list away (`tab_list_hide_tests` read it there); it is the drawer's head that has no sign (his A1085h).
     put_away(cx, handle, &workspace);
     let lines = |cx: &mut TestAppContext| read(cx, &workspace, |ws| ws.bar_away.borrow().clone());
     let rest = spots(cx, handle, "");
@@ -394,28 +401,59 @@ fn the_drawer_of_a_list_put_away_by_hand_is_the_lists_own_column_and_its_panel_s
     point_at(cx, handle, AT_THE_EDGE, MIDDLE);
     assert!(up(cx, &workspace) && !pill_is_up(cx, &workspace), "the edge brought the drawer, and the pill is not up");
     let seen = spots(cx, handle, "");
-    for door in OF_THE_COLUMN.into_iter().chain(["side-show"]) {
+    for door in OF_THE_COLUMN {
         let at = *seen.get(door).unwrap_or_else(|| panic!("{door} is not in the drawer: {:?}", names(&seen)));
         assert!(in_the_drawer(at), "{door} is in the drawer's own column: {at:?}");
     }
-    for gone in ["tabs-list", "tabs-layout", "side-hide"] {
-        assert!(!seen.contains_key(gone), "{gone}: the drawer has no menu sign, no layout button and no hide button, it is away already: {:?}", names(&seen));
+    // Mended to the new fact by his A1085h (rule 8): the head had the panel sign `side-show` at its left end (his A1018); it has none now, and the search stays at the right end.
+    for gone in ["side-show", "tabs-list", "tabs-layout", "side-hide"] {
+        assert!(!seen.contains_key(gone), "{gone}: the drawer has no panel sign, no menu sign, no layout button and no hide button, it is away already: {:?}", names(&seen));
     }
-    let (show, search, chip, eye, more, plus) = (seen["side-show"], seen["side-search"], seen["strip-scope-chip"], seen["side-eye"], seen["side-more"], seen["new-tab"]);
-    assert!(show[0] < search[0] && show[1] < bar_row() && search[1] < bar_row(), "the panel sign is the first of the first row and the search the last: {show:?} {search:?}");
+    let (search, chip, eye, more, plus) = (seen["side-search"], seen["strip-scope-chip"], seen["side-eye"], seen["side-more"], seen["new-tab"]);
+    assert!(search[1] < bar_row() && search[0] + search[2] > model::WIDTH / 2.0, "the search is the one button of the first row, at its far end: {search:?}");
     assert!(chip[1] >= bar_row(), "the chip of the projects is in the row under it: {chip:?}");
     assert!(eye[0] < more[0] && more[0] < plus[0] && eye[1] > 600.0 && more[1] > 600.0 && plus[1] > 600.0, "the foot is the list's: the funnel, the one menu, the plus: {eye:?} {more:?} {plus:?}");
     let said = lines(cx);
     assert!(said.contains(&"sessions") && !said.contains(&"side-eye"), "the one menu has a line for the Sessions and none for the funnel while the foot has it: {said:?}");
     assert!(away(cx, &workspace) && column(cx, &workspace, 860.0) == 0.0, "the list is still put away: the drawer is a look at it");
 
-    // The panel sign is where the list has its hide button, and it brings the list back into the layout.
-    press_named(cx, handle, "side-show");
-    assert!(!away(cx, &workspace), "the panel sign brought the list back");
+    // The way back is not in the drawer: the View menu's `Show or Hide Tab List` brings the list into the layout (the bar's own `side-show` and the palette's line do the same once the drawer is down).
+    cx.update_window(handle, |_, window, cx| window.dispatch_action(Box::new(ToggleTabList), cx)).expect("the window is open");
+    settle(cx);
+    draw(cx, handle);
+    assert!(!away(cx, &workspace), "the View menu's line brought the list back");
     assert!(!up(cx, &workspace), "and the list is in its place with no drawer over it");
     assert_eq!(column(cx, &workspace, 860.0), model::WIDTH);
     assert_eq!(panes_begin(cx, &workspace), model::WIDTH);
     assert!(!lines(cx).contains(&"side-eye"), "the funnel is in the list's foot again, and not a line of a menu: {:?}", lines(cx));
+}
+
+/// His A1085g: ONE line at the edge of the list, whichever way the list is shown. A list that the pointer brings ends at the card's own line (`design::card_line`), a point wide, in the first
+/// column of what is beside the drawer, which is where the card's line stands when the list is docked, and it is painted in the colour that `card_edge` gives a card. The proof is what the
+/// window was given to paint; no number of the look is pinned.
+#[gpui_kit::test]
+fn the_drawer_ends_at_the_one_line_that_a_card_has_where_the_docked_list_ends(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 860.0, TabsLayout::Vertical, TabsHide::Never, ChromeWhenListAway::Always);
+    let (card, outlined) = read(cx, &workspace, |ws| (ws.card_edge(false), ws.card_has_outline()));
+    assert!(outlined, "the look of this window has the line round its cards, which is what is read here");
+    put_away(cx, handle, &workspace);
+    point_at(cx, handle, AT_THE_EDGE, MIDDLE);
+    assert!(up(cx, &workspace), "the edge brought the drawer");
+    let seen = spots(cx, handle, "");
+    let line = *seen.get("tabs-drawer-line").unwrap_or_else(|| panic!("the drawer has its line: {:?}", names(&seen)));
+    assert_eq!(line, [model::WIDTH, 0.0, 1.0, 700.0], "a point wide, as high as the window, in the first column beside the drawer");
+    let painted = cx
+        .update_window(handle, |_, window, _| {
+            let scale = window.scale_factor();
+            window
+                .painted_quads()
+                .iter()
+                .filter(|quad| (quad.bounds.origin.x.0 / scale - model::WIDTH).abs() < 0.5 && (quad.bounds.size.width.0 / scale - 1.0).abs() < 0.5 && quad.bounds.size.height.0 / scale > 600.0)
+                .filter_map(|quad| quad.background.as_solid())
+                .collect::<Vec<_>>()
+        })
+        .expect("the window is open");
+    assert!(painted.contains(&card), "the line is painted in the colour of the card's own line ({card:?}): {painted:?}");
 }
 
 #[gpui_kit::test]

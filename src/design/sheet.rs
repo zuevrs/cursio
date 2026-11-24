@@ -120,11 +120,11 @@ pub fn grip_rect(divider: &Divider, sheet: Rect, reach: f32) -> Rect {
 /// goes, and a black line on a dark surface or a white one on a light one has no such help, so it takes twice as much to be seen as far.
 const PUSH: f32 = 2.0;
 
-/// The colour of the lines of a sheet. `Automatic` is the line round a card (`Theme::card_border`), so a sheet and a card have one line, lighter than the surface in a dark look and
-/// darker in a light one; `Darker` is black and `Lighter` is white, each at `PUSH` times the strength of that line, whatever the look is.
+/// The colour of the lines of a sheet. `Automatic` is the line round a card (`design::card_line`), so a sheet and a card have one line, lighter than the surface in a dark look and
+/// darker in a light one; `Darker` is black and `Lighter` is white, each at `PUSH` times the strength of the card's own alpha (`Theme::card_border`), whatever the look is.
 pub fn line_colour(theme: &Theme, tone: SheetLineTone) -> Hsla {
     match tone {
-        SheetLineTone::Automatic => theme.card_border,
+        SheetLineTone::Automatic => super::card_line(theme),
         SheetLineTone::Darker => black().opacity((theme.card_border.a * PUSH).min(1.0)),
         SheetLineTone::Lighter => white().opacity((theme.card_border.a * PUSH).min(1.0)),
     }

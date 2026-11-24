@@ -185,7 +185,8 @@ fn the_strip_that_takes_hold_of_a_line_is_over_the_panes_beside_it_and_never_ove
 #[test]
 fn the_line_of_a_sheet_is_the_line_of_a_card_and_darker_and_lighter_go_the_other_ways_in_every_scheme() {
     for (name, theme) in themes() {
-        assert_eq!(line_colour(&theme, SheetLineTone::Automatic), theme.card_border, "{name}: a sheet and a card have one line");
+        // Mended to the new fact (his A1085g, rule 8): the card's line is `design::card_line` and no longer the theme's `card_border`, which the rails and the blocks of a Thread keep.
+        assert_eq!(line_colour(&theme, SheetLineTone::Automatic), super::card_line(&theme), "{name}: a sheet and a card have one line");
         let (darker, lighter) = (line_colour(&theme, SheetLineTone::Darker), line_colour(&theme, SheetLineTone::Lighter));
         assert!(luminance(darker) < luminance(lighter), "{name}: darker is darker than lighter");
         for (tone, colour) in [("darker", darker), ("lighter", lighter)] {

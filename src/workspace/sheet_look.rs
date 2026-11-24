@@ -40,6 +40,14 @@ pub(super) fn rounded_by<E: Styled>(element: E, radii: Radii) -> E {
     element.rounded_tl(px(radii.top_left)).rounded_tr(px(radii.top_right)).rounded_br(px(radii.bottom_right)).rounded_bl(px(radii.bottom_left))
 }
 
+/// The corners of what a card holds, which lies inside the card's one point of border: each corner of the card less that point, so that the box that clips what the card holds runs concentric with the
+/// card's edge. The card's own box does not clip: GPUI Fast, the renderer that ships, clips a rounded box that hides its overflow at its PADDING edge, whatever the colour of its border, which took
+/// the card's line (a skin laid over the border, `design::skin`) away from every window of the app while the renderer of the scripts and the tests, which clips the whole box, drew it (his A1085g).
+pub(super) fn inside_the_border(radii: Radii) -> Radii {
+    let inside = |radius: f32| (radius - 1.0).max(0.0);
+    Radii { top_left: inside(radii.top_left), top_right: inside(radii.top_right), bottom_right: inside(radii.bottom_right), bottom_left: inside(radii.bottom_left) }
+}
+
 /// How much room a split of the panes of a tab leaves between its two sides: the gutter of the cards, and none on a sheet.
 pub(super) fn pane_gap() -> f32 {
     sheet::pane_gap(GAP)
@@ -117,7 +125,7 @@ impl Workspace {
                 .top(px(area.y))
                 .w(px(area.w))
                 .h(px(area.h))
-                .child(Skin::new(px(CARD_RADIUS)).ring(self.theme.card_border, gpui_kit::px(1.0)).element());
+                .child(Skin::new(px(CARD_RADIUS)).ring(crate::design::card_line(&self.theme), gpui_kit::px(1.0)).element());
             over.push(probe::named(ring, || "sheet-ring".to_string()).into_any_element());
         }
         over
