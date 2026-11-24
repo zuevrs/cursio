@@ -71,3 +71,5 @@ mod reset_rows;
 
 // The link to one setting without a window (b3477): the name of a row in it, and what is read as one.
 mod row_link;
+// The two rows of the extended palette and the palette: no door stands before the command that turns it on (b3499).
+mod extended_palette_doors;

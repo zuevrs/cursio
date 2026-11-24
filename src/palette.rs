@@ -434,8 +434,8 @@ pub enum Command {
     /// The settings, at the row of the time between the cursor's blinks (`terminal.cursor_blink_interval`), the page taken to the row and the row
     /// lit (`build116`, t5).
     ChangeCursorBlinkInterval,
-    /// Colours 16 to 255 of a program's palette made from the look in use, or xterm's again: the switch `Extended palette` of Settings, Terminal
-    /// (`extended_palette`, build118 t3).
+    /// Colours 16 to 255 of a program's palette made from the look in use, or xterm's again: the switch of the family of that look, `Extended palette in dark themes` or
+    /// `Extended palette in light themes`, of Settings, Terminal (`extended_palette`, build118 t3; `extended_palette_dark` and `_light`, b3499).
     ToggleExtendedPalette,
     /// The list of what goes on (the funnel at the foot of the vertical tabs) also keeps a tab where a program runs and one where a program ended until it
     /// is seen, or goes back to the agents and what rang: the switch of Settings, Rail, saved the same way (`activity_idle`, `build117`, t1).

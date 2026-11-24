@@ -15,8 +15,9 @@ pub(super) struct Look {
     /// Whether the window is asked to be Glass: the setting `interface_style` (and `glass`, which is kept equal to it). Whether a window can
     /// be glass at all is `theme::glass_supported`, and whether it is, with the system's Reduce transparency, `glassy`.
     pub(super) glass: bool,
-    /// The setting `terminal.extended_palette`: the terminals' colours 16 to 255 are made from the scheme the window wears (build118 t3).
-    pub(super) extended_palette: bool,
+    /// The settings `terminal.extended_palette`, `extended_palette_dark` and `extended_palette_light` as `TerminalConfig::extended_palette_for` says them (build118 t3, b3499): whether
+    /// the terminals' colours 16 to 255 are made from the scheme the window wears, for a scheme of the dark family (first) and of the light one (second).
+    extended_palette: [bool; 2],
     /// The setting `terminal.display_p3`: on, the window's colours are shown in the screen's own gamut (Display P3 on a Mac), as they always were; off, the Mac is told to match
     /// them as sRGB (`macos::set_display_p3`). It is no colour of the `Theme`: it is how the window's pixels are matched to the screen.
     pub(super) display_p3: bool,
@@ -42,7 +43,7 @@ impl Look {
             remembered: [schemes::CURSIO_DARK, schemes::CURSIO_LIGHT],
             before: None,
             glass,
-            extended_palette: false,
+            extended_palette: [false, false],
             display_p3: true,
             text_contrast: crate::config::TextContrast::Normal,
             tint_with_theme: true,
@@ -55,10 +56,15 @@ impl Look {
         look
     }
 
-    /// The setting `extended_palette` as a window is made: it is dressed in it from its first frame.
-    pub(super) fn with_extended_palette(mut self, on: bool) -> Look {
-        self.extended_palette = on;
+    /// The setting `extended_palette` for each family of looks as a window is made (`dark` and `light` are what `extended_palette_for` says): it is dressed in them from its first frame.
+    pub(super) fn with_extended_palettes(mut self, dark: bool, light: bool) -> Look {
+        self.extended_palette = [dark, light];
         self
+    }
+
+    /// Whether the terminals' colours 16 to 255 are made from the look for a scheme of this family.
+    pub(super) fn extended_in(&self, family: Appearance) -> bool {
+        self.extended_palette[Self::slot(family)]
     }
 
     /// The setting `display_p3` as a window is made. The window's layer is told in `app.rs` as the window opens, so this only keeps what that said.
@@ -172,7 +178,7 @@ impl Look {
         if !self.tint_with_theme {
             theme = theme.with_neutral_chrome();
         }
-        if self.extended_palette {
+        if self.extended_in(scheme.family) {
             theme.term = theme.term.with_extended();
         }
         let theme = if self.glassy() { theme.glassy_with(self.strength()) } else { theme };
@@ -482,13 +488,19 @@ impl Workspace {
         self.set_scheme(scheme, window, cx);
     }
 
-    /// The terminals' colours 16 to 255 are made from the look, or are xterm's again (`extended_palette`). The setting is the same wherever it came
-    /// from, and the window is dressed again in the scheme it wears, which makes the table (or drops it) for every pane, the server and the miniatures.
-    pub fn set_extended_palette(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.look.extended_palette == on {
+    /// The terminals' colours 16 to 255 are made from the look, or are xterm's again, for the dark looks and for the light ones (`extended_palette`, `extended_palette_dark`,
+    /// `extended_palette_light`; b3499). The setting is the same wherever it came from, and when the family of the look in use is the one that moved, the window is dressed again in
+    /// the scheme it wears, which makes the table (or drops it) for every pane, the server and the miniatures. The word of the other family is kept for the day the window goes to a
+    /// look of it, and moves nothing now.
+    pub fn set_extended_palettes(&mut self, dark: bool, light: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.look.extended_palette == [dark, light] {
             return;
         }
-        self.look.extended_palette = on;
+        let worn = self.look.extended_in(self.theme.appearance);
+        self.look.extended_palette = [dark, light];
+        if self.look.extended_in(self.theme.appearance) == worn {
+            return;
+        }
         let scheme = schemes::find(self.theme.scheme).unwrap_or_else(|| schemes::default_for(self.theme.appearance));
         self.set_scheme(scheme, window, cx);
     }
@@ -741,3 +753,7 @@ mod tests {
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "extended_palette_tests.rs"]
 mod extended_palette_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "extended_palette_family_tests.rs"]
+mod extended_palette_family_tests;

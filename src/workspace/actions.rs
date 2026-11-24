@@ -280,8 +280,15 @@ impl Workspace {
                 };
                 cx.emit(WorkspaceEvent::Setting(Pick::PaneStyle(to)));
             }
-            // The file's word is what changes the window (the shell writes it, and `set_extended_palette` follows), as it is for the pane's head.
-            Command::ToggleExtendedPalette => cx.emit(WorkspaceEvent::Setting(Pick::ExtendedPalette(!self.look.extended_palette))),
+            // The file's word is what changes the window (the shell writes it, and `set_extended_palettes` follows), as it is for the pane's head. It is the word of the family of the
+            // look in use that is turned (b3499): the other family's switch is Settings' to turn.
+            Command::ToggleExtendedPalette => {
+                let to = !self.look.extended_in(self.theme.appearance);
+                cx.emit(WorkspaceEvent::Setting(match self.theme.appearance {
+                    Appearance::Dark => Pick::ExtendedPaletteDark(to),
+                    Appearance::Light => Pick::ExtendedPaletteLight(to),
+                }));
+            }
             // One word of the file each, the same the row of Settings writes (`tabs_hide`); `tabs` is not what they change.
             Command::HideTabListUntilNeeded => cx.emit(WorkspaceEvent::Setting(Pick::TabsHide(crate::config::TabsHide::Auto))),
             Command::AlwaysShowTabList => cx.emit(WorkspaceEvent::Setting(Pick::TabsHide(crate::config::TabsHide::Never))),
