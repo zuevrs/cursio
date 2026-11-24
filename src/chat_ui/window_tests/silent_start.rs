@@ -222,7 +222,10 @@ fn watched_start(cx: &mut TestAppContext, events: Vec<Event>, body: impl FnOnce(
     // and the count, and the frames that it asks for, came a second early.
     let _clock = widgets::step_clock_in_test();
     let (_guard, handle, _terminal, view) = slash_window(cx, events);
-    without_motion(cx, |cx| {
+    // Mended to the new fact (b3406, `widgets::quiet`): the spinner of a window that asked for less motion is a pulse that asks for its frames by a timer of its own, twelve a second,
+    // and each of them is a look of the view, so the count below was of the pulse and no longer of the frames that the line asks for. The window is drawn as a picture that is kept still
+    // (`widgets::still`), where the mark is plain and asks for nothing, and what is counted is the line's own again (`widgets::quiet_tests` pins the pulse's own rate).
+    widgets::still(|| without_motion(cx, |cx| {
         let looks = Rc::new(Cell::new(0usize));
         let seen = looks.clone();
         let _watch = cx.update(|cx| cx.observe(&view, move |_, _| seen.set(seen.get() + 1)));
@@ -249,7 +252,7 @@ fn watched_start(cx: &mut TestAppContext, events: Vec<Event>, body: impl FnOnce(
             .unwrap();
         };
         body(cx, &looks, &mut step);
-    });
+    }));
 }
 
 #[gpui_kit::test]

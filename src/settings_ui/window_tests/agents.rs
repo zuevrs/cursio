@@ -90,6 +90,9 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("chrome-when-list-away-*", "a segment: the pill of a tab whose root is 24 high (design40: Always and On hover, what the window's top buttons do while the tab list is away)"),
     // MENDED to the new fact (the row `Button order`, rule 8): its two segments are of the one kind that the others are, 18 high in a root of 24 that takes the press; the rule is not loosened.
     ("list-buttons-*", "a segment: the pill of a tab whose root is 24 high (Standard and Reversed: which way round the buttons at the head and the foot of the tab list stand)"),
+    // MENDED to the new fact (the rows `Thread text size` and `Diff view` of the page of an agent, rule 8): their segments are of the one kind that the others are, 18 high in a root of 24 that takes the press; the rule is not loosened.
+    ("settings-thread-text-*", "a segment: the pill of a tab whose root is 24 high (Small, Normal and Large: how big the agent's words are in its Threads)"),
+    ("settings-diff-view-*", "a segment: the pill of a tab whose root is 24 high (Unified and Split: how a change shows its two versions)"),
     // (`tools-set-*` was a segment too; the calm Tools page, build6_settings_pages2, makes each of the three a row of its own that is far
     // taller than 24, so it needs no excuse.)
     // Words and values that are shown, not pressed.
