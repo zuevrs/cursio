@@ -1029,6 +1029,8 @@ mod queue_in_its_own_folder;
 mod omp_form_tests;
 // A field of that form that its page does not require is skipped by Skip and by Escape, and only a Stop or a field that is required lets the form go (b3681).
 mod omp_form_skip;
+// The pattern of a line of text of that form, said when it is too long to be said whole, is cut between letters and never inside one.
+mod omp_form_pattern_cut;
 // Where `Sign in` of a Thread goes when the agent's page ends in a code: the card's own line at the terminal of the pane, and the way out of the agent's own attempt; the way back after it.
 mod sign_in_route;
 // A Claude Thread whose agent asked to be woken later (`ScheduleWakeup`, `CronCreate`) is not let go of while the wakeup is to come.

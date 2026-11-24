@@ -128,7 +128,7 @@ pub(super) fn field_error(field: &Field, value: Option<&Value>) -> Option<String
     if let Some(pattern) = field.pattern.as_deref().filter(|pattern| !pattern.is_empty())
         && pattern_matches(pattern, &text) == Some(false)
     {
-        let shown = if pattern.encode_utf16().count() > 40 { format!("{}\u{2026}", pattern.chars().take(39).collect::<String>()) } else { pattern.to_string() };
+        let shown = if pattern.encode_utf16().count() > 40 { format!("{}\u{2026}", crate::graphemes::head(pattern, 39)) } else { pattern.to_string() };
         return Some(tr_f!("Must match {pattern}", pattern = shown));
     }
     None
