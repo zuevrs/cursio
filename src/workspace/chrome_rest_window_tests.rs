@@ -22,6 +22,8 @@ const OF_THE_FRAME: &[&str] = &[
     "tabs-list",
     "new-tab",
     "palette",
+    // Mended to the new fact (b3344, rule 8): the eye of the strip is a bar button made by `controls::bar_button` like the search beside it, so it rests in the frame's ink; the card that it opens is a card.
+    "bar-activity",
     "files",
     // The Board's door of the bar (b1711): no icon button, it says its picture through `controls::chrome_picture`, as they do.
     "bar-board",

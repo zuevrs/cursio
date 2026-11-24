@@ -62,6 +62,8 @@ fn away_icon(id: &str) -> &'static str {
         "sessions" => assets::HISTORY,
         // The eye's own picture is Customize View's line in this menu, and no two lines share one: the eye's line wears the funnel (it filters the list).
         "side-eye" => assets::FILTER,
+        // The eye of the tabs along the top (b3344) wears its own picture.
+        "bar-activity" => assets::EYE,
         "new-tab" => assets::PLUS,
         "projects-chip" => assets::FOLDER,
         "palette" => assets::SEARCH,
@@ -227,6 +229,8 @@ impl Workspace {
         match id {
             "sessions" => self.toggle_sessions(window, cx),
             "side-eye" => self.toggle_activity(cx),
+            // The eye of the strip, from its line of the menu: a line has no button to hang the card from, so it opens at the right end (b3344).
+            "bar-activity" => self.toggle_activity_card(None, window, cx),
             "new-tab" => self.open_new_tab(window, cx),
             "projects-chip" => self.open_projects(window, cx),
             "palette" => self.toggle_palette(window, cx),
@@ -352,6 +356,19 @@ mod tests {
         // A name that is none of the bar's buttons is no line.
         let stray = more_lines(&MoreFacts { away: vec!["no-such-button"], ..facts() });
         assert_eq!(keys(&stray), keys(&more_lines(&facts())));
+    }
+
+    /// b3344: the eye of the tabs along the top is a line of the menu when it is not drawn, under its own name and with the eye's own picture, that no other line of the menu has.
+    #[test]
+    fn the_eye_of_the_strip_is_a_line_with_its_own_picture_when_it_is_not_drawn() {
+        let lines = more_lines(&MoreFacts { away: vec!["bar-activity", "bar-board", "files"], computers: true, ..facts() });
+        let eye = lines.iter().find(|line| line.key == "bar-activity").expect("the line is there");
+        assert_eq!((eye.label, eye.what, eye.icon), ("Activity", MoreDo::Button("bar-activity"), assets::EYE));
+        let mut icons: Vec<&str> = lines.iter().map(|line| line.icon).collect();
+        let all = icons.len();
+        icons.sort_unstable();
+        icons.dedup();
+        assert_eq!(icons.len(), all, "no two lines share a picture, the eye's included");
     }
 
     // Mended to the new fact (`build201_tabs_calm` t5, A671): the filter's line keeps its one word and a check says that it is on; it was `Every tab` while the list was filtered.

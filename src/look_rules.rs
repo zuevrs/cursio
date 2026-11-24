@@ -990,6 +990,7 @@ const CARD_FILES: &[(&str, usize, usize, &str)] = &[
     ("src/chat_ui/family_bar.rs", 0, 0, "the family card is of the corner and the ring of its own ground, its words are the library's ghost button, and no line stands in it"),
     ("src/workspace/overview/trays.rs", 0, 0, "the cards of the Board have the ring and the tone of their lane, the open part has no line across it, and its quiet acts keep the faint box of the picture he chose"),
     ("src/workspace/card/branch_block.rs", 1, 0, "the one border is the two point ring of the verdict's wait mark, a round thing and not the card's edge, which is the frame's alone"),
+    ("src/workspace/sidebar_activity.rs", 0, 0, "the card of what the agents do, under the eye of the strip, is the frame and the head of the anatomy over the panes with the rows of the list at the side, and nothing is drawn round or beside it"),
     ("src/workspace/update_notice.rs", 0, 0, "the card and the list are the frame, the head and the foot of the anatomy with the buttons of the library, and nothing is drawn round or beside them"),
     ("src/workspace/notices_list.rs", 0, 0, "the list of notices is the frame, the head and the rows of the anatomy over the panes with the buttons of the library, and nothing is drawn round or beside it"),
     ("src/workspace/whats_new.rs", 0, 0, "the card that says Cursio was updated is the update card's frame, head, one fact of notes and foot of the anatomy with the buttons of the library, and nothing is drawn round or beside it"),

@@ -411,6 +411,8 @@ impl Workspace {
                 "side-eye" => super::sidebar::funnel_has_a_line(false, !self.drawer_is_drawn()),
                 "sessions" => true,
                 "files" => !files_door,
+                // The eye of the strip (b3344) is the strip's door: a window in one row has no strip, so it has no line for it.
+                "bar-activity" => false,
                 _ => hidden.has(id),
             })
             .collect()
