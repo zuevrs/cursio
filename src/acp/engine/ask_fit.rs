@@ -119,6 +119,26 @@ pub(super) fn fit_list(event: chat::Event) -> chat::Event {
     }
 }
 
+/// How many models an event of settings lists: the values of its model setting, as the engine read them (none for an event that is no list of settings, or for an agent that has no model
+/// setting).
+pub(super) fn models_in(event: &chat::Event) -> Option<usize> {
+    let chat::Event::Settings { items } = event else {
+        return None;
+    };
+    items.iter().find(|setting| setting.category == "model" || setting.id == "model").map(|setting| setting.choices.len())
+}
+
+/// What a window is told of the cut of the models once the settings were told in the part that it takes (`fit_list`): how many models the agent listed (`listed`, counted before the cut) and
+/// how many the window has, where they are fewer; and once more, with the two the same, where the list was cut before (`was_cut`) and is not now, so that the window stops saying it.
+/// Nothing for what is no list of settings.
+pub(super) fn models_cut(listed: Option<usize>, told: &chat::Event, was_cut: bool) -> Option<chat::Event> {
+    if !matches!(told, chat::Event::Settings { .. }) {
+        return None;
+    }
+    let (offered, held) = (listed.unwrap_or(0), models_in(told).unwrap_or(0));
+    (offered > held || was_cut).then_some(chat::Event::ModelsCut { offered, held })
+}
+
 /// What the Thread says where the card was told in part: how many choices the agent offered and how many the card has, and how long its question
 /// was. `whole` is what the pending ask holds, as the number of its offers and the letters of its question; `told` is what the window was told.
 pub(super) fn said(whole: (usize, usize), told: &chat::Event) -> Option<String> {

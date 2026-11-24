@@ -417,6 +417,11 @@ pub enum Event {
     /// The commands of its own that the agent has, which a message can begin with: the whole of them, each time. It is no
     /// part of the conversation, and what is told last is what is.
     Commands { items: Vec<Command> },
+    /// How many models the agent listed and how many of them the window is told, where its list is more than a window takes (`Event::Settings` is told in the part that fits):
+    /// the menu of models says so once, so that a person who finds a model missing knows that the list is cut and not that the agent has none such. Told after the settings, each
+    /// time they are told while it is so and once more when it is not (`offered` no more than `held`), and told again with them to a window that comes later. No part of the
+    /// conversation.
+    ModelsCut { offered: usize, held: usize },
     /// The program has ended: nothing more will be said.
     Over,
     /// The program is there, and speaks these words: said now and then, even when there is nothing to tell, so that
@@ -1831,6 +1836,8 @@ pub struct ChatLog {
     pub settings: Vec<Setting>,
     /// The commands of its own that the agent has.
     pub commands: Vec<Command>,
+    /// How many models the agent listed and how many of them the window was told, when the list was cut to what a window takes (`Event::ModelsCut`); none for a list that is whole.
+    pub models_cut: Option<(usize, usize)>,
     /// How full the context of the session is, and what it cost, when the agent says.
     pub usage: Option<Usage>,
     /// The models that served the answers and the edits that the agent refused, by why, as `(name, how many)` with the most first, when it says
@@ -2525,6 +2532,7 @@ impl ChatLog {
                 self.hold_run_note();
             }
             Event::Commands { items } => self.commands = items,
+            Event::ModelsCut { offered, held } => self.models_cut = (offered > held).then_some((offered, held)),
             Event::User { text, queued: true, files } => {
                 // It waits at the end, behind what the agent is still saying; if a mid-turn steer failed, the message
                 // that had been moved into the turn goes back to the front of the queue instead of duplicating.

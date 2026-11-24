@@ -41,6 +41,8 @@ struct World {
     ago: BTreeMap<&'static str, String>,
     /// The agents whose models are being read now.
     reading: BTreeSet<&'static str>,
+    /// How many models the own agent listed and how many the window was told, where the list was cut (`ChatLog::models_cut`).
+    cut: Option<(usize, usize)>,
 }
 
 impl World {
@@ -66,12 +68,18 @@ impl World {
         self
     }
 
+    /// The list of the own agent was cut to what a window takes: the agent listed `offered` models and the window has `held` of them.
+    fn cut(mut self, offered: usize, held: usize) -> World {
+        self.cut = Some((offered, held));
+        self
+    }
+
     fn entries(&self, tabs: &Tabs, at: usize, query: &str, own: &ModelControl) -> Vec<Entry> {
         let seen = |key: &str| self.seen.get(key).cloned().unwrap_or_default();
         let starred = |key: &str| self.stars.get(key).cloned().unwrap_or_default();
         let when = |key: &str| self.ago.get(key).cloned();
         let reading = |key: &str| self.reading.contains(key);
-        entries(tabs, at, query, &Facts { own, seen: &seen, starred: &starred, when: &when, reading: &reading })
+        entries(tabs, at, query, &Facts { own, seen: &seen, starred: &starred, when: &when, reading: &reading, cut: self.cut })
     }
 }
 
@@ -204,6 +212,28 @@ fn a_star_on_a_model_of_the_own_agent_puts_it_first_in_its_group_and_a_query_nar
     let narrowed = World::default().entries(&tabs, tabs.own, &last.title.to_lowercase(), &control);
     assert!(words(&narrowed, false).contains(&last.title), "a query of the model's own name keeps it");
     assert_eq!(words(&World::default().entries(&tabs, tabs.own, "zzzz-no-model", &control), false), ["<none>"], "a query no model has says so");
+}
+
+#[test]
+fn a_list_that_was_cut_to_what_a_window_takes_says_so_once_as_its_last_line_and_a_whole_list_says_nothing_of_it() {
+    let control = model_of("Claude Code", &fixtures::claude_code());
+    let tabs = tabs(&with_others("Claude Code", &["Codex"])).unwrap();
+    let (whole, cut) = (World::default(), World::default().cut(1_234, 321));
+    let said = |lines: &[Entry]| -> Vec<String> { words(lines, false).into_iter().filter(|line| line.starts_with("chat-model-cut:")).collect() };
+    assert!(said(&whole.entries(&tabs, tabs.own, "", &control)).is_empty(), "a list that is whole says nothing of being cut");
+    // A cut list says how many the agent offered and how many the menu has, once, and the line is the last of the list.
+    let lines = cut.entries(&tabs, tabs.own, "", &control);
+    let once = said(&lines);
+    assert_eq!(once.len(), 1, "the cut is said once: {lines:?}");
+    assert!(once[0].contains("1,234") && once[0].contains("321"), "it says how many were offered and how many there are in the menu: {once:?}");
+    assert!(matches!(lines.last(), Some(Entry::Said { probe: "chat-model-cut", .. })), "and it is the last line of the list: {lines:?}");
+    // A search that finds no model in a cut list says that the list is cut, and not only that no model matches; in a whole list it says only that.
+    let nothing = cut.entries(&tabs, tabs.own, "zzzz-no-model", &control);
+    assert!(nothing.contains(&Entry::Nothing) && said(&nothing).len() == 1, "a query that finds nothing in a cut list says the list is cut: {nothing:?}");
+    assert!(said(&whole.entries(&tabs, tabs.own, "zzzz-no-model", &control)).is_empty(), "and in a whole list it does not");
+    // A search that finds models keeps the line as the last of them: what it did not find may be in what was cut.
+    let found = cut.entries(&tabs, tabs.own, &control.rows[0].title.to_lowercase(), &control);
+    assert_eq!(said(&found).len(), 1, "a search that finds a model still says it, once: {found:?}");
 }
 
 #[test]
