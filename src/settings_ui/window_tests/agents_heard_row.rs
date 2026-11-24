@@ -1,5 +1,6 @@
 //! The page of each agent that is here says whether Cursio has heard a pane of it tell how it stands (`build195_customize_heard_and_read`, h4): one
-//! quiet word, at the right of its line `Status` in the frame `Cursio in <Agent>`. An agent that has no pane the server knows of is `Not heard yet`, never a claim about the past;
+//! quiet word, under the title of its line `Hooks and skill` in the frame `Cursio in <Agent>` (the hooks are what tells Cursio; at the right of `Status` it stood beside the words of how Cursio
+//! stands, and an agent whose page has no line of hooks keeps it there). An agent that has no pane the server knows of is `Not heard yet`, never a claim about the past;
 //! what the server says is asked when the page is opened (`SetUp::heard`), and a window test asks nothing: it says what the server would.
 
 use super::agent_list::{entries_named, scrolled_to};
@@ -16,11 +17,13 @@ fn an_agent_with_no_pane_says_not_heard_yet_and_one_that_was_heard_says_how_long
     drawn(cx, handle);
     let seen = said(cx, &view);
     assert!(seen.contains("  heard claude-code: Not heard yet\n") && seen.contains("  heard codex: Not heard yet\n"), "{seen}");
-    // It is drawn at the right of the line `Status`, on the line of its title, in the frame of Cursio's own part; the page of each agent has it.
+    // Mended to the new fact (b3985): it was drawn at the right of the line `Status`, beside `Hooks are not installed`, and read as if it were about that. It is about the hooks, which are what tells
+    // Cursio how the agent stands, so it is the first of the quiet words under the title of the line `Hooks and skill`, in the frame of Cursio's own part; the page of each agent has it there.
     for key in ["claude", "codex"] {
-        let boxes = scrolled_to(cx, handle, &view, "agent-page-status-value");
-        let (status, value) = (boxes.at("agent-page-status"), boxes.at("agent-page-status-value"));
-        assert!(value.right() <= status.right() + 0.5 && value.x > status.x + status.w / 2.0, "{key}: at the right of the line: {status:?} {value:?}");
+        let boxes = scrolled_to(cx, handle, &view, "agent-page-hooks-says");
+        let (hooks, heard) = (boxes.at("agent-page-hooks"), boxes.at("agent-page-hooks-says"));
+        assert!(heard.y >= hooks.y - 0.5 && heard.bottom() <= hooks.bottom() + 0.5, "{key}: in the line of the hooks: {hooks:?} {heard:?}");
+        assert!(!boxes.has("agent-page-status-value"), "{key}: not at the right of the status, beside the words of how Cursio stands: {:?}", boxes.0.keys().collect::<Vec<_>>());
         super::agent_page::pick(cx, handle, if key == "claude" { "codex" } else { "claude" });
     }
 
