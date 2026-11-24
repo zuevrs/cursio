@@ -2496,7 +2496,6 @@ mod tests {
         PLACES.with(|places| places.borrow().clone())
     }
 
-    #[cfg(unix)]
     pub(super) fn set_places(places: Option<Vec<String>>) {
         PLACES.with(|slot| *slot.borrow_mut() = places);
     }
@@ -2690,7 +2689,6 @@ mod tests {
         }
 
         /// There is no `gh` at all.
-        #[cfg(unix)]
         pub(super) fn no_gh(&self) {
             GH.with(|gh| *gh.borrow_mut() = Some(None));
         }
