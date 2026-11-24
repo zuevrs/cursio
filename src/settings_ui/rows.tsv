@@ -175,6 +175,7 @@ terminal	-	Cursor preview
 terminal	-	Match the program's background
 terminal	-	Padding colour
 terminal	-	Extended palette
+terminal	-	Use Display P3
 terminal	-	Round selection corners
 terminal	-	Selection colours
 terminal	-	Keep panes even

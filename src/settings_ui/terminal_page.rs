@@ -145,6 +145,11 @@ pub(super) const EXTENDED_PALETTE: (&str, &str) = (
     tr_const!("Colours 16 to 255 come from the look, not from xterm"),
     "extended palette 256 colours colors cube grey gray greys ramp ansi xterm generate generated palette-generate harmonious oklab look theme scheme programs bat fzf vim neovim btop",
 );
+/// The row `Use Display P3` (`display_p3`, b3498): what it says under its title, and the words a search for it goes by. A Mac's alone: a Windows page leaves the row out (`mac_only::ABSENT`).
+pub(super) const DISPLAY_P3: (&str, &str) = (
+    tr_const!("Vivid wide-gamut colours; off matches them as sRGB"),
+    "display p3 use wide gamut colour color space colorspace srgb profile vivid saturated screen monitor matched match true colour truecolor mac rex",
+);
 /// The overscroll's line while smooth scrolling is off: a pane that moves by whole rows has nothing to pull.
 const OVERSCROLL_IDLE: &str = tr_const!("Does nothing while Smooth scrolling is off");
 
@@ -1465,6 +1470,7 @@ impl SettingsView {
         let head_matters = self.config.terminal.match_program_background;
         let head = if head_matters { head } else { Switched { el: head.el.opacity(controls::DISABLED), flip: head.flip } };
         let extended = self.switch("extended-palette", self.config.terminal.extended_palette, Pick::ExtendedPalette, cx);
+        let p3 = self.switch("display-p3", self.config.terminal.display_p3, Pick::DisplayP3, cx);
         let padding = self.segments(
             "padding-colour",
             &[
@@ -1482,6 +1488,7 @@ impl SettingsView {
             self.row(tr!("Match the head"), self.match_head_words(), MATCH_HEAD.1, head),
             self.row(tr!("Padding colour"), tr!(PADDING_COLOUR.0), PADDING_COLOUR.1, padding),
             self.row(tr!("Extended palette"), tr!(EXTENDED_PALETTE.0), EXTENDED_PALETTE.1, extended),
+            self.row(tr!("Use Display P3"), tr!(DISPLAY_P3.0), DISPLAY_P3.1, p3),
         ]
     }
 
@@ -1495,11 +1502,12 @@ impl SettingsView {
     pub(super) fn describe_ground(&self) -> String {
         let terminal = &self.config.terminal;
         format!(
-            "  pane ground: match the program's background {}, head {}, padding colour {}, extended palette {}\n",
+            "  pane ground: match the program's background {}, head {}, padding colour {}, extended palette {}, display p3 {}\n",
             if terminal.match_program_background { "on" } else { "off" },
             if terminal.match_program_head { "on" } else { "off" },
             terminal.padding_colour.word(),
-            if terminal.extended_palette { "on" } else { "off" }
+            if terminal.extended_palette { "on" } else { "off" },
+            if terminal.display_p3 { "on" } else { "off" }
         )
     }
 

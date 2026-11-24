@@ -712,3 +712,5 @@ mod account_project_row;
 mod sheet_rows;
 // The three rows of the card `Resizing` after `Scrollback lines`: the last line held at the lower edge, lines that slide, and the re-wrap.
 mod resize_rows;
+// The row `Use Display P3` of the Terminal page (b3498): a Mac's switch, on until the file says `display_p3 = false`; a press picks the other end, and a Windows page has no row for it.
+mod display_p3_row;

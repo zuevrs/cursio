@@ -17,6 +17,9 @@ pub(super) struct Look {
     pub(super) glass: bool,
     /// The setting `terminal.extended_palette`: the terminals' colours 16 to 255 are made from the scheme the window wears (build118 t3).
     pub(super) extended_palette: bool,
+    /// The setting `terminal.display_p3`: on, the window's colours are shown in the screen's own gamut (Display P3 on a Mac), as they always were; off, the Mac is told to match
+    /// them as sRGB (`macos::set_display_p3`). It is no colour of the `Theme`: it is how the window's pixels are matched to the screen.
+    pub(super) display_p3: bool,
     /// The setting `text_contrast`: how far the words of the window stand from what is behind them (`Theme::with_text_contrast`; b2025).
     pub(super) text_contrast: crate::config::TextContrast,
     /// The setting `tint_with_theme`: whether the colours of the look go on the surfaces of the window itself, or those stay Cursio's own under the panes
@@ -40,6 +43,7 @@ impl Look {
             before: None,
             glass,
             extended_palette: false,
+            display_p3: true,
             text_contrast: crate::config::TextContrast::Normal,
             tint_with_theme: true,
             diff_colours: crate::config::DiffColours::Standard,
@@ -54,6 +58,12 @@ impl Look {
     /// The setting `extended_palette` as a window is made: it is dressed in it from its first frame.
     pub(super) fn with_extended_palette(mut self, on: bool) -> Look {
         self.extended_palette = on;
+        self
+    }
+
+    /// The setting `display_p3` as a window is made. The window's layer is told in `app.rs` as the window opens, so this only keeps what that said.
+    pub(super) fn with_display_p3(mut self, on: bool) -> Look {
+        self.display_p3 = on;
         self
     }
 
@@ -481,6 +491,19 @@ impl Workspace {
         self.look.extended_palette = on;
         let scheme = schemes::find(self.theme.scheme).unwrap_or_else(|| schemes::default_for(self.theme.appearance));
         self.set_scheme(scheme, window, cx);
+    }
+
+    /// The window's colours are shown in the screen's own gamut or matched as sRGB (`display_p3`). Nothing is dressed again: the colours are the same numbers, and what the Mac does
+    /// with them is changed on the window's layer; the window is drawn once more so that the next frame is matched the new way.
+    pub fn set_display_p3(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.look.display_p3 == on {
+            return;
+        }
+        self.look.display_p3 = on;
+        #[cfg(target_os = "macos")]
+        crate::macos::set_display_p3(window, on);
+        window.refresh();
+        cx.notify();
     }
 
     /// The words of the window are at this contrast (`text_contrast`, b2025): the window is dressed again in the scheme it wears, so that the colours of the whole window, the

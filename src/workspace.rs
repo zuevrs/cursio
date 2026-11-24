@@ -1507,6 +1507,9 @@ mod branch_picker_nowhere_tests;
 // A card whose question the server ended while the window was cut off goes at the next look at the server, with no answer sent (b3897).
 #[cfg(all(test, feature = "offscreen"))]
 mod plugin_prompt_look_tests;
+// The window's side of `display_p3` (b3498): a window is in the screen's own gamut unless the file says off, takes the setting when it moves and tells the Mac's layer once.
+#[cfg(all(test, feature = "offscreen"))]
+mod display_p3_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

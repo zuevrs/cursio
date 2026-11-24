@@ -37,6 +37,7 @@ const LINES: &[(&str, &str, &[&str])] = &[
     ("padding_colour", "| `[terminal]` |", &["`padding_colour` (`\"background\"` as it always was", "`\"extend\"`", "`\"extend-always\"`", "edge of each row", "last row", "four corners"]),
     ("selection_round", "| `[terminal]` |", &["`selection_round` (off unless asked for)", "outline of the whole selection", "square where one line lies on another"]),
     ("selection_bg", "| `[terminal]` |", &["`selection_bg` and `selection_fg`", "`\"#rrggbb\"`", "1.5 to 1", "2.5 to 1", "beside its field"]),
+    ("display_p3", "| `[terminal]` |", &["`display_p3` (on unless turned off; a Mac only)", "wide Display P3 gamut", "sRGB", "`Use Display P3`", "`Disable Display P3`"]),
 ];
 
 fn row(start: &str) -> &'static str {

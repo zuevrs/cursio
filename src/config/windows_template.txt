@@ -25,6 +25,7 @@ leave key next_waiting
 leave key rail_everywhere
 leave key rail.key
 leave key notifications.focus_mute
+leave key display_p3
 leave table menubar
 leave table region
 leave table capture

@@ -291,6 +291,11 @@ pub fn run() {
         let opened = theme::open_window(options, cx, |window, cx| {
             #[cfg(target_os = "macos")]
             macos::prepare_window(window, scheme.family, look.tint);
+            // Display P3 is what a window has without being told (`display_p3` is on unless the file turns it off); only an off needs the layer told, before the first frame.
+            #[cfg(target_os = "macos")]
+            if !config.terminal.display_p3 {
+                macos::set_display_p3(window, false);
+            }
             #[cfg(windows)]
             backdrop::wear(window, behind, scheme.family == Appearance::Dark, look.tint);
             let shell =

@@ -1544,6 +1544,10 @@ pub struct TerminalConfig {
     /// What a change of width does to the text (`resize_rewrap`): `off` wraps it in its new places at once, as it always did; `cross-fade` (the default)
     /// takes a new width a few times a second while the pane is dragged, and dissolves the old lines into the new at each.
     pub resize_rewrap: ResizeRewrap,
+    /// Whether the window is drawn in the screen's own colours, which on a Mac is the wide Display P3 gamut (`display_p3`; Rex Beta's `Use Display P3 color space`): the colours of
+    /// the look and the 24-bit colours of a program are read as P3, which is what Cursio has always drawn there, so a vivid red stays vivid. Off, the Mac is told to match them as
+    /// sRGB, the colours of a web page: duller on a wide screen, the same on a screen that is sRGB already. On unless the file says otherwise; only a Mac has the choice.
+    pub display_p3: bool,
 }
 
 impl TerminalConfig {
@@ -1713,6 +1717,7 @@ impl Default for TerminalConfig {
             resize_anchors_bottom: true,
             resize_slides_rows: false,
             resize_rewrap: ResizeRewrap::default(),
+            display_p3: true,
         }
     }
 }
@@ -7052,6 +7057,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # What a change of width does to the text: off wraps it in its new places at once; cross-fade takes a new width a few times a second while a pane is
 # dragged and dissolves the old lines into the new at each.
 # resize_rewrap = "cross-fade"
+# Display P3 (a Mac only). On draws the colours as the screen's own wide gamut shows them: the colours of the look and
+# the 24-bit colours of a program are read as Display P3, as they always were. Off asks the Mac to match them as sRGB,
+# the colours of a web page, which look duller on a wide screen and the same on a screen that is sRGB already.
+# display_p3 = true
 
 # [window]
 # width = 1180
@@ -11889,3 +11898,7 @@ mod recent_paths_tests;
 // `terminal.resize_anchors_bottom`, `resize_slides_rows` and `resize_rewrap`: what a pane does while its size is dragged, read, written and carried by the template and the reference.
 #[cfg(test)]
 mod resize_tests;
+
+// `terminal.display_p3` (b3498): the window drawn in the screen's own gamut, on unless the file says `false`; the key, the template and what a word instead of a yes or a no does.
+#[cfg(test)]
+mod display_p3_tests;

@@ -4959,6 +4959,7 @@ impl SettingsView {
                 (tr!("Match the head"), self.match_head_words().to_string(), terminal_page::MATCH_HEAD.1, None),
                 (tr!("Padding colour"), tr!(terminal_page::PADDING_COLOUR.0).to_string(), terminal_page::PADDING_COLOUR.1, None),
                 (tr!("Extended palette"), tr!(terminal_page::EXTENDED_PALETTE.0).to_string(), terminal_page::EXTENDED_PALETTE.1, None),
+                (tr!("Use Display P3"), tr!(terminal_page::DISPLAY_P3.0).to_string(), terminal_page::DISPLAY_P3.1, None),
                 (tr!("Round selection corners"), selection_rows::SELECTION_ROUND.0.to_string(), selection_rows::SELECTION_ROUND.1, None),
                 (tr!("Selection colours"), String::new(), selection_rows::SELECTION_COLOURS_WORDS, None),
                 (tr!("Keep panes even"), pane_rows::AUTOBALANCE.0.to_string(), pane_rows::AUTOBALANCE.1, None),

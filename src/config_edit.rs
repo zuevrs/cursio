@@ -580,6 +580,8 @@ pub enum Pick {
     SwitchCarries(config::SwitchCarries),
     /// Whether colours 16 to 255 are made from the look (`terminal.extended_palette`: off unless the file says on).
     ExtendedPalette(bool),
+    /// Whether the window is drawn in the screen's own wide gamut, Display P3, or matched as sRGB (`terminal.display_p3`: on unless the file says off; a Mac's).
+    DisplayP3(bool),
     /// What a click on a link that opens another program does (`terminal.app_links`: `ask` unless the file says otherwise).
     AppLinks(config::AppLinks),
     /// Where a web link that a click in a pane opens goes (`terminal.web_links`: `system` unless the file says otherwise).
@@ -1247,6 +1249,7 @@ impl Pick {
             Pick::StickyTodos(on) => one("", "sticky_todos", Setting::Bool(*on)),
             Pick::SwitchCarries(carries) => one("", "switch_carries", Setting::Text(carries.word().to_string())),
             Pick::ExtendedPalette(on) => one("terminal", "extended_palette", Setting::Bool(*on)),
+            Pick::DisplayP3(on) => one("terminal", "display_p3", Setting::Bool(*on)),
             Pick::AppLinks(how) => one("terminal", "app_links", Setting::Text(how.word().to_string())),
             Pick::WebLinks(how) => one("terminal", "web_links", Setting::Text(how.word().to_string())),
             Pick::ActivityIdle(on) => one("", "activity_idle", Setting::Bool(*on)),

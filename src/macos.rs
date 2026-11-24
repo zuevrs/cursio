@@ -107,6 +107,37 @@ pub fn window_number(window: &Window) -> Option<u32> {
     ns_window(window).map(|window| window.windowNumber() as u32)
 }
 
+/// How the colours of the window are matched to the screen (`display_p3` of the config). GPUI leaves the colour space of the window's layer unset, so the system does no matching
+/// and the numbers are shown in the screen's own gamut, which on a Mac is the wide Display P3: that is `on`, and what the window has always had, so it takes the space away again
+/// (nil is the layer's own word for none). `off` tags the layer sRGB, and the system matches the colours as it matches a web page's. Whether the layer was found and told is the answer;
+/// a window that has no layer yet (or none of the Mac's) is left as it is.
+pub fn set_display_p3(window: &Window, on: bool) -> bool {
+    use core_graphics::color_space::{kCGColorSpaceSRGB, CGColorSpace, CGColorSpaceRef};
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return false;
+    };
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
+        return false;
+    };
+    // SAFETY: GPUI's handle points at the window's live NSView, and this runs on the main thread.
+    let view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
+    // SAFETY: `layer` is an `NSView` method that returns the `CAMetalLayer` that GPUI put there (or nothing); `setColorspace:` takes a `CGColorSpaceRef`, or null for none, and
+    // the layer keeps its own reference to a space it is given, so the one made here may be let go of when the call returns (the way GPUI itself sets Display P3).
+    unsafe {
+        let layer: Option<Retained<AnyObject>> = msg_send![view, layer];
+        let Some(layer) = layer else {
+            return false;
+        };
+        let srgb = if on { None } else { CGColorSpace::create_with_name(kCGColorSpaceSRGB) };
+        let space: *const std::ffi::c_void = match &srgb {
+            Some(space) => (&**space as *const CGColorSpaceRef).cast(),
+            None => std::ptr::null(),
+        };
+        let _: () = msg_send![&*layer, setColorspace: space];
+    }
+    true
+}
+
 /// How clear the window's own three buttons (close, minimise, zoom) are, from 0 to 1 (`workspace/chrome_pill.rs`: with the list away and the buttons asked to show
 /// only under the pointer, they come and go with the pill). At 0 they are hidden and take no press; GPUI has no call for this (it moves them, `Window::set_traffic_light_position`,
 /// and that is all), so it is the system's own: each button is a view of the window, and a view has an alpha and can be hidden.
