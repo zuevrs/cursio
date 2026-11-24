@@ -335,11 +335,12 @@ impl CopyNames {
         self.kept.borrow_mut().words.insert(cwd.to_path_buf(), words.clone());
         words
     }
-}
 
-/// Whether `cwd` belongs to `project` (either inside `project` itself, or inside a live or archived copy of `project`).
-pub fn belongs_to(project: &Path, cwd: &Path) -> bool {
-    contains(project, cwd) || copy_name_in(project, cwd).is_some()
+    /// Whether `cwd` belongs to the project of this list: inside the project itself, or inside a live or archived copy of it. The copies are read once and each folder is asked about once, as
+    /// `name_in` has it.
+    pub fn holds(&self, cwd: &Path) -> bool {
+        contains(&self.project, cwd) || self.name_in(cwd).is_some()
+    }
 }
 
 /// A path as it is said to a person: the home folder is `~`.

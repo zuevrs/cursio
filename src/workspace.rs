@@ -1452,6 +1452,12 @@ mod setting_lists_tests;
 mod key_help;
 #[cfg(all(test, feature = "offscreen"))]
 mod key_help_tests;
+// The room that the first head keeps for the list's button in a window in one row: the same whether the pill has a capsule for the window's buttons or not.
+#[cfg(test)]
+mod chrome_head_room_tests;
+// A tab that is carried is held with the strip as it is while it is carried, a window made narrower in between included (b3873).
+#[cfg(all(test, feature = "offscreen"))]
+mod strip_ghost_follows_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

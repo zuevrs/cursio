@@ -38,6 +38,9 @@ pub(crate) struct Held {
 /// The one thing that a command of the window's own says before the agent is up (`chat_offer::said` says it for the commands it knows).
 pub(super) const NOT_READY: &str = tr_const!("The Thread is not ready yet.");
 
+/// What a line that waits for the agent to come up answers to the key that says a line now (`queue_walk`): there is no turn to put it before, and it goes by itself when the agent is up.
+pub(super) const WAITS_FOR_THE_AGENT: &str = tr_const!("This line waits for the agent and goes as soon as the agent is up.");
+
 /// How many messages wait in the engine's own queue: the places that the messages held here come after.
 pub(super) fn engine_waiting(log: &chat::ChatLog) -> usize {
     log.items.iter().filter(|item| matches!(item, Item::User { queued: true, .. })).count()

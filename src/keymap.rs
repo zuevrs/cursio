@@ -103,3 +103,6 @@ mod commands_tests;
 // The key of `Go to recent folder...`: Command-G in the context `Prompt`, and Find next keeping the chord everywhere else.
 #[cfg(all(test, feature = "offscreen"))]
 mod go_to_directory_key_tests;
+// The pairs of commands on one key: the same list as the plain reading of the table gives, with the keys of a row read once for the pass.
+#[cfg(test)]
+mod clash_reads_tests;

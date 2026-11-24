@@ -4,7 +4,8 @@
 //! Escape shuts the card and gives the keyboard back to the field without stopping the agent;
 //! Right takes the line back into the field to be changed (`queue_edit`);
 //! Command-Backspace (Control-Backspace on a PC) takes it out of the queue without telling the agent (`unqueue`, what the cross does);
-//! and Enter or Space says it now (`queue_send_now`: `Steer` or `Send now`, the word at its right).
+//! and Enter or Space says it now (`queue_send_now`: `Steer` or `Send now`, the word at its right); a line that waits for the agent to come up has no turn to be put before, and the Thread says
+//! what it waits for.
 //!
 //! Up goes to the lines before it goes to the history of what was sent: while something waits, the key that brought the last message back is the lines' (the history is the key's again when nothing waits,
 //! and where words are written the key is the editor's, so a message that was brought back is walked through as it was).
@@ -156,9 +157,11 @@ impl ChatView {
                 }
             }
             Key::Send => {
-                // A line that waits for the agent to come up has no turn to be put before (its row has no `Send now`), so the key has nothing to say to it.
+                // A line that waits for the agent to come up has no turn to be put before (its row has no `Send now`): it is not said now, and the key answers what the line waits for.
                 if place < first_held {
                     self.queue_send_now(place, text, cx);
+                } else {
+                    self.quiet(tr!(crate::chat_ui::held::WAITS_FOR_THE_AGENT), cx);
                 }
             }
         }

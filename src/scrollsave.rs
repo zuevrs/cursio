@@ -450,6 +450,16 @@ pub struct SavedEdit {
     pub files: Vec<String>,
 }
 
+/// A chip that stood in the words of a draft: where it stood (bytes of the text, its words being what the text has there), what it was (the id of its token) and the name that it showed.
+/// The words come back as a chip where they are still the words that it stood for.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SavedChip {
+    pub start: usize,
+    pub end: usize,
+    pub id: String,
+    pub label: String,
+}
+
 /// The unsent state of a Thread's composer and in-place message edits.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ChatDraft {
@@ -461,6 +471,8 @@ pub struct ChatDraft {
     pub edits: Vec<SavedEdit>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open_edit: Option<usize>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chips: Vec<SavedChip>,
 }
 
 impl ChatDraft {
@@ -475,7 +487,7 @@ pub fn write_chat_draft_in(state: &Path, keys: &[String], draft: &ChatDraft) -> 
         clear_draft_in(state, keys);
         return Ok(());
     }
-    if draft.files.is_empty() && draft.edits.is_empty() && draft.open_edit.is_none() {
+    if draft.files.is_empty() && draft.edits.is_empty() && draft.open_edit.is_none() && draft.chips.is_empty() {
         return write_draft_in(state, keys, &draft.text);
     }
     let mut capped = draft.clone();

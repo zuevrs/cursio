@@ -56,17 +56,25 @@ const fn keys(id: &'static str, binds: &'static [Bind]) -> Entry {
     Entry { id, plan: Plan::Keys(binds) }
 }
 
-const fn no_key(id: &'static str, why: &'static str) -> Entry {
-    let _ = why;
+const fn no_key(id: &'static str, #[cfg(test)] why: &'static str) -> Entry {
     Entry { id, plan: Plan::NoKey(#[cfg(test)] why) }
 }
 
-/// The commands, in the order of the table.
+/// The commands, in the order of the table. The reason that a command has no key is read by the audit alone, in a test: it stands behind `cfg(test)`, so a build of the program carries
+/// none and the count of the window's English (`words_test`) owes nothing for it.
 pub static ENTRIES: &[Entry] = &[
     keys("quit", &[at(ANY, &["ctrl-shift-q"])]),
     keys("quit-and-end-sessions", &[at(ANY, &["alt-shift-q"])]),
-    no_key("hide", "Windows has no Hide for an app; Minimize is the nearest thing, and it has a key"),
-    no_key("hide-others", "Windows has nothing that hides the windows of the other apps"),
+    no_key(
+        "hide",
+        #[cfg(test)]
+        "Windows has no Hide for an app; Minimize is the nearest thing, and it has a key",
+    ),
+    no_key(
+        "hide-others",
+        #[cfg(test)]
+        "Windows has nothing that hides the windows of the other apps",
+    ),
     // Control-C and Control-V are the terminal's own and are decided where the key is read; these two always copy and always paste. Control-Insert and Shift-Insert are the pair that
     // every Windows program had before them, and Windows Terminal takes both: they come second, so that the hint of the command stays the first chord.
     keys("copy", &[at(TERMINAL, &["ctrl-shift-c", "ctrl-insert"])]),
@@ -91,7 +99,11 @@ pub static ENTRIES: &[Entry] = &[
     keys("select-block-output", &[at(TERMINAL, &["ctrl-alt-down"])]),
     // Control-Shift-E is Equalize panes' (and both would reach a pane in front), so Copy mode keeps the letter and takes Alt with Shift.
     keys("copy-mode", &[at(TERMINAL, &["alt-shift-e"])]),
-    no_key("emoji-and-symbols", "Windows opens its own emoji panel with the Windows key and a full stop, which the system keeps for itself"),
+    no_key(
+        "emoji-and-symbols",
+        #[cfg(test)]
+        "Windows opens its own emoji panel with the Windows key and a full stop, which the system keeps for itself",
+    ),
     // Tabs and panes.
     keys("new-tab", &[at(WORKSPACE, &["ctrl-shift-t"])]),
     keys("new-thread", &[at(WORKSPACE, &["ctrl-shift-n"])]),
@@ -113,8 +125,16 @@ pub static ENTRIES: &[Entry] = &[
     keys("split-right", &[at(WORKSPACE, &["ctrl-shift-d"])]),
     keys("split-down", &[at(WORKSPACE, &["alt-shift-d"])]),
     keys("split-best-fit", &[at(TERMINAL, &["alt-shift-enter"])]),
-    no_key("split-left", "its mac chord has command in it and a chord that cursio took by itself on windows could be one that a program in a pane wants"),
-    no_key("split-up", "it has no chord on a mac either and a person who wants one gives it on the keyboard page"),
+    no_key(
+        "split-left",
+        #[cfg(test)]
+        "its mac chord has command in it and a chord that cursio took by itself on windows could be one that a program in a pane wants",
+    ),
+    no_key(
+        "split-up",
+        #[cfg(test)]
+        "it has no chord on a mac either and a person who wants one gives it on the keyboard page",
+    ),
     // Alt with an arrow is the pane on that side here (rule 3), so the two walks of the agents take Alt with Page Down and Page Up, which no program in a pane reads as a character.
     keys("next-agent", &[at(WORKSPACE, &["alt-pagedown"])]),
     keys("previous-agent", &[at(WORKSPACE, &["alt-pageup"])]),
@@ -148,8 +168,11 @@ pub static ENTRIES: &[Entry] = &[
     keys("move-pane-up", &[at(WORKSPACE, &["ctrl-alt-shift-up"])]),
     keys("move-pane-down", &[at(WORKSPACE, &["ctrl-alt-shift-down"])]),
     keys("zoom-pane", &[at(WORKSPACE, &["ctrl-shift-enter"])]),
-    // The reasons of the two glances are in lower case and have no stop, as the one of `toggle-full-screen` is, so that they are not counted among the window's English (`words_test`).
-    no_key("glance-at-heads", "its mac chord has command in it and a chord that cursio took by itself on windows could be one that a program in a pane wants so the palette row is the way in"),
+    no_key(
+        "glance-at-heads",
+        #[cfg(test)]
+        "its mac chord has command in it and a chord that cursio took by itself on windows could be one that a program in a pane wants so the palette row is the way in",
+    ),
     keys("next-attention", &[at(WORKSPACE, &["ctrl-shift-j"])]),
     keys("next-computer", &[at(WORKSPACE, &["alt-shift-]"])]),
     keys("previous-computer", &[at(WORKSPACE, &["alt-shift-["])]),
@@ -163,17 +186,32 @@ pub static ENTRIES: &[Entry] = &[
     keys("toggle-appearance", &[at(WORKSPACE, &["alt-shift-l"])]),
     keys("zen-mode", &[at(WORKSPACE, &["alt-shift-z"])]),
     keys("minimize", &[at(ANY, &["ctrl-shift-m"])]),
-    // The reason is in lower case and has no stop, so that it is not counted among the window's English (`words_test`): only the audit file and a failed test show it.
-    no_key("toggle-full-screen", "f11 is a key that a program in a pane is given and alt-enter is windows terminal's own so the palette row is the way in"),
+    no_key(
+        "toggle-full-screen",
+        #[cfg(test)]
+        "f11 is a key that a program in a pane is given and alt-enter is windows terminal's own so the palette row is the way in",
+    ),
     // Alt and F4 is the system's own key for the window and the window's own closing runs for it, as for the red button: no chord of ours is needed, and none that a program in a pane could want is taken.
-    no_key("close-window", "alt-f4 is the key that windows gives every window and it closes this one the way the red button does so the palette row is the other way in"),
-    no_key("glance-at-bar", "its mac chord has command in it and alt-shift-b is the key of find-file and a chord that cursio took by itself on windows could be one that a program in a pane wants so the palette row is the way in"),
+    no_key(
+        "close-window",
+        #[cfg(test)]
+        "alt-f4 is the key that windows gives every window and it closes this one the way the red button does so the palette row is the other way in",
+    ),
+    no_key(
+        "glance-at-bar",
+        #[cfg(test)]
+        "its mac chord has command in it and alt-shift-b is the key of find-file and a chord that cursio took by itself on windows could be one that a program in a pane wants so the palette row is the way in",
+    ),
     // The Mac's second key for the palette, Command-P, would be Control-P here, which a shell uses to go back in its history: it is left out.
     keys("command-palette", &[at(WORKSPACE, &["ctrl-shift-p"]), at("Chat", &["ctrl-shift-k"]), at("Palette", &["ctrl-shift-k"])]),
     keys("quote-selection", &[at(crate::chat_ui::BAR_CONTEXT, &["ctrl-shift-l"])]),
     keys("add-to-prompt", &[at(PEEK_CONTEXT, &["ctrl-shift-l"])]),
     // Control with Shift and C is the copy of Windows Terminal, which the Terminal's own row has: a Thread's key is left to it, and the palette's row is the way in.
-    no_key("copy-thread-link", "ctrl-shift-c is the copy that windows terminal has and a person's hand expects it to copy so the palette row is the way in"),
+    no_key(
+        "copy-thread-link",
+        #[cfg(test)]
+        "ctrl-shift-c is the copy that windows terminal has and a person's hand expects it to copy so the palette row is the way in",
+    ),
     keys("open-settings", &[at(WORKSPACE, &["ctrl-,"]), at("Settings", &["ctrl-,"])]),
     // The Mac's second command on the comma takes Alt with Shift (rule 2): Control with Shift on the comma is Move tab left's.
     keys("open-diagnostics", &[at(WORKSPACE, &["alt-shift-,"]), at("Settings", &["alt-shift-,"])]),
@@ -186,7 +224,11 @@ pub static ENTRIES: &[Entry] = &[
     // The Mac's row has Control-Command-I, which has no twin here (a chord with Command in it has none, and Control with a letter is a program's), so this row is a place
     // for a key and no key: `chords_in` reads the file's chords first, whatever the plan says, so a person gives it one on the Keyboard page or in the file, and
     // `Plan::Keys` is a list of chords that are there.
-    no_key("insert-recent-path", "its Mac chord has Command in it, and a chord that Cursio took by itself on Windows could be one that a program in a pane wants"),
+    no_key(
+        "insert-recent-path",
+        #[cfg(test)]
+        "its Mac chord has Command in it, and a chord that Cursio took by itself on Windows could be one that a program in a pane wants",
+    ),
     // The Mac's chord is Command-G in the pane's shell-at-its-prompt context, where Find next's is not; the same split holds here, with Find next's own chord.
     keys("go-to-recent-directory", &[at(PROMPT, &["ctrl-shift-g"])]),
     keys("toggle-files", &[at(WORKSPACE, &["ctrl-shift-b"])]),
@@ -195,7 +237,11 @@ pub static ENTRIES: &[Entry] = &[
     keys("find-file", &[at(WORKSPACE, &["alt-shift-b"])]),
     // The letter F has both of the chords that the rules above would give this command (Control and Shift is Find's, Alt and Shift is the Files panel's), so the row is a place for a key
     // and no key: the palette's row and the prefix of the one search are the way in, and a person may give it a chord in the file.
-    no_key("search-in-files", "both chords that its letter would take are find's and the files panel's so the palette row and the prefix of the one search are the way in"),
+    no_key(
+        "search-in-files",
+        #[cfg(test)]
+        "both chords that its letter would take are find's and the files panel's so the palette row and the prefix of the one search are the way in",
+    ),
     keys("next-search-result", &[at(WORKSPACE, &["f4"])]),
     keys("previous-search-result", &[at(WORKSPACE, &["shift-f4"])]),
     keys("go-to-project", &[at(WORKSPACE, &["ctrl-shift-o"])]),
@@ -208,7 +254,11 @@ pub static ENTRIES: &[Entry] = &[
     keys("focus-changes", &[at(WORKSPACE, &["alt-shift-c"])]),
     // The Mac's chord stands on a mark, and on a keyboard with an AltGr key Control with Alt and a mark is a press that types a character (rule 4), so there is no twin: the palette's
     // row is the way in, and a person may give it a chord in the file.
-    no_key("open-branch-picker", "a chord of control with alt and a mark is the altgr press of some keyboards so the palette row is the way in"),
+    no_key(
+        "open-branch-picker",
+        #[cfg(test)]
+        "a chord of control with alt and a mark is the altgr press of some keyboards so the palette row is the way in",
+    ),
     // The Mac's Control and a letter alone is one that a program in a pane keeps on Windows (rule 1), and Control-Shift-G and Alt-Shift-G are Find Next and Find Previous here, which the viewer
     // of a file hears as well (the viewer's context is the nearer one, so a chord of its own that was the same would take them): J is for jump, and is free with Alt and Shift.
     keys("go-to-line", &[at(PEEK_CONTEXT, &["alt-shift-j"])]),
@@ -216,7 +266,11 @@ pub static ENTRIES: &[Entry] = &[
     keys("context-menu", &[at(WORKSPACE, &["shift-f10", "menu"])]),
     // The Windows table keeps only chords that every layout it knows can type, and a Hebrew keyboard has no key that types an apostrophe (the key of the US apostrophe types the comma), so the
     // Mac chord has no twin here: the palette's row and the View menu are the way in, and a person may give it a chord in the file.
-    no_key("open-gallery", "a hebrew keyboard has no key that types an apostrophe so the palette row and the view menu are the way in"),
+    no_key(
+        "open-gallery",
+        #[cfg(test)]
+        "a hebrew keyboard has no key that types an apostrophe so the palette row and the view menu are the way in",
+    ),
     keys("pop-out-pane", &[at(WORKSPACE, &["alt-shift-x"])]),
     keys("switch-form", &[at(WORKSPACE, &["ctrl-shift-x"])]),
     keys("ask-on-the-side", &[at(WORKSPACE, &["ctrl-;"])]),
@@ -237,18 +291,41 @@ pub static ENTRIES: &[Entry] = &[
     keys("focus-next-area", &[at(WORKSPACE, &["f6"]), at(TERMINAL, &["alt-f6"])]),
     keys("focus-previous-area", &[at(WORKSPACE, &["shift-f6"]), at(TERMINAL, &["alt-shift-f6"])]),
     // The Mac's Command-Z would be Control-Z here, which a shell or an editor in a pane is given: the Undo on the line after Archive is the way back on Windows, and a person may give the row a key.
-    // The reason is said through `tr_const!` because the table of bare English texts (`words_test`) only goes down.
-    no_key("undo-archive", tr_const!("control and a letter alone is what a program in a pane is given, so the Undo on the line after Archive is the way back here")),
-    no_key("quick-look", "Quick Look is the Mac's own panel, so there is nothing to start on Windows"),
+    no_key(
+        "undo-archive",
+        #[cfg(test)]
+        "control and a letter alone is what a program in a pane is given, so the Undo on the line after Archive is the way back here",
+    ),
+    no_key(
+        "quick-look",
+        #[cfg(test)]
+        "Quick Look is the Mac's own panel, so there is nothing to start on Windows",
+    ),
     // Control-Shift-E is the equalizing of the panes, so Alt-Shift-E; in the Thread's context, where Copy mode's Alt-Shift-E of the Terminal cannot meet it (`table.rs`).
     keys("archive-session", &[at(CHAT, &["alt-shift-e"])]),
     // Control-Shift-U is the Terminal's copy of the last output, so Alt-Shift-U (no Control with Alt and a letter).
     keys("install-update-when-idle", &[at(WORKSPACE, &["alt-shift-u"])]),
     // The four ways back to a pane that had the keyboard: each Mac chord has Command in it, and the letters R and B with Control are a program's in a pane.
-    no_key("go-to-recent-pane", tr_const!("its Mac chord has Command in it, and a chord that Cursio took by itself on Windows could be one that a program in a pane wants")),
-    no_key("go-to-recent-pane-in-tab", tr_const!("its Mac chord has Command in it, and a chord that Cursio took by itself on Windows could be one that a program in a pane wants")),
-    no_key("focus-back-in-window", tr_const!("its Mac chord has Command in it, and a chord that Cursio took by itself on Windows could be one that a program in a pane wants")),
-    no_key("focus-back-in-tab", tr_const!("its Mac chord has Command in it, and a chord that Cursio took by itself on Windows could be one that a program in a pane wants")),
+    no_key(
+        "go-to-recent-pane",
+        #[cfg(test)]
+        "its Mac chord has Command in it, and a chord that Cursio took by itself on Windows could be one that a program in a pane wants",
+    ),
+    no_key(
+        "go-to-recent-pane-in-tab",
+        #[cfg(test)]
+        "its Mac chord has Command in it, and a chord that Cursio took by itself on Windows could be one that a program in a pane wants",
+    ),
+    no_key(
+        "focus-back-in-window",
+        #[cfg(test)]
+        "its Mac chord has Command in it, and a chord that Cursio took by itself on Windows could be one that a program in a pane wants",
+    ),
+    no_key(
+        "focus-back-in-tab",
+        #[cfg(test)]
+        "its Mac chord has Command in it, and a chord that Cursio took by itself on Windows could be one that a program in a pane wants",
+    ),
 ];
 
 /// What Windows does with the command that has this id.

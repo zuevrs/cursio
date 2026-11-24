@@ -325,10 +325,12 @@ impl Workspace {
     /// The tab that has a pane in a project, from the one in front on: one
     /// whose pane in front is in it before one that has another pane there.
     fn tab_in(&self, root: &Path, cx: &gpui_kit::App) -> Option<usize> {
+        // The copies of the project are read from the disk once for the pass, and only if a pane is outside it: many panes in a folder cost one read of it.
+        let copies = std::cell::LazyCell::new(|| projects::CopyNames::new(root));
         let inside = |id: &PaneId| {
             self.panes.get(id).is_some_and(|pane| {
                 pane.project.as_ref().is_some_and(|found| projects::same_folder(&found.root, root))
-                    || pane.terminal.read(cx).cwd.as_deref().is_some_and(|cwd| projects::belongs_to(root, cwd))
+                    || pane.terminal.read(cx).cwd.as_deref().is_some_and(|cwd| copies.holds(cwd))
             })
         };
         let order = (self.active..self.tabs.len()).chain(0..self.active);

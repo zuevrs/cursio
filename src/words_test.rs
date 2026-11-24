@@ -549,11 +549,27 @@ fn blank_items_marked(source: &str, mark: &str) -> String {
     String::from_utf8(keep).unwrap_or_else(|_| source.to_string())
 }
 
+/// A key as the tables write it: one or more modifiers and the key, joined by `-` (`ctrl-,`, `cmd-shift-'`, `alt-shift-[`, `shift-f10`). The key is one sign of any kind, so that a comma or a
+/// bracket that is the key is no punctuation of a sentence, or the lowercase letters and digits of a name (`left`, `f10`). What has a blank in it is words.
+fn is_chord(text: &str) -> bool {
+    const MODS: [&str; 9] = ["ctrl", "control", "alt", "option", "shift", "cmd", "command", "super", "win"];
+    let mut rest = text;
+    let mut mods = 0;
+    while let Some((word, after)) = rest.split_once('-') {
+        if !MODS.contains(&word) || after.is_empty() {
+            break;
+        }
+        rest = after;
+        mods += 1;
+    }
+    mods > 0 && !rest.contains(char::is_whitespace) && (rest.chars().count() == 1 || (!rest.is_empty() && rest.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())))
+}
+
 /// A text that is a name, a key or a list of search words and not a sentence: no blank and nothing but the characters of a name, or
 /// only lowercase words with no punctuation (the words a search is also given; what a person types and does not read).
 fn is_not_prose(text: &str) -> bool {
     let t = text.trim();
-    if t.is_empty() {
+    if t.is_empty() || is_chord(t) {
         return true;
     }
     let name_chars = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || "_.:/{}-#@$%+=<>*".contains(c);
@@ -1480,7 +1496,8 @@ mod translations {
         // (the line of a Task's setup that did not end well, `Worktree removed` and its variant with the words, `Into {base}` among them) that nobody asked for through `tr!`; the row is the true number, 2 under main's 2117.
         // Lowered by 1 more where the row of an agent that has not answered yet lost its word (b3707: a grey bar stands where its words will, and the bare line is gone from the code): 2115 to 2114 (the
         // scanner of this file says the true number when the table is run).
-        ("Workspace", 2114),
+        // Lowered by 2 where a key with a sign in it is no English any more (`is_chord`, b3823): two chords of the files of the Workspace that the scanner took for prose; the scanner of this file said so: 2114 to 2112.
+        ("Workspace", 2112),
         // Lowered by 56 where the body of the sheet of an agent's settings and the open card of a row of the Agents page left (`agent_page_retire`): what they said in bare English is
         // gone, and what the page of an agent says in their place is asked for through `tr!`, `tr_f!` and `tr_n!`; the row is 1907 to 1851 (the scanner of this file said so).
         // Lowered by 276 where `settings_ui.rs` went behind the language layer (`i18n_settings_a`, group A of the slice: 265 texts by the codemod, 11 by hand): 1851 to 1575 (the scanner of this file said so).
@@ -1540,7 +1557,11 @@ mod translations {
         // name of a key) and the key context `PictureGallery` stand bare, as the chords with a sign and the other key contexts of those files do, and they are no text of the window: 762 to 764 on its own, 775 to 777 on the stack. The two reasons
         // that the Windows table gives for a command with no key there are written in lower case with no sign but the apostrophe, as the older ones of its rows are, and so they add nothing.
         // Raised by 1 with Archive session (b3700): the title of its row of the key table (`keymap/table.rs`, bare as the rows beside it are): 767 to 768 on its own, 777 to 778 on the stack (the scanner of this file said so).
-        ("Other window files", 778),
+        // Lowered by 37 where a key with a sign in it (`cmd-,`, `alt-shift-[`, `cmd-shift-'`) is no English any more (`is_chord`, b3823): a key is no text of the window, and a comma, an apostrophe or a bracket that
+        // is the key is no punctuation of a sentence, so the tables of keys owe nothing for the chords with a sign that the raises above counted, and a row more in them adds none; the scanner of this file said so: 778 to 741.
+        // Lowered by 5 more where the reason that a command has no key on Windows stands behind `cfg(test)` (`keymap/windows.rs`, `no_key`, b3832): only the audit in a test reads it, so no build carries it and no row
+        // owes it; the scanner of this file said so: 741 to 736.
+        ("Other window files", 736),
         ("Palette", 24),
         // MENDED to the new fact (design58_rail_modern_look over b1663): the card's old caption (`hint_of`), the line of facts and the glyph buttons' tips went out with the new head, chips and foot; the eight texts of the old caption that b1663 had moved to the table of keys leave only once, so the row is the pick's own count, 360 to 356, which is 4 above the 352 that stood before it.
         // Lowered by 7 with the one folded row over what stands under an agent (his A991g, 2026-11-18): the block `Agents`, its rows and the line of the subagents that a turn started went out of the card, and what the
@@ -1801,6 +1822,38 @@ mod tests { fn t() { let _ = "A text in a test."; } }
 "#;
         assert_eq!(bare_in(source), 1, "only `Open the other folder` is a text of the window that is not asked for through `tr!`");
         assert_eq!(bare_in(&source.replace("b(\"Open the other folder\")", "b(tr!(\"Open the other folder\"))")), 0);
+    }
+
+    #[test]
+    fn a_key_with_a_sign_in_it_is_no_prose_and_a_row_more_in_a_table_of_keys_leaves_the_count_where_it_was() {
+        // The keys that the tables write: a comma, an apostrophe or a bracket is the key itself, with whatever modifiers come before it.
+        for chord in ["cmd-,", "ctrl-,", "alt-shift-,", "ctrl-shift-,", "cmd-shift-'", "ctrl-;", "ctrl-shift-]", "alt-shift-[", "ctrl-shift-\\", "cmd--", "ctrl-alt-shift-left", "shift-f10"] {
+            assert!(is_not_prose(chord), "{chord} is a key and no sentence");
+        }
+        // What is read stays what is read, a comma and all.
+        for text in ["Open the settings, then close them", "Ctrl, Alt and Shift", "cmd, then a key", "Save it, please", "alt-shift-, opens the list of tabs"] {
+            assert!(!is_not_prose(text), "{text} is words");
+        }
+        // A row more in a table of keys, with the keys that have a sign, adds no text of the window to the count of the table.
+        let table = "pub static ENTRIES: &[Entry] = &[\n    keys(\"quit\", &[at(ANY, &[\"ctrl-shift-q\"])]),\n];\n";
+        let more = "pub static ENTRIES: &[Entry] = &[\n    keys(\"quit\", &[at(ANY, &[\"ctrl-shift-q\"])]),\n    keys(\"open-settings\", &[at(WORKSPACE, &[\"ctrl-,\"]), at(WORKSPACE, &[\"alt-shift-,\", \"cmd-shift-'\"])]),\n];\n";
+        assert_eq!(bare_in(more), bare_in(table), "a row of the table of keys is no text of the window: its keys are not counted");
+    }
+
+    #[test]
+    fn what_only_the_audit_of_the_windows_keys_reads_is_no_text_of_the_window() {
+        let (_, source) = sources().into_iter().find(|(rel, _)| rel == "src/keymap/windows.rs").expect("the file of the keys of Windows");
+        let counted: Vec<String> = literals(&without_test_items(&source))
+            .iter()
+            .filter(|lit| lit.chain.iter().any(|name| name == "no_key") && lit.wrapped.is_none() && !not_read(lit) && has_words(&lit.text) && untranslatable(&lit.text).is_none())
+            .map(|lit| format!("line {}: {}", lit.line, lit.text))
+            .collect();
+        assert!(
+            counted.is_empty(),
+            "the reason that a command has no key on Windows is read by the audit in a test and stands behind `cfg(test)`, so no row of the count owes it: {} of them are counted:\n{}",
+            counted.len(),
+            counted.join("\n")
+        );
     }
 
     #[test]

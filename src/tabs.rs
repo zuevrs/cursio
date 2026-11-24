@@ -882,9 +882,10 @@ pub struct TabGhost {
     hold: Option<Hold>,
 }
 
-/// How a ghost is held with its row (`band`): the row's box, where in the chip the pointer took it, and how big the ghost was drawn in the frame before, which its far edge is held by.
+/// How a ghost is held with its row (`band`): what says the row's box in this frame, where in the chip the pointer took it, and how big the ghost was drawn in the frame before, which its far
+/// edge is held by.
 struct Hold {
-    reach: band::Reach,
+    reach: Box<dyn Fn() -> Option<band::Reach>>,
     grab: (f32, f32),
     size: std::rc::Rc<std::cell::Cell<(f32, f32)>>,
 }
@@ -892,8 +893,10 @@ struct Hold {
 impl Hold {
     /// How far the band moves the ghost from where the pointer has it, across and down, in design points: the ghost is put at the pointer less where the chip was taken.
     fn shift(&self, pointer: gpui_kit::Point<gpui_kit::Pixels>) -> (f32, f32) {
+        // A row that has no box in this frame (it is not drawn) holds nothing: the ghost is free in it.
+        let Some(reach) = (self.reach)() else { return (0.0, 0.0) };
         let want = (f32::from(pointer.x) - self.grab.0, f32::from(pointer.y) - self.grab.1);
-        let at = self.reach.hold(want, self.size.get());
+        let at = reach.hold(want, self.size.get());
         (crate::scale::design(at.0 - want.0), crate::scale::design(at.1 - want.1))
     }
 }
@@ -909,10 +912,11 @@ impl TabGhost {
         self
     }
 
-    /// The picture of a chip that stays with the strip it was taken from (`band`, b3337): `reach` is the strip's box and `grab` where in the chip the pointer took it, both in the window's own points.
-    /// With no box (a strip that has not been drawn) the ghost is free, as it always was.
-    pub fn held_in(mut self, reach: Option<band::Reach>, grab: gpui_kit::Point<gpui_kit::Pixels>) -> Self {
-        self.hold = reach.map(|reach| Hold { reach, grab: (f32::from(grab.x), f32::from(grab.y)), size: Default::default() });
+    /// The picture of a chip that stays with the strip it was taken from (`band`, b3337): `reach` says the strip's box in the window's own points and is asked in every frame, so that the strip that
+    /// holds the chip is the strip as it is while the chip is carried (a window that is made narrower in between has the chip held with the narrower strip), and `grab` is where in the chip the
+    /// pointer took it, in the same points. Where `reach` says none (a strip that is not drawn) the ghost is free, as it always was.
+    pub fn held_in(mut self, reach: impl Fn() -> Option<band::Reach> + 'static, grab: gpui_kit::Point<gpui_kit::Pixels>) -> Self {
+        self.hold = Some(Hold { reach: Box::new(reach), grab: (f32::from(grab.x), f32::from(grab.y)), size: Default::default() });
         self
     }
 }

@@ -254,8 +254,6 @@ fn the_head_clears_the_pill_by_the_clearance_at_every_scale_and_never_stands_nea
     // At 80 percent the border of one real point is 1.25 design points, and the mark stands as far clear.
     let pad = chrome_pill::head_padding(180.0, 0.8, 14.0, 8.0, 1.0);
     assert!((8.0 + 1.0 / 0.8 + pad - (180.0 + chrome_pill::HEAD_CLEARANCE)).abs() < 1e-4, "{pad}");
-    // A pill that ends before the head's own padding does leaves the padding.
-    assert_eq!(chrome_pill::head_padding(10.0, 1.0, 14.0, 8.0, 1.0), 14.0);
 }
 
 /// Whether two boxes (left, top, width, height) share some area, by more than the rounding of a point that a box is read to.

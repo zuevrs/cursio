@@ -3192,3 +3192,8 @@ mod session_keep_tests;
 #[cfg(all(test, feature = "offscreen", unix))]
 #[path = "session_show_tests.rs"]
 mod session_show_tests;
+
+// The Running rows and the project list of the palette ask the disk about the copies of the project once for the pass, not once for each pane.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "pane_project_reads_tests.rs"]
+mod pane_project_reads_tests;

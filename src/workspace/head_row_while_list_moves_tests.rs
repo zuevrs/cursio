@@ -256,16 +256,8 @@ fn look(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Wor
     {
         reach(left + width, "the window's own buttons");
     }
-    let hide_right = if keeps_clear_of_the_lists_button(cx, workspace) { exact("side-hide").map_or(0.0, |(_, right)| right) } else { 0.0 };
+    let hide_right = exact("side-hide").map_or(0.0, |(_, right)| right);
     Look { ms, name, card, clear, by, hide_right, search: exact("side-search") }
-}
-
-/// Whether the name of the first head is held clear of the list's own button (`side-hide`, which stands in the list's head where the window's lights are: `left_room_for`). It is where the
-/// buttons are always drawn (the corner's room is the list's) and where the pill has a capsule for the lights, which only a Mac's window draws (`chrome_shape().lights`). Where the pill has
-/// none (Windows, Linux) its room ends before the list's button does, and the name rests at the pill's right edge and its clearance (`chrome_pill::head_padding`): a place that the button,
-/// which is still going out in the last frames of the glide, reaches. It is the host's fact and not a jump (the step is within `bound`, and the pill's own capsules are still kept clear of: `clear`).
-fn keeps_clear_of_the_lists_button(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> bool {
-    read(cx, workspace, |ws| ws.config.chrome_when_list_away != Some(ChromeWhenListAway::Hover) || ws.chrome_shape().lights.is_some())
 }
 
 /// The frame of the door and the `FRAMES` after it, a frame every `FRAME` ms.

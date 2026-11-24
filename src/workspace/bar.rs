@@ -669,10 +669,11 @@ impl Workspace {
                             this.click_tab(ix, event.modifiers(), event.click_count() >= 2, window, cx);
                         }))
                         .on_drag(carried, {
-                            // What the chip is held with is read when it is picked up: the strip's box as the last frame drew it (`tabs::band`, b3337).
+                            // What the chip is held with is the strip's box as the last frame drew it, asked again in every frame of the drag (`tabs::band`, b3337).
                             let (moves, strip) = (self.strip_moves.clone(), self.tab_scroll.clone());
                             move |carried, grab, _, cx| {
-                                cx.new(|_| TabGhost::new(carried.label.clone(), theme).of_chip(chip_h).held_in(moves.reach(&strip), grab))
+                                let (moves, strip) = (moves.clone(), strip.clone());
+                                cx.new(|_| TabGhost::new(carried.label.clone(), theme).of_chip(chip_h).held_in(move || moves.reach(&strip), grab))
                             }
                         })
                     })

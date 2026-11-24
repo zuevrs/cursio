@@ -12,6 +12,7 @@ use super::taps::Tap;
 use super::table::{self, Row, row_of};
 use crate::config::KeysConfig;
 use gpui_kit::{App, KeyContext, Keystroke};
+use std::collections::HashMap;
 
 /// One of the keys of a command, as the file has it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -161,9 +162,23 @@ pub fn default_tokens(row: &Row, keys: &KeysConfig) -> Vec<Token> {
     out
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many times this thread has read the keys of a row (`tokens_of`): a test counts what a pass over the table costs in these, and never in time.
+    static ROWS_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times the keys of a row have been read on this thread so far: a test takes the difference over the pass that it asks about.
+#[cfg(test)]
+pub(super) fn rows_read() -> usize {
+    ROWS_READ.with(std::cell::Cell::get)
+}
+
 /// The keys a command has now, in the order the page lists them: what the file gave it, or what the table does. A word of the file that is no
 /// key is left out, and a key that is there twice is there once.
 pub fn tokens_of(row: &Row, keys: &KeysConfig) -> Vec<Token> {
+    #[cfg(test)]
+    ROWS_READ.with(|read| read.set(read.get() + 1));
     let mut out: Vec<Token> = Vec::new();
     match keys.rows.get(row.id).filter(|_| row.rebindable) {
         Some(list) => {
@@ -429,27 +444,39 @@ pub fn runs_on(held: &Token, recorded: &Token, press: &Chord, layout: Option<&La
 }
 
 /// Two commands that have the same key where the keyboard can be in both, as the file says them: the pair and the key. A key that is bound twice on
-/// purpose in places that cannot both hold the keyboard (`cmd-k` clears a terminal and opens the palette in a Thread) is no pair.
+/// purpose in places that cannot both hold the keyboard (`cmd-k` clears a terminal and opens the palette in a Thread) is no pair. The keys of a command are read once for the
+/// whole pass and the commands that hold a key are found by the key, so the pass does not grow with the square of the commands.
 pub fn clashes(keys: &KeysConfig) -> Vec<(&'static Row, &'static Row, Chord)> {
-    let keys_of = |row: &Row| -> Vec<Chord> {
-        tokens_of(row, keys).iter().filter_map(|token| if let Token::Chord(chord) = token { Some(same_key(chord)) } else { None }).collect()
-    };
-    let mut found: Vec<(&'static Row, &'static Row, Chord)> = Vec::new();
-    for (at, first) in table::all().iter().enumerate() {
-        let mine = keys_of(first);
-        // A command with no chord has none to share: the rows made for the commands of the palette have none until a person gives one (`commands.rs`).
-        if mine.is_empty() {
-            continue;
-        }
-        for second in &table::all()[at + 1..] {
-            if !first.contexts().any(|a| second.contexts().any(|b| overlap(a, b))) {
-                continue;
+    let rows = table::all();
+    let held: Vec<Vec<Chord>> = rows
+        .iter()
+        .map(|row| tokens_of(row, keys).iter().filter_map(|token| if let Token::Chord(chord) = token { Some(same_key(chord)) } else { None }).collect())
+        .collect();
+    // The commands that have a key, by the key, in the order of the table. A command with no chord has none to share: the rows made for the commands of the palette have none
+    // until a person gives one (`commands.rs`).
+    let mut holders: HashMap<&Chord, Vec<usize>> = HashMap::new();
+    for (at, chords) in held.iter().enumerate() {
+        for chord in chords {
+            let list = holders.entry(chord).or_default();
+            if list.last() != Some(&at) {
+                list.push(at);
             }
-            let theirs = keys_of(second);
-            for chord in mine.iter().filter(|chord| theirs.contains(chord)) {
-                if !found.iter().any(|(a, b, key)| a.id == first.id && b.id == second.id && key == chord) {
-                    found.push((first, second, chord.clone()));
-                }
+        }
+    }
+    let mut found: Vec<(&'static Row, &'static Row, Chord)> = Vec::new();
+    for (at, first) in rows.iter().enumerate() {
+        // The commands after this one that have one of its keys, with the place of the key in its list: in the order of the table, and of this command's keys for one command.
+        let mut meets: Vec<(usize, usize)> = Vec::new();
+        for (nth, chord) in held[at].iter().enumerate() {
+            if !held[at][..nth].contains(chord) {
+                meets.extend(holders[chord].iter().filter(|&&other| other > at).map(|&other| (other, nth)));
+            }
+        }
+        meets.sort_unstable();
+        for (other, nth) in meets {
+            let second = &rows[other];
+            if first.contexts().any(|a| second.contexts().any(|b| overlap(a, b))) {
+                found.push((first, second, held[at][nth].clone()));
             }
         }
     }

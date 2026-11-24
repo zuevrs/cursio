@@ -574,8 +574,11 @@ impl ChatView {
         let keys = self.draft_keys_all(cx);
         let text = self.composer.read(cx).value().to_string();
         let files: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
+        let words = text.len();
         // What waits for the agent is not lost with the window: it is saved as part of the draft, and comes back into the field (`with_held`).
         let (text, files) = self.with_held(text, files);
+        // It goes in front of the words, so the chips of the field stand as far on as the words went.
+        let chips = prompt_chips::kept(self.composer.read(cx).tokens(), text.len().saturating_sub(words));
         let mut edits_map = self.edit_drafts.clone();
         let mut open_edit = None;
         if let Some(edit) = &self.editing {
@@ -596,6 +599,7 @@ impl ChatView {
             files,
             edits: edits_map.into_values().collect(),
             open_edit,
+            chips,
         };
         if let Some(state_dir) = crate::scrollsave::draft_state_dir() {
             let _ = crate::scrollsave::write_chat_draft_in(&state_dir, &keys, &draft);
@@ -663,7 +667,7 @@ impl ChatView {
             return;
         };
         if !saved.text.trim().is_empty() {
-            self.composer.update(cx, |input, cx| input.set_value(saved.text.clone(), window, cx));
+            self.composer.update(cx, |input, cx| input.set_value(prompt_chips::restored(&saved.text, &saved.chips), window, cx));
             self.caret_to_end_quietly(&saved.text, window, cx);
             self.empty = false;
         }
@@ -1209,6 +1213,9 @@ impl ChatView {
                 self.files.clear();
                 self.path_offers.clear();
                 self.recall.push(&text, &said_files);
+                // The chips of the words are kept with them, for the arrow to bring them back as chips.
+                let field = self.composer.read(cx);
+                self.recall.keep(field.value().as_ref(), prompt_chips::kept(field.tokens(), 0));
             } else {
                 self.restart_prelude = saved_prelude;
             }
@@ -1275,8 +1282,9 @@ impl ChatView {
         }
         self.recall.brought = self.attached().into_iter().filter(|path| !before.contains(path)).collect();
         if text != field {
+            let content = prompt_chips::restored(&text, self.recall.chips_of(&text));
             self.composer.update(cx, |input, cx| {
-                input.set_value(text.clone(), window, cx);
+                input.set_value(content, window, cx);
                 input.set_cursor_position(end_of(&text), window, cx);
             });
             // What is held is not what the offers were for.

@@ -35,7 +35,7 @@ const GRAB: (f32, f32) = (12.0, 14.0);
 fn chips_carried(cx: &mut TestAppContext, pointers: &[f32]) -> Vec<[f32; 4]> {
     let strip = Reach::of_row(STRIP.0, STRIP.1, STRIP.2, STRIP.3);
     let (_guard, handle, _view) = window(cx, move |_, _| {
-        TabGhost::new(SharedString::from("a tab"), Theme::new(Appearance::Dark)).of_chip(30.0).held_in(strip, point(px(GRAB.0), px(GRAB.1)))
+        TabGhost::new(SharedString::from("a tab"), Theme::new(Appearance::Dark)).of_chip(30.0).held_in(move || strip, point(px(GRAB.0), px(GRAB.1)))
     });
     pointers
         .iter()
@@ -94,7 +94,7 @@ fn a_chip_carried_past_the_start_of_the_strip_is_held_as_at_the_end(cx: &mut Tes
 fn a_chip_carried_far_above_or_below_the_strip_is_held_across_it_as_along_it(cx: &mut TestAppContext) {
     let strip = Reach::of_row(STRIP.0, STRIP.1, STRIP.2, STRIP.3);
     let (_guard, handle, _view) = window(cx, move |_, _| {
-        TabGhost::new(SharedString::from("a tab"), Theme::new(Appearance::Dark)).of_chip(30.0).held_in(strip, point(px(GRAB.0), px(GRAB.1)))
+        TabGhost::new(SharedString::from("a tab"), Theme::new(Appearance::Dark)).of_chip(30.0).held_in(move || strip, point(px(GRAB.0), px(GRAB.1)))
     });
     for across in [900.0, -900.0] {
         pointer_at(cx, handle, (300.0, across));
