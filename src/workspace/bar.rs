@@ -1040,7 +1040,7 @@ impl Workspace {
         // (his A914c), and the list's own group `Earlier` is the door while the list stands in the layout, so the plan gives the bar none there.
         let sessions_drawn = doors.sessions == chrome_buttons::Home::Bar;
         let sessions_button = sessions_drawn.then(|| self.sessions_toggle(cx));
-        // The mark of a newer Cursio or agent stands in the foot of the list while the list is in the layout (`update_notice::foot_marks`, `side_column`): the bar has none then and
+        // The mark of a newer Cursio or agent stands in the foot of the list while the list is in the layout (`update_notice::foot_dot`, `side_column`): the bar has none then and
         // keeps no room for it.
         let mark_in_the_foot = doors.update == Some(chrome_buttons::Home::Foot);
         // What waits for the person is a count by the funnel in the foot while the list is in the layout and the Board's button is hidden (`funnel_count`, `side_column`): the bar does
