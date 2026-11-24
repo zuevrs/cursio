@@ -729,6 +729,10 @@ pub enum Command {
     /// Asks the page of the Browser for itself again from the server, with nothing of it taken from the cache (`Cmd::HardReload`; b3811). It is listed while a Browser pane is drawn. Its key is
     /// Shift-Command-R where a Browser pane has the keyboard (the context `Browser` of `keymap/table.rs`).
     HardReload,
+    /// The links that the screen of the Terminal in front shows, as a list to open one from (`links/screen.rs`, b3628; Cursor's `Open Detected Link...`): the web addresses, the links a
+    /// program marked and the paths of files that are there, the one nearest the foot of the screen first, and the one that is picked opens as a Command-click on it opens. Its key is
+    /// Shift-Command-H (Alt-Shift-H on Windows): Cursor's own chord for it is `Go to a tab` here.
+    OpenScreenLink,
 }
 
 impl Command {
@@ -946,6 +950,7 @@ impl Command {
         Command::ToggleTabStatus,
         Command::ChangeCursorStyle,
         Command::QuickLook,
+        Command::OpenScreenLink,
         Command::OpenSshConfig,
         Command::OpenDiagnostics,
         Command::ImportThread,
@@ -1190,6 +1195,7 @@ impl Command {
             Command::ToggleOnlyOnline => tr_const!("Show only online computers"),
             Command::ToggleTabStatus => tr_const!("Show activity in tabs"),
             Command::QuickLook => tr_const!("Quick Look the links on the screen"),
+            Command::OpenScreenLink => tr_const!("Open a link on the screen..."),
             Command::OpenSshConfig => tr_const!("Open SSH config file"),
             Command::ArchiveSession => tr_const!("Archive session"),
             Command::UnarchiveSession => tr_const!("Unarchive session"),
@@ -1587,6 +1593,7 @@ impl Command {
             Command::ThreadPreviousPrompt => "thread-prev-prompt",
             Command::ThreadNextPrompt => "thread-next-prompt",
             Command::QuickLook => "quick-look",
+            Command::OpenScreenLink => "open-screen-link",
             Command::SearchInFiles => "search-in-files",
             Command::NextSearchResult => "next-search-result",
             Command::PreviousSearchResult => "previous-search-result",
@@ -1662,6 +1669,7 @@ impl Command {
                 | Command::InsertPrompt
                 | Command::InsertRecentPath
                 | Command::GoToRecentDirectory
+                | Command::OpenScreenLink
                 | Command::RunSchedule
                 | Command::NewChatWith
                 | Command::OpenFileAtRevision
@@ -1912,6 +1920,7 @@ impl Command {
             Command::ToggleOnlyOnline => tr_const!("show only online computers computer machines machine hosts host ssh connected connection offline reachable list tabs hide leave out every all"),
             Command::ToggleTabStatus => tr_const!("show hide activity in tabs tab status dots dot marks mark loader spinner working turning agent state asks failed finished strip list sidebar appearance settings"),
             Command::QuickLook => tr_const!("quick look preview peek file files image picture pdf link links path paths screen output finder space"),
+            Command::OpenScreenLink => tr_const!("open detected link links url urls address web browse click path file screen output terminal visit follow"),
             Command::ArchiveSession => tr_const!("archive session thread agent chat put away hide fold tidy done finished close finish clear list sessions panel current open pane"),
             Command::UnarchiveSession => tr_const!("unarchive session thread agent chat bring back restore show fold undo archived archive list sessions panel current open pane"),
             Command::InstallUpdateWhenIdle => tr_const!("install update when idle updates newer new version download restart relaunch upgrade later quiet agents working stop finished wait waiting accept cursio"),
@@ -2118,6 +2127,9 @@ pub enum Choice {
     /// A folder of the list of `Go to recent folder...` (`workspace/recent_path_list.rs`): the pane that has the keyboard goes there at its prompt. Never found by the one search and never
     /// kept among what was picked lately (`key` is none).
     RecentDirectory(PathBuf),
+    /// A link that the screen of the Terminal in front shows, in the list of `Open a link on the screen...` (`links::screen`, b3628): picking it opens it as a Command-click on it opens it.
+    /// Never found by the one search and never kept among what was picked lately (`key` is none): what the screen showed is gone as soon as it scrolls.
+    ScreenLink(crate::links::screen::Found),
     /// A session that runs, in the list of `Join a session...` (`build273`): the agent's own screen is opened on it in a new pane, or one line says why it cannot be
     /// (`workspace/card/join.rs`). Never found by the one search and never kept among what was picked lately (`key` is none): the session is asked about again at the
     /// press, and what ended since the list was read is not one to go back to.
@@ -2183,6 +2195,7 @@ impl Choice {
             | Choice::RecentPath(_)
             | Choice::GoToFolder(_)
             | Choice::RecentDirectory(_)
+            | Choice::ScreenLink(_)
             | Choice::Join(_)
             | Choice::Text { .. }
             | Choice::Revision { .. }
@@ -3025,6 +3038,27 @@ impl Entry {
             show: Show::Nothing,
             copy: Some(whole),
             logo: Some(assets::FOLDER),
+    /// A link of the list of `Open a link on the screen...` (`links::screen`, b3628): the words as the screen has them, and under them where it goes when that is another thing (a link that a
+    /// program marked with words of its own) or, for a file, the folder that holds it (`~` for the home folder). What Return does is what a Command-click on the link does, and Shift and Return
+    /// copy the address, or the whole path of a file. The words are in what finds the row, with the address.
+    pub fn screen_link(found: &crate::links::screen::Found, home: Option<&Path>) -> Entry {
+        let (detail, logo, copy) = match &found.file {
+            Some(file) => (Some(crate::recent_paths::shown_folder(&file.path, home)), assets::FILE, file.path.display().to_string()),
+            None => {
+                let logo = if crate::links::apps::is_web(&found.uri) { assets::GLOBE } else { assets::LINK };
+                ((found.shown != found.uri).then(|| found.uri.clone()), logo, found.uri.clone())
+            }
+        };
+        Entry {
+            choice: Choice::ScreenLink(found.clone()),
+            title: found.shown.clone(),
+            detail,
+            keywords: format!("{} {}", found.uri, found_by(tr_const!("link links address url web path file screen"))),
+            urgent: false,
+            tint: None,
+            show: Show::Nothing,
+            copy: Some(copy),
+            logo: Some(logo),
         }
     }
 
@@ -3382,6 +3416,12 @@ impl Palette {
     /// when there are none, and why.
     pub fn recent_directories(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self::build(entries, tr!("Go to a recent folder"), None, Some(nothing), theme, window, cx)
+    }
+
+    /// A palette of the links that the screen of the Terminal in front shows, the one nearest the foot of the screen first, to pick one to open. `nothing` is what is said when the screen has
+    /// none.
+    pub fn screen_links(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::build(entries, tr!("Open a link on the screen"), None, Some(nothing), theme, window, cx)
     }
 
     /// The rows of these agents say something more when the pointer rests on them: how much of its plan an agent has left.
@@ -4474,6 +4514,8 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::RecentPath(_) => "recent-path",
         Choice::GoToFolder(_) => "go-to-folder",
         Choice::RecentDirectory(_) => "recent-directory",
+        // `ctl palette-screen-link-0`: the rows of `Open a link on the screen...`, the one nearest the foot of the screen first.
+        Choice::ScreenLink(_) => "screen-link",
         // `ctl palette-join-0`: the rows of `Join a session...`, in the order they are listed.
         Choice::Join(_) => "join",
         // `ctl palette-thread-on-0`: the rows of `New Thread on computer...`, in the order they are listed.
@@ -4770,6 +4812,8 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::PromptItem(_) => assets::CHEVRON_RIGHT,
         Choice::PromptOther => assets::PLUS,
         Choice::PromptDone => assets::CHECK,
+        // Each row says what kind of link it is by its own logo (`Entry::screen_link`); this is what one that has none would get.
+        Choice::ScreenLink(_) => assets::LINK,
     }
 }
 
@@ -5321,6 +5365,7 @@ impl Palette {
             Choice::RecentDirectory(_) => vec![(ENTER, tr_const!("go"))],
             // The page is for reading: the one key it has is the one that leaves it.
             Choice::KeyHelp(_) => vec![(ENTER, tr_const!("close"))],
+            Choice::ScreenLink(_) => vec![(ENTER, tr_const!("open"))],
             Choice::Command(command) if command.has_rebindable_key() => vec![(ENTER, tr_const!("run")), (with_command, tr_const!("change key"))],
             _ => vec![(ENTER, tr_const!("run"))],
         };
@@ -6159,7 +6204,8 @@ mod tests {
         // Twenty-six with `Change notification position...` and `Change Terminal font style...` (b3942): two more settings that are a choice from a few values.
         // Twenty-seven with `New Thread on computer...` (b3539): it shows the computers that a Thread can be started on, to pick one, as `Recently used tabs, newest first` and `Recently used tabs, oldest first`
         // (b3647, b3648) show the open tabs by when they were in front.
-        assert_eq!(lists.len(), 27);
+        // Twenty-eight with `Open a link on the screen...` (b3628): it shows the links of the Terminal in front, to pick one to open.
+        assert_eq!(lists.len(), 28);
         for command in [
             Command::GoToTab,
             Command::RecentTabs,
@@ -6188,6 +6234,7 @@ mod tests {
             Command::ChangeFontStyle,
             Command::ShowKeyboardShortcuts,
             Command::NewThreadOnComputer,
+            Command::OpenScreenLink,
         ] {
             assert!(lists.contains(&command), "{command:?}");
         }
@@ -7037,3 +7084,6 @@ mod recent_directory_command_tests;
 // The commands that came with the palette's typed question, its lists of values and its page of keys: found by the words for them, and the chevron and the key that each has.
 #[cfg(test)]
 mod value_commands_tests;
+// `Open a link on the screen...` (b3628): the command's words and key, and the rows of its list.
+#[cfg(test)]
+mod screen_links_tests;

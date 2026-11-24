@@ -41,6 +41,9 @@ mod quoted_tests;
 mod all_written_tests;
 #[cfg(test)]
 mod open_told_tests;
+pub mod screen;
+#[cfg(test)]
+mod screen_tests;
 
 /// A link under the pointer: where it goes and the cells it covers.
 #[derive(Clone, Debug, PartialEq, Eq)]

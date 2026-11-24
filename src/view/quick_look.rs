@@ -14,23 +14,33 @@ impl TerminalView {
             return Seen::Elsewhere;
         }
         let term = terminal.term.lock();
+        let texts: Vec<Vec<char>> = self
+            .screen_line_starts(&term)
+            .into_iter()
+            .map(|start| {
+                let mut logical = lines::Logical::default();
+                lines::read_line(&term, start, &mut logical);
+                logical.chars()
+            })
+            .collect();
+        let project = terminal.cwd.as_deref().and_then(links::paths::project_of);
+        quicklook::found_in(&texts, terminal.cwd.as_deref(), project.as_deref())
+    }
+
+    /// The rows where the logical lines of the screen that is drawn now begin: one for each line however many rows it wraps over, in the order they are drawn, less the row that
+    /// stands for a fold, which has no text of its own. What Quick Look reads, and what the list of the links on the screen is made from (`screen_links`).
+    pub(crate) fn screen_line_starts<T: alacritty_terminal::event::EventListener>(&self, term: &Term<T>) -> Vec<Line> {
         let offset = term.grid().display_offset() as i32;
-        let mut starts: Vec<i32> = Vec::new();
-        let mut texts: Vec<Vec<char>> = Vec::new();
+        let mut starts: Vec<Line> = Vec::new();
         for row in 0..alacritty_terminal::grid::Dimensions::screen_lines(term.grid()) {
             if self.fold.as_ref().is_some_and(|screen| matches!(screen.rows.get(row), Some(Shown::More(_)))) {
                 continue;
             }
-            let start = lines::line_start(&term, Line(self.line_on_row(row, offset)));
-            if starts.contains(&start.0) {
-                continue;
+            let start = lines::line_start(term, Line(self.line_on_row(row, offset)));
+            if !starts.contains(&start) {
+                starts.push(start);
             }
-            starts.push(start.0);
-            let mut logical = lines::Logical::default();
-            lines::read_line(&term, start, &mut logical);
-            texts.push(logical.chars());
         }
-        let project = terminal.cwd.as_deref().and_then(links::paths::project_of);
-        quicklook::found_in(&texts, terminal.cwd.as_deref(), project.as_deref())
+        starts
     }
 }

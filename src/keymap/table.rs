@@ -373,6 +373,9 @@ pub static ROWS: &[Row] = &[
     row("undo-archive", tr_const!("Undo the last archive"), Group::App, || Box::new(UndoArchive), &[at(WORKSPACE, &["cmd-z"])]),
     // The files that the screen of the Terminal in front names, in the system's Quick Look panel (`quicklook.rs`, b3544); the same key again puts the panel away.
     row("quick-look", "Quick Look the links on the screen", Group::GoTo, || Box::new(QuickLook), &[at(WORKSPACE, &["cmd-y"])]),
+    // The links that the screen of the Terminal in front shows, as a list to open one from (`links/screen.rs`, b3628). Cursor's chord for it, Shift-Command-O, is `Go to a tab` here, and its
+    // Shift-Command-G is `Find previous`, so the list takes Shift-Command-H. It is a list: its key is heard with the palette open and takes the palette's place, as the other lists' keys do.
+    Row { quiet: false, ..row("open-screen-link", tr_const!("Open a link on the screen"), Group::GoTo, || Box::new(OpenScreenLink), &[at(WORKSPACE, &["cmd-shift-h"])]) },
     // The session of the pane that has the keyboard, into the fold at the foot of the Sessions list (`workspace/card/session_rows.rs`, b3700); `Unarchive session` is a line of the palette alone.
     // The key is the Thread's: Copy mode has the same chord in the Terminal, and a pane is either one or the other, so the two are bound where they cannot both hold the keyboard (the
     // Workspace would make `edit::clashes` tell every person that the two keys clash); in a Terminal pane the palette's line does it.

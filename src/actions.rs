@@ -174,6 +174,8 @@ actions!(
         UndoArchive,
         // The files that the screen of the pane that has the keyboard names, in the system's Quick Look panel; a second press puts the panel away (`quicklook.rs`, b3544).
         QuickLook,
+        // The links that the screen of the pane that has the keyboard shows, as a list to open one from: a web address, a link a program marked, a path of a file that is there (`links/screen.rs`, b3628).
+        OpenScreenLink,
         // The settings, open on the Diagnostics page whichever page they were on: Rex Beta's `cmd+shift+,` (`client.diagnostics`, "opens Diagnostics"). The shell's root hears it
         // (`Shell::open_diagnostics`), so it works in the window with no tab too.
         OpenDiagnostics,

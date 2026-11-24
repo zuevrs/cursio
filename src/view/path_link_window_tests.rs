@@ -127,7 +127,7 @@ impl Pane {
         cx.update(|cx| self.view.read(cx).hover_link.clone())
     }
 
-    fn seen(&self) -> Vec<String> {
+    pub(super) fn seen(&self) -> Vec<String> {
         self.seen.borrow().clone()
     }
 }

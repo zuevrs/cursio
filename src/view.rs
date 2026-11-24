@@ -56,6 +56,7 @@ mod app_link;
 mod copy_mode_pane;
 mod echo;
 mod quick_look;
+mod screen_links;
 pub(crate) mod file_drag;
 mod smooth;
 mod command_scroll;
@@ -1967,10 +1968,7 @@ impl TerminalView {
         // line): it is never given to `open`, which would hand a plain word to the system, and nothing of the click goes to the program.
         if button == Button::Left && crate::keymap::windows::secondary(&event.modifiers)
             && let Some(link) = self.link_under(event.position, cx) {
-                match link.file {
-                    Some(file) => cx.emit(TerminalViewEvent::OpenFile { path: file.path, line: file.line }),
-                    None => self.open_link(&link.uri, cx),
-                }
+                self.open_target(&link.uri, link.file.as_ref(), cx);
                 return;
             }
 
@@ -4488,3 +4486,6 @@ mod resize_window_tests;
 // Command with End or Home over a pane: the history to its newest line and to its oldest.
 #[cfg(all(test, feature = "offscreen"))]
 mod command_scroll_window_tests;
+// The links of a pane's screen for `Open a link on the screen...` (b3628), and what a pick of one does.
+#[cfg(all(test, feature = "offscreen"))]
+mod screen_links_window_tests;
