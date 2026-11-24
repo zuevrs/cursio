@@ -263,6 +263,13 @@ impl Workspace {
                         chat.update(cx, |chat, cx| chat.leaving_answered(cx));
                     }
                 }
+                // The pencil on the thumbnail of a picture that goes along with what is being written: the sheet opens for drawing on it, and the copy that is
+                // made goes into the field of this Thread in its place.
+                ChatEvent::MarkUp(path) => {
+                    if let Some(chat) = this.panes.get(&id).and_then(|held| held.chat.clone()) {
+                        this.open_markup(path.clone(), chat, window, cx);
+                    }
+                }
             });
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat = Some(chat);

@@ -2585,6 +2585,15 @@ impl Shell {
             Command::Tile(number) => self.open_tile(usize::from(number), window, cx),
             #[cfg(any(not(windows), test))]
             Command::CaptureWindow => self.capture_window(window, cx),
+            // The two buttons of the strip over a Thread's field that end a dictation (b3286).
+            Command::DictateCancel => {
+                self.voice.cancel(Instant::now());
+                self.voice_moved(None, window, cx);
+            }
+            Command::DictateSend => {
+                let typed = self.voice.send_voice_input(Instant::now());
+                self.voice_moved(typed, window, cx);
+            }
         }
     }
 
@@ -4587,6 +4596,7 @@ impl Shell {
             self.type_dictated(&words, cx);
         }
         self.quick_voice_moved(cx);
+        self.push_dictation_bar(cx);
         self.refresh_status();
         if self.voice.wants_ticks() && !self.voice_ticking {
             self.voice_ticking = true;
@@ -4616,6 +4626,7 @@ impl Shell {
             self.type_dictated(&words, cx);
         }
         self.quick_voice_moved(cx);
+        self.push_dictation_bar(cx);
         let more = self.voice.wants_ticks();
         if !more {
             self.voice_ticking = false;
@@ -4643,6 +4654,16 @@ impl Shell {
         // A send word that ends what was said is not typed, and Return follows in its place (`voice.send_words`).
         let typing = self.voice.typing(words);
         workspace.update(cx, |workspace, cx| workspace.dictate(&typing.text, typing.send, cx));
+    }
+
+    /// The strip over the field of the Thread that has the keyboard follows the dictation that is going on: its chart, its words, the buttons that end it (b3286). Every
+    /// other Thread has none.
+    fn push_dictation_bar(&mut self, cx: &mut Context<Self>) {
+        let bar = self.voice.bar();
+        let Some(workspace) = self.workspace() else {
+            return;
+        };
+        workspace.update(cx, |workspace, cx| workspace.dictation_bar(bar, cx));
     }
 
     /// For tests: someone said these words, or the recognizer ended.

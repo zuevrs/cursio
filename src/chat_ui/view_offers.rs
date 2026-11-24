@@ -856,6 +856,32 @@ impl ChatView {
         }
     }
 
+    /// The pencil on the thumbnail of the picture at `path`: the window is asked to open the sheet of the picture for drawing on it (`ChatEvent::MarkUp`).
+    pub(super) fn mark_up(&mut self, path: &str, cx: &mut Context<Self>) {
+        if self.files.iter().any(|file| file.path == path) {
+            cx.emit(ChatEvent::MarkUp(PathBuf::from(path)));
+        }
+    }
+
+    /// The picture at `was`, which goes along, was drawn on, and `now` is the copy with the marks in it (`Marked`): the copy takes the place of the picture where it stood
+    /// among the files, and the picture's own file is not touched. A picture that was taken off while it was being drawn on is not put back, and a copy that is
+    /// among the files already (the same marks drawn twice make the one file) leaves the files with one of it.
+    pub fn replace_attached(&mut self, was: &str, now: &Path, cx: &mut Context<Self>) {
+        let Some(at) = self.files.iter().position(|file| file.path == was) else { return };
+        let (Some(text), Ok(meta)) = (now.to_str(), std::fs::metadata(now)) else { return };
+        if !meta.is_file() {
+            return;
+        }
+        if self.files.iter().any(|file| file.path == text) {
+            self.files.remove(at);
+        } else {
+            self.files[at] = Attached { path: text.to_string(), size: meta.len(), lines: count_lines(now, meta.len()), pill: None };
+        }
+        self.draft_edited = true;
+        self.draft_save_now(cx);
+        cx.notify();
+    }
+
     /// What goes along, for a test to read.
     pub fn attached(&self) -> Vec<String> {
         self.files.iter().map(|file| file.path.clone()).collect()
@@ -1214,7 +1240,14 @@ impl ChatView {
                 let removal = media_row::Removal::new(self.stop_handle(&format!("{name}-remove"), cx), move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
                     on.update(cx, |this, cx| this.detach(at, cx)).ok();
                 });
-                let thumb = media_row::thumbnail(&file.path, called[at].as_deref(), Some(file.size), ("chat-file-chip", at), &name, Some(removal), theme);
+                // The pencil on the corner draws on the picture before it goes: the sheet of the picture opens for that, and what is drawn takes its place here.
+                let pencil = {
+                    let (on, path) = (view.clone(), file.path.clone());
+                    media_row::Removal::new(self.stop_handle(&format!("{name}-mark"), cx), move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                        on.update(cx, |this, cx| this.mark_up(&path, cx)).ok();
+                    })
+                };
+                let thumb = media_row::thumbnail(&file.path, called[at].as_deref(), Some(file.size), ("chat-file-chip", at), &name, Some(removal), Some(pencil), theme);
                 super::motion::chip_in(arriving[at], named(thumb, move || name).into_any_element(), ("chat-file-in", at))
             })
             .collect();

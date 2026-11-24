@@ -767,3 +767,9 @@ mod first_click;
 mod fold_all;
 // What Send now on a line that waits tells the program, by the choice `queue_send_now`: a stop and a send unless the settings say steer.
 mod queue_send_now;
+// A queued message or the goal taken into the field to be changed: the banner and its Cancel, Escape, Send keeping the place, the words of the empty field (b3285).
+mod edit_session;
+// The listening strip over the field while dictation is on: its chart, its words and the three buttons that end the talk (b3286).
+mod dictation_bar;
+// The pencil on a thumbnail of the field asks for the sheet of the picture for drawing on it, and the copy takes the picture's place (b3284).
+mod picture_markup;

@@ -3,7 +3,7 @@
 //! [`Dictation`]'s; this does what it asks for.
 
 use crate::config::VoiceConfig;
-use crate::dictation::{Caption, Dictation, Effect, Input};
+use crate::dictation::{Bar, Caption, Dictation, Effect, Input, Stage};
 use crate::speech::{self, Access, Ear, Heard, Settings, Sink};
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use std::collections::VecDeque;
@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 /// How long what was typed stays on the screen, and how long a trouble does.
 const TYPED_SHOWN: Duration = Duration::from_millis(1600);
 const TROUBLE_SHOWN: Duration = Duration::from_secs(4);
+/// How many of the microphone's last levels the live chart over a Thread's field keeps: two seconds of them, as `speech` gives some fifteen a second.
+const LEVELS: usize = 30;
 
 /// Starts listening: the ear, or why there is none.
 pub type Listen = fn(&Settings, Sink) -> Result<Box<dyn Ear>, String>;
@@ -45,6 +47,12 @@ pub struct Voice {
     hide_at: Option<Instant>,
     /// The system's questions are on the screen.
     asking: bool,
+    /// The last loudness of the microphone, newest last, for the live chart of the strip over a Thread's field (`bar`).
+    levels: VecDeque<f32>,
+    /// Why the dictation that was asked for could not begin, until what says it goes (`bar`: `Voice input unavailable`).
+    unavailable: Option<String>,
+    /// `Send voice input` was pressed for the talk that is going on: its words end with Return, whatever the setting says (`sends_now`).
+    send_after: bool,
     /// Nothing outside the window is touched: there is no pill.
     #[cfg(target_os = "macos")]
     scripted: bool,
@@ -66,6 +74,9 @@ impl Voice {
             caption: None,
             hide_at: None,
             asking: false,
+            levels: VecDeque::new(),
+            unavailable: None,
+            send_after: false,
             #[cfg(target_os = "macos")]
             scripted,
             #[cfg(target_os = "macos")]
@@ -117,6 +128,7 @@ impl Voice {
                     return None;
                 }
                 Access::Refused(why) => {
+                    self.unavailable = Some(why.clone());
                     self.show(Caption::Failed(why), now);
                     return None;
                 }
@@ -179,7 +191,46 @@ impl Voice {
     }
 
     pub fn trouble(&mut self, text: String, now: Instant) {
+        // A trouble of something else (a picture that could not be taken) is no word on dictation.
+        self.unavailable = None;
         self.show(Caption::Failed(text), now);
+    }
+
+    /// What the strip over the field of a Thread shows now (b3286), or nothing: the microphone is open (the words so far and the chart of its levels), the audio is over and the
+    /// last words are awaited, or there was no way to listen and the reason is on the screen.
+    pub fn bar(&self) -> Option<Bar> {
+        match self.caption.as_ref()? {
+            Caption::Listening(words) => Some(Bar { stage: Stage::Listening, words: words.clone(), levels: self.levels.iter().copied().collect() }),
+            Caption::Finishing(words) => Some(Bar { stage: Stage::Processing, words: words.clone(), levels: Vec::new() }),
+            Caption::Failed(_) => self.unavailable.as_ref().map(|why| Bar { stage: Stage::Unavailable, words: why.clone(), levels: Vec::new() }),
+            Caption::Typed(_) | Caption::Notice(_) => None,
+        }
+    }
+
+    /// `Cancel recording`, in the strip: the microphone is closed, nothing is typed and what was heard is let go. With no talk going on it puts away what was on the screen
+    /// (the reason that there was no way to listen).
+    pub fn cancel(&mut self, now: Instant) {
+        if self.dictation.busy() {
+            let _ = self.feed(Input::Cancel, now);
+        }
+        self.send_after = false;
+        self.hide();
+    }
+
+    /// `Send voice input`, in the strip: the talk ends as at a second press of the key, and what was said goes with Return after it whatever the setting says of that. The
+    /// words that are done with, if the talk ended on the spot, are returned: they are to be typed.
+    pub fn send_voice_input(&mut self, now: Instant) -> Option<String> {
+        if !self.dictation.busy() {
+            return None;
+        }
+        self.send_after = true;
+        self.feed(Input::Down, now)
+    }
+
+    /// Whether the words that were just done with go with Return after them: the setting says so, or `Send voice input` was pressed for this talk (which it is for, and no
+    /// other).
+    pub fn sends_now(&mut self) -> bool {
+        std::mem::take(&mut self.send_after) || self.config.send
     }
 
     /// Whether dictation would start now, if it was asked to, without asking
@@ -188,15 +239,11 @@ impl Voice {
         self.config.enabled && (self.senses.access)() == Access::Ready
     }
 
-    /// Whether to type what was said, with Return after it.
-    pub fn sends(&self) -> bool {
-        self.config.send
-    }
-
-    /// What to type for the words that were said, and whether Return follows: it does when `send` is on, and when one of the send words ends
-    /// them (`dictation::typing`).
-    pub fn typing(&self, words: &str) -> crate::dictation::Typing {
-        crate::dictation::typing(words, self.sends(), &self.config.send_words)
+    /// What to type for the words that were said, and whether Return follows: it does when the setting says so or `Send voice input` was pressed for this talk (`sends_now`), and when one of
+    /// the send words ends them (`dictation::typing`).
+    pub fn typing(&mut self, words: &str) -> crate::dictation::Typing {
+        let send = self.sends_now();
+        crate::dictation::typing(words, send, &self.config.send_words)
     }
 
     /// What is on the screen, in words.
@@ -216,6 +263,9 @@ impl Voice {
         while let Some(effect) = effects.pop_front() {
             match effect {
                 Effect::Listen => {
+                    // A new talk begins with an empty chart and no reason of an earlier one.
+                    self.levels.clear();
+                    self.unavailable = None;
                     let settings = Settings {
                         #[cfg(target_os = "macos")]
                         language: language_for(&self.config.language, crate::keymap::live::layout().and_then(|layout| layout.typing_language())),
@@ -225,7 +275,10 @@ impl Voice {
                     match (self.senses.listen)(&settings, self.sink.clone()) {
                         Ok(ear) => self.ear = Some(ear),
                         // Not a microphone to open: that is how it ends.
-                        Err(why) => effects.extend(self.dictation.step(Input::Failed(why), now)),
+                        Err(why) => {
+                            self.unavailable = Some(why.clone());
+                            effects.extend(self.dictation.step(Input::Failed(why), now));
+                        }
                     }
                 }
                 Effect::Stop => {
@@ -242,9 +295,12 @@ impl Voice {
                 Effect::Type(words) => typed = Some(words),
             }
         }
-        // The microphone is not kept for a dictation that is over.
+        // The microphone is not kept for a dictation that is over, and `Send voice input` is for the talk that it was pressed in: one that ended with no words has nothing to send.
         if !self.dictation.busy() {
             self.ear = None;
+            if typed.is_none() {
+                self.send_after = false;
+            }
         }
         typed
     }
@@ -270,6 +326,8 @@ impl Voice {
     fn hide(&mut self) {
         self.hide_at = None;
         self.caption = None;
+        self.levels.clear();
+        self.unavailable = None;
         #[cfg(target_os = "macos")]
         if let Some(hud) = &self.hud {
             hud.hide();
@@ -277,6 +335,13 @@ impl Voice {
     }
 
     fn level(&mut self, level: f32) {
+        // The chart over a Thread's field keeps the last of them while the microphone is open, whatever the pill does with them.
+        if self.dictation.listening() {
+            if self.levels.len() == LEVELS {
+                self.levels.pop_front();
+            }
+            self.levels.push_back(level.clamp(0.0, 1.0));
+        }
         #[cfg(target_os = "macos")]
         if let Some(hud) = self.hud.as_ref().filter(|_| !self.scripted) {
             hud.level(level);
@@ -535,5 +600,129 @@ mod tests {
             held.push((press, false));
         }
         assert_eq!(held, [(0, false), (1_000, false)]);
+    }
+
+    #[test]
+    fn the_strip_over_the_field_follows_the_talk_from_its_chart_to_its_last_words() {
+        let mut voice = voice(allowed, open);
+        let t0 = Instant::now();
+        assert_eq!(voice.bar(), None, "nothing to show while nothing is said");
+        voice.pressed(t0);
+        voice.released(t0 + Duration::from_millis(100));
+        let begun = voice.bar().expect("the microphone is open");
+        assert_eq!((begun.stage, begun.words.as_str(), begun.levels.len()), (Stage::Listening, "", 0));
+        for level in [0.1, 0.9, 3.0, -1.0] {
+            voice.heard(Heard::Level(level), t0 + secs(1));
+        }
+        voice.heard(Heard::Words("fix the login".into()), t0 + secs(1));
+        let listening = voice.bar().expect("listening");
+        assert_eq!(listening.levels, [0.1, 0.9, 1.0, 0.0], "newest last, each between nothing and the most");
+        assert_eq!(listening.words, "fix the login");
+        // The chart keeps the last of them and no more.
+        for step in 0..100u32 {
+            voice.heard(Heard::Level(step as f32 / 100.0), t0 + secs(1));
+        }
+        let kept = voice.bar().expect("listening").levels;
+        assert_eq!((kept.len(), kept.last().copied()), (LEVELS, Some(0.99)));
+        // A second press ends the audio: the strip says the last words are awaited, and has no chart now.
+        voice.pressed(t0 + secs(2));
+        let finishing = voice.bar().expect("finishing");
+        assert_eq!((finishing.stage, finishing.words.as_str(), finishing.levels.is_empty()), (Stage::Processing, "fix the login", true));
+        // Levels that arrive late are not kept for a talk that is over; the words come, and the strip goes with the pill's caption of them.
+        voice.heard(Heard::Level(0.5), t0 + secs(2));
+        assert_eq!(voice.heard(Heard::Said("Fix the login.".into()), t0 + secs(3)).as_deref(), Some("Fix the login."));
+        assert_eq!(voice.bar(), None, "what was typed is not a strip");
+        // The next talk begins with an empty chart.
+        voice.tick(t0 + secs(6));
+        voice.pressed(t0 + secs(7));
+        assert!(voice.bar().expect("listening again").levels.is_empty());
+    }
+
+    #[test]
+    fn cancel_closes_the_microphone_types_nothing_and_takes_the_strip_away() {
+        let mut voice = voice(allowed, open);
+        let t0 = Instant::now();
+        voice.pressed(t0);
+        voice.released(t0 + Duration::from_millis(100));
+        voice.heard(Heard::Words("delete everything".into()), t0 + secs(1));
+        voice.heard(Heard::Level(0.4), t0 + secs(1));
+        voice.cancel(t0 + secs(2));
+        assert_eq!(CANCELLED.with(Cell::get), 1, "the recognizer is told to let go");
+        assert_eq!(STOPPED.with(Cell::get), 0, "and is not asked for its last words");
+        assert!(!voice.dictation.busy() && !voice.listening());
+        assert_eq!((voice.bar(), voice.describe()), (None, None), "no strip and no pill");
+        assert_eq!(voice.heard(Heard::Said("delete everything".into()), t0 + secs(2)), None, "words that come late are not typed");
+        // The same while the last words are awaited.
+        voice.pressed(t0 + secs(10));
+        voice.pressed(t0 + secs(11));
+        assert!(voice.bar().is_some_and(|bar| bar.stage == Stage::Processing));
+        voice.cancel(t0 + secs(11));
+        assert_eq!((voice.bar(), voice.heard(Heard::Said("late".into()), t0 + secs(12))), (None, None));
+        assert_eq!(CANCELLED.with(Cell::get), 2);
+        // With nothing going on it changes nothing.
+        voice.cancel(t0 + secs(13));
+        assert_eq!(CANCELLED.with(Cell::get), 2);
+    }
+
+    #[test]
+    fn send_voice_input_ends_the_talk_and_sends_its_words_once_whatever_the_setting_says() {
+        let mut voice = voice(allowed, open);
+        let t0 = Instant::now();
+        assert!(!voice.config.send, "the setting does not press Return");
+        assert_eq!(voice.send_voice_input(t0), None, "nothing is said: nothing to send");
+        assert!(!voice.sends_now());
+        voice.pressed(t0);
+        voice.released(t0 + Duration::from_millis(100));
+        voice.heard(Heard::Words("run the tests".into()), t0 + secs(1));
+        assert_eq!(voice.send_voice_input(t0 + secs(2)), None, "the last words are awaited");
+        assert_eq!(STOPPED.with(Cell::get), 1);
+        assert_eq!(voice.heard(Heard::Said("Run the tests.".into()), t0 + secs(2)).as_deref(), Some("Run the tests."));
+        assert!(voice.sends_now(), "Return follows the words of this talk");
+        assert!(!voice.sends_now(), "and of no other");
+        // A talk that ends with no words has nothing to send, and the next one is not sent for it.
+        voice.tick(t0 + secs(6));
+        voice.pressed(t0 + secs(7));
+        voice.released(t0 + secs(7) + Duration::from_millis(100));
+        voice.send_voice_input(t0 + secs(8));
+        assert_eq!(voice.heard(Heard::Said(String::new()), t0 + secs(8)), None);
+        voice.pressed(t0 + secs(20));
+        voice.heard(Heard::Words("hello".into()), t0 + secs(21));
+        voice.pressed(t0 + secs(22));
+        assert_eq!(voice.heard(Heard::Said("Hello.".into()), t0 + secs(22)).as_deref(), Some("Hello."));
+        assert!(!voice.sends_now(), "a talk that the key ended is sent as the setting says, and it says not to");
+        // Where the setting presses Return, every talk is sent.
+        voice.config.send = true;
+        assert!(voice.sends_now());
+    }
+
+    #[test]
+    fn the_strip_says_why_there_was_no_way_to_listen_and_only_for_that() {
+        let t0 = Instant::now();
+        for (access, listen) in [(refused as fn() -> Access, open as Listen), (allowed, broken)] {
+            let mut voice = voice(access, listen);
+            assert_eq!(voice.pressed(t0), None);
+            let bar = voice.bar().expect("the reason is on the screen");
+            assert_eq!((bar.stage, bar.levels.is_empty()), (Stage::Unavailable, true));
+            assert!(bar.words.starts_with("The microphone"), "{}", bar.words);
+            // It goes by itself with the caption, and at a press of Cancel.
+            voice.tick(t0 + secs(5));
+            assert_eq!(voice.bar(), None);
+            voice.pressed(t0 + secs(6));
+            assert!(voice.bar().is_some());
+            voice.cancel(t0 + secs(7));
+            assert_eq!(voice.bar(), None);
+        }
+        // A trouble of something else says nothing of dictation, even when it comes while the reason is up.
+        let mut voice = voice(refused, open);
+        voice.pressed(t0);
+        voice.trouble("The picture could not be taken".into(), t0 + secs(1));
+        assert_eq!(voice.bar(), None);
+        // Heard nothing is not that there was no way to listen.
+        let mut voice = self::voice(allowed, open);
+        voice.pressed(t0);
+        voice.released(t0 + secs(2));
+        voice.heard(Heard::Said(String::new()), t0 + secs(2));
+        assert_eq!(voice.describe().as_deref(), Some("failed: Heard nothing"));
+        assert_eq!(voice.bar(), None);
     }
 }
