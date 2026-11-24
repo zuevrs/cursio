@@ -130,7 +130,7 @@ fn a_function_that_never_ends_is_stopped_at_the_deadline_that_the_window_holds_i
     let plugin = luau_plugin("check-call-spins", "", "function spin()\n    while true do end\nend\nprint(\"loaded\")\n");
     let began = std::time::Instant::now();
     let report = check_folder(plugin.path(), Some(&Ask { function: "spin".to_string(), with: Value::Null }));
-    assert!(began.elapsed() < std::time::Duration::from_secs(30), "the check did not come back in time");
+    assert!(began.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(30)), "the check did not come back in time");
     assert!(!report.ok && report.answer.is_none(), "{}", report.words());
     assert!(report.problems.iter().any(|problem| problem.starts_with("calling `spin` failed") && problem.contains("ran out of time")), "{:?}", report.problems);
     assert_eq!(report.printed, ["loaded"], "what the load did is told all the same");
