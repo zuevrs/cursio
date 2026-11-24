@@ -605,6 +605,11 @@ const ROWS: &[Row] = &[
         rate: Rate::Refresh,
         reason: "`Holds::busy` is true only while a title waits or the first real one is still coming in, and both end by themselves in under a second; tabs whose titles stand ask nothing",
     },
+    // A NEW row (b3478, stacked): the strip of colour schemes on the Appearance page counts its pockets again and glides.
+    Row { file: "src/settings_ui/theme_carousel.rs", calls: 2,
+          what: "the strip of looks on the Appearance page: one more frame when the width of its window is not the one its pockets were counted by, and a frame at a time while a glide to another page is under way",
+          when: When::Moving, rate: Rate::Refresh,
+          reason: "the first call is made once for each change of the width of the strip's window and counts the pockets again, and the second only while a glide is under way (it ends with `under_way.over`, in under half a second); a strip at rest, or on a page that is not shown, asks nothing", },
 ];
 
 /// The calls in the text of a file. A comment may name a call (the doc of `widgets/shimmer.rs` does); only a line of code asks.
