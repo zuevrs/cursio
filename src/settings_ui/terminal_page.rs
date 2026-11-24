@@ -140,10 +140,15 @@ pub(super) const PADDING_COLOUR: (&str, &str) = (
     tr_const!("Edge cells' colours run on into it; Extend always leaves none out"),
     "padding colour color band border edge extend always background carried cells status line panel pane terminal round screen lone single cell mark checks ghostty",
 );
-/// The row of the extended palette (`extended_palette`, build118 t3): what it says under its title, and the words a search for it goes by.
-pub(super) const EXTENDED_PALETTE: (&str, &str) = (
-    tr_const!("Colours 16 to 255 come from the look, not from xterm"),
-    "extended palette 256 colours colors cube grey gray greys ramp ansi xterm generate generated palette-generate harmonious oklab look theme scheme programs bat fzf vim neovim btop",
+/// The two rows of the extended palette (`extended_palette_dark` and `extended_palette_light`, b3499; the one switch of build118 t3 is the word of both until a file says
+/// one of them): what each says under its title, and the words a search for it goes by.
+pub(super) const EXTENDED_PALETTE_DARK: (&str, &str) = (
+    tr_const!("Colours 16 to 255 come from the look in dark themes, not from xterm"),
+    "extended palette 256 colours colors cube grey gray greys ramp ansi xterm generate generated palette-generate harmonious oklab look theme scheme programs bat fzf vim neovim btop dark night",
+);
+pub(super) const EXTENDED_PALETTE_LIGHT: (&str, &str) = (
+    tr_const!("Colours 16 to 255 come from the look in light themes, not from xterm"),
+    "extended palette 256 colours colors cube grey gray greys ramp ansi xterm generate generated palette-generate harmonious oklab look theme scheme programs bat fzf vim neovim btop light day paper",
 );
 /// The row `Use Display P3` (`display_p3`, b3498): what it says under its title, and the words a search for it goes by. A Mac's alone: a Windows page leaves the row out (`mac_only::ABSENT`).
 pub(super) const DISPLAY_P3: (&str, &str) = (
@@ -1469,7 +1474,9 @@ impl SettingsView {
         let head = self.switch("match-program-head", self.config.terminal.match_program_head, Pick::MatchProgramHead, cx);
         let head_matters = self.config.terminal.match_program_background;
         let head = if head_matters { head } else { Switched { el: head.el.opacity(controls::DISABLED), flip: head.flip } };
-        let extended = self.switch("extended-palette", self.config.terminal.extended_palette, Pick::ExtendedPalette, cx);
+        // One switch for each family of looks (b3499); a file that has only `extended_palette` shows both on or both off.
+        let extended_dark = self.switch("extended-palette-dark", self.config.terminal.extended_palette_for(true), Pick::ExtendedPaletteDark, cx);
+        let extended_light = self.switch("extended-palette-light", self.config.terminal.extended_palette_for(false), Pick::ExtendedPaletteLight, cx);
         let p3 = self.switch("display-p3", self.config.terminal.display_p3, Pick::DisplayP3, cx);
         let padding = self.segments(
             "padding-colour",
@@ -1487,7 +1494,8 @@ impl SettingsView {
             self.row(tr!("Match the program's background"), tr!(MATCH_BACKGROUND.0), MATCH_BACKGROUND.1, matched),
             self.row(tr!("Match the head"), self.match_head_words(), MATCH_HEAD.1, head),
             self.row(tr!("Padding colour"), tr!(PADDING_COLOUR.0), PADDING_COLOUR.1, padding),
-            self.row(tr!("Extended palette"), tr!(EXTENDED_PALETTE.0), EXTENDED_PALETTE.1, extended),
+            self.row(tr!("Extended palette in dark themes"), tr!(EXTENDED_PALETTE_DARK.0), EXTENDED_PALETTE_DARK.1, extended_dark),
+            self.row(tr!("Extended palette in light themes"), tr!(EXTENDED_PALETTE_LIGHT.0), EXTENDED_PALETTE_LIGHT.1, extended_light),
             self.row(tr!("Use Display P3"), tr!(DISPLAY_P3.0), DISPLAY_P3.1, p3),
         ]
     }
@@ -1502,11 +1510,12 @@ impl SettingsView {
     pub(super) fn describe_ground(&self) -> String {
         let terminal = &self.config.terminal;
         format!(
-            "  pane ground: match the program's background {}, head {}, padding colour {}, extended palette {}, display p3 {}\n",
+            "  pane ground: match the program's background {}, head {}, padding colour {}, extended palette dark {} light {}, display p3 {}\n",
             if terminal.match_program_background { "on" } else { "off" },
             if terminal.match_program_head { "on" } else { "off" },
             terminal.padding_colour.word(),
-            if terminal.extended_palette { "on" } else { "off" },
+            if terminal.extended_palette_for(true) { "on" } else { "off" },
+            if terminal.extended_palette_for(false) { "on" } else { "off" },
             if terminal.display_p3 { "on" } else { "off" }
         )
     }

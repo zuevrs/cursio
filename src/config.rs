@@ -1530,9 +1530,14 @@ pub struct TerminalConfig {
     /// (`force_palette`: off unless the file says it is on). The minimum contrast is applied after it, and is included while this is on.
     pub force_palette: bool,
     /// Whether colours 16 to 255 of a program's 256-colour palette are made from the look in use, in place of xterm's fixed cube and greys
-    /// (`extended_palette`, build118 t3; as Ghostty's `palette-generate`). The sixteen of ANSI and a program's 24-bit colours are never changed, and
-    /// one switch is for every look, light and dark. Off, the colours are xterm's, as they have always been.
+    /// (`extended_palette`, build118 t3; as Ghostty's `palette-generate`). The sixteen of ANSI and a program's 24-bit colours are never changed. This one switch is for every
+    /// look, light and dark, unless one of the next two says otherwise for its family (b3499). Off, the colours are xterm's, as they have always been.
     pub extended_palette: bool,
+    /// The same for the dark looks alone (`extended_palette_dark`, b3499; Rex Beta's own switches are one for each family): what the file says of them, or nothing, and then
+    /// `extended_palette` is their word. Read through `extended_palette_for`.
+    pub extended_palette_dark: Option<bool>,
+    /// The same for the light looks alone (`extended_palette_light`, b3499), read through `extended_palette_for` too.
+    pub extended_palette_light: Option<bool>,
     /// Whether `Insert recent path...` also lists the paths that the commands you ran named (`recent_paths::recent`), after the folders your panes
     /// are in. Off, it lists the folders of the panes only and the record of the commands is not read for it.
     pub recent_paths: bool,
@@ -1551,6 +1556,12 @@ pub struct TerminalConfig {
 }
 
 impl TerminalConfig {
+    /// Whether colours 16 to 255 are made from the look when the look in use is of the dark family (`dark`) or of the light one: the word the file says for that family
+    /// (`extended_palette_dark`, `extended_palette_light`), and where it says none, `extended_palette`, which is what the one switch has always been (b3499).
+    pub fn extended_palette_for(&self, dark: bool) -> bool {
+        (if dark { self.extended_palette_dark } else { self.extended_palette_light }).unwrap_or(self.extended_palette)
+    }
+
     /// The Option key's choice as a pane goes by it: a `false` in `option_as_meta` is always `special` (the environment's `CURSIO_OPTION_AS_META=0`
     /// sets only that), and a `true` with no side said is `alt`.
     pub fn option(&self) -> OptionKey {
@@ -1713,6 +1724,8 @@ impl Default for TerminalConfig {
             tab_title: TabTitle::Shell,
             force_palette: false,
             extended_palette: false,
+            extended_palette_dark: None,
+            extended_palette_light: None,
             recent_paths: true,
             resize_anchors_bottom: true,
             resize_slides_rows: false,
@@ -7044,8 +7057,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Whether colours 16 to 255 of a program's 256-colour palette are made from the look in use, as Ghostty's
 # palette-generate makes them: the cube is a blend of the look's ground, its six colours and its text, and the
 # greys go from the ground to the text. Off keeps xterm's fixed colours. The sixteen of ANSI and a program's
-# 24-bit colours are never changed, and one switch is for every look.
+# 24-bit colours are never changed. This switch is for every look; the next two say it for the dark looks and for the
+# light ones alone, and a family that has a key of its own goes by that key.
 # extended_palette = false
+# extended_palette_dark = false
+# extended_palette_light = false
 # Whether Insert recent path... lists the paths that the commands you ran named (`cd ~/work/app`, `vim src/main.rs`), after
 # the folders your panes are in. Off, it lists the folders of the panes only.
 # recent_paths = true
@@ -11902,3 +11918,7 @@ mod resize_tests;
 // `terminal.display_p3` (b3498): the window drawn in the screen's own gamut, on unless the file says `false`; the key, the template and what a word instead of a yes or a no does.
 #[cfg(test)]
 mod display_p3_tests;
+
+// `terminal.extended_palette_dark` and `extended_palette_light` (b3499): the extended palette for one family of looks, left to `extended_palette` where the file does not say it.
+#[cfg(test)]
+mod extended_palette_family_tests;

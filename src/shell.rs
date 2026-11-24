@@ -1956,11 +1956,14 @@ impl Shell {
                 }
             }
         }
-        // Colours 16 to 255 of the terminals, made from the look or xterm's (`extended_palette`): each window dresses itself again.
-        if new.terminal.extended_palette != old.terminal.extended_palette {
+        // Colours 16 to 255 of the terminals, made from the look or xterm's (`extended_palette`, and one word for each family of looks, b3499): each window dresses itself again when
+        // the word of the family it wears moved.
+        let extended = |config: &Config| (config.terminal.extended_palette_for(true), config.terminal.extended_palette_for(false));
+        if extended(&new) != extended(&old) {
+            let (dark, light) = extended(&new);
             for machine in &self.list {
                 if let Slot::Ready { workspace, .. } = &machine.slot {
-                    workspace.update(cx, |workspace, cx| workspace.set_extended_palette(new.terminal.extended_palette, window, cx));
+                    workspace.update(cx, |workspace, cx| workspace.set_extended_palettes(dark, light, window, cx));
                 }
             }
         }

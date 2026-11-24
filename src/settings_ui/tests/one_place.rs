@@ -73,6 +73,8 @@ fn the_switches() -> Vec<Switch> {
         boolean("match_program_head", Pick::MatchProgramHead, |config| config.terminal.match_program_head),
         boolean("selection_round", Pick::SelectionRound, |config| config.terminal.selection_round),
         boolean("display_p3", Pick::DisplayP3, |config| config.terminal.display_p3),
+        boolean("extended_palette_dark", Pick::ExtendedPaletteDark, |config| config.terminal.extended_palette_for(true)),
+        boolean("extended_palette_light", Pick::ExtendedPaletteLight, |config| config.terminal.extended_palette_for(false)),
         Switch {
             table: "terminal",
             key: "padding_colour",

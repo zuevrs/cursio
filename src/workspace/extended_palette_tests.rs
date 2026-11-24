@@ -20,9 +20,10 @@ fn quiet_window(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindo
     })
 }
 
-/// What the shell does when the file's word changes: the window is put in the setting, and drawn again.
+/// What the shell does when the file's word changes: the window is put in the setting, and drawn again. Mended to the NEW fact (b3499): the word is one for each family of looks,
+/// and this puts both in it, as the one key `extended_palette` does (the words of one family alone are the tests of `extended_palette_family_tests`).
 fn set(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, on: bool) {
-    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.set_extended_palette(on, window, cx))).unwrap();
+    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.set_extended_palettes(on, on, window, cx))).unwrap();
     cx.run_until_parked();
 }
 
@@ -88,7 +89,7 @@ fn a_window_that_opens_later_is_dressed_in_the_setting_from_its_first_frame(cx: 
     let _ = cx;
     let scheme = schemes::find("nord").expect("nord is a look");
     let plain = Look::new(scheme, false).dress(scheme);
-    let dressed = Look::new(scheme, false).with_extended_palette(true).dress(scheme);
+    let dressed = Look::new(scheme, false).with_extended_palettes(true, true).dress(scheme);
     assert_eq!(plain.term.extended, None);
     assert!(dressed.term.extended.is_some());
     assert_eq!(
@@ -119,11 +120,12 @@ fn the_command_asks_the_shell_to_write_the_key_and_says_the_state_it_goes_to(cx:
     assert_eq!(row(cx, &workspace), ("Enable extended palette".to_string(), Show::Nothing));
     handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.run_command(Command::ToggleExtendedPalette, window, cx))).unwrap();
     cx.run_until_parked();
-    assert_eq!(*heard.borrow(), [Pick::ExtendedPalette(true)], "the command asks the shell to write the key, it draws nothing itself");
+    // Mended to the NEW fact (b3499): the command turns the switch of the family of the look in use, and this window wears Cursio's dark one.
+    assert_eq!(*heard.borrow(), [Pick::ExtendedPaletteDark(true)], "the command asks the shell to write the key, it draws nothing itself");
     assert_eq!(term_of(cx, &workspace).extended, None, "until the file says it");
     set(cx, handle, &workspace, true);
     assert_eq!(row(cx, &workspace), ("Disable extended palette".to_string(), Show::On));
     handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.run_command(Command::ToggleExtendedPalette, window, cx))).unwrap();
     cx.run_until_parked();
-    assert_eq!(heard.borrow().last(), Some(&Pick::ExtendedPalette(false)));
+    assert_eq!(heard.borrow().last(), Some(&Pick::ExtendedPaletteDark(false)));
 }

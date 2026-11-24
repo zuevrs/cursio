@@ -448,7 +448,7 @@ impl Workspace {
             Command::ToggleSecureKeyboardEntry if self.config.secure_keyboard_entry => while_on(command, entry).showing(Show::On),
             Command::ToggleDensity if crate::scale::density() == crate::config::Density::Compact => while_on(command, entry).showing(Show::On),
             Command::TogglePaneStyle if crate::design::pane_style() == crate::config::PaneStyle::Compact => while_on(command, entry).showing(Show::On),
-            Command::ToggleExtendedPalette if self.look.extended_palette => while_on(command, entry).showing(Show::On),
+            Command::ToggleExtendedPalette if self.look.extended_in(self.theme.appearance) => while_on(command, entry).showing(Show::On),
             Command::ToggleActivityIdle if self.config.activity_idle => while_on(command, entry).showing(Show::On),
             Command::ToggleEachProcess if self.config.activity_each_process => while_on(command, entry).showing(Show::On),
             Command::ToggleListModel if self.config.list_rows.shows_model() => while_on(command, entry).showing(Show::On),

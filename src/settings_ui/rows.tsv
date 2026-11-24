@@ -174,7 +174,8 @@ terminal	-	Cursor glow
 terminal	-	Cursor preview
 terminal	-	Match the program's background
 terminal	-	Padding colour
-terminal	-	Extended palette
+terminal	-	Extended palette in dark themes
+terminal	-	Extended palette in light themes
 terminal	-	Use Display P3
 terminal	-	Round selection corners
 terminal	-	Selection colours
