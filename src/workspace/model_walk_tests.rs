@@ -240,6 +240,8 @@ fn part_of(command: Command) -> Part {
         NewFloatingPane => Part::In(8),
         GoToTab => Part::In(2),
         GoToRecentTab => Part::In(4),
+        RecentTabs => Part::In(2),
+        RecentTabsOldest => Part::In(2),
         MarkAgent => Part::In(1),
         MakeManager => Part::In(1),
         UnmakeManager => Part::In(1),

@@ -38,6 +38,9 @@ next-tab | Workspace: cmd-shift-] | Workspace: ctrl-pagedown
 previous-tab | Workspace: cmd-shift-[ | Workspace: ctrl-pageup
 recent-agents | Workspace: ctrl-tab | Workspace: ctrl-tab
 least-recent-agents | Workspace: ctrl-shift-tab | Workspace: ctrl-shift-tab
+recent-tabs | Workspace:  | no key: control-tab is the agents' list on windows too and a person who wants it for the recently used tabs takes it from there on the keyboard page
+recent-tabs-oldest | Workspace:  | no key: control-shift-tab is the agents' list from its other end on windows too and a person who wants it for the recently used tabs takes it from there on the keyboard page
+go-to-recent-tab | Workspace:  | no key: the apostrophe is the key of the 4 on a french keyboard which goes to tab 4 there so a person on another keyboard gives it one on the keyboard page
 show-all-tabs | Workspace: cmd-shift-\ | Workspace: ctrl-shift-\
 next-pane | Workspace: cmd-] | Workspace: ctrl-shift-]
 previous-pane | Workspace: cmd-[ | Workspace: ctrl-shift-[

@@ -700,6 +700,13 @@ pub enum Command {
     /// it is viewed or not: the way back that stands beside `NextUnviewed`. Listed while files are listed. It has no key of its own: the key that would pair with `⌥⌘V` is the
     /// Mac's for pasting as plain text.
     PreviousFile,
+    /// The tabs by when they were in front, newest first (Cursor's `Ctrl+Tab`, b3647): the list of the open tabs with the one that was in front before this one lit. A key that is held when it is
+    /// opened goes on down the list with each press and lets the lit tab come to the front when it is let go of; from the palette it is a list like the others. It is listed with two tabs or
+    /// more. It has no key of its own: Control-Tab is Next tab (Rex Beta's way), and a person who wants Cursor's gives it one on the Keyboard page (`recent-tabs`).
+    RecentTabs,
+    /// The same list from its other end (Cursor's `Ctrl+Shift+Tab`, b3648): the open tabs by when they were in front with the one that has been out of front the longest lit, so that a key held
+    /// over it goes UP the list, to the tabs that were in front more lately. It is listed with two tabs or more and has no key of its own (`recent-tabs-oldest`).
+    RecentTabsOldest,
 }
 
 impl Command {
@@ -954,6 +961,8 @@ impl Command {
         Command::ChangeFontWeight,
         Command::ChangeSoundVolume,
         Command::ShowKeyboardShortcuts,
+        Command::RecentTabs,
+        Command::RecentTabsOldest,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1212,6 +1221,8 @@ impl Command {
             Command::ChangeFontWeight => tr_const!("Change Terminal font weight..."),
             Command::ChangeSoundVolume => tr_const!("Change sound volume..."),
             Command::ShowKeyboardShortcuts => tr_const!("Show keyboard shortcuts"),
+            Command::RecentTabs => tr_const!("Recently used tabs, newest first"),
+            Command::RecentTabsOldest => tr_const!("Recently used tabs, oldest first"),
         }
     }
 
@@ -1466,7 +1477,6 @@ impl Command {
             | Command::OpenGuide
             | Command::ToggleSecureKeyboardEntry
             | Command::ReleaseNotes
-            | Command::GoToRecentTab
             | Command::InstallCommandLine
             | Command::FoldLongOutput
             | Command::TreeLens
@@ -1548,6 +1558,9 @@ impl Command {
             Command::InstallUpdateWhenIdle => "install-update-when-idle",
             Command::OpenBranchPicker => "open-branch-picker",
             Command::GoToLine => "go-to-line",
+            Command::RecentTabs => "recent-tabs",
+            Command::RecentTabsOldest => "recent-tabs-oldest",
+            Command::GoToRecentTab => "go-to-recent-tab",
             Command::ToggleDensity => return None,
         })
     }
@@ -1602,6 +1615,8 @@ impl Command {
                 | Command::ChangeDarkTheme
                 | Command::ChangeInterfaceStyle
                 | Command::GoToTab
+                | Command::RecentTabs
+                | Command::RecentTabsOldest
                 | Command::GoToSession
                 | Command::History
                 | Command::FindFile
@@ -1911,6 +1926,8 @@ impl Command {
             Command::ChangeFontWeight => tr_const!("font weight style face bold boldness thin light regular medium heavy thickness stroke typography text terminal"),
             Command::ChangeSoundVolume => tr_const!("sound volume loud louder quiet quieter softer silent tone tones bell beep ding notification notifications level audio"),
             Command::ShowKeyboardShortcuts => tr_const!("keyboard shortcuts shortcut keys key bindings keybindings chords hotkeys cheat sheet help reference list all show"),
+            Command::RecentTabs => tr_const!("recent recently used tabs switch switcher mru newest latest last previous walk cycle jump ctrl tab hold"),
+            Command::RecentTabsOldest => tr_const!("recent recently used tabs switch switcher mru oldest least earliest first back walk cycle jump ctrl shift tab hold"),
         }
     }
 }
@@ -3101,6 +3118,12 @@ pub struct Palette {
     picking: Option<plugin_pick::Picking>,
     /// Set when the entries are the values of one setting (`Palette::values`).
     listing: Option<Listing>,
+    /// Set when the entries are the tabs by when they were in front (`Palette::switcher`, b3647): a key that is held while it is open walks it and the row it
+    /// is on is taken when the key is let go of (`Workspace::on_recent_tabs_modifiers`).
+    switcher: bool,
+    /// Set when the entries are the recent paths (`Palette::recent_paths`, b3651): Control-R goes to the next row and Control-Shift-R to the previous one, as Cursor's recent files picker has it.
+    /// Only while this list is open: in a pane Control-R is the shell's.
+    recent_path_list: bool,
     _subscription: Subscription,
     /// What hears the Tab key before any key binding does (`tab_taken`): it lives as long as the palette.
     _tab: Subscription,
@@ -3221,6 +3244,19 @@ impl Palette {
         palette
     }
 
+    /// A palette of the tabs by when they were in front, the one in front first (b3647, b3648): the entries come in that order, the row that is lit is the
+    /// one before the tab in front, or the last row where `last` is set (the oldest first), and a key that was held to open it walks it
+    /// (`walk`) and takes the lit row when it is let go of (`accept`).
+    pub fn switcher(entries: Vec<Entry>, last: bool, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut palette = Self::build(entries, tr!("Go to a tab"), None, None, theme, window, cx);
+        palette.tabs = true;
+        palette.switcher = true;
+        let end = palette.rows.len().saturating_sub(1);
+        palette.selected = if last { end } else { 1.min(end) };
+        palette.keep_selected_in_view();
+        palette
+    }
+
     /// A palette of the tabs that were closed lately, the latest first, to bring one back.
     pub fn closed(entries: Vec<Entry>, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self::build(entries, tr!("Reopen a closed tab"), None, None, theme, window, cx)
@@ -3251,7 +3287,9 @@ impl Palette {
     /// A palette of the folders and files that the last commands were about, newest first, to pick one to type into the pane. `nothing` is what is said when
     /// there are none, and why.
     pub fn recent_paths(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::build(entries, tr!("Insert a recent path"), None, Some(nothing), theme, window, cx)
+        let mut palette = Self::build(entries, tr!("Insert a recent path"), None, Some(nothing), theme, window, cx);
+        palette.recent_path_list = true;
+        palette
     }
 
     /// A palette of the folders that a shell may be taken to, newest first, to pick one to `cd` into in the pane that has the keyboard (`Go to folder...`). `nothing` is what is said when there are
@@ -3443,6 +3481,8 @@ impl Palette {
             styles: false,
             picking: None,
             listing: None,
+            switcher: false,
+            recent_path_list: false,
             _subscription: subscription,
             _tab: tab,
         };
@@ -3464,6 +3504,21 @@ impl Palette {
     /// Whether this lists the tabs, and nothing else.
     pub fn is_tabs(&self) -> bool {
         self.tabs
+    }
+
+    /// Whether this lists the tabs by when they were in front (`Palette::switcher`).
+    pub fn is_switcher(&self) -> bool {
+        self.switcher
+    }
+
+    /// The row that is lit goes on by `delta` rows, round the ends: the key that opened the switcher is pressed again, or the one that goes the other way.
+    pub fn walk(&mut self, delta: isize, cx: &mut Context<Self>) {
+        self.step(delta, cx);
+    }
+
+    /// The row that is lit is taken, as Return takes it: the key that held the switcher open was let go of.
+    pub fn accept(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.run(self.selected, false, false, window, cx);
     }
 
     /// Whether this is the one search.
@@ -3981,6 +4036,9 @@ impl Palette {
             },
             ("up", ..) | ("p", true, ..) => self.step(-1, cx),
             ("down", ..) | ("n", true, ..) => self.step(1, cx),
+            // Cursor's `Ctrl+R` and `Ctrl+Shift+R` while its recent files picker is open (b3651): the next and the previous row. Only in the list of the recent paths.
+            ("r", true, false, false) if self.recent_path_list => self.step(1, cx),
+            ("r", true, false, true) if self.recent_path_list => self.step(-1, cx),
             // A Tab with no other key held never gets here: `tab_taken` has it before any key binding. These are the ones that have a key with it.
             ("tab", _, _, false) => self.step(1, cx),
             ("tab", _, _, true) => self.step(-1, cx),
@@ -6015,9 +6073,12 @@ mod tests {
         // Eighteen since b3360: `Change light theme...` and `Change dark theme...` show the looks, to pick the one of a side of the pair.
         // Nineteen with `Go to recent folder...`, which shows the folders of the panes and of the last commands, to pick one to go to.
         // Twenty-two with the three of the commands that came with the palette's typed question and its lists of values (b3519, b3579): `Change Terminal font weight...` and `Change sound volume...` show the values of one setting, to pick one, and `Show keyboard shortcuts` shows the keys of the window, to read.
-        assert_eq!(lists.len(), 22);
+        // Twenty-four with `Recently used tabs, newest first` and `Recently used tabs, oldest first` (b3647, b3648): they show the open tabs by when they were in front, to pick one.
+        assert_eq!(lists.len(), 24);
         for command in [
             Command::GoToTab,
+            Command::RecentTabs,
+            Command::RecentTabsOldest,
             Command::GoToSession,
             Command::History,
             Command::FindFile,

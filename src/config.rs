@@ -5294,7 +5294,8 @@ pub struct Config {
     /// says on, as it always was; `.git` and `.DS_Store` are never listed. Settings, Projects has the switch `Show ignored files`, under the row of the editor.
     pub show_ignored_files: bool,
     /// Whether holding Cmd for a moment shows the numbers of the first nine tabs, in the strip and in the list (`build117`, t6; `workspace/tab_numbers.rs`):
-    /// the number is the key that goes to the tab (`tabs::key_numbers`). Off unless the file says on: nothing is drawn on a tab for Cmd.
+    /// the number is the key that goes to the tab (`tabs::key_numbers`). On unless the file says off (b3335: Rex Beta shows them with no switch, so a new window does; it was off
+    /// until asked for at first): `false` draws nothing on a tab for Cmd.
     pub tab_numbers: bool,
     /// Whether the icon of a tab that is not in front hops once when its agent ends its turn or asks (`build117`, t7; `workspace/tab_bounce.rs`): a rise
     /// of 3 points over 0.3 s, at most once in ten seconds for a tab, never where motion is not wanted. Off unless the file says on.
@@ -5659,7 +5660,7 @@ impl Default for Config {
             thread_background: ThreadBackground::default(),
             file_icons: FileIcons::default(),
             show_ignored_files: false,
-            tab_numbers: false,
+            tab_numbers: true,
             tab_bounce: false,
             tab_status: true,
             tab_words: false,
@@ -6520,10 +6521,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # file .DS_Store are never listed. Settings, Projects has the switch Show ignored files.
 # show_ignored_files = false
 
-# Whether holding Cmd for a moment (0.4 s) shows a number on the first nine tabs, in the strip and in the list at the side:
+# Whether holding Cmd for a moment (0.7 s, as in Rex Beta) shows a number on the first nine tabs, in the strip and in the list at the side:
 # the number is the key that goes to the tab, Cmd 1 to Cmd 9 (the ninth is the last tab where there are more than nine). The
-# numbers go when Cmd is let go of or another key is pressed. Off: nothing is drawn on a tab for Cmd.
-# tab_numbers = false
+# numbers go when Cmd is let go of or another key is pressed. true (the default, as in Rex Beta) shows them; false: nothing is
+# drawn on a tab for Cmd.
+# tab_numbers = true
 
 # Whether the icon of a tab that is not in front hops once (a rise of 3 points over 0.3 s) when its agent ends its turn or asks,
 # at most once in ten seconds for a tab. Nothing hops where motion is not wanted. Off: the icons stay where they are.

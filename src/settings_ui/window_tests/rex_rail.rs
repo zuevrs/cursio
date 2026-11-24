@@ -241,8 +241,9 @@ fn a_search_for_the_words_of_the_shell_icons_finds_their_row(cx: &mut TestAppCon
 
 // ---- t6: tab numbers ----------------------------------------------------------------------------------------------------------------------
 
+// Mended to the NEW fact (b3335): the numbers are on to begin with (Rex Beta has no switch), so the first press turns them OFF; this test said off to begin with and a first press picked on.
 #[gpui_kit::test]
-fn the_switch_for_the_numbers_is_off_to_begin_with_stands_after_the_strips_and_a_press_picks_its_key(cx: &mut TestAppContext) {
+fn the_switch_for_the_numbers_is_on_to_begin_with_stands_after_the_strips_and_a_press_picks_its_key(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Rail, &Config::default());
     let (picked, _listening) = listen(cx, &view);
     let rows = rows_under_the_heading(cx, handle, &view);
@@ -255,17 +256,17 @@ fn the_switch_for_the_numbers_is_off_to_begin_with_stands_after_the_strips_and_a
     let (fill, numbers, card) = (boxes.at("tabs-fill"), boxes.at("tab-numbers"), boxes.at("settings-card-2"));
     assert!(fill.bottom() <= numbers.y, "the switch is under the strip's: {fill:?} {numbers:?}");
     assert!(numbers.y >= card.y && numbers.bottom() <= card.bottom() + 1.0, "in the same card: {numbers:?} {card:?}");
-    assert!(said(cx, &view).contains("tab numbers: off"), "{}", said(cx, &view));
-    click(cx, handle, "tab-numbers");
-    assert_eq!(*picked.borrow(), [Pick::TabNumbers(true)], "a press says only its own key");
-    let on = Config { tab_numbers: true, ..Config::default() };
-    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.show(&on, ThemeChoice::Auto, cx))).unwrap();
-    drawn(cx, handle);
     assert!(said(cx, &view).contains("tab numbers: on"), "{}", said(cx, &view));
+    click(cx, handle, "tab-numbers");
+    assert_eq!(*picked.borrow(), [Pick::TabNumbers(false)], "a press says only its own key");
+    let off = Config { tab_numbers: false, ..Config::default() };
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.show(&off, ThemeChoice::Auto, cx))).unwrap();
+    drawn(cx, handle);
+    assert!(said(cx, &view).contains("tab numbers: off"), "{}", said(cx, &view));
     assert!(said(cx, &view).contains("tabs fill: off"), "the strip's switch is not touched: {}", said(cx, &view));
     super::agent_list::scrolled_to(cx, handle, &view, "tab-numbers");
     click(cx, handle, "tab-numbers");
-    assert_eq!(*picked.borrow(), [Pick::TabNumbers(true), Pick::TabNumbers(false)]);
+    assert_eq!(*picked.borrow(), [Pick::TabNumbers(false), Pick::TabNumbers(true)]);
 }
 
 #[gpui_kit::test]
@@ -300,7 +301,8 @@ fn the_switch_for_the_hop_is_off_to_begin_with_stands_after_the_numbers_and_a_pr
     cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.show(&on, ThemeChoice::Auto, cx))).unwrap();
     drawn(cx, handle);
     assert!(said(cx, &view).contains("tab bounce: on"), "{}", said(cx, &view));
-    assert!(said(cx, &view).contains("tab numbers: off"), "the numbers' switch is not touched: {}", said(cx, &view));
+    // Mended to the NEW fact (b3335): the numbers' switch is on to begin with, and it is the one that is not touched here.
+    assert!(said(cx, &view).contains("tab numbers: on"), "the numbers' switch is not touched: {}", said(cx, &view));
     super::agent_list::scrolled_to(cx, handle, &view, "tab-bounce");
     click(cx, handle, "tab-bounce");
     assert_eq!(*picked.borrow(), [Pick::TabBounce(true), Pick::TabBounce(false)]);

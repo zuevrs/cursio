@@ -749,6 +749,8 @@ impl Workspace {
                     Command::GoToRecentTab => self.tab_to_return_to(self.active).is_some(),
                     // Two agents are what there is to go between (`agent_walk.rs`): a window with one has no other to go to.
                     Command::NextAgent | Command::PreviousAgent => self.tabs_with_agents(cx).len() > 1,
+                    // The list of the tabs by when they were in front has a row to go to with two tabs or more (`recent_tabs.rs`).
+                    Command::RecentTabs | Command::RecentTabsOldest => self.tabs.len() >= 2,
                     Command::ReopenClosedTab | Command::ReopenClosedTabs => !self.closed.is_empty(),
                     Command::ForwardPort | Command::UpdateThere | Command::SendFile | Command::FetchFile => self.machine.is_some(),
                     // Zoom needs a tab with company; Unzoom a pane that is zoomed; a pane breaks out of a tab that has others.

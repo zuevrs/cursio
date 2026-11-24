@@ -275,9 +275,17 @@ fn the_reference_tells_shell_icons() {
 
 // ---- t6: tab_numbers --------------------------------------------------------------------------------------------------------------------------
 
+// Mended to the NEW fact (b3335): Rex Beta shows the numbers of the tabs with no switch, so a new window has them and the key turns them OFF; this pin said off until the person turned them on.
 #[test]
-fn tab_numbers_are_off_until_the_person_turns_them_on() {
-    a_flat_switch_is_off_until_it_is_turned_on("tab_numbers", |config| config.tab_numbers);
+fn tab_numbers_are_on_until_the_person_turns_them_off() {
+    let read = |config: &Config| config.tab_numbers;
+    assert!(read(&Config::default()), "tab_numbers is on by default");
+    assert!(read(&Config::parse("").unwrap()), "tab_numbers is on in an empty file");
+    assert!(!read(&Config::parse("tab_numbers = false").unwrap()));
+    assert!(read(&Config::parse("tab_numbers = true").unwrap()));
+    assert!(Config::parse("tab_numbers = \"yes\"").is_err(), "a word that is not a switch is refused by the strict reader, not read as on");
+    assert!(read(&Config::parse(&template_line("tab_numbers")).unwrap()), "the template's line is the default");
+    before_the_first_table("tab_numbers");
 }
 
 #[test]
@@ -285,15 +293,21 @@ fn the_switch_for_the_numbers_of_the_tabs_is_a_key_at_the_top_that_the_settings_
     a_flat_switch_is_written_at_the_top("tab_numbers", Pick::TabNumbers, |config| config.tab_numbers);
 }
 
+// Mended to the NEW fact (b3335): the key that is wrong has its default, which is on now (the shared helper says off).
 #[test]
 fn a_wrong_word_for_tab_numbers_costs_that_key_and_not_the_file() {
-    a_wrong_word_costs_the_key_and_not_the_file("tab_numbers", |config| config.tab_numbers);
+    let text = "tabs = \"vertical\"\ntab_numbers = \"always\"\nglass = true\n";
+    let (config, problem) = load("rex-rail-bad-tab_numbers", text);
+    let problem = problem.expect("the mistake is told");
+    assert!(problem.contains("tab_numbers") && problem.contains("line 2"), "the line says which key and where: {problem}");
+    assert!(config.tab_numbers, "the key that is wrong has its default, which is on");
+    assert_eq!((config.tabs, config.glass), (TabsLayout::Vertical, true), "the rest of the file is used: {problem}");
 }
 
 #[test]
 fn the_reference_tells_tab_numbers() {
     let row = reference_row("tab_numbers");
-    for word in ["`false`", "Cmd", "0.4 seconds", "the first nine tabs", "in the strip and in the list at the side", "Cmd 1 to Cmd 9", "the last tab has 9", "when Cmd is let go of", "loses the keyboard", "where motion is wanted", "no close button", "Settings, Rail", "`Tab numbers`"] {
+    for word in ["`true`", "Cmd", "0.7 seconds", "the first nine tabs", "in the strip and in the list at the side", "Cmd 1 to Cmd 9", "the last tab has 9", "when Cmd is let go of", "loses the keyboard", "where motion is wanted", "no close button", "Settings, Rail", "`Tab numbers`"] {
         assert!(row.contains(word), "the row of tab_numbers does not say {word}: {row}");
     }
 }

@@ -270,6 +270,7 @@ impl Workspace {
             viewer: None,
             picture_gallery: None,
             nav: nav_history::Nav::default(),
+            recent_tabs: Default::default(),
             areas: focus_areas::Areas::default(),
             build: tasks::Build::default(),
             even: Default::default(),

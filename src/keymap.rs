@@ -106,3 +106,6 @@ mod go_to_directory_key_tests;
 // The pairs of commands on one key: the same list as the plain reading of the table gives, with the keys of a row read once for the pass.
 #[cfg(test)]
 mod clash_reads_tests;
+// The keys of the recently used tabs (b3647, b3648) and of Go to recent tab (b3540): places for a key and a chord that a person gives, and the chord that is taken for the one that was free.
+#[cfg(all(test, feature = "offscreen"))]
+mod recent_keys_tests;

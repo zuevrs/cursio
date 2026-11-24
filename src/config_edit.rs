@@ -594,7 +594,7 @@ pub enum Pick {
     TabsFill(bool),
     /// How a pane with no agent is drawn on its tab and at its head (`shell_icons`: the program's picture, or one quiet prompt).
     ShellIcons(config::ShellIcons),
-    /// Whether holding Cmd shows the numbers of the first nine tabs (`tab_numbers`: off unless the file says on).
+    /// Whether holding Cmd shows the numbers of the first nine tabs (`tab_numbers`: on unless the file says off).
     TabNumbers(bool),
     /// Whether the icon of a tab that is not in front hops when its agent ends its turn or asks (`tab_bounce`: off unless the file says on).
     TabBounce(bool),

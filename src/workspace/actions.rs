@@ -96,6 +96,9 @@ impl Workspace {
             Command::UnlockProjectTabs => self.lock_front_project(false, cx),
             Command::GoToTab => self.open_tabs(window, cx),
             Command::GoToRecentTab => self.go_to_recent_tab(window, cx),
+            // The tabs by when they were in front, opened from the palette: nothing is held, so the list is one like the others (`recent_tabs.rs`).
+            Command::RecentTabs => self.open_recent_tabs(recent_tabs::Order::Newest, recent_tabs::Hold::default(), window, cx),
+            Command::RecentTabsOldest => self.open_recent_tabs(recent_tabs::Order::Oldest, recent_tabs::Hold::default(), window, cx),
             Command::GoToSession => self.open_narrowed(crate::palette::goto::Narrow::Agents, window, cx),
             Command::SearchInFiles => self.search_in_files(window, cx),
             Command::NextSearchResult => self.step_search_result(true, window, cx),

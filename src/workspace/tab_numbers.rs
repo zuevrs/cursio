@@ -14,8 +14,9 @@ use super::*;
 use gpui_kit::{Modifiers, ModifiersChangedEvent};
 use std::collections::HashMap;
 
-/// How long Cmd has to be held, alone, before the numbers come.
-pub(super) const HOLD: Duration = Duration::from_millis(400);
+/// How long Cmd has to be held, alone, before the numbers come: Rex Beta's own wait (b3335: the reveal task of its tab shortcut hints sleeps 7e17 attoseconds, 0.7 s, before it shows them;
+/// it was 0.4 s, a guess, until then).
+pub(super) const HOLD: Duration = Duration::from_millis(700);
 /// The chip: how big it is, and how far it hangs out of the corner of the tile it numbers (it covers no name and no close button).
 const SIZE: f32 = 14.0;
 const HANG: f32 = 4.0;
