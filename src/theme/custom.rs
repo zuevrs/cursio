@@ -371,9 +371,9 @@ mod tests {
         let (files, broken) = crate::import::read_schemes(&dir);
         assert_eq!(files.len(), 1);
         assert_eq!(broken.len(), 1);
-        // build118 t2: nine looks were added to Cursio's own, so they are 25 (it was 16).
-        assert_eq!(builtin::all().len(), 25);
-        assert_eq!(all().len(), 25, "nothing is added until the program says to read the folder");
+        // build118 t2: nine looks were added to Cursio's own, so they were 25 (it was 16); b3359 added eight more, so they are 33.
+        assert_eq!(builtin::all().len(), 33);
+        assert_eq!(all().len(), 33, "nothing is added until the program says to read the folder");
         assert!(find("imported-test-one").is_none());
     }
 

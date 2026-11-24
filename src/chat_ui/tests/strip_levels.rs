@@ -19,7 +19,7 @@ fn a_tick_at_rest_is_28_per_cent_of_the_way_to_the_text_and_never_under_two_to_o
     assert_eq!(REST_SHARE, 0.28);
     assert_eq!(REST_FLOOR, 2.0);
     let all = crate::theme::schemes::all();
-    assert_eq!(all.len(), 25, "every scheme of the window is walked (build118 t2 made them 25: nine more, the tick holds in each)");
+    assert_eq!(all.len(), 33, "every scheme of the window is walked (build118 t2 made them 25: nine more; b3359 made them 33: eight of Cursio's own; the tick holds in each)");
     for scheme in all {
         let theme = Theme::from_scheme(scheme);
         let rest = levels(theme).rest;

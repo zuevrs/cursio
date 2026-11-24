@@ -1561,7 +1561,10 @@ mod translations {
         // is the key is no punctuation of a sentence, so the tables of keys owe nothing for the chords with a sign that the raises above counted, and a row more in them adds none; the scanner of this file said so: 778 to 741.
         // Lowered by 5 more where the reason that a command has no key on Windows stands behind `cfg(test)` (`keymap/windows.rs`, `no_key`, b3832): only the audit in a test reads it, so no build carries it and no row
         // owes it; the scanner of this file said so: 741 to 736.
-        ("Other window files", 736),
+        // Raised by 8 with the eight looks of Cursio's own (b3359): the names of the looks (`theme/schemes.rs`: Ember, Moss, Graphite, Amethyst, Rosewood, Lagoon, Wisteria, Pebble) stand bare as the twenty-five
+        // before them do, and the picker, the cards and the sheet show a look's name as it is and never ask for it through `tr!`: 778 to 786 (the scanner of this file said so).
+        // The two raises meet here (the stacked batch of 2026-11-24, the eight looks on a base that had lowered the count): 736 and 8 more.
+        ("Other window files", 744),
         ("Palette", 24),
         // MENDED to the new fact (design58_rail_modern_look over b1663): the card's old caption (`hint_of`), the line of facts and the glyph buttons' tips went out with the new head, chips and foot; the eight texts of the old caption that b1663 had moved to the table of keys leave only once, so the row is the pick's own count, 360 to 356, which is 4 above the 352 that stood before it.
         // Lowered by 7 with the one folded row over what stands under an agent (his A991g, 2026-11-18): the block `Agents`, its rows and the line of the subagents that a turn started went out of the card, and what the

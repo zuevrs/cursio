@@ -418,7 +418,7 @@ use super::*;
     #[test]
     fn the_head_of_a_table_is_in_the_quiet_words_of_the_look_and_is_read_on_the_pane_in_all_sixteen_looks() {
         let schemes = crate::theme::schemes::all();
-        assert_eq!(schemes.len(), 25, "every look of the window is walked (build118 t2 made them 25)");
+        assert_eq!(schemes.len(), 33, "every look of the window is walked (build118 t2 made them 25, b3359 made them 33)");
         for scheme in schemes {
             let theme = Theme::from_scheme(scheme);
             let ink = prose_style(theme).table_head.text.color.unwrap_or_else(|| panic!("{}: the head of a table has an ink of the look's own", scheme.name));

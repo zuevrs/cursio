@@ -73,6 +73,15 @@ const EXCEPTIONS: &[(&str, f32, f32, &str)] = &[
     ("Everforest Light", 0.93, 0.84, LIGHT_LOOK), // Classic 0.87 and 0.77; the Glass of a Mac 0.93 and 0.84; the Glass of macOS 26 0.93 and 0.84
     ("Kanagawa Lotus", 0.94, 0.85, LIGHT_LOOK), // Classic 0.87 and 0.78; the Glass of a Mac 0.93 and 0.84; the Glass of macOS 26 0.93 and 0.84
     ("Ayu Light", 0.94, 0.85, LIGHT_LOOK), // Classic 0.86 and 0.77; the Glass of a Mac 0.94 and 0.84; the Glass of macOS 26 0.94 and 0.84
+    // The eight looks of Cursio's own (b3359): five dark ones, whose text is a shade dimmer than Cursio Dark's, and three light ones.
+    ("Ember", 0.80, 0.68, GLASS_ONLY), // Classic 0.75 and 0.64; the Glass of a Mac 0.79 and 0.67; the Glass of macOS 26 0.76 and 0.65
+    ("Moss", 0.80, 0.68, GLASS_ONLY), // Classic 0.75 and 0.64; the Glass of a Mac 0.80 and 0.68; the Glass of macOS 26 0.76 and 0.66
+    ("Graphite", 0.80, 0.68, GLASS_ONLY), // Classic 0.75 and 0.64; the Glass of a Mac 0.79 and 0.67; the Glass of macOS 26 0.77 and 0.66
+    ("Amethyst", 0.80, 0.68, GLASS_ONLY), // Classic 0.75 and 0.64; the Glass of a Mac 0.79 and 0.67; the Glass of macOS 26 0.77 and 0.66
+    ("Rosewood", 0.80, 0.68, GLASS_ONLY), // Classic 0.75 and 0.64; the Glass of a Mac 0.79 and 0.67; the Glass of macOS 26 0.77 and 0.66
+    ("Lagoon", 0.94, 0.84, LIGHT_LOOK), // Classic 0.81 and 0.72; the Glass of a Mac 0.93 and 0.83; the Glass of macOS 26 0.93 and 0.83
+    ("Wisteria", 0.92, 0.83, LIGHT_LOOK), // Classic 0.81 and 0.72; the Glass of a Mac 0.91 and 0.83; the Glass of macOS 26 0.91 and 0.83
+    ("Pebble", 0.94, 0.84, LIGHT_LOOK), // Classic 0.81 and 0.72; the Glass of a Mac 0.94 and 0.84; the Glass of macOS 26 0.94 and 0.84
 ];
 
 #[test]

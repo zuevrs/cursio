@@ -317,6 +317,74 @@ fn build() -> Vec<Scheme> {
                 0x546e7a, 0xff7a90, 0xd2f0a8, 0xffd98c, 0xa3c0ff, 0xd5aaf0, 0xa6e8ff, 0xffffff,
             ],
         }),
+        // Eight looks of Cursio's own (b3359), after the others so that the order of the picker and of the file stays. They come from no published palette: the colours
+        // and the names are Cursio's, one for each of the families that the picker had fewest looks of (a warm, a green, a neutral, a violet and a rose dark look, and a teal, a
+        // violet and a neutral light one). Each text reads 12 to 1 or better on its ground, each accent 6 to 1 or better, and the twelve hues of the sixteen 4.9 to 1 or better.
+        // Ember: a dark look with a warm ground, brown with a red in it, and an amber accent. Cursio's own colours (no published palette).
+        scheme("ember", "Ember", Dark, Numbers {
+            bg: 0x1d1510, fg: 0xebdeca, cursor: 0xfe9d4a, selection: 0x533929, accent: 0xfe9d4a,
+            ansi: [
+                0x2c231b, 0xe67b70, 0x86ae4c, 0xc1981f, 0x3ea8e9, 0xd57bb9, 0x10b6af, 0xd0c9c3,
+                0x877f77, 0xfea196, 0xa3cf64, 0xe4b73a, 0x77c7fe, 0xfb97db, 0x0dd9d1, 0xf5efe9,
+            ],
+        }),
+        // Moss: a dark look with a green ground and a lime accent. The accent is not the green of the window's own `ok`: in that green the keywords and the strings of a block of code
+        // would be one colour (`highlight::colors`). Cursio's own colours.
+        scheme("moss", "Moss", Dark, Numbers {
+            bg: 0x0f1d15, fg: 0xd7e4d1, cursor: 0xa6cf5c, selection: 0x1f4932, accent: 0xa6cf5c,
+            ansi: [
+                0x1c2c20, 0xe67b6e, 0x58b670, 0xb29f25, 0x4ba6ec, 0xd17cc0, 0x00b4bb, 0xc5cdc6,
+                0x7a837c, 0xfea195, 0x72d88b, 0xd4bf3e, 0x81c5fe, 0xf798e3, 0x0cd7e0, 0xecf2ed,
+            ],
+        }),
+        // Graphite: a dark look with a neutral ground, a grey with no hue to speak of, and a quiet steel accent. Cursio's own colours.
+        scheme("graphite", "Graphite", Dark, Numbers {
+            bg: 0x18191c, fg: 0xe1e3e7, cursor: 0x58c7ef, selection: 0x3b4151, accent: 0x58c7ef,
+            ansi: [
+                0x26282b, 0xe67a73, 0x64b468, 0xbd9b20, 0x61a1f0, 0xcd7ec6, 0x00b4bb, 0xc7cad3,
+                0x7d808a, 0xfea199, 0x7ed682, 0xdfba3b, 0x91c1fe, 0xf29aea, 0x0cd7e0, 0xedf0f7,
+            ],
+        }),
+        // Amethyst: a dark look with a violet ground and a lilac accent. Cursio's own colours.
+        scheme("amethyst", "Amethyst", Dark, Numbers {
+            bg: 0x1e142a, fg: 0xe7dff1, cursor: 0xd59cf8, selection: 0x4f356a, accent: 0xd59cf8,
+            ansi: [
+                0x2e203d, 0xe67978, 0x58b670, 0xb99d21, 0x57a3ef, 0xd57bb9, 0x05b3c1, 0xccc9d1,
+                0x827e88, 0xfea09d, 0x72d88b, 0xdbbc3b, 0x8ac3fe, 0xfb97db, 0x11d6e7, 0xf2eff6,
+            ],
+        }),
+        // Rosewood: a dark look with a rose ground and a pink accent. Cursio's own colours.
+        scheme("rosewood", "Rosewood", Dark, Numbers {
+            bg: 0x251317, fg: 0xf2dddf, cursor: 0xfa94ae, selection: 0x60323b, accent: 0xfa94ae,
+            ansi: [
+                0x372024, 0xe67978, 0x58b670, 0xb99d21, 0x57a3ef, 0xcd7ec6, 0x05b3c1, 0xd2c7c9,
+                0x897d7e, 0xfea09d, 0x72d88b, 0xdbbc3b, 0x8ac3fe, 0xf29aea, 0x11d6e7, 0xf7edee,
+            ],
+        }),
+        // Lagoon: a light look with a teal paper and a deep teal accent. Cursio's own colours.
+        scheme("lagoon", "Lagoon", Light, Numbers {
+            bg: 0xe7f6f6, fg: 0x0a3341, cursor: 0x0a3341, selection: 0x99c4c4, accent: 0x076464,
+            ansi: [
+                0x1b3237, 0xa63931, 0x027835, 0x7d5e04, 0x0165af, 0x933d83, 0x007176, 0xb1b9bb,
+                0x5a6669, 0x8f1714, 0x015e28, 0x624902, 0x004f8b, 0x7c1f6e, 0x01585c, 0x99a0a1,
+            ],
+        }),
+        // Wisteria: a light look with a violet paper and a deep violet accent. Cursio's own colours.
+        scheme("wisteria", "Wisteria", Light, Numbers {
+            bg: 0xf4f0fc, fg: 0x2d2544, cursor: 0x2d2544, selection: 0xc0b6d5, accent: 0x6741b1,
+            ansi: [
+                0x2f2b3b, 0xa63836, 0x05782e, 0x825b02, 0x1c62b3, 0x933d83, 0x06707e, 0xb8b6bd,
+                0x64626b, 0x8f151c, 0x015e22, 0x664700, 0x024b95, 0x7c1f6e, 0x055762, 0x9e9da3,
+            ],
+        }),
+        // Pebble: a light look with a neutral paper and a slate accent. Cursio's own colours.
+        scheme("pebble", "Pebble", Light, Numbers {
+            bg: 0xf1f0ed, fg: 0x2c2a26, cursor: 0x2c2a26, selection: 0xc0b9a7, accent: 0x015d8a,
+            ansi: [
+                0x342d1c, 0xa63931, 0x05782e, 0x7d5e04, 0x1c62b3, 0x933d83, 0x02717a, 0xbab7b0,
+                0x66635a, 0x8f1714, 0x015e22, 0x624902, 0x024b95, 0x7c1f6e, 0x02585f, 0xa09e99,
+            ],
+        }),
     ]
 }
 
@@ -340,14 +408,16 @@ mod tests {
     fn there_are_the_two_of_cursio_and_a_dozen_more() {
         let names: Vec<&str> = all().iter().map(|scheme| scheme.name).collect();
         assert_eq!(&names[..2], ["Cursio Dark", "Cursio Light"]);
-        // build118 t2 added nine looks at the end: there are 25 in all (the number was 14 to 16, and is the new fact).
-        assert_eq!(names.len(), 25, "{names:?}");
+        // build118 t2 added nine looks at the end: there were 25 (the number was 14 to 16); b3359 added eight of Cursio's own after them, so there are 33 in all, and that is the new fact.
+        assert_eq!(names.len(), 33, "{names:?}");
         for wanted in [
             "Solarized Dark", "Solarized Light", "Gruvbox Dark", "Gruvbox Light", "Nord", "Dracula", "Tokyo Night",
             "Catppuccin Mocha", "Catppuccin Latte", "One Dark", "Rose Pine", "Everforest Dark", "Kanagawa", "Ayu Mirage",
             "One Light", "Rose Pine Dawn", "Tokyo Night Day", "Everforest Light", "Kanagawa Lotus", "Ayu Light", "Monokai", "GitHub Dark",
             // The look of the id `material` was shown as Material and is shown as Slate (fix224); the new fact is the name.
             "Slate",
+            // b3359: Cursio's own, at the end.
+            "Ember", "Moss", "Graphite", "Amethyst", "Rosewood", "Lagoon", "Wisteria", "Pebble",
         ] {
             assert!(names.contains(&wanted), "{wanted} is missing from {names:?}");
         }
@@ -369,7 +439,8 @@ mod tests {
             ("ayu-light", Light), ("monokai", Dark), ("github-dark", Dark), ("material", Dark),
         ];
         let ids: Vec<&str> = all().iter().map(|scheme| scheme.id).collect();
-        assert_eq!(ids[16..], added.map(|(id, _)| id), "the order of the older sixteen is kept and the nine come after them");
+        // Mended to the new fact (b3359): eight looks of Cursio's own stand after these nine (`the_eight_looks_of_cursios_own_stand_after_the_nine_and_are_known_to_the_file`), so the nine are the slice 16 to 25.
+        assert_eq!(ids[16..25], added.map(|(id, _)| id), "the order of the older sixteen is kept and the nine come after them");
         for (id, family) in added {
             let scheme = find(id).unwrap();
             assert_eq!(scheme.family, family, "{id}");
@@ -379,6 +450,25 @@ mod tests {
         }
         let pairs: HashSet<([u8; 3], [u8; 3])> = all().iter().map(|scheme| ([scheme.term.bg.r, scheme.term.bg.g, scheme.term.bg.b], [scheme.term.fg.r, scheme.term.fg.g, scheme.term.fg.b])).collect();
         assert_eq!(pairs.len(), all().len(), "no look is another's ground and text under a new name");
+    }
+
+    /// The eight of Cursio's own (b3359) are the last eight, in this order, after the nine; each is of the family its place in the list says, is a look that the file can name
+    /// (`config::SCHEME_IDS`), has the ground that says its family, and is no other look's ground and text under a new name. The rules that walk `all()` walk them too.
+    #[test]
+    fn the_eight_looks_of_cursios_own_stand_after_the_nine_and_are_known_to_the_file() {
+        use Appearance::{Dark, Light};
+        let own = [
+            ("ember", Dark), ("moss", Dark), ("graphite", Dark), ("amethyst", Dark), ("rosewood", Dark), ("lagoon", Light), ("wisteria", Light), ("pebble", Light),
+        ];
+        let ids: Vec<&str> = all().iter().map(|scheme| scheme.id).collect();
+        assert_eq!(ids[25..], own.map(|(id, _)| id), "the eight come after the twenty-five that were there");
+        for (id, family) in own {
+            let scheme = find(id).unwrap();
+            assert_eq!(scheme.family, family, "{id}");
+            assert!(crate::config::SCHEME_IDS.contains(&id), "{id} is a look that the file can name");
+            let paper = crate::theme::luminance(to_hsla(scheme.term.bg)) > 0.4;
+            assert_eq!(paper, family == Light, "{id}: a look of the {family:?} family has the ground that says so");
+        }
     }
 
     /// The look made from the Apache-2.0 palette of Material Theme is shown as `Slate`, and no look carries that name in its own (`NOTICES.md` says the
