@@ -86,7 +86,8 @@ impl Find {
     }
 
     /// The steps of the plan's card over the field that say the words, by their place among the steps, as the card is drawn (it is drawn while the agent works and the plan's own row is out of
-    /// sight): the walk of the bar goes on to them after the last row, and the count counts them. A bar that is shut, or asks nothing, has no stop. A step that was the one looked at and is not lit
+    /// sight, and an open card stays while the bar lights its steps, `ChatView::plan_strip`): the walk of the bar goes on to them after the last row, and the count counts them. A bar that is shut,
+    /// or asks nothing, has no stop. A step that was the one looked at and is not lit
     /// now (other words, the card gone) lets the walk go back to its row. Where no row says the words the first step that does is the one that is looked at, as the first row is where there are rows.
     pub fn plan_lights(&mut self, lit: Vec<usize>) {
         let lit = if self.open && !blank(&self.query) { lit } else { Vec::new() };
