@@ -37,7 +37,7 @@ fn a_row_of_the_lists_of_sessions_and_changes_is_eased(cx: &mut TestAppContext) 
 /// The row of an earlier session as the list of sessions builds it: its words, and at its end the slot whose buttons lie over the end of the title as one piece (`calm::covering_slot`).
 fn row_with_a_cover(theme: Theme) -> AnyElement {
     let group = SharedString::from("fade-cover-row");
-    let shown = crate::controls::LitNow::default();
+    let shown = crate::controls::LitNow::over(design::fill(&theme, Tone::Panel), false);
     calm::list_row_with_cover(("fade-cover-row", 0usize), calm::session_row_height(), theme, &shown)
         .group(group.clone())
         .child(div().flex_1().min_w_0().child("A title"))
@@ -59,7 +59,7 @@ fn a_row_with_the_buttons_over_the_end_of_its_title_is_eased_and_its_cover_is_th
     let early = screen.frame_after(20);
     assert_eq!(early.len(), 2, "the row's fill and the cover's are both on their way up a little after the pointer came, and not at once: {early:?}");
     let (row, cover) = (early[0].1, early[1].1);
-    assert!(row.a > 0.0 && row.a < whole.a, "the row is not yet whole: {row:?} of {whole:?}");
+    assert!(row != whole, "the row has not yet come to the colour that it ends on: {row:?} of {whole:?}");
     assert_eq!(cover, row, "and the cover is the very colour that the row has at this step, so that it does not show against the row");
     let end = screen.frame_after(600);
     assert_eq!(end.len(), 2, "{end:?}");
