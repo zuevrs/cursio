@@ -72,6 +72,10 @@ mod set_tests;
 #[cfg(test)]
 mod clone_word_tests;
 
+// That every command and every setup row has words to be found by besides its title.
+#[cfg(test)]
+mod keywords_tests;
+
 use goto::{Kind, Narrow};
 
 /// Rows shown at once.
