@@ -1962,7 +1962,9 @@ impl Workspace {
                 .into_any_element(),
             });
         }
-        let row = calm::list_row_with_cover(("session-earlier", ix), calm::session_row_height() + self.session_quiet_room(), theme)
+        // How far the row's own tone has come, for the piece of the buttons that lies over its end to be that colour at every step.
+        let shown = controls::LitNow::default();
+        let row = calm::list_row_with_cover(("session-earlier", ix), calm::session_row_height() + self.session_quiet_room(), theme, &shown)
             .group(group.clone())
             .on_hover(cx.listener(move |this, on: &bool, _, _| this.row_pointed(ix, *on)))
             .when(chosen, |row| super::picked_row(row, theme))
@@ -1977,7 +1979,7 @@ impl Workspace {
                 let slot = if row_buttons_held {
                     calm::slot_held(meta_at_rest, actions)
                 } else {
-                    calm::covering_slot(meta_at_rest, actions, group.clone(), ix, row_focused, theme)
+                    calm::covering_slot(meta_at_rest, actions, group.clone(), ix, row_focused, theme, &shown)
                 };
                 let row = row
                     .child(slot)
