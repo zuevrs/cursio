@@ -157,6 +157,7 @@ mod mode_in_foot;
 mod live_line_waits;
 mod native_subagent_card;
 mod helper_intro;
+mod helper_rows_head;
 mod live_line_says;
 mod live_line_described;
 mod model_tab_no_list;
