@@ -1013,6 +1013,10 @@ mod side_card_tests;
 // The list is ONE column (his A858, `research95`): its head holds the search and its foot the one menu while it stands in the layout, and the bar has neither then.
 #[cfg(all(test, feature = "offscreen"))]
 mod chrome_column_tests;
+// The bar of a window in full screen whose tabs hide: not in the layout, over the panes under the menu bar's place (b3304).
+mod fullscreen_host;
+#[cfg(all(test, feature = "offscreen"))]
+mod fullscreen_host_tests;
 // A helper whose Thread is on its way up is told to the roster over its Manager's field as starting, once the start has gone on for two seconds (`starting_helpers`).
 #[cfg(all(test, feature = "offscreen"))]
 mod family_starting_tests;
@@ -3550,7 +3554,9 @@ impl Render for Workspace {
         let mut layer: Vec<gpui_kit::AnyElement> = Vec::new();
         // The strip's own row at the window's foot (`strip_at = "bottom"`): in the layer, under the menus and sheets, while it does not hide; the one that hides comes over the panes below.
         let mut foot: Option<gpui_kit::AnyElement> = None;
-        if !one_row && !over {
+        // The bar of a window in full screen whose tabs hide is not made while it is away, and comes over an opaque backstop (`fullscreen_host.rs`).
+        if !one_row && !over && (!self.bar_is_a_host() || self.strip_shown()) {
+            layer.extend(self.host_backstop());
             let rows = self.render_bar(edges, window, cx);
             layer.push(rows.bar);
             foot = rows.foot;

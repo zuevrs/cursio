@@ -310,7 +310,7 @@ impl Workspace {
     /// That is every window, in either style, with the list at the left, and a Mac's with the list put away. A window of Windows never has one row (`one_row_allowed`): with its list put away it
     /// keeps its bar's row, which holds the three buttons of its caption, and its cards begin under it.
     pub(super) fn cards_top(&self, window_width: f32) -> f32 {
-        if self.one_row(window_width) || self.bar_goes_over_the_heads(window_width) { design::GLASS_GUTTER } else { self.bar_height() }
+        if self.one_row(window_width) || self.bar_goes_over_the_heads(window_width) || self.bar_is_a_host() { design::GLASS_GUTTER } else { self.bar_height() }
     }
 
     /// What the head of this pane wears when it is the one at the top left of a window in one row. Where the buttons come only as a pill (`OneRow::hover`) it wears the room of
