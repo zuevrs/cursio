@@ -1487,6 +1487,20 @@ mod recent_path_keys_tests;
 // What a pane is given for its size being dragged: the look the file names, and the look it takes when the setting moves with the window open.
 #[cfg(all(test, feature = "offscreen"))]
 mod resize_look_window_tests;
+// The capsules of a strip that floats: the row of the tabs, the chip of the project and the buttons each in one, as Rex lays its toolbar (b3314).
+mod strip_capsules;
+#[cfg(all(test, feature = "offscreen"))]
+mod strip_capsules_tests;
+// A pane held on another tab opens it (b3321).
+mod spring_load;
+#[cfg(all(test, feature = "offscreen"))]
+mod spring_load_tests;
+// The card of one pane, from its head (b3332).
+mod pane_card;
+#[cfg(all(test, feature = "offscreen"))]
+mod pane_card_tests;
+// A tab's title in a burst of changes (b3334).
+mod title_hold;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -2567,6 +2581,10 @@ pub struct Workspace {
     chip_width: Rc<Cell<f32>>,
     /// What the strip keeps for the band of a carried chip and for the plate of the picked tab (`strip_moves.rs`): in memory, never saved.
     strip_moves: Rc<strip_moves::StripMoves>,
+    /// A pane that is carried and rests on a tab: the wait, the blink and the opening of the tab (`spring_load.rs`). In memory only.
+    spring: spring_load::Spring,
+    /// What the tabs' titles show while they change in bursts, and how far the first of each has come in (`title_hold.rs`). In memory only.
+    title_holds: std::cell::RefCell<title_hold::Holds>,
     files: FilesPanel,
     /// The browser: the page an agent drives, shown in the panes of the Browser kind (`browser_view::pane`).
     browser: browser_view::Browser,
@@ -3279,6 +3297,7 @@ impl Render for Workspace {
         if !cx.has_active_drag() {
             self.put_down_pane();
             self.end_tab_gap();
+            self.spring.stop();
         }
         let focused = self.tabs[self.active].focused;
         let layout = self.layout.clone();

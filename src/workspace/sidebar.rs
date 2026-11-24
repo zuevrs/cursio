@@ -1163,7 +1163,7 @@ impl Workspace {
                 let agent = lead.and_then(|badge| agent_of(badge.pane));
                 let look = lead.map_or(rail::Look::Idle, |badge| badge.look);
                 let limit = lead.is_some_and(|badge| badge.limit);
-                let (title, folder) = self.tab_label(ix, cx);
+                let (title, folder) = self.tab_label_held(ix, cx);
                 let agent_count = leaves.iter().filter(|id| agent_of(**id).is_some()).count();
                 // What a tab with no agent in it has going on, for the list of what goes on (`activity_idle`, `idle_tabs.rs`): nothing unless the
                 // switch and the eye are both on.
@@ -1563,6 +1563,11 @@ impl Workspace {
                 cx.stop_propagation();
                 this.drop_pane_on_tab(carried.id, ix, window, cx);
             }))
+            // A pane held on the row opens its tab after a short rest, and the row blinks twice first (`spring_load.rs`). Every row hears every move of the drag.
+            .on_drag_move::<DraggedPane>(cx.listener(move |this, event: &gpui_kit::DragMoveEvent<DraggedPane>, window, cx| {
+                this.spring_over(id, event.bounds.contains(&event.event.position), window, cx);
+            }))
+            .children(self.spring_layer(id, format!("side-spring-{ix}"), design::R_CONTROL))
             .when(layout::keep_zoom(self.tabs[ix].zoomed, &self.tabs[ix].root).is_some(), |this| this.child(self.zoom_dot(ix)))
             // What a script reads of the choice: a mark with no size, in the row of each chosen tab.
             .when(selected, |this| this.child(probe::named(div().absolute().size(px(0.0)), move || format!("tab-select-{ix}"))))
@@ -2079,6 +2084,8 @@ impl Workspace {
             };
             // A hop that is in the air asks for the next frame (`tab_bounce`).
             self.keep_hopping(window);
+            self.keep_springing(window);
+            self.keep_titles(window);
 
             // How high the list would be if it showed every row: what the scroll is counted along.
             let mut want = LIST_END;

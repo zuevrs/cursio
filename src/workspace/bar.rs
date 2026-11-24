@@ -438,6 +438,15 @@ impl Workspace {
         let agents = self.agents(cx);
         // The chip at the left of the strip: the project whose tabs the strip shows, or `All projects` (`strip_scope.rs`). A bar with no strip has none, and keeps the project's chip at the right.
         let scope_chip = draw_strip.then(|| self.scope_chip(window_width, &agents, cx));
+        // A strip that floats (`tabs_hide`) lays the row of the tabs, the chip of the project and the buttons each in a capsule as tall as the row's chips ask (`strip_capsules.rs`, b3314).
+        let capsules = draw_strip && self.strip_in_capsules();
+        let capsule_h = strip_capsules::height(self.chip_height());
+        let scope_chip = scope_chip.map(|chip| {
+            if !capsules {
+                return chip;
+            }
+            probe::named(strip_capsules::capsule(&theme, capsule_h).flex_none().child(chip), || "strip-capsule-picker".to_string()).into_any_element()
+        });
         let (host, pinned_row, strip_row, has_pins, no_room, hidden, more_before, more_after) = if build_strip {
             // No chip wears the plate of the picked tab until one says so as it is made (`strip_moves.rs`).
             self.strip_moves.begin();
@@ -484,6 +493,8 @@ impl Workspace {
             let press = self.sidebar.numbers.press();
             // A hop that is in the air asks for the next frame (`tab_bounce`).
             self.keep_hopping(window);
+            self.keep_springing(window);
+            self.keep_titles(window);
             // How tall a chip is where the strip stands: the row's own (`design::top_row`), not a button's.
             let chip_h = self.chip_height();
 
@@ -657,6 +668,8 @@ impl Workspace {
                 let chip = chip.when(plated, |this| this.child(self.measure_picked()));
                 // What the tab says of itself is on a card that comes when the chip is rested on, and stays for a link to be clicked (never
                 // while a menu of the tabs is open: the menu and the card are never up together).
+                // The first real title of a tab comes in clear of nothing (`title_hold.rs`): where motion is wanted, and only once.
+                let title_clear = self.title_clear(tab.id);
                 let card = (!renaming && !menu_open).then(|| self.facts_card(ix, label.clone(), folder.clone(), cx)).flatten();
                 // A compact chip has no name to read: it says it when it is rested on, unless it has a card that says more.
                 let says = (compact && !menu_open).then(|| {
@@ -697,6 +710,14 @@ impl Workspace {
                         cx.stop_propagation();
                         this.drop_pane_on_tab(carried.id, ix, window, cx);
                     }))
+                    // A pane held on the chip opens its tab after a short rest, and the chip blinks twice first (`spring_load.rs`). Every chip hears every move of the drag.
+                    .on_drag_move::<DraggedPane>({
+                        let tab_id = tab.id;
+                        cx.listener(move |this, event: &gpui_kit::DragMoveEvent<DraggedPane>, window, cx| {
+                            this.spring_over(tab_id, event.bounds.contains(&event.event.position), window, cx);
+                        })
+                    })
+                    .children(self.spring_layer(tab.id, format!("tab-spring-{ix}"), design::capsule_corner(chip_h)))
                     .when(layout::keep_zoom(tab.zoomed, &tab.root).is_some(), |this| this.child(self.zoom_dot(ix)))
                     // What a script reads of the choice: a mark with no size, in the chip of each chosen tab.
                     .when(selected, |this| this.child(probe::named(div().absolute().size(px(0.0)), move || format!("tab-select-{ix}"))))
@@ -783,8 +804,8 @@ impl Workspace {
                                 None => super::tab_title::title(
                                     13.0,
                                     6.0,
-                                    (SharedString::from(name), if active { theme.text } else { theme.text_dim }, gpui_kit::FontWeight::MEDIUM),
-                                    suffix.map(|folder| (SharedString::from(folder), theme.text_faint)),
+                                    (SharedString::from(name), (if active { theme.text } else { theme.text_dim }).opacity(title_clear), gpui_kit::FontWeight::MEDIUM),
+                                    suffix.map(|folder| (SharedString::from(folder), theme.text_faint.opacity(title_clear))),
                                     ("tabs-title", ix),
                                 )
                                 .flex_shrink(1.0)
@@ -1102,6 +1123,8 @@ impl Workspace {
         // The pieces of the strip, made once and put in the row that the strip stands in: this one (`strip_at = "top"`), or the row at the window's foot (`strip_bottom.rs`). `foot` says which, for the
         // one thing that differs: the strip's free end takes the window by it only in the bar.
         let strip_parts = move |this: gpui_kit::Div, foot: bool, cx: &mut Context<Self>| -> gpui_kit::Div {
+            // The tabs' part of the strip, which is all of it but its free end: it goes in the capsule of the tabs while the strip floats, and straight into the row otherwise.
+            let tabs_part = move |this: gpui_kit::Div, cx: &mut Context<Self>| -> gpui_kit::Div {
             this
                 // The machines, only when there is more than one to tell apart.
                 .when(build_strip, |this| {
@@ -1191,8 +1214,8 @@ impl Workspace {
                         || "tabs-all".to_string(),
                     ))
                 })
-                .when(build_strip, |this| {
-                    this.when(new_tab_drawn, |this| this.child(probe::named(
+                .when(build_strip && new_tab_drawn, |this| {
+                    this.child(probe::named(
                         controls::bar_button("new-tab", assets::PLUS, theme)
                             .when(self.sidebar.menu.is_none() && self.mark_menu.is_none(), |btn| {
                                 btn.tooltip(widgets::tip("New tab", Some("Right click: closed tabs"), tip_keys("new-tab", "\u{2318}T"), theme))
@@ -1234,8 +1257,19 @@ impl Workspace {
                                 this.drop_paths_on_strip(dropped.paths(), window, cx);
                             })),
                         || "new-tab".to_string(),
-                    )))
-                    .child({
+                    ))
+                })
+            };
+            // The capsule of the tabs holds what the strip has but its free end, which stays outside it: the place to take the window by, and where a tab carried past the last goes.
+            let this = if capsules && build_strip {
+                let tabs = tabs_part(strip_capsules::tabs_capsule(&theme, capsule_h).gap(px(design::rhythm::BETWEEN_THINGS)), cx);
+                this.child(probe::named(tabs, || "strip-capsule-tabs".to_string()))
+            } else {
+                tabs_part(this, cx)
+            };
+            this
+                .when(build_strip, |this| {
+                    this.child({
                         let spare = self.spare.clone();
                         let row_end = self.strip_hold.right.clone();
                         probe::named(
@@ -1365,12 +1399,13 @@ impl Workspace {
             .children(self.render_key_mode_chip(window, cx))
             // The buttons, in two groups with the room of a gap between them and no line: what is done at once (the search, a new task,
             // the board of the agents), then the panel of files and changes and the one menu that has the rest.
-            .child(
-                div()
+            .child({
+                let groups = div()
                     .flex_none()
                     .flex()
                     .items_center()
-                    .gap(px(design::rhythm::BETWEEN_GROUPS))
+                    // In a capsule the two groups stand as buttons of one, a button's gap apart.
+                    .gap(px(if capsules { design::rhythm::BETWEEN_BUTTONS } else { design::rhythm::BETWEEN_GROUPS }))
                     // A group with nothing in it (the search hidden, and no new task or board) is not there, with its gap.
                     .when(draws.palette || draws.board, |this| {
                         this.child(
@@ -1393,8 +1428,13 @@ impl Workspace {
                                 .when(draws.files, |this| this.child(self.files_button(false, cx)))
                                 .when(!carried, |this| this.child(self.more_button("bar-more", cx))),
                         )
-                    }),
-            );
+                    });
+                if capsules {
+                    probe::named(strip_capsules::capsule(&theme, capsule_h).flex_none().child(groups), || "strip-capsule-buttons".to_string()).into_any_element()
+                } else {
+                    groups.into_any_element()
+                }
+            });
         // The strip at the window's foot is its own row: the same pieces, as wide as the window (`strip_bottom.rs`).
         let foot = foot_pieces.map(|pieces| self.strip_foot_row(pieces, self.strip_out(), self.strip_fill()));
         super::strip_bottom::BarRows { bar: bar.into_any_element(), foot }
@@ -1691,7 +1731,7 @@ impl Workspace {
     /// each is, and by that only when it is not the same for them all (`tabs::strip_words`). The Board names a
     /// tab by the title it says here (`tab_titles`), so that one tab has one name wherever it is told.
     pub(super) fn strip_tab_words(&self, agents: &[rail::Agent], cx: &gpui_kit::App) -> (Names, Names) {
-        let labels: Names = (0..self.tabs.len()).map(|ix| self.tab_label(ix, cx)).collect();
+        let labels: Names = (0..self.tabs.len()).map(|ix| self.tab_label_held(ix, cx)).collect();
         let tasks: Vec<Option<String>> = (0..self.tabs.len()).map(|ix| self.tab_task(ix, agents)).collect();
         let words = {
             let wordings: Vec<tabs::Wording> = (0..self.tabs.len())
