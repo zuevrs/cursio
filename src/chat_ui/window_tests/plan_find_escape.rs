@@ -69,11 +69,28 @@ fn escape_shuts_the_find_with_the_keyboard_in_the_field_and_is_not_the_stop_of_t
         assert!(!view.read(cx).find.is_open(), "Escape shut the bar of the find");
         assert_eq!(lit(&boxes, 4), Vec::<usize>::new(), "and the steps of the card are as they were: {:?}", names_with(&boxes, "plan-"));
         assert!(!said_so().iter().any(|said| matches!(said, chat::Input::Cancel)), "the agent was not told to stop: {:?}", said_so());
-        // The next Escape is the stop, as it was.
+        // The next Escape shuts the card of the plan over the field, as it did, and the one after it is the stop.
+        window.press("escape", cx);
+        assert!(!said_so().iter().any(|said| matches!(said, chat::Input::Cancel)), "the card goes before the stop: {:?}", said_so());
         window.press("escape", cx);
     })
     .unwrap();
-    assert!(said_so().iter().any(|said| matches!(said, chat::Input::Cancel)), "with the bar shut Escape stops the agent, as it did: {:?}", said_so());
+    assert!(said_so().iter().any(|said| matches!(said, chat::Input::Cancel)), "with the bar and the card shut Escape stops the agent, as it did: {:?}", said_so());
+}
+
+#[gpui_kit::test]
+fn escape_in_the_bar_shuts_it_before_the_card_of_the_plan_and_the_stop_of_the_agent(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = opened(cx);
+    cx.update_window(handle, |_, window, cx| {
+        assert!(view.read(cx).find_has_keyboard(window, cx), "the keyboard is in the bar, where the words that it looks for were typed");
+        window.press("escape", cx);
+        let boxes = drawn_at(window, cx, 860.0);
+        assert!(!view.read(cx).find.is_open(), "Escape shut the bar");
+        assert!(view.read(cx).focus.contains_focused(window, cx), "and the keyboard is back in the field of the message");
+        assert!(boxes.contains_key("plan-strip"), "the card of the plan is still open: {:?}", names_with(&boxes, "plan-"));
+        assert!(said_so().is_empty(), "and the agent was not told to stop: {:?}", said_so());
+    })
+    .unwrap();
 }
 
 /// The permission of Claude Code's `ExitPlanMode`, with the plan as the engine tells it.

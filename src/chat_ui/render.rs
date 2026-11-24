@@ -927,6 +927,13 @@ impl ChatView {
                     cx.stop_propagation();
                     return;
                 }
+                // The bar of the find is open: Escape shuts it before the card over the chips, the stop of the agent and the rest, whichever field has the keyboard (its own, the field of the
+                // message, the card that asks). Where the keyboard is on a button or a row, the same is said below (`on_key_down`).
+                if this.escape_is_the_finds() {
+                    this.close_find(window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
                 // The card over the row of chips is open: Escape shuts it, and does not stop the agent.
                 if this.foot_close(cx) {
                     cx.stop_propagation();
@@ -1393,9 +1400,9 @@ impl ChatView {
                         cx.stop_propagation();
                         return;
                     }
-                    // The bar of the find is open: Escape shuts it wherever the keyboard is in the Thread (the field of the message, the card that asks), and stops there. It is not the stop of
-                    // the agent, nor the way out of a question that waits: the bar is the thing to leave first (`ask_key` says the same where the card has the keyboard).
-                    if keys.key == "escape" && plain && this.find.is_open() {
+                    // The bar of the find is open: Escape shuts it wherever the keyboard is on the Thread (a button, a row, the card that asks), and stops there. It is not the stop of the agent, nor
+                    // the way out of a question that waits: the bar is the thing to leave first (the field's own Escape is above, and `ask_key` says the same where the card has the keyboard).
+                    if keys.key == "escape" && plain && this.escape_is_the_finds() {
                         this.close_find(window, cx);
                         cx.stop_propagation();
                         return;
