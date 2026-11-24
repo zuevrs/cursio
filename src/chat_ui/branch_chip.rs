@@ -47,6 +47,9 @@ pub type WhereSource = Rc<dyn Fn(&App) -> Option<WhereNow>>;
 /// pill that offers a commit over the field is off while there are some.
 pub type HalfwaySource = Rc<dyn Fn(&App) -> Option<String>>;
 
+/// How the window says that a switch of branch is running in the folder of this pane now (b3413): the chip that says the branch pulses while it does.
+pub type SwitchingSource = Rc<dyn Fn(&App) -> bool>;
+
 /// What the pills keep for the chip: where to ask, and where the chip was last drawn; and where to ask whether a switch stopped halfway.
 #[derive(Default)]
 pub(super) struct BranchHold {
@@ -56,6 +59,7 @@ pub(super) struct BranchHold {
     place_at: Rc<Cell<Option<gpui_kit::Bounds<gpui_kit::Pixels>>>>,
     halfway: Option<HalfwaySource>,
     place: Option<WhereSource>,
+    switching: Option<SwitchingSource>,
 }
 
 /// The colour of the dot for a tone. `waiting` and `done` are the tokens for dots; a failing check is the red that the chip in the head
@@ -207,6 +211,16 @@ impl ChatView {
         self.pills.branch.halfway = Some(source);
     }
 
+    /// The window tells how to ask whether a switch of branch is running in this Thread's folder. Without it the chip never pulses.
+    pub fn set_switching_source(&mut self, source: SwitchingSource) {
+        self.pills.branch.switching = Some(source);
+    }
+
+    /// Whether a switch of branch is running in this Thread's folder now.
+    fn switching_now(&self, cx: &App) -> bool {
+        self.pills.branch.switching.as_ref().is_some_and(|source| source(cx))
+    }
+
     /// Why a commit does nothing now, in the words of a tooltip, while a switch of branch stands halfway in the folder; none when none does.
     pub fn halfway_now(&self, cx: &App) -> Option<String> {
         self.pills.branch.halfway.as_ref().and_then(|source| source(cx))
@@ -330,9 +344,14 @@ impl ChatView {
             })
             .child(gpui_kit::canvas(move |bounds, _, _| said.set(Some(bounds)), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
             .children(parts);
+        // While a switch of branch runs in the folder the chip dims and comes back, as the branch segment of Cursor's status bar does, so that the wait is seen (`widgets::waiting`, b3413); the
+        // mark that a script reads it by is drawn only then.
+        let switching = self.switching_now(cx);
+        let chip = if switching { named(chip, || "chat-where-busy".to_string()) } else { chip };
         // The old name of the chip over the field is kept for the scripts that press it: it is the same chip, one step wider.
         let chip = named(named(chip, || "chat-where".to_string()), || "chat-above-branch".to_string());
-        Some(slots::Entry::new(slots::Slot::Where, chip.into_any_element()))
+        let chip = if switching { widgets::waiting(chip, "chat-where-wait") } else { chip.into_any_element() };
+        Some(slots::Entry::new(slots::Slot::Where, chip))
     }
 
     /// What the chip that says the place the Thread runs at says: the Computer's name where it runs on one, else what this Mac is called (`This Mac` while the settings give it no

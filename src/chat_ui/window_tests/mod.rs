@@ -802,3 +802,5 @@ mod queue_walk_held;
 mod draft_keeps_chips;
 // The card over the row of chips takes a press on it for itself: no message that lies under it opens (b3889).
 mod foot_card_press;
+// The chip that says the branch is marked, and dims, while a switch of branch runs in the Thread's folder (b3413).
+mod branch_busy;

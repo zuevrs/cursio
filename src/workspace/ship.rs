@@ -1045,6 +1045,9 @@ pub(super) struct Ship {
     pub trouble: Option<gitops::Error>,
     /// What is being done, and the one thing at a time that it is.
     pub busy: Option<&'static str>,
+    /// The folder in which a switch of branch is running now, while one is (the chip that says the branch pulses by it, b3413): the thing that is being done is a switch, and the one
+    /// folder of the project that is shown.
+    pub switching: Option<PathBuf>,
     pub work: Option<Task<()>>,
     pub problem: Option<Problem>,
     /// What the last push or pull said.
@@ -1457,6 +1460,11 @@ impl Workspace {
         self.files.card.ship.halfway.get(root)
     }
 
+    /// Whether a switch of branch is running now in the folder of the pane `id`: the chip of the Thread that says the branch pulses while it does (b3413).
+    pub(in crate::workspace) fn switching_in(&self, id: PaneId) -> bool {
+        self.files.card.ship.switching.as_ref().is_some_and(|root| self.branch_folder_of(id).as_ref() == Some(root))
+    }
+
     /// The same for the project of the pane `id` (the Thread's pill over the field turns itself off by it), as the words of the tooltip that say why.
     pub(in crate::workspace) fn halfway_words_of(&self, id: PaneId) -> Option<String> {
         self.files.card.ship.halfway.get(&self.branch_folder_of(id)?).map(|_| HALFWAY_BLOCK.to_string())
@@ -1734,6 +1742,7 @@ impl Workspace {
             return;
         }
         ship.busy = Some(what.doing());
+        ship.switching = matches!(what, Do::Switch { .. }).then(|| root.clone());
         ship.problem = None;
         ship.note = None;
         ship.work = Some(cx.spawn_in(window, async move |this, cx| {
@@ -1748,6 +1757,7 @@ impl Workspace {
     fn ship_did(&mut self, root: PathBuf, what: Do, said: Result<Value, gitops::Error>, window: &mut Window, cx: &mut Context<Self>) {
         let ship = &mut self.files.card.ship;
         ship.busy = None;
+        ship.switching = None;
         ship.work = None;
         let elsewhere = self.files.tree.as_ref().is_none_or(|tree| tree.root() != root);
         let ship = &mut self.files.card.ship;
