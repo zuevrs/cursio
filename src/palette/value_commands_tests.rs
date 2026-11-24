@@ -14,6 +14,8 @@ fn each_is_listed_once_and_found_by_the_words_for_it_and_first_for_its_own() {
         (Command::ChangeLineHeight, ["spacing", "leading", "percent"]),
         (Command::ChangeFontWeight, ["bold", "light", "style"]),
         (Command::ChangeSoundVolume, ["volume", "louder", "quieter"]),
+        (Command::ChangeNoticePosition, ["notification", "corner", "banner"]),
+        (Command::ChangeFontStyle, ["italic", "bold", "style"]),
         (Command::ShowKeyboardShortcuts, ["keys", "cheat", "help"]),
     ] {
         assert_eq!(Command::ALL.iter().filter(|each| **each == command).count(), 1, "{command:?} is listed once");
@@ -27,10 +29,11 @@ fn each_is_listed_once_and_found_by_the_words_for_it_and_first_for_its_own() {
 
 #[test]
 fn the_chevron_and_the_key_are_where_they_belong() {
-    // It asks for a number and lists nothing, so its row has no chevron; the two lists of values do, and none of the three has a key of its own.
+    // It asks for a number and lists nothing, so its row has no chevron; the lists of values do, and none of them has a key of its own.
     assert!(!Command::ChangeLineHeight.opens_a_list());
-    assert!(Command::ChangeFontWeight.opens_a_list() && Command::ChangeSoundVolume.opens_a_list());
-    for command in [Command::ChangeLineHeight, Command::ChangeFontWeight, Command::ChangeSoundVolume] {
+    let lists = [Command::ChangeFontWeight, Command::ChangeSoundVolume, Command::ChangeNoticePosition, Command::ChangeFontStyle];
+    assert!(lists.iter().all(|command| command.opens_a_list()));
+    for command in lists.into_iter().chain([Command::ChangeLineHeight]) {
         assert_eq!(command.key_id(), None, "{command:?}");
         assert_eq!(command.shortcut(), None, "{command:?}");
     }

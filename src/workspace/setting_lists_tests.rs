@@ -1,15 +1,15 @@
-//! The pages of values that a command of the palette opens (b3519, `setting_lists.rs`): `Change Terminal font weight...` and `Change sound volume...`. Each page lists the values of one
-//! setting with the one in use lit, and a pick hands on what the control of that setting on its Settings page writes. Nothing here pins a word of the window: the rows are found by the
-//! command's own title and the values are told apart by the pick each makes.
+//! The pages of values that a command of the palette opens (b3519, `setting_lists.rs`): the weight of the terminal's text, the volume of the sounds, the place of the notices and the bold and
+//! italic faces. Each page lists the values of one setting with the one in use lit, and a pick hands on what the control of that setting on its Settings page writes. Nothing here pins a word of
+//! the window: the rows are found by the command's own title and the values are told apart by the pick each makes.
 
 use super::palette_scene_tests::{find_command, list_is_open, open, palette_says, press, type_words};
 use super::setting_lists::values_of;
 use super::*;
-use crate::config::{FontWeight, SoundVolume};
+use crate::config::{BoldItalic, FontWeight, NoticePosition, SoundVolume};
 use crate::palette::Command;
 use gpui_kit::TestAppContext;
 
-const LISTS: [Command; 2] = [Command::ChangeFontWeight, Command::ChangeSoundVolume];
+const LISTS: [Command; 4] = [Command::ChangeFontWeight, Command::ChangeSoundVolume, Command::ChangeNoticePosition, Command::ChangeFontStyle];
 
 #[test]
 fn each_list_has_one_value_in_use_and_each_pick_is_written_and_read_back_as_that_value() {
@@ -102,4 +102,61 @@ fn the_sound_volume_list_lights_the_volume_in_use_and_a_pick_hands_on_what_the_p
     press(cx, &o, "enter");
     assert_eq!(*o.heard.borrow(), [Pick::SoundVolume(SoundVolume::Normal)]);
     assert!(!list_is_open(cx, &o));
+}
+
+/// The six places of `NoticePosition`, in the order of the page of Settings. The number of a place is a `match` with no wildcard, so a place that is added to the enum fails to compile here
+/// until it is given its number, and the list is held to those numbers: it cannot be short of one.
+fn every_place() -> Vec<NoticePosition> {
+    let places = vec![
+        NoticePosition::TopLeft,
+        NoticePosition::TopCenter,
+        NoticePosition::TopRight,
+        NoticePosition::BottomLeft,
+        NoticePosition::BottomCenter,
+        NoticePosition::BottomRight,
+    ];
+    let number = |place: NoticePosition| match place {
+        NoticePosition::TopLeft => 0,
+        NoticePosition::TopCenter => 1,
+        NoticePosition::TopRight => 2,
+        NoticePosition::BottomLeft => 3,
+        NoticePosition::BottomCenter => 4,
+        NoticePosition::BottomRight => 5,
+    };
+    assert_eq!(places.iter().copied().map(number).collect::<Vec<_>>(), (0..6).collect::<Vec<_>>(), "every place, once, in the order of the page");
+    places
+}
+
+#[gpui_kit::test]
+fn the_lists_of_the_notice_place_and_of_the_font_style_have_every_value_of_their_enum_and_a_pick_hands_on_the_value_picked(cx: &mut TestAppContext) {
+    // The file says a value that is neither the first nor the last of its list, so that the tick is not on a row only because the list starts there, and a key can reach a row from it.
+    let file = "[notifications]\nposition = \"top_right\"\n[font]\nbold_italic = \"bold\"\n";
+    let o = open(cx, file);
+    let places: Vec<Pick> = every_place().into_iter().map(Pick::NoticePosition).collect();
+    let styles: Vec<Pick> = BoldItalic::ALL.into_iter().map(Pick::FontBoldItalic).collect();
+    // The command, every pick its enum has, the pick that the file says is in use, the key that goes from it to the next row to be picked, and the pick of that row.
+    let cases = [
+        (Command::ChangeNoticePosition, places, Pick::NoticePosition(NoticePosition::TopRight), "up", Pick::NoticePosition(NoticePosition::TopCenter)),
+        (Command::ChangeFontStyle, styles, Pick::FontBoldItalic(BoldItalic::Bold), "down", Pick::FontBoldItalic(BoldItalic::Italic)),
+    ];
+    for (command, every, in_use, key, chosen) in cases {
+        find_command(cx, &o, command);
+        press(cx, &o, "enter");
+        let said = palette_says(cx, &o);
+        assert!(said.starts_with("palette: values"), "{command:?} opens the page of its values: {said}");
+        assert!(said.contains(&format!("{} results", every.len())), "{command:?}: one row for each value of the enum: {said}");
+        for pick in &every {
+            assert_eq!(said.matches(&format!("[{pick:?}")).count(), 1, "{command:?} lists {pick:?} once: {said}");
+        }
+        assert!(lit(&said).contains(&format!("[{in_use:?}, in use]")), "{command:?}: the value that the file says is the one that is lit: {said}");
+        press(cx, &o, key);
+        press(cx, &o, "enter");
+        assert!(!list_is_open(cx, &o), "{command:?}: the page is gone");
+        assert_eq!(o.heard.borrow().last(), Some(&chosen), "{command:?}: the pick hands on the value that was picked");
+    }
+    assert_eq!(o.heard.borrow().len(), 2, "one pick for each page, and nothing else is handed on");
+    // What those picks write is read back as the values that were picked.
+    let written = |pick: &Pick| Config::parse(&crate::config_edit::apply(file, &pick.changes()).unwrap()).unwrap();
+    assert_eq!(written(&Pick::NoticePosition(NoticePosition::TopCenter)).notifications.position, NoticePosition::TopCenter);
+    assert_eq!(written(&Pick::FontBoldItalic(BoldItalic::Italic)).font.bold_italic, BoldItalic::Italic);
 }

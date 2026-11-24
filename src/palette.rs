@@ -697,6 +697,13 @@ pub enum Command {
     ChangeFontWeight,
     /// How loud Cursio's own sounds are, picked from a list: Quiet, Normal or Loud, with the one in use ticked (`workspace/setting_lists.rs`). It has no key of its own.
     ChangeSoundVolume,
+    /// Where the line that says what the window just did stands over the panes, picked from a list: the six places of `notifications.position`, with the one in use ticked
+    /// (`workspace/setting_lists.rs`). It has no key of its own.
+    ChangeNoticePosition,
+    /// Which of the bold and italic faces the terminal's text is drawn in, picked from a list: Both, Bold only, Italic only or Neither, with the one in use ticked (`font.bold_italic`, the row
+    /// `Bold and italic` of Settings, Terminal; `workspace/setting_lists.rs`). The row `Font style` of that page (`font.style`) is a face of the family by its name, which is a list that the text
+    /// system makes and not a few words, so it stays on its page. It has no key of its own.
+    ChangeFontStyle,
     /// The keys of the window as one page to read (Cursor's `keybindingHelp`, Rex Beta's list of its keys): every command that has a key now, under the heading of its group on the Keyboard page of
     /// Settings, with the keys it has; what is typed finds a row by its name or by its keys, and Return only closes the page (`workspace/key_help.rs`). Control-Shift-/.
     ShowKeyboardShortcuts,
@@ -964,6 +971,8 @@ impl Command {
         Command::ChangeLineHeight,
         Command::ChangeFontWeight,
         Command::ChangeSoundVolume,
+        Command::ChangeNoticePosition,
+        Command::ChangeFontStyle,
         Command::ShowKeyboardShortcuts,
         Command::RecentTabs,
         Command::RecentTabsOldest,
@@ -1224,6 +1233,8 @@ impl Command {
             Command::ChangeLineHeight => tr_const!("Change line height..."),
             Command::ChangeFontWeight => tr_const!("Change Terminal font weight..."),
             Command::ChangeSoundVolume => tr_const!("Change sound volume..."),
+            Command::ChangeNoticePosition => tr_const!("Change notification position..."),
+            Command::ChangeFontStyle => tr_const!("Change Terminal font style..."),
             Command::ShowKeyboardShortcuts => tr_const!("Show keyboard shortcuts"),
             Command::RecentTabs => tr_const!("Recently used tabs, newest first"),
             Command::RecentTabsOldest => tr_const!("Recently used tabs, oldest first"),
@@ -1531,6 +1542,8 @@ impl Command {
             | Command::ChangeLineHeight
             | Command::ChangeFontWeight
             | Command::ChangeSoundVolume
+            | Command::ChangeNoticePosition
+            | Command::ChangeFontStyle
             | Command::RestartShell => return None,
             Command::ToggleFullScreen => "toggle-full-screen",
             Command::ZenMode => "zen-mode",
@@ -1637,6 +1650,8 @@ impl Command {
                 | Command::GoToDirectory
                 | Command::ChangeFontWeight
                 | Command::ChangeSoundVolume
+                | Command::ChangeNoticePosition
+                | Command::ChangeFontStyle
                 | Command::ShowKeyboardShortcuts
         )
     }
@@ -1651,6 +1666,10 @@ impl Command {
                 setting: tr_const!("Terminal font weight"),
             }),
             Command::ChangeSoundVolume => Some(ValuesPage { placeholder: tr_const!("Select Sound Volume..."), chip: tr_const!("Volume"), setting: tr_const!("Sound volume") }),
+            Command::ChangeNoticePosition => {
+                Some(ValuesPage { placeholder: tr_const!("Select Notification Position..."), chip: tr_const!("Position"), setting: tr_const!("Notice position") })
+            }
+            Command::ChangeFontStyle => Some(ValuesPage { placeholder: tr_const!("Select Terminal Font Style..."), chip: tr_const!("Style"), setting: tr_const!("Bold and italic") }),
             _ => None,
         }
     }
@@ -1929,6 +1948,8 @@ impl Command {
             Command::ChangeLineHeight => tr_const!("line height spacing leading percent percentage adjustment adjust lines rows gap taller shorter space terminal font"),
             Command::ChangeFontWeight => tr_const!("font weight style face bold boldness thin light regular medium heavy thickness stroke typography text terminal"),
             Command::ChangeSoundVolume => tr_const!("sound volume loud louder quiet quieter softer silent tone tones bell beep ding notification notifications level audio"),
+            Command::ChangeNoticePosition => tr_const!("notification notifications notice position place where corner top bottom left right center middle banner line message toast panes edge"),
+            Command::ChangeFontStyle => tr_const!("font style bold italic faces face oblique slanted slant heavy emphasis regular plain both neither text terminal typography"),
             Command::ShowKeyboardShortcuts => tr_const!("keyboard shortcuts shortcut keys key bindings keybindings chords hotkeys cheat sheet help reference list all show"),
             Command::RecentTabs => tr_const!("recent recently used tabs switch switcher mru newest latest last previous walk cycle jump ctrl tab hold"),
             Command::RecentTabsOldest => tr_const!("recent recently used tabs switch switcher mru oldest least earliest first back walk cycle jump ctrl shift tab hold"),
@@ -6078,7 +6099,8 @@ mod tests {
         // Nineteen with `Go to recent folder...`, which shows the folders of the panes and of the last commands, to pick one to go to.
         // Twenty-two with the three of the commands that came with the palette's typed question and its lists of values (b3519, b3579): `Change Terminal font weight...` and `Change sound volume...` show the values of one setting, to pick one, and `Show keyboard shortcuts` shows the keys of the window, to read.
         // Twenty-four with `Recently used tabs, newest first` and `Recently used tabs, oldest first` (b3647, b3648): they show the open tabs by when they were in front, to pick one.
-        assert_eq!(lists.len(), 24);
+        // Twenty-six with `Change notification position...` and `Change Terminal font style...` (b3942): two more settings that are a choice from a few values.
+        assert_eq!(lists.len(), 26);
         for command in [
             Command::GoToTab,
             Command::RecentTabs,
@@ -6103,6 +6125,8 @@ mod tests {
             Command::GoToDirectory,
             Command::ChangeFontWeight,
             Command::ChangeSoundVolume,
+            Command::ChangeNoticePosition,
+            Command::ChangeFontStyle,
             Command::ShowKeyboardShortcuts,
         ] {
             assert!(lists.contains(&command), "{command:?}");
