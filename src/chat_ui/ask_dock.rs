@@ -973,7 +973,12 @@ impl ChatView {
         let words = self.ask.field.read(cx).text().to_string();
         match keys.key.as_str() {
             "escape" => {
-                self.ask_act(Act::Skip, window, cx);
+                // The bar of the find is open over the plan or the question: Escape shuts it first and the card keeps its question; the next Escape lets go of it.
+                if self.find.is_open() {
+                    self.close_find(window, cx);
+                } else {
+                    self.ask_act(Act::Skip, window, cx);
+                }
                 true
             }
             "enter" if in_field && !modifiers.shift => {
