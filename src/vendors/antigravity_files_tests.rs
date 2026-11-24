@@ -150,8 +150,10 @@ fn what_is_in_those_places_is_found_and_marked_as_its_own() {
     assert_eq!(entry(&list, Kind::Skills, "project-one").agent, Some(VendorId::Antigravity));
     assert_eq!(entry(&list, Kind::Skills, "project-one").readers, vec![VendorId::Antigravity]);
     let rules = names(&list, Kind::Rules);
-    // A file of a rules folder is named by its path in the folder (the Customize view names it so), the two files of the project by their own names.
-    for want in ["AGENTS.md", "GEMINI.md", ".agents/rules/style.md"] {
+    // A file of a rules folder is named by its path in the folder (the Customize view names it so), the two files of the project by their own names. A path under the project is told as the system writes
+    // one (`label` of `find_in`): with its own separator, which is not the `/` that the person's `~/` has on every system.
+    let style = format!(".agents{0}rules{0}style.md", std::path::MAIN_SEPARATOR);
+    for want in ["AGENTS.md", "GEMINI.md", style.as_str()] {
         assert!(rules.iter().any(|name| name == want), "{want} among {rules:?}");
     }
     // Hooks: how Cursio's own stand (not set up here), and not the person's `orb`: the top level of its file is hook NAMES, which no `HookShape` reads (a reader of that shape is owed).
