@@ -3,11 +3,17 @@
 //! itself and Cursio's pairs into its allowlist, and the pane is then the quiet one of an agent that says how it is. A config that has a `hooks:` of its own is refused in words and left as it was. The windows
 //! are GPUI's test platform and the program in front of the pane is only named: nothing starts, and no real Hermes is run. The folder is the throwaway home that the window pins for the test
 //! (`probe::lock_window`); a `HERMES_HOME` in the environment of the test would move Hermes's folder to the person's own, so the tests do nothing then rather than write there.
+//! What the pill writes is read only where Cursio writes it: on Windows `hermes_hooks::command_at` says that Hermes was never run there and writes nothing, so the six tests that read
+//! what was written are not built on Windows, and `on_windows_the_pill_is_pressed_to_a_red_note_that_says_why_and_nothing_is_written` is what proves there what the press comes to.
 
 use super::door_tests::{quiet_workspace, tab_of};
-use super::popover_kit::{spots, window};
+use super::popover_kit::window;
+#[cfg(not(windows))]
+use super::popover_kit::spots;
 use super::*;
+#[cfg(not(windows))]
 use crate::wire::{AgentState, PaneStatus};
+#[cfg(not(windows))]
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 use std::path::PathBuf;
@@ -57,6 +63,7 @@ fn config() -> String {
 }
 
 /// How the agent says it is working, as the hooks of a real agent say it.
+#[cfg(not(windows))]
 fn at_work(agent: &str) -> PaneStatus {
     PaneStatus {
         state: AgentState::Working,
@@ -80,6 +87,7 @@ fn press_set_up(cx: &mut TestAppContext, opened: &Opened) {
 }
 
 /// The rail's entry for the pane: what the head of the pane reads is made by the same `silence_of`.
+#[cfg(not(windows))]
 fn entry_of(cx: &mut TestAppContext, opened: &Opened, pane: PaneId) -> crate::rail::Agent {
     cx.update(|cx| opened.2.read(cx).agents(cx).into_iter().find(|agent| agent.key.1 == pane).expect("the pane is an agent's"))
 }
@@ -92,6 +100,26 @@ fn note_of(cx: &mut TestAppContext, opened: &Opened) -> Option<(String, bool)> {
     cx.update(|cx| opened.2.read(cx).panes[&1].note.as_ref().map(|note| (note.text.clone(), note.bad)))
 }
 
+/// On Windows the folder of a Hermes that ran says nothing of Cursio's, so the head offers the pill as it does elsewhere; what the press comes to is the word of `command_at` (Hermes was never
+/// run there to see how it reads its hooks) in a red note, and nothing is written: the config is as it was, and no consent is made for hooks that were not put in.
+#[cfg(windows)]
+#[gpui_kit::test]
+fn on_windows_the_pill_is_pressed_to_a_red_note_that_says_why_and_nothing_is_written(cx: &mut TestAppContext) {
+    if hermes_home_is_named() {
+        return;
+    }
+    let opened = hermes_window(cx);
+    make_config(OWN);
+    look(cx, &opened);
+    assert_eq!(silence(cx, &opened, false), Some(crate::rail::Silence::SetUp(hermes_agent())), "the head offers the pill, for the folder says nothing of Cursio's");
+    press_set_up(cx, &opened);
+    let (said, bad) = note_of(cx, &opened).expect("the pane says what happened");
+    assert!(bad && said.contains("never run on Windows"), "the note is red and says why: {said}");
+    assert_eq!(config(), OWN, "the config is as it was");
+    assert!(!hermes_folder().join("shell-hooks-allowlist.json").exists(), "nothing is allowed for hooks that were not put in");
+}
+
+#[cfg(not(windows))]
 #[gpui_kit::test]
 fn the_head_of_a_hermes_pane_offers_to_set_it_up_and_the_pill_puts_the_block_and_the_pairs_into_its_folder(cx: &mut TestAppContext) {
     if hermes_home_is_named() {
@@ -127,6 +155,7 @@ fn the_head_of_a_hermes_pane_offers_to_set_it_up_and_the_pill_puts_the_block_and
     }
 }
 
+#[cfg(not(windows))]
 #[gpui_kit::test]
 fn after_the_pill_the_head_reads_the_state_of_a_hermes_as_it_does_for_the_others(cx: &mut TestAppContext) {
     if hermes_home_is_named() {
@@ -149,6 +178,7 @@ fn after_the_pill_the_head_reads_the_state_of_a_hermes_as_it_does_for_the_others
     assert_eq!((hermes.look, hermes.silence, hermes.guessed), (crate::rail::Look::Working, None, false), "{hermes:?}");
 }
 
+#[cfg(not(windows))]
 #[gpui_kit::test]
 fn a_second_press_changes_nothing_and_says_the_same(cx: &mut TestAppContext) {
     if hermes_home_is_named() {
@@ -165,6 +195,7 @@ fn a_second_press_changes_nothing_and_says_the_same(cx: &mut TestAppContext) {
     assert_eq!(note_of(cx, &opened), Some(("Set up. Hermes Agent says how it is from its next start".to_string(), false)));
 }
 
+#[cfg(not(windows))]
 #[gpui_kit::test]
 fn a_config_with_a_hooks_key_of_its_own_is_refused_in_words_and_left_as_it_was(cx: &mut TestAppContext) {
     if hermes_home_is_named() {
@@ -183,6 +214,7 @@ fn a_config_with_a_hooks_key_of_its_own_is_refused_in_words_and_left_as_it_was(c
     assert!(!hermes_folder().join("shell-hooks-allowlist.json").exists(), "nothing is allowed for hooks that were not put in");
 }
 
+#[cfg(not(windows))]
 #[gpui_kit::test]
 fn a_hermes_that_never_ran_has_no_config_and_none_is_made_for_it(cx: &mut TestAppContext) {
     if hermes_home_is_named() {
@@ -197,6 +229,7 @@ fn a_hermes_that_never_ran_has_no_config_and_none_is_made_for_it(cx: &mut TestAp
     assert!(!hermes_folder().join("config.yaml").exists() && !hermes_folder().join("shell-hooks-allowlist.json").exists(), "nothing was made in the folder of a Hermes that never ran");
 }
 
+#[cfg(not(windows))]
 #[gpui_kit::test]
 fn the_pill_in_the_head_of_a_hermes_pane_is_drawn_with_its_name_and_is_gone_once_hermes_is_set_up(cx: &mut TestAppContext) {
     if hermes_home_is_named() {
