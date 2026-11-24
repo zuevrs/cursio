@@ -23,7 +23,9 @@ fn the_icons_group_has_one_picture_of_a_stack_of_three_cards_above_the_rows_that
     // It stands over the first row of the group and not under it, and the rows that follow it are still there.
     let first_row = boxes.at("agent-icons-plain");
     assert!(picture.bottom() <= first_row.y + 0.5, "the picture ends at {} and the first row's choice begins at {}", picture.bottom(), first_row.y);
-    for name in ["agent-icons-colour", "select-tab-icon-colour", "shell-icons-plain"] {
+    // Mended to the new fact (b3482, the stack of 2026-11-24, rule 8): `Shell icons` has four words and four words are a chip with a list under it (`controls::SELECT_FROM`), so the
+    // row is the chip `select-shell-icons`, and `shell-icons-plain` is drawn only while the list is open.
+    for name in ["agent-icons-colour", "select-tab-icon-colour", "select-shell-icons"] {
         assert!(boxes.has(name), "{name} is still a row of the group");
     }
 }

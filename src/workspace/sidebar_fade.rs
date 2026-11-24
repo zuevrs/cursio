@@ -30,7 +30,9 @@ pub(in crate::workspace) struct Fade {
 }
 
 impl Fade {
-    /// The window `height` tall that is `top` down a list that can be scrolled `most` far: it fades at an edge only where the list goes on past it.
+    /// The window `height` tall that is `top` down a list that can be scrolled `most` far: it fades at an edge only where the list goes on past it. The window itself reads its handle
+    /// (`of_scroll`); this is the arithmetic with the numbers given, for the tests of it.
+    #[cfg(test)]
     pub(in crate::workspace) fn of(top: f32, height: f32, most: f32) -> Self {
         let most = most.max(0.0);
         let top = top.clamp(0.0, most);

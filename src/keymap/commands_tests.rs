@@ -3,7 +3,7 @@
 //! command, as the key of a written row is. That the window runs the command when the key is pressed is `workspace/run_command_key_tests.rs`.
 
 use super::bindings::bindings;
-use super::commands::{has_a_row_written, has_a_system_key_row, id_in_words};
+use super::commands::{has_a_row_in_settings, has_a_row_written, has_a_system_key_row, id_in_words};
 use super::edit;
 use super::table::{self, Group, ROWS, row_of};
 use crate::config::KeysConfig;
@@ -46,7 +46,11 @@ fn every_command_that_the_palette_lists_has_a_row_to_give_a_key_to_and_none_has_
             (Some(written), bound) => assert_eq!(bound, Some(written), "{command:?}: the row that is written is the one"),
             (None, Some(id)) => assert_eq!(row_of(id).and_then(|row| row.command), Some(command), "{command:?}: its row is the one made for it"),
             // A command that the table writes a row for under its own name, and `key_id` says none for it: it can be given a key there. So can the two whose key of the whole system has a row of its own.
-            (None, None) => assert!(has_a_row_written(command) || has_a_system_key_row(command), "{command:?} is listed and has no row that a key can be given to"),
+            // Mended to the new fact (the stack of 2026-11-24, rule 8): the one command whose switch has its row on a page of Settings under the same name has none, for a setting has one control.
+            (None, None) => assert!(
+                has_a_row_written(command) || has_a_system_key_row(command) || has_a_row_in_settings(command),
+                "{command:?} is listed and has no row that a key can be given to"
+            ),
         }
     }
     // Where the palette does not list a command it has no row made: a key could not run it.
