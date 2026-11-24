@@ -490,6 +490,10 @@ pub struct Tally {
     pub edited: u32,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub agents: u32,
+    /// What was said to the helpers that were started in the run, and their ends: Codex words each step of a child's life as a call of its own (`Interact with subagent`,
+    /// `Complete subagent`), a row under the head that counts the children. Counted only beside the agents, so that the head says the rows that stand under it (`Started 2 agents, 4 steps`).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub steps: u32,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub other: u32,
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -630,6 +634,10 @@ impl Tally {
         }
         if self.agents > 0 {
             parts.push((Part::Start, plural(self.agents, "agent", "agents")));
+            // The rows under the head that are not a child's start are said too, so that the head counts all of them (b3987).
+            if self.steps > 0 {
+                parts.push((Part::Start, plural(self.steps, "step", "steps")));
+            }
         }
         let Some(&(lead, _)) = parts.first() else {
             let details = if self.thoughts > 1 { format!("{} times", self.thoughts) } else { String::new() };
@@ -1138,8 +1146,13 @@ pub fn count_tool(tally: &mut Tally, tool: &Tool) {
         // A file that was read is told by its path, which the line of a batch of one read says by its name.
         Verb::Read => tally.note_read(&read_path(tool)),
         // Codex words each step of a child's life as a call of its own; what is sent to a child and its end are not more children,
-        // and not more calls that failed.
-        Verb::Agent if crate::acp::stage_of(&tool.title).is_some_and(|(stage, _)| stage != crate::acp::Stage::Started) => return,
+        // and not more calls that failed. They are rows of the run all the same, and the head says them beside the children it counts (`Tally::steps`).
+        Verb::Agent if crate::acp::stage_of(&tool.title).is_some_and(|(stage, _)| stage != crate::acp::Stage::Started) => {
+            if tally.agents > 0 {
+                tally.steps += 1;
+            }
+            return;
+        }
         verb => tally.note(verb),
     }
     if went_badly(tool) {
@@ -2194,10 +2207,11 @@ mod tests {
         // One child: started, sent a word, finished. It was one subagent, and it is said once.
         let one = [user(), done("1", "Start subagent codex"), done("2", "Interact with subagent codex"), done("3", "Complete subagent codex")];
         // Mended to the new fact (b2488): the helpers are `N agents`.
-        assert_eq!(of_items(&one, false).tally.words(), "Started 1 agent");
+        // Mended to the new fact (b3987): what was done to a child after it started is a row under the head as the child is, and the head says it beside the children (`, 2 steps`): one child is still one.
+        assert_eq!(of_items(&one, false).tally.words(), "Started 1 agent, 2 steps");
         // Two children, and the end of the first.
         let two = [user(), done("1", "Start subagent a"), done("2", "Start subagent b"), done("3", "Interrupt subagent a"), done("4", "Complete subagent b")];
-        assert_eq!(of_items(&two, false).tally.words(), "Started 2 agents");
+        assert_eq!(of_items(&two, false).tally.words(), "Started 2 agents, 2 steps");
         // How the others word a child is as it was: every call that starts one is counted.
         let others = [user(), done("1", "Task"), done("2", "Delegating audit")];
         assert_eq!(of_items(&others, false).tally.words(), "Started 2 agents");
