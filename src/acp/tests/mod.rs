@@ -1038,3 +1038,7 @@ mod omp_protocol_two;
 mod diff_patch;
 // What Claude Code tells of its allowance is also kept in the folder of the account the Thread runs on, where the list of accounts reads the windows of an account (b2756, the Accounts page).
 mod account_limits;
+// The replay of a dsh session is held to the size that every other reader of a dsh log is held to.
+mod dsh_replay_size;
+// A to-do with no words does not take the list of the others with it, and the time of a subagent that rounds up to sixty seconds is a minute.
+mod todo_list_and_minute;

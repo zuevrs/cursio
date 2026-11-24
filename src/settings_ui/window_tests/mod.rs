@@ -659,3 +659,5 @@ mod shell_ink_row;
 mod tab_icon_count_row;
 // The switch `Pane glass` of the Appearance page: the page draws it and a press writes the one key.
 mod pane_glass_row;
+// The Command line row on a Windows (b3095): where the `cursio` of the PATH is, or that it has none, and no button.
+mod command_line_windows;

@@ -19,12 +19,16 @@ impl Engine {
     /// The note of a folder that is gone, as the window sets a note (`chat_ui/notes.rs`): a first line of two short sentences, what is and what
     /// to do, of which a narrow pane shows the first; and under `Details` which folder, and what became of what was said.
     fn removed_note(shown: &str, given: usize) -> String {
-        let sent = match given {
-            0 => "",
-            1 => " Your message was not sent: it is back in the field.",
-            _ => " Your messages were not sent: they are back in the field.",
+        let sent = if given == 0 {
+            String::new()
+        } else {
+            format!(" {}", tr_n!(given, "Your message was not sent: it is back in the field.", "Your messages were not sent: they are back in the field."))
         };
-        format!("The folder of this Thread is gone. Start a new Thread in the project to go on.\n{shown} is not there any more.{sent}")
+        format!(
+            "{}\n{}{sent}",
+            tr!("The folder of this Thread is gone. Start a new Thread in the project to go on."),
+            tr_f!("{shown} is not there any more.", shown = shown)
+        )
     }
 
     /// The note to the window, and to the screen of a Thread that is seen as a terminal, where it is one line.
@@ -57,6 +61,6 @@ impl Engine {
         ["enoent", "no such file or directory", "os error 2"]
             .iter()
             .any(|word| lower.contains(word))
-            .then(|| format!("the folder of this Thread is gone ({shown}): start a new Thread in the project to go on"))
+            .then(|| tr_f!("the folder of this Thread is gone ({shown}): start a new Thread in the project to go on", shown = shown))
     }
 }

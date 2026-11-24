@@ -176,23 +176,32 @@ pub(super) fn not_yet() -> Vec<Line> {
     NOT_YET.iter().map(|row| line(Mark::Off, row.what, row.says, None)).collect()
 }
 
+/// This program and the `cursio` that the PATH finds, as a person reads their places: the two facts of the line `cursio command`, which the Command line row of Settings tells too
+/// (`command_link::OnWindows`).
+#[cfg(windows)]
+pub(crate) fn command_facts() -> (String, Option<String>) {
+    use crate::os_paths::shown;
+    let exe = match std::env::current_exe() {
+        Ok(path) => shown(&path),
+        Err(error) => format!("(it cannot be told where: {})", crate::io_words::why(&error)),
+    };
+    (exe, crate::agents::find("cursio", &crate::agents::search_dirs()).map(|at| shown(&at)))
+}
+
 /// Finds out what Windows has to say. `found` is the list of agents that were found (by `os_exec::find_in`, which tries each name that a program
 /// has there); the file of each is looked up again here so that the line can name it.
 #[cfg(windows)]
 pub(super) fn gather(found: &[String]) -> Option<Facts> {
     use crate::os_paths::shown;
     let dirs = crate::agents::search_dirs();
-    let exe = match std::env::current_exe() {
-        Ok(path) => shown(&path),
-        Err(error) => format!("(it cannot be told where: {})", crate::io_words::why(&error)),
-    };
+    let (exe, on_path) = command_facts();
     let data = crate::config::data_dir();
     let shell = crate::pty::user_shell();
     // A shell that is named by a folder and a file is looked for; a bare name is the system's to find (`cmd.exe`, where it always is).
     let is_there = !crate::os_exec::has_separator(&shell) || std::path::Path::new(&shell).is_file();
     Some(Facts {
         exe,
-        on_path: crate::agents::find("cursio", &dirs).map(|at| shown(&at)),
+        on_path,
         data: (shown(&data), data.is_dir()),
         shell: Shell { program: shell, is_there },
         console: crate::os_conpty::probe(),

@@ -1171,10 +1171,13 @@ fn todo_text_of(entry: &Value) -> Option<String> {
     None
 }
 
+/// The to-dos of a list of items. An item with no words is left out and the others are shown: one empty row is no reason to hide a plan of nine. A list in which no item has words is no list.
 fn todos_from_array(items: &[Value]) -> Option<Vec<plan::Todo>> {
     let mut tasks = Vec::new();
     for item in items {
-        let content = todo_text_of(item)?;
+        let Some(content) = todo_text_of(item) else {
+            continue;
+        };
         let notes = match item.get("notes") {
             Some(Value::Array(arr)) => arr.iter().filter_map(Value::as_str).map(str::to_string).collect(),
             Some(Value::String(s)) if !s.trim().is_empty() => vec![s.trim().to_string()],
@@ -1627,6 +1630,8 @@ pub(super) fn todo_phases_of(update: &Value, title: &str) -> Option<Vec<plan::Ph
 }
 
 fn format_duration_ms(millis: u64) -> String {
+    // Seconds are told to a tenth, so a time that rounds up to sixty of them is the minute and not `60s`.
+    let millis = if (59_950..60_000).contains(&millis) { 60_000 } else { millis };
     if millis < 1_000 {
         format!("{millis}ms")
     } else if millis < 60_000 {

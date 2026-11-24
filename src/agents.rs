@@ -443,13 +443,10 @@ pub fn needs_over_acp(name: &str) -> Option<&'static str> {
     own(&format!("{name} (ACP)"))
 }
 
-/// The agents that are started as a chat unless the config says otherwise: omp and dsh speak ACP themselves, and are
-/// worked with as a conversation; their own screen is one switch away.
-const CHAT_FIRST: &[&str] = &["omp", "dsh"];
-
-/// Whether an agent is a chat unless it is told otherwise, which the settings say with `own_screen_agents`.
+/// Whether an agent is a chat unless it is told otherwise, which the settings say with `own_screen_agents`. The card of the agent says it (`VendorSpec::starts_as_thread`): omp and dsh
+/// speak ACP themselves, and are worked with as a conversation; their own screen is one switch away. A name that is no card's is a screen.
 pub fn starts_as_chat_unless_told(name: &str) -> bool {
-    CHAT_FIRST.iter().any(|first| first.eq_ignore_ascii_case(name))
+    crate::vendors::all().iter().map(|id| id.spec()).any(|card| card.starts_as_thread && card.display_name.eq_ignore_ascii_case(name))
 }
 
 /// Whether an agent is started as a chat: the config asks for it (`acp_agents`), or it is one of the agents that
@@ -1007,6 +1004,8 @@ mod own_names_tests;
 mod droid_rows_tests;
 #[cfg(test)]
 mod first_words_tests;
+#[cfg(test)]
+mod chat_cell_tests;
 
 #[cfg(test)]
 mod tests {

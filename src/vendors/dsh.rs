@@ -45,7 +45,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     binaries: &["dsh"],
     aliases: &[],
     default_acp_command: Some("dsh --profile acp"),
-    starts_as_thread: false,
+    starts_as_thread: true,
     requires_base_binary_on_path: false,
     initial_prompt_flag: None,
     config_env_var: None,
@@ -935,9 +935,10 @@ fn parse_dsh_usage(u: &Value) -> Option<(crate::sessions::Usage, u64)> {
     Some((crate::sessions::Usage { fresh, out, cached, wrote_5m, ..Default::default() }, cost_nanos))
 }
 
-/// The largest log, in bytes on disk, that the readers of a log for the window take: the picks of the Thread's model and level (`session_picks_dsh`), the head that names a
-/// session in the list (`dsh_head_info`) and the digest of what a session used (`sessions::digest_file_from`). A log is held whole to be decoded, so each looks at the file
-/// first and lets go of one over this, as of a log that cannot be decoded. What a log may decode to is `crate::acp::dsh_history::MOST_TEXT`, which every reader of a dsh log shares.
+/// The largest log, in bytes on disk, that the readers of a log take: the picks of the Thread's model and level (`session_picks_dsh`), the head that names a
+/// session in the list (`dsh_head_info`), the digest of what a session used (`sessions::digest_file_from`) and the replay of a session that is opened
+/// (`crate::acp::dsh_history::load_file`). A log is held whole to be decoded, so each looks at the file first and lets go of one over this, as of a log that cannot be decoded. What a
+/// log may decode to is `crate::acp::dsh_history::MOST_TEXT`, which every reader of a dsh log shares.
 pub const MOST_LOG: u64 = 32 << 20;
 
 /// Scans `sessions_dir` (`<dsh_home>/sessions`) for `dsh` sessions belonging to `roots`.

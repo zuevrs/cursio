@@ -35,7 +35,7 @@ pub(super) struct TextOnly {
 
 /// What a person is told of a picture that is left out for a model that reads text only: the words of `dialect::left_words`, for the model.
 fn left_words(name: &str) -> String {
-    format!("{name} was not sent: this model takes no pictures")
+    tr_f!("{name} was not sent: this model takes no pictures", name = name)
 }
 
 impl Engine {

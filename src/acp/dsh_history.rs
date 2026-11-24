@@ -69,10 +69,11 @@ pub fn load_from(sessions_dir: &Path, session_id: &str, cwd: &Path) -> Option<Hi
     load_file(&path, MAX_REPLAY_MESSAGES)
 }
 
-/// Reads and parses a single `dsh` session log file (`.jsonl.zstd`, `.jsonl.zst`, or `.jsonl`). A log whose text is over `MOST_TEXT` is let go of whole, as one that cannot be decoded
-/// is: the session opens with no replay, and not with the newest of five hundred messages out of a text that was held entire to find them.
+/// Reads and parses a single `dsh` session log file (`.jsonl.zstd`, `.jsonl.zst`, or `.jsonl`). A log whose file is over `vendors::dsh::MOST_LOG` bytes, the size that every other reader of
+/// a dsh log takes, is let go of unread, and one whose text is over `MOST_TEXT` is let go of whole: as one that cannot be decoded is, the session opens with no replay, and not with the
+/// newest of five hundred messages out of a file that was held entire to find them.
 pub fn load_file(path: &Path, max_messages: usize) -> Option<History> {
-    let bytes = std::fs::read(path).ok()?;
+    let bytes = crate::import::read_limited(path, crate::vendors::dsh::MOST_LOG).ok()?;
     let text = decode_bytes_within(&bytes, MOST_TEXT)?;
     parse_jsonl(&text, max_messages)
 }

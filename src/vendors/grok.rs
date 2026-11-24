@@ -254,8 +254,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     // run of a folder that Grok has not met asks, on its SCREEN, `Do you trust the contents of this directory?` with `Yes, proceed  y` and `No, quit  n` (SEEN, 1.0.89; the default is quit: Return on it ended the
     // program), and on a first run it comes AFTER the sign-in. Until it is answered the user's hooks are not read (`grok inspect --json`: `projectTrusted: false`, `hooks: []`), so a pane of a new folder shows no
     // `Working` and no `Done`. A Thread (`agent stdio`) is not asked. The answer is the PERSON's: Cursio sends no key for it, and the typing guard that holds a helper's message does not know this question
-    // (`grok_trust_screen_tests.rs`, `known_gap_...`). What the sentence below promises is true once the folder is trusted; a word for that in it is a visible change and the owner's to decide.
+    // (`grok_trust_screen_tests.rs`, `known_gap_...`). What the standard sentence promises is true once the folder is trusted, and the sentence below says so in a clause (`grok_gives_tests.rs`).
     first_screen: super::first_hour::FirstScreen {
+        gives: "Shows when it works, waits for you or asks, once its folder is trusted",
         signed_in: super::first_hour::SignedIn { vars: &["XAI_API_KEY"], ..super::first_hour::SignedIn::NOTHING },
         ..super::first_hour::FirstScreen::STANDARD
     },

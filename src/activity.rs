@@ -1167,7 +1167,9 @@ pub fn state_word(state: Option<AgentState>) -> &'static str {
 }
 
 /// A path cut in the middle to at most `most` characters, keeping the name of the file whole when it can be: `src/…/lexer.rs`. A path of Windows is cut
-/// between its folders as well, and the cut puts back the letter that the path has between its names (`C:\code\…\lexer.rs`).
+/// between its folders as well, and the cut puts back the letter that the path has between its names (`C:\code\…\lexer.rs`). The slash that an absolute
+/// path begins with (two of a share) is no folder and stays, for `Users/me` and `/Users/me` are two places: `/Users/…/lexer.rs`, and `/…/lexer.rs` where
+/// no folder fits beside it. Where the root and the name cannot both stand, the name does (`…/lexer.rs`).
 pub fn cut_path(path: &str, most: usize) -> String {
     if path.chars().count() <= most {
         return path.to_string();
@@ -1182,16 +1184,25 @@ pub fn cut_path(path: &str, most: usize) -> String {
     if name_len + 2 > most {
         return cut_middle(name, most);
     }
-    let room = most.saturating_sub(name_len + 3);
+    let below = folder.trim_start_matches(separators);
+    let root = &folder[..folder.len() - below.len()];
+    let root_len = root.chars().count();
+    let room = most.saturating_sub(name_len + 3 + root_len);
     let mut head = String::new();
-    for part in folder.split(separators) {
+    for part in below.split(separators) {
         let next = if head.is_empty() { part.to_string() } else { format!("{head}{slash}{part}") };
         if next.chars().count() > room {
             break;
         }
         head = next;
     }
-    if head.is_empty() { format!("\u{2026}{slash}{name}") } else { format!("{head}{slash}\u{2026}{slash}{name}") }
+    if !head.is_empty() {
+        format!("{root}{head}{slash}\u{2026}{slash}{name}")
+    } else if root_len + name_len + 2 <= most {
+        format!("{root}\u{2026}{slash}{name}")
+    } else {
+        format!("\u{2026}{slash}{name}")
+    }
 }
 
 /// The last part of a path, which a person calls the file.
@@ -1531,6 +1542,8 @@ mod windows_paths_tests;
 mod wire_tests;
 #[cfg(test)]
 mod windows_commands_tests;
+#[cfg(test)]
+mod leading_slash_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -30,7 +30,7 @@ fn it_is_started_as_its_own_screen_and_as_a_thread_by_the_command_its_page_gives
     assert_eq!(spec.aliases, &["hermes-agent"][..], "its `initialize` names it `hermes-agent`");
     assert_eq!(spec.default_acp_command, Some("hermes acp"), "its page: `hermes acp` serves the protocol on stdio");
     assert!(!spec.requires_base_binary_on_path, "`hermes acp` is the program itself and no adapter in front of it");
-    assert!(!spec.starts_as_thread, "it has a screen of its own that is worth a pane, so a new tab of it opens the screen");
+    assert!(!spec.starts_as_thread, "it has a screen of its own that is worth a pane, so its entry in the palette starts the screen (`agents::starts_as_chat_unless_told` reads the cell)");
     assert_eq!(spec.initial_prompt_flag, None, "no flag in its `--help` takes a first message and leaves the screen open: `-z PROMPT` is a one-shot that prints and ends");
     // Mended to the new fact (the real look at 0.23.2): `hermes --version` prints `Hermes Agent v0.23.2 (2026.9.24) · upstream 27ea115f`, so the card asks with the flag (`seen.rs` reads the line).
     // The pin said that no saved page tells how its program prints a version.

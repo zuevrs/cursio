@@ -388,6 +388,31 @@ pub enum Outside {
     Elsewhere,
 }
 
+/// How a Windows stands towards the command. Cursio makes no link there (`cursio doctor` says so in `doctor::windows`), so what a person can be told is where this program is and which
+/// `cursio`, if any, the PATH finds: the same two facts that `doctor::windows::Facts` has under the same names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OnWindows {
+    /// This program, written as a person reads a place (`%LOCALAPPDATA%\Programs\Cursio\cursio.exe`).
+    pub exe: String,
+    /// Where a `cursio` is on the PATH, if one is.
+    pub on_path: Option<String>,
+}
+
+impl OnWindows {
+    /// This computer, where it is a Windows: the two facts that `cursio doctor` tells, gathered the way it gathers them. Nothing on a Mac or a Linux.
+    pub fn here() -> Option<OnWindows> {
+        #[cfg(windows)]
+        {
+            let (exe, on_path) = crate::doctor::windows::command_facts();
+            Some(OnWindows { exe, on_path })
+        }
+        #[cfg(not(windows))]
+        {
+            None
+        }
+    }
+}
+
 /// Which of the three a running program is.
 pub fn outside_of(running: &Path) -> Outside {
     let parts: Vec<&OsStr> = running.components().map(Component::as_os_str).collect();
@@ -414,6 +439,18 @@ pub fn outside_words(kind: Outside, by_hand: Option<&str>) -> String {
         (Outside::Moved, _) => "macOS is running this Cursio from a temporary place, so it left the command alone: move it to Applications and it is linked when it starts there".to_string(),
         (Outside::Elsewhere, Some(command)) => format!("This copy is not in Applications, so Cursio left the command alone: a link to it would break when it moves. To link it yourself, run: {command}"),
         (Outside::Elsewhere, None) => "This copy is not in Applications, so Cursio left the command alone: a link to it would break when it moves".to_string(),
+    }
+}
+
+/// What the row says on a Windows: where the `cursio` of the PATH is, or that the PATH finds none and where this program is, as `cursio doctor` says of the same two facts (`doctor::windows`).
+/// Cursio makes no link there, so no line to run and nothing to press is offered.
+pub fn windows_words(on: &OnWindows) -> String {
+    match &on.on_path {
+        Some(at) => tr_f!("{at} is on your PATH: type cursio in any terminal", at = at),
+        None => tr_f!(
+            "No cursio is on your PATH, so a terminal outside Cursio finds nothing to type (a pane of Cursio has its folder first on its PATH, and finds it). Cursio makes no link on Windows yet: run {exe}, or add its folder to your PATH",
+            exe = on.exe
+        ),
     }
 }
 
@@ -533,3 +570,5 @@ pub mod first_run;
 mod pane_tests;
 #[cfg(test)]
 mod first_run_tests;
+#[cfg(test)]
+mod windows_words_tests;

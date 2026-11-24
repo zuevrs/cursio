@@ -28,6 +28,9 @@ mod windows_tests;
 // The version of an agent that npm put on Windows, read from the package that its shim names.
 #[cfg(test)]
 mod npm_shim_tests;
+// What the page says of the sessions of an agent that keeps no list that Cursio can read.
+#[cfg(test)]
+mod gemini_sessions_tests;
 
 /// The six things that are told of an agent, in the order they are told.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -464,6 +467,10 @@ fn sessions(card: &VendorSpec, found: &Found) -> Fact {
             Fact::attention(Kind::Sessions, format!("Its sessions cannot be read: {why}"), "Its folder of sessions is there and cannot be listed").with(Some(Fix::OpenFolder(folder.clone())))
         }
         (true, _, None) => Fact::new(Kind::Sessions, Grade::Unknown, "Not looked at"),
+        // Asked all the same, and answered `Method not found` (Gemini CLI, seen on a real 0.68.0): what is listed is what Cursio kept of the Threads that it began.
+        (false, true, _) if card.asked_sessions.is_some_and(|store| !store.lists_when_asked()) => {
+            Fact::new(Kind::Sessions, Grade::Ok, tr!("It keeps no list of its sessions that Cursio can read: Cursio shows the Threads it began"))
+        }
         (false, true, _) => Fact::new(Kind::Sessions, Grade::Ok, "It lists them when Cursio asks"),
         (false, false, _) => Fact::new(Kind::Sessions, Grade::Unknown, "Cursio does not read its sessions"),
     }

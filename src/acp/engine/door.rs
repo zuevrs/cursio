@@ -108,8 +108,9 @@ impl Engine {
         self.doorway.no_address_said = true;
         let name = card.map_or(self.who.as_str(), |card| card.display_name);
         self.skipped_mcp_notes.push(format!(
-            "{name} cannot use Cursio's question card, so where it needs an answer it asks in words.\n\
-             {name} does not take tools at an address, so Cursio cannot give it its tool that asks you with a card."
+            "{}\n{}",
+            tr_f!("{name} cannot use Cursio's question card, so where it needs an answer it asks in words.", name = name),
+            tr_f!("{name} does not take tools at an address, so Cursio cannot give it its tool that asks you with a card.", name = name)
         ));
     }
 
@@ -140,7 +141,7 @@ impl Engine {
         }
         self.doorway.unreached = Some(failure.said());
         self.servers_refused = true;
-        self.skipped_mcp_notes.push(format!("{} could not reach Cursio's tools, so this Thread has none", self.who));
+        self.skipped_mcp_notes.push(tr_f!("{who} could not reach Cursio's tools, so this Thread has none", who = self.who));
         true
     }
 
@@ -191,10 +192,12 @@ impl Engine {
         let others: Vec<&str> = self.opts.mcp_servers.iter().filter(|server| server.name != crate::mcp_setup::NAME).map(|server| server.name.as_str()).collect();
         let words = match others.as_slice() {
             [] => return,
-            names => format!(
-                "{} takes tools only at an address, so {} left out: only Cursio's own tools are given to it.",
-                self.who,
-                left_out_names(names)
+            names => tr_n!(
+                names.len(),
+                "{who} takes tools only at an address, so {names} is left out: only Cursio's own tools are given to it.",
+                "{who} takes tools only at an address, so {names} are left out: only Cursio's own tools are given to it.",
+                who = self.who,
+                names = left_out_names(names)
             ),
         };
         self.doorway.left_out_said = true;
@@ -204,9 +207,9 @@ impl Engine {
     /// The footer's word when the door could not be opened.
     pub(super) fn no_door_state(&self, why: &str) -> chat::Quiet {
         chat::Quiet {
-            word: "No tools".to_string(),
-            reason: format!("Cursio could not open an address to give its tools to {}: {why}.", self.who),
-            what_to_do: "Start a new Thread to try again.".to_string(),
+            word: tr!("No tools").to_string(),
+            reason: tr_f!("Cursio could not open an address to give its tools to {who}: {why}.", who = self.who, why = why),
+            what_to_do: tr!("Start a new Thread to try again.").to_string(),
             details: String::new(),
         }
     }
@@ -214,9 +217,9 @@ impl Engine {
     /// The footer's word when the agent refused the request that carried the door: what happened and what the agent said of it.
     pub(super) fn unreached_state(&self, said: &str) -> chat::Quiet {
         chat::Quiet {
-            word: "No tools".to_string(),
-            reason: format!("{} could not reach the address that Cursio opened for its tools, so this Thread has none.", self.who),
-            what_to_do: "Start a new Thread to try again.".to_string(),
+            word: tr!("No tools").to_string(),
+            reason: tr_f!("{who} could not reach the address that Cursio opened for its tools, so this Thread has none.", who = self.who),
+            what_to_do: tr!("Start a new Thread to try again.").to_string(),
             details: said.to_string(),
         }
     }
@@ -227,7 +230,7 @@ impl Engine {
             crate::config::ChatTools::None => "on",
             level => level.word(),
         };
-        format!("{} takes tools at an address: Cursio's tools ({level}) reach it at a private address of this Thread, on this computer only", self.who)
+        tr_f!("{who} takes tools at an address: Cursio's tools ({level}) reach it at a private address of this Thread, on this computer only", who = self.who, level = level)
     }
 
     /// What the footer says about the tools of the Thread, and under which word: `No tools` for an agent that takes none (or for a door that
@@ -246,11 +249,11 @@ impl Engine {
     }
 }
 
-/// `db`, `db and docs`, `db, docs and git`, with the verb that goes after them.
+/// `db`, `db and docs`, `db, docs and git`: the verb that goes after them is the sentence's, for it is one of two forms of it (`tr_n!`).
 fn left_out_names(names: &[&str]) -> String {
     match names {
-        [one] => format!("{one} is"),
-        [first @ .., last] => format!("{} and {last} are", first.join(", ")),
+        [one] => one.to_string(),
+        [first @ .., last] => tr_f!("{names} and {last}", names = first.join(", "), last = last),
         [] => String::new(),
     }
 }
@@ -375,9 +378,18 @@ mod tests {
 
     #[test]
     fn what_is_left_out_is_named_in_one_breath() {
-        assert_eq!(left_out_names(&["db"]), "db is");
-        assert_eq!(left_out_names(&["db", "docs"]), "db and docs are");
-        assert_eq!(left_out_names(&["db", "docs", "git"]), "db, docs and git are");
+        // Mended to the new fact (b3027): the verb that follows the names is one of the two forms of the sentence, so the helper says the names alone. The pin said `db is` and `db and docs are`.
+        assert_eq!(left_out_names(&["db"]), "db");
+        assert_eq!(left_out_names(&["db", "docs"]), "db and docs");
+        assert_eq!(left_out_names(&["db", "docs", "git"]), "db, docs and git");
+        // The sentence has the verb of the count.
+        let cursio = McpServerSpec { name: "cursio".into(), command: "/opt/cursio/cursio".into(), args: vec!["mcp".into(), "--panes".into()], env: Vec::new() };
+        let library = |name: &str| McpServerSpec { name: name.into(), command: "/opt/library/server".into(), args: Vec::new(), env: Vec::new() };
+        let mut engine = engine();
+        engine.opts.mcp_servers = vec![cursio, library("db"), library("docs")];
+        engine.doorway.by_door = true;
+        engine.door_servers();
+        assert_eq!(engine.skipped_mcp_notes, ["dsh takes tools only at an address, so db and docs are left out: only Cursio's own tools are given to it."]);
     }
 
     #[test]
