@@ -37,7 +37,8 @@ fn a_path_of_a_file_has_show_in_finder_and_a_web_address_has_preview_and_nothing
     assert!(matches!(&lines[0].what, LineDo::Link(LinkDo::Show(shown)) if *shown == file), "the line shows that very file");
 
     // A `file:` address of a file that is there names it as well: `ls --hyperlink` prints such a link.
-    let uri = format!("file://{}", file.display());
+    // The address as the engine writes it: a Windows path is `file:///C:/...`, which `file://C:\...` is not.
+    let uri = crate::testkit::file_address(&file);
     let lines = link_lines(&link(&uri, None));
     assert_eq!(keys_of(&lines), ["link-show"]);
     assert!(matches!(&lines[0].what, LineDo::Link(LinkDo::Show(shown)) if *shown == file));
