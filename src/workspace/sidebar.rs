@@ -166,6 +166,8 @@ pub(super) enum TabDo {
     TurnIntoProject,
     /// Put the whole tab into the tab in front (`tab_merge.rs`, b3319): a line every tab has but the one in front.
     MergeIntoFront,
+    /// Take the agent of the tab out into a window of its own (`agent_window.rs`): a line only a tab whose pane in front is an agent that runs here has.
+    MoveToWindow,
 }
 
 /// What the window keeps of the sidebar.
@@ -422,6 +424,7 @@ fn tab_menu_icon(what: TabDo) -> &'static str {
         TabDo::Beside | TabDo::MergeIntoFront => assets::SPLIT_RIGHT,
         TabDo::MoveBack => assets::ARROW_LEFT,
         TabDo::MoveForward => assets::ARROW_RIGHT,
+        TabDo::MoveToWindow => assets::MAXIMIZE,
     }
 }
 
@@ -580,6 +583,16 @@ pub(super) fn with_merge_line(mut lines: Vec<(&'static str, &'static str, TabDo,
     if can {
         let at = lines.iter().position(|(_, _, what, _)| *what == TabDo::MoveForward).map_or(lines.len(), |at| at + 1);
         lines.insert(at, (tr!("Move into current tab"), "into-front", TabDo::MergeIntoFront, true));
+    }
+    lines
+}
+
+/// The line of the menu of a tab that takes its agent out into a window of its own (`can`: the pane in front of the tab is an agent that runs in this window): after the lines that say where the
+/// tab stands, with the line that puts it into the tab in front, and before the lines that close it (`agent_window.rs`).
+pub(super) fn with_window_line(mut lines: Vec<(&'static str, &'static str, TabDo, bool)>, can: bool) -> Vec<(&'static str, &'static str, TabDo, bool)> {
+    if can {
+        let at = lines.iter().position(|(_, _, what, _)| *what == TabDo::MergeIntoFront).or_else(|| lines.iter().position(|(_, _, what, _)| *what == TabDo::MoveForward)).map_or(lines.len(), |at| at + 1);
+        lines.insert(at, (tr!("Move to window"), "move-to-window", TabDo::MoveToWindow, true));
     }
     lines
 }
@@ -2778,6 +2791,7 @@ impl Workspace {
         let by_list = self.listed_tabs(window, cx).is_some();
         let (back, forward) = self.tab_can_move(ix, by_list, cx);
         let items = with_merge_line(tab_menu_lines(items, by_list, back, forward), self.can_merge_into_front(ix));
+        let items = with_window_line(items, self.can_move_to_window(self.tabs[ix].focused, cx));
         // The colour of the tab is the mark of the pane in front of it: what is chosen now, and the line that the row of colours follows.
         let tint = self.panes.get(&tab_now.focused).and_then(|pane| pane.mark.tint);
         let colour_after = if items.iter().any(|(_, _, what, _)| *what == TabDo::Hook) { TabDo::Hook } else { TabDo::Mark };
@@ -3238,6 +3252,10 @@ impl Workspace {
             TabDo::MoveForward => self.move_tab_by(ix, 1, window, cx),
             TabDo::TurnIntoProject => self.turn_into_project(tab, cx),
             TabDo::MergeIntoFront => self.merge_tab_into_front(tab, window, cx),
+            TabDo::MoveToWindow => {
+                let pane = self.tabs[ix].focused;
+                self.move_pane_to_window(pane, window, cx);
+            }
         }
         cx.notify();
     }

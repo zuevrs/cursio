@@ -303,3 +303,6 @@ Across it goes green to red, and up it blue to yellow; the lightness is the bar'
 Drag one onto another to swap them	Перетащите один на другой, чтобы поменять их местами
 not sent: the agent is not running, so a / command cannot run; resume the Thread first, then type it again	не отправлено: агент не запущен, поэтому команда с / не выполнится; сначала возобновите Thread, потом введите её снова
 Animation is currently disabled	Анимация сейчас отключена
+Move to window	Переместить в окно
+Cursio could not open a window for this agent	Cursio не смог открыть окно для этого агента
+Only an agent can be taken out into a window of its own	В отдельное окно можно вынести только агента

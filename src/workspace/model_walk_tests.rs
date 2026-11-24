@@ -179,6 +179,7 @@ const A_COLUMN_BESIDE_A_FILE: &str = "puts a column beside the lines of the file
 const THE_LINK_OF_A_FILE: &str = "puts the link to the file that is looked at on the clipboard, from what git says of the remote: the walk opens no file and has no remote";
 const THE_SAME_PANEL: &str = "opens the Sessions panel that the walk's `Sessions` opens, with the fold of its archived sessions open: the fold is the panel's own memory and its list reads the person's disk, no part of the model";
 const NEEDS_TWO_AGENTS: &str = "needs two tabs that have an agent in them; the panes of the walk are stand-ins that run none, so the command would only do nothing";
+const A_WINDOW_OF_ITS_OWN: &str = "takes the agent in front out into a second window, which the walk's one window does not have, and needs an agent that runs, which its stand-in panes are not";
 const A_GLANCE: &str = "shows what the window keeps away at rest for a few seconds, and a clock and a timer of the window's own end it: the walk's window hides nothing at the top, and a drawing that comes and goes is no part of the model";
 
 /// Every command, and whether the walk draws it. No `_` arm: a new `Command` is placed here before it compiles.
@@ -333,6 +334,8 @@ fn part_of(command: Command) -> Part {
         ArchiveSession | UnarchiveSession => Part::Out(NEEDS_A_SESSION),
         // The key and the line of the palette that let the update that waits go on once no agent is at work (b3538).
         InstallUpdateWhenIdle => Part::Out(NEEDS_AN_UPDATE),
+        // The line of an agent's row and of the palette that take the agent in front out into a window of its own.
+        MoveToWindow => Part::Out(A_WINDOW_OF_ITS_OWN),
         OpenFolder => Part::Out(A_DIALOG),
         ImportThread | ExportThread | ExportThreadMarkdown => Part::Out(A_FILE_DIALOG),
         NewManager => Part::Out(A_NEW_MANAGER),

@@ -1532,6 +1532,9 @@ pub(crate) mod agent_window;
 mod agent_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod agent_window_move_tests;
+// The ways in to that window: the palette's command and the line of an agent's row, of its pane's head and of its tab.
+#[cfg(all(test, feature = "offscreen"))]
+mod agent_window_door_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -2390,6 +2393,8 @@ enum PaneDo {
     Rename,
     /// The pane's terminal is made new: the screen and the lines above it, the modes and the scrolling region (`pane_reset.rs`); a line of the menu of a Terminal.
     Reset,
+    /// The agent of the pane is taken out of the window into a window of its own (`agent_window.rs`): a line of the head's menu of an agent.
+    MoveToWindow,
 }
 
 /// An agent that something can be put on the line of: where it is, and how it looks.
@@ -2819,10 +2824,8 @@ pub struct Workspace {
     zen: Option<zen::Zen>,
     /// In the window that holds one agent that came out of another: the window it came from, to give the agent back to and to ask for what only that window does
     /// (`agent_window.rs`). None in every other window.
-    #[cfg(test)]
     agent: Option<agent_window::Home>,
     /// The agents of this window that are in windows of their own, each with the place its tab had (`agent_window.rs`): the layout file saves them as the tabs they were.
-    #[cfg(test)]
     moved: Vec<agent_window::Seat>,
 }
 

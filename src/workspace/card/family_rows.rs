@@ -50,6 +50,8 @@ enum FamilyDo {
     End,
     /// When this helper wakes the pane that started it (`Session::set_wake_mode`).
     Wake(crate::wire::WakeMode),
+    /// The agent of the row is taken out into a window of its own (`workspace/agent_window.rs`).
+    MoveToWindow,
 }
 
 /// The words of that: none for the usual.
@@ -660,6 +662,10 @@ impl Workspace {
             Some(super::read_marks::Mark::Unread) => lines.push((tr!("Mark as unread").to_string(), "mark-unread", FamilyDo::MarkUnread)),
             None => {}
         }
+        // Into a window of its own: the line of every agent's row, where the agent runs in this window.
+        if self.can_move_to_window(pane, cx) {
+            lines.push((tr!("Move to window").to_string(), "move-to-window", FamilyDo::MoveToWindow));
+        }
         // How its Manager is told of it: only for a helper, and only where the server can keep the word.
         let wake_now = self.session.wake_mode_of(pane);
         let says_wake = begun_by.is_some() && self.session.serves(crate::wire::READS_WAKE_MODE);
@@ -722,6 +728,9 @@ impl Workspace {
             FamilyDo::MarkUnread => self.mark_pane_unread(pane, cx),
             FamilyDo::Wake(mode) => {
                 self.session.set_wake_mode(pane, mode);
+            }
+            FamilyDo::MoveToWindow => {
+                self.move_pane_to_window(pane, window, cx);
             }
             // The server ends the pane and every pane that descends from it, the children first; each one is taken out of its tab here.
             FamilyDo::End => {

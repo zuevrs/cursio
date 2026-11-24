@@ -718,6 +718,11 @@ pub enum Command {
     /// The same list from its other end (Cursor's `Ctrl+Shift+Tab`, b3648): the open tabs by when they were in front with the one that has been out of front the longest lit, so that a key held
     /// over it goes UP the list, to the tabs that were in front more lately. It is listed with two tabs or more and has no key of its own (`recent-tabs-oldest`).
     RecentTabsOldest,
+    /// The agent that has the keyboard, a Thread or an agent's own screen, is taken out of the window into a window of its own and shown there alone (`workspace/agent_window.rs`): it
+    /// MOVES, so the session is in one place at a time, and closing that window gives the agent back as a tab where its tab stood. The line `Move to window` of an agent's row in the
+    /// Sessions list and in the list of the tabs does the same for its row. It is listed over an agent that runs in this window (not over a plain shell, a Browser, or an agent that is
+    /// in a window of its own already) and has no key of its own.
+    MoveToWindow,
 }
 
 impl Command {
@@ -976,6 +981,7 @@ impl Command {
         Command::ShowKeyboardShortcuts,
         Command::RecentTabs,
         Command::RecentTabsOldest,
+        Command::MoveToWindow,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1238,6 +1244,7 @@ impl Command {
             Command::ShowKeyboardShortcuts => tr_const!("Show keyboard shortcuts"),
             Command::RecentTabs => tr_const!("Recently used tabs, newest first"),
             Command::RecentTabsOldest => tr_const!("Recently used tabs, oldest first"),
+            Command::MoveToWindow => tr_const!("Move to window"),
         }
     }
 
@@ -1544,6 +1551,7 @@ impl Command {
             | Command::ChangeSoundVolume
             | Command::ChangeNoticePosition
             | Command::ChangeFontStyle
+            | Command::MoveToWindow
             | Command::RestartShell => return None,
             Command::ToggleFullScreen => "toggle-full-screen",
             Command::ZenMode => "zen-mode",
@@ -1953,6 +1961,7 @@ impl Command {
             Command::ShowKeyboardShortcuts => tr_const!("keyboard shortcuts shortcut keys key bindings keybindings chords hotkeys cheat sheet help reference list all show"),
             Command::RecentTabs => tr_const!("recent recently used tabs switch switcher mru newest latest last previous walk cycle jump ctrl tab hold"),
             Command::RecentTabsOldest => tr_const!("recent recently used tabs switch switcher mru oldest least earliest first back walk cycle jump ctrl shift tab hold"),
+            Command::MoveToWindow => tr_const!("move window agent thread session separate own another second new detach pop out open screen monitor display"),
         }
     }
 }

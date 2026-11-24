@@ -3209,3 +3209,7 @@ mod session_marks_home_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_group_name_tests.rs"]
 mod session_group_name_tests;
+// The line `Move to window` of the menu that a running row opens takes its agent out into a window of its own (`agent_window.rs`).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "family_window_tests.rs"]
+mod family_window_tests;

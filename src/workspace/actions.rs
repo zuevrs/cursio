@@ -354,6 +354,8 @@ impl Workspace {
             Command::GoToDirectory => self.open_folders_to_go_to(window, cx),
             Command::FilesFill => self.toggle_files_fill(window, cx),
             Command::CopyThreadLink => self.copy_thread_link(cx),
+            // The agent in front goes out into a window of its own (`agent_window.rs`).
+            Command::MoveToWindow => self.move_front_to_window(window, cx),
             Command::GoToRecentDirectory => self.open_recent_directories(window, cx),
             Command::ShowKeyboardShortcuts => self.open_key_help(window, cx),
             Command::SaveSelectionAsPrompt => self.save_selection_as_prompt(window, cx),

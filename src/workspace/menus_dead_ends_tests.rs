@@ -69,6 +69,7 @@ fn the_menu_of_a_thread_has_no_select_all() {
             new_float: None,
             tabs: lines(&["move-1"]),
             break_out: Some(line("break-out")),
+            window: None,
             head,
             carry: if shows_chat { lines(&["fork"]) } else { Vec::new() },
             managers: lines(&["manager-make"]),

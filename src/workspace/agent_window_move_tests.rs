@@ -37,7 +37,7 @@ fn give_a_thread(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &E
 }
 
 /// The first window with three tabs, a screen, a Thread (pane 2, session `session-two`) and a screen, and the Thread's tab in front.
-fn three_tabs(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
+pub(super) fn three_tabs(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
     let (guard, handle, first) = a_first_window(cx);
     give_a_tab(cx, handle, &first, 1);
     give_a_thread(cx, handle, &first, 2, a_session("session-two"));
@@ -47,14 +47,14 @@ fn three_tabs(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowH
 }
 
 /// Asks the first window to take the agent in pane `id` out, and says what it answered.
-fn move_it(cx: &mut TestAppContext, handle: AnyWindowHandle, first: &Entity<Workspace>, id: PaneId) -> bool {
+pub(super) fn move_it(cx: &mut TestAppContext, handle: AnyWindowHandle, first: &Entity<Workspace>, id: PaneId) -> bool {
     let moved = handle.update(cx, |_, window, cx| first.update(cx, |ws, cx| ws.move_pane_to_window(id, window, cx))).expect("the first window is open");
     cx.run_until_parked();
     moved
 }
 
 /// The window that holds the agent of pane `id` after it was taken out, and its workspace.
-fn seat_of(cx: &mut TestAppContext, first: &Entity<Workspace>, id: PaneId) -> (AnyWindowHandle, Entity<Workspace>) {
+pub(super) fn seat_of(cx: &mut TestAppContext, first: &Entity<Workspace>, id: PaneId) -> (AnyWindowHandle, Entity<Workspace>) {
     cx.update(|cx| {
         let seat = first.read(cx).moved.iter().find(|seat| seat.pane == id).expect("the agent is out in a window");
         (seat.window, seat.workspace.upgrade().expect("its window is open"))
@@ -71,7 +71,7 @@ fn field_of(cx: &mut TestAppContext, workspace: &Entity<Workspace>, id: PaneId) 
 }
 
 /// The panes of the tabs of a window, in the order of the tabs.
-fn tab_panes(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Vec<Vec<PaneId>> {
+pub(super) fn tab_panes(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Vec<Vec<PaneId>> {
     cx.update(|cx| workspace.read(cx).tabs.iter().map(|tab| tab.root.leaves()).collect())
 }
 
