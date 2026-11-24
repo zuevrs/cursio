@@ -211,11 +211,16 @@ impl Workspace {
     /// that has a line of its own in the card already (its pane is one of `listed`: the card lists the panes of a tab that has more
     /// than one) is not said twice. A Thread's pane gives what its engine lists (`thread_programs`), the same programs its tray, its menu and the card of
     /// its pane say; any other pane gives the rows of the window's sample.
+    #[cfg(test)]
     pub(super) fn tab_proc_rows(&self, ix: usize, listed: &[PaneId], cx: &gpui_kit::App) -> Vec<(PaneId, ProcRow)> {
+        self.tab_proc_rows_of(ix, None, listed, cx)
+    }
+
+    /// The same for the card of one pane of the tab (`only`): what runs in that pane.
+    pub(super) fn tab_proc_rows_of(&self, ix: usize, only: Option<PaneId>, listed: &[PaneId], cx: &gpui_kit::App) -> Vec<(PaneId, ProcRow)> {
         let Some(tab) = self.tabs.get(ix) else { return Vec::new() };
         let home = crate::procinfo::home().map(|home| home.display().to_string());
-        self.float
-            .panes(tab)
+        only.map_or_else(|| self.float.panes(tab), |only| vec![only])
             .into_iter()
             .flat_map(|pane| match self.thread_programs(pane, cx) {
                 Some(programs) => programs.iter().map(|left| (pane, ProcRow::of_left(left, home.as_deref()))).collect::<Vec<_>>(),

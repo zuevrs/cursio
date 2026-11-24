@@ -339,11 +339,17 @@ impl Workspace {
     /// The panes that the card of the tab at `ix` lists, as `facts::programs` takes them: the panes of the tab in the order they lie,
     /// and after them every pane that those began (`cursio agent start`), which stands in a tab of its own. `agents` is how every
     /// agent stands: the caller has it, and it costs a look at all of them.
+    #[cfg(test)]
     pub(super) fn program_lines(&self, ix: usize, agents: &[rail::Agent], cx: &gpui_kit::App) -> Vec<facts::PaneLine<Mark>> {
+        self.program_lines_of(ix, None, agents, cx)
+    }
+
+    /// The same for the card of one pane of the tab (`only`): that pane, and after it every pane that it began.
+    fn program_lines_of(&self, ix: usize, only: Option<PaneId>, agents: &[rail::Agent], cx: &gpui_kit::App) -> Vec<facts::PaneLine<Mark>> {
         let Some(tab) = self.tabs.get(ix) else {
             return Vec::new();
         };
-        let own = self.float.panes(tab);
+        let own = only.map_or_else(|| self.float.panes(tab), |only| vec![only]);
         let mut ids = own.clone();
         for head in &own {
             // The session lists what a pane began by who began what, which is not the order they were begun in: a list that a person
@@ -410,11 +416,19 @@ impl Workspace {
 
     /// What the tab at `ix` says of itself: from its pane in front, and then its other panes.
     pub(super) fn tab_facts(&self, ix: usize, cx: &gpui_kit::App) -> Facts {
+        self.tab_facts_of(ix, None, cx)
+    }
+
+    /// The same for the card of one pane of the tab (`only`): what that pane says of itself and nothing of its neighbours.
+    fn tab_facts_of(&self, ix: usize, only: Option<PaneId>, cx: &gpui_kit::App) -> Facts {
         let Some(tab) = self.tabs.get(ix) else {
             return Facts::default();
         };
         let mut ids = vec![tab.focused];
         ids.extend(self.float.panes(tab).into_iter().filter(|id| *id != tab.focused));
+        if let Some(only) = only {
+            ids = vec![only];
+        }
         let mut found = Facts::default();
         let mut ports = Vec::new();
         for id in ids {
@@ -1094,14 +1108,19 @@ impl Workspace {
     /// its own, and asks, speaks for the tab: the line says its question in the colour of waiting, and the buttons go to it. None when
     /// the tab is gone.
     fn card_state(&self, id: u64, cx: &gpui_kit::App) -> Option<CardState> {
+        self.card_state_of(id, None, cx)
+    }
+
+    /// The same for the card of one pane of the tab (`only`): how that pane stands, the programs it lists and what runs in it.
+    fn card_state_of(&self, id: u64, only: Option<PaneId>, cx: &gpui_kit::App) -> Option<CardState> {
         let (ix, tab) = self.tabs.iter().enumerate().find(|(_, tab)| tab.id == id)?;
         let agents = self.agents(cx);
-        let own = self.float.panes(tab);
+        let own = only.map_or_else(|| self.float.panes(tab), |only| vec![only]);
         let badges = self.badges(&own, &agents);
         let agent_of = |pane: PaneId| agents.iter().find(|agent| agent.key == (self.machine.clone(), pane));
         // The pane that speaks for the tab is the one the sidebar picks: what asks, then what failed, then what is done, then what works.
         let lead = badges.iter().min_by_key(|badge| (badge.look.urgency(), agent_of(badge.pane).is_none(), badge.pane != tab.focused))?;
-        let lines = self.program_lines(ix, &agents, cx);
+        let lines = self.program_lines_of(ix, only, &agents, cx);
         // A pane that one of the tab's began asks: the question is its, and so are the line and the button, also when the pane that began
         // it waits as well. The server makes a pane wait whose helper asks (and the pane is not at work), saying the helper's question in
         // its own words: it is the same question, and it is answered where it is asked.
@@ -1123,7 +1142,10 @@ impl Workspace {
             None if reason == Some(crate::reason::Reason::Password) => (crate::reason::told(look.word(), reason, 160), None),
             None => (String::new(), None),
         };
-        let step = self.tab_steps(spoken_in).pop().map(|(_, step)| step);
+        let step = match only {
+            Some(_) => self.facts.steps.get(&speaker).and_then(|steps| steps.list().last().map(|(_, text)| text.to_string())),
+            None => self.tab_steps(spoken_in).pop().map(|(_, step)| step),
+        };
         // What asks is not the tab's own pane: the line says whose it is, after the question.
         let line = facts::state_line(look.state(), &said, step.as_deref(), held).map(|(text, tone)| match asking {
             Some((line, _)) => (format!("{text} \u{b7} {}", facts::called(line)), tone),
@@ -1136,10 +1158,10 @@ impl Workspace {
             .map(|row| Listed { row: row.clone(), link: self.tab_of_pane(row.pane).is_some() })
             .collect();
         let listed: Vec<PaneId> = programs.iter().map(|listed| listed.row.pane).collect();
-        let procs = self.tab_proc_rows(ix, &listed, cx);
+        let procs = self.tab_proc_rows_of(ix, only, &listed, cx);
         // A password is given in the pane, to the program that reads it, and never to a button of a card: no Answer for it.
         let asks = look == rail::Look::Waiting && reason != Some(crate::reason::Reason::Password);
-        let entries = self.pane_entries(ix, &lines, &badges, cx);
+        let entries = if only.is_some() { Vec::new() } else { self.pane_entries(ix, &lines, &badges, cx) };
         // The head wears the mark of the agent that speaks for the tab (the tab's own pane, not the helper that asks), where there is one.
         let mark = agent_of(lead.pane).and_then(|_| lines.iter().find(|line| line.pane == lead.pane)).map(|line| line.mark.clone());
         let status = mark::Status::of(look, false);
@@ -1180,16 +1202,29 @@ impl Workspace {
         hint: Option<String>,
         cx: &Context<Self>,
     ) -> Option<impl Fn(&mut Window, &mut gpui_kit::App) -> gpui_kit::AnyView + 'static + use<>> {
-        let found = self.tab_facts(ix, cx);
-        let inactive = ix != self.active && !self.tabs.get(ix).is_some_and(|tab| tab.pinned);
+        self.facts_card_of(ix, None, label, hint, cx)
+    }
+
+    /// The card of one pane of the tab at `ix` (`only`), or of the whole tab: the card is the same, and for one pane it has that pane's rows alone. A pane that has nothing to say
+    /// of itself has none, as the tab in front has none (it is not told by its being in front, nor by its neighbours).
+    pub(super) fn facts_card_of(
+        &self,
+        ix: usize,
+        only: Option<PaneId>,
+        label: String,
+        hint: Option<String>,
+        cx: &Context<Self>,
+    ) -> Option<impl Fn(&mut Window, &mut gpui_kit::App) -> gpui_kit::AnyView + 'static + use<>> {
+        let found = self.tab_facts_of(ix, only, cx);
+        let inactive = only.is_none() && ix != self.active && !self.tabs.get(ix).is_some_and(|tab| tab.pinned);
         // A tab of two panes or more is a stack, and its card is the list of its panes whatever the panes say.
-        let a_stack = self.tabs.get(ix).is_some_and(|tab| self.float.panes(tab).len() >= 2);
+        let a_stack = only.is_none() && self.tabs.get(ix).is_some_and(|tab| self.float.panes(tab).len() >= 2);
         // The tab in front says nothing of itself when it has no facts, unless it has programs to list, or something runs in it.
         if found.is_empty()
             && !inactive
             && !a_stack
-            && facts::programs(&self.program_lines(ix, &self.agents(cx), cx)).is_empty()
-            && self.tab_proc_rows(ix, &[], cx).is_empty()
+            && facts::programs(&self.program_lines_of(ix, only, &self.agents(cx), cx)).is_empty()
+            && self.tab_proc_rows_of(ix, only, &[], cx).is_empty()
         {
             return None;
         }
@@ -1201,6 +1236,10 @@ impl Workspace {
             .get(ix)
             .map(|tab| {
                 let picture = Rect::new(0.0, 0.0, HOVER_THUMB_W, HOVER_THUMB_H);
+                // One pane has the whole picture to itself.
+                if let Some(pane) = only.and_then(|only| self.panes.get(&only)) {
+                    return vec![(picture, pane.terminal.downgrade(), pane.shows_chat())];
+                }
                 // The panes of the split, and over them the floats, each in its corner (`build81`).
                 tab.root
                     .layout_zoomed(picture, 1.0, tab.zoomed)
@@ -1218,7 +1257,7 @@ impl Workspace {
         let label = SharedString::from(label);
         Some(move |_: &mut Window, cx: &mut gpui_kit::App| {
             let mut found = found.clone();
-            let state = workspace.read_with(&*cx, |this, cx| this.card_state(id, cx)).ok().flatten();
+            let state = workspace.read_with(&*cx, |this, cx| this.card_state_of(id, only, cx)).ok().flatten();
             let (asks, answer, more) = state.as_ref().map_or((false, None, 0), |state| (state.asks, state.answer, state.more));
             let (head_mark, head_status) = state.as_ref().map_or((None, None), |state| (state.mark.clone(), state.status));
             // The card of panes has a row for each pane and says in them what the list of programs and the rows of what runs say, so those are not drawn.

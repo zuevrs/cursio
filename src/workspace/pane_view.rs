@@ -2303,9 +2303,15 @@ impl Workspace {
         // Round at all four corners, or on a sheet only at the corners that are the sheet's (`sheet_look`).
         let shape = self.card_shape(id);
         let head_focus = self.card_stop_handle(&format!("pane-head-{id}"), cx);
+        // What the pane says of itself is on a card that comes when its head is rested on (what a child of the head has a tip of, the tile, the name and the buttons, says that instead),
+        // and stays for a link to be clicked: the card of its tab, for this pane alone (`pane_card`). Never while the pane's menu is open.
+        let card = (!menu_open).then(|| self.pane_card(id, cx)).flatten();
         let header = probe::named(
             controls::key_stop(
-                header.when(head_keeps_card && in_row.is_none(), |header| header.rounded_tl(px(shape.radii.top_left)).rounded_tr(px(shape.radii.top_right)).bg(theme.card)).id(("pane-head", id)),
+                    header
+                        .when(head_keeps_card && in_row.is_none(), |header| header.rounded_tl(px(shape.radii.top_left)).rounded_tr(px(shape.radii.top_right)).bg(theme.card))
+                        .id(("pane-head", id))
+                        .when_some(card, |head, card| head.hoverable_tooltip(card)),
                 &head_focus,
                 SharedString::from(format!("pane-head-{id}")),
                 &theme,

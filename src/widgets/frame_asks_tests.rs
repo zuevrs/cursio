@@ -567,6 +567,24 @@ const ROWS: &[Row] = &[
         rate: Rate::Refresh,
         reason: "`landing_frame` asks only while a landing is on its way (it waits at most 0.4 s for the strip to say where the chip stands), never with a stepped clock or where motion is not wanted; a window with no landing asks nothing",
     },
+    // A NEW row (b3321, added where the pack met the whole suite: its own lane step does not run this lint): the tab that a carried pane rests on blinks twice before it opens.
+    Row {
+        file: "src/workspace/spring_load.rs",
+        calls: 1,
+        what: "the tab that a carried pane has rested on for a third of a second blinks twice (about 0.3 s) and then comes in front",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "`Spring::blinking` is true only from the start of the blink until the pane leaves the tab, is let go or the tab opens, and the call is not made with a stepped clock or where motion is not wanted; a pane that is not carried, or has not rested, asks nothing",
+    },
+    // A NEW row (b3334, the same): a burst of changes of a tab's title is held back and the first real title of a tab fades in.
+    Row {
+        file: "src/workspace/title_hold.rs",
+        calls: 1,
+        what: "a title of a tab that changes in a burst waits (a burst is never held over eight tenths of a second) and the first real title of a tab fades in over a third of a second",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "`Holds::busy` is true only while a title waits or the first real one is still coming in, and both end by themselves in under a second; tabs whose titles stand ask nothing",
+    },
 ];
 
 /// The calls in the text of a file. A comment may name a call (the doc of `widgets/shimmer.rs` does); only a line of code asks.

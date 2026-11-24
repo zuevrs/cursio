@@ -168,6 +168,8 @@ impl Workspace {
             bar_away: Default::default(),
             chip_width: Rc::default(),
             strip_moves: Rc::default(),
+            spring: Default::default(),
+            title_holds: Default::default(),
             files: {
                 let (sessions, files) = files_panel::docks_saved(&state);
                 FilesPanel {
