@@ -54,14 +54,31 @@ fn the_lock_stands_in_the_right_padding_of_the_pane_in_front_under_its_head_and_
     redraw(cx, handle);
     let lock = lock_box(cx, handle).expect("secure input is on and pane 91 is in front: the lock is drawn");
     let head = head_of(cx, handle, 91);
-    assert_eq!((lock[2], lock[3]), (12.0, 12.0), "twelve points square: {lock:?}");
     assert!((lock[1] - (head[1] + head[3] + 8.0)).abs() <= 1.0, "eight points under the head: {lock:?} under {head:?}");
-    // The pane's body keeps 12 points at each side of the program's screen: the lock fills the right one and never reaches the screen.
+    // The pane's body keeps room at each side of the program's screen: the lock stands in the right one (what it keeps from the screen is the next test's).
     assert!((lock[0] + lock[2] - (head[0] + head[2])).abs() <= 1.0, "it reaches the pane's right edge: {lock:?} in {head:?}");
-    assert!(lock[0] >= head[0] + head[2] - 12.0 - 0.5, "and stays inside the 12 points of padding: {lock:?} in {head:?}");
     workspace.update(cx, |ws, cx| ws.set_secure_input(false, cx));
     redraw(cx, handle);
     assert_eq!(lock_box(cx, handle), None, "secure input went: so did the lock");
+}
+
+#[gpui_kit::test]
+fn the_lock_stays_inside_the_room_that_the_pane_leaves_at_its_right_edge_whatever_that_room_is(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = lock_window(cx, &[91, 92], 860.0);
+    workspace.update(cx, |ws, cx| ws.set_secure_input(true, cx));
+    // The usual room, one as wide as the lock's picture, a wider one and a narrower one: the room is what the file says, and the lock is held to it, not to a number that was once the usual.
+    for asked in [None, Some(12.0), Some(24.0), Some(6.0)] {
+        workspace.update(cx, |ws, cx| {
+            ws.config.terminal.padding_x = asked;
+            cx.notify();
+        });
+        redraw(cx, handle);
+        let room = workspace.read_with(cx, |ws, _| ws.config.terminal.room_x());
+        let lock = lock_box(cx, handle).expect("secure input is on and pane 91 is in front: the lock is drawn");
+        let head = head_of(cx, handle, 91);
+        assert!(lock[0] >= head[0] + head[2] - room - 0.5, "{room} points of room: the lock's inner edge is inside it, off the screen of the first row: {lock:?} in {head:?}");
+        assert!(lock[0] + lock[2] <= head[0] + head[2] + 0.5, "and its outer edge is not beyond the pane's: {lock:?} in {head:?}");
+    }
 }
 
 #[gpui_kit::test]
