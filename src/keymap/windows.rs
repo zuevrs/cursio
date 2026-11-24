@@ -177,6 +177,8 @@ pub static ENTRIES: &[Entry] = &[
     keys("open-settings", &[at(WORKSPACE, &["ctrl-,"]), at("Settings", &["ctrl-,"])]),
     // The Mac's second command on the comma takes Alt with Shift (rule 2): Control with Shift on the comma is Move tab left's.
     keys("open-diagnostics", &[at(WORKSPACE, &["alt-shift-,"]), at("Settings", &["alt-shift-,"])]),
+    // The same chord as on the Mac: nothing else of the table has it, and a PC has no system key on it.
+    keys("show-keyboard-shortcuts", &[at(ANY, &["ctrl-shift-/"])]),
     keys("find", &[at(WORKSPACE, &["ctrl-shift-f"])]),
     keys("find-next", &[at(WORKSPACE, &["ctrl-shift-g"])]),
     keys("find-previous", &[at(WORKSPACE, &["alt-shift-g"])]),

@@ -1,0 +1,74 @@
+//! The settings that are a choice from a few values, as palette commands: `Change Terminal font weight...` and `Change sound volume...` each open a page of the values, the one
+//! in use ticked, and a pick writes what the control of that setting on its page of Settings writes (`WorkspaceEvent::Setting`), so the file, a Settings page that is open and the
+//! panes follow as they do for a press there. A setting that gains a list is a row of `values_of` and a command of the palette that says so (`Command::values_page`), and
+//! nothing else: the page, the tick and the pick are the same for every list.
+
+use super::*;
+use crate::config::{FontWeight, SoundVolume};
+use crate::palette::{Command, Entry, Palette};
+
+/// One value of a list.
+pub(super) struct Value {
+    /// What the row says: the word the page of Settings has for it.
+    pub(super) label: String,
+    /// What a pick of it writes.
+    pub(super) pick: Pick,
+    /// Whether it is the value in use.
+    pub(super) on: bool,
+    /// The words that find it besides its label.
+    pub(super) words: &'static str,
+}
+
+/// The values of the list that `command` opens, as the settings are now; none for a command that opens no list of values.
+pub(super) fn values_of(command: Command, config: &Config) -> Option<Vec<Value>> {
+    match command {
+        Command::ChangeFontWeight => {
+            let weight = config.font.weight;
+            let words = [
+                (tr!("Light"), FontWeight::Light, tr_const!("light thin")),
+                (tr!("Regular"), FontWeight::Regular, tr_const!("regular normal")),
+                (tr!("Medium"), FontWeight::Medium, tr_const!("medium")),
+            ];
+            let mut values: Vec<Value> =
+                words.into_iter().map(|(label, value, words)| Value { label: label.to_string(), pick: Pick::FontWeight(value), on: weight == value, words }).collect();
+            // A file that says a number of its own (350) has a row for it while it says so, as the page of Settings has.
+            if let FontWeight::Custom(number) = weight {
+                values.push(Value { label: tr_f!("Custom {number}", number = number), pick: Pick::FontWeight(weight), on: true, words: tr_const!("custom number") });
+            }
+            Some(values)
+        }
+        Command::ChangeSoundVolume => {
+            let volume = config.notifications.sound_volume;
+            let words = [
+                (tr!("Quiet"), SoundVolume::Quiet, tr_const!("quiet softer low")),
+                (tr!("Normal"), SoundVolume::Normal, tr_const!("normal default")),
+                (tr!("Loud"), SoundVolume::Loud, tr_const!("loud louder high")),
+            ];
+            Some(words.into_iter().map(|(label, value, words)| Value { label: label.to_string(), pick: Pick::SoundVolume(value), on: volume == value, words }).collect())
+        }
+        _ => None,
+    }
+}
+
+impl Workspace {
+    /// The command: the page of the values of that setting, with the one in use lit.
+    pub(super) fn open_values(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(values), Some(page)) = (values_of(command, &self.config), command.values_page()) else {
+            return;
+        };
+        if self.palette.is_some() {
+            self.close_palette(window, cx);
+        }
+        let entries = values
+            .into_iter()
+            .map(|value| {
+                // What the window says once one is picked: the setting and the value, as the page of Settings would show it.
+                let said = tr_f!("{setting}: {value}", setting = tr!(page.setting), value = value.label);
+                Entry::value(&value.label, value.pick, said, value.on, value.words)
+            })
+            .collect();
+        let theme = self.theme;
+        let palette = cx.new(|cx| Palette::values(entries, page, theme, window, cx));
+        self.show_palette(palette, window, cx);
+    }
+}

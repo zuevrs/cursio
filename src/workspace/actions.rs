@@ -233,6 +233,8 @@ impl Workspace {
             Command::ToggleGitBlame => self.preview_blame_toggle(cx),
             // The link to the file that is looked at, on the page of the host of the remote (`card/preview/remote_link.rs`).
             Command::CopyRemoteLink => self.preview_copy_remote(cx),
+            Command::ChangeLineHeight => self.ask_line_height(window, cx),
+            Command::ChangeFontWeight | Command::ChangeSoundVolume => self.open_values(command, window, cx),
             Command::Commit => self.ship_goto_message(window, cx),
             Command::Push => {
                 self.card_open(card::View::Changes, window, cx);
@@ -339,6 +341,7 @@ impl Workspace {
             Command::FilesFill => self.toggle_files_fill(window, cx),
             Command::CopyThreadLink => self.copy_thread_link(cx),
             Command::GoToRecentDirectory => self.open_recent_directories(window, cx),
+            Command::ShowKeyboardShortcuts => self.open_key_help(window, cx),
             Command::SaveSelectionAsPrompt => self.save_selection_as_prompt(window, cx),
             Command::RunSchedule => self.open_schedules(window, cx),
             Command::JoinSession => self.open_join(window, cx),
@@ -735,6 +738,10 @@ impl Workspace {
 
     pub(super) fn on_copy_thread_link(&mut self, _: &CopyThreadLink, window: &mut Window, cx: &mut Context<Self>) {
         self.run_command(Command::CopyThreadLink, window, cx);
+    }
+
+    pub(super) fn on_show_keyboard_shortcuts(&mut self, _: &ShowKeyboardShortcuts, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_command(Command::ShowKeyboardShortcuts, window, cx);
     }
 
     pub(super) fn on_focus_sessions(&mut self, _: &FocusSessions, window: &mut Window, cx: &mut Context<Self>) {

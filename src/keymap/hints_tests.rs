@@ -30,7 +30,8 @@ use crate::palette::Command;
 /// And Go to line (Control-G, the bar that asks for a line of the file in the viewer) came with its key too.
 /// The four ways back to a pane that had the keyboard (Go to recent pane and Focus back, in the window and in the tab) came with their keys too and are the last four of all: 83 + 4 = 87.
 /// Go to recent folder came with Command-G where a shell waits for a command: the same.
-const OLD: [(Command, &str); 88] = [
+/// Show keyboard shortcuts (b3579) came with its key, Control-Shift-/, and stands last here for the same reason: 88 + 1 = 89.
+const OLD: [(Command, &str); 89] = [
     (Command::NewTab, "⌘T"),
     (Command::SplitRight, "⌘D"),
     (Command::SplitDown, "⇧⌘D"),
@@ -119,6 +120,7 @@ const OLD: [(Command, &str); 88] = [
     (Command::GoToRecentPaneInTab, "⌃⇧⌘R"),
     (Command::FocusBackInWindow, "⌃⌘B"),
     (Command::FocusBackInTab, "⌃⇧⌘B"),
+    (Command::ShowKeyboardShortcuts, "⌃⇧/"),
 ];
 
 #[test]

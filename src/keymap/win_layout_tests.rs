@@ -269,7 +269,8 @@ fn every_chord_of_the_windows_table_with_a_sign_has_a_key_on_every_layout_as_wri
     }
     // The table has these, with a sign or a digit and Control or Alt: if it gains one, the keys of every layout are looked at again.
     // Mended to the new fact (b3537): `alt-shift-,` of Open diagnostics is the twenty-seventh, and the loop below looks at it on every layout like the rest.
-    assert_eq!(chords.len(), 27, "{chords:?}");
+    // Mended to the new fact (b3579 on the stack): the page of keys has `ctrl-shift-/` on Windows as on a Mac, the 28th; the loop below is its look at the keys of every layout.
+    assert_eq!(chords.len(), 28, "{chords:?}");
     for (who, _, layout) in layouts() {
         let mut stranded: Vec<&str> = Vec::new();
         for text in &chords {

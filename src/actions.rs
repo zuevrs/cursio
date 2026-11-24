@@ -225,6 +225,8 @@ actions!(
         GoToRecentPaneInTab,
         FocusBackInWindow,
         FocusBackInTab,
+        // The keys of the window as one page to read (b3579): the palette's own list of every command that has a key. Its key is Control-Shift-/ (`keymap/table.rs`).
+        ShowKeyboardShortcuts,
     ]
 );
 

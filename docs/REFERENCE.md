@@ -550,6 +550,7 @@ Every key below can be changed in Settings, Keyboard (`⌘,`): press a key to re
 | Next and previous computer | ⌃⌘] and ⌃⌘[ |
 | Settings | ⌘, |
 | Diagnostics, the page of the settings that says how the agents, the session server and the plugins stand | ⇧⌘, |
+| The keys of the window, as one list that is searched (Esc closes it) | ⌃⇧/ |
 
 **In a pane**
 
@@ -616,7 +617,7 @@ The keys that work from anywhere (show the window, answer agents, dictation, poi
 - Go to: `next-attention`, `next-agent`, `previous-agent`, `next-computer`, `previous-computer`, `command-palette`, `command-history`, `insert-recent-path`, `go-to-recent-directory`, `toggle-files`, `toggle-files-fill`, `go-to-project`, `go-to-tab`, `go-to-session`, `ask-agent`, `focus-sessions`, `focus-files`, `focus-changes`, `open-branch-picker`, `go-to-line`, `ask-on-the-side`, `thread-prev-prompt`, `thread-next-prompt`, `thread-page-up`, `thread-page-down`, `thread-start`, `thread-end`, `next-unviewed-file`, `go-back`, `go-forward`, `focus-next-area`, `focus-previous-area`, `quick-look`, `archive-session`, `copy-thread-link`
 - Find: `find`, `find-next`, `find-previous`, `find-file`, `search-in-files`, `next-search-result`, `previous-search-result`
 - Look: `bigger-text`, `smaller-text`, `actual-text-size`, `bigger-interface`, `smaller-interface`, `reset-interface`, `toggle-appearance`, `zen-mode`, `glance-at-bar`
-- Cursio: `quit`, `quit-and-end-sessions`, `hide`, `hide-others`, `minimize`, `toggle-full-screen`, `close-window`, `quote-selection`, `add-to-prompt`, `open-settings`, `open-diagnostics`, `context-menu`, `open-gallery`, `undo-archive`, `install-update-when-idle`
+- Cursio: `quit`, `quit-and-end-sessions`, `hide`, `hide-others`, `minimize`, `toggle-full-screen`, `close-window`, `quote-selection`, `add-to-prompt`, `open-settings`, `open-diagnostics`, `context-menu`, `open-gallery`, `undo-archive`, `install-update-when-idle`, `show-keyboard-shortcuts`
 
 A key is written as GPUI writes it, the modifiers in the order `ctrl`, `alt`, `cmd`, `shift` and then the key: `cmd-shift-]`, `alt-cmd-left`, `ctrl-tab`, `f5`. A word that is no key, and an id that is no command, are told on the Keyboard page and left out; the rest of the table still works.
 
