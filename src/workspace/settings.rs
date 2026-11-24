@@ -404,6 +404,11 @@ impl Workspace {
             self.head_revealed.clear();
             cx.notify();
         }
+        if new.pane_surface != old.pane_surface || new.sheet_lines != old.sheet_lines || new.sheet_line_tone != old.sheet_line_tone {
+            // The panes of every tab stand as cards with a gutter between them, or on one sheet cut by lines (how far they run, what tone they are), from the next frame (`design::sheet`).
+            crate::design::sheet::set_surface(new.pane_surface);
+            cx.notify();
+        }
         if new.activity_idle != old.activity_idle {
             // The list of what goes on keeps the tabs of programs, or lets them go (`idle_tabs.rs`); what was seen is forgotten with it.
             if !new.activity_idle {

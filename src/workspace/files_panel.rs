@@ -279,7 +279,7 @@ impl Workspace {
         let (fullscreen, hover) = self.sidebar.one_row.frame.borrow().as_ref().map_or((false, false), |row| (!row.lights && !row.hover, row.hover));
         let pad = self.corner_pad(fullscreen, hover, head.left, self.margins(window_width).left, super::one_row::PANE_EDGE);
         let need = super::one_row::corner_head_least(pad, self.corner_button_count());
-        let first = |width: f32| first_card_width(&tab.root.layout_zoomed(Rect::new(0.0, 0.0, width, 1000.0), GAP, tab.zoomed));
+        let first = |width: f32| first_card_width(&tab.root.layout_zoomed(Rect::new(0.0, 0.0, width, 1000.0), pane_gap(), tab.zoomed));
         if first(PANES_LEAST) >= need || first(room) < need {
             return PANES_LEAST;
         }

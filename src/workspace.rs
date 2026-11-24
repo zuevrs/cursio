@@ -1423,6 +1423,12 @@ mod pane_reset_window_tests;
 #[cfg(test)]
 mod pane_tools_tests;
 
+// The panes of a tab as one surface cut by thin lines, the second look beside the cards (`pane_surface`, b3440): the drawing, and the tests of the arithmetic of it as the window lays it out.
+mod sheet_look;
+use sheet_look::pane_gap;
+#[cfg(all(test, feature = "offscreen"))]
+mod sheet_look_window_tests;
+
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
 use crate::agents::{self, Agent, Form};
@@ -3185,9 +3191,9 @@ impl Render for Workspace {
         // narrow: they come back to their corners when it grows. The tree they are docked in is made for this layout only.
         let docked = area.w < float::model::NARROW && self.float.drawn(self.tabs[self.active].id).next().is_some();
         self.layout = if docked {
-            self.float.docked_tree(&self.tabs[self.active], area).layout_zoomed(area, GAP, self.tabs[self.active].zoomed)
+            self.float.docked_tree(&self.tabs[self.active], area).layout_zoomed(area, pane_gap(), self.tabs[self.active].zoomed)
         } else {
-            self.tabs[self.active].root.layout_zoomed(area, GAP, self.tabs[self.active].zoomed)
+            self.tabs[self.active].root.layout_zoomed(area, pane_gap(), self.tabs[self.active].zoomed)
         };
         // A file that is read beside the Thread that asked for it takes room from that one pane, and no other moves.
         let beside = self.beside_of(&self.layout);
@@ -3459,7 +3465,8 @@ impl Render for Workspace {
         probe::forget_named("float-");
         // The dividers are laid BEFORE the panes: the place that takes hold of one is wider than its gap and reaches over the edge of each pane beside it, and what a pane draws
         // there (a scrollbar, a button of its head) is to take its own press.
-        for (index, divider) in layout.dividers.iter().enumerate().filter(|_| !docked) {
+        // On a sheet the seams carry their own lines and strips (`sheet_look`, drawn over the panes); on cards each divider is its gap.
+        for (index, divider) in layout.dividers.iter().enumerate().filter(|_| !docked && !crate::design::sheet::on()) {
             layer.push(self.render_divider(index, divider, cx).into_any_element());
         }
         // Where dividers of the two ways meet, one place over theirs that takes them all.

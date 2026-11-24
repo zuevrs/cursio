@@ -289,7 +289,7 @@ impl Workspace {
         let axis = self
             .tabs
             .get(self.active)
-            .and_then(|tab| tab.root.layout(area, GAP).rect_of(self.float.lead(tab)))
+            .and_then(|tab| tab.root.layout(area, pane_gap()).rect_of(self.float.lead(tab)))
             .map_or(Axis::Columns, |rect| best_fit(rect.w, rect.h));
         self.split(axis, window, cx);
     }

@@ -320,9 +320,9 @@ fn cast(down: f32, blur: f32, alpha: f32) -> BoxShadow {
     }
 }
 
-/// What a tone casts. The window and the wells cast nothing; a pane is lit on a dark scheme and so casts nothing there,
-/// and on a paper one a point of blur of 4 per cent black lifts it off the grey (and no halo round it: a card is a line and
-/// a point of lift, the same for every card); what floats casts the tight shadow of a step (`SHADOW_POP`, three close layers that
+/// What a tone casts. The window and the wells cast nothing; what is raised and small (a chip, a pill, a card of the Board) is lit on a dark scheme and so casts nothing there,
+/// and on a paper one a point of blur of 4 per cent black lifts it off the grey (the cards of the panes and of the two panels beside them cast `card_cast` instead, one soft shadow in
+/// either look); what floats casts the tight shadow of a step (`SHADOW_POP`, three close layers that
 /// are gone about 12 points from the box, as the menus of Cursor cast), and only a sheet that comes down over a scrim keeps the far one
 /// (`SHADOW_SHEET`, asked for by `Surface::sheet_tone`).
 pub fn shadow(theme: &Theme, tone: Tone) -> Vec<BoxShadow> {
@@ -337,6 +337,16 @@ pub fn shadow_in(dark: bool, tone: Tone) -> Vec<BoxShadow> {
         Tone::Raised | Tone::Panel => vec![cast(1.0, 1.0, 0.04)],
         Tone::Floating => SHADOW_POP.cast_in(dark),
     }
+}
+
+/// What a CARD of the window casts, the panes' and the two panels' (`controls::card_lift`): in Classic one soft shadow, black, that falls a little below the card and is spread wide, stronger
+/// over a dark ground than over a paper one, which needs it to be seen at all. It is Rex Beta's own shadow for a card that is no glass. The Glass casts none: a card of it is a fill one step off
+/// the ground, and a shadow there would outline it. What is small and raised, a chip or a segmented pill (`shadow`), keeps its point of lift; only a card casts this.
+pub fn card_cast(theme: &Theme) -> Vec<BoxShadow> {
+    if theme.glass {
+        return Vec::new();
+    }
+    vec![cast(2.0, 10.0, if theme.appearance == Appearance::Dark { 0.35 } else { 0.12 })]
 }
 
 /// What a call site says of a surface: its tone. It never writes a stroke and never an alpha.
@@ -1098,6 +1108,10 @@ pub mod continuous;
 /// What a surface lays over its box to be drawn with continuous corners: its fill and its ring as paths, since a box of GPUI has circular corners only.
 pub mod skin;
 
+/// The sheet look of the panes (b3440): one surface cut by thin lines, with no ground between the panes. Which pane has which corner, where a line lies and how far it goes,
+/// the strip that takes hold of it and its colour; the look itself is one flag, as the style of a pane's head is.
+pub mod sheet;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1734,3 +1748,5 @@ mod top_row_tests;
 mod keyed_edge_tests;
 #[cfg(test)]
 mod continuous_tests;
+#[cfg(test)]
+mod sheet_tests;

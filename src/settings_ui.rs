@@ -126,6 +126,7 @@ mod instructions_row;
 // The block `Commit and pull request asks` in the fold `More` of the Agents page: the words of the two asks of the Changes view (`[prompts]`: `git_commit`, `git_pull_request`).
 mod ask_words;
 mod pane_rows;
+mod sheet_rows;
 mod new_tab_row;
 mod notify_grid;
 // The card under the grid of the Notifications page that says which sound each state plays, with a Play button for each (`notifications.working_tone` and the three like it, b3507).
@@ -1992,6 +1993,7 @@ impl SettingsView {
             + &self.describe_ground()
             + &self.describe_selection()
             + &self.describe_panes()
+            + &self.describe_sheet()
             + &self.describe_grid()
             + &self.describe_interface_style()
             + &self.describe_tabs_hide()
@@ -4964,6 +4966,9 @@ impl SettingsView {
                 (tr!("Movement of the line"), pane_rows::border_animation_about().to_string(), pane_rows::BORDER_ANIMATION.1, None),
                 (tr!("Rim light on the line"), tr!(pane_rows::BORDER_SHEEN_ABOUT).to_string(), pane_rows::BORDER_SHEEN_WORDS, None),
                 (tr!("Focus follows mouse"), pane_rows::FOCUS_MOUSE.0.to_string(), pane_rows::FOCUS_MOUSE.1, None),
+                (tr!("Panes stand on"), tr!(sheet_rows::SURFACE.0).to_string(), sheet_rows::SURFACE.1, None),
+                (tr!("Lines of a sheet"), tr!(sheet_rows::LINES.0).to_string(), sheet_rows::LINES.1, None),
+                (tr!("Tone of the lines"), tr!(sheet_rows::TONE.0).to_string(), sheet_rows::TONE.1, None),
                 (
                     tr!("Keep each pane\u{2019}s history on disk"),
                     tr!("Restores the last 5,000 lines after a restart; off deletes them").to_string(),

@@ -708,3 +708,5 @@ mod your_projects;
 mod your_projects_remove;
 // One account for a project, the last row of the account block of an agent on the Agents page: a project, the account it works on, and the readers that read it there.
 mod account_project_row;
+// The three rows of how the panes stand, under the rows of the panes on the Terminal page: the surface (cards or a sheet), how far the lines of a sheet run and their tone (b3440).
+mod sheet_rows;

@@ -23,9 +23,10 @@ impl Workspace {
             Axis::Columns => divider.parent.w,
             Axis::Rows => divider.parent.h,
         };
-        let step = layout::RESIZE_SHARE * (room - GAP).max(1.0);
+        let gap = pane_gap();
+        let step = layout::RESIZE_SHARE * (room - gap).max(1.0);
         let moved = middle + if to_second { step } else { -step };
-        let ratio = layout::ratio_for(divider.parent, divider.axis, GAP, moved);
+        let ratio = layout::ratio_for(divider.parent, divider.axis, gap, moved);
         let path = divider.path.clone();
         let root = &mut self.tabs[self.active].root;
         if root.ratio_at(&path).is_none_or(|before| (before - ratio).abs() < 1e-4) {

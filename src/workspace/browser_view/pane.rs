@@ -421,7 +421,7 @@ impl Workspace {
         if self.float.get(tab.id, from).is_some() || !tab.root.leaves().contains(&from) {
             return false;
         }
-        let layout = tab.root.layout_zoomed(self.panes_area(window), GAP, tab.zoomed);
+        let layout = tab.root.layout_zoomed(self.panes_area(window), pane_gap(), tab.zoomed);
         layout.rect_of(from).is_some_and(super::super::file_beside::has_room)
     }
 
@@ -669,14 +669,13 @@ impl Workspace {
         // The head is the card's first child, or, in the bar's row, a box over the card (`head_row.rs`).
         let (inside, above) = if in_row.is_some() { (None, Some(header)) } else { (Some(header), None) };
         // As the card of a Thread or a terminal: the box keeps the room, the clip and the lift, and its fill (first) and its line (last) are skins with continuous corners (`design::skin`).
-        let skin = crate::design::skin::Skin::new(px(CARD_RADIUS)).over_the_border(gpui_kit::px(1.0));
-        let card = div()
-            .flex()
-            .flex_col()
-            .border_1()
-            .rounded(px(CARD_RADIUS))
+        // On a sheet (`sheet_look`) the card has the corners that are the sheet's and neither a line nor a lift of its own.
+        let shape = self.card_shape(id);
+        let skin = shape.skin().over_the_border(gpui_kit::px(1.0));
+        let card = super::super::sheet_look::rounded_by(div().flex().flex_col().border_1(), shape.radii)
             .overflow_hidden()
             .shadow(super::super::pane_fade::lift(&theme, fade.surface))
+            .when(!shape.alone, |card| card.shadow(Vec::new()))
             .text_color(theme.text)
             // A key that is not the page's (Escape ends a pick, the window's own keys) comes up to the pane from the page or the address that has the keyboard.
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.browser_pane_key(event, window, cx)))
@@ -685,7 +684,7 @@ impl Workspace {
             .child(body)
             // While a pane is carried: where it would go if it were dropped against an edge of this one.
             .children(self.drop_zones(id, rect, cx))
-            .child(skin.ring(self.card_edge(focused).opacity(clear), gpui_kit::px(1.0)).element());
+            .when(shape.alone, |card| card.child(skin.ring(self.card_edge(focused).opacity(clear), gpui_kit::px(1.0)).element()));
         match in_row {
             None => card.id(("pane", id)).absolute().left(px(rect.x)).top(px(rect.y)).w(px(rect.w)).h(px(rect.h)).into_any_element(),
             // The head stands over the card, in the bar's row: the box that holds both is the row taller and begins at the window's top edge.

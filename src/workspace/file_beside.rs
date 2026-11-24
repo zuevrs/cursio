@@ -98,7 +98,7 @@ impl Workspace {
     /// before it puts the file away with the panel.
     pub(super) fn file_fits_beside(&self, window: &Window) -> bool {
         let Some(tab) = self.tabs.get(self.active) else { return false };
-        let layout = tab.root.layout_zoomed(self.panes_area(window), GAP, tab.zoomed);
+        let layout = tab.root.layout_zoomed(self.panes_area(window), pane_gap(), tab.zoomed);
         self.beside_of(&layout).is_some()
     }
 
