@@ -60,6 +60,8 @@ mod quick_look;
 mod screen_links;
 pub(crate) mod file_drag;
 mod smooth;
+// What stands on the rows of a pane is drawn at the offset of the frame that the element works out (b4010).
+mod overlay_shift;
 mod command_scroll;
 pub(crate) mod dissolve;
 pub(crate) mod resize_glide;
@@ -3788,11 +3790,14 @@ impl Render for TerminalView {
         // What stands on rows of the pane: inline terminal images (Kitty graphics `ESC _ G` and iTerm2 `OSC 1337`), the strip of ticks
         // at the left edge and the chips of a block for a shell that says where its commands are, the row that stands for the rows of
         // a folded block that are left out, and the header strips of active TSP nodes. A pane drawn shifted (`smooth`) has them in a
-        // layer that is that much lower, so each stands where its row is; a pane at rest has them where they always were.
-        let root = if shift == 0.0 {
+        // layer that is that much lower, so each stands where its row is; a pane at rest has them where they always were. The layer is laid at the offset of the frame before, which is all that is known
+        // here, and the element of the pane (which comes after) moves it by what the offset of its own frame differs: a pane whose size is dragged has its rows glide (`resize_look`), and what stands on
+        // them follows them in the same frame (`overlay_shift`).
+        let root = if shift == 0.0 && !self.resize_look.any() {
             root.children(images).children(blocks).children(folds).children(tsp_cards)
         } else {
-            root.child(div().absolute().top(px(shift)).left(px(0.0)).size_full().children(images).children(blocks).children(folds).children(tsp_cards))
+            let layer = div().absolute().top(px(shift)).left(px(0.0)).size_full().children(images).children(blocks).children(folds).children(tsp_cards);
+            root.child(overlay_shift::Lowered::new(cx.entity(), shift, layer))
         };
         root
             // The history, when there is one to scroll: it shows while it is
@@ -4500,6 +4505,9 @@ mod resize_glide_tests;
 // The same, in a window: the rows, the columns and the frames asked for while a divider is dragged.
 #[cfg(all(test, feature = "offscreen"))]
 mod resize_window_tests;
+// What stands on the rows of a pane while its size is dragged is where the rows of the same frame are (b4010).
+#[cfg(all(test, feature = "offscreen"))]
+mod resize_overlay_window_tests;
 // Command with End or Home over a pane: the history to its newest line and to its oldest.
 #[cfg(all(test, feature = "offscreen"))]
 mod command_scroll_window_tests;

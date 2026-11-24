@@ -8,12 +8,12 @@ use super::*;
 use crate::resize_look::{ResizeLook, ResizeRewrap};
 use gpui_kit::{Modifiers, TestAppContext};
 
-const ANCHORED: ResizeLook = ResizeLook { anchors: true, slides: false, rewrap: ResizeRewrap::Off };
+pub(super) const ANCHORED: ResizeLook = ResizeLook { anchors: true, slides: false, rewrap: ResizeRewrap::Off };
 const SLIDING: ResizeLook = ResizeLook { anchors: false, slides: true, rewrap: ResizeRewrap::Off };
 const FADING: ResizeLook = ResizeLook { anchors: false, slides: false, rewrap: ResizeRewrap::CrossFade };
 const ALL: ResizeLook = ResizeLook { anchors: true, slides: true, rewrap: ResizeRewrap::CrossFade };
 /// A sixtieth of a second: the time between two frames of a display that is looked at.
-const FRAME: Duration = Duration::from_micros(16_667);
+pub(super) const FRAME: Duration = Duration::from_micros(16_667);
 
 /// What the pane's body and its grid are, as the element last drew them.
 struct Body {
@@ -83,7 +83,7 @@ fn fading(cx: &mut TestAppContext, pane: &Pane) -> Option<f32> {
 }
 
 /// A pane given `look`, the system wanting motion, the window's lock held and the clock of motion stepped by hand (as `with_smooth_pane` does it).
-fn with_resize_pane(cx: &mut TestAppContext, first_id: u32, look: ResizeLook, test: impl Fn(&mut TestAppContext, &Pane)) {
+pub(super) fn with_resize_pane(cx: &mut TestAppContext, first_id: u32, look: ResizeLook, test: impl Fn(&mut TestAppContext, &Pane)) {
     let _guard = crate::probe::lock_window();
     let _clock = crate::widgets::step_clock_in_test();
     // 2400 turns of 25 ms: a wait of a minute for the system's motion setting, which only ends a hang (`clock_rules`: a bare time bound of a poll is debt).
