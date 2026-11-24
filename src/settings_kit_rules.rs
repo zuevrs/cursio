@@ -80,8 +80,8 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     // scheme editor, Empty Thread background, Text contrast, Tint with theme and Text smoothing) and Glass amount, Reduce motion and Diff colours of the Settings look pack. It is the first card of the Appearance page that runs over
     // eight; it is to be cut into two cards when the page is looked at, and the exception says so until then.
     // The Panes pack (b3484) put `Pane head` after `Diff colours`, in the same card: eleven rows, 10 -> 11.
-    // Mended to the new fact (the stack of 2026-11-24, rule 8): the Look pack c put `Pane glass` before `Text contrast`, in the same card: twelve rows, 11 -> 12.
-    ("Appearance", "Window style", 12, "twelve rows of the look under one head: the Settings look pack added three to the seven, the Panes pack one and the Look pack c one; the page is to be cut into two cards"),
+    // Mended to the new fact (the stack of 2026-11-24, rule 8): the Look pack c put `Pane glass` before `Text contrast` and the Settings pack b put `Animation style` after `Reduce motion`, both in the same card: thirteen rows, 11 -> 13.
+    ("Appearance", "Window style", 13, "thirteen rows of the look under one head: the Settings look pack added three to the seven, the Panes pack one, the Look pack c one and Animation style one; the page is to be cut into two cards"),
     // Mended to the new fact (the stack of 2026-11-24, rule 8): the card `Tab list` had seven rows on main; the Keys pack d added `Switch tabs with the wheel` (b1850 B3) and the Sidebar pack a added `Sidebar text size`
     // (b3485): nine, one over the cap of eight. It is to be cut into two cards with the rest of the page, and the exception says so until then.
     ("Appearance", "Tab list", 9, "nine rows about the list of tabs under one head: seven on main, the wheel of the Keys pack d and the text size of the Sidebar pack a; the page is to be cut into cards"),
@@ -111,7 +111,8 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     // Mended to the new fact (b2781): the row Close finished helpers sits in the teach rows of the fold, 30 -> 31.
     // Mended to the new fact (b2760): the row `Draw visuals in replies` (the switch of the visuals that a reply may draw, key `draw_visuals`) is one more row of this fold, 31 -> 32.
     // Mended to the new fact (b2837): the row `Offer to compact a quiet Thread` (the card over the field of a Thread that went quiet and is large, key `offer_compact`) is one more row of this fold, 32 -> 33.
-    ("Agents", "fold agents", 33, "the fold More holds the rows of what agents are told, Undo, Threads, restarts, where helpers open, how many Threads work at once and search, the switch of the visuals, and three forms: the Agents page's own item splits it"),
+    // Mended to the new fact: the row `Send now on a waiting message` (`queue_send_now`) stands after `While the agent works`, one more row of this fold, 33 -> 34.
+    ("Agents", "fold agents", 34, "the fold More holds the rows of what agents are told, Undo, Threads, restarts, where helpers open, how many Threads work at once and search, the switch of the visuals, and three forms: the Agents page's own item splits it"),
     // New fact (pack_wv_set_links, items 2 and 3): the rows `Search engine` and `Default zoom` stand with the Browser's other rows in `More`, which had eight rows, the most that a card may have, and has ten.
     ("Tools", "fold tools", 10, "the fold More holds the pointer to the key for the screen, the browser's rows (the panel, the search engine, the zoom, the browsers found, the profile) and the two switches: the Tools page's own item splits it"),
     // New fact (b2780) and mended (b2837): the page had one switch of its own, `Show what is left` (key `limits_left`), alone under the cards of the plans that it turns, and so was a card of one row. The row

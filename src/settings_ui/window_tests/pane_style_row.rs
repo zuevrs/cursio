@@ -50,7 +50,9 @@ fn the_row_stands_right_after_density_and_a_press_picks_that_style_and_nothing_e
     if cfg!(target_os = "macos") {
         tail.push("Text smoothing");
     }
-    tail.extend(["Tint with theme", "Reduce motion", "Diff colours", "Pane head", "Import from another terminal"]);
+    // Since b3450 the row `Animation style` (Snappy, Natural or Off: how the panes, the line round the pane in front and the list of tabs move) stands after `Reduce motion`, in the same card and before
+    // the import, beside the other row of motion and for the same reason as the rows before it: nothing that a script clicks without scrolling moved, and the import is still the last row of the page.
+    tail.extend(["Tint with theme", "Reduce motion", "Animation style", "Diff colours", "Pane head", "Import from another terminal"]);
     assert_eq!(rows[rows.len() - tail.len()..], tail[..], "{rows:?}");
     let (picked, _listening) = listen(cx, &view);
     touch(cx, handle, &view, "pane-style-compact");

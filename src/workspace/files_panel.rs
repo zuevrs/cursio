@@ -326,7 +326,7 @@ impl Workspace {
         let (Some((from, was)), Some((_, now))) = (before, stands) else {
             return;
         };
-        if was == now || !widgets::moves() {
+        if was == now || !crate::design::springs::chrome_moves() {
             return;
         }
         self.files.crossings += 1;

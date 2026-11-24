@@ -48,6 +48,8 @@ fn what_the_page_says_is_in_sentence_case_with_thread_and_terminal_keeping_their
         more::SEND_WITH,
         more::SEND_WHILE_WORKING,
         more::SEND_WHILE_WORKING_ABOUT,
+        more::QUEUE_SEND_NOW,
+        more::QUEUE_SEND_NOW_ABOUT,
         more::THREAD_WIDTH,
         more::THREAD_WIDTH_ABOUT,
         more::WRAP_CODE,

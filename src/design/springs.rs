@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::{SpringConfig, SpringState, sampled_easing};
 
+use crate::config::AnimationStyle;
 use crate::widgets;
 
 /// How quick the whole table runs. The presets below are numbers measured on the web, for a page where a card takes about half a second
@@ -51,6 +52,9 @@ pub const SETTLE: Spring = Spring::new(280.0, 24.0);
 /// A thing that goes from one place to another and must not swing: a pane that grows to the size of the tab, the line that goes from a
 /// pane to the next, a label that travels along a bar. Damped to the edge of critical, so it has no overshoot at all and is the quiet one.
 pub const SOFT: Spring = Spring::new(260.0, 32.0);
+/// The other way the panes, the line round the pane in front and the list of tabs may move (`animation_style`: Natural): a little slower than Soft and with a slight swing, about 1 per cent
+/// of the move past its end. In the table's numbers, before the knob: at `SPEED` it is a stiffness of 340 and a damping of 31.
+pub const NATURAL: Spring = Spring::new(85.0, 15.5);
 /// A thing that comes into being and should be noticed: a chip that has just been added. Quick, and about 11 per cent past the end.
 pub const POP: Spring = Spring::new(520.0, 26.0);
 /// A thing that only changes its strength: an opacity, a wash. Quick and calm, under one per cent past the end.
@@ -167,4 +171,36 @@ impl<const N: usize> Glide<N> {
     pub fn wants_frame(&self, now: Instant) -> bool {
         widgets::moves() && !widgets::step_mode() && !self.settled(now)
     }
+}
+
+std::thread_local! {
+    /// How the panes, the line round the pane in front and the list of tabs move in the window that is being drawn (`animation_style`). A window is one thread, and so is a test, so it
+    /// is the thread's: what one window says is not what another is drawn with.
+    static STYLE: std::cell::Cell<AnimationStyle> = const { std::cell::Cell::new(AnimationStyle::Snappy) };
+}
+
+/// Takes the style that the file says (the window does it at the top of every frame, so a change of the file is in the next frame).
+pub fn set_style(style: AnimationStyle) {
+    STYLE.with(|cell| cell.set(style));
+}
+
+/// The style the window is drawn with.
+pub fn style() -> AnimationStyle {
+    STYLE.with(std::cell::Cell::get)
+}
+
+/// The spring of a move of the panes or of the line round the pane in front: Soft, or Natural's.
+pub fn pane() -> Spring {
+    if style() == AnimationStyle::Natural { NATURAL } else { SOFT }
+}
+
+/// How far into its way a move of the panes or of the list of tabs is, from how far into its time (0 to 1): the curve that `snappy` gives for it, which is how it always was, or the way of
+/// Natural's spring over the same time (it is a hair past 1 on the way, and exactly 1 at the end).
+pub fn way(done: f32, snappy: impl Fn(f32) -> f32) -> f32 {
+    if style() == AnimationStyle::Natural { NATURAL.ease(done) } else { snappy(done) }
+}
+
+/// Whether the panes, the line round the pane in front and the list of tabs move: motion is wanted (`widgets::moves`) and the style is not Off.
+pub fn chrome_moves() -> bool {
+    widgets::moves() && style() != AnimationStyle::Off
 }

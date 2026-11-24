@@ -3,6 +3,7 @@
 # One line for a row: the page, the group of advanced settings that it sits behind (a dash for none) and its title, with a tab between them.
 general	-	New tab opens
 general	-	Show app icon
+general	-	App icon artwork
 general	-	Open Cursio at login
 general	-	Show window on launch
 general	-	Keep the Mac awake
@@ -48,6 +49,7 @@ appearance	-	Glass amount
 appearance	-	Interface font
 appearance	-	Pane head
 appearance	-	Reduce motion
+appearance	-	Animation style
 appearance	-	Text smoothing
 appearance	-	Tint with theme
 notifications	-	Banners
@@ -162,9 +164,11 @@ terminal	-	Pane buttons at rest
 terminal	-	Fade panes that are not in front
 terminal	-	Amount of the fade
 terminal	-	Fade panes when the window is in the back
+terminal	-	Highlight the pane in front
 terminal	-	Line round the pane in front
 terminal	-	Palette colour for the line
 terminal	-	Strength of the line
+terminal	-	Opacity of the line
 terminal	-	Movement of the line
 terminal	-	Rim light on the line
 terminal	-	Focus follows mouse
@@ -210,6 +214,7 @@ agents	agents	Let idle Threads sleep
 agents	agents	When I switch agent, carry
 agents	agents	Send a message with
 agents	agents	While the agent works
+agents	agents	Send now on a waiting message
 agents	agents	Thread width
 agents	agents	Wrap long lines
 agents	agents	Carry on agents after a restart

@@ -616,10 +616,21 @@ impl Engine {
     /// same message pressed twice is one press. When the turn ends (stopped, or by itself, whichever comes first) the front of the queue
     /// is what goes next, which is how this is no queue of its own.
     pub(super) fn send_now(&mut self, at: usize, text: &str, out: &mut Vec<Out>) {
+        self.send_now_by(at, text, true, out);
+    }
+
+    /// "Send now" that stops the turn (`Input::SendNowStopping`, the choice `interrupt` of `queue_send_now`): all that `send_now` does, but an agent that could take the message
+    /// into the turn (`steer_in_agent`) is not asked to. The turn is asked to stop and the message goes first, as a turn of its own, as it does for an agent that cannot be steered.
+    pub(super) fn send_now_stopping(&mut self, at: usize, text: &str, out: &mut Vec<Out>) {
+        self.send_now_by(at, text, false, out);
+    }
+
+    /// `send_now` and `send_now_stopping`: the one rule, with `steer` saying whether an agent that takes a message into a turn is given it so.
+    fn send_now_by(&mut self, at: usize, text: &str, steer: bool, out: &mut Vec<Out>) {
         let Some(place) = self.queued_at(at, text) else { return };
         // The person pressed it: a queue that was brought back from the disk and waits for them goes on.
         self.queue_paused = false;
-        if matches!(self.phase, Phase::Turn(_)) && self.again.waiting.is_none() && self.steer_in_agent(place, out) {
+        if steer && matches!(self.phase, Phase::Turn(_)) && self.again.waiting.is_none() && self.steer_in_agent(place, out) {
             return;
         }
         let Pressed::Moved { to, stop } = self.hurry.press(place, self.queue.len(), self.now) else { return };

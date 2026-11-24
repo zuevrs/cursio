@@ -131,6 +131,8 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("language-*", "a segment: the pill of a tab whose root is 24 high (his A1062f: English, Русский and Automatic, the language of the window's words)"),
     // MENDED to the new fact (the row `Reduce motion`, rule 8): its three segments are of the one kind that the others are, 18 high in a root of 24 that takes the press; the rule is not loosened.
     ("reduce-motion-*", "a segment: the pill of a tab whose root is 24 high (Automatic, On and Off: whether the tabs and the panels glide)"),
+    // New fact (the row `Animation style`): its three segments are of the one kind that the others are, 18 high in a root of 24 that takes the press; the rule is not loosened.
+    ("animation-style-*", "a segment: the pill of a tab whose root is 24 high (Snappy, Natural and Off: how the panes, the line round the pane in front and the list of tabs move)"),
     ("trusted-kind-*", "how the links of a trusted kind begin, inside its row of the list `Trusted links` (build186, l1): words, and its Remove is `trusted-link-remove-*`, which is held to the rule"),
     ("state-trusted-links-empty-*", "the title and the hint of the empty block of the trusted kinds of link (build186, l1): words, not a control"),
     ("state-roots-empty-*", "the title and the hint of the empty block of the folders to look in: words, not a control"),

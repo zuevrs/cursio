@@ -21,6 +21,11 @@ pub(super) const LAUNCH_WORDS: &str = "show window on launch startup start open 
 /// What finds the row `Show app icon`, beside its title. `tray` and `status` are what the row was found by when it was the switch of the menu bar icon.
 pub(super) const APP_ICON_WORDS: &str = "show app icon dock menu bar tray status hide hidden only both background accessory";
 
+/// The line under `App icon artwork`: what the first word follows. A Mac's row alone, as the Dock is (`mac_only::ABSENT`).
+pub(super) const APP_ICON_ART_ABOUT: &str = tr_const!("Automatic follows the light and dark look of the Mac");
+/// What finds the row `App icon artwork`, beside its title.
+pub(super) const APP_ICON_ART_WORDS: &str = "app icon artwork art picture logo image dock light dark appearance look automatic follow mac theme";
+
 /// The title, the line under it and the words that find the row of Cursio's icon, in the words of the system the page is drawn for: a Mac has the Dock and the menu bar, so its
 /// row is `Show app icon`; a PC has the tray alone, so its row is the `Tray icon` that it has always been (`terminal_page::menu_bar_title`). The page and the index of its search both read
 /// this, so that a row is not found by one line and shown with another.
@@ -60,6 +65,7 @@ impl SettingsView {
             Item::Heading("Startup"),
             self.new_tab_item(cx),
             self.app_icon_item(cx),
+            self.app_icon_art_item(cx),
             self.login_item_item(cx),
             self.row(tr!("Show window on launch"), tr!(LAUNCH_ABOUT), LAUNCH_WORDS, launch),
             self.row(page_words::keep_awake(), page_words::keep_awake_about(), page_words::KEEP_AWAKE_WORDS, keep_awake),
@@ -95,6 +101,21 @@ impl SettingsView {
             cx,
         );
         self.row(title, about, words, choice)
+    }
+}
+
+impl SettingsView {
+    /// Which artwork the app's icon has in the Dock: the Mac's own look, the light one or the dark one (`app_icon_art`, `dock_icon.rs`). It stands right after the row of where the icon
+    /// is. A Mac's alone, so a Windows page does not draw it (`mac_only::ABSENT`).
+    fn app_icon_art_item(&self, cx: &mut Context<Self>) -> Item {
+        let choice = self.segments(
+            "app-icon-art",
+            &[(tr!("Automatic"), config::AppIconArt::Auto), (tr!("Light"), config::AppIconArt::Light), (tr!("Dark"), config::AppIconArt::Dark)],
+            self.config.app_icon_art,
+            Pick::AppIconArt,
+            cx,
+        );
+        self.row(tr!("App icon artwork"), tr!(APP_ICON_ART_ABOUT), APP_ICON_ART_WORDS, choice)
     }
 }
 

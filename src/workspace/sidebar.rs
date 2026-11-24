@@ -317,7 +317,8 @@ pub(super) fn sway_offset(from: f32, to: f32, done: f32) -> f32 {
 /// they fade and slide a little, in as it comes and out as it goes, the fade and the slide on the list's one curve.
 pub(super) fn sidebar_look(coming: bool, done: f32) -> (f32, f32) {
     let way = widgets::list_way(if coming { done } else { 1.0 - done });
-    (way, -SLIDE * (1.0 - way))
+    // Natural's way goes a hair past the end: the contents slide by it, but they are never clearer than clear.
+    (way.min(1.0), -SLIDE * (1.0 - way))
 }
 
 impl SidebarState {
@@ -964,7 +965,7 @@ impl Workspace {
         let Some(before) = self.sidebar.laid.replace(width) else {
             return;
         };
-        if (before > 0.0) == (width > 0.0) || !widgets::moves() {
+        if (before > 0.0) == (width > 0.0) || !crate::design::springs::chrome_moves() {
             return;
         }
         let now = widgets::now();

@@ -1,5 +1,5 @@
 //! The line round the pane that has the keyboard, in a window (`focus_border_color`, `focus_border_strength`, `focus_border_animation`: item t3 of
-//! `build107_rex_p1a_panes_focus_and_fade`): at the defaults it is the pane's own border and nothing is added; any other choice is a line drawn over the panes
+//! `build107_rex_p1a_panes_focus_and_fade`): the one point line in the theme's colour (`thin`) is the pane's own border and nothing is added; any other look is a line drawn over the panes
 //! that a script knows as `pane-focus-line`, which glides or fades from a pane to the next. GPUI's test window on the pinned motion clock.
 
 use super::door_tests::{quiet_workspace, tab_of};
@@ -21,6 +21,18 @@ fn open(
         ws.config.focus_border_color = colour;
         ws.config.focus_border_strength = strength;
         ws.config.focus_border_animation = animation;
+        tab_of(&mut ws, panes, "panes", window, cx);
+        ws
+    });
+    go_to(cx, handle, &view, panes[0]);
+    (guard, handle, view)
+}
+
+/// `open`, for a window whose config is what `set` makes of the defaults.
+fn open_with(cx: &mut TestAppContext, panes: &[PaneId], set: impl FnOnce(&mut Config)) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
+    let (guard, handle, view) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        set(&mut ws.config);
         tab_of(&mut ws, panes, "panes", window, cx);
         ws
     });
@@ -74,11 +86,13 @@ fn near(a: [f32; 4], b: [f32; 4]) -> bool {
     a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1.0)
 }
 
+// DELETED the pin `at_the_defaults_nothing_is_added_to_the_pane_own_border`: it fixed the look (a window with nothing chosen draws the line over the pane now), and no new pin says what the
+// defaults are. What stays is the logic: the one point line that a person chooses with `thin` is the pane's own border and nothing is drawn for it.
 #[gpui_kit::test]
-fn at_the_defaults_nothing_is_added_to_the_pane_own_border(cx: &mut TestAppContext) {
+fn with_the_one_point_line_chosen_nothing_is_added_to_the_pane_own_border(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, _view) = open(cx, &[1, 2], FocusBorderColor::Default, FocusBorderStrength::Thin, FocusBorderAnimation::None);
-    assert!(lines(cx, handle).is_empty(), "today's line is the pane's own, and no element is drawn for it");
+    assert!(lines(cx, handle).is_empty(), "the one point line is the pane's own, and no element is drawn for it");
 }
 
 #[gpui_kit::test]
@@ -160,4 +174,68 @@ fn a_pane_that_closes_hands_the_line_on_from_where_it_was(cx: &mut TestAppContex
     pass(cx, Duration::from_millis(400));
     let (at, last) = (lines(cx, handle)["pane-focus-line"], line_at(cx, handle, &view, kept, FocusBorderStrength::Normal));
     assert!(near(at, last), "and it is at the pane that is left: {at:?} against {last:?}");
+}
+
+#[gpui_kit::test]
+fn a_line_that_is_turned_off_is_not_drawn_in_any_colour_strength_or_movement_and_the_pane_in_front_has_no_border_of_its_own(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    for (colour, strength, animation) in [
+        (FocusBorderColor::Default, FocusBorderStrength::Thin, FocusBorderAnimation::None),
+        (FocusBorderColor::Default, FocusBorderStrength::Normal, FocusBorderAnimation::None),
+        (FocusBorderColor::Accent, FocusBorderStrength::Strong, FocusBorderAnimation::Glide),
+        (FocusBorderColor::Cyan, FocusBorderStrength::Thin, FocusBorderAnimation::Fade),
+    ] {
+        let (_guard, handle, view) = open_with(cx, &[1, 2, 3], |config| {
+            config.focus_border = false;
+            config.focus_border_color = colour;
+            config.focus_border_strength = strength;
+            config.focus_border_animation = animation;
+        });
+        assert!(lines(cx, handle).is_empty(), "{colour:?} {strength:?} {animation:?}: off draws no line over the pane");
+        go_to(cx, handle, &view, 3);
+        pass(cx, Duration::from_millis(400));
+        assert!(lines(cx, handle).is_empty(), "{colour:?} {strength:?} {animation:?}: nor after the keyboard has moved on");
+        assert!(!cx.update(|cx| focus_border::Look::of(&view.read(cx).config).is_today()), "{colour:?} {strength:?}: and the one point border of the pane is not drawn for it either");
+    }
+}
+
+#[gpui_kit::test]
+fn the_line_that_is_turned_off_and_on_in_a_window_that_is_open_goes_and_comes_back_where_it_was(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    // Two points is chosen, so that the line is one that is drawn over the pane whatever a window has when the file says nothing.
+    let strength = FocusBorderStrength::Normal;
+    let (_guard, handle, view) = open_with(cx, &[1, 2], |config| config.focus_border_strength = strength);
+    let set = |cx: &mut TestAppContext, on: bool| {
+        cx.update_window(handle, |_, _, cx| view.update(cx, |ws, cx| {
+            ws.config.focus_border = on;
+            cx.notify();
+        }))
+        .expect("the window is open");
+    };
+    let before = lines(cx, handle)["pane-focus-line"];
+    set(cx, false);
+    assert!(lines(cx, handle).is_empty(), "turned off, the line is gone at once");
+    set(cx, true);
+    let after = lines(cx, handle)["pane-focus-line"];
+    assert!(near(after, before) && near(after, line_at(cx, handle, &view, 1, strength)), "turned on, it is at the pane that has the keyboard again: {after:?} against {before:?}");
+}
+
+#[gpui_kit::test]
+fn less_of_the_colour_is_a_line_over_the_pane_at_the_same_place_even_where_all_of_it_is_the_pane_own_border(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let strength = FocusBorderStrength::Thin;
+    // The one point line in the theme's colour with no movement is the pane's own border and no element is drawn for it; with less of the colour it is a line over the pane, in the same place.
+    {
+        let (_guard, handle, _view) = open_with(cx, &[1, 2], |config| config.focus_border_strength = strength);
+        assert!(lines(cx, handle).is_empty(), "at all of the colour the pane draws its own border");
+    }
+    for opacity in [0.9, 0.5, 0.1] {
+        let (_guard, handle, view) = open_with(cx, &[1, 2], |config| {
+            config.focus_border_strength = strength;
+            config.focus_border_opacity = opacity;
+        });
+        let found = lines(cx, handle);
+        let at = found.get("pane-focus-line").copied().unwrap_or_else(|| panic!("{opacity}: a line is drawn; there are {found:?}"));
+        assert!(near(at, line_at(cx, handle, &view, 1, strength)), "{opacity}: it is at the pane that has the keyboard: {at:?}");
+    }
 }

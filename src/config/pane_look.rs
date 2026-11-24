@@ -135,12 +135,13 @@ impl FocusBorderColor {
     }
 }
 
-/// How thick the line round the pane that has the keyboard is (`focus_border_strength`): `thin` is the one point that it always was.
+/// How thick the line round the pane that has the keyboard is (`focus_border_strength`): `normal` is two points, as it is unless the file says; `thin` is the one point that it was
+/// drawn with before the thickness could be chosen, and `strong` is three.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum FocusBorderStrength {
-    #[default]
     Thin,
+    #[default]
     Normal,
     Strong,
 }
@@ -203,4 +204,25 @@ impl FocusBorderAnimation {
             FocusBorderAnimation::Glide => "Glide",
         }
     }
+}
+
+/// The least and the most of its own colour that the line round the pane that has the keyboard is drawn with (`focus_border_opacity`): under a tenth it is not seen, and over all of it is no
+/// colour at all.
+pub const LINE_OPACITY_LEAST: f32 = 0.1;
+pub const LINE_OPACITY_MOST: f32 = 1.0;
+
+/// What `focus_border_opacity` is when the file does not say: all of the line's colour, as it was drawn before the opacity could be chosen.
+pub const LINE_OPACITY_DEFAULT: f32 = 1.0;
+
+/// The opacity that a window uses for what the file says: held to the range, and the default for what is not a number (TOML has `nan`; a number that is not finite is none).
+pub fn line_opacity_of(said: f32) -> f32 {
+    if said.is_finite() { said.clamp(LINE_OPACITY_LEAST, LINE_OPACITY_MOST) } else { LINE_OPACITY_DEFAULT }
+}
+
+/// Where a press on one of the arrows of Settings takes the opacity, from what the file says: a tenth less or more, counted from the tenth that is nearest to it (the file may say any
+/// number of the range), and none past the ends, where the arrow is dimmed.
+pub fn line_opacity_step(said: f32, up: bool) -> Option<f32> {
+    let here = (line_opacity_of(said) * 10.0).round();
+    let to = if up { here + 1.0 } else { here - 1.0 };
+    (1.0..=10.0).contains(&to).then_some(to / 10.0)
 }

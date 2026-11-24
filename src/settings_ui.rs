@@ -2032,6 +2032,7 @@ impl SettingsView {
         out.push_str(&format!("  language: {}\n", self.config.language.word()));
         // Where Cursio's icon is (`Show app icon`, b3176): the one word that the two keys of `[menubar]` come to.
         out.push_str(&format!("  app icon: {}\n", self.config.menubar.app_icon().word()));
+        out.push_str(&format!("  app icon art: {}\n", self.config.app_icon_art.word()));
         out.push_str(&format!("  theme pair: light {}, dark {}\n", self.config.theme_light.word(), self.config.theme_dark.word()));
         out.push_str(&self.visits.told());
         out.push_str(&format!("  terminal command: {:?}\n", self.config.terminal_command));
@@ -2047,6 +2048,7 @@ impl SettingsView {
         out.push_str(&format!("  tint with theme: {}\n", if self.config.tint_with_theme { "on" } else { "off" }));
         out.push_str(&format!("  text smoothing: {}\n", self.config.font_smoothing.word()));
         out.push_str(&format!("  reduce motion: {}\n", self.config.reduce_motion.word()));
+        out.push_str(&format!("  animation style: {}\n", self.config.animation_style.word()));
         out.push_str(&format!("  diff colours: {}\n", self.config.diff_colours.word()));
         out.push_str(&format!("  glass amount: {}\n", self.config.glass_amount.shown()));
         out.push_str(&format!("  interface font: {}\n", if self.config.ui_font.trim().is_empty() { "system" } else { self.config.ui_font.trim() }));
@@ -3056,7 +3058,7 @@ impl SettingsView {
             let name = move || format!("{id}-{slug}");
             // The rows that take the press on a box of the whole hit height over the pill (the pill alone is 18 high): the keys of the field and the width of the column are among them.
             let tall = id == "font" || id == "settings-thread-sleep" || id == "settings-switch-carries" || id == "settings-file-icons";
-            let tab = if tall || id == "settings-send-with" || id == "settings-send-while-working" || id == "settings-thread-width" {
+            let tab = if tall || id == "settings-send-with" || id == "settings-send-while-working" || id == "settings-queue-send-now" || id == "settings-thread-width" {
                 Tab::new().label(label).children(controls::chosen_lift(&theme, ix, chosen)).child(named(div().absolute().top(px(-3.0)).left_0().w_full().h(px(controls::HIT)), name))
             } else {
                 named(Tab::new().label(label).children(controls::chosen_lift(&theme, ix, chosen)), name)
@@ -4456,6 +4458,7 @@ impl SettingsView {
                         let (title, about, words) = general_page::icon_row_words();
                         (title, about.to_string(), words, None)
                     },
+                    (tr!("App icon artwork"), tr!(general_page::APP_ICON_ART_ABOUT).to_string(), general_page::APP_ICON_ART_WORDS, None),
                     (
                         tr!("Open Cursio at login"),
                         self.login_item_row().detail.to_string(),
@@ -4565,6 +4568,7 @@ impl SettingsView {
                 (tr!("Tint with theme"), tr!(terminal_page::TINT_WITH_THEME_ABOUT).to_string(), terminal_page::TINT_WITH_THEME_WORDS, None),
                 // After `Text contrast` and before the import (the page's order, `terminal_page.rs`).
                 (tr!("Reduce motion"), terminal_page::reduce_motion_about().to_string(), terminal_page::REDUCE_MOTION_WORDS, None),
+                (tr!("Animation style"), tr!(terminal_page::ANIMATION_STYLE_ABOUT).to_string(), terminal_page::ANIMATION_STYLE_WORDS, None),
                 // After `Reduce motion` and before the import (the page's order, `terminal_page.rs`).
                 (tr!("Diff colours"), terminal_page::diff_colours_about().to_string(), terminal_page::DIFF_COLOURS_WORDS, None),
                 // After `Text contrast` and before the import (the page's order, `terminal_page.rs`).
@@ -4888,9 +4892,11 @@ impl SettingsView {
                 (tr!("Fade panes that are not in front"), pane_rows::FADE.0.to_string(), pane_rows::FADE.1, None),
                 (tr!("Amount of the fade"), pane_rows::FADE_AMOUNT.0.to_string(), pane_rows::FADE_AMOUNT.1, None),
                 (tr!("Fade panes when the window is in the back"), pane_rows::FADE_WINDOW.0.to_string(), pane_rows::FADE_WINDOW.1, None),
+                (tr!("Highlight the pane in front"), tr!(pane_rows::BORDER_ON_ABOUT).to_string(), pane_rows::BORDER_ON_WORDS, None),
                 (tr!("Line round the pane in front"), pane_rows::BORDER_COLOUR.0.to_string(), pane_rows::BORDER_COLOUR.1, None),
                 (tr!("Palette colour for the line"), pane_rows::BORDER_PALETTE.0.to_string(), pane_rows::BORDER_PALETTE.1, None),
                 (tr!("Strength of the line"), pane_rows::BORDER_STRENGTH.0.to_string(), pane_rows::BORDER_STRENGTH.1, None),
+                (tr!("Opacity of the line"), tr!(pane_rows::BORDER_OPACITY_ABOUT).to_string(), pane_rows::BORDER_OPACITY_WORDS, None),
                 (tr!("Movement of the line"), pane_rows::border_animation_about().to_string(), pane_rows::BORDER_ANIMATION.1, None),
                 (tr!("Rim light on the line"), tr!(pane_rows::BORDER_SHEEN_ABOUT).to_string(), pane_rows::BORDER_SHEEN_WORDS, None),
                 (tr!("Focus follows mouse"), pane_rows::FOCUS_MOUSE.0.to_string(), pane_rows::FOCUS_MOUSE.1, None),
@@ -4995,6 +5001,7 @@ impl SettingsView {
                     (catalogue_page::more::SWITCH_CARRIES, catalogue_page::more::SWITCH_CARRIES_ABOUT.to_string(), catalogue_page::more::SWITCH_CARRIES_WORDS, more),
                     (tr!(catalogue_page::more::SEND_WITH), catalogue_page::more::send_with_about().to_string(), catalogue_page::more::SEND_WITH_WORDS, more),
                     (tr!(catalogue_page::more::SEND_WHILE_WORKING), tr!(catalogue_page::more::SEND_WHILE_WORKING_ABOUT).to_string(), catalogue_page::more::SEND_WHILE_WORKING_WORDS, more),
+                    (tr!(catalogue_page::more::QUEUE_SEND_NOW), tr!(catalogue_page::more::QUEUE_SEND_NOW_ABOUT).to_string(), catalogue_page::more::QUEUE_SEND_NOW_WORDS, more),
                     (tr!(catalogue_page::more::THREAD_WIDTH), tr!(catalogue_page::more::THREAD_WIDTH_ABOUT).to_string(), catalogue_page::more::THREAD_WIDTH_WORDS, more),
                     (tr!(catalogue_page::more::WRAP_CODE), tr!(catalogue_page::more::WRAP_CODE_ABOUT).to_string(), catalogue_page::more::WRAP_CODE_WORDS, more),
                     (catalogue_page::more::RESUME_AGENTS, catalogue_page::more::RESUME_AGENTS_ABOUT.to_string(), catalogue_page::more::RESUME_AGENTS_WORDS, more),

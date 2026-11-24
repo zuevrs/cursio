@@ -1496,6 +1496,8 @@ pub struct ChatView {
     web_links: crate::config::WebLinks,
     /// Which key sends and what it does while the agent works (the rows `Send a message with` and `While the agent works` of the settings: `send_ways`).
     send_choice: send_ways::Choice,
+    /// What `Send now` on a message that waits does while the agent works (the row `Send now on a waiting message` of the settings: `send_ways::queue_send_input`).
+    queue_send: crate::config::QueueSendNow,
     /// How wide the column is and whether long lines wrap, as the Thread last laid its rows out (the rows `Thread width` and `Wrap long lines` of the settings: `column`).
     column_look: (crate::config::ThreadWidth, bool),
     /// Which calls have rows (the row `Hide calls` of the settings: `hidden_calls`).
@@ -2145,6 +2147,7 @@ impl ChatView {
             calls,
             web_links: config_of_the_thread().terminal.web_links,
             send_choice: send_ways::Choice::of(&config_of_the_thread()),
+            queue_send: config_of_the_thread().queue_send_now(),
             column_look: column::of_the_thread(),
             hide_calls,
             history,

@@ -424,7 +424,7 @@ impl Workspace {
             if panes.is_empty() {
                 self.sidebar.one_row.room.forget();
             } else {
-                self.sidebar.one_row.room.wear(listed, false, own, own, crate::widgets::now(), crate::widgets::moves());
+                self.sidebar.one_row.room.wear(listed, false, own, own, crate::widgets::now(), crate::design::springs::chrome_moves());
             }
             // A window of a Mac with the list at the left has no bar row, in either style: the window's buttons stand in the list's first row, on the middle of the heads of the
             // cards (`one_surface::head_middle`), where the bar's own middle was.
@@ -452,7 +452,7 @@ impl Workspace {
         let buttons = |gap: f32| if hover { 0.0 } else { self.pill_button_count() as f32 * (design::rhythm::CONTROL + gap) };
         let whole = Room { pane: pad + buttons(head.gap), sessions: sessions_pad + buttons(design::XS) };
         self.sidebar.one_row.room.wearer.set(Wearer { first, sessions: sessions_at_left });
-        let (room, on_its_way) = self.sidebar.one_row.room.wear(listed, true, whole, own, crate::widgets::now(), crate::widgets::moves());
+        let (room, on_its_way) = self.sidebar.one_row.room.wear(listed, true, whole, own, crate::widgets::now(), crate::design::springs::chrome_moves());
         let frame = OneRow {
             first,
             sessions: sessions_at_left,

@@ -401,6 +401,16 @@ pub const SWITCHES: &[Switch] = &[
         hand: Hand::Made,
     },
     Switch {
+        id: "focus-border",
+        page: Page::Terminal,
+        named: "highlighting the pane in front",
+        words: "highlight active pane outline line border keyboard front focus",
+        on: |config| config.focus_border,
+        pick: Pick::FocusBorder,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
         id: "focus-follows-mouse",
         page: Page::Terminal,
         named: "focus follows mouse",

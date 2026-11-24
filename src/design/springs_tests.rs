@@ -184,3 +184,30 @@ fn a_unit_ease_begins_at_0_ends_at_1_and_is_most_of_the_way_in_half_the_time() {
     assert!((200..=400).contains(&SOFT.ease_run().as_millis()), "Soft: {:?}", SOFT.ease_run());
     assert!((110..=260).contains(&FADE.ease_run().as_millis()), "Fade: {:?}", FADE.ease_run());
 }
+
+#[test]
+fn natural_is_a_little_slower_than_soft_and_swings_a_hair_past_its_end() {
+    let swing = highest(NATURAL) - 1.0;
+    assert!(swing > 0.0 && swing < 0.05, "a slight swing past its end, a part of a twentieth of the move: {swing}");
+    assert!((overshoot(NATURAL) - swing).abs() < 0.002, "and it is the one the formula says: {}", overshoot(NATURAL));
+    assert!(highest(SOFT) - 1.0 < 0.01, "Soft has none");
+    assert!(NATURAL.ease_run() > SOFT.ease_run(), "and it takes longer than Soft: {:?} against {:?}", NATURAL.ease_run(), SOFT.ease_run());
+}
+
+#[test]
+fn the_style_of_the_window_says_the_spring_the_way_and_whether_the_panes_move() {
+    use crate::config::AnimationStyle;
+    assert_eq!(style(), AnimationStyle::Snappy, "a window that was told nothing moves the way things always did");
+    let snappy = |done: f32| done * 2.0;
+    assert_eq!((pane(), way(0.25, snappy), chrome_moves()), (SOFT, 0.5, widgets::moves()));
+    set_style(AnimationStyle::Natural);
+    assert_eq!(pane(), NATURAL);
+    assert_eq!(way(0.25, snappy), NATURAL.ease(0.25), "Natural's own way, whatever the other curve says");
+    assert_eq!((way(0.0, snappy), way(1.0, snappy)), (0.0, 1.0), "it begins at the beginning and ends at the end");
+    assert_eq!(chrome_moves(), widgets::moves());
+    set_style(AnimationStyle::Off);
+    assert!(!chrome_moves(), "Off moves nothing, where motion is wanted too");
+    assert_eq!(pane(), SOFT, "and what is asked of the spring then is the quiet one");
+    set_style(AnimationStyle::Snappy);
+    assert_eq!(style(), AnimationStyle::Snappy);
+}

@@ -133,10 +133,12 @@ fn the_reference_has_a_row_for_each_key_of_the_fade_that_says_what_it_does_and_w
     }
 }
 
+// DELETED the pin of the default thickness of the line: it fixed the look (the line is no longer the one point it was drawn with before the thickness could be chosen), and no new pin says
+// what it is now. The colour and the movement are as they were.
 #[test]
-fn the_line_round_the_pane_in_front_is_what_it_always_was_unless_the_file_says_a_word_of_its_choices() {
+fn the_colour_and_the_movement_of_the_line_round_the_pane_in_front_are_what_they_always_were_unless_the_file_says_a_word_of_its_choices() {
     let config = Config::parse("").unwrap();
-    assert_eq!((config.focus_border_color, config.focus_border_strength, config.focus_border_animation), (FocusBorderColor::Default, FocusBorderStrength::Thin, FocusBorderAnimation::None));
+    assert_eq!((config.focus_border_color, config.focus_border_animation), (FocusBorderColor::Default, FocusBorderAnimation::None));
     for colour in FocusBorderColor::ALL {
         assert_eq!(Config::parse(&format!("focus_border_color = \"{}\"", colour.word())).unwrap().focus_border_color, colour);
     }
@@ -159,7 +161,7 @@ fn the_words_of_the_line_are_the_ones_the_file_reads_and_each_choice_has_a_label
     assert_eq!(labels.len(), 9);
     let slots: Vec<Option<usize>> = FocusBorderColor::ALL.iter().map(|colour| colour.palette_slot()).collect();
     assert_eq!(slots, [None, None, None, Some(1), Some(2), Some(3), Some(4), Some(5), Some(6)], "red to cyan are the six normal hues of the palette");
-    assert_eq!(FocusBorderStrength::ALL.map(FocusBorderStrength::width), [1.0, 2.0, 3.0], "thin is the point it always was");
+    assert_eq!(FocusBorderStrength::ALL.map(FocusBorderStrength::width), [1.0, 2.0, 3.0], "thin is one point, normal two and strong three");
 }
 
 #[test]
@@ -168,7 +170,13 @@ fn the_line_is_said_in_the_template_in_comments_that_are_the_defaults() {
         let line: String = TEMPLATE.lines().filter(|line| line.starts_with(&format!("# {key} "))).map(|line| format!("{}\n", &line[2..])).collect();
         assert_eq!(line.lines().count(), 1, "{key}");
         let config = Config::parse(&line).unwrap();
-        assert_eq!((config.focus_border_color, config.focus_border_strength, config.focus_border_animation), (FocusBorderColor::Default, FocusBorderStrength::Thin, FocusBorderAnimation::None), "{key}: the template's line is the default");
+        // The defaults themselves are the window's look and are not said here: the template's line is whatever they are.
+        let defaults = Config::default();
+        assert_eq!(
+            (config.focus_border_color, config.focus_border_strength, config.focus_border_animation),
+            (defaults.focus_border_color, defaults.focus_border_strength, defaults.focus_border_animation),
+            "{key}: the template's line is the default"
+        );
         assert!(!TEMPLATE.lines().any(|line| line.starts_with(&format!("{key} "))), "{key}: nothing is written until the person chooses");
     }
 }

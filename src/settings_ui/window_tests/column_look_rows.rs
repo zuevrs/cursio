@@ -20,8 +20,9 @@ fn the_more_of_the_agents_page_has_the_two_rows_after_the_keys_of_the_field_with
             for title in ["Thread width", "Wrap long lines"] {
                 assert_eq!(titles.iter().filter(|seen| **seen == title).count(), 1, "one row, titled {title}: {titles:?}");
             }
-            let keys = titles.iter().position(|title| *title == "While the agent works").expect("the row of what the key that sends does is there");
-            assert_eq!(titles.get(keys + 1), Some(&"Thread width"), "the width stands after the keys of the field: {titles:?}");
+            // MENDED to the new fact (`queue_send_now`): the row `Send now on a waiting message` stands between the keys of the field and the width, so the width is counted from it.
+            let keys = titles.iter().position(|title| *title == "Send now on a waiting message").expect("the row of what Send now does is there");
+            assert_eq!(titles.get(keys + 1), Some(&"Thread width"), "the width stands after the keys of the field and what Send now does: {titles:?}");
             assert_eq!(titles.get(keys + 2), Some(&"Wrap long lines"), "and the wrap right after it: {titles:?}");
             let words_of = |title: &str| rows.iter().find(|row| row.title == title).and_then(|row| row.detail.as_ref()).map(|(words, _)| words.to_string()).unwrap_or_default();
             let width = words_of("Thread width");

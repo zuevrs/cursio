@@ -23,7 +23,7 @@ const ZOOM_DOT_SIZE: f32 = 5.0;
 /// A pane's rectangle `done` (0 to 1) of the way from where it was to where it is: quick at first, then settling. A split and a close
 /// (`split_motion`) take their way from here too.
 pub(super) fn eased_rect(from: Rect, to: Rect, done: f32) -> Rect {
-    let way = widgets::settle(done.clamp(0.0, 1.0));
+    let way = springs::way(done.clamp(0.0, 1.0), widgets::settle);
     let step = |from: f32, to: f32| from + (to - from) * way;
     Rect::new(step(from.x, to.x), step(from.y, to.y), step(from.w, to.w), step(from.h, to.h))
 }
@@ -77,7 +77,7 @@ impl ZoomMemory {
                             return Some((*id, glide));
                         }
                         let (_, from) = was_drawn.iter().find(|(pane, _)| pane == id)?;
-                        Some((*id, Glide::between(springs::SOFT, quad(*from), to, now)))
+                        Some((*id, Glide::between(springs::pane(), quad(*from), to, now)))
                     })
                     .collect();
                 self.run = Some(Run { glides, number: self.runs });
@@ -224,7 +224,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Vec<gpui_kit::AnyElement> {
         let mut moving: Vec<(PaneId, Glide<4>, Rect, u64)> = Vec::new();
-        if widgets::moves()
+        if springs::chrome_moves()
             && let Some(tab) = self.tabs.get(self.active)
         {
             let zoomed = layout::keep_zoom(tab.zoomed, &tab.root);
