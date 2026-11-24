@@ -955,7 +955,10 @@ impl SettingsView {
             items.splice(at..at, follow);
         }
         // The looks of a person's own with the field that narrows them (b3509): the last of what is about the look, in the card of the rows before it and with the import still a group of its own after.
-        let at = items.iter().position(|item| matches!(item, Item::Break)).unwrap_or(items.len());
+        // Mended to the new fact (b3521, the stacked landing of 2026-11-24, rule 8): the import card begins at its head `Import` now and no `Break` stands before it, so the list was put at the end of the
+        // page, under the import, and the table of the search (which says it comes before the import) and the page disagreed.
+        let import = tr!("Import");
+        let at = items.iter().position(|item| matches!(item, Item::Heading(heading) if *heading == import)).unwrap_or(items.len());
         items.insert(at, self.own_themes_item(window, cx));
         items
     }
