@@ -44,6 +44,9 @@ fn block_and_lines(boxes: &Boxes) -> (Rect, Rect) {
 fn a_line_longer_than_the_pane_goes_on_past_its_edge_and_a_swipe_along_it_moves_the_lines(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, thread(6, 400));
     for width in [860.0f32, 420.0] {
+        // Mended to the new fact (his A1083a, b4001; rule 8): the one message of this Thread keeps the strip's room at its left, which the words take one frame after the pane is measured (what a
+        // frame asks of the next is done between two updates, not inside one), so the pane is drawn once before it is read, as it is in a window that stays open.
+        cx.update_window(handle, |_, window, cx| drawn_at(window, cx, width)).unwrap();
         let boxes = cx.update_window(handle, |_, window, cx| drawn_at(window, cx, width)).unwrap();
         let (block, lines) = block_and_lines(&boxes);
         let when = format!("at {width}px");
@@ -107,6 +110,8 @@ fn a_line_that_goes_on_has_a_soft_edge_at_the_end_it_goes_on_past_and_one_at_the
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, thread(6, 400));
     for width in [860.0f32, 420.0] {
         let when = format!("at {width}px");
+        // Mended to the new fact (his A1083a, b4001; rule 8): the pane is drawn once before it is read (see the test above): the one message keeps the strip's room, which the words take a frame later.
+        cx.update_window(handle, |_, window, cx| drawn_at(window, cx, width)).unwrap();
         let boxes = cx.update_window(handle, |_, window, cx| drawn_at(window, cx, width)).unwrap();
         let (block, lines) = block_and_lines(&boxes);
         let id = the_block(&boxes);

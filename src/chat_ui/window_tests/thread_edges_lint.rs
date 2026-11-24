@@ -85,7 +85,7 @@ fn families() -> Vec<Family> {
 }
 
 /// The column's left and right edge in a pane `width` points wide where the strip of the history marks `messages` messages, from the rules and not from
-/// what was drawn: the margin of each side, the room that the strip takes at the left (`history_rail::gutter_for`: from two messages up and where the
+/// what was drawn: the margin of each side, the room that the strip takes at the left (`history_rail::gutter_for`: from the first message up and where the
 /// pane has no room for it beside the column), and what is left over when the pane is wider than the column, in halves.
 fn column(width: f32, messages: usize) -> (f32, f32) {
     let margin = 16.0;
@@ -141,7 +141,10 @@ fn every_kind_that_is_measured_is_expected_somewhere_and_expects_places_that_the
         assert!(families().iter().any(|family| family.prefix == row.family), "{} is expected and nothing reads it", row.family);
     }
     // From a pane's edge to the column: the margin, the strip's room where it has to be at the left, and the half of what the column leaves over.
-    assert_eq!(column(700.0, 1), (16.0, 684.0), "a pane that is narrower than the column has all of it, less the margins");
+    // Mended to the new fact (his A1083a, b4001; rule 8): the strip's room is kept from the FIRST message, so one message in a pane that is narrower than the column has all of it, less the
+    // margins and that room; a pane with no message has all of it, less the margins.
+    assert_eq!(column(700.0, 1), (40.0, 684.0), "one message keeps the strip's room at the left and the margin at the right");
+    assert_eq!(column(700.0, 0), (16.0, 684.0), "a pane that is narrower than the column and holds no message has all of it, less the margins");
     let (left, right) = column(1100.0, 1);
     assert_eq!((left, right), (160.0, 940.0), "a wide pane keeps the column of 780 in its middle");
 }
@@ -161,7 +164,8 @@ fn an_edge_that_is_a_point_off_is_told_and_one_that_stands_where_the_type_puts_i
         ("chat-fold-5", 20.0, 250.0, 120.0, 26.0),
     ];
     let all: Boxes = drawn.iter().map(|&(name, x, y, w, h)| (name.to_string(), (x, y, w, h))).collect();
-    let (measured, found) = edges("by hand", &Dump { width: 700.0, marks: 1, all, rows: Vec::new() });
+    // Mended to the new fact (his A1083a, b4001; rule 8): `marks: 0`, a pane with no message in it, is the one whose column is 16 to 684 as the hand drew it; with a message the strip's room is kept at the left (24 more).
+    let (measured, found) = edges("by hand", &Dump { width: 700.0, marks: 0, all, rows: Vec::new() });
     let told: Vec<(&str, &str, f32)> = found.iter().map(|one| (one.level, one.above.as_str(), one.pt)).collect();
     assert_eq!(told, [("right", "chat-prose-17592186044416", 1.0), ("left", "chat-said-2", 13.0)], "only the two that are off are told, from the top: {told:?}");
     assert_eq!(measured, 15, "a left edge for each of the eight, and a right one for each that fills the column but the fold, which is as long as its words");
@@ -177,7 +181,8 @@ fn the_first_thing_of_the_field_is_read_at_the_column_edge_the_words_where_the_k
         if let Some(plus) = plus {
             all.insert("chat-attach".to_string(), (plus, 700.0, 28.0, 28.0));
         }
-        edges("by hand", &Dump { width: 700.0, marks: 1, all, rows: Vec::new() })
+        // Mended to the new fact (his A1083a, b4001; rule 8): no message, so no room is kept at the left and the column is 16 to 684, as the hand drew it (see the test above).
+        edges("by hand", &Dump { width: 700.0, marks: 0, all, rows: Vec::new() })
     };
     let (measured, found) = field_at(16.0 + 12.0 - field::KIT_SIDE, None);
     assert_eq!((measured, found.len()), (1, 0), "a box that begins 4 before the text edge (the column's 16 and `TEXT_IN` 12) has its words at it: {found:?}");

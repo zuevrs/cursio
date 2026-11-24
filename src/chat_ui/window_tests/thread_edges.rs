@@ -61,7 +61,7 @@ fn thread_at(cx: &mut TestAppContext, width: f32) -> (AnyWindowHandle, crate::pr
 }
 
 /// The column's edges in a Thread of two messages or more in a pane `width` points wide, from the rules and not from what was drawn: the margin of each
-/// side, the room the strip of the history takes at the left (`history_rail::gutter`, the same from two messages up), and what is left over when the pane
+/// side, the room the strip of the history takes at the left (`history_rail::gutter`, the same from the first message up), and what is left over when the pane
 /// is wider than the column, in halves.
 fn column(width: f32) -> (f32, f32) {
     let margin = 16.0;
@@ -92,7 +92,8 @@ fn the_column_of_the_rules_is_the_one_the_rows_are_drawn_in() {
     assert_eq!(column(720.0), (40.0, 704.0), "the strip's gutter of 24 and the margin of 16 at the left, the margin at the right");
     assert_eq!(column(520.0), (40.0, 504.0));
     assert_eq!(column(860.0), (40.0, 820.0), "no gutter, and the column of 780 in the middle of what is left");
-    assert_eq!(history_rail::gutter_for(1, Some(720.0)), 0.0, "a Thread of one message has no strip, and so no gutter");
+    // Mended to the new fact (his A1083a, b4001; rule 8): a Thread of one message has no strip and keeps its gutter all the same, so that the second message moves nothing.
+    assert_eq!(history_rail::gutter_for(1, Some(720.0)), 24.0, "a Thread of one message has no strip, and keeps the gutter that the second one will need");
 }
 
 #[gpui_kit::test]

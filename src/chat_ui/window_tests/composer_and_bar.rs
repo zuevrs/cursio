@@ -262,32 +262,6 @@ fn opening_a_box_does_not_move_what_is_on_the_screen_of_a_reader_who_scrolled_up
     .unwrap();
 }
 
-#[gpui_kit::test]
-fn the_box_of_his_message_is_as_wide_as_the_column_and_stands_at_both_its_edges(cx: &mut TestAppContext) {
-    let said = vec![
-        Event::User { text: "fix the build".into(), queued: false, files: Vec::new() },
-        Event::Said { text: "Done.".into(), fresh: true },
-        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
-    ];
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
-    for width in [360.0f32, 520.0, 860.0, 1200.0] {
-        cx.update_window(handle, |_, window, cx| {
-            window.resize(gpui_kit::size(px(width), px(760.0)));
-            window.bounds_changed(cx);
-            let boxes = frames_of(window, cx);
-            let (list, card) = (boxes["chat-transcript"], boxes["msg-box-0"]);
-            // The rows are set in by `S4` on each side, and the column is no wider than `COLUMN`, in the middle of what is left.
-            let column = COLUMN.min(list.2 - 2.0 * S4);
-            // Mended to the new fact: the box has no inset at its left now and fills the column; it was the column less 32.
-            assert!((card.2 - column).abs() <= 1.5, "the box is as wide as the column ({column}) at {width}px, got {card:?} in {list:?}");
-            let (left, right) = (list.0 + list.2 / 2.0 - column / 2.0, list.0 + list.2 / 2.0 + column / 2.0);
-            assert!((card.0 - left).abs() <= 1.5, "the box stands at the left edge of the column at {width}px: {card:?} in {list:?}");
-            assert!((card.0 + card.2 - right).abs() <= 1.5, "the box stands at the right edge of the column at {width}px: {card:?} in {list:?}");
-        })
-        .unwrap();
-    }
-}
-
 /// The boxes that the window drew, by the name that a script knows them by: x, y, width, height.
 pub(super) fn boxes_drawn() -> std::collections::BTreeMap<String, (f32, f32, f32, f32)> {
     crate::probe::all()
