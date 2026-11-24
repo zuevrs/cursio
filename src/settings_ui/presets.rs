@@ -108,7 +108,7 @@ fn radius(part: Part) -> f32 {
 }
 
 /// A miniature window, drawn from its blocks in the colours of a theme.
-fn mock(blocks: &[Block], theme: &Theme) -> Div {
+pub(super) fn mock(blocks: &[Block], theme: &Theme) -> Div {
     let (width, height) = PICTURE;
     div().relative().flex_none().w(px(width)).h(px(height)).overflow_hidden().children(blocks.iter().map(|block| {
         div()
@@ -166,6 +166,22 @@ impl SettingsView {
         picture: Div,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        self.preset_stop(id, group, at, chosen, true, picture, cx)
+    }
+
+    /// `preset`, and whether the card is a stop of the Tab key. A row of a few cards makes each a stop; a strip of a few dozen (the carousel of looks, b3478) makes only one a
+    /// stop, as a row of segments does, and the arrows go from that one to the others, which a press or an arrow key still reaches.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn preset_stop(
+        &self,
+        id: &'static str,
+        group: &[(&'static str, Pick)],
+        at: usize,
+        chosen: bool,
+        tab_stop: bool,
+        picture: Div,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let (label, pick) = group[at].clone();
         let name_of = |label: &str| format!("{id}-{}", probe::slug(label, String::new));
         let name = name_of(label);
@@ -185,7 +201,7 @@ impl SettingsView {
         named(
             controls::picture_choice(SharedString::from(name.clone()), label, chosen, picture, &self.theme)
                 .relative()
-                .track_focus(&stop.tab_stop(true))
+                .track_focus(&stop.tab_stop(tab_stop))
                 .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                     let key = event.keystroke.key.as_str();
                     if matches!(key, "enter" | "space") {

@@ -73,3 +73,5 @@ mod reset_rows;
 mod row_link;
 // The two rows of the extended palette and the palette: no door stands before the command that turns it on (b3499).
 mod extended_palette_doors;
+// The carousel of looks on the Appearance page: its cards, its pages and its glide (b3478).
+mod theme_carousel;

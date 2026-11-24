@@ -43,7 +43,7 @@ pub(super) fn set_test_looks(looks: Option<&'static [Scheme]>) {
 /// The looks the rows offer, in the order of the picker: the catalogue's, which is the built-in ones and then the person's own imported ones.
 /// A test says its own (`set_test_looks`): how many a person brought along and what they are called is whose Mac it is, and the rows must hold
 /// for a name of three hundred letters and for thirty looks in a list.
-fn looks() -> &'static [Scheme] {
+pub(super) fn looks() -> &'static [Scheme] {
     #[cfg(test)]
     {
         if let Some(looks) = TEST_LOOKS.with(|slot| slot.get()) {

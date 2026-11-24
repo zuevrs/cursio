@@ -720,3 +720,5 @@ mod smooth_resize_row;
 mod grid_anchor_row;
 // The row `Import theme` of the Appearance page: a button for the file panel, and what a file that is chosen comes to (b3521).
 mod theme_import_row;
+// The row `Color schemes` of the Appearance page: a strip of cards, a pocket for each page, and what a press on either comes to (b3478).
+mod theme_carousel_row;
