@@ -388,6 +388,15 @@ const ROWS: &[Row] = &[
         rate: Rate::Once,
         reason: "the two calls, one inside the other, make the two frames, and only while a command of the entry is still to go: the last command asks for nothing, an entry of one command and a press that runs nothing ask nothing, and there is no loop",
     },
+    // b3790: the next command waits for the pane that has the keyboard to be ready (`keymap::run_commands::go_on`), not for a count of frames.
+    Row {
+        file: "src/keymap/run_commands.rs",
+        calls: 1,
+        what: "a key that runs several commands, while the pane that has the keyboard is not up (a pane that was just made is told its size, and its program is asked for, some frames after the command that made it): one more frame, and the same asked of it again",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "it asks only while a command of the entry is still to go and the pane says that it is not ready, a frame at a time and at the most `WAIT_FRAMES` of them (some five seconds): a pane that is up asks nothing, it ends by itself, and there is no loop",
+    },
     // A NEW row (b3308, his A1065a-b): the launch reveal, the film that the first window of a run plays over itself as it opens.
     Row {
         file: "src/launch_reveal.rs",

@@ -1,5 +1,5 @@
 //! The window's answer to a key that runs several commands (b3659; `key_commands.rs`): the entry is looked up by the place its key carries, and its commands
-//! run in the order of the file, each two frames after the one before it. GPUI's test window and the app's own key map, bound with what a file says.
+//! run in the order of the file, each when the pane that has the keyboard is up and two frames after the one before it at the soonest. GPUI's test window and the app's own key map, bound with what a file says.
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::window;
@@ -42,7 +42,7 @@ fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
 }
 
 /// The frames of the window while the commands of an entry go out, as the platform's loop makes them: what was asked for the next frame is done first, and then the
-/// window is drawn. A command goes two frames after the one before it, so that it finds drawn what that one changed (`keymap::run_commands::send`).
+/// window is drawn. A command goes two frames after the one before it at the soonest, so that it finds drawn what that one changed (`keymap::run_commands::send`); the panes of these tabs are up.
 fn frames(cx: &mut TestAppContext, handle: AnyWindowHandle, count: usize) {
     for _ in 0..count {
         cx.update_window(handle, |_, window, cx| {

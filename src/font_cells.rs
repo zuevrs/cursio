@@ -241,7 +241,8 @@ pub enum BoldItalic {
 }
 
 impl BoldItalic {
-    /// The four, in the order the setting lists them.
+    /// The four, in the order the setting lists them. Only the tests of the setting walk the four, so no other build has it.
+    #[cfg(test)]
     pub const ALL: [BoldItalic; 4] = [BoldItalic::Both, BoldItalic::Bold, BoldItalic::Italic, BoldItalic::Neither];
 
     /// The setting a word names, in any case; what is not one is none. `true` and `false` are read as the switch they were: both faces, and none.

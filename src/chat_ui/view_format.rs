@@ -147,6 +147,7 @@ impl ChatView {
     }
 
     /// What is typed in the box of a link while it is open, for a test to read.
+    #[cfg(test)]
     pub fn link_box(&self, cx: &App) -> Option<String> {
         self.format.link.as_ref().map(|link| link.field.read(cx).text().to_string())
     }

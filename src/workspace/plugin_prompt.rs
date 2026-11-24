@@ -7,6 +7,8 @@
 //! - One question is shown at a time, as the host lets one be open (`Busy`); a question that arrives while another is shown takes the card, for the server has moved on from the old one.
 //! - A card that closes with no answer (Esc, or another palette taking its place) answers `cancelled`: a question that no one can see must not wait out its timeout.
 //! - What the server tells is shown as it is: it was made fit to be shown on its way in (`PromptSpec::read`), and an answer is held to what was asked on its way back (`PromptSpec::answer`).
+//! - A card whose question the server ended while this window was cut off was told nothing of it (the server forgets a window with its connection, and tells the windows that are left): while a card is
+//!   shown the window looks at the server now and then (`plugin_prompt_look`), and a card whose question the server does not tell again is over.
 
 use super::*;
 use crate::palette::{Ask, Palette, Pick};
@@ -15,12 +17,21 @@ use crate::plugin_proto::prompt::{PromptAnswer, PromptSpec};
 /// What the palette that asks for a plugin's line says it is (`PaletteEvent::Answer::what`): the number of the question travels with it.
 pub(super) const WHAT: &str = "plugin-prompt";
 
+/// How often a window that shows a question looks at which question the server has open: it asks again (`Request::PluginPrompts`), and the server tells the question that is open to a window that asks.
+/// The end of a question is known at the look after the one that asked, so a card whose question is over is gone in at most twice this.
+pub(super) const LOOK_EVERY: Duration = Duration::from_secs(5);
+
 /// The question that this window shows.
 pub(crate) struct Shown {
     /// The server's number for it, which the answer names.
     prompt: u64,
     /// The card that draws it: when this is not the palette that is open any more, the question has no card.
     palette: Entity<Palette>,
+    /// Whether the last look asked the server which question is open, and whether the server told this one since (`plugin_prompt_look`).
+    asked: bool,
+    heard: bool,
+    /// The looks at the server, every `LOOK_EVERY`: they end with the card.
+    _look: Task<()>,
 }
 
 /// What the window keeps of the questions of plugins.
@@ -54,8 +65,9 @@ impl Workspace {
 
     /// A plugin asks the person a question (`News::PluginPrompt`): the card is drawn over whatever was open.
     pub(super) fn plugin_prompt_told(&mut self, prompt: u64, plugin: String, spec: PromptSpec, window: &mut Window, cx: &mut Context<Self>) {
-        // The server tells the open question again to a window that joins and to one that came back: the card that shows it stays as it is.
-        if self.plugin_state.prompts.shown.as_ref().is_some_and(|shown| shown.prompt == prompt && self.palette.as_ref() == Some(&shown.palette)) {
+        // The server tells the open question again to a window that joins, to one that came back and to one that looks (`plugin_prompt_look`): the card that shows it stays as it is, and it is not over.
+        if let Some(shown) = self.plugin_state.prompts.shown.as_mut().filter(|shown| shown.prompt == prompt && self.palette.as_ref() == Some(&shown.palette)) {
+            shown.heard = true;
             return;
         }
         // A question that took the card is the one that is open: an older one that is still shown was ended by the server, with nothing for this window to say.
@@ -93,7 +105,29 @@ impl Workspace {
             }
         };
         self.show_palette(palette.clone(), window, cx);
-        self.plugin_state.prompts.shown = Some(Shown { prompt, palette });
+        let look = cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(LOOK_EVERY).await;
+                if this.update_in(cx, |this, window, cx| this.plugin_prompt_look(prompt, window, cx)).is_err() {
+                    break;
+                }
+            }
+        });
+        self.plugin_state.prompts.shown = Some(Shown { prompt, palette, asked: false, heard: false, _look: look });
+    }
+
+    /// A look at the server, `LOOK_EVERY` after the last, while the card of `prompt` is shown. The first asks which question is open; the one after it finds that the server told this one (the card stays) or
+    /// that it did not: the question ended while the window was cut off, with nothing for the window to say, and the card goes the way the card of a question that the server tells is over goes (`plugin_prompt_closed`).
+    fn plugin_prompt_look(&mut self, prompt: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(shown) = self.plugin_state.prompts.shown.as_mut().filter(|shown| shown.prompt == prompt) else {
+            return;
+        };
+        if shown.asked && !shown.heard {
+            self.plugin_prompt_closed(prompt, window, cx);
+            return;
+        }
+        (shown.asked, shown.heard) = (true, false);
+        self.plugin_prompts_declare();
     }
 
     /// The server says that question `prompt` is over (`News::PluginPromptClosed`): another window answered it, it timed out or its plugin ended. The card goes, with no answer sent.

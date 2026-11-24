@@ -7416,7 +7416,7 @@ mod lag_tests;
 /// Two windows of two sizes on one pane: the pane has ONE size, the window that asked for it last holds it, and the other is shown the pane at
 /// that size and not left to draw it at its own (b492, build108 t4).
 #[path = "server_sizes.rs"]
-mod sizes;
+pub(crate) mod sizes;
 
 #[cfg(test)]
 #[path = "server_sizes_tests.rs"]
@@ -7680,6 +7680,11 @@ mod plugin_prompts;
 #[cfg(test)]
 #[path = "server_plugin_prompts_tests.rs"]
 mod plugin_prompts_tests;
+
+/// That the most columns and rows of a pane are one pair of numbers, the server's, which the window reads (b3850).
+#[cfg(test)]
+#[path = "server_size_one_bound_tests.rs"]
+mod size_one_bound_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     #[cfg(unix)]

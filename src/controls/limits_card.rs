@@ -279,8 +279,9 @@ fn goes_faster(said: &Said) -> bool {
 }
 
 /// How many seconds a length of time stands for as `elapsed::span_fine` writes it (`Part::resets_in`): `3d 4h`, `2h 10m`, `35m`, `42s`. A piece that is not one of these counts for nothing,
-/// and `now` is none.
-fn seconds_of(span: &str) -> u64 {
+/// and `now` is none. The one place that counts these words: the forecast of the card reads them here, and so does the line over the field of a new Thread (`chat_ui::limit_ahead::wait_of`), which
+/// looks for the window that resets last.
+pub(crate) fn seconds_of(span: &str) -> u64 {
     span.split_whitespace()
         .filter_map(|piece| {
             let unit = piece.chars().last()?;
@@ -436,3 +437,5 @@ mod tests {
 
 #[cfg(test)]
 mod forecast_tests;
+#[cfg(test)]
+mod seconds_one_tests;
