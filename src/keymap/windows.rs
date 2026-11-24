@@ -19,7 +19,9 @@
 //!    Control.
 //! 6. A key that has no Command in it (`shift-f10`, `f6`) is the same on both.
 //! 7. A chord with a sign or a digit is met on a layout through its twins (`Layout::windows_twins_of`: the key that types the sign, and the key at its place on a US keyboard). On a layout that puts a sign on another key, the twin of one
-//!    chord can be the chord that another command has as it is written, or the twin of another chord. The command that has the chord keeps it (and an earlier twin keeps it before a later one), and the other command has no twin on that key.
+//!    chord can be the chord that another command has as it is written, or the twin of another chord: on Dvorak the key at the place of the US `]` types `=`, so Next pane (`ctrl-shift-]`) has the twins `ctrl-}` and `ctrl-+`, and `ctrl-+` is
+//!    Bigger text's chord as it is written, whose own twin `ctrl-}` is the first twin of Next pane. The command that has the chord keeps it, the first twins are bound before any second one, each in the order of the table, and the other
+//!    command has no twin on that key (Bigger text keeps its chord, and Next pane its `ctrl-}`).
 //!    `REFUSED` in `app/win_layout_keys_tests.rs` lists every twin that is left out this way, layout by layout, and its test fails for a twin that is left out and not listed, so a chord that is added to this table and meets
 //!    another is told there at once and never left to the order of the table alone.
 //!

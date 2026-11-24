@@ -137,8 +137,32 @@ fn every_command_has_a_key_on_the_dvorak_layout(cx: &mut TestAppContext) {
 /// left out (`layout_keys::twins`, which says nothing of it) when the press would run another command of the context: the twin is a chord that another command has itself, or the twin of an earlier command
 /// of the table took it first (the table is read in its order, and the first twin of each command is bound before the second of any). The command whose twin it was has its chord as it is written, and often
 /// another key of the layout, but a key that a person looks for on the layout is not where the twin said, and nothing told them. The list is exact: a row that is no longer true fails the test, as a new one does,
-/// so two commands that come to want one twin are told here and never left to the order of the table alone.
-const REFUSED: &[(&str, &str)] = &[];
+/// so two commands that come to want one twin are told here and never left to the order of the table alone. A row says the chord, the command and the context it is bound in, then the twin that is left out
+/// and the command that the keymap runs by that twin there. Every command of a row still has a key on its layout (`every_command_has_a_key_on`), but the German Move tab left, which has none (`stranded_on`).
+const REFUSED: &[(&str, &str)] = &[
+    // The comma is typed with Shift on the key of the US slash: the twin of Move tab right is Open settings' own chord.
+    ("Russian", r#"ctrl-shift-. -> cursio::MoveTabRight in "Workspace": ctrl-, runs cursio::OpenSettings there"#),
+    ("Ukrainian", r#"ctrl-shift-. -> cursio::MoveTabRight in "Workspace": ctrl-, runs cursio::OpenSettings there"#),
+    // The semicolon is typed with Shift on the comma key (Ask on the side's chord), and the star with Shift on the plus key (the chord of Next computer).
+    ("German", r#"ctrl-shift-, -> cursio::MoveTabLeft in "Workspace": ctrl-; runs cursio::AskOnTheSide there"#),
+    ("German", r#"alt-shift-+ -> cursio::IncreaseUiScale in "Workspace": alt-* runs cursio::NextMachine there"#),
+    // The semicolon is where the US comma is, and the minus is where the US 6 is (the digits are typed with Shift): the twins of Open settings and of Select tab 6 are chords of other commands.
+    ("French", r#"ctrl-, -> cursio::OpenSettings in "Workspace": ctrl-; runs cursio::AskOnTheSide there"#),
+    ("French", r#"ctrl-6 -> cursio::SelectTab in "Workspace": ctrl-- runs cursio::DecreaseFontSize there"#),
+    // The two brackets are on each other's keys: a twin of Next pane is a twin of Previous pane, and the same for Next and Previous computer.
+    ("Hebrew", r#"ctrl-shift-] -> cursio::FocusNextPane in "Workspace": ctrl-{ runs cursio::FocusPreviousPane there"#),
+    ("Hebrew", r#"ctrl-shift-[ -> cursio::FocusPreviousPane in "Workspace": ctrl-} runs cursio::FocusNextPane there"#),
+    ("Hebrew", r#"alt-shift-] -> cursio::NextMachine in "Workspace": alt-{ runs cursio::PreviousMachine there"#),
+    ("Hebrew", r#"alt-shift-[ -> cursio::PreviousMachine in "Workspace": alt-} runs cursio::NextMachine there"#),
+    // The brackets are on the keys of the US minus and equals, and the equals and the plus are on the key of the US right bracket: the twins of the chords with a bracket meet the chords of the size of the text
+    // and of the interface (`-`, `=`, `+`), and the other way round.
+    ("Dvorak", r#"ctrl-shift-] -> cursio::FocusNextPane in "Workspace": ctrl-+ runs cursio::IncreaseFontSize there"#),
+    ("Dvorak", r#"alt-shift-] -> cursio::NextMachine in "Workspace": alt-+ runs cursio::IncreaseUiScale there"#),
+    ("Dvorak", r#"ctrl-+ -> cursio::IncreaseFontSize in "Workspace": ctrl-} runs cursio::FocusNextPane there"#),
+    ("Dvorak", r#"alt-shift-= -> cursio::IncreaseUiScale in "Workspace": alt-} runs cursio::NextMachine there"#),
+    ("Dvorak", r#"alt-shift-+ -> cursio::IncreaseUiScale in "Workspace": alt-} runs cursio::NextMachine there"#),
+    ("Dvorak", r#"alt-shift-- -> cursio::DecreaseUiScale in "Workspace": alt-{ runs cursio::PreviousMachine there"#),
+];
 
 /// The twins that the layouts of the fixtures have for the chords of the window and the keymap does not bind, as the rows of `REFUSED` word them: the chord and its command in the context it is bound in, the
 /// twin, and the command that the keymap runs by the twin in that context.
