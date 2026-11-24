@@ -6,20 +6,23 @@ use super::super::{Event, Events};
 use futures::channel::mpsc::UnboundedReceiver;
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
+use std::mem::MaybeUninit;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_KEY_EVENT_KIND, COREWEBVIEW2_MOUSE_EVENT_KIND, COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS, COREWEBVIEW2_MOVE_FOCUS_REASON, COREWEBVIEW2_PHYSICAL_KEY_STATUS, COREWEBVIEW2_POINTER_EVENT_KIND,
     ICoreWebView2AcceleratorKeyPressedEventArgs, ICoreWebView2AcceleratorKeyPressedEventArgs_Vtbl, ICoreWebView2AcceleratorKeyPressedEventHandler, ICoreWebView2CompositionController,
     ICoreWebView2CompositionController2_Vtbl, ICoreWebView2CompositionController3, ICoreWebView2CompositionController3_Vtbl, ICoreWebView2CompositionController_Vtbl, ICoreWebView2Controller, ICoreWebView2Controller_Vtbl, ICoreWebView2CursorChangedEventHandler, ICoreWebView2Environment, ICoreWebView2Environment_Vtbl,
+    ICoreWebView2, ICoreWebView2_Vtbl, ICoreWebView2CallDevToolsProtocolMethodCompletedHandler, ICoreWebView2DevToolsProtocolEventReceivedEventArgs,
+    ICoreWebView2DevToolsProtocolEventReceivedEventArgs_Vtbl, ICoreWebView2DevToolsProtocolEventReceivedEventHandler, ICoreWebView2DevToolsProtocolEventReceiver, ICoreWebView2DevToolsProtocolEventReceiver_Vtbl,
 };
 use windows::Win32::Foundation::{E_FAIL, E_INVALIDARG, E_NOINTERFACE, E_NOTIMPL, E_POINTER, HWND, POINT, POINTL, RECT, S_OK};
 use windows::Win32::System::Com::{FORMATETC, IDataObject, IDataObject_Vtbl, STGMEDIUM};
 use windows::Win32::System::Ole::{DROPEFFECT, IDropTarget, IDropTarget_Vtbl};
 use windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
 use windows::Win32::UI::WindowsAndMessaging::HCURSOR;
-use windows::core::{BOOL, GUID, HRESULT, IUnknown, IUnknown_Vtbl, Interface, PWSTR};
+use windows::core::{BOOL, GUID, HRESULT, IUnknown, IUnknown_Vtbl, Interface, PCWSTR, PWSTR};
 
 /// The queue that the handlers fill and the wakes that the window is given, as the window makes them for a host: the events, and the receiver of the wakes (a wake that is read there is one that the window would
 /// have had).
@@ -43,6 +46,7 @@ pub(super) fn why_down(event: &Event) -> &str {
         Event::Crashed { .. } => "(a page was loaded again after its process ended, which is no end of the web view)",
         Event::Cleared | Event::NotCleared { .. } => "(what the pages kept was cleared, or not, which is no end of the web view)",
         Event::Chord(_) | Event::Act(_) => "(a key that the window keeps from the page, which is no end of the web view)",
+        Event::Script { .. } => "(the script of the pick said something, which is no end of the web view)",
     }
 }
 
@@ -908,6 +912,215 @@ unsafe extern "system" fn target_drop(this: *mut c_void, data: *mut c_void, keys
     target_step(this, format!("drop {},{} keys {:#x} data {data:p}", at.x, at.y, keys.0), effect)
 }
 
+/// An object that is made by hand, whatever its interface: the pointer to the table of the interface's functions (read by COM, never by this file), the count of the references to it, and what it keeps.
+#[repr(C)]
+struct Made<D> {
+    _vtable: *const c_void,
+    count: AtomicU32,
+    kept: D,
+}
+
+/// The object that keeps `kept`, as the interface `I` whose table `vtable` points at, given with the one reference that `count` says it has: `release_of` frees it at the end of its last.
+fn make<I: Interface, D>(vtable: *const c_void, kept: D) -> I {
+    let object = Box::new(Made { _vtable: vtable, count: AtomicU32::new(1), kept });
+    // SAFETY: the block starts with the pointer to the table of the interface, as a COM object does, and it is given with the one reference that `count` says it has.
+    unsafe { I::from_raw(Box::into_raw(object).cast()) }
+}
+
+/// What the object `this` keeps.
+///
+/// # Safety
+/// `this` is the block that `make` made with a `D`, which is there while a reference to it is, and what is given back is not kept past that.
+unsafe fn kept_by<'a, D>(this: *mut c_void) -> &'a D {
+    // SAFETY: as the contract says.
+    &unsafe { &*this.cast::<Made<D>>() }.kept
+}
+
+unsafe extern "system" fn query_of<I: Interface, D>(this: *mut c_void, iid: *const GUID, object: *mut *mut c_void) -> HRESULT {
+    if iid.is_null() || object.is_null() {
+        return E_POINTER;
+    }
+    // SAFETY: both pointers are the caller's, and neither is null.
+    let (iid, object) = unsafe { (&*iid, &mut *object) };
+    if *iid == IUnknown::IID || *iid == I::IID {
+        // SAFETY: `this` is the block that `make` made, which is there while a reference to it is.
+        unsafe { add_ref_of::<D>(this) };
+        *object = this;
+        S_OK
+    } else {
+        *object = std::ptr::null_mut();
+        E_NOINTERFACE
+    }
+}
+
+unsafe extern "system" fn add_ref_of<D>(this: *mut c_void) -> u32 {
+    // SAFETY: as in `query_of`.
+    unsafe { &*this.cast::<Made<D>>() }.count.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+unsafe extern "system" fn release_of<D>(this: *mut c_void) -> u32 {
+    // SAFETY: as in `query_of`.
+    let left = unsafe { &*this.cast::<Made<D>>() }.count.fetch_sub(1, Ordering::AcqRel) - 1;
+    if left == 0 {
+        // SAFETY: that was the last reference, so nothing else reads the block, which `make` made with a `Box`.
+        drop(unsafe { Box::from_raw(this.cast::<Made<D>>()) });
+    }
+    left
+}
+
+/// What a page's web view (the stand-in made by `devtools`) was asked of the protocol and how it is told to answer: shared by the object and the test that made it.
+#[derive(Default)]
+pub(super) struct Traced {
+    /// Each `CallDevToolsProtocolMethod` that it took, in order: the method, the parameters (JSON), and the handler that is to be told how the call ended (held as the system holds it, by a reference of its own).
+    pub calls: RefCell<Vec<(String, String, ICoreWebView2CallDevToolsProtocolMethodCompletedHandler)>>,
+    /// The name of each event that a receiver was asked for, in order.
+    pub receivers: RefCell<Vec<String>>,
+    /// The handlers that were added to a receiver, each with the registration that it was given, until `remove_DevToolsProtocolEventReceived` takes that back.
+    pub added: RefCell<Vec<(i64, ICoreWebView2DevToolsProtocolEventReceivedEventHandler)>>,
+    /// How many registrations were given out: the next one is `FIRST_REGISTRATION` and this many more.
+    given: Cell<i64>,
+    /// Each registration that a receiver was told to take back, in order (a number that was not given out is refused).
+    pub taken_back: RefCell<Vec<i64>>,
+    /// Set to have `CallDevToolsProtocolMethod` refused at once, as a web view that is closing does.
+    pub refuses_calls: Cell<bool>,
+    /// Set to have `GetDevToolsProtocolEventReceiver` refused.
+    pub refuses_receivers: Cell<bool>,
+    /// Set to have `add_DevToolsProtocolEventReceived` refused.
+    pub refuses_handlers: Cell<bool>,
+}
+
+/// A web view that takes the calls of the protocol and the requests for a receiver of its events, keeps what it was asked, and writes all of it in the `Traced` that comes with it; it answers nothing else.
+pub(super) fn devtools() -> (ICoreWebView2, Rc<Traced>) {
+    let seen = Rc::new(Traced::default());
+    (make(std::ptr::from_ref(view_table()).cast(), seen.clone()), seen)
+}
+
+/// The arguments of an event of the protocol, as the system raises it to a handler: they say the parameters `json` and nothing else.
+pub(super) fn event_arguments(json: &str) -> ICoreWebView2DevToolsProtocolEventReceivedEventArgs {
+    make(std::ptr::from_ref(&PROTOCOL_ARGUMENTS).cast(), json.to_string())
+}
+
+/// What every function of the web view's table is but the few that the pick calls: it says that it is not done.
+unsafe extern "system" fn not_done() -> HRESULT {
+    E_NOTIMPL
+}
+
+/// The table of the web view's functions. It has fifty-eight of its own besides the three of COM, and the pick calls two of them, so all are written at once, being of a size, with the function that says it is not done,
+/// and those that are done are put in their places.
+fn view_table() -> &'static ICoreWebView2_Vtbl {
+    static TABLE: OnceLock<&'static ICoreWebView2_Vtbl> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        type Slot = unsafe extern "system" fn() -> HRESULT;
+        let mut table = MaybeUninit::<ICoreWebView2_Vtbl>::uninit();
+        for at in 0..std::mem::size_of::<ICoreWebView2_Vtbl>() / std::mem::size_of::<Slot>() {
+            // SAFETY: the table is a block of nothing but functions, each as big as a `Slot`; this writes each, inside the block, before the table is read as one.
+            unsafe { table.as_mut_ptr().cast::<Slot>().add(at).write(not_done) };
+        }
+        // SAFETY: every slot of it was written, with a function.
+        let mut table = unsafe { table.assume_init() };
+        table.base__ = IUnknown_Vtbl { QueryInterface: query_of::<ICoreWebView2, Rc<Traced>>, AddRef: add_ref_of::<Rc<Traced>>, Release: release_of::<Rc<Traced>> };
+        table.CallDevToolsProtocolMethod = take_a_call;
+        table.GetDevToolsProtocolEventReceiver = take_a_receiver;
+        Box::leak(Box::new(table))
+    })
+}
+
+static RECEIVER: ICoreWebView2DevToolsProtocolEventReceiver_Vtbl = ICoreWebView2DevToolsProtocolEventReceiver_Vtbl {
+    base__: IUnknown_Vtbl {
+        QueryInterface: query_of::<ICoreWebView2DevToolsProtocolEventReceiver, Rc<Traced>>,
+        AddRef: add_ref_of::<Rc<Traced>>,
+        Release: release_of::<Rc<Traced>>,
+    },
+    add_DevToolsProtocolEventReceived: take_a_handler,
+    remove_DevToolsProtocolEventReceived: take_a_handler_back,
+};
+
+static PROTOCOL_ARGUMENTS: ICoreWebView2DevToolsProtocolEventReceivedEventArgs_Vtbl = ICoreWebView2DevToolsProtocolEventReceivedEventArgs_Vtbl {
+    base__: IUnknown_Vtbl {
+        QueryInterface: query_of::<ICoreWebView2DevToolsProtocolEventReceivedEventArgs, String>,
+        AddRef: add_ref_of::<String>,
+        Release: release_of::<String>,
+    },
+    ParameterObjectAsJson: say_parameters,
+};
+
+unsafe extern "system" fn take_a_call(this: *mut c_void, method: PCWSTR, parameters: PCWSTR, handler: *mut c_void) -> HRESULT {
+    // SAFETY: `this` is the block that `devtools` made, which is there while a reference to it is.
+    let seen = unsafe { kept_by::<Rc<Traced>>(this) };
+    if seen.refuses_calls.get() {
+        return E_FAIL;
+    }
+    // SAFETY: the handler is the caller's live object; borrowing it from its pointer takes no reference, and the clone is this stand-in's own (as the system takes its own reference to what it is given).
+    let Some(handler) = (unsafe { ICoreWebView2CallDevToolsProtocolMethodCompletedHandler::from_raw_borrowed(&handler) }).cloned() else {
+        return E_POINTER;
+    };
+    // SAFETY: both texts are the caller's, and NUL-ended.
+    let (method, parameters) = unsafe { (method.to_string().unwrap_or_default(), parameters.to_string().unwrap_or_default()) };
+    seen.calls.borrow_mut().push((method, parameters, handler));
+    S_OK
+}
+
+unsafe extern "system" fn take_a_receiver(this: *mut c_void, event: PCWSTR, receiver: *mut *mut c_void) -> HRESULT {
+    if receiver.is_null() {
+        return E_POINTER;
+    }
+    // SAFETY: as in `take_a_call`.
+    let seen = unsafe { kept_by::<Rc<Traced>>(this) };
+    if seen.refuses_receivers.get() {
+        return E_FAIL;
+    }
+    // SAFETY: the text is the caller's, and NUL-ended.
+    seen.receivers.borrow_mut().push(unsafe { event.to_string() }.unwrap_or_default());
+    let object: ICoreWebView2DevToolsProtocolEventReceiver = make(std::ptr::from_ref(&RECEIVER).cast(), seen.clone());
+    // SAFETY: `receiver` is the caller's, and is not null; the one reference that the object has is the caller's from here.
+    unsafe { *receiver = object.into_raw() };
+    S_OK
+}
+
+unsafe extern "system" fn take_a_handler(this: *mut c_void, handler: *mut c_void, token: *mut i64) -> HRESULT {
+    if handler.is_null() || token.is_null() {
+        return E_POINTER;
+    }
+    // SAFETY: as in `take_a_call`; here the block is the receiver's, which keeps the same.
+    let seen = unsafe { kept_by::<Rc<Traced>>(this) };
+    if seen.refuses_handlers.get() {
+        return E_FAIL;
+    }
+    // SAFETY: as in `take_a_call`: the handler is the caller's live object, and the clone is this stand-in's own.
+    let Some(handler) = (unsafe { ICoreWebView2DevToolsProtocolEventReceivedEventHandler::from_raw_borrowed(&handler) }).cloned() else {
+        return E_POINTER;
+    };
+    let registration = FIRST_REGISTRATION + seen.given.get();
+    seen.given.set(seen.given.get() + 1);
+    seen.added.borrow_mut().push((registration, handler));
+    // SAFETY: `token` is the caller's, and is not null.
+    unsafe { *token = registration };
+    S_OK
+}
+
+unsafe extern "system" fn take_a_handler_back(this: *mut c_void, token: i64) -> HRESULT {
+    // SAFETY: as in `take_a_handler`.
+    let seen = unsafe { kept_by::<Rc<Traced>>(this) };
+    seen.taken_back.borrow_mut().push(token);
+    let mut added = seen.added.borrow_mut();
+    match added.iter().position(|(held, _)| *held == token) {
+        Some(at) => {
+            added.remove(at);
+            S_OK
+        }
+        None => E_INVALIDARG,
+    }
+}
+
+unsafe extern "system" fn say_parameters(this: *mut c_void, value: *mut PWSTR) -> HRESULT {
+    if value.is_null() {
+        return E_POINTER;
+    }
+    // SAFETY: `this` is the block that `event_arguments` made, which keeps the text; `value` is the caller's and is not null. The text is allocated as the runtime allocates its own, for the caller to free.
+    unsafe { *value = webview2_com::pwstr_from_str(kept_by::<String>(this)) };
+    S_OK
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -925,5 +1138,17 @@ mod tests {
         assert!(!released.load(Ordering::Acquire), "a reference is still held");
         drop(other);
         assert!(released.load(Ordering::Acquire), "the last one was let go of");
+    }
+
+    #[test]
+    fn the_stand_in_web_view_answers_for_its_interface_only_and_lets_go_of_what_it_writes_to_with_its_last_reference() {
+        let (view, seen) = devtools();
+        assert_eq!(Rc::strong_count(&seen), 2, "the web view holds what it writes to");
+        let other = view.cast::<IUnknown>().expect("it is a COM object");
+        assert!(view.cast::<webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_2>().is_err(), "it is no more than what it says");
+        drop(view);
+        assert_eq!(Rc::strong_count(&seen), 2, "a reference is still held");
+        drop(other);
+        assert_eq!(Rc::strong_count(&seen), 1, "the last one was let go of, and the object with it");
     }
 }

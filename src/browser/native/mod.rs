@@ -65,7 +65,7 @@ pub enum Event {
     Cleared,
 }
 
-/// What the web view of Windows tells the window, in the build that has it: that it cannot go on, that a tab's page is made, that the mouse went down on a page, that the cursor of the page may be another, that a page asked for a window, what a page says of itself (`Change`: it is also how a page that did not load is told), what a page refused to do, how a search in a page ended, that a page was loaded again after its process ended, and how the clearing of what the pages kept ended. What the Mac's tells besides comes with the pages that Windows does not make yet.
+/// What the web view of Windows tells the window, in the build that has it: that it cannot go on, that a tab's page is made, that the mouse went down on a page, that the cursor of the page may be another, that a page asked for a window, what a page says of itself (`Change`: it is also how a page that did not load is told), what a page refused to do, how a search in a page ended, that a page was loaded again after its process ended, how the clearing of what the pages kept ended, and what the script of the pick says. What the Mac's tells besides comes with the pages that Windows does not make yet.
 /// A callback of the system makes one and nothing else (`windows::wire`), which is why the queue below takes them from any thread.
 #[cfg(all(windows, feature = "native-browser"))]
 #[derive(Debug, PartialEq)]
@@ -97,6 +97,8 @@ pub enum Event {
     Chord(model::Stroke),
     /// A key of the browser's own (the address, reload, find, the size of the page, back to the Thread or the terminal) was pressed while the page had the keyboard, and was taken from the page: the window does what it says.
     Act(model::Act),
+    /// What the script of the pick said (see `pick::decode`): the string that its function was called with, from the world that the script runs in.
+    Script { tab: TabId, json: String },
 }
 
 /// The same on a system that has no web view (`create`): no event is made there, and an enum with no variant has no value, so `Events::take` is always empty and what the window does
