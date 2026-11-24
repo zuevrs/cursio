@@ -28,6 +28,21 @@ fn tab_to(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Settin
     })
 }
 
+/// How many presses of Tab it is from the list of pages round to the list of pages again: every other stop of the window is reached in fewer. What the page makes into stops decides it (`stop_of`), so no count of
+/// them is kept by hand where a test walks to a control (b4004: it was 40 and 60 presses, and a row more on the page made them too few).
+fn one_round_from_the_pages(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> usize {
+    assert_eq!(keyboard_is(cx, view).0, "pages", "the round is counted from the list of pages");
+    let mut presses = 0;
+    loop {
+        press(cx, handle, "tab");
+        presses += 1;
+        if keyboard_is(cx, view).0 == "pages" {
+            return presses;
+        }
+        assert!(presses < 1000, "Tab does not come round to the list of pages");
+    }
+}
+
 #[gpui_kit::test]
 fn tab_goes_from_the_search_to_the_list_of_pages_to_the_file_and_on_to_the_page_and_round_and_never_out(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
@@ -72,6 +87,8 @@ fn the_arrows_open_the_pages_while_the_list_has_the_keyboard_and_leave_a_row_of_
     assert!(tab_to(cx, handle, &view, "pages", 4));
     let page = |cx: &mut TestAppContext| said(cx, &view).lines().find_map(|line| line.trim().strip_prefix("page: ")).unwrap().to_string();
     assert_eq!(page(cx), "appearance");
+    // The presses that it takes to walk to a control of this page are no more than the round of the walk, which the page's own stops make (b4004).
+    let round = one_round_from_the_pages(cx, handle, &view);
     press(cx, handle, "down");
     assert_eq!(page(cx), "notifications");
     assert_eq!(keyboard_is(cx, &view), ("pages".to_string(), true), "the keyboard stays on the list");
@@ -89,7 +106,7 @@ fn the_arrows_open_the_pages_while_the_list_has_the_keyboard_and_leave_a_row_of_
     press(cx, handle, "down");
     assert_eq!(page(cx), "appearance");
     // On a row of choices the arrows choose inside the row, and the page stays.
-    assert!(tab_to(cx, handle, &view, "density", 40), "a row of choices is a stop");
+    assert!(tab_to(cx, handle, &view, "density", round), "a row of choices is a stop");
     press(cx, handle, "right");
     assert_eq!(*picked.borrow(), [Pick::Density(config::Density::Compact)]);
     assert_eq!(page(cx), "appearance", "the arrows did not turn the page");
@@ -99,8 +116,8 @@ fn the_arrows_open_the_pages_while_the_list_has_the_keyboard_and_leave_a_row_of_
     assert_eq!(*picked.borrow(), [Pick::Density(config::Density::Compact), Pick::Density(config::Density::Compact)]);
     assert_eq!(page(cx), "appearance");
     // A stepper goes up and down with them.
-    // (build118 t4: it is forward from Density, round the end of the page past the row `Sidebar swipe`: more presses than 40 now.)
-    assert!(tab_to(cx, handle, &view, "ui-scale", 60), "a stepper is a stop");
+    // (It is forward from Density, round the end of the page past the rows that follow it: how many presses that is, is the page's, and the walk is given a round of them: b4004.)
+    assert!(tab_to(cx, handle, &view, "ui-scale", round), "a stepper is a stop");
     press(cx, handle, "up");
     press(cx, handle, "down");
     let scales: Vec<u32> = picked.borrow().iter().filter_map(|pick| if let Pick::UiScale(scale) = pick { Some(*scale) } else { None }).collect();
