@@ -102,8 +102,8 @@ pub fn without(runs: &[TextRun], hidden: impl Fn(usize) -> bool) -> Vec<TextRun>
             }
             TextRun {
                 color: transparent_black(),
-                underline: run.underline.clone().map(|line| UnderlineStyle { color: line.color.or(Some(run.color)), ..line }),
-                strikethrough: run.strikethrough.clone().map(|line| StrikethroughStyle { color: line.color.or(Some(run.color)), ..line }),
+                underline: run.underline.map(|line| UnderlineStyle { color: line.color.or(Some(run.color)), ..line }),
+                strikethrough: run.strikethrough.map(|line| StrikethroughStyle { color: line.color.or(Some(run.color)), ..line }),
                 ..run.clone()
             }
         })
