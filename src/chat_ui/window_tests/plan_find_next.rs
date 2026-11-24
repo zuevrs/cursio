@@ -13,8 +13,8 @@ pub(super) fn ringed(boxes: &Boxes, of: usize) -> Option<usize> {
 /// What the walk stands on: the row of the Thread that is looked at, the step of the card that has the ring, and the words of the count.
 pub(super) type Standing = (Option<usize>, Option<usize>, String);
 
-/// A key, the frames that follow it, and what the walk stands on after that. The clock goes on first, past the glide to a row (about 200 ms) and the card over the field that comes in once the
-/// plan's own row is out of sight: the steps are stops of the walk only while the card is drawn, so a press that follows at once would find none.
+/// A key, the frames that follow it, and what the walk stands on after that. The clock goes on first, past the glide to a row (about 200 ms), so that the next press finds the list where a hand's
+/// next press would.
 pub(super) fn pressed(window: &mut Window, cx: &mut App, view: &Entity<ChatView>, keys: &str) -> (Standing, Boxes) {
     window.press(keys, cx);
     crate::widgets::advance_clock(std::time::Duration::from_millis(600));
@@ -29,12 +29,14 @@ fn enter_in_the_bar_goes_on_from_the_last_row_through_the_lit_steps_of_the_card_
     let (_guard, handle, view) = opened(cx);
     cx.update_window(handle, |_, window, cx| {
         assert_eq!((view.read(cx).find.item(), view.read(cx).find.label()), (Some(0), "1 of 7".to_string()), "three rows and four steps say it, and the walk begins at the first row");
-        // The rows first: the plan's own row (the card is not drawn while that row is in sight), and the last answer, where the plan's row is above the list.
-        let (state, _) = pressed(window, cx, &view, "enter");
-        assert_eq!((state.0, state.1), (Some(2), None), "Enter in the bar is the next row");
+        // The rows first: the plan's own row, and the last answer. The card stays over the field at the plan's own row too, in sight as it is: the walk has the steps still to come, and a card that went
+        // with its chip there would take them away.
+        let (state, boxes) = pressed(window, cx, &view, "enter");
+        assert_eq!(state, (Some(2), None, "2 of 7".to_string()), "Enter in the bar is the next row: {:?}", names_with(&boxes, "plan-"));
+        assert_eq!(lit(&boxes, 4), [0, 1, 2, 3], "the card is drawn at the plan's own row too: {:?}", names_with(&boxes, "plan-"));
         let (state, boxes) = pressed(window, cx, &view, "enter");
         assert_eq!((state.0, state.1), (Some(3), None), "and the last row of all");
-        assert_eq!(lit(&boxes, 4), [0, 1, 2, 3], "the card is drawn while the plan's own row is out of sight: {:?}", names_with(&boxes, "plan-"));
+        assert_eq!(lit(&boxes, 4), [0, 1, 2, 3], "the card is drawn there: {:?}", names_with(&boxes, "plan-"));
         // Then the steps of the card, each with the ring in its turn, and the count that counts them with the rows.
         for step in 0..4 {
             let (state, boxes) = pressed(window, cx, &view, "enter");

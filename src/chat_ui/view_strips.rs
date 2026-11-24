@@ -82,7 +82,7 @@ impl ChatView {
     }
 
     /// What the plan over the field says, and its card. The plan of the turn is pinned while the agent is at it and it has steps to take
-    /// (`chat_tools::strip`), and only while the card of the plan in the thread is out of sight (`strip_wants`); a goal stays for as long as the agent has
+    /// (`chat_tools::strip`), and only while the card of the plan in the thread is out of sight (`strip_wants`; an open card stays while the bar of the find lights its steps); a goal stays for as long as the agent has
     /// one, so with no plan it is the goal alone. Since build125 the plan is a chip of the row over the field (`Plan 3/7`, or `Goal`) and this is its
     /// card, which holds what the strip held: the goal first, and under it the plan with how far it has come and which step is at work, open to all of it
     /// (`rich::plan_strip`). The card is made only when it is `open`; what the chip says is always asked, as the strip was.
@@ -95,22 +95,23 @@ impl ChatView {
             });
             (found, log.goal.clone(), if at == strip::TodosAt::Strip { log.todos.clone() } else { Vec::new() })
         });
-        // A list that says more than the plan's steps is the strip's to show while the plan is at work, and nothing else draws it: so the
-        // strip is up then, with the card of the plan in sight or not.
-        let wanted = found.as_ref().is_some_and(|(strip, _)| {
-            let card_in_view = self.spans.borrow_mut().watch(strip.item);
-            strip::strip_wants(card_in_view && at != strip::TodosAt::Strip, true, false).plan
-        });
-        let found = found.filter(|_| wanted);
-        let facts = found.as_ref().and_then(|(strip, _)| foot_row::PlanFacts::at(strip.done, strip.of));
-        let has_goal = goal.is_some();
-        let goal = goal.map(|goal| strip::GoalWords::of(&goal));
         // The steps that say what the find looks for, by their place: the card lights them (the bar shut, or asking nothing, lights none), and the find is told which they are at every frame, so that its
         // walk goes on to them after the last row (Enter, F3, Command-G) and a step that is not drawn is no stop of it. A card that lists the phases in the place of the steps has no step to light.
         let lit: Vec<usize> = found
             .as_ref()
             .filter(|_| open && at != strip::TodosAt::Strip)
             .map_or_else(Vec::new, |(_, steps)| steps.iter().enumerate().filter(|(_, step)| self.find.lights(&step.what)).map(|(at, _)| at).collect());
+        // A list that says more than the plan's steps is the strip's to show while the plan is at work, and nothing else draws it: so the
+        // strip is up then, with the card of the plan in sight or not. A card that is open stays while the bar lights its steps, with the plan's own row in sight too: the walk goes on through
+        // those steps, and the card that left with its chip as the walk passed that row would have taken them away (a card that is shut is not brought back by this).
+        let wanted = found.as_ref().is_some_and(|(strip, _)| {
+            let card_in_view = self.spans.borrow_mut().watch(strip.item);
+            strip::strip_wants(card_in_view && at != strip::TodosAt::Strip && lit.is_empty(), true, false).plan
+        });
+        let found = found.filter(|_| wanted);
+        let facts = found.as_ref().and_then(|(strip, _)| foot_row::PlanFacts::at(strip.done, strip.of));
+        let has_goal = goal.is_some();
+        let goal = goal.map(|goal| strip::GoalWords::of(&goal));
         self.find.plan_lights(lit.clone());
         let walk = self.find.on_plan();
         if found.is_none() || !open {
