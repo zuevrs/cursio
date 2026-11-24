@@ -871,7 +871,15 @@ pub(super) struct Read {
 fn settled_in(place: &Place, root: &Path, status: &gitops::Status) -> Vec<String> {
     match place {
         Place::There(_) => Vec::new(),
-        Place::Here => status.conflicted().filter(|file| settled_file(&root.join(&file.path))).map(|file| file.path.clone()).collect(),
+        Place::Here => {
+            let mut conflicted = status.conflicted().peekable();
+            if conflicted.peek().is_none() {
+                return Vec::new();
+            }
+            // Git names a file from the top of the working tree, which is not the project's folder when that is a folder inside the tree (b4014).
+            let top = gitops::top_of(root);
+            conflicted.filter(|file| settled_file(&top.join(&file.path))).map(|file| file.path.clone()).collect()
+        }
     }
 }
 
@@ -2801,6 +2809,10 @@ mod real_repo_tests;
 #[cfg(test)]
 #[path = "ship_conflict_tests.rs"]
 mod conflict_tests;
+// The names that git gives of the files of a project that is a folder inside the tree are joined to the top of the tree (b4014).
+#[cfg(test)]
+#[path = "ship_names_tests.rs"]
+mod names_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod field_dress_tests;
 
