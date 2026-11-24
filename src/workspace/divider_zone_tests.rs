@@ -45,7 +45,7 @@ fn open(cx: &mut TestAppContext, ids: &[PaneId], padding: Option<f32>) -> (crate
     let (guard, handle, view) = window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         if let Some(padding) = padding {
-            ws.config.terminal.padding = padding;
+            ws.config.terminal.padding = Some(padding);
         }
         tab_of(&mut ws, ids, "zone", window, cx);
         ws
@@ -161,6 +161,25 @@ fn the_reach_is_held_to_the_room_round_the_text(cx: &mut TestAppContext) {
         let (across, down) = cx.update(|cx| (view.read(cx).divider_reach(Axis::Columns), view.read(cx).divider_reach(Axis::Rows)));
         assert_eq!((across, down), (columns, rows), "a text room of {padding} points");
     }
+}
+
+/// The room is two numbers (`padding_x` at the sides, `padding_y` under the last row) and the reach follows each for its own axis, whatever the older key says: a number that is not
+/// said is the usual room (the older key's own number is read for it only where a file says that key, which the test above covers).
+#[gpui_kit::test]
+fn the_reach_follows_each_of_the_two_numbers_of_the_room(cx: &mut TestAppContext) {
+    let (_guard, _handle, view) = open(cx, &[A, B], None);
+    let reach = |cx: &mut TestAppContext, x: Option<f32>, y: Option<f32>| {
+        cx.update(|cx| {
+            view.update(cx, |ws, _| {
+                ws.config.terminal.padding_x = x;
+                ws.config.terminal.padding_y = y;
+                (ws.divider_reach(Axis::Columns), ws.divider_reach(Axis::Rows))
+            })
+        })
+    };
+    assert_eq!(reach(cx, Some(3.0), Some(1.0)), (3.0, 1.0), "each axis has its own number");
+    assert_eq!(reach(cx, Some(0.0), None), (0.0, REACH.min(crate::config::PADDING_Y_USUAL)), "the sides alone: the bottom is the usual room");
+    assert_eq!(reach(cx, None, Some(0.0)), (REACH.min(crate::config::PADDING_USUAL), 0.0), "the bottom alone: the sides are the usual room");
 }
 
 /// A press in the room round the pane's screen that the place reaches into is still a press on the pane: it gives the pane the keyboard, as it did before the place was wider.

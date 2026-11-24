@@ -294,6 +294,10 @@ pub enum Pick {
     FontLineHeight(f32),
     /// How heavy the text of the panes is.
     FontWeight(config::FontWeight),
+    /// The face of the family that the text is set in (`font.style`), by its name; the empty name takes the key out, and the weight row decides again.
+    FontStyle(String),
+    /// Whether the bold and the italic that a family has no face for are drawn by hand (`font.force_styles`: off unless the file says so).
+    FontForceStyles(bool),
     /// A port of a computer made a port of this one (a `[[forward]]`).
     AddForward { machine: String, local: u16, remote: u16, label: Option<String> },
     /// The forward of that name (`devbox:3000`) taken out of the file.
@@ -441,11 +445,13 @@ pub enum Pick {
     FontCellWidth(config::CellWidth),
     /// Whether the text of a pane is drawn with a second, fainter stroke beside each letter (`font.thicken`).
     FontThicken(config::Thicken),
-    /// The room at the two sides of the text of a pane, in points: 0 to 48, 12 as it always was (`terminal.padding_x`; the older `terminal.padding`
+    /// The room at the two sides of the text of a pane, in points: 0 to 48, usually 10 (`terminal.padding_x`; the older `terminal.padding`
     /// is left in the file as it is, and is read for what these two do not say).
     TerminalPaddingX(f32),
-    /// The room under the last row of the text of a pane, in points: 0 to 48, 10 as it always was (`terminal.padding_y`).
+    /// The room under the last row of the text of a pane, in points: 0 to 48, usually 6 (`terminal.padding_y`).
     TerminalPaddingY(f32),
+    /// The room round the text of a pane back to the usual one: the two keys and the older `terminal.padding` are taken out of the file.
+    TerminalPaddingReset,
     /// Whether a command block that printed JSON has the line that formats it (`terminal.lens_json`).
     LensJson(bool),
     /// Whether a command block that printed a stack trace has the line that folds its frames (`terminal.lens_stacktrace`).
@@ -803,6 +809,9 @@ impl Pick {
             Pick::FontLineHeight(height) => one("font", "line_height", Setting::Float(tidy(*height))),
             Pick::FontWeight(config::FontWeight::Custom(number)) => one("font", "weight", Setting::Int(i64::from(*number))),
             Pick::FontWeight(weight) => one("font", "weight", Setting::Text(weight.word().to_string())),
+            Pick::FontStyle(name) if name.is_empty() => vec![Change::Unset { table: "font", key: "style" }],
+            Pick::FontStyle(name) => one("font", "style", Setting::Text(name.clone())),
+            Pick::FontForceStyles(on) => one("font", "force_styles", Setting::Bool(*on)),
             Pick::CopyOnSelect(on) => one("terminal", "copy_on_select", Setting::Bool(*on)),
             Pick::OptionAsMeta(on) => one("terminal", "option_as_meta", Setting::Bool(*on)),
             Pick::VisualBell(on) => one("terminal", "visual_bell", Setting::Bool(*on)),
@@ -1105,6 +1114,7 @@ impl Pick {
             Pick::TerminalPaddingX(room) => one("terminal", "padding_x", Setting::Float(tidy(*room))),
             Pick::TerminalPaddingY(room) if room.fract() == 0.0 => one("terminal", "padding_y", Setting::Int(*room as i64)),
             Pick::TerminalPaddingY(room) => one("terminal", "padding_y", Setting::Float(tidy(*room))),
+            Pick::TerminalPaddingReset => Vec::from(["padding_x", "padding_y", "padding"].map(|key| Change::Unset { table: "terminal", key })),
             Pick::LensJson(on) => one("terminal", "lens_json", Setting::Bool(*on)),
             Pick::LensStacktrace(on) => one("terminal", "lens_stacktrace", Setting::Bool(*on)),
             Pick::LensLong(on) => one("terminal", "lens_long", Setting::Bool(*on)),

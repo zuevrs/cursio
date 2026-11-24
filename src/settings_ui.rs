@@ -1978,13 +1978,15 @@ impl SettingsView {
         let font = &self.config.font;
         let installed = self.installed_names();
         format!(
-            "  terminal font: {} {} pt, line height {:.2}, ligatures {} ({}), weight {}, fallback [{}], monospace {}\n",
+            "  terminal font: {} {} pt, line height {:.2}, ligatures {} ({}), weight {}, style {}, force styles {}, fallback [{}], monospace {}\n",
             font.family,
             font.size,
             font.line_height,
             if crate::termfont::ligatures_on(font) { "on" } else { "off" },
             if font.ligatures.is_some() { "set" } else { "by the family" },
             font.weight.word(),
+            if font.style.is_empty() { "by the weight" } else { font.style.as_str() },
+            if font.force_styles { "on" } else { "off" },
             crate::termfont::fallbacks(font, &installed).join(", "),
             self.mono.as_ref().map_or("not measured".to_string(), |list| format!("{} families", list.len())),
         )
@@ -4874,10 +4876,12 @@ impl SettingsView {
                     "font weight light medium regular thin heavy terminal",
                     None,
                 ),
+                (tr!("Font style"), tr!(terminal_page::FONT_STYLE.0).to_string(), terminal_page::FONT_STYLE.1, None),
                 (tr!("Cell width"), tr!(terminal_page::CELL_WIDTH.0).to_string(), terminal_page::CELL_WIDTH.1, None),
                 (tr!("Thicker text"), tr!(terminal_page::THICKEN.0).to_string(), terminal_page::THICKEN.1, None),
                 // Right after `Thicker text` (the page's order, `terminal_page.rs`).
                 (tr!("Thinner text"), tr!(terminal_page::THIN.0).to_string(), terminal_page::THIN.1, None),
+                (tr!("Force bold and italic styles"), tr!(terminal_page::FORCE_STYLES.0).to_string(), terminal_page::FORCE_STYLES.1, None),
                 (
                     tr!("Fallback fonts"),
                     String::new(),

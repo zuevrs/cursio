@@ -397,7 +397,7 @@ pub struct TerminalView {
     /// Whether the colour of text is held to the theme's sixteen (`force_palette` of `[terminal]`; off unless the file says so): `element.rs` asks
     /// `forced_palette` for the colour of the text of each cell, and for nothing else.
     pub force_palette: bool,
-    /// The room round the text of the pane at its sides, in points (`terminal.padding`): the pane's body is laid out with it, and a block's strip
+    /// The room round the text of the pane at its sides, in points (`terminal.padding_x`): the pane's body is laid out with it, and a block's strip
     /// is drawn in what there is of it left of the text (`strip_room`).
     pub padding: f32,
     /// The room under the last row of the pane's text, in points (`terminal.padding_y`): the body is laid out with it, and the band that
@@ -2190,7 +2190,7 @@ impl TerminalView {
         }
     }
 
-    /// How much room the strip of a block has left of the text: all of its 12 points where the padding is as it always was or more, what the padding
+    /// How much room the strip of a block has left of the text: all of its 12 points where the padding is 12 or more, what the padding
     /// is where that is less.
     pub(crate) fn strip_room(&self) -> f32 {
         self.padding.clamp(0.0, STRIP_ROOM)
@@ -2694,8 +2694,8 @@ const BREATHES: std::time::Duration = std::time::Duration::from_secs(20);
 const BREATHS_IN_ALL: f32 = 20.0;
 const BREATH: f32 = 0.6;
 
-/// How wide the mark of a block is, and the most room it is clicked in (the padding of the pane, left of the text: 12 points as it always was,
-/// and what there is of it where `terminal.padding` is less, `TerminalView::strip_room`). Under `STRIP_LEAST` points of room there is no strip.
+/// How wide the mark of a block is, and the most room it is clicked in (the padding of the pane, left of the text: 12 points at most,
+/// and what there is of it where `terminal.padding_x` is less, `TerminalView::strip_room`). Under `STRIP_LEAST` points of room there is no strip.
 const STRIP: f32 = 4.0;
 const STRIP_ROOM: f32 = 12.0;
 const STRIP_LEAST: f32 = 6.0;

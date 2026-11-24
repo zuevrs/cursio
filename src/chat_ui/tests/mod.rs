@@ -220,3 +220,5 @@ mod prompt_chips_model;
 mod calls_density;
 // The field that changes what was said already: a queued message taken back, or the goal written again, with its banner and the Cancel that puts it all back where it stood (b3285).
 mod edit_session;
+// The permission that Cursor Agent asks before it calls Cursio's own question tool is worded as the tool, in plain words (b2993).
+mod own_question_tool_words;

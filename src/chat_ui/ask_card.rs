@@ -701,6 +701,11 @@ pub(crate) fn permission_question(kind: &str, title: &str, command: Option<&str>
     // What an agent says as a sentence loses the mark that ends it. A title that ends in the command keeps the command's own last letters
     // though: the dot of `git add .` is no full stop, and `git add?` is another command than the one that runs.
     let title = if command.is_some_and(|command| named.ends_with(command)) { named } else { named.trim_end_matches(['?', '.', ':']).trim() };
+    // Cursio's own question tool, as Cursor Agent names it before it calls it (`cursio: ask_user_question`), is said in plain words: the person is
+    // still asked, and what is asked is a tool that puts a question to them in this Thread, not two names of a wire.
+    if crate::chat_tools::is_own_question_tool(title) {
+        return tr!(OWN_QUESTION_TOOL).to_string();
+    }
     // A title that is no more than the name of the agent's tool (OpenCode's `bash`) says nothing of what is asked: the command is the question.
     if title.is_empty() || title == "a tool call" || (command.is_some() && is_tool_name(title)) {
         return match command {
@@ -713,6 +718,9 @@ pub(crate) fn permission_question(kind: &str, title: &str, command: Option<&str>
         _ => format!("{title}?"),
     }
 }
+
+/// What a permission for Cursio's own question tool asks (`chat_tools::is_own_question_tool`): the agent's title of it is the name of a server and a tool.
+const OWN_QUESTION_TOOL: &str = tr_const!("Use Cursio's question tool?");
 
 /// What the question over the block of a command says: `Run this command?`.
 const COMMAND_QUESTION: &str = tr_const!("Run this command?");

@@ -1065,6 +1065,10 @@ pub struct FontConfig {
     pub line_height: f32,
     /// light, regular or medium, or a number from 100 to 900.
     pub weight: FontWeight,
+    /// The face of the family that the text is set in, by the name a font menu gives it (`"Regular"`, `"Italic"`, `"Light"`, `"Light Italic"`, `"Book"`): what is read from
+    /// it is the weight and the lean of that face, which is all the text system chooses a face by. Said, it wins over `weight`; left out or empty, `weight` decides and
+    /// the letters stand upright, as they always did. It is kept in the form `font_face::name_of` gives.
+    pub style: String,
     /// How wide a cell is drawn, as a share of the width the font gives it (`"110%"`) or in points more or less (`"+1pt"`): 80 to 130
     /// percent. The text stands in the middle of its cell.
     pub cell_width: CellWidth,
@@ -1072,6 +1076,9 @@ pub struct FontConfig {
     pub thicken: Thicken,
     /// off, light or strong: the text is drawn one or two steps of a hundred lighter than `weight` says, in the lighter face of a family that has one.
     pub thin: Thin,
+    /// Whether a family that has no bold face, or no italic one, gets them drawn by hand (Rex Beta's `Force bold and italic styles`): the text laid twice a little apart for bold, the
+    /// letters leaned in steps for italic. Off unless the file says so; a family that has the faces is not changed either way.
+    pub force_styles: bool,
     /// The family that the code of a Thread, its diffs and the files that are previewed are set in. Left out, or empty, it is `family`: the code is set in
     /// the letters of the panes, as it always was.
     pub code_family: String,
@@ -1089,9 +1096,11 @@ impl Default for FontConfig {
             ligatures: None,
             line_height: 1.0,
             weight: FontWeight::Regular,
+            style: String::new(),
             cell_width: CellWidth::default(),
             thicken: Thicken::default(),
             thin: Thin::default(),
+            force_styles: false,
             code_family: String::new(),
             code_size: 100.0,
         }
@@ -1149,6 +1158,16 @@ impl FontConfig {
                 kept.word()
             );
             self.cell_width = kept;
+        }
+        // A face is kept by the one name that `font_face` gives it, so that the row in Settings knows which one is chosen; a name that is none is left out.
+        let named = self.style.trim().to_string();
+        match crate::font_face::parse(&named) {
+            _ if named.is_empty() => self.style.clear(),
+            Some(face) => self.style = crate::font_face::name_of(face),
+            None => {
+                note!("config: font.style {named:?} is not the name of a face (Regular, Italic, Light, Light Italic, Book, Medium, Bold ...); font.weight is used");
+                self.style.clear();
+            }
         }
         if !self.code_size.is_finite() {
             note!("config: font.code_size {} is not a number; 100 is used", self.code_size);
@@ -1329,15 +1348,17 @@ pub struct TerminalConfig {
     /// echo takes its place, and nothing is ever shown for a key the program does not echo, for a password, for a control key or for
     /// a paste (`echo_ahead`). Never on this Mac.
     pub remote_echo: bool,
-    /// The older key, one number for both of the two below: the room round the text of a pane, in points, 0 to 48 (`PADDING_RANGE`). 12 is what the
-    /// panes have always had at the sides, and the bottom has 2 less (`padding_of` and `bottom_room` say how a number is read). It is read only for
-    /// the number that `padding_x` or `padding_y` does not say (`room_x`, `room_y`). A Thread has the room it always had.
-    pub padding: f32,
-    /// The room at the two sides of the text of a pane, in points, 0 to 48 (b3174). Not said: what `padding` says, else the 12 the panes have always had.
+    /// The older key, one number for both of the two below: the room round the text of a pane, in points, 0 to 48 (`PADDING_RANGE`). The sides are as
+    /// it says and the bottom has 2 less (`padding_of` and `bottom_room` say how a number is read). It is read only for the number that `padding_x`
+    /// or `padding_y` does not say (`room_x`, `room_y`), and only where a file says it at all: a file that says nothing has the usual room
+    /// (`PADDING_USUAL` and `PADDING_Y_USUAL`), which is not the room that this key's own number would give. A Thread has the room it always had.
+    #[serde(default)]
+    pub padding: Option<f32>,
+    /// The room at the two sides of the text of a pane, in points, 0 to 48 (b3174). Not said: what `padding` says, else `PADDING_USUAL`.
     #[serde(default)]
     pub padding_x: Option<f32>,
-    /// The room under the last row of a pane's text, in points, 0 to 48 (b3174). Not said: 2 less than what `padding` says, else the 10 the panes
-    /// have always had under the last row. (Over the first row is the pane's head, which has its own room.)
+    /// The room under the last row of a pane's text, in points, 0 to 48 (b3174). Not said: 2 less than what `padding` says, else `PADDING_Y_USUAL`.
+    /// (Over the first row is the pane's head, which has its own room.)
     #[serde(default)]
     pub padding_y: Option<f32>,
     /// Whether a command block that printed JSON has the line that formats it in its More list (`lens_json`, on unless the file says not). Off hides only
@@ -1410,18 +1431,30 @@ impl TerminalConfig {
         self.cursor_blink_speed.half_ms(self.cursor_blink_interval)
     }
 
-    /// The room at the two sides of a pane's text, in points and held to its range: `padding_x`, else the older `padding`, else the usual 12.
+    /// The room at the two sides of a pane's text, in points and held to its range: `padding_x`, else the older `padding`, else `PADDING_USUAL`. An
+    /// older `padding` that is not a number is as if it were not said.
     pub fn room_x(&self) -> f32 {
-        padding_of(self.padding_x.unwrap_or(self.padding))
+        match (self.padding_x, self.padding) {
+            (Some(asked), _) => padding_of(asked),
+            (None, Some(older)) if older.is_finite() => padding_of(older),
+            _ => PADDING_USUAL,
+        }
     }
 
-    /// The room under the last row of a pane's text, in points and held to its range: `padding_y`, else what the older `padding` always gave
-    /// the bottom (2 less than the sides), else the usual 10.
+    /// The room under the last row of a pane's text, in points and held to its range: `padding_y`, else what the older `padding` always gave the
+    /// bottom (2 less than the sides), else `PADDING_Y_USUAL`. An older `padding` that is not a number is as if it were not said.
     pub fn room_y(&self) -> f32 {
-        match self.padding_y {
-            Some(asked) => padding_y_of(asked),
-            None => bottom_room(padding_of(self.padding)),
+        match (self.padding_y, self.padding) {
+            (Some(asked), _) => padding_y_of(asked),
+            (None, Some(older)) if older.is_finite() => bottom_room(padding_of(older)),
+            _ => PADDING_Y_USUAL,
         }
+    }
+
+    /// Whether the room round the text of a pane is other than the usual one, as the sides and the bottom come out (`room_x`, `room_y`): what the
+    /// Reset line of the Terminal page is shown for.
+    pub fn room_is_changed(&self) -> bool {
+        (self.room_x(), self.room_y()) != (PADDING_USUAL, PADDING_Y_USUAL)
     }
 }
 
@@ -1445,26 +1478,28 @@ pub fn scroll_speed_step(speed: f32) -> f32 {
     SCROLL_SPEED_STEPS.iter().map(|(_, step)| *step).min_by(|a, b| ratio(*a).total_cmp(&ratio(*b))).unwrap_or(1.0)
 }
 
-/// The least and the most `terminal.padding` may be, in points, and what it is when the file says nothing. The most is 48, where Rex Beta's
-/// field stops; it was 24.
+/// The least and the most `terminal.padding_x` and `padding_y` may be, in points. The most is 48, where Rex Beta's field stops; it was 24.
 pub const PADDING_RANGE: (f32, f32) = (0.0, 48.0);
-pub const PADDING_USUAL: f32 = 12.0;
 
-/// `terminal.padding` as a pane can use it: held to `PADDING_RANGE`, and the usual 12 for what is not a number (`inf` and `nan` are numbers in TOML).
+/// What `terminal.padding_x` is when the file says nothing and the older `padding` does not either: 10 points at the sides of a pane's text, Rex
+/// Beta's room. The panes had 12 until the room was two numbers, and a file that says `padding` keeps what that key always gave.
+pub const PADDING_USUAL: f32 = 10.0;
+
+/// `terminal.padding_x` as a pane can use it: held to `PADDING_RANGE`, and the usual room for what is not a number (`inf` and `nan` are numbers in TOML).
 pub fn padding_of(asked: f32) -> f32 {
     if asked.is_finite() { asked.clamp(PADDING_RANGE.0, PADDING_RANGE.1) } else { PADDING_USUAL }
 }
 
-/// The room under the last row of a pane for a padding at the sides: 2 points less than the sides, as it always was (12 and 10).
+/// The room under the last row of a pane for the older `padding` at the sides: 2 points less than the sides, as that key always gave (12 and 10).
 pub fn bottom_room(padding: f32) -> f32 {
     (padding - 2.0).max(0.0)
 }
 
-/// What `terminal.padding_y` is when the file says nothing and the older `padding` does not either: the 10 points that the panes have always had
-/// under the last row (`bottom_room` of the usual 12).
-pub const PADDING_Y_USUAL: f32 = 10.0;
+/// What `terminal.padding_y` is when the file says nothing and the older `padding` does not either: 6 points under the last row of a pane's text,
+/// Rex Beta's room (the panes had 10 until the room was two numbers).
+pub const PADDING_Y_USUAL: f32 = 6.0;
 
-/// `terminal.padding_y` as a pane can use it: held to `PADDING_RANGE`, and the usual 10 for what is not a number (`inf` and `nan` are numbers in TOML).
+/// `terminal.padding_y` as a pane can use it: held to `PADDING_RANGE`, and the usual room for what is not a number (`inf` and `nan` are numbers in TOML).
 pub fn padding_y_of(asked: f32) -> f32 {
     if asked.is_finite() { asked.clamp(PADDING_RANGE.0, PADDING_RANGE.1) } else { PADDING_Y_USUAL }
 }
@@ -1520,7 +1555,7 @@ impl Default for TerminalConfig {
             cursor_glow: false,
             overscroll: false,
             remote_echo: true,
-            padding: PADDING_USUAL,
+            padding: None,
             padding_x: None,
             padding_y: None,
             lens_json: true,
@@ -6512,6 +6547,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # light, regular or medium, or a number from 100 to 900 in steps of 10 (300 is light, 400 regular, 500 medium); a family that has no face
 # of that weight is drawn in the nearest one it has, and a family with one face only is not changed by a number.
 # weight = "regular"
+# The face of the family that the text is set in, by the name a font menu gives
+# it: "Regular", "Italic", "Light", "Light Italic", "Book", "Medium", "Bold" ...
+# It is the weight and the lean of that face, and said, it wins over weight. A
+# family without that face is drawn in the nearest one it has.
+# style = ""
 # How wide a cell is, as a share of the width the font gives it ("110%", or a bare 110) or in points more or less ("+1pt",
 # "-0.5pt"): 80 to 130 percent. The text stands in the middle of its cell. 100% changes nothing.
 # cell_width = "100%"
@@ -6522,6 +6562,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Thinner text: off, light or strong. The text is drawn one (light) or two (strong) steps of a hundred lighter than
 # weight says, in the lighter face of a family that has one; a family with a single weight shows the same text.
 # thin = "off"
+# Force bold and italic styles. A family with no bold face, or no italic one,
+# gets them drawn by hand: the text laid twice a little apart for bold, the
+# letters leaned in steps for italic. A family that has the faces is unchanged.
+# force_styles = false
 # The family that the code of a Thread, its diffs and the files that are previewed are set in. Left out, or empty, it is the family above.
 # code_family = ""
 # How large that code is drawn, as a share of what it has always been: 70 to 200 percent. 100 changes nothing.
@@ -6664,14 +6708,15 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # echo, for a password, for a control key or for a paste. Never on this Mac.
 # remote_echo = true
 # The room round the text of a pane, in points, from 0 to 48: padding_x is the
-# room at the two sides (12 as it always was) and padding_y the room under the
-# last row (10 as it always was). With under 6 points at the sides there is no
-# room for the strip that a command block has, so it is not drawn; a program is
-# told the new size once.
-# padding_x = 12
-# padding_y = 10
+# room at the two sides (usually 10) and padding_y the room under the last row
+# (usually 6). With under 6 points at the sides there is no room for the strip
+# that a command block has, so it is not drawn; a program is told the new size
+# once. The Reset padding line of Settings takes all three keys out of this file.
+# padding_x = 10
+# padding_y = 6
 # The older key, one number for both: it sets the sides, and the bottom 2 less,
-# as it always did, for each of the two above that is not said.
+# as it always did, for each of the two above that is not said. A file that says
+# it keeps the room it gave; a file that does not has the usual room above.
 # padding = 12
 # The lenses over the output of a command block, which a block offers in its More list when its output is JSON, a stack trace or
 # longer than two screens. A lens starts only when you ask for it. Turning one off hides its line (and, for the long output, the
@@ -11070,6 +11115,9 @@ mod cursor_trail_tests;
 // The keys of the look of a pane's ground and selection (build108): what an empty file says, what the file's words give, the mistakes and the template.
 #[cfg(test)]
 mod ground_tests;
+// The key `font.style`: a face of the family by its name (b3494).
+#[cfg(test)]
+mod font_style_tests;
 #[cfg(test)]
 mod theme_pair_tests;
 #[cfg(test)]

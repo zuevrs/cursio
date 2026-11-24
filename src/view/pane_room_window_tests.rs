@@ -1,4 +1,4 @@
-//! The room round the text of a pane (`terminal.padding`) and the strip of a command block, which is drawn in what there is of that room left of
+//! The room round the text of a pane (`terminal.padding_x`) and the strip of a command block, which is drawn in what there is of that room left of
 //! the text: all of its twelve points where the padding is twelve or more, what the padding is where that is less, and none under six points.
 //! A window of GPUI's test platform holds one pane that has a block, in a frame that leaves room at its left.
 

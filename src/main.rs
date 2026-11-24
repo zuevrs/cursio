@@ -57,6 +57,7 @@ mod far_path;
 mod firstrun;
 mod fold;
 mod font_cells;
+mod font_face;
 mod forward;
 mod gitops;
 mod graphemes;

@@ -41,7 +41,8 @@ fn the_config_of_the_newest_commit_since_the_first_pass_is_read_key_by_key() {
     assert_eq!((config.secure_keyboard_entry, config.agents_name_tabs, config.tell_where), (true, true, false));
     // `brand` was a look of its own and is read as the nearest that is left.
     assert_eq!((config.tabs_side, config.agent_icons), (TabsSide::Right, AgentIcons::Colour));
-    assert_eq!((config.terminal.scroll_speed, config.terminal.smooth_scroll, config.terminal.padding), (2.0, false, 8.0));
+    // The older `padding` is an optional key now (b3455): the file of that day says it, and it says 8.
+    assert_eq!((config.terminal.scroll_speed, config.terminal.smooth_scroll, config.terminal.padding), (2.0, false, Some(8.0)));
     // `error_badge` was a switch of two words and is one of three now: a file that says `true` still says it.
     assert_eq!((config.notifications.banner_buttons, config.notifications.error_badge), (false, Some(true)));
     assert_eq!(config.machines.len(), 1);

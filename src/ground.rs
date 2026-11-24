@@ -18,14 +18,14 @@ use crate::theme::{TermPalette, Theme, contrast};
 use gpui_kit::{Bounds, Hsla, Pixels, point, px, size};
 use std::time::{Duration, Instant};
 
-/// The padding of a pane's body in points as it has always been, at its two sides and under its last row (`terminal.padding` at its usual 12,
-/// and 2 less under the last row: `config::PADDING_USUAL` and `config::bottom_room`). `pane_view.rs` lays the body out with the room that the
-/// setting gives and `band` is handed that same room, so these two are what it is where the file says nothing. Only the tests read them (the
-/// window draws with the room of the pane's own setting), so a build that is not a test does not carry them.
+/// A room for the tests of `band` to hand it: 12 at the two sides and 10 under the last row. It is not what a pane has where the file says nothing
+/// (`config::PADDING_USUAL` and `config::PADDING_Y_USUAL`): `pane_view.rs` lays the body out with the room that the setting gives and `band` is handed
+/// that same room, so these two only fix the numbers that its tests count with. Only the tests read them, so a build that is not a test does not
+/// carry them.
 #[cfg(test)]
-pub const PAD_X: f32 = 12.0;
+const PAD_X: f32 = 12.0;
 #[cfg(test)]
-pub const PAD_BOTTOM: f32 = 10.0;
+const PAD_BOTTOM: f32 = 10.0;
 
 /// How long a change of what the edge says has to stand before the pane follows it (a colour for another, or for none), and the most that a
 /// look at the edge asks for: the change is looked at again after this long, drawn or not.
@@ -289,7 +289,7 @@ fn strips(len: usize, colour: impl Fn(usize) -> Option<Hsla>) -> Vec<Strip> {
 /// rows, in the band at the sides and in what the cells do not fill of the width; the bottom strips stand under their columns, in what the
 /// cells do not fill of the height and in the band under it. The band's corners are not painted: they stay the pane's own colour, where the
 /// pane's corner is round. What would stand above or under the body (a row that the pixel scrolling has moved out of it) is cut off.
-/// `room` is the padding the pane has: at its sides and under its last row (`terminal.padding`, held to its range, and `config::bottom_room` of it),
+/// `room` is the padding the pane has: at its sides and under its last row (`terminal.padding_x` and `padding_y`, held to their range),
 /// so a band that is 20 points wide is painted 20 points wide.
 pub fn band(carried: &Carried, bounds: Bounds<Pixels>, cell: (f32, f32), grid: (usize, usize), shift: f32, room: (f32, f32)) -> Vec<(Bounds<Pixels>, Hsla)> {
     let (cell_w, cell_h) = cell;

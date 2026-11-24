@@ -75,13 +75,12 @@ pub(super) fn dragged(parent: Rect, axis: Axis, position: f32, held: bool) -> (f
 
 impl Workspace {
     /// How far the place that takes hold of a divider that runs `axis` reaches over the panes beside it, in points: `REACH`, and no more than the margin that a pane keeps round its
-    /// content (`terminal.padding` at the sides, two points less under the last row). Where a terminal's own view comes up to the edge it takes a press for a selection and does not
+    /// content (`terminal.padding_x` at the sides, `padding_y` under the last row). Where a terminal's own view comes up to the edge it takes a press for a selection and does not
     /// stop it, so a divider that reached over it would be taken hold of and a selection begun by the same press.
     pub(super) fn divider_reach(&self, axis: Axis) -> f32 {
-        let side = crate::config::padding_of(self.config.terminal.padding);
         REACH.min(match axis {
-            Axis::Columns => side,
-            Axis::Rows => crate::config::bottom_room(side),
+            Axis::Columns => self.config.terminal.room_x(),
+            Axis::Rows => self.config.terminal.room_y(),
         })
     }
 

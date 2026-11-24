@@ -143,8 +143,10 @@ terminal	-	Size
 terminal	-	Line height
 terminal	-	Ligatures
 terminal	-	Weight
+terminal	-	Font style
 terminal	-	Cell width
 terminal	-	Thicker text
+terminal	-	Force bold and italic styles
 terminal	-	Fallback fonts
 terminal	-	Font preview
 terminal	-	Shape
