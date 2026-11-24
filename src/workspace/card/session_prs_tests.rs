@@ -37,11 +37,35 @@ fn stand_in(dir: &std::path::Path, script_says: &str) -> std::path::PathBuf {
     let bin = dir.join("bin");
     fs::create_dir_all(&bin).unwrap();
     fs::write(bin.join("prs.json"), PRINTED).unwrap();
-    crate::testkit::stage::executable(&bin.join("gh"), script_says)
+    gh_in(&bin, script_says)
 }
 
+/// The program of a stand-in `gh` in `bin`, which says what `script` says: a shell script on a Unix, and on a Windows, which has no `sh`, a `.cmd` (a program is found there by the endings of `PATHEXT`).
+/// The other two files of the window's tests that have a `gh` of their own use this one.
+pub(super) fn gh_in(bin: &std::path::Path, script: &str) -> std::path::PathBuf {
+    #[cfg(unix)]
+    {
+        crate::testkit::stage::executable(&bin.join("gh"), script)
+    }
+    #[cfg(windows)]
+    {
+        let program = bin.join("gh.cmd");
+        fs::write(&program, script).unwrap();
+        program
+    }
+}
+
+#[cfg(unix)]
 const LISTS: &str = "#!/bin/sh\nD=\"$(dirname \"$0\")\"\necho \"$*\" >> \"$D/calls\"\ncase \"$1 $2\" in\n  \"pr list\") cat \"$D/prs.json\"; exit 0 ;;\nesac\necho \"stand-in gh: not supported: $*\" >&2\nexit 2\n";
+#[cfg(unix)]
 const SIGNED_OUT: &str = "#!/bin/sh\nD=\"$(dirname \"$0\")\"\necho \"$*\" >> \"$D/calls\"\necho 'To get started with GitHub CLI, please run:  gh auth login' >&2\nexit 4\n";
+
+// The same two in the words of `cmd`, which a Windows runs a `.cmd` with: the call is put at the end of `calls` (the redirection stands first on its line, because `echo 12>>file` reads the `2` as the number
+// of a stream), `pr list` prints the file, and the lines end with `\r\n`, because `cmd` can miss the label of a `goto` in a file whose lines end with a bare `\n`.
+#[cfg(windows)]
+const LISTS: &str = "@echo off\r\n>>\"%~dp0calls\" echo %*\r\nif \"%~1 %~2\"==\"pr list\" goto list\r\n>&2 echo stand-in gh: not supported: %*\r\nexit /b 2\r\n:list\r\ntype \"%~dp0prs.json\"\r\nexit /b 0\r\n";
+#[cfg(windows)]
+const SIGNED_OUT: &str = "@echo off\r\n>>\"%~dp0calls\" echo %*\r\n>&2 echo To get started with GitHub CLI, please run:  gh auth login\r\nexit /b 4\r\n";
 
 fn calls_of(dir: &std::path::Path) -> Vec<String> {
     fs::read_to_string(dir.join("bin/calls")).unwrap_or_default().lines().map(str::to_string).collect()
