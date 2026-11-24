@@ -221,6 +221,15 @@ const ROWS: &[Row] = &[
         rate: Rate::Refresh,
         reason: "asks while `height.see` says the move is not over; at rest it says it is, and a stepped clock asks for nothing",
     },
+    // Added with the quiet line of tips under the field of the empty Thread (b3395): one call, in the line's own draw, and it asks only while the change from one tip to the next is on its way.
+    Row {
+        file: "src/chat_ui/tips.rs",
+        calls: 1,
+        what: "the quiet line of tips under the field of the empty Thread fades from one tip to the next (`tips::beat`)",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "asks only while `shown` is under one, which is the fade of a change and ends by itself; between two changes the line is at rest and asks for nothing, a Thread with the setting off or with no room for the line does not draw it, and a stepped clock asks for nothing",
+    },
     // Added with the glide of a mouse wheel (build308, F01): one call, in the frame of the list, and it asks only while a move of a notch is on its way.
     Row {
         file: "src/chat_ui/scroller.rs",
