@@ -45,6 +45,15 @@ impl TerminalView {
         }
     }
 
+    /// What a press on a link does, from the word of the link and the file it names: a path of a file that is there is the window's to open (in the viewer, at its line: it is never given
+    /// to `open`, which would hand a plain word to the system), and any other link is `open_link`'s. A Command-click and a pick from the list of the links on the screen come here alike.
+    pub(super) fn open_target(&mut self, uri: &str, file: Option<&links::FileAt>, cx: &mut Context<Self>) {
+        match file {
+            Some(file) => cx.emit(TerminalViewEvent::OpenFile { path: file.path.clone(), line: file.line }),
+            None => self.open_link(uri, cx),
+        }
+    }
+
     /// Whether a link that `links::link_at` found is one that a press may do something with: a file of this Mac, or an address that is not refused
     /// (the setting `Never` and the schemes that are never opened leave a link as plain text).
     pub(super) fn link_is_live(&self, link: &Link) -> bool {

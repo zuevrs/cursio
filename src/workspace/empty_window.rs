@@ -101,6 +101,7 @@ pub(super) const NOT_HEARD: &[(&str, &str)] = &[
     ("ResetFontSize", "the text of the terminals: there is no terminal to show it"),
     ("OpenFind", "there is no pane to search"),
     ("QuickLook", "there is no pane to read the links of"),
+    ("OpenScreenLink", "there is no pane to read the links of"),
     ("FindNext", "there is no pane to search"),
     ("FindPrevious", "there is no pane to search"),
     ("ClearScreen", "a terminal's own action: there is no terminal"),

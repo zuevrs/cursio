@@ -156,8 +156,11 @@ fn the_old_list_is_the_one_the_task_dumped() {
     // no quiet line in the Palette: that is for the Workspace's keys): 313 + 1 = 314 on the stack, and the last line is still the one that it always was, one place later.
     // Mended again to the new fact in b3576 (Shift-Tab steps the mode): one line more, `shift-tab` for Cycle mode in the context of the Thread's field (`Composer > Input`), put beside
     // `ctrl-r`'s where the table binds it: 314 + 1 = 315 on the stack, and the last line is still the one that it always was, one place later.
+    // Mended again to the new fact in b3628 (Open a link on the screen): one line more, `cmd-shift-h` for the list of the links of the screen in the Workspace (not quiet: it is a list, so its
+    // key is heard with the palette open and has no line of its own in the Palette), put beside Quick Look's where the table binds it: 315 + 1 = 316 on the stack, and the last line is still the one that it
+    // always was, one place later.
     let lines: Vec<&str> = OLD_KEYS.lines().collect();
-    assert_eq!(lines.len(), 315);
+    assert_eq!(lines.len(), 316);
     assert_eq!(lines[0], "cmd-q\tcursio::Quit\t");
-    assert_eq!(lines[307], "escape\tcursio::OfferClose\tOffering > Input");
+    assert_eq!(lines[308], "escape\tcursio::OfferClose\tOffering > Input");
 }

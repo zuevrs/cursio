@@ -153,6 +153,7 @@ shift-f6	cursio::FocusPreviousArea	Workspace
 alt-f6	cursio::FocusNextArea	Terminal
 alt-shift-f6	cursio::FocusPreviousArea	Terminal
 cmd-y	cursio::QuickLook	Workspace
+cmd-shift-h	cursio::OpenScreenLink	Workspace
 cmd-shift-e	cursio::ArchiveSession	Chat
 alt-cmd-shift-u	cursio::InstallUpdateWhenIdle	Workspace
 cmd-1	cursio::SelectTab(0)	Workspace

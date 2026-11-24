@@ -325,6 +325,8 @@ pub static ENTRIES: &[Entry] = &[
         #[cfg(test)]
         "Quick Look is the Mac's own panel, so there is nothing to start on Windows",
     ),
+    // The Mac has `Hide` on Command-H, so the list on Shift-Command-H is the second command of that letter and takes Alt with Shift (rule 2).
+    keys("open-screen-link", &[at(WORKSPACE, &["alt-shift-h"])]),
     // Control-Shift-E is the equalizing of the panes, so Alt-Shift-E; in the Thread's context, where Copy mode's Alt-Shift-E of the Terminal cannot meet it (`table.rs`).
     keys("archive-session", &[at(CHAT, &["alt-shift-e"])]),
     // Control-Shift-U is the Terminal's copy of the last output, so Alt-Shift-U (no Control with Alt and a letter).

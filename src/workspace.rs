@@ -147,6 +147,7 @@ mod omp_end_wait;
 mod quiet_switch;
 mod kept_rows;
 mod quick_look;
+mod screen_link_list;
 mod view_menu;
 // The agents that `Review with…` lists for a Thread.
 mod reviewers;
@@ -1545,6 +1546,9 @@ mod closed_tab_section_tests;
 mod status_bar;
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_title_crossing_tests;
+// `Open a link on the screen...` (b3628): the key, the list of the links of the Terminal in front, and the pick that opens one, through the real keys.
+#[cfg(all(test, feature = "offscreen"))]
+mod screen_links_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -3475,6 +3479,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_zoom))
             .on_action(cx.listener(Self::on_toggle_full_screen))
             .on_action(cx.listener(Self::on_quick_look))
+            .on_action(cx.listener(Self::on_open_screen_link))
             .on_action(cx.listener(Self::on_archive_session))
             .on_action(cx.listener(Self::on_install_update_when_idle))
             .on_action(cx.listener(Self::on_place_tabs))

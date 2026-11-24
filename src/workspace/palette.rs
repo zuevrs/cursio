@@ -793,6 +793,8 @@ impl Workspace {
                         command.listed_when(crate::os_words::windows_words())
                             && front.and_then(|tab| self.panes.get(&tab.focused)).is_some_and(|pane| !pane.shows_chat() && pane.browser.is_none())
                     }
+                    // The same for the list of the links of that screen: a Windows palette has it too (a click opens a link there as well).
+                    Command::OpenScreenLink => front.and_then(|tab| self.panes.get(&tab.focused)).is_some_and(|pane| !pane.shows_chat() && pane.browser.is_none()),
                     // A manager is an agent that the person marked: the mark is offered for an agent that has none, and its taking away
                     // and its brief for one that has.
                     Command::MakeManager => front.is_some_and(|tab| self.can_make_manager(tab.focused, cx)),
@@ -1003,6 +1005,8 @@ impl Workspace {
             Choice::RecentPath(path) => self.insert_recent_path(&path, window, cx),
             Choice::GoToFolder(path) => self.go_to_folder(&path, window, cx),
             Choice::RecentDirectory(path) => self.go_to_recent_directory(&path, window, cx),
+            // The link opens as a Command-click on it opens it, in the Terminal that had the keyboard (`screen_link_list.rs`, b3628).
+            Choice::ScreenLink(found) => self.open_screen_link(&found, window, cx),
             // The agent's own screen joined to a session that runs, or one line of why not (`card/join.rs`): its door is asked again now.
             Choice::Join(running) => self.join_picked(*running, window, cx),
             Choice::Rebind(command) => self.rebind_picked(command, cx),

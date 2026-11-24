@@ -152,6 +152,8 @@ impl Workspace {
             Command::RevealTabs => self.reveal_the_tabs(cx),
             // The files that the Terminal in front names, in the system's panel (`quick_look.rs`, b3544).
             Command::QuickLook => self.quick_look(cx),
+            // The links that the Terminal in front shows, as a list (`screen_link_list.rs`, b3628).
+            Command::OpenScreenLink => self.open_screen_links(window, cx),
             // The session of the pane that has the keyboard, into the fold of the Sessions list and out of it (`card/session_rows.rs`, b3700).
             Command::ArchiveSession => self.archive_open_session(true, cx),
             Command::UnarchiveSession => self.archive_open_session(false, cx),
