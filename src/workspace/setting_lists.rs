@@ -1,10 +1,10 @@
-//! The settings that are a choice from a few values, as palette commands: `Change Terminal font weight...` and `Change sound volume...` each open a page of the values, the one
-//! in use ticked, and a pick writes what the control of that setting on its page of Settings writes (`WorkspaceEvent::Setting`), so the file, a Settings page that is open and the
+//! The settings that are a choice from a few values, as palette commands: `Change Terminal font weight...`, `Change sound volume...`, `Change notification position...` and `Change
+//! Terminal font style...` (the bold and italic faces) each open a page of the values, the one in use ticked, and a pick writes what the control of that setting on its page of Settings writes (`WorkspaceEvent::Setting`), so the file, a Settings page that is open and the
 //! panes follow as they do for a press there. A setting that gains a list is a row of `values_of` and a command of the palette that says so (`Command::values_page`), and
 //! nothing else: the page, the tick and the pick are the same for every list.
 
 use super::*;
-use crate::config::{FontWeight, SoundVolume};
+use crate::config::{BoldItalic, FontWeight, NoticePosition, SoundVolume};
 use crate::palette::{Command, Entry, Palette};
 
 /// One value of a list.
@@ -45,6 +45,28 @@ pub(super) fn values_of(command: Command, config: &Config) -> Option<Vec<Value>>
                 (tr!("Loud"), SoundVolume::Loud, tr_const!("loud louder high")),
             ];
             Some(words.into_iter().map(|(label, value, words)| Value { label: label.to_string(), pick: Pick::SoundVolume(value), on: volume == value, words }).collect())
+        }
+        Command::ChangeNoticePosition => {
+            let place = config.notifications.position;
+            let words = [
+                (tr!("Top left"), NoticePosition::TopLeft, tr_const!("top left corner")),
+                (tr!("Top center"), NoticePosition::TopCenter, tr_const!("top center middle")),
+                (tr!("Top right"), NoticePosition::TopRight, tr_const!("top right corner")),
+                (tr!("Bottom left"), NoticePosition::BottomLeft, tr_const!("bottom left corner foot")),
+                (tr!("Bottom center"), NoticePosition::BottomCenter, tr_const!("bottom center middle foot default")),
+                (tr!("Bottom right"), NoticePosition::BottomRight, tr_const!("bottom right corner foot")),
+            ];
+            Some(words.into_iter().map(|(label, value, words)| Value { label: label.to_string(), pick: Pick::NoticePosition(value), on: place == value, words }).collect())
+        }
+        Command::ChangeFontStyle => {
+            let faces = config.font.bold_italic;
+            let words = [
+                (tr!("Both"), BoldItalic::Both, tr_const!("both bold italic all")),
+                (tr!("Bold only"), BoldItalic::Bold, tr_const!("bold heavy no italic")),
+                (tr!("Italic only"), BoldItalic::Italic, tr_const!("italic oblique slanted no bold")),
+                (tr!("Neither"), BoldItalic::Neither, tr_const!("neither none plain regular")),
+            ];
+            Some(words.into_iter().map(|(label, value, words)| Value { label: label.to_string(), pick: Pick::FontBoldItalic(value), on: faces == value, words }).collect())
         }
         _ => None,
     }
