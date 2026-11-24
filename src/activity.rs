@@ -1627,6 +1627,8 @@ mod inspect_tests;
 #[cfg(test)]
 mod count_looks_tests;
 #[cfg(test)]
+mod named_files_tests;
+#[cfg(test)]
 mod never_ran_tests;
 #[cfg(test)]
 mod batch_words_tests;
@@ -1638,8 +1640,6 @@ mod wire_tests;
 mod windows_commands_tests;
 #[cfg(test)]
 mod leading_slash_tests;
-#[cfg(test)]
-mod named_files_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
