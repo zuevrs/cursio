@@ -18,6 +18,10 @@
 //!    the panes. The size of the text is Windows Terminal's too: `ctrl-=`, `ctrl--`, `ctrl-0`; the interface's are the same with Alt and Shift in place of
 //!    Control.
 //! 6. A key that has no Command in it (`shift-f10`, `f6`) is the same on both.
+//! 7. A chord with a sign or a digit is met on a layout through its twins (`Layout::windows_twins_of`: the key that types the sign, and the key at its place on a US keyboard). On a layout that puts a sign on another key, the twin of one
+//!    chord can be the chord that another command has as it is written, or the twin of another chord. The command that has the chord keeps it (and an earlier twin keeps it before a later one), and the other command has no twin on that key.
+//!    `REFUSED` in `app/win_layout_keys_tests.rs` lists every twin that is left out this way, layout by layout, and its test fails for a twin that is left out and not listed, so a chord that is added to this table and meets
+//!    another is told there at once and never left to the order of the table alone.
 //!
 //! A command that has no sane key here says so, with the reason, and the audit (`windows_audit.txt`, read by `windows_tests`) lists every command of the
 //! table with one or the other. A command that the table gains has to be decided here before that test passes again.
