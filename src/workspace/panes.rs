@@ -21,15 +21,37 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let persist = session.persistent();
+        let mut workspace = Self::build(scheme, config, session, &state, persist, machine, machines, window, cx);
+        workspace.restore(&state, window, cx);
+        workspace.start_listening(window, cx);
+        workspace.browser_watch(window, cx);
+        workspace
+    }
+
+    /// The window's model with nothing put back in it: what `new` makes before it restores the panes the server kept, listens to the server and
+    /// watches the browser. A window that holds one agent that came from another (`agent_window.rs`) is made from this alone, since the first
+    /// window of the process is the one that adopts the server's panes and hears its news. `persist` is whether the window writes the layout file.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn build(
+        scheme: &'static Scheme,
+        config: Config,
+        session: Session,
+        state: &State,
+        persist: bool,
+        machine: Option<String>,
+        machines: Entity<Machines>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let default_font_size = config.font.size.clamp(FONT_MIN, FONT_MAX);
-        let font_size = if session.persistent() {
+        let font_size = if persist {
             state
                 .font_size
                 .map_or(default_font_size, |size| size.clamp(FONT_MIN, FONT_MAX))
         } else {
             default_font_size
         };
-        let persist = session.persistent();
         if persist {
             // The files that were marked as viewed in the Changes list in the runs before, which hold for as long as their change does.
             card::viewed::seed(&state.viewed);
@@ -121,7 +143,7 @@ impl Workspace {
         if this_mac && persist {
             crate::links::apps::restore(&state.trusted_link_schemes);
         }
-        let mut workspace = Workspace {
+        Workspace {
             theme,
             tabs: Vec::new(),
             active: 0,
@@ -171,7 +193,7 @@ impl Workspace {
             spring: Default::default(),
             title_holds: Default::default(),
             files: {
-                let (sessions, files) = files_panel::docks_saved(&state);
+                let (sessions, files) = files_panel::docks_saved(state);
                 FilesPanel {
                     open: files.open,
                     width: files.width,
@@ -292,11 +314,9 @@ impl Workspace {
             last_editor: state.last_editor.as_deref().and_then(crate::editor::Editor::from_word),
             strip_scope: strip_scope::restored(state.strip_scope.clone(), persist, this_mac, still_there),
             zen: None,
-        };
-        workspace.restore(&state, window, cx);
-        workspace.start_listening(window, cx);
-        workspace.browser_watch(window, cx);
-        workspace
+            #[cfg(test)]
+            agent: None,
+        }
     }
 
     /// Puts the window back as it was: the panes the server kept, in the
@@ -750,7 +770,7 @@ impl Workspace {
         id
     }
 
-    fn add_pane(
+    pub(super) fn add_pane(
         &mut self,
         id: PaneId,
         terminal: Entity<Terminal>,

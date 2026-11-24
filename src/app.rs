@@ -46,6 +46,47 @@ pub(crate) fn reloaded_config() -> Config {
     config
 }
 
+/// What a window of Cursio is opened with, the first one and the window of an agent that was taken out of it alike (`workspace::agent_window`): the bar that the window
+/// draws itself, the system's buttons in the middle of it, the glass or the solid ground that the look asks for, the least size and the name that the system groups
+/// the windows by. One place, so that a second window is dressed as the first is and a change to how a window opens is made once.
+pub(crate) fn window_options(config: &Config, window_bounds: WindowBounds, display_id: Option<gpui_kit::DisplayId>, focus: bool, show: bool) -> WindowOptions {
+    let glass = access::glass_on(config.interface_style.is_glass());
+    // Windows: what the system draws behind the window, from the build, the style and what the system says of see-through windows (`backdrop`). Solid on every other system.
+    let behind = backdrop::chosen(config.interface_style);
+    WindowOptions {
+        window_bounds: Some(window_bounds),
+        display_id,
+        titlebar: Some(TitlebarOptions {
+            title: Some(tr!("Cursio").into()),
+            appears_transparent: true,
+            // The lights keep their place in the bar: they are centred on its middle, so it follows the bar's height; `lights_fit` is the rule one row shares. The system does not scale
+            // them and the bar does (`BAR_HEIGHT` is design points), so the middle is told in real points at the scale that the config names (b1010). The window does not exist
+            // yet to say how big the system draws the buttons, so this is for the usual size: the first frame reads the real one and puts them again (`put_the_lights`).
+            traffic_light_position: Some({
+                let middle = crate::scale::lens_for(crate::workspace::BAR_HEIGHT / 2.0, config.ui_scale);
+                let (left, top, _) = crate::workspace::lights_fit(middle, crate::sidebar::reveal::LightsSize::USUAL);
+                point(px(left), px(top))
+            }),
+        }),
+        focus,
+        show,
+        kind: WindowKind::Normal,
+        window_background: if glass && theme::glass_blurs() {
+            WindowBackgroundAppearance::Blurred
+        } else if cfg!(windows) {
+            // The window of Windows is solid unless the system draws a material behind it: `caption::wrap` lays the look's ground under everything, and a transparent window
+            // that has no material makes the system blend it with the desktop (`backdrop`).
+            behind.appearance()
+        } else {
+            WindowBackgroundAppearance::Transparent
+        },
+        window_min_size: Some(size(px(560.0), px(360.0))),
+        app_id: Some("cursio".into()),
+        app_owns_titlebar_drag: true,
+        ..Default::default()
+    }
+}
+
 pub fn run() {
     crate::logging::init();
     // The window's own log (`window.log`, build137 t5): what happened to this window, for a person who finds it black or gone. A scripted run is a
@@ -203,9 +244,11 @@ pub fn run() {
         // swap: they are written for it, and bound again each time the keyboard layout changes (`app/layout_keys.rs`).
         layout_keys::follow(cx, library_keys);
         set_menus(cx);
+        crate::workspace::agent_window::install(cx);
         cx.on_window_closed(|cx, _| {
-            // The rail's windows are not what keeps Cursio going.
-            if cx.windows().iter().all(|window| rail_ui::is_panel(window.window_id())) {
+            // The rail's windows are not what keeps Cursio going, and neither are the windows of agents that were taken out of the window that is closed: they go with it, and what they
+            // hold is saved in its layout as tabs (`workspace::agent_window`).
+            if cx.windows().iter().all(|window| rail_ui::is_panel(window.window_id()) || crate::workspace::agent_window::is_agent(window.window_id(), cx)) {
                 cx.quit();
             }
         })
@@ -253,40 +296,10 @@ pub fn run() {
         // Off (`show_window_on_launch`), Cursio starts in the background: the window is made, but neither put on the screen nor given the keyboard, and the app does not come to the front
         // (`shell/launch.rs`). The shell is told the same, so that a click on the icon or the shortcut brings the window as it brings one that was sent away.
         let opens = crate::shell::launch::opens_the_window(&config, scripted, scripted || crate::welcome::seen());
-        let options = WindowOptions {
-            // A window that was maximized opens so, over the place it goes back to when it is made normal (`WindowBounds::Maximized` is that place).
-            window_bounds: Some(if maximized { WindowBounds::Maximized(bounds) } else { WindowBounds::Windowed(bounds) }),
-            // The screen that the place is on, where the system has to be told (Windows checks the place against the main screen unless it is).
-            display_id: saved.and_then(|place| place.display),
-            titlebar: Some(TitlebarOptions {
-                title: Some(tr!("Cursio").into()),
-                appears_transparent: true,
-                // The lights keep their place in the bar: they are centred on its middle, so it follows the bar's height; `lights_fit` is the rule one row shares. The system does not scale
-                // them and the bar does (`BAR_HEIGHT` is design points), so the middle is told in real points at the scale that the config names (b1010). The window does not exist
-                // yet to say how big the system draws the buttons, so this is for the usual size: the first frame reads the real one and puts them again (`put_the_lights`).
-                traffic_light_position: Some({
-                    let middle = crate::scale::lens_for(crate::workspace::BAR_HEIGHT / 2.0, config.ui_scale);
-                    let (left, top, _) = crate::workspace::lights_fit(middle, crate::sidebar::reveal::LightsSize::USUAL);
-                    point(px(left), px(top))
-                }),
-            }),
-            focus: !scripted && opens,
-            show: opens,
-            kind: WindowKind::Normal,
-            window_background: if glass && theme::glass_blurs() {
-                WindowBackgroundAppearance::Blurred
-            } else if cfg!(windows) {
-                // The window of Windows is solid unless the system draws a material behind it: `caption::wrap` lays the look's ground under everything, and a transparent window
-                // that has no material makes the system blend it with the desktop (`backdrop`).
-                behind.appearance()
-            } else {
-                WindowBackgroundAppearance::Transparent
-            },
-            window_min_size: Some(size(px(560.0), px(360.0))),
-            app_id: Some("cursio".into()),
-            app_owns_titlebar_drag: true,
-            ..Default::default()
-        };
+        // A window that was maximized opens so, over the place it goes back to when it is made normal (`WindowBounds::Maximized` is that place).
+        let placed = if maximized { WindowBounds::Maximized(bounds) } else { WindowBounds::Windowed(bounds) };
+        // The screen that the place is on, where the system has to be told (Windows checks the place against the main screen unless it is).
+        let options = window_options(&config, placed, saved.and_then(|place| place.display), !scripted && opens, opens);
 
         let opened = theme::open_window(options, cx, |window, cx| {
             #[cfg(target_os = "macos")]
