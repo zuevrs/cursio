@@ -1,7 +1,7 @@
-//! A split and a close in a window, on the motion clock that a test pins (`split_motion.rs`, item m1 of `build74_pane_motion`): the boxes that the
-//! panes are in on the way, the size that a program is told (once, however many frames the move takes: a terminal's and a Thread's), and where each
-//! pane stands when it is over, for a zoomed tab, a second split, another tab in front, a window made smaller and a run that wants no motion.
-//! GPUI's test window on the test clock; the panes are stand-ins that the server does not know (nothing is spawned).
+//! A split and a close in a window, on the motion clock that a test pins (`split_motion.rs`): the boxes that the panes are in on the way, the size
+//! that a program is told (once, however many frames the move takes: a terminal's and a Thread's), and where each pane stands when it is over, for a
+//! zoomed tab, a second split, another tab in front, a window made smaller and a run that wants no motion. How a pane comes in and goes out is
+//! `split_pop_window_tests.rs`. GPUI's test window on the test clock; the panes are stand-ins that the server does not know (nothing is spawned).
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::{spots, window};
@@ -9,16 +9,16 @@ use super::*;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::collections::BTreeMap;
 
-type Boxes = BTreeMap<String, [f32; 4]>;
+pub(super) type Boxes = BTreeMap<String, [f32; 4]>;
 
 /// The panes of the tests. Their numbers are far from the small ones that a new pane is given by the test server, which a stand-in pane must not share.
-const A: PaneId = 101;
-const B: PaneId = 102;
-const C: PaneId = 103;
+pub(super) const A: PaneId = 101;
+pub(super) const B: PaneId = 102;
+pub(super) const C: PaneId = 103;
 const ELSEWHERE: PaneId = 110;
 
 /// One tab of the panes `ids` side by side.
-fn open(cx: &mut TestAppContext, tabs: &[&[PaneId]]) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
+pub(super) fn open(cx: &mut TestAppContext, tabs: &[&[PaneId]]) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
     let (guard, handle, view) = window(cx, |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         for (ix, ids) in tabs.iter().enumerate() {
@@ -30,7 +30,7 @@ fn open(cx: &mut TestAppContext, tabs: &[&[PaneId]]) -> (crate::probe::WindowGua
 }
 
 /// The motion clock is pinned in a test: it moves only by this (and the executor's with it).
-fn pass(cx: &mut TestAppContext, millis: u64) {
+pub(super) fn pass(cx: &mut TestAppContext, millis: u64) {
     let time = Duration::from_millis(millis);
     cx.executor().advance_clock(time);
     crate::widgets::advance_clock(time);
@@ -38,26 +38,31 @@ fn pass(cx: &mut TestAppContext, millis: u64) {
 }
 
 /// The boxes that panes are in on their way: a frame is drawn (twice) and what is drawn is read.
-fn boxes(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Boxes {
+pub(super) fn boxes(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Boxes {
     spots(cx, handle, "pane-motion-")
 }
 
-fn the_box(boxes: &Boxes, pane: PaneId) -> [f32; 4] {
+pub(super) fn the_box(boxes: &Boxes, pane: PaneId) -> [f32; 4] {
     *boxes.get(&format!("pane-motion-{pane}")).unwrap_or_else(|| panic!("the pane {pane} is in a box: {boxes:?}"))
 }
 
+/// The box that is all that is left of a pane that was closed.
+pub(super) fn the_box_that_went(boxes: &Boxes, pane: PaneId) -> [f32; 4] {
+    *boxes.get(&format!("pane-motion-gone-{pane}")).unwrap_or_else(|| panic!("the closed pane {pane} goes out in a box: {boxes:?}"))
+}
+
 /// Where the tree puts a pane now.
-fn place(cx: &mut TestAppContext, view: &Entity<Workspace>, pane: PaneId) -> Rect {
+pub(super) fn place(cx: &mut TestAppContext, view: &Entity<Workspace>, pane: PaneId) -> Rect {
     cx.update(|cx| view.read(cx).layout.rect_of(pane)).unwrap_or_else(|| panic!("the pane {pane} is drawn"))
 }
 
 /// What the program of a pane was told its size is.
-fn told(cx: &mut TestAppContext, view: &Entity<Workspace>, pane: PaneId) -> (u16, u16) {
+pub(super) fn told(cx: &mut TestAppContext, view: &Entity<Workspace>, pane: PaneId) -> (u16, u16) {
     cx.update(|cx| view.read(cx).panes[&pane].terminal.read(cx).size())
 }
 
 /// The key, the menu and the palette all come to `Workspace::split`. The panes that it makes are not known to the test server, and are told so.
-fn split(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, axis: Axis) -> PaneId {
+pub(super) fn split(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, axis: Axis) -> PaneId {
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |ws, cx| {
             ws.split(axis, window, cx);
@@ -71,7 +76,7 @@ fn split(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspa
     .expect("the window is open")
 }
 
-fn close(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, pane: PaneId) {
+pub(super) fn close(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, pane: PaneId) {
     cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.request_close_pane(pane, false, window, cx))).expect("the window is open");
 }
 
@@ -106,34 +111,7 @@ fn field_width(cx: &mut TestAppContext, handle: AnyWindowHandle) -> f32 {
 }
 
 #[gpui_kit::test]
-fn a_split_grows_the_new_pane_out_of_the_old_ones_far_edge_and_the_old_one_shrinks_to_what_is_left(cx: &mut TestAppContext) {
-    let _clock = crate::widgets::step_clock_in_test();
-    let (_guard, handle, view) = open(cx, &[&[A]]);
-    assert!(boxes(cx, handle).is_empty(), "nothing is in a box at rest");
-    let whole = place(cx, &view, A);
-    let new = split(cx, handle, &view, Axis::Columns);
-    let (left, right) = (place(cx, &view, A), place(cx, &view, new));
-    let begun = boxes(cx, handle);
-    let (old_at, new_at) = (the_box(&begun, A), the_box(&begun, new));
-    assert!((old_at[0] - whole.x).abs() < 1.0 && (old_at[2] - whole.w).abs() < 1.0, "on the frame after the key the old pane is as large as it was: {old_at:?} of {whole:?}");
-    assert!(new_at[2] < 1.0 && (new_at[0] - whole.right()).abs() < 1.0, "and the new one is a strip with no width at its far edge: {new_at:?}");
-    pass(cx, 110);
-    let half = boxes(cx, handle);
-    let (old_at, new_at) = (the_box(&half, A), the_box(&half, new));
-    assert!(old_at[2] < whole.w - 1.0 && old_at[2] > left.w, "the old pane has shrunk, and not yet to what is left: {old_at:?} ({} to {})", whole.w, left.w);
-    assert!(new_at[2] > 1.0 && new_at[2] < right.w, "the new pane has grown, and not yet to what it will be: {new_at:?} (to {})", right.w);
-    assert!(new_at[0] >= old_at[0] + old_at[2] - 0.5, "the boxes are not over each other: {old_at:?} {new_at:?}");
-    pass(cx, 120);
-    assert!(boxes(cx, handle).is_empty(), "after its time every pane is its card, where the tree puts it");
-    let heads = spots(cx, handle, "pane-head-");
-    for (pane, at) in [(A, left), (new, right)] {
-        let head = heads.get(&format!("pane-head-{pane}")).unwrap_or_else(|| panic!("the head of pane {pane} is drawn: {heads:?}"));
-        assert!((head[0] - at.x).abs() < 3.0 && (head[2] - at.w).abs() < 4.0, "pane {pane} stands where the tree puts it: {head:?} of {at:?}");
-    }
-}
-
-#[gpui_kit::test]
-fn a_closed_pane_leaves_its_room_to_the_neighbour_that_grows_into_it(cx: &mut TestAppContext) {
+fn a_closed_pane_leaves_its_room_to_the_neighbour_that_grows_into_it_and_goes_out_in_its_place(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, view) = open(cx, &[&[A, B]]);
     assert!(boxes(cx, handle).is_empty());
@@ -142,14 +120,22 @@ fn a_closed_pane_leaves_its_room_to_the_neighbour_that_grows_into_it(cx: &mut Te
     let after = place(cx, &view, A);
     assert!(after.w > before.w + 100.0, "the neighbour has the whole of the room now: {before:?} to {after:?}");
     let begun = boxes(cx, handle);
-    assert_eq!(begun.len(), 1, "only the neighbour is in a box, the closed pane's program ended and it is not drawn: {begun:?}");
+    assert_eq!(begun.len(), 2, "the neighbour and the place of the closed pane are in boxes, and nothing else: {begun:?}");
     let at = the_box(&begun, A);
     assert!((at[2] - before.w).abs() < 1.0, "the neighbour is as large as it was on the frame after the close: {at:?} of {before:?}");
-    pass(cx, 110);
-    let half = the_box(&boxes(cx, handle), A);
-    assert!(half[2] > before.w + 1.0 && half[2] < after.w - 1.0, "and has grown half way: {half:?} ({} to {})", before.w, after.w);
-    assert!(half[0] + half[2] <= closed.right() + 0.5, "inside the room that was there: {half:?}");
-    pass(cx, 120);
+    let out = the_box_that_went(&begun, B);
+    assert!((out[0] - closed.x).abs() < 1.0 && (out[2] - closed.w).abs() < 1.0, "and the closed pane's box stands where the pane stood: {out:?} of {closed:?}");
+    pass(cx, 100);
+    let half = boxes(cx, handle);
+    let (grown, out) = (the_box(&half, A), the_box_that_went(&half, B));
+    assert!(grown[2] > before.w + 1.0 && grown[2] < after.w - 1.0, "the neighbour has grown, and not yet into all the room: {grown:?} ({} to {})", before.w, after.w);
+    assert!(grown[0] + grown[2] <= closed.right() + 0.5, "inside the room that was there: {grown:?}");
+    assert!(out[2] < closed.w - 1.0, "and the closed pane's box has shrunk: {out:?} of {closed:?}");
+    pass(cx, 100);
+    let later = boxes(cx, handle);
+    assert!(!later.contains_key(&format!("pane-motion-gone-{B}")), "the closed pane has gone out before the neighbour has all the room: {later:?}");
+    assert!(later.contains_key(&format!("pane-motion-{A}")), "which is still on its way: {later:?}");
+    pass(cx, 1000);
     assert!(boxes(cx, handle).is_empty());
 }
 
@@ -177,7 +163,8 @@ fn a_terminal_is_told_its_size_once_in_a_whole_split_and_a_whole_close_and_not_o
     assert_eq!(count_changes(&old_sizes), 1, "the old pane's program is told its size once in a split, whatever the number of frames: {old_sizes:?}");
     assert_eq!(count_changes(&new_sizes), 0, "the new pane is a card of the size it will have from its first frame: {new_sizes:?}");
     assert_ne!(old_sizes[1], rested, "and it was told on the first frame");
-    // The same for the close: the neighbour is told the size of all the room once.
+    // The same for the close, once the split has run its course: the neighbour is told the size of all the room once.
+    pass(cx, 1000);
     let (mut sizes, mut widths) = (vec![told(cx, &view, A)], Vec::new());
     close(cx, handle, &view, new);
     for frame in 0..=13 {
@@ -218,7 +205,8 @@ fn a_thread_is_laid_out_at_one_width_in_a_whole_split_and_a_whole_close(cx: &mut
     assert!(moved.len() >= 6, "the Thread's box changed on most of the frames of the move: {moved:?}");
     assert_eq!(count_changes(&widths), 1, "the Thread's list is given one width in a split, the width it will have: {widths:?}");
     assert!(widths[1] < rested - 50.0, "and it is the narrower one, on the first frame: {widths:?}");
-    // The close: the Thread takes the room of the shell that is closed.
+    // The close, once the split has run its course: the Thread takes the room of the shell that is closed.
+    pass(cx, 1000);
     let shell = cx.update(|cx| view.read(cx).tabs[0].root.leaves().into_iter().find(|id| *id != A).expect("the new pane"));
     let mut widths = vec![field_width(cx, handle)];
     close(cx, handle, &view, shell);
@@ -283,9 +271,9 @@ fn a_second_split_begins_from_where_the_first_has_got_to_with_no_jump(cx: &mut T
             assert!((a - b).abs() < 0.6, "pane {pane} begins the second split where the first had it, with no jump: {now:?} after {was:?}");
         }
     }
-    let bud = the_box(&next, second);
-    assert!(bud[3] < 1.0 && (bud[1] - (new_at[1] + new_at[3])).abs() < 1.0, "and the new pane comes out of the bottom edge of the box that is split: {bud:?} of {new_at:?}");
-    pass(cx, 400);
+    let (bud, there) = (the_box(&next, second), place(cx, &view, second));
+    assert!(bud[2] < there.w && bud[3] < there.h, "and the new pane comes in at its own place, smaller than it will be: {bud:?} of {there:?}");
+    pass(cx, 1000);
     assert!(boxes(cx, handle).is_empty());
     assert_eq!(cx.update(|cx| view.read(cx).layout.panes.len()), 3);
 }
@@ -323,7 +311,7 @@ fn a_window_made_smaller_on_the_way_ends_in_the_layout_of_the_new_size(cx: &mut 
     assert_eq!(seen.len(), 2, "the run is the same run, in the new size: {seen:?}");
     let (small, right) = (place(cx, &view, A), place(cx, &view, new));
     assert!(right.right() < whole.right() - 100.0, "the window is smaller: {right:?} against {whole:?}");
-    pass(cx, 200);
+    pass(cx, 1000);
     assert!(boxes(cx, handle).is_empty(), "when the run is over every pane is its card");
     let heads = spots(cx, handle, "pane-head-");
     for (pane, at) in [(A, small), (new, right)] {
@@ -388,91 +376,26 @@ fn the_boxes_are_there_while_a_run_is_on_and_gone_when_it_is_over_on_every_frame
         }
         assert_eq!(boxes(cx, handle).len(), 2, "the two panes of the split are in boxes at {} ms", step * 30);
     }
-    pass(cx, 30);
+    pass(cx, 1000);
     for _ in 0..3 {
         assert!(boxes(cx, handle).is_empty(), "and none when the time is up, on this frame and the next");
     }
-}
-
-/// Where the eye sees each card of the tab in front: a pane that is in a box on its way is the box (the card is laid out at the size it will have and the box clips it to as much as it
-/// has grown to), any other pane is its card where the tree puts it. Each is the left, top, width and height that the frame drew.
-fn visible_cards(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) -> Vec<(PaneId, [f32; 4])> {
-    let boxed = boxes(cx, handle);
-    let panes = cx.update(|cx| view.read(cx).layout.panes.clone());
-    panes.into_iter().map(|(id, rect)| (id, boxed.get(&format!("pane-motion-{id}")).copied().unwrap_or([rect.x, rect.y, rect.w, rect.h]))).collect()
-}
-
-/// Whether two boxes share some area, by more than the rounding of a point that a box is read to.
-fn over_each_other(a: [f32; 4], b: [f32; 4]) -> bool {
-    const ROUND: f32 = 1.0;
-    a[0] + ROUND < b[0] + b[2] && b[0] + ROUND < a[0] + a[2] && a[1] + ROUND < b[1] + b[3] && b[1] + ROUND < a[1] + a[3]
-}
-
-/// The visible cards of this frame are apart, each from every other; the least room between two that stand one above the other is given back.
-fn cards_are_apart(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, when: &str) -> f32 {
-    let mut cards = visible_cards(cx, handle, view);
-    for (ix, (first, a)) in cards.iter().enumerate() {
-        for (second, b) in &cards[ix + 1..] {
-            assert!(!over_each_other(*a, *b), "{when}: the cards of {first} and {second} are over one another: {a:?} and {b:?} (all: {cards:?})");
-        }
-    }
-    cards.sort_by(|a, b| a.1[1].total_cmp(&b.1[1]));
-    cards.windows(2).map(|pair| pair[1].1[1] - (pair[0].1[1] + pair[0].1[3])).fold(f32::MAX, f32::min)
-}
-
-/// A tab of one pane is split down, and the pane that came is split down: on every frame of the glide of the first and of the second, step by step of 20 ms, no two cards that the
-/// eye sees are over each other. `wait` is how long the first glide has gone when the second split comes (the glide is 220 ms: 400 is after it, 60 is on the way).
-fn split_down_twice(cx: &mut TestAppContext, wait: u64) -> f32 {
-    let _clock = crate::widgets::step_clock_in_test();
-    let (_guard, handle, view) = open(cx, &[&[A]]);
-    let _ = boxes(cx, handle);
-    let mut least = f32::MAX;
-    split(cx, handle, &view, Axis::Rows);
-    for (when, step) in [("the first split", wait), ("the second split", 400)] {
-        let mut gone = 0;
-        loop {
-            least = least.min(cards_are_apart(cx, handle, &view, &format!("{when}, {gone} ms in")));
-            if gone >= step {
-                break;
-            }
-            pass(cx, 20);
-            gone += 20;
-        }
-        if when == "the first split" {
-            split(cx, handle, &view, Axis::Rows);
-        }
-    }
-    assert_eq!(cx.update(|cx| view.read(cx).layout.panes.len()), 3, "the tab has its three panes");
-    assert!(boxes(cx, handle).is_empty(), "and every pane is its card when the time is up");
-    least
-}
-
-/// fix390, A790 (his picture of three Threads of one tab with their cards drawn one over the other): on no step of two splits down, one after the other, is a card over its neighbour.
-#[gpui_kit::test]
-fn the_cards_of_a_tab_split_down_twice_are_never_over_one_another_when_the_first_glide_has_ended(cx: &mut TestAppContext) {
-    let least = split_down_twice(cx, 400);
-    assert!(least >= -1.0, "{least}");
-}
-
-#[gpui_kit::test]
-fn the_cards_of_a_tab_split_down_twice_are_never_over_one_another_when_the_second_split_comes_on_the_way(cx: &mut TestAppContext) {
-    let least = split_down_twice(cx, 60);
-    assert!(least >= -1.0, "{least}");
 }
 
 /// A tab split down twice and settled: three cards one above the other, the first the half of the room and the two under it a quarter each, as the owner's picture has them.
 fn three_in_a_column(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
     let (guard, handle, view) = open(cx, &[&[A]]);
     split(cx, handle, &view, Axis::Rows);
-    pass(cx, 400);
+    pass(cx, 1000);
     split(cx, handle, &view, Axis::Rows);
-    pass(cx, 400);
+    pass(cx, 1000);
     super::glass_edges_window_tests::resize(cx, handle, (1000.0, 660.0));
     (guard, handle, view)
 }
 
-/// fix390, A790: the cards were apart (the two tests above), but the Thread in the middle one, which is asked to sign in and is given less room than its card and its field ask for,
-/// stood past the foot of its card and was drawn over the card below. A card shows nothing past its edge: what of the Thread is drawn lies inside the card.
+/// fix390, A790 (his picture of three Threads of one tab with their cards drawn one over the other): the glide of a split never put two cards over each other, but the Thread in the
+/// middle one, which is asked to sign in and is given less room than its card and its field ask for, stood past the foot of its card and was drawn over the card below. A card shows
+/// nothing past its edge: what of the Thread is drawn lies inside the card.
 #[gpui_kit::test]
 fn a_thread_that_has_less_room_than_it_asks_for_is_cut_at_its_card_and_not_drawn_over_the_card_below(cx: &mut TestAppContext) {
     use crate::chat::{AskKind, Event as Said, Shape};

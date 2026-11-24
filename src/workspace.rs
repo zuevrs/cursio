@@ -1435,6 +1435,11 @@ mod sheet_look_window_tests;
 // `Go to recent folder...`: the list of the folders, the line that makes the pane go to the one that is picked, and the key that is the pane's at its prompt.
 #[cfg(all(test, feature = "offscreen"))]
 mod recent_directory_window_tests;
+// A pane comes in and goes out as Rex Beta's windows do: it pops in about its own centre, a closed one shrinks and clears, the others glide on a spring (b3449).
+#[cfg(test)]
+mod split_pop_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod split_pop_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

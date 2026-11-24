@@ -11,16 +11,12 @@
 use super::*;
 use crate::design::springs::{self, Glide};
 
-/// How long a split, a close and the snap of a float take, on the curve of `eased_rect`: a quarter of a second, and a pane on
-/// its way holds the eye for as long as this and no longer. The zoom is on a spring and runs as long as its own move does
-/// (`Glide::run`: a longer way takes a little longer).
-pub(super) const ZOOM_TIME: Duration = Duration::from_millis(220);
 const ZOOM_DOT_TOP: f32 = 5.0;
 const ZOOM_DOT_RIGHT: f32 = 12.0;
 const ZOOM_DOT_SIZE: f32 = 5.0;
 
-/// A pane's rectangle `done` (0 to 1) of the way from where it was to where it is: quick at first, then settling. A split and a close
-/// (`split_motion`) take their way from here too.
+/// A pane's rectangle `done` (0 to 1) of the way from where it was to where it is: quick at first, then settling. The snap of a float
+/// takes its way from here.
 pub(super) fn eased_rect(from: Rect, to: Rect, done: f32) -> Rect {
     let way = springs::way(done.clamp(0.0, 1.0), widgets::settle);
     let step = |from: f32, to: f32| from + (to - from) * way;
