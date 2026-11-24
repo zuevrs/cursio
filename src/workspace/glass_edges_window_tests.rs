@@ -300,7 +300,13 @@ fn read_card(seen: &Picture, ground: [f32; 4], card: &str, rect: Rect, top: f32,
     let mut ring = [0.0; 4];
     let mut to_window = [false; 4];
     for (ix, (from, toward, limit)) in sides.into_iter().enumerate() {
-        let run = ground_run(seen, ground, from, toward, limit.max(0.0));
+        // The top is read from three places along the card and the longest run counts: the buttons of the bar's right end (the eye of b3344, the search, the board: each in a capsule) may lie over the
+        // middle of a card that stands under them (the Files dock at 1024 and at 1440 points), and what is read is the ground above the card, not a button.
+        let run = if ix == 0 {
+            [0.25, 0.5, 0.75].into_iter().map(|part| ground_run(seen, ground, (rect.x + rect.w * part, rect.y), toward, limit.max(0.0))).fold(0.0, f32::max)
+        } else {
+            ground_run(seen, ground, from, toward, limit.max(0.0))
+        };
         to_window[ix] = run >= limit - SAME;
         ring[ix] = run;
     }
