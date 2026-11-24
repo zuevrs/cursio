@@ -123,7 +123,7 @@ pub(super) fn same(a: f32, b: f32) -> bool {
 }
 
 /// The browsers and editors that the Mac of these tests is said to have: two browsers, the first of them the one agents run, and three
-/// editors (Cursor, VS Code and Zed: not all that the table knows, which are eighteen). The page reads them from the Mac that runs the test, and what it
+/// editors (Cursor, VS Code and Zed: not all that the table knows, which are twenty-five). The page reads them from the Mac that runs the test, and what it
 /// draws (the chips of the Browser section, the Editor row's Auto and three choices or its one line) is laid out by them, so a runner (Chrome, Chrome for Testing and Edge, and no editor that the `PATH` finds) drew another
 /// page than a developer's Mac did. A test that wants others says them after the window opens (`editor_row::set_test_editors`). The ssh names
 /// (the row under `Add a computer`) are none in every test, as `machines::ssh_hosts_kept` gives them; a test of the page with some seeds
@@ -134,7 +134,7 @@ fn stand_in_computer() {
     // Mended to the new fact (build259): the card is told how the browser STANDS, not only which one is used, so the stand-in Mac has Chrome ready.
     let chrome = at("Google Chrome");
     browser_card::set_test_browsers(Some((browsers.to_vec(), crate::browser::Standing::Ready { name: "Google Chrome".to_string(), path: chrome })));
-    // Mended: `Editor::ALL` is eighteen editors now, and these tests were written for a Mac that has the three.
+    // Mended: `Editor::ALL` is twenty-five editors now, and these tests were written for a Mac that has the three.
     let editors = [crate::editor::Editor::Cursor, crate::editor::Editor::VsCode, crate::editor::Editor::Zed]
         .map(|editor| crate::editor::Found { editor, launcher: std::path::PathBuf::from(format!("/stand-in/{}", editor.word())) });
     editor_row::set_test_editors(Some(editors.to_vec()));

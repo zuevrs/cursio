@@ -53,7 +53,7 @@ pub(super) struct Spec {
 }
 
 /// The rows, in the order of `Editor::ALL` (the row of an editor is `TABLE[editor as usize]`; a test pins it).
-pub(super) static TABLE: [Spec; 18] = [
+pub(super) static TABLE: [Spec; 25] = [
     // Cursor ships `cursor` and `code` side by side in its app. Cursor Agent's installer also puts a `cursor` on the PATH that is not this
     // one (`editor.rs`, `impostor`).
     Spec {
@@ -157,6 +157,57 @@ pub(super) static TABLE: [Spec; 18] = [
         asks: Asks::CodeLocal,
         app: false,
         url: "https://antigravity.google/download",
+    },
+    // The forks of VS Code that came after the first four. Each keeps VS Code's `--goto path:line`. None is asked for a folder of another computer: the Remote - SSH extension of VS Code is Microsoft's
+    // and is not licensed for its forks, and a way of a fork's own for that, if it has one, is not known to this table. Their launchers are the names the apps and their packages are known by
+    // (`codium`, `trae`, `positron`, `void`) and were not run on a machine that has the editor.
+    Spec {
+        editor: Editor::VsCodium,
+        word: "vscodium",
+        name: "VSCodium",
+        also: &["codium"],
+        mac: &["VSCodium.app/Contents/Resources/app/bin/codium"],
+        windows: &["VSCodium/bin/codium.cmd"],
+        commands: &["codium"],
+        asks: Asks::CodeLocal,
+        app: false,
+        url: "https://vscodium.com/",
+    },
+    Spec {
+        editor: Editor::Trae,
+        word: "trae",
+        name: "Trae",
+        also: &[],
+        mac: &["Trae.app/Contents/Resources/app/bin/trae"],
+        windows: &["Trae/bin/trae.cmd"],
+        commands: &["trae"],
+        asks: Asks::CodeLocal,
+        app: false,
+        url: "https://www.trae.ai/download",
+    },
+    Spec {
+        editor: Editor::Positron,
+        word: "positron",
+        name: "Positron",
+        also: &[],
+        mac: &["Positron.app/Contents/Resources/app/bin/positron"],
+        windows: &["Positron/bin/positron.cmd"],
+        commands: &["positron"],
+        asks: Asks::CodeLocal,
+        app: false,
+        url: "https://positron.posit.co/download.html",
+    },
+    Spec {
+        editor: Editor::Void,
+        word: "void",
+        name: "Void",
+        also: &[],
+        mac: &["Void.app/Contents/Resources/app/bin/void"],
+        windows: &["Void/bin/void.cmd"],
+        commands: &["void"],
+        asks: Asks::CodeLocal,
+        app: false,
+        url: "https://voideditor.com/download-beta",
     },
     Spec {
         editor: Editor::SublimeText,
@@ -267,6 +318,45 @@ pub(super) static TABLE: [Spec; 18] = [
         asks: Asks::PathOnly,
         app: true,
         url: "https://nova.app",
+    },
+    // Lapce takes the paths that it is given, and a line is not said to it: none of its words for one was read. Its launcher is the program inside the app; not run on a machine that has Lapce.
+    Spec {
+        editor: Editor::Lapce,
+        word: "lapce",
+        name: "Lapce",
+        also: &[],
+        mac: &["Lapce.app/Contents/MacOS/lapce"],
+        windows: &["Lapce/lapce.exe"],
+        commands: &["lapce"],
+        asks: Asks::PathOnly,
+        app: false,
+        url: "https://lap.dev/lapce/",
+    },
+    // BBEdit and TextMate have a command (`bbedit`, `mate`) that a person adds from the app's own menu, and it is not there until then: the app is opened with `open -a` and the path, as Nova is, and no
+    // line can be said that way.
+    Spec {
+        editor: Editor::BbEdit,
+        word: "bbedit",
+        name: "BBEdit",
+        also: &[],
+        mac: &["BBEdit.app"],
+        windows: &[],
+        commands: &[],
+        asks: Asks::PathOnly,
+        app: true,
+        url: "https://www.barebones.com/products/bbedit/download.html",
+    },
+    Spec {
+        editor: Editor::TextMate,
+        word: "textmate",
+        name: "TextMate",
+        also: &["mate"],
+        mac: &["TextMate.app"],
+        windows: &[],
+        commands: &[],
+        asks: Asks::PathOnly,
+        app: true,
+        url: "https://macromates.com/download",
     },
     // `xed` inside the Xcode app is the one `/usr/bin/xed` hands over to; it opens the project of a folder, and a file at a line.
     Spec {

@@ -42,7 +42,7 @@ fn every_word_and_name_belongs_to_one_editor_and_names_it_back() {
 
 #[test]
 fn a_word_that_is_no_editors_names_none() {
-    for word in ["", "  ", "auto", "nvim", "vim", "TextEdit", "BBEdit", "studio", "agy", "code-oss", "nano", "emacs"] {
+    for word in ["", "  ", "auto", "nvim", "vim", "TextEdit", "CotEditor", "studio", "agy", "code-oss", "nano", "emacs"] {
         assert_eq!(Editor::from_word(word), None, "{word:?}");
     }
 }
@@ -121,4 +121,49 @@ fn only_the_editors_that_take_an_address_open_a_folder_of_another_computer_and_t
     }
     assert_eq!(launch_args(Editor::Windsurf, &there), args(&["--folder-uri", "vscode-remote://ssh-remote+devbox/srv/app"]));
     assert_eq!(launch_args(Editor::ZedPreview, &there), args(&["ssh://devbox/srv/app"]));
+}
+
+#[test]
+fn the_popular_editors_that_came_after_the_first_are_rows_with_a_word_a_way_to_ask_for_a_line_and_a_place_in_the_order() {
+    let app = if cfg!(windows) { "C:/work/app" } else { "/work/app" };
+    let main = format!("{app}/src/main.rs");
+    let file = here(&main, Some(42));
+    let goto = args(&["--goto", &format!("{main}:42")]);
+    let path_only = args(&[&main]);
+    // The word that a config would hold (or the command of the editor), the editor it names, and what that editor is told for a file at a line: the forks of VS Code take `--goto`, the others of the
+    // group are told the path and no line (their own words for a line were not read).
+    let rows = [
+        ("vscodium", Editor::VsCodium, &goto),
+        ("codium", Editor::VsCodium, &goto),
+        ("trae", Editor::Trae, &goto),
+        ("positron", Editor::Positron, &goto),
+        ("void", Editor::Void, &goto),
+        ("bbedit", Editor::BbEdit, &path_only),
+        ("textmate", Editor::TextMate, &path_only),
+        ("mate", Editor::TextMate, &path_only),
+        ("lapce", Editor::Lapce, &path_only),
+    ];
+    for (word, editor, at_line) in rows {
+        assert_eq!(Editor::from_word(word), Some(editor), "{word:?} names {editor:?}");
+        assert_eq!(launch_args(editor, &file), *at_line, "{editor:?}: a file at a line");
+        assert_eq!(launch_args(editor, &here(app, None)), args(&[app]), "{editor:?}: a folder is its path");
+        assert!(!editor.opens_remote(), "{editor:?} is not said to open a folder of another computer");
+    }
+    // Where they stand: the forks of VS Code after Antigravity (which has no remote either) and before Sublime Text, the apps that are not VS Code's after Nova and before Xcode, which is last.
+    let at = |wanted: Editor| Editor::ALL.iter().position(|editor| *editor == wanted).expect("a row");
+    for fork in [Editor::VsCodium, Editor::Trae, Editor::Positron, Editor::Void] {
+        assert!(at(Editor::Antigravity) < at(fork) && at(fork) < at(Editor::SublimeText), "{fork:?}");
+    }
+    for other in [Editor::Lapce, Editor::BbEdit, Editor::TextMate] {
+        assert!(at(Editor::Nova) < at(other) && at(other) < at(Editor::Xcode), "{other:?}");
+    }
+    assert_eq!(Editor::ALL.last(), Some(&Editor::Xcode), "Xcode stays last: it opens a folder only where there is a project");
+}
+
+/// What a person writes in the config (`editor = "vscodium"`) or types as the command of an editor names a row of the table: the words of the editors that were added after the first eighteen.
+#[test]
+fn the_words_of_the_editors_that_were_added_name_rows() {
+    for word in ["vscodium", "codium", "trae", "positron", "void", "lapce", "bbedit", "textmate", "mate"] {
+        assert!(Editor::from_word(word).is_some(), "{word:?} names no row of the table");
+    }
 }

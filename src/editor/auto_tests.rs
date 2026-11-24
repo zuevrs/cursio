@@ -23,7 +23,7 @@ fn the_key_left_out_blank_or_auto_is_auto_and_a_known_word_names_its_editor_and_
     assert_eq!(word_of(Some(" VSCode ")), Word::Named(Editor::VsCode));
     assert_eq!(word_of(Some("vs code")), Word::Named(Editor::VsCode), "the words that were read before are read still");
     assert_eq!(word_of(Some("sublime")), Word::Named(Editor::SublimeText));
-    for other in ["nvim", "BBEdit", "TextEdit", "Some App"] {
+    for other in ["nvim", "CotEditor", "TextEdit", "Some App"] {
         assert_eq!(word_of(Some(other)), Word::Other, "{other}");
     }
 }

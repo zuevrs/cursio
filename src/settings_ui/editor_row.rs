@@ -306,7 +306,7 @@ mod tests {
         assert_eq!(line_of(&last, &found), "Auto: Zed, the one you opened last");
         assert_eq!(line_of(&ask(Some("zed")), &found), EDITOR_SAYS);
         assert_eq!(line_of(&ask(Some("vscode")), &found), "VS Code is not installed here; Auto: Cursor, the first found", "said once, in one line");
-        assert_eq!(line_of(&ask(Some("BBEdit")), &found), "\u{201c}BBEdit\u{201d} is not one of these editors; Auto: Cursor, the first found");
+        assert_eq!(line_of(&ask(Some("CotEditor")), &found), "\u{201c}CotEditor\u{201d} is not one of these editors; Auto: Cursor, the first found");
         assert_eq!(line_of(&ask(None), &[]), NO_EDITOR);
         for line in [line_of(&last, &found), line_of(&ask(Some("vscode")), &found)] {
             assert!(!line.contains('\n') && line.chars().count() < 70, "{line}");
@@ -341,13 +341,13 @@ mod tests {
 
     #[test]
     fn the_names_of_the_editors_that_are_not_here_are_listed_when_they_are_few_or_when_they_are_asked_for() {
-        let eighteen = have(&Editor::ALL);
-        assert_eq!(not_installed_line(&eighteen, false), None, "all are installed: nothing to say");
+        let every = have(&Editor::ALL);
+        assert_eq!(not_installed_line(&every, false), None, "all are installed: nothing to say");
         let most = have(&Editor::ALL[..Editor::ALL.len() - 3]);
         let line = not_installed_line(&most, false).expect("three are missing, which is few");
         assert!(line.starts_with("Not installed here: ") && line.matches(", ").count() == 2, "{line}");
         let one = have(&[Editor::Cursor]);
-        assert_eq!(not_installed_line(&one, false), None, "seventeen are not here: a wall of names that is no help");
+        assert_eq!(not_installed_line(&one, false), None, "all but one are not here: a wall of names that is no help");
         let all = not_installed_line(&one, true).expect("asked for");
         assert!(all.starts_with("Not installed here: VS Code, ") && all.contains("Xcode") && !all.contains("Cursor"), "{all}");
         assert_eq!(not_installed_line(&[], true), None, "with none installed the row says what to install, not what is missing");

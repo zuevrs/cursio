@@ -4982,12 +4982,12 @@ pub struct Config {
     /// has the same row, beside the folder, the cloning and the clean-up that belong to it.
     pub task_worktree: TaskWorktree,
     /// The editor that "Open in Editor" (the palette, the Files panel, the head of a file that is read over the panes) opens a
-    /// folder or a file in: `cursor`, `vscode`, `vscode-insiders`, `windsurf`, `zed`, `zed-preview`, `kiro`, `antigravity`, `sublime`, `idea`,
-    /// `webstorm`, `pycharm`, `goland`, `rustrover`, `clion`, `android-studio`, `nova` or `xcode`, on this Mac or, for a project of another computer,
+    /// folder or a file in: `cursor`, `vscode`, `vscode-insiders`, `windsurf`, `zed`, `zed-preview`, `kiro`, `antigravity`, `vscodium`, `trae`, `positron`,
+    /// `void`, `sublime`, `idea`, `webstorm`, `pycharm`, `goland`, `rustrover`, `clion`, `android-studio`, `nova`, `lapce`, `bbedit`, `textmate` or `xcode`, on this Mac or, for a project of another computer,
     /// over ssh (Cursor, VS Code, Windsurf and Zed). Left out, blank or `auto`, it is Auto: the editor that "Open in Editor" started last (Cursio keeps
     /// it in its layout file, not here), else the editor `$VISUAL` or `$EDITOR` names, else the first that is installed, Cursor and VS Code before Zed.
     /// A named editor that is not installed is Auto's, and the file is left as it is. What else the head of a file takes is still taken: the name of an
-    /// app of the Mac (`BBEdit`), or a program of a terminal (`nvim`), which runs in a tab; then `$VISUAL`, `$EDITOR`, and the app the Mac has for the file.
+    /// app of the Mac (`CotEditor`), or a program of a terminal (`nvim`), which runs in a tab; then `$VISUAL`, `$EDITOR`, and the app the Mac has for the file.
     pub editor: Option<String>,
     /// The editor that a kind of file opens in, over the one above: `[editor_kinds]` with a key for each kind (`rust`, `python`, `script`, `go`, `jvm`, `swift`, `c`, `markdown`) and the word of an
     /// editor as `editor` has it. A kind that the table does not name, a folder, and a file that is of none of the kinds open in `editor`, as every file did; a kind whose editor is not installed

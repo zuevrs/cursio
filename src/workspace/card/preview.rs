@@ -422,7 +422,7 @@ pub(super) fn editing(config: Option<&str>, visual: Option<&str>, editor: Option
     };
     match app {
         Some(app) => Editing::App(app.to_string()),
-        // What the config names with a space or a capital is an app, as `open -a` has it ("Nova", "BBEdit"); what is found in
+        // What the config names with a space or a capital is an app, as `open -a` has it ("Nova", "CotEditor"); what is found in
         // the environment is a program.
         None if config.map(str::trim) == Some(given) && given.chars().next().is_some_and(char::is_uppercase) => {
             Editing::App(given.to_string())
@@ -1807,7 +1807,7 @@ mod tests {
         // The config comes first, and an app of the Mac is named as such.
         assert_eq!(editing(Some("Zed"), Some("vim"), Some("nano")), app("Zed"));
         assert_eq!(editing(Some("Visual Studio Code"), None, None), app("Visual Studio Code"));
-        assert_eq!(editing(Some("BBEdit"), None, None), app("BBEdit"));
+        assert_eq!(editing(Some("CotEditor"), None, None), app("CotEditor"));
         // The environment names a program: a known one that has an app is that app, another is run in a terminal.
         assert_eq!(editing(None, Some("code --wait"), Some("vim")), app("Visual Studio Code"));
         assert_eq!(editing(None, None, Some("/usr/local/bin/subl -w")), app("Sublime Text"));
