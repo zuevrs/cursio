@@ -1354,6 +1354,9 @@ mod pane_buttons_rest_tests;
 // What `animation_style` does to the panes, the line round the pane in front and the list of tabs: Off is at once, Natural is slower and swings past, the sidebar glides unless Off.
 #[cfg(all(test, feature = "offscreen"))]
 mod animation_style_window_tests;
+// The key that opens the list of branches (Option-Command-.) and its row in the palette.
+#[cfg(all(test, feature = "offscreen"))]
+mod branch_picker_key_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -3220,6 +3223,8 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_focus_sessions))
             .on_action(cx.listener(Self::on_focus_files))
             .on_action(cx.listener(Self::on_focus_changes))
+            .on_action(cx.listener(Self::on_open_branch_picker))
+            .on_action(cx.listener(Self::on_go_to_line))
             .on_action(cx.listener(Self::on_next_unviewed))
             .on_action(cx.listener(Self::on_go_back))
             .on_action(cx.listener(Self::on_go_forward))

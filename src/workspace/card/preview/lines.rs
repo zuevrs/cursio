@@ -168,6 +168,11 @@ impl Picked {
             _ => Some(Picked { anchor: line, head: line }),
         }
     }
+
+    /// Every line of a text of `count` lines, as a click on the first number and a click with Shift on the last one pick them: none for a text that has no line.
+    pub(in crate::workspace) fn all(count: usize) -> Option<Picked> {
+        (count >= 1).then_some(Picked { anchor: 1, head: count })
+    }
 }
 
 /// How a file, and the lines of it, are named to an agent: `@src/a.rs`, `@src/a.rs:L10-25`. The path goes as the name of a file does

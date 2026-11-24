@@ -65,6 +65,10 @@ mod one_order_tests;
 #[cfg(test)]
 mod set_tests;
 
+// The word that a person types to clone a repository.
+#[cfg(test)]
+mod clone_word_tests;
+
 use goto::{Kind, Narrow};
 
 /// Rows shown at once.
@@ -648,6 +652,18 @@ pub enum Command {
     /// Closes every other pane of the tab that has the keyboard, the floats among them, and keeps the pane that has it (Rex's `pane.close_others`, b1618); a pane where an agent works or
     /// waits for an answer asks first, as it does for the `Close other panes` line of the pane's menu. It is listed while the tab has more than one pane, and has no key of its own.
     CloseOtherPanes,
+    /// Shows the Changes panel and opens the list of branches in it, with the keyboard in its field: what the branch chip of the panel does when it is pressed, from wherever the keyboard
+    /// is (Cursor's `openBranchSelector`). It is listed while the panel has a project to show. Its key is Option-Command-.
+    OpenBranchPicker,
+    /// Opens the bar under the head of the file that is looked at, with the keyboard in a field that asks for a line (Cursor's `showFileGoToLine`): Enter picks that line and brings it into
+    /// view, Escape puts the bar away. It is listed while the file shows lines. Its key is Control-G.
+    GoToLine,
+    /// Puts a column beside the lines of the file that is looked at that says who wrote each of them and how long ago, from what git knows of them, or takes it away again (Cursor's `toggleGitBlame`). It
+    /// is listed while a file of this computer is shown as its lines, and its title says the state a press goes to (`Show git blame`, then `Hide git blame`). It has no key of its own.
+    ToggleGitBlame,
+    /// Puts the link to the file that is looked at, on the page of the host that keeps the project's remote, on the clipboard, with the lines that are picked in it (Cursor's `copyRemoteFileLink`). It
+    /// is listed while a file of this computer is looked at. A project with no remote, a host that has no way of writing a link here and a file that the remote does not have say so in its place.
+    CopyRemoteLink,
 }
 
 impl Command {
@@ -886,6 +902,10 @@ impl Command {
         Command::GlanceAtHeads,
         Command::InstallUpdateWhenIdle,
         Command::CloseOtherPanes,
+        Command::OpenBranchPicker,
+        Command::GoToLine,
+        Command::ToggleGitBlame,
+        Command::CopyRemoteLink,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1128,6 +1148,10 @@ impl Command {
             Command::GlanceAtBar => tr_const!("Show the bar for a few seconds"),
             Command::GlanceAtHeads => tr_const!("Show the pane heads for a few seconds"),
             Command::CloseOtherPanes => tr_const!("Close other panes"),
+            Command::OpenBranchPicker => tr_const!("Open the branch picker"),
+            Command::GoToLine => tr_const!("Go to line"),
+            Command::ToggleGitBlame => tr_const!("Show git blame"),
+            Command::CopyRemoteLink => tr_const!("Copy remote URL"),
         }
     }
 
@@ -1163,6 +1187,7 @@ impl Command {
             Command::FilesFill => tr!("Put the files panel back beside the panes"),
             // The row that puts the floats away is the way back while none is drawn and its last press put some away (b2272).
             Command::MinimizeAllFloatingPanes => tr!("Show all floating panes"),
+            Command::ToggleGitBlame => tr!("Hide git blame"),
             _ => return None,
         })
     }
@@ -1420,6 +1445,8 @@ impl Command {
             | Command::ExportThreadMarkdown
             | Command::GoToDirectory
             | Command::CloseOtherPanes
+            | Command::ToggleGitBlame
+            | Command::CopyRemoteLink
             | Command::RestartShell => return None,
             Command::ToggleFullScreen => "toggle-full-screen",
             Command::ZenMode => "zen-mode",
@@ -1447,6 +1474,8 @@ impl Command {
             Command::OpenGallery => "open-gallery",
             Command::ArchiveSession => "archive-session",
             Command::InstallUpdateWhenIdle => "install-update-when-idle",
+            Command::OpenBranchPicker => "open-branch-picker",
+            Command::GoToLine => "go-to-line",
             Command::ToggleDensity => return None,
         })
     }
@@ -1776,6 +1805,10 @@ impl Command {
             Command::GlanceAtBar => tr_const!("bar top buttons tabs tab list strip toolbar chrome peek glance show reveal hidden away hide moment few seconds"),
             Command::GlanceAtHeads => tr_const!("pane heads header headers title bar buttons peek glance show reveal hidden away hide moment few seconds"),
             Command::CloseOtherPanes => tr_const!("close panes others rest all but except kill remove end keep only this one pane split tab"),
+            Command::OpenBranchPicker => tr_const!("branch branches picker selector switch checkout change git list changes panel worktree"),
+            Command::GoToLine => tr_const!("line number jump goto go to row file text scroll find position"),
+            Command::ToggleGitBlame => tr_const!("toggle blame annotate who wrote author gutter column line commit show hide"),
+            Command::CopyRemoteLink => tr_const!("remote url link permalink share web page github gitlab bitbucket file line copy address"),
         }
     }
 }

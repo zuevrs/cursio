@@ -2269,6 +2269,19 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Option-Command-. (`OpenBranchPicker`) and the palette's row: the Changes panel is shown and the list of branches opens in it, with the keyboard in the field that finds one,
+    /// from wherever the keyboard was. Where the list is open already the keyboard comes back to its field, and the key does not put it away (Escape does). A window with no
+    /// project to show has no list to open.
+    pub(super) fn open_branch_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.card_open(super::card::View::Changes, window, cx);
+        if let Some(menu) = self.files.card.ship.branch_menu.as_ref() {
+            let keys = menu.query.read(cx).focus.clone();
+            window.focus(&keys, cx);
+            return;
+        }
+        self.ship_toggle_branches(window, cx);
+    }
+
     /// A press anywhere in the window but on the picker puts it away, in the panel or beside it, bare or on a control: the press goes on to
     /// what it hit. Not `ship_cancel`: what else is asked in the foot (the force push, the discard) is answered by buttons of its own that
     /// hear this same press. `at` is where it fell: the chip is beside the picker too, and the click that ends a press on it must not open

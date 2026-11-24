@@ -138,6 +138,8 @@ pub(super) const NOT_HEARD: &[(&str, &str)] = &[
     ("OpenGallery", "it lists the pictures of the Thread in front: there is no pane, and so no Thread"),
     ("GlanceAtBar", "no list of tabs, strip of tabs or top buttons that hide is drawn in this window, so there is nothing to bring"),
     ("GlanceAtHeads", "there is no pane in this window, so there is no head to draw whole"),
+    ("OpenBranchPicker", "the list of branches is the Changes panel's, and the panel is not drawn in this window"),
+    ("GoToLine", "it asks for a line of the file that is looked at: no file is open in this window"),
 ];
 
 impl Workspace {

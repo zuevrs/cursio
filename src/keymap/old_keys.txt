@@ -5,6 +5,7 @@ alt-cmd-h	cursio::HideOthers
 cmd-c	cursio::CopySelection	Terminal
 cmd-v	cursio::PasteClipboard	Terminal
 cmd-a	cursio::SelectAllText	Terminal
+cmd-a	cursio::SelectAllText	Peek
 cmd-k	cursio::ClearScreen	Terminal
 cmd-up	cursio::PreviousPrompt	Terminal
 cmd-down	cursio::NextPrompt	Terminal
@@ -128,6 +129,8 @@ alt-cmd-b	cursio::GlanceAtBar	Workspace
 alt-cmd-f	cursio::FocusFiles	Workspace
 alt-cmd-c	cursio::FocusChanges	Workspace
 cmd-e	cursio::FocusChanges	Workspace
+alt-cmd-.	cursio::OpenBranchPicker	Workspace
+ctrl-g	cursio::GoToLine	Peek
 shift-f10	cursio::ContextMenu	Workspace
 menu	cursio::ContextMenu	Workspace
 ctrl-cmd-p	cursio::PopOutPane	Workspace
@@ -216,6 +219,7 @@ alt-cmd-b	zed::NoAction	Palette
 alt-cmd-f	zed::NoAction	Palette
 alt-cmd-c	zed::NoAction	Palette
 cmd-e	zed::NoAction	Palette
+alt-cmd-.	zed::NoAction	Palette
 shift-f10	zed::NoAction	Palette
 menu	zed::NoAction	Palette
 cmd-;	zed::NoAction	Palette

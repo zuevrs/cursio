@@ -35,6 +35,11 @@ use lines::{LineRange, Page, Picked, Row};
 mod at_line;
 mod at_revision;
 use at_revision::At;
+mod aids;
+mod blame;
+mod go_to;
+mod page_find;
+mod remote_link;
 mod table;
 use table::Form;
 mod outline;
@@ -72,6 +77,21 @@ mod search_walk_tests;
 mod outline_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod outline_window_tests;
+// Command-A picks every line of the file that is open.
+#[cfg(all(test, feature = "offscreen"))]
+mod select_all_tests;
+// Control-G asks for a line of the file that is open.
+#[cfg(all(test, feature = "offscreen"))]
+mod go_to_tests;
+// Command-F finds words in a Markdown file that is set as a page.
+#[cfg(all(test, feature = "offscreen"))]
+mod page_find_tests;
+// Show git blame puts who wrote each line beside the lines of the file that is open.
+#[cfg(all(test, feature = "offscreen"))]
+mod blame_tests;
+// Copy remote URL puts the link to the file on the host of the remote on the clipboard.
+#[cfg(all(test, feature = "offscreen"))]
+mod remote_link_tests;
 
 /// What is known of the file that is looked at.
 pub(super) enum Shown {
@@ -213,6 +233,8 @@ pub(super) struct Preview {
     at: Option<At>,
     /// A line to go to when the text has come, picked and brought into view: the one that a click on a path in a terminal named (`build100_g3`, t6).
     line: Option<usize>,
+    /// The helpers that open over the file: the bar that asks for a line (`go_to`).
+    aids: aids::Aids,
 }
 
 impl Preview {
@@ -360,6 +382,10 @@ fn put_read(preview: &mut Preview, read: Result<(u64, Shown), String>, note: Opt
         Err(why) => preview.set_file(Shown::Said(why)),
     }
     preview.go_to_line();
+    // The column that says who wrote each line is of the text that was read before: git is asked again for this one.
+    if preview.aids.blame.is_some() {
+        blame::ask(preview, cx);
+    }
 }
 
 /// How the file is opened to be worked on: in an app of the Mac, in the editor of a terminal in a tab of its own, or as the
@@ -570,6 +596,7 @@ impl Workspace {
             follow,
             at: None,
             line: None,
+            aids: aids::Aids::default(),
         });
         self.files_menu = None;
         window.focus(&self.peek_focus, cx);
@@ -797,6 +824,10 @@ impl Workspace {
     /// The keys of the place: Esc puts the file away, the arrows and the page keys scroll it, Home and End go to its ends.
     pub(super) fn preview_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(preview) = self.files.card.preview.as_ref() else { return };
+        // The bar that asks for a line has the keyboard: what is typed in its field is not a key of the file (a space is a space there, and an arrow moves the caret).
+        if self.preview_go_to_has_keyboard(window, cx) || self.page_find_has_keyboard(window, cx) {
+            return;
+        }
         let count = match preview.file() {
             Shown::Text { rows, .. } if preview.page == Page::Raw && preview.on_file() => rows.len(),
             Shown::Table { table, .. } if preview.on_file() => table.rows.len(),
@@ -827,6 +858,16 @@ impl Workspace {
         let step = match event.keystroke.key.as_str() {
             "escape" => {
                 cx.stop_propagation();
+                // The bar that asks for a line, with the keyboard gone out of its field, is put away before the lines are let go.
+                if self.preview_go_to_is_open() {
+                    self.preview_go_to_close(window, cx);
+                    return;
+                }
+                // The bar of the find of a page, with the keyboard gone out of its field, is put away the same way.
+                if self.page_find_is_open() {
+                    self.page_find_close(window, cx);
+                    return;
+                }
                 // The lines that were picked are let go first, and the file is put away by the next Esc.
                 if let Some(preview) = self.files.card.preview.as_mut()
                     && preview.picked.take().is_some()
@@ -916,6 +957,12 @@ impl Workspace {
         if matches!(preview.file(), Shown::Text { page: Some(_), .. }) {
             out.push_str(&format!("preview page: {}\n", if preview.page == Page::Rendered { "rendered" } else { "raw" }));
         }
+        if let Some(find) = preview.aids.find.as_ref().filter(|_| preview.page_text().is_some()) {
+            out.push_str(&format!("preview find: {}\n", find.describe()));
+        }
+        if let Some(lines) = preview.aids.blame.as_ref().and_then(|blame| blame.lines.as_ref()) {
+            out.push_str(&blame::describe(lines));
+        }
         if let Some(open) = preview.opened() {
             let side = if open.side == Side::Preview { "preview" } else { "source" };
             match &open.asking {
@@ -937,6 +984,20 @@ impl Workspace {
         let Some(preview) = self.files.card.preview.as_mut() else { return };
         preview.picked = Picked::click(preview.picked, line, shift);
         cx.notify();
+    }
+
+    /// Command-A: every line of the text that is shown is picked, as a click on the first number and a click with Shift on the last pick them, so that `Add to prompt` hands an
+    /// agent the whole file. Where no lines are shown (a page, a table, a picture, a file that is not text, an empty one) nothing is picked.
+    fn preview_select_all(&mut self, cx: &mut Context<Self>) {
+        let Some(preview) = self.files.card.preview.as_mut() else { return };
+        let count = match preview.file() {
+            Shown::Text { rows, .. } if preview.page == Page::Raw && preview.on_file() => rows.len(),
+            _ => 0,
+        };
+        if let Some(all) = Picked::all(count) {
+            preview.picked = Some(all);
+            cx.notify();
+        }
     }
 
     /// A Markdown file is set as a page, or shown as the text it is written in. The lines that were picked by their numbers are let go:
@@ -1113,7 +1174,12 @@ impl Workspace {
                 ))
                 .child(controls::segment("file-preview-md-rendered", "Rendered", page == Page::Rendered, theme))
                 .child(controls::segment("file-preview-md-raw", "Raw", page == Page::Raw, theme))
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.preview_flip(cx))),
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    if this.page_find_has_keyboard(window, cx) {
+                        window.focus(&this.peek_focus, cx);
+                    }
+                    this.preview_flip(cx);
+                })),
             || "file-preview-md-toggle".to_string(),
         )
         .into_any_element()
@@ -1137,7 +1203,8 @@ impl Workspace {
     }
 
     /// A Markdown file set as a page: the library's text view, in a place that scrolls and lets the words be selected. A page that is long, in a card with
-    /// the room, has the list of its headings beside it (`outline`, b3389), and a press on one takes the page to it.
+    /// the room, has the list of its headings beside it (`outline`, b3389), and a press on one takes the page to it. Once the find of the page has been asked for (`page_find`) the view is
+    /// drawn from the state that the find owns, so that the places it found are lit and can be brought into view; the scroller is the same one before and after, so the page stays where it was scrolled.
     fn preview_page(&self, text: SharedString, preview: &Preview, width: f32, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         // The view keeps what it has made of a text by its id: another file is another view. Its state is kept here, by the same id, so that the list of
@@ -1145,7 +1212,12 @@ impl Workspace {
         let mut hasher = DefaultHasher::new();
         preview.path.hash(&mut hasher);
         let key = hasher.finish() as usize;
-        let state = window.use_keyed_state(("file-page", key), cx, |_, cx| TextViewState::markdown(&text, cx));
+        // Once the find has been asked for the state is its own; the text is the file's as it is now (it may have been read again since the last frame), and a state keeps what it has when the text is the same.
+        let finding = preview.aids.find.is_some();
+        let state = match preview.aids.find.as_ref() {
+            Some(find) => find.state.clone(),
+            None => window.use_keyed_state(("file-page", key), cx, |_, cx| TextViewState::markdown(&text, cx)),
+        };
         state.update(cx, |state, cx| state.set_text(&text, cx));
         let scroll = preview.across.clone();
         let (viewport, most) = (f32::from(scroll.bounds().size.height), f32::from(scroll.max_offset().y));
@@ -1164,7 +1236,8 @@ impl Workspace {
             .style(page_style(theme))
             .selectable(true)
             .on_link_click(|url, _, _, cx| crate::links::clicked(url, cx))
-            .on_reveal(move |line, window, _| outline::bring(&reveal, line, window));
+            // A line that the find brings is only made to show; a heading that is pressed is stood near the top.
+            .on_reveal(move |line, window, _| if finding { page_find::bring_into_view(&reveal, line, window) } else { outline::bring(&reveal, line, window) });
         let page = probe::named(
             div()
                 .id("file-preview-page")
@@ -1439,6 +1512,9 @@ impl Workspace {
                     let digits = rows.len().to_string().len().max(2) as f32;
                     let gutter = digits * size * 0.62 + 6.0;
                     let shown = rows.clone();
+                    // Who wrote each line goes between its number and its text, while the column is on and git has said.
+                    let blamed = preview.blame_lines(shown.len());
+                    let since = blame::now();
                     // The colours are fitted to what the card is filled with, as the chat's are to its blocks.
                     let palette = highlight::palette_on(&theme, theme.overlay);
                     let this = cx.entity();
@@ -1475,6 +1551,7 @@ impl Workspace {
                                         .child(SharedString::from(line.to_string())),
                                     move || format!("file-preview-line-{line}"),
                                 );
+                                let who = blamed.as_ref().map(|lines| blame::cell(lines, ix, since, size, theme));
                                 div()
                                     .h(px(height))
                                     .w_full()
@@ -1487,6 +1564,7 @@ impl Workspace {
                                     // The lines that are picked take the tone of a choice that is made.
                                     .when(on, |row| row.bg(design::selected(&theme, Tone::Floating)))
                                     .child(number)
+                                    .children(who)
                                     .child(
                                         div()
                                             .flex_1()
@@ -1543,6 +1621,9 @@ impl Workspace {
                 }
             }
         });
+        // The bar that asks for a line, when it is open (`go_to`): a row of its own under the head.
+        let go_bar = self.preview_go_to_bar(cx);
+        let find_bar = self.page_find_bar(cx);
         div()
             .id("preview")
             .absolute()
@@ -1554,9 +1635,10 @@ impl Workspace {
             .track_focus(&self.peek_focus)
             .key_context(crate::keymap::table::PEEK_CONTEXT)
             .on_action(cx.listener(|this, _: &crate::actions::AddToPrompt, window, cx| this.preview_add_key(window, cx)))
+            .on_action(cx.listener(|this, _: &crate::actions::SelectAllText, _, cx| this.preview_select_all(cx)))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.preview_key(event, window, cx)))
             .child(widgets::arrive(
-                widgets::card_of(theme, crate::design::CARD).size_full().flex().flex_col().child(header).children(note).children(not_pdf).children(at_line).child(body),
+                widgets::card_of(theme, crate::design::CARD).size_full().flex().flex_col().child(header).children(go_bar).children(find_bar).children(note).children(not_pdf).children(at_line).child(body),
                 "preview-card",
             ))
             .into_any_element()
@@ -1763,6 +1845,7 @@ mod tests {
             follow: None,
             at: None,
             line: None,
+            aids: aids::Aids::default(),
         }
     }
 

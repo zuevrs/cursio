@@ -5,7 +5,7 @@ hide | any: cmd-h | no key: Windows has no Hide for an app; Minimize is the near
 hide-others | any: alt-cmd-h | no key: Windows has nothing that hides the windows of the other apps
 copy | Terminal: cmd-c | Terminal: ctrl-shift-c ctrl-insert
 paste | Terminal: cmd-v | Terminal: ctrl-shift-v shift-insert
-select-all | Terminal: cmd-a | Terminal: ctrl-shift-a
+select-all | Terminal: cmd-a; Peek: cmd-a | Terminal: ctrl-shift-a; Peek: ctrl-shift-a
 clear-screen | Terminal: cmd-k | Terminal: ctrl-shift-k
 previous-prompt | Terminal: cmd-up | Terminal: ctrl-up
 next-prompt | Terminal: cmd-down | Terminal: ctrl-down
@@ -102,6 +102,8 @@ ask-agent | Workspace: cmd-shift-a | Workspace: alt-shift-a
 focus-sessions | Workspace: alt-cmd-s | Workspace: alt-shift-s
 focus-files | Workspace: alt-cmd-f | Workspace: alt-shift-f
 focus-changes | Workspace: alt-cmd-c cmd-e | Workspace: alt-shift-c
+open-branch-picker | Workspace: alt-cmd-. | no key: a chord of control with alt and a mark is the altgr press of some keyboards so the palette row is the way in
+go-to-line | Peek: ctrl-g | Peek: alt-shift-j
 context-menu | Workspace: shift-f10 menu | Workspace: shift-f10 menu
 open-gallery | Workspace: cmd-shift-' | no key: a hebrew keyboard has no key that types an apostrophe so the palette row and the view menu are the way in
 pop-out-pane | Workspace: ctrl-cmd-p alt-cmd-enter | Workspace: alt-shift-x

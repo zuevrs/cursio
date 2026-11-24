@@ -268,7 +268,15 @@ fn every_twin_is_what_one_key_arrives_as_when_a_person_holds_the_modifiers_of_th
 /// the twin of `cmd-shift-'` (Show the pictures of this Thread) is `cmd-4`, which Go to tab 4 has, and the pictures have no key there either; the menu line and the palette still run it.
 /// Mended to the new fact (b3537): Open diagnostics is `cmd-shift-,`, and the key of the comma with Shift arrives as `cmd-;` on a Turkish Q and on a German keyboard
 /// too, so Ask on the side keeps that press there and Open diagnostics has no key on those two keyboards (the palette's row still runs it).
-const TAKEN: [(&str, &str, &str); 4] = [("French AZERTY", "cmd-shift-'", "cmd-4"), ("Turkish Q", "cmd-shift-\\", "cmd-;"), ("Turkish Q", "cmd-shift-,", "cmd-;"), ("German QWERTZ", "cmd-shift-,", "cmd-;")];
+/// Mended to the new fact (b3561): Open the branch picker is `alt-cmd-.`, which is what the key of the equals sign arrives as under Option and Command on a Turkish Q keyboard, the twin of
+/// `alt-cmd-=` (Zoom in the interface). The picker keeps that press there, and Zoom in the interface is left with `alt-cmd-+`, which a Turkish Q keyboard has with Shift as before.
+const TAKEN: [(&str, &str, &str); 5] = [
+    ("French AZERTY", "cmd-shift-'", "cmd-4"),
+    ("Turkish Q", "cmd-shift-\\", "cmd-;"),
+    ("Turkish Q", "alt-cmd-=", "alt-cmd-."),
+    ("Turkish Q", "cmd-shift-,", "cmd-;"),
+    ("German QWERTZ", "cmd-shift-,", "cmd-;"),
+];
 
 #[test]
 fn a_twin_never_takes_a_chord_that_the_same_context_has_but_the_one_that_ask_on_the_side_took() {

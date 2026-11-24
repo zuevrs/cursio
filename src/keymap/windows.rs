@@ -71,7 +71,7 @@ pub static ENTRIES: &[Entry] = &[
     // every Windows program had before them, and Windows Terminal takes both: they come second, so that the hint of the command stays the first chord.
     keys("copy", &[at(TERMINAL, &["ctrl-shift-c", "ctrl-insert"])]),
     keys("paste", &[at(TERMINAL, &["ctrl-shift-v", "shift-insert"])]),
-    keys("select-all", &[at(TERMINAL, &["ctrl-shift-a"])]),
+    keys("select-all", &[at(TERMINAL, &["ctrl-shift-a"]), at(PEEK_CONTEXT, &["ctrl-shift-a"])]),
     keys("clear-screen", &[at(TERMINAL, &["ctrl-shift-k"])]),
     // Between the prompts, and the output of a command: no arrow with Control and Shift (they are the parked panes' and the park's), so these take
     // Control and the arrow, and Control and Alt with the arrow, which a shell does not read.
@@ -202,6 +202,12 @@ pub static ENTRIES: &[Entry] = &[
     keys("focus-sessions", &[at(WORKSPACE, &["alt-shift-s"])]),
     keys("focus-files", &[at(WORKSPACE, &["alt-shift-f"])]),
     keys("focus-changes", &[at(WORKSPACE, &["alt-shift-c"])]),
+    // The Mac's chord stands on a mark, and on a keyboard with an AltGr key Control with Alt and a mark is a press that types a character (rule 4), so there is no twin: the palette's
+    // row is the way in, and a person may give it a chord in the file.
+    no_key("open-branch-picker", "a chord of control with alt and a mark is the altgr press of some keyboards so the palette row is the way in"),
+    // The Mac's Control and a letter alone is one that a program in a pane keeps on Windows (rule 1), and Control-Shift-G and Alt-Shift-G are Find Next and Find Previous here, which the viewer
+    // of a file hears as well (the viewer's context is the nearer one, so a chord of its own that was the same would take them): J is for jump, and is free with Alt and Shift.
+    keys("go-to-line", &[at(PEEK_CONTEXT, &["alt-shift-j"])]),
     // The menu key and Shift-F10 are Windows' own keys for it.
     keys("context-menu", &[at(WORKSPACE, &["shift-f10", "menu"])]),
     // The Windows table keeps only chords that every layout it knows can type, and a Hebrew keyboard has no key that types an apostrophe (the key of the US apostrophe types the comma), so the

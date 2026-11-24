@@ -13,7 +13,8 @@ use super::*;
 /// `Look` joined the list in b3544 for `Quick Look the links on the screen`: Quick Look is the name of the system's own panel and is written with both capitals as the
 /// system writes it, so the pin is mended to that one new fact. `SSH` joined the list in b3581 for `Open SSH config file`: an initialism, as `ID`, `PR` and `MCP` are.
 /// `Zen` joined the list in b3644 for `Enter Zen mode`: the mode is called by that name in every editor it comes from, so it keeps its capital as `Zed` does; the pin is mended to that one new fact.
-const KEEP: &[&str] = &["Cursio", "Cursio's", "Cursor", "Zed", "Zen", "VS", "Code", "Thread", "Threads", "Terminal", "ID", "PR", "Worktree", "MCP", "Manager", "Browser", "Look", "SSH"];
+/// `URL` joined the list for `Copy remote URL`: an initialism too, and the word that git hosts give a person for the address of a page; the pin is mended to that one new fact.
+const KEEP: &[&str] = &["Cursio", "Cursio's", "Cursor", "Zed", "Zen", "VS", "Code", "Thread", "Threads", "Terminal", "ID", "PR", "Worktree", "MCP", "Manager", "Browser", "Look", "SSH", "URL"];
 
 /// The words of `title` after the first that begin with a capital and are not on the list above.
 fn capitals_in(title: &str) -> Vec<&str> {
