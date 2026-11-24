@@ -819,3 +819,5 @@ mod rex_numbers;
 
 // The title row of a list that is shown, hidden at rest by the same rule (b3172, his A1065a): read in its own file.
 mod list_head;
+// The scrim under the pill that comes over the panes (b3303): read in its own file.
+mod scrim;

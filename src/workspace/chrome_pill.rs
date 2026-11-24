@@ -592,6 +592,8 @@ impl Workspace {
                     .top(px(reveal::lift(frame.reveal)))
                     .left_0()
                     .opacity(frame.reveal)
+                    // The soft tone under the capsules, so that they read over any pane (`chrome_scrim.rs`, b3303): the first child, so it is painted before them.
+                    .child(super::chrome_scrim::scrim(&theme, self.sidebar.chrome.view.width, super::chrome_scrim::height(bar_row(), top + reveal::CAPSULE), reveal::lift(frame.reveal)))
                     // The room of the window's own buttons takes the window by a press, as it did in the corner of the head.
                     .when_some(shape.lights, |this, at| {
                         this.child(probe::named(crate::caption::drags_the_window(capsule("chrome-pill-lights", at)), || "chrome-pill-lights".to_string()))
