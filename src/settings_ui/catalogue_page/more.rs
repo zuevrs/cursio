@@ -144,6 +144,10 @@ pub(in crate::settings_ui) const SHOW_TIPS_WORDS: &str = "tips tip hint hints li
 pub(in crate::settings_ui) const SCRATCH_THREADS: &str = tr_const!("Folder for a Thread with no project");
 pub(in crate::settings_ui) const SCRATCH_THREADS_ABOUT: &str = tr_const!("A Thread started where no project is works in a folder made for it, not in your home folder. Off: it works where you started it.");
 pub(in crate::settings_ui) const SCRATCH_THREADS_WORDS: &str = "scratch thread threads folder folders own project projects home no start started new made temporary turn into project files agent writes";
+/// Whether a Thread has its status bar in the foot line under the field (`show_status_bar`, b3559): where it works and where the work will run.
+pub(in crate::settings_ui) const SHOW_STATUS_BAR: &str = tr_const!("Show the status bar in a Thread");
+pub(in crate::settings_ui) const SHOW_STATUS_BAR_ABOUT: &str = tr_const!("Where the Thread works, the folder and the branch, and where it runs, under the field. Off: the line has the rest.");
+pub(in crate::settings_ui) const SHOW_STATUS_BAR_WORDS: &str = "status bar line foot footer branch folder worktree git where works runs run computer mac place chain thread chat field hide show under segment";
 
 /// The three blocks at the end of the fold, by what a search lists them as.
 pub(in crate::settings_ui) const ADD_AGENT: &str = "Add a Thread agent";
@@ -196,6 +200,7 @@ pub(in crate::settings_ui) fn more_is_set(config: &Config) -> bool {
         || config.draw_visuals != start.draw_visuals
         || config.show_tips != start.show_tips
         || config.scratch_threads() != start.scratch_threads()
+        || config.show_status_bar != start.show_status_bar
         || config.orchestration.enabled != start.orchestration.enabled
         || config.orchestration.max_depth != start.orchestration.max_depth
         || config.orchestration.max_children != start.orchestration.max_children
@@ -359,6 +364,9 @@ impl SettingsView {
         // Where a Thread that is started with no project works (b3799): in a folder made for it, which the file's own word keeps; it is a row about a new Thread, after the tips.
         let scratch_threads = self.switch("settings-scratch-threads", config.scratch_threads(), Pick::ScratchThreads, cx);
         inside.push(self.row(tr!(SCRATCH_THREADS), tr!(SCRATCH_THREADS_ABOUT), SCRATCH_THREADS_WORDS, scratch_threads));
+        // The status bar of a Thread: where it works and where the work will run, in the foot line under the field; on, as it always stood; off, the line has the rest.
+        let show_status_bar = self.switch("settings-show-status-bar", config.show_status_bar, Pick::ShowStatusBar, cx);
+        inside.push(self.row(tr!(SHOW_STATUS_BAR), tr!(SHOW_STATUS_BAR_ABOUT), SHOW_STATUS_BAR_WORDS, show_status_bar));
         // The form of an agent of your own, which programs are followed, and which the palette starts.
         inside.push(Item::Block { label: ADD_AGENT, words: ADD_AGENT_WORDS, body: self.catalogue_form(window, cx).into_any_element() });
         inside.push(Item::Block { label: PROGRAMS, words: PROGRAMS_WORDS, body: self.programs(window, cx).into_any_element() });

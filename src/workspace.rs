@@ -1541,6 +1541,8 @@ mod agent_window_door_tests;
 // A tab that is closed and brought back stands in the section it stood in (`ClosedTab::section`, b3798).
 #[cfg(all(test, feature = "offscreen"))]
 mod closed_tab_section_tests;
+// The switch of the status bar of a Thread, pushed to the Threads that are open (`chat_ui::branch_chip`, b3559).
+mod status_bar;
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_title_crossing_tests;
 

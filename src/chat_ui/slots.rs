@@ -1067,9 +1067,13 @@ impl ChatView {
         }
         let Frame { setup, calm, .. } = frame;
         let mut entries = Vec::new();
-        entries.extend(self.where_entry(cx));
-        entries.extend(self.isolation_entry(cx));
-        entries.extend(self.place_entry(cx));
+        // The status bar is the three first chips of the line: where the Thread works, where the work will run and on what machine. The person can turn it off (`show_status_bar`); the names
+        // were forgotten above, so a bar that is off leaves none behind, and the rest of the line is as it was.
+        if self.show_status_bar {
+            entries.extend(self.where_entry(cx));
+            entries.extend(self.isolation_entry(cx));
+            entries.extend(self.place_entry(cx));
+        }
         entries.extend(self.settings_entries(cx, setup, calm).unwrap_or_default());
         entries.extend(self.plugin_entries(calm, cx));
         entries.extend(self.ring_entry(setup, calm, can_compact, cx));

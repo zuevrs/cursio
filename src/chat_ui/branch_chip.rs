@@ -196,6 +196,15 @@ impl ChatView {
         self.pills.branch.place = Some(source);
     }
 
+    /// The window tells the Thread whether its foot line has the status bar (`Config::show_status_bar`): the chain, the chip of the isolation and the chip of the place come and go with the
+    /// switch of the settings, in a Thread that is open, with no restart.
+    pub fn set_show_status_bar(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.show_status_bar != on {
+            self.show_status_bar = on;
+            cx.notify();
+        }
+    }
+
     /// Where the folder stands now, for the places that look at it without drawing it (the chain, the notice, a script, a test).
     pub fn where_now(&self, cx: &App) -> Option<WhereNow> {
         self.pills.branch.place.as_ref().and_then(|source| source(cx))
