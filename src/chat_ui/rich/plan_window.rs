@@ -51,13 +51,13 @@ fn sum_up(id: &'static str, words: String, theme: Theme) -> AnyElement {
 }
 
 /// The box of the window, known as `plan-steps` (the name that the list of the steps has had): the rows, and the slide of them when the window has moved.
-pub(super) fn element(steps: &[Step], theme: Theme) -> AnyElement {
+pub(super) fn element(steps: &[Step], theme: Theme, lit: &[usize]) -> AnyElement {
     let Shown { start, done, more } = shown(steps);
     let mut column = div().w_full().flex().flex_col();
     if done > 0 {
         column = column.child(sum_up("plan-window-done", tr_f!("{n} done", n = done), theme));
     }
-    column = column.children(steps.iter().enumerate().skip(start).take(SHOWN).map(|(at, step)| step_row(at, step, theme)));
+    column = column.children(steps.iter().enumerate().skip(start).take(SHOWN).map(|(at, step)| step_row(at, step, theme, lit.contains(&at))));
     if more > 0 {
         column = column.child(sum_up("plan-window-more", tr_f!("{n} more", n = more), theme));
     }

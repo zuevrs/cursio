@@ -109,6 +109,7 @@ impl ChatView {
             forget_named("plan-toggle");
             forget_named("plan-steps");
             forget_named("plan-reveal");
+            forget_named("plan-step-lit-");
         }
         if (found.is_none() && goal.is_none()) || !open {
             forget_named("plan-strip");
@@ -117,7 +118,9 @@ impl ChatView {
         let card = (open && (found.is_some() || goal.is_some())).then(|| {
             let view = cx.entity().downgrade();
             let goal = goal.map(|words| rich::goal_row(&words, self.theme, &self.mono, &view));
-            let plan = found.as_ref().map(|(strip, steps)| rich::PlanParts { strip, steps, phases: (at == strip::TodosAt::Strip).then_some(phases.as_slice()), open: true });
+            // The steps that say what the find looks for are lit, so that a long plan is searched where it is read (the bar shut, or asking nothing, lights none).
+            let lit: Vec<usize> = found.as_ref().map_or_else(Vec::new, |(_, steps)| steps.iter().enumerate().filter(|(_, step)| self.find.lights(&step.what)).map(|(at, _)| at).collect());
+            let plan = found.as_ref().map(|(strip, steps)| rich::PlanParts { strip, steps, phases: (at == strip::TodosAt::Strip).then_some(phases.as_slice()), open: true, lit: &lit });
             rich::plan_strip(goal, plan, self.theme, &self.mono, &view)
         });
         foot_chips::PlanLook { facts, goal: has_goal, card }
