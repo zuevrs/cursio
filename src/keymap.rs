@@ -100,3 +100,6 @@ mod close_window_key_tests;
 // The row that each command of the palette has (b3549): the ids, and that a key given to one runs it.
 #[cfg(all(test, feature = "offscreen"))]
 mod commands_tests;
+// The key of `Go to recent folder...`: Command-G in the context `Prompt`, and Find next keeping the chord everywhere else.
+#[cfg(all(test, feature = "offscreen"))]
+mod go_to_directory_key_tests;

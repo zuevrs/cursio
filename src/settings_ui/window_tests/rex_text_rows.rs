@@ -183,3 +183,45 @@ fn the_forced_palette_is_a_switch_that_is_off_and_while_it_is_on_the_contrast_ro
     click(cx, handle, "force-palette");
     assert_eq!(picked.borrow().last(), Some(&Pick::ForcePalette(false)));
 }
+
+/// What the Weight row says under its title, as the page builds it now.
+fn weight_line(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> String {
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.items(Page::Terminal, window, cx)
+                .into_iter()
+                .find_map(|item| match item {
+                    Item::Row(row) if row.title == "Weight" => row.detail.map(|(text, _)| text.to_string()),
+                    _ => None,
+                })
+                .unwrap_or_default()
+        })
+    })
+    .expect("the window is open")
+}
+
+#[gpui_kit::test]
+fn a_family_that_has_one_weight_turns_the_weight_row_off_with_a_line_and_one_that_has_more_leaves_it_on(cx: &mut TestAppContext) {
+    // The text system of a window test has no fonts to ask: the test says which family has one weight (`termfont::one_weight_in_test`).
+    let _one = crate::termfont::one_weight_in_test(&["Monaco"]);
+    let (guard, handle, view) = settings_window(cx, Page::Terminal, &said("[font]\nfamily = \"Monaco\"\n"));
+    let (picked, _listening) = listen(cx, &view);
+    let boxes = into_view(cx, handle, &view, "font-weight-light");
+    assert!(boxes.has("font-weight-fixed"), "the row is covered, which is how it is off: {:?}", boxes.0.keys().filter(|name| name.contains("font-weight")).collect::<Vec<_>>());
+    assert_eq!(weight_line(cx, handle, &view), terminal_page::weight_words(true), "the line says the font fixes it");
+    click(cx, handle, "font-weight-light");
+    assert!(picked.borrow().is_empty(), "a press on a step of the row that is off picks nothing: {:?}", picked.borrow());
+    // A key that reaches the row is no more heard than the mouse: the pick itself is refused.
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.pick(Pick::FontWeight(FontWeight::Medium), cx))).expect("the window is open");
+    assert!(picked.borrow().is_empty(), "a pick that is made for a family of one weight is not made: {:?}", picked.borrow());
+
+    // One window at a time: the guard is the lock of the window tests.
+    drop(guard);
+    let (_guard, handle, view) = settings_window(cx, Page::Terminal, &said("[font]\nfamily = \"Menlo\"\n"));
+    let (picked, _listening) = listen(cx, &view);
+    let boxes = into_view(cx, handle, &view, "font-weight-light");
+    assert!(!boxes.has("font-weight-fixed"), "a family with more than one weight has the row on");
+    assert_ne!(weight_line(cx, handle, &view), terminal_page::weight_words(true), "and the line it had");
+    click(cx, handle, "font-weight-light");
+    assert_eq!(picked.borrow().last(), Some(&Pick::FontWeight(FontWeight::Light)), "a press picks");
+}

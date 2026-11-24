@@ -362,6 +362,8 @@ pub enum Pick {
     ShellIntegration(bool),
     /// Whether a pane marks each command in its margin, with how it ended and what can be done with it (`terminal.command_blocks`).
     CommandBlocks(bool),
+    /// Whether `Insert recent path...` also lists the paths that the commands that were run named (`terminal.recent_paths`).
+    RecentPaths(bool),
     /// Whether the prompt of a command that has run is folded to one line (`terminal.transient_prompts`).
     TransientPrompts(bool),
     /// Whether a program in a pane may put text on the clipboard (`clipboard_osc52`: it may write, or it may not; reading is never allowed).
@@ -1102,6 +1104,7 @@ impl Pick {
             Pick::AgentsMayFocus(on) => one("", "agents_may_focus", Setting::Bool(*on)),
             Pick::ShellIntegration(on) => one("terminal", "shell_integration", Setting::Bool(*on)),
             Pick::CommandBlocks(on) => one("terminal", "command_blocks", Setting::Bool(*on)),
+            Pick::RecentPaths(on) => one("terminal", "recent_paths", Setting::Bool(*on)),
             Pick::TransientPrompts(on) => one("terminal", "transient_prompts", Setting::Bool(*on)),
             Pick::ClipboardOsc52(setting) => one(
                 "",

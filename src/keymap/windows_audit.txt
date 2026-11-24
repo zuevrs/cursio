@@ -89,6 +89,7 @@ find-next | Workspace: cmd-g | Workspace: ctrl-shift-g
 find-previous | Workspace: cmd-shift-g | Workspace: alt-shift-g
 command-history | Workspace: cmd-r | Workspace: ctrl-shift-r
 insert-recent-path | Workspace: ctrl-cmd-i | no key: its Mac chord has Command in it, and a chord that Cursio took by itself on Windows could be one that a program in a pane wants
+go-to-recent-directory | Prompt: cmd-g | Prompt: ctrl-shift-g
 toggle-files | Workspace: cmd-b | Workspace: ctrl-shift-b
 toggle-files-fill | Workspace: cmd-shift-m | Workspace: alt-shift-m
 find-file | Workspace: cmd-shift-b | Workspace: alt-shift-b

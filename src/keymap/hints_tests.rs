@@ -29,7 +29,8 @@ use crate::palette::Command;
 /// The one more, Open the branch picker (Option-Command-period, the list of branches of the Changes panel), came with its key the same way, so the pin is mended to that new fact.
 /// And Go to line (Control-G, the bar that asks for a line of the file in the viewer) came with its key too.
 /// The four ways back to a pane that had the keyboard (Go to recent pane and Focus back, in the window and in the tab) came with their keys too and are the last four of all: 83 + 4 = 87.
-const OLD: [(Command, &str); 87] = [
+/// Go to recent folder came with Command-G where a shell waits for a command: the same.
+const OLD: [(Command, &str); 88] = [
     (Command::NewTab, "⌘T"),
     (Command::SplitRight, "⌘D"),
     (Command::SplitDown, "⇧⌘D"),
@@ -94,6 +95,7 @@ const OLD: [(Command, &str); 87] = [
     (Command::ThreadNextPrompt, "⌘↓"),
     (Command::ToggleFullScreen, "⌃⌘F"),
     (Command::InsertRecentPath, "⌃⌘I"),
+    (Command::GoToRecentDirectory, "⌘G"),
     (Command::QuickLook, "⌘Y"),
     (Command::OpenDiagnostics, "⇧⌘,"),
     (Command::SearchInFiles, "⇧⌘F"),

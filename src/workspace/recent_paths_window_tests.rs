@@ -19,14 +19,14 @@ fn note_name() -> String {
 }
 
 /// What the tests list: `work app` (a folder with a blank in its name) that holds the note, and `plain`, a folder.
-struct Place {
+pub(super) struct Place {
     _scratch: Scratch,
-    work: PathBuf,
-    note: PathBuf,
-    plain: PathBuf,
+    pub(super) work: PathBuf,
+    pub(super) note: PathBuf,
+    pub(super) plain: PathBuf,
 }
 
-fn place(name: &str) -> Place {
+pub(super) fn place(name: &str) -> Place {
     let scratch = Scratch::new(name);
     let root = crate::os_fs::canonical(scratch.create()).expect("the folder is there");
     let (work, plain) = (root.join("work app"), root.join("plain"));
@@ -38,19 +38,19 @@ fn place(name: &str) -> Place {
 }
 
 /// What a name is typed as where no quotes are needed for it and where they are (the rule is `view::shell_quote`, pinned on its own).
-fn quoted(path: &Path) -> String {
+pub(super) fn quoted(path: &Path) -> String {
     crate::view::shell_quote(&path.to_string_lossy()).expect("a name with no control character")
 }
 
 /// The pane `id` says it is in `folder` (what a shell tells by `OSC 7`), or in none.
-fn set_folder(cx: &mut TestAppContext, workspace: &Entity<Workspace>, id: PaneId, folder: Option<PathBuf>) {
+pub(super) fn set_folder(cx: &mut TestAppContext, workspace: &Entity<Workspace>, id: PaneId, folder: Option<PathBuf>) {
     let terminal = cx.update(|cx| workspace.read(cx).panes[&id].terminal.clone());
     cx.update(|cx| terminal.update(cx, |terminal, _| terminal.cwd = folder));
 }
 
 /// A window of the tab `[1, 2]` with the app's keys, the keyboard in pane 1, and no folder in either pane (the stand-in panes start in `/tmp/project`, which
 /// may be there on the machine that runs the test).
-fn fresh(cx: &mut TestAppContext) -> Scene {
+pub(super) fn fresh(cx: &mut TestAppContext) -> Scene {
     let (guard, handle, workspace) = open(cx, &[&[1, 2]]);
     for id in [1, 2] {
         set_folder(cx, &workspace, id, None);
@@ -67,12 +67,12 @@ fn window_with_the_key(cx: &mut TestAppContext) -> Scene {
     scene
 }
 
-fn give_the_keyboard(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, id: PaneId) {
+pub(super) fn give_the_keyboard(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, id: PaneId) {
     run(cx, handle, workspace, move |ws, window, cx| ws.focus_pane(id, window, cx));
 }
 
 /// Pane 1 is in `work app`, and two commands ran in `plain`: one that named the note, one that named a file that is not there.
-fn teach(cx: &mut TestAppContext, workspace: &Entity<Workspace>, place: &Place) {
+pub(super) fn teach(cx: &mut TestAppContext, workspace: &Entity<Workspace>, place: &Place) {
     set_folder(cx, workspace, 1, Some(place.work.clone()));
     let log = cx.update(|cx| workspace.read(cx).history.own());
     let ran_in = place.plain.to_string_lossy().into_owned();
@@ -81,31 +81,31 @@ fn teach(cx: &mut TestAppContext, workspace: &Entity<Workspace>, place: &Place) 
 }
 
 /// What the pane `id` was asked to send since the window opened.
-fn sent_to(cx: &mut TestAppContext, workspace: &Entity<Workspace>, id: PaneId) -> Vec<Vec<u8>> {
+pub(super) fn sent_to(cx: &mut TestAppContext, workspace: &Entity<Workspace>, id: PaneId) -> Vec<Vec<u8>> {
     cx.update(|cx| workspace.read(cx).panes[&id].terminal.read(cx).written_bytes())
 }
 
 /// The rows of the list that is open, by their titles, the first row first.
-fn titles(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Vec<String> {
+pub(super) fn titles(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Vec<String> {
     let told = said(cx, workspace);
     assert!(!told.is_empty(), "a list is open");
     // A line of the description is two blanks, `>` for the row the keys are on or a blank, a blank, and the title.
     told.lines().skip(1).map(|line| line.get(4..).unwrap_or_default().to_string()).collect()
 }
 
-fn said(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> String {
+pub(super) fn said(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> String {
     cx.update(|cx| workspace.read(cx).palette.clone().map(|palette| palette.read(cx).describe(cx)).unwrap_or_default())
 }
 
-fn palette_is_open(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> bool {
+pub(super) fn palette_is_open(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> bool {
     cx.update(|cx| workspace.read(cx).palette.is_some())
 }
 
-fn the_keyboard_is_in(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, id: PaneId) -> bool {
+pub(super) fn the_keyboard_is_in(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, id: PaneId) -> bool {
     cx.update_window(handle, |_, window, cx| workspace.read(cx).panes[&id].focus_handle(cx).is_focused(window)).expect("the window is open")
 }
 
-fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
+pub(super) fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
     cx.simulate_keystrokes(handle, keys);
     settle(cx, handle);
 }
@@ -213,4 +213,18 @@ fn a_window_of_another_computer_lists_none_of_this_macs_paths(cx: &mut TestAppCo
     press(cx, handle, CHORD);
     let told = said(cx, &workspace);
     assert!(told.contains("0 results") && told.contains(NOT_HERE), "{told}");
+}
+
+#[gpui_kit::test]
+fn with_the_switch_off_the_list_is_the_folders_of_the_panes_alone_and_on_again_it_has_the_paths_of_the_commands(cx: &mut TestAppContext) {
+    let place = place("recent-paths-switch");
+    let (_guard, handle, workspace) = window_with_the_key(cx);
+    teach(cx, &workspace, &place);
+    cx.update(|cx| workspace.update(cx, |ws, _| ws.config.terminal.recent_paths = false));
+    press(cx, handle, CHORD);
+    assert_eq!(titles(cx, &workspace), ["work app/".to_string()], "the folder the pane is in; what the commands named (a folder and a file) is not read");
+    press(cx, handle, "escape");
+    cx.update(|cx| workspace.update(cx, |ws, _| ws.config.terminal.recent_paths = true));
+    press(cx, handle, CHORD);
+    assert_eq!(titles(cx, &workspace), ["work app/".to_string(), "plain/".to_string(), note_name()], "on again, the paths of the commands follow the folder of the pane");
 }

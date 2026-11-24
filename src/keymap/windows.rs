@@ -25,7 +25,7 @@
 use super::bindings as table_bindings;
 use super::chord::{Chord, Mods};
 use super::layout::Layout;
-use super::table::{Bind, CHAT, PEEK_CONTEXT, Row};
+use super::table::{Bind, CHAT, PEEK_CONTEXT, PROMPT, Row};
 use crate::config::KeysConfig;
 use gpui_kit::{App, KeyBinding, Modifiers};
 
@@ -185,6 +185,8 @@ pub static ENTRIES: &[Entry] = &[
     // for a key and no key: `chords_in` reads the file's chords first, whatever the plan says, so a person gives it one on the Keyboard page or in the file, and
     // `Plan::Keys` is a list of chords that are there.
     no_key("insert-recent-path", "its Mac chord has Command in it, and a chord that Cursio took by itself on Windows could be one that a program in a pane wants"),
+    // The Mac's chord is Command-G in the pane's shell-at-its-prompt context, where Find next's is not; the same split holds here, with Find next's own chord.
+    keys("go-to-recent-directory", &[at(PROMPT, &["ctrl-shift-g"])]),
     keys("toggle-files", &[at(WORKSPACE, &["ctrl-shift-b"])]),
     // Control with Shift and M is Minimize's here: the second command on the letter takes Alt with Shift (rule 2).
     keys("toggle-files-fill", &[at(WORKSPACE, &["alt-shift-m"])]),

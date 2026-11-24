@@ -2236,6 +2236,10 @@ impl SettingsView {
         if self.recording.is_some() {
             self.stop_recording(cx);
         }
+        // The weight of a family that has one weight only is not for a key to choose either: the row is off (`weight_is_fixed`).
+        if matches!(pick, Pick::FontWeight(_)) && self.weight_is_fixed(cx) {
+            return;
+        }
         // A look of the cursor's trail that is picked is seen at work at once: the cursor of the sample hops, in the look that was picked.
         if let Pick::CursorTrailStyle(style) = &pick {
             self.trail_demo.hop(crate::cursor_kit::clock(cx), *style);
@@ -4975,6 +4979,7 @@ impl SettingsView {
                     "scrollback history save disk persist restore restart crash lines private colours folder only you can read",
                     None,
                 ),
+                (tr!("Show recently used paths"), tr!(terminal_page::RECENT_PATHS.0).to_string(), terminal_page::RECENT_PATHS.1, None),
                 (tr!("Terminal command"), String::new(), terminal_command_row::TERMINAL_COMMAND_WORDS, None),
             ],
             Page::Agents => {

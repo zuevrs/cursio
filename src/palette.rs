@@ -503,6 +503,10 @@ pub enum Command {
     /// The folders and files that the last commands of this Mac's panes were about, as a list: the one that is picked is typed into the pane that has the
     /// keyboard, whole and quoted for its shell (`build186`, l2). It has a row in the table of keys, with Control-Command-I until a person changes it.
     InsertRecentPath,
+    /// The folders that the panes are in and that the last commands were run in or named, as a list: the one that is picked is gone to by the pane that has the
+    /// keyboard, at its shell's prompt (`cd`, run: the pane's folder really changes, which `InsertRecentPath` only types a path for). It is listed where the pane in front is a
+    /// shell at its prompt, and its key (Command-G, where the shell waits for a command and no find bar is open) is in the table of keys.
+    GoToRecentDirectory,
     /// The list of the vertical tabs goes to the other side of the window (`tabs_side`, build187, b673): `Put the tab list on the right` while it
     /// stands at the left, `Put the tab list on the left` while it stands at the right (`title_while_on`, the same way as the other switches). Listed
     /// while the tabs are vertical. It has no key of its own, and it is the same write as the choice `Tab list side` of Settings, Appearance.
@@ -778,6 +782,7 @@ impl Command {
         Command::FetchFile,
         Command::InsertPrompt,
         Command::InsertRecentPath,
+        Command::GoToRecentDirectory,
         Command::SaveSelectionAsPrompt,
         Command::RunSchedule,
         Command::ShowScheduleRuns,
@@ -1028,6 +1033,7 @@ impl Command {
             Command::FetchFile => tr_const!("Fetch a file from there..."),
             Command::InsertPrompt => tr_const!("Insert prompt..."),
             Command::InsertRecentPath => tr_const!("Insert recent path..."),
+            Command::GoToRecentDirectory => tr_const!("Go to recent folder..."),
             Command::SaveSelectionAsPrompt => tr_const!("Save selection as prompt..."),
             Command::RunSchedule => tr_const!("Run an automation..."),
             Command::ShowScheduleRuns => tr_const!("Show automation runs"),
@@ -1500,6 +1506,7 @@ impl Command {
             Command::ZoomInterfaceReset => "reset-interface",
             Command::AskOnTheSide => "ask-on-the-side",
             Command::InsertRecentPath => "insert-recent-path",
+            Command::GoToRecentDirectory => "go-to-recent-directory",
             Command::ThreadPreviousPrompt => "thread-prev-prompt",
             Command::ThreadNextPrompt => "thread-next-prompt",
             Command::QuickLook => "quick-look",
@@ -1572,6 +1579,7 @@ impl Command {
                 | Command::ReopenClosedTabs
                 | Command::InsertPrompt
                 | Command::InsertRecentPath
+                | Command::GoToRecentDirectory
                 | Command::RunSchedule
                 | Command::NewChatWith
                 | Command::OpenFileAtRevision
@@ -1687,6 +1695,7 @@ impl Command {
             Command::FetchFile => tr_const!("download fetch get copy transfer file remote computer machine scp pull"),
             Command::InsertPrompt => tr_const!("library prompt snippet template saved text paste type composer thread chat terminal variable fill reuse"),
             Command::InsertRecentPath => tr_const!("recent path folder directory lately quote"),
+            Command::GoToRecentDirectory => tr_const!("recent folder directory cd change go lately jump switch"),
             Command::SaveSelectionAsPrompt => tr_const!("library prompt snippet template save keep selected selection copy remember name store reuse"),
             Command::RunSchedule => tr_const!("automation automations schedule schedules scheduled runaschedule job timer cron every daily now start trigger run by hand"),
             Command::ShowScheduleRuns => tr_const!("automation automations schedule schedules scheduled showscheduleruns runs inbox history done failed needs you rail card unread results"),
@@ -1977,6 +1986,9 @@ pub enum Choice {
     /// A folder of the list of `Go to folder...` (b3545): Return types `cd` into it on the line of the shell that stands at its prompt in the pane that has the keyboard, and runs it. Never found by
     /// the one search and never kept among what was picked lately (`key` is none): the list is of the folders of now.
     GoToFolder(PathBuf),
+    /// A folder of the list of `Go to recent folder...` (`workspace/recent_path_list.rs`): the pane that has the keyboard goes there at its prompt. Never found by the one search and never
+    /// kept among what was picked lately (`key` is none).
+    RecentDirectory(PathBuf),
     /// A session that runs, in the list of `Join a session...` (`build273`): the agent's own screen is opened on it in a new pane, or one line says why it cannot be
     /// (`workspace/card/join.rs`). Never found by the one search and never kept among what was picked lately (`key` is none): the session is asked about again at the
     /// press, and what ended since the list was read is not one to go back to.
@@ -2032,6 +2044,7 @@ impl Choice {
             | Choice::Schedule(_)
             | Choice::RecentPath(_)
             | Choice::GoToFolder(_)
+            | Choice::RecentDirectory(_)
             | Choice::Join(_)
             | Choice::Text { .. }
             | Choice::Revision { .. }
@@ -2800,6 +2813,27 @@ impl Entry {
         }
     }
 
+    /// A folder of the list of `Go to recent folder...`: its name with a slash, and under it the folder that holds it (`~` for the home folder), as the list of
+    /// `Insert recent path...` says it. The whole path is in the words, so that a part of the way finds the row, and it is what Shift and Return copy. Return goes there.
+    pub fn recent_directory(path: &Path, holder: &str) -> Entry {
+        let whole = path.display().to_string();
+        let title = match path.file_name().map(|name| name.to_string_lossy().to_string()) {
+            Some(name) => format!("{name}/"),
+            None => whole.clone(),
+        };
+        Entry {
+            choice: Choice::RecentDirectory(path.to_path_buf()),
+            title,
+            detail: Some(holder.to_string()),
+            keywords: format!("{whole} {}", found_by(tr_const!("recent folder directory cd change go lately"))),
+            urgent: false,
+            tint: None,
+            show: Show::Nothing,
+            copy: Some(whole),
+            logo: Some(assets::FOLDER),
+        }
+    }
+
     /// A revision that a file can be shown at: what it is called, and what it is.
     pub fn revision(path: &Path, revision: &crate::gitops::Revision) -> Entry {
         Entry {
@@ -3112,6 +3146,12 @@ impl Palette {
     /// none, and why.
     pub fn folders_to_go_to(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self::build(entries, tr!("Go to a folder"), None, Some(nothing), theme, window, cx)
+    }
+
+    /// A palette of the folders that the panes are in and that the last commands were run in or named, newest first, to pick one for the pane to go to. `nothing` is what is said
+    /// when there are none, and why.
+    pub fn recent_directories(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::build(entries, tr!("Go to a recent folder"), None, Some(nothing), theme, window, cx)
     }
 
     /// The rows of these agents say something more when the pointer rests on them: how much of its plan an agent has left.
@@ -4140,6 +4180,7 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::Revision { .. } => "revision",
         Choice::RecentPath(_) => "recent-path",
         Choice::GoToFolder(_) => "go-to-folder",
+        Choice::RecentDirectory(_) => "recent-directory",
         // `ctl palette-join-0`: the rows of `Join a session...`, in the order they are listed.
         Choice::Join(_) => "join",
         // `ctl palette-family-parent`: they are not counted among the commands, whose places stay as they were.
@@ -4429,6 +4470,7 @@ fn icon_for(choice: &Choice) -> &'static str {
         // A row says whether it is a folder or a file by its own logo (`Entry::recent_path`); this is what a row that has none would get.
         Choice::RecentPath(_) => assets::FILE,
         Choice::GoToFolder(_) => assets::FOLDER,
+        Choice::RecentDirectory(_) => assets::FOLDER,
         // A row of a plugin's list wears the picture that the plugin named for it (`Entry::logo`), and this one when it named none.
         Choice::PromptItem(_) => assets::CHEVRON_RIGHT,
         Choice::PromptOther => assets::PLUS,
@@ -4981,6 +5023,7 @@ impl Palette {
             Choice::Prefix(_) => vec![(ENTER, tr_const!("use it"))],
             Choice::Prompt(_) | Choice::RecentPath(_) => vec![(ENTER, tr_const!("insert"))],
             Choice::GoToFolder(_) => vec![(ENTER, tr_const!("go there"))],
+            Choice::RecentDirectory(_) => vec![(ENTER, tr_const!("go"))],
             Choice::Command(command) if command.has_rebindable_key() => vec![(ENTER, tr_const!("run")), (with_command, tr_const!("change key"))],
             _ => vec![(ENTER, tr_const!("run"))],
         };
@@ -5714,12 +5757,14 @@ mod tests {
         // Thread's, so the key is one key for each kind of pane, as the two above are.
         // Mended again to the new fact in b3588: Copy link to this Thread is the key of the Terminal's Copy the output of the last command, Shift-Command-C, in the Thread's own context, and its
         // row is listed over a Thread only (`workspace/palette.rs`), so the key is again one key for each kind of pane.
+        // Mended again to the new fact: Go to recent folder has Command-G, which Find next has: the pane's own key context `Prompt` (a shell that waits for a command and no find bar open) gives it
+        // the key where it is there, and Find next keeps it everywhere else, so each of the two rows says the key it has where it is listed.
         let mut keys: Vec<&str> = Command::ALL
             .iter()
             .filter(|command| {
                 !matches!(
                     command,
-                    Command::UnpinTab | Command::UnzoomPane | Command::ReturnPaneToSplit | Command::ThreadPreviousPrompt | Command::ThreadNextPrompt | Command::ArchiveSession | Command::CopyThreadLink
+                    Command::UnpinTab | Command::UnzoomPane | Command::ReturnPaneToSplit | Command::ThreadPreviousPrompt | Command::ThreadNextPrompt | Command::ArchiveSession | Command::CopyThreadLink | Command::GoToRecentDirectory
                 )
             })
             .filter_map(|command| command.shortcut())
@@ -5809,7 +5854,8 @@ mod tests {
         // Fifteen since build273: `Join a session...` shows the sessions that run, to pick one to open the agent's own screen on.
         // Sixteen since b3545: `Go to folder...` shows the folders that a shell may be taken to, to pick one to `cd` into.
         // Eighteen since b3360: `Change light theme...` and `Change dark theme...` show the looks, to pick the one of a side of the pair.
-        assert_eq!(lists.len(), 18);
+        // Nineteen with `Go to recent folder...`, which shows the folders of the panes and of the last commands, to pick one to go to.
+        assert_eq!(lists.len(), 19);
         for command in [
             Command::GoToTab,
             Command::GoToSession,
@@ -5827,6 +5873,7 @@ mod tests {
             Command::ChangeKeybinding,
             Command::ChangeInterfaceStyle,
             Command::InsertRecentPath,
+            Command::GoToRecentDirectory,
             Command::JoinSession,
             Command::GoToDirectory,
         ] {
@@ -6672,3 +6719,6 @@ mod setting_door_tests;
 // The palette's one line for `tab_status` (`Show Activity in Tabs` and `Hide Activity in Tabs`): its words, that it has no key of its own and that it is in the list once.
 #[cfg(test)]
 mod tab_status_tests;
+// `Go to recent folder...`: the command's words, its key, and the rows of its list.
+#[cfg(test)]
+mod recent_directory_command_tests;

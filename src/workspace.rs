@@ -1432,6 +1432,9 @@ mod sheet_look;
 use sheet_look::pane_gap;
 #[cfg(all(test, feature = "offscreen"))]
 mod sheet_look_window_tests;
+// `Go to recent folder...`: the list of the folders, the line that makes the pane go to the one that is picked, and the key that is the pane's at its prompt.
+#[cfg(all(test, feature = "offscreen"))]
+mod recent_directory_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -3389,6 +3392,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_context_menu))
             .on_action(cx.listener(Self::on_ask_on_the_side))
             .on_action(cx.listener(Self::on_insert_recent_path))
+            .on_action(cx.listener(Self::on_go_to_recent_directory))
             .on_action(cx.listener(Self::on_undo_archive))
             .on_action(cx.listener(Self::on_search_in_files))
             .on_action(cx.listener(Self::on_next_search_result))

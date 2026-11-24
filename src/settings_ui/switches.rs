@@ -331,6 +331,16 @@ pub const SWITCHES: &[Switch] = &[
         hand: Hand::Made,
     },
     Switch {
+        id: "recent-paths",
+        page: Page::Terminal,
+        named: "recently used paths",
+        words: "insert recent path paths folders files commands history list",
+        on: |config| config.terminal.recent_paths,
+        pick: Pick::RecentPaths,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
         id: "match-program-background",
         page: Page::Terminal,
         named: "matching of the program's background",

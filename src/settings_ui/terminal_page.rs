@@ -52,6 +52,17 @@ pub(super) const COPY_FLASH: (&str, &str) = (
     "copy flash shine glow highlight copied text selection fade animation motion reduce flash terminal pane",
 );
 
+/// What the Weight row says under its title: that a family without the weight asked for draws regular, or, for a family that has one weight only, that there is nothing to choose.
+pub(super) fn weight_words(fixed: bool) -> &'static str {
+    if fixed { tr!("Fixed by the font") } else { tr!("A family without that weight is drawn regular") }
+}
+
+/// What the row of the recently used paths says under its title, and the words a search for it goes by.
+pub(super) const RECENT_PATHS: (&str, &str) = (
+    tr_const!("Insert recent path also lists the paths of the commands you ran, not only the folders of your panes"),
+    "recent recently used paths insert path folders files commands history list palette cd vim",
+);
+
 /// What the row of the tab titles says under its title, and the words a search for it goes by.
 pub(super) const TAB_TITLE: (&str, &str) = (
     tr_const!("Show the running program and its folder instead of the titles that programs set"),
@@ -1053,6 +1064,7 @@ impl SettingsView {
         let tab_menu = self.switch("tab-menu", config.terminal.tab_menu, Pick::TabMenu, cx);
         let at_once = self.switch("history-at-once", config.terminal.history_at_once, Pick::HistoryAtOnce, cx);
         let kept = self.switch("scrollback-saved", config.terminal.scrollback_saved > 0, Pick::ScrollbackSaved, cx);
+        let recents = self.switch("recent-paths", config.terminal.recent_paths, Pick::RecentPaths, cx);
         // The four that the file alone had: what a pane's shell is made to say, what the pane makes of it, and what a program may put on the
         // clipboard. "On" for the clipboard is `write`, the one thing a program is let do.
         let shell_says = self.switch("shell-integration", config.terminal.shell_integration, Pick::ShellIntegration, cx);
@@ -1299,6 +1311,8 @@ impl SettingsView {
                 "scrollback history save disk persist restore restart crash lines private colours folder only you can read",
                 kept,
             ),
+            // The record that the paths come from is the one that the commands of this page keep; the switch is about what is listed of it.
+            self.row(tr!("Show recently used paths"), tr!(RECENT_PATHS.0), RECENT_PATHS.1, recents),
             // Agents are carried on where agents are set: this page is about what a pane keeps, and says where the rest is.
             self.pointer(
                 tr!("Carry on agents after a restart"),
@@ -1507,6 +1521,13 @@ impl SettingsView {
         self.config.terminal.smooth_scroll
     }
 
+    /// Whether the family that the panes are drawn in has one weight only, as the text system tells it (`termfont::has_weights`): then the Weight row has nothing
+    /// to choose, is off, and says that the font fixes it.
+    pub(super) fn weight_is_fixed(&self, cx: &gpui_kit::App) -> bool {
+        let family = SharedString::from(self.config.font.family.clone());
+        !crate::termfont::has_weights(cx.text_system(), &family)
+    }
+
     /// What the font rows that change the cell say, for tests and scripts: the width as the file has it and the share it is shown as, and the
     /// thickness of the text.
     pub(super) fn describe_cells(&self) -> String {
@@ -1669,6 +1690,16 @@ impl SettingsView {
         let faces = self.faces_of_family(cx);
         let style = self.style_select(&faces, cx);
         let forced = self.switch("font-force-styles", font.force_styles, Pick::FontForceStyles, cx);
+        // A family that has one weight only has nothing to choose here: the control is off (dim, and a press does not reach it), and the line says why.
+        let fixed = self.weight_is_fixed(cx);
+        let weight = if fixed {
+            named(
+                div().relative().opacity(controls::DISABLED).child(weight).child(div().absolute().top_0().left_0().size_full().occlude()),
+                || "font-weight-fixed".to_string(),
+            )
+        } else {
+            weight
+        };
         // The cell's width is shown in per cent, also when the file says points (the nearest share at this size); a press writes per cent.
         let (least, most) = config::CELL_WIDTH_PERCENT;
         let share = font.cell_width.approx_percent(font.size).round();
@@ -1750,12 +1781,7 @@ impl SettingsView {
                 "font ligatures ligature arrows programming code calt terminal forms jetbrains mono fira code cascadia never across a change of colour nor at the cursor",
                 ligatures,
             ),
-            self.row(
-                tr!("Weight"),
-                tr!("A family without that weight is drawn regular"),
-                "font weight light medium regular thin heavy terminal",
-                weight,
-            ),
+            self.row(tr!("Weight"), weight_words(fixed), "font weight light medium regular thin heavy terminal", weight),
             self.row(tr!("Font style"), tr!(FONT_STYLE.0), FONT_STYLE.1, style),
             self.row(tr!("Cell width"), tr!(CELL_WIDTH.0), CELL_WIDTH.1, width_stepper),
             self.row(tr!("Thicker text"), tr!(THICKEN.0), THICKEN.1, thicken),

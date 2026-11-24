@@ -3681,7 +3681,7 @@ impl Render for TerminalView {
         let tsp_cards = self.tsp_cards_view(cx);
         // A pane whose program is not a shell at its prompt says so (`Raw`): it is typed to as an agent is, and a key mode's keys are not heard in it
         // unless the mode asks for them (`keymap::modes`).
-        let context = if self.at_prompt(cx) { "Terminal" } else { "Terminal Raw" };
+        let context = terminal_context(self.at_prompt(cx), self.find.is_some());
         let root = div()
             .size_full()
             .relative()
@@ -3916,6 +3916,17 @@ impl gpui_kit::EntityInputHandler for TerminalView {
     ) -> Option<usize> {
         None
     }
+}
+
+/// The key context of a Terminal pane's root: `Terminal`, with `Raw` where a program is in front that is no shell at its prompt (it is typed to as an agent is, and a key mode's keys are
+/// not heard in it unless the mode asks for them: `keymap::modes`), and `Prompt` (`keymap::table::PROMPT`) where a shell waits for a command and no find bar is open. Command-G goes to a
+/// recent folder in `Prompt` and is Find next's everywhere else, so a bar that is open still steps through its matches with it.
+pub(crate) fn terminal_context(at_prompt: bool, find_open: bool) -> gpui_kit::KeyContext {
+    let mut context = gpui_kit::KeyContext::parse(if at_prompt { "Terminal" } else { "Terminal Raw" }).unwrap_or_default();
+    if at_prompt && !find_open {
+        context.add(crate::keymap::table::PROMPT);
+    }
+    context
 }
 
 /// What a pane says when a name was not typed into it because it holds a control character (see `shell_quote`).

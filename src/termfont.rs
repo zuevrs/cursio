@@ -271,12 +271,20 @@ pub fn has_weights_by<Face: PartialEq>(face: impl Fn(f32) -> Face) -> bool {
 }
 
 /// `has_weights_by` for the face that the text system gives a family.
+#[cfg(not(test))]
 pub fn has_weights(text_system: &gpui_kit::TextSystem, family: &gpui_kit::SharedString) -> bool {
     has_weights_by(|number| {
         let mut font = gpui_kit::font(family.clone());
         font.weight = gpui_kit::FontWeight(number);
         text_system.resolve_font(&font)
     })
+}
+
+/// A test has no fonts to ask (the text system of a window test gives one face to every name), so there every family has weights except the ones that the
+/// test says have one (`one_weight_in_test`).
+#[cfg(test)]
+pub fn has_weights(_text_system: &gpui_kit::TextSystem, family: &gpui_kit::SharedString) -> bool {
+    !ONE_WEIGHT_TEST.with(|names| names.borrow().iter().any(|name| name.eq_ignore_ascii_case(family)))
 }
 
 /// Whether this family and number are told for the first time in `said`; they are put there, so the next ask is no longer the first.
@@ -318,6 +326,24 @@ fn listed(text_system: &gpui_kit::TextSystem) -> Vec<String> {
 std::thread_local! {
     static FONT_LOOKUP_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static MONO_TEST: std::cell::RefCell<Option<Vec<String>>> = const { std::cell::RefCell::new(None) };
+    static ONE_WEIGHT_TEST: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// While it is held, the families that it names have one weight to a test (`has_weights`); every other family has more. Put away when it is let go.
+#[cfg(test)]
+pub struct OneWeightInTest;
+
+#[cfg(test)]
+impl Drop for OneWeightInTest {
+    fn drop(&mut self) {
+        ONE_WEIGHT_TEST.with(|names| names.borrow_mut().clear());
+    }
+}
+
+#[cfg(test)]
+pub fn one_weight_in_test(families: &[&str]) -> OneWeightInTest {
+    ONE_WEIGHT_TEST.with(|names| *names.borrow_mut() = families.iter().map(|name| name.to_string()).collect());
+    OneWeightInTest
 }
 
 #[cfg(test)]

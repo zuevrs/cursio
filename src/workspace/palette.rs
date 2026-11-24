@@ -645,6 +645,8 @@ impl Workspace {
                     Command::InsertRecentPath => self.machine.is_none() && front.is_some(),
                     // A `cd` is typed on the line of a shell that stands at its prompt, in this Mac's window: a Thread, a program in the pane, a page and a window of another computer have none to give it to.
                     Command::GoToDirectory => self.machine.is_none() && front.is_some_and(|tab| self.at_a_shell_prompt(tab.focused, cx)),
+                    // The folders are this Mac's too, and the one that is picked is gone to by the pane that has the keyboard, which can be told to only where a shell waits for a command.
+                    Command::GoToRecentDirectory => self.machine.is_none() && self.front_is_at_a_prompt(cx),
                     // The sessions are this computer's: what runs on another one is for the Cursio that runs there to join, and a window of it lists none.
                     Command::JoinSession => self.machine.is_none(),
                     // The dialog is this Mac's, and so is the agent that goes on with the Thread that it opens: a window of another computer lists none.
@@ -983,6 +985,7 @@ impl Workspace {
             Choice::Prompt(name) => self.use_prompt(&name, window, cx),
             Choice::RecentPath(path) => self.insert_recent_path(&path, window, cx),
             Choice::GoToFolder(path) => self.go_to_folder(&path, window, cx),
+            Choice::RecentDirectory(path) => self.go_to_recent_directory(&path, window, cx),
             // The agent's own screen joined to a session that runs, or one line of why not (`card/join.rs`): its door is asked again now.
             Choice::Join(running) => self.join_picked(*running, window, cx),
             Choice::Rebind(command) => self.rebind_picked(command, cx),
