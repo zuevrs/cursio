@@ -21,7 +21,7 @@ fn stash(index: usize, words: &str) -> Stash {
 
 /// A window whose Changes view lists two files that are changed and not staged, with `stashes` under the commit box as if git had just said so (what
 /// it says is believed for an hour, so that nothing is asked of git while the test runs).
-fn with_stashes(said: Result<Vec<Stash>, gitops::Error>) -> impl FnOnce(&mut Window, &mut Context<Workspace>) -> Workspace {
+pub(super) fn with_stashes(said: Result<Vec<Stash>, gitops::Error>) -> impl FnOnce(&mut Window, &mut Context<Workspace>) -> Workspace {
     move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         tab_of(&mut ws, &[1], "main", window, cx);

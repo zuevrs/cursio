@@ -25,7 +25,8 @@ use crate::palette::Command;
 /// Next agent and Previous agent (b3590) are new with their keys, Option-Down and Option-Up, and stand last here for the same reason.
 /// The two keys that show for a few seconds what the window keeps away at rest (b3546 the top bar's, Option-Command-B, and b3547 the pane heads', Option-Command-Shift-T) came with their keys too
 /// and stand last here for the same reason: 78 + 2 = 80.
-const OLD: [(Command, &str); 80] = [
+/// Install update when idle (b3538) came with its key, Option-Shift-Command-U, and stands last here for the same reason: 80 + 1 = 81.
+const OLD: [(Command, &str); 81] = [
     (Command::NewTab, "⌘T"),
     (Command::SplitRight, "⌘D"),
     (Command::SplitDown, "⇧⌘D"),
@@ -106,6 +107,7 @@ const OLD: [(Command, &str); 80] = [
     (Command::PreviousAgent, "⌥↑"),
     (Command::GlanceAtBar, "⌥⌘B"),
     (Command::GlanceAtHeads, "⌥⇧⌘T"),
+    (Command::InstallUpdateWhenIdle, "⌥⇧⌘U"),
 ];
 
 #[test]

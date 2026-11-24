@@ -124,7 +124,8 @@ fn every_call_that_hands_an_address_to_the_system_is_named_with_where_the_addres
     let mut found: Vec<(String, usize)> = Vec::new();
     for (rel, lines) in code() {
         // `clicked` is the door of every link of Markdown and is counted where it is called, which is a view of Markdown (the lint above).
-        let calls: usize = lines.iter().map(|line| line.matches("links::open(").count() + line.matches("cx.open_url(").count()).sum();
+        // Mended to the new fact (b3397): `links::open_told` is `links::open` that says whether the address was handed over, and a place that calls it is a door as one that calls `open` is.
+        let calls: usize = lines.iter().map(|line| line.matches("links::open(").count() + line.matches("links::open_told(").count() + line.matches("cx.open_url(").count()).sum();
         if calls > 0 {
             found.push((rel, calls));
         }

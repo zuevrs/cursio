@@ -2190,11 +2190,13 @@ impl Workspace {
         self.ship_pr_changed(cx);
     }
 
-    /// Opens an address in the browser (a scripted run only notes it).
+    /// Opens an address in the browser (a scripted run only notes it). An address that the system cannot take, and one that is no web address, is not handed over, and the pane says so with the address in its
+    /// words (b3397): a press on the chip of a pull request or a branch is never answered with nothing.
     pub(super) fn ship_open_url(&mut self, url: &str, cx: &mut Context<Self>) {
-        if url.starts_with("https://") || url.starts_with("http://") {
-            crate::links::open(url, cx);
+        if (url.starts_with("https://") || url.starts_with("http://")) && crate::links::open_told(url, cx) {
+            return;
         }
+        self.say_here(tr_f!("Cursio could not open {address}", address = url), true, cx);
     }
 
     pub(super) fn ship_copy(&mut self, text: String, cx: &mut Context<Self>) {
@@ -3329,3 +3331,7 @@ mod text_folding_branches_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "ship_halfway_window_tests.rs"]
 mod halfway_window_tests;
+// A press on the chip of a pull request that the system cannot open says so (b3397).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "ship_open_url_window_tests.rs"]
+mod open_url_window_tests;

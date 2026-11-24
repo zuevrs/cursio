@@ -39,6 +39,8 @@ mod paths_tests;
 mod quoted_tests;
 #[cfg(test)]
 mod all_written_tests;
+#[cfg(test)]
+mod open_told_tests;
 
 /// A link under the pointer: where it goes and the cells it covers.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -199,10 +201,15 @@ pub fn goes_to_cursio(setting: crate::config::WebLinks, uri: &str) -> bool {
     setting == crate::config::WebLinks::Cursio && apps::is_web(uri)
 }
 
+/// Whether this is a scripted run: it opens nothing and only notes the address (`open`).
+fn scripted() -> bool {
+    std::env::var_os("CURSIO_SCRIPT").is_some()
+}
+
 /// Opens an address in the browser. A scripted run (a test) opens nothing:
 /// it only appends the address to the file named by `CURSIO_OPENED`, if any.
 pub fn open(uri: &str, cx: &gpui_kit::App) {
-    if std::env::var_os("CURSIO_SCRIPT").is_some() {
+    if scripted() {
         if let Some(path) = std::env::var_os("CURSIO_OPENED") {
             use std::io::Write as _;
             if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
@@ -216,6 +223,49 @@ pub fn open(uri: &str, cx: &gpui_kit::App) {
         return;
     }
     cx.open_url(uri);
+}
+
+/// Whether an address can be handed to the system at all (b3397): a scheme (a letter, then letters, digits and `+`, `-`, `.`), a colon and something after it, and no space or control character
+/// anywhere in it; a web address (`http` and `https`, in any case) also has a host after its two slashes. The system takes nothing of what fails this, and says nothing of it either.
+pub fn is_address(address: &str) -> bool {
+    let Some((scheme, rest)) = address.split_once(':') else { return false };
+    let mut letters = scheme.chars();
+    let scheme_is_one = letters.next().is_some_and(|first| first.is_ascii_alphabetic()) && letters.all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '+' | '-' | '.'));
+    if !scheme_is_one || rest.is_empty() || address.chars().any(|ch| ch.is_whitespace() || ch.is_control()) {
+        return false;
+    }
+    if scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https") {
+        // Two slashes, then a host: what stands up to the next `/`, `?` or `#` is not nothing.
+        let Some(after) = rest.strip_prefix("//") else { return false };
+        return after.split(['/', '?', '#']).next().is_some_and(|host| !host.is_empty());
+    }
+    true
+}
+
+/// Opens an address as `open` does, and says whether it was handed to the system (b3397): not where `is_address` says that no system takes it, and, in the window that ships on a Mac, not where the
+/// system itself answers that it did not open it (`macos::open_address`: GPUI's own call answers nothing). The one who asked says it in words (`Cursio could not open {address}`); a press on a link was
+/// answered with nothing before. A test and a scripted run go the way `open` goes: GPUI's test platform keeps the address, and a script notes it.
+pub fn open_told(uri: &str, cx: &gpui_kit::App) -> bool {
+    let shown_in_finder = local_file(uri).is_some();
+    if !shown_in_finder && !is_address(uri) {
+        return false;
+    }
+    #[cfg(target_os = "macos")]
+    if !shown_in_finder && asks_the_system() {
+        return crate::macos::open_address(uri);
+    }
+    open(uri, cx);
+    true
+}
+
+/// Whether the system itself is asked what it did with an address (`open_told`): only in the window that ships on a Mac. A test, a picture and a scripted run go the way of `open`. The call
+/// is compiled in every build for a Mac, so that the builds that check the code see it, and only this answer keeps the tests from reaching it.
+#[cfg(target_os = "macos")]
+fn asks_the_system() -> bool {
+    if cfg!(any(test, feature = "offscreen")) {
+        return false;
+    }
+    !scripted()
 }
 
 /// What the Thread draws of a file by its name (`png`, `jpg`, `jpeg`, `gif`, `webp`): only such a file is handed to the system as a picture.

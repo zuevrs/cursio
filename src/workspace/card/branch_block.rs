@@ -181,6 +181,8 @@ impl Workspace {
         let open = matches!(facts.pr, Some(Ok(Some(pr))) if pr.state == gitops::PrState::Open);
         let has_pr = matches!(facts.pr, Some(Ok(Some(_))));
         let mut plan = branch_view::plan(&facts, problem.as_deref())?;
+        // Why each failing check failed, as GitHub holds it, where that was read (b3396).
+        plan.failing = self.branch_notes_of(root);
         // The pull request that looks after itself: its switches are for an open pull request (and the squash is made on this computer); one
         // that is no longer open keeps the section only while the loop has a line to say of how it ended (`Merged`).
         if has_pr && let Some(view) = self.loop_view_of(root).filter(|view| open || view.line.is_some()) {
@@ -191,6 +193,57 @@ impl Workspace {
             row.busy = self.files.card.ship.folders.get(root).is_some_and(|folder| folder.changing());
         }
         Some(plan)
+    }
+
+    /// One failing check under the line about the checks (b3396): its name, the first notes that GitHub holds for it (a file and a line, and the words; each is cut to the one line it has, and the whole
+    /// of it stands in the tip when it is rested on) and `More on GitHub` where there are more, which opens the check's own page. Every row is as tall as the line about the checks, as `parts` counts.
+    fn notes_block(&self, section: &branch_notes::Failing, fx: usize, edge: f32, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let name = div()
+            .flex_none()
+            .h(px(LINE))
+            .px(px(edge))
+            .flex()
+            .items_center()
+            .text_size(px(11.5))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_color(theme.text_dim)
+            .child(div().min_w_0().truncate().child(SharedString::from(section.name.clone())));
+        let mut column = div().flex_none().flex().flex_col().child(probe::named(name, move || format!("branch-notes-{fx}")));
+        for (ix, note) in section.notes.iter().enumerate() {
+            let tip = (if note.place.is_empty() { section.name.clone() } else { note.place.clone() }, note.words.clone());
+            let ink = if note.level == gitops::annotations::Level::Failure { theme.text_dim } else { theme.text_faint };
+            let row = div()
+                .id(("branch-note", fx * 100 + ix))
+                .flex_none()
+                .h(px(LINE))
+                .px(px(edge))
+                .flex()
+                .items_center()
+                .gap(px(design::XS))
+                .text_size(px(11.5))
+                .children((!note.place.is_empty()).then(|| div().flex_none().max_w(px(120.0)).truncate().text_color(theme.text_faint).child(SharedString::from(note.place.clone()))))
+                .child(div().flex_1().min_w_0().truncate().text_color(ink).child(SharedString::from(note.words.clone())))
+                .tooltip(widgets::tip_with(tip.0, tip.1, theme));
+            column = column.child(probe::named(row, move || format!("branch-note-{fx}-{ix}")));
+        }
+        if let Some(address) = section.more.clone() {
+            let more = div()
+                .id(("branch-notes-more", fx))
+                .flex_none()
+                .h(px(LINE))
+                .px(px(edge))
+                .flex()
+                .items_center()
+                .text_size(px(11.5))
+                .text_color(theme.text_dim)
+                .cursor_pointer()
+                .hover(move |row| row.text_color(theme.text))
+                .child(SharedString::from(tr!("More on GitHub")))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.ship_open_url(&address, cx)));
+            column = column.child(probe::named(more, move || format!("branch-notes-more-{fx}")));
+        }
+        column.into_any_element()
     }
 
     /// The two switches of the loop and the one line under them (see `pr_loop`): each switch is a row with its name and the switch on one
@@ -435,6 +488,10 @@ impl Workspace {
                 div().flex_none().h(px(LINE)).px(px(room.edge)).flex().items_center().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(checks.clone())),
                 || "branch-checks".to_string(),
             ));
+        }
+        // Under it, why each failing check failed, as GitHub holds it (b3396).
+        for (fx, section) in plan.failing.iter().enumerate() {
+            block = block.child(self.notes_block(section, fx, room.edge, cx));
         }
         if let Some(section) = plan.looking.as_ref() {
             block = block.child(self.loop_block(section, root, room.edge, in_popover, cx));

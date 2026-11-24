@@ -124,3 +124,4 @@ focus-previous-area | Workspace: shift-f6; Terminal: alt-shift-f6 | Workspace: s
 undo-archive | Workspace: cmd-z | no key: control and a letter alone is what a program in a pane is given, so the Undo on the line after Archive is the way back here
 quick-look | Workspace: cmd-y | no key: Quick Look is the Mac's own panel, so there is nothing to start on Windows
 archive-session | Chat: cmd-shift-e | Chat: alt-shift-e
+install-update-when-idle | Workspace: alt-cmd-shift-u | Workspace: alt-shift-u

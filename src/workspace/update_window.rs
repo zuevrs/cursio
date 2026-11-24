@@ -293,6 +293,8 @@ impl Workspace {
     fn update_inside_failed(&mut self, words: String, cx: &mut Context<Self>) {
         let Some(inside) = self.update.inside.as_mut() else { return };
         inside.phase = Phase::Failed(words);
+        // What `Install update when idle` waited for is over: a stop is the person's to press again.
+        self.update.when_idle = None;
         self.update_inside_show();
         cx.notify();
     }
@@ -370,22 +372,123 @@ pub(super) fn auto_step(phase: Option<&Phase>, whole: bool, in_sight: bool) -> A
     }
 }
 
+/// Whether the update that goes by itself may start the new build now. The switch for it (`install_updates`) lets it go where the window cannot be seen, and `Install update when idle` (`asked`, b3538)
+/// where no agent of the window is at work (`working`), whether the window can be seen or not. Where neither was asked it never goes by itself.
+pub(super) fn may_go(switch: bool, in_sight: bool, asked: bool, working: bool) -> bool {
+    (switch && !in_sight) || (asked && !working)
+}
+
+/// How often the window looks again for the end of the work that `Install update when idle` waits for.
+const IDLE_LOOK: Duration = Duration::from_secs(2);
+
 impl Workspace {
-    /// Looks at what the update that goes by itself should do now, and does it (`install_updates`, off unless the file says `true`). It is called where something that it waits for may have come: a
-    /// look that found a file already whole, a download that ended, the new build that answered, the window that went out of sight and the switch that was turned on. It does nothing where the
-    /// switch is off, the look is off, this is the window of another computer, or the window does not update from folders of its own (the notice has no row for the update from the window).
+    /// Looks at what the update that goes by itself should do now, and does it (`install_updates`, off unless the file says `true`, or `Install update when idle` was pressed and waits). It is called
+    /// where something that it waits for may have come: a look that found a file already whole, a download that ended, the new build that answered, the window that went out of sight, the switch
+    /// that was turned on and, for the wait of `Install update when idle`, every few seconds (`update_idle_watch`). It does nothing where neither is asked, the look is off, this is the window of
+    /// another computer, or the window does not update from folders of its own (the notice has no row for the update from the window).
     pub(super) fn update_auto(&mut self, cx: &mut Context<Self>) {
-        if !self.config.install_updates || !self.config.check_updates() || self.machine.is_some() {
+        // Where the look is off, or this is the window of another computer, nothing is waited for, and what `Install update when idle` waited for is let go of.
+        if !self.config.check_updates() || self.machine.is_some() {
+            self.update.when_idle = None;
             return;
         }
-        let Some(row) = self.update_rows().iter().find(|row| row.action == Action::InWindow).cloned() else { return };
+        let asked = self.update.when_idle.is_some();
+        if !self.config.install_updates && !asked {
+            return;
+        }
+        let Some(row) = self.update_rows().iter().find(|row| row.action == Action::InWindow).cloned() else {
+            self.update.when_idle = None;
+            return;
+        };
         let phase = self.update.inside_of(&row).map(|inside| inside.phase.clone());
         let whole = matches!(self.update.standing, Standing::Whole(_));
-        match auto_step(phase.as_ref(), whole, self.update.in_sight) {
+        // The step is told whether the window can be seen: where the person said to go when no agent is at work, it is taken to be out of sight at that moment.
+        let go = may_go(self.config.install_updates, self.update.in_sight, asked, self.any_agent_working(cx));
+        match auto_step(phase.as_ref(), whole, !go) {
             Auto::Wait => {}
             Auto::Begin => self.update_inside_begin(&row, cx),
             Auto::Leave => self.update_inside_leave(false, cx),
         }
+        // What was asked is done once the new build is on its way, and a step that stopped is the person's to press again: nothing looks any more.
+        if matches!(self.update.inside_of(&row).map(|inside| &inside.phase), Some(Phase::Leaving | Phase::Failed(_))) {
+            self.update.when_idle = None;
+        }
+    }
+
+    /// The key `Install update when idle` and the palette's line ask the same thing (`Command::InstallUpdateWhenIdle`).
+    pub(super) fn on_install_update_when_idle(&mut self, _: &InstallUpdateWhenIdle, _: &mut Window, cx: &mut Context<Self>) {
+        self.install_update_when_idle(cx);
+    }
+
+    /// Whether the palette offers `Install update when idle`: the window installs an update itself (`Action::InWindow`), has one that is not yet on its way and whose new build keeps the panes, and
+    /// the wait was not begun already.
+    pub(super) fn update_idle_offered(&self) -> bool {
+        if self.update.when_idle.is_some() {
+            return false;
+        }
+        self.update_rows().iter().find(|row| row.action == Action::InWindow).is_some_and(|row| {
+            !matches!(self.update.inside_of(row).map(|inside| &inside.phase), Some(Phase::Ready(Language::Another { .. }) | Phase::Leaving))
+        })
+    }
+
+    /// `Install update when idle` (b3538; Rex's `client.update.accept_when_idle`): the update that waits goes on by itself as soon as no agent of the window is at work, with the switch for the update
+    /// that goes by itself off, and whether the window can be seen or not. What a press of `Update` does comes first (the file is asked for, the zip is opened beside the build that runs) because
+    /// none of it ends a pane; the step that starts the new build waits for the end of the work, which the window looks for every few seconds. A line says what it will do, or why it will not.
+    pub(super) fn install_update_when_idle(&mut self, cx: &mut Context<Self>) {
+        let said = self.update_idle_begin(cx);
+        cx.emit(WorkspaceEvent::Tell(said.to_string()));
+    }
+
+    fn update_idle_begin(&mut self, cx: &mut Context<Self>) -> &'static str {
+        if !self.config.check_updates() {
+            return tr!("Updates are off");
+        }
+        if self.machine.is_some() {
+            return tr!("This window cannot install an update by itself");
+        }
+        let rows = self.update_rows();
+        let Some(row) = rows.iter().find(|row| row.action == Action::InWindow).cloned() else {
+            // Cursio's own row that opens a page instead is a build that cannot do it (a Mac, or a build that runs from no folder of the setup); no row of it is no update.
+            return if rows.iter().any(|row| row.action.agent().is_none()) {
+                tr!("This build cannot install an update by itself")
+            } else {
+                tr!("No update of Cursio is waiting")
+            };
+        };
+        match self.update.inside_of(&row).map(|inside| inside.phase.clone()) {
+            // The panes would end, which is never done by itself: the card that asks comes back.
+            Some(Phase::Ready(Language::Another { .. })) => {
+                self.update_inside_show();
+                cx.notify();
+                return tr!("This update ends the panes, so the card asks first");
+            }
+            Some(Phase::Leaving) => return tr!("The new build is starting"),
+            None | Some(Phase::Failed(_)) => self.update_inside_begin(&row, cx),
+            Some(Phase::File | Phase::Open | Phase::Check | Phase::Ready(Language::Same)) => {}
+        }
+        self.update_idle_watch(cx);
+        self.update_auto(cx);
+        match self.update.inside_of(&row).map(|inside| inside.phase.clone()) {
+            Some(Phase::Leaving) => tr!("No agent is at work, so the new build is starting"),
+            Some(Phase::Failed(_)) => {
+                self.update_inside_show();
+                cx.notify();
+                tr!("The update stopped; the card says why")
+            }
+            _ => tr!("The update installs once no agent is at work"),
+        }
+    }
+
+    /// Looks again every few seconds for the end of the work that `Install update when idle` waits for. `update_auto` lets go of this task when there is nothing more to wait for.
+    fn update_idle_watch(&mut self, cx: &mut Context<Self>) {
+        self.update.when_idle = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(IDLE_LOOK).await;
+                if this.update(cx, |this, cx| this.update_auto(cx)).is_err() {
+                    break;
+                }
+            }
+        }));
     }
 
     /// The window can be seen, or cannot (`update_sight`): what waited for it is looked at again.

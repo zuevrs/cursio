@@ -385,6 +385,9 @@ pub(super) struct Notice {
     pub(super) in_sight: bool,
     /// The look at the window's visibility that keeps `in_sight` true to the facts: made with the first frame, and let go of with the window.
     pub(super) sight: Option<gpui_kit::Subscription>,
+    /// The wait that `Install update when idle` began (`update_window.rs`, b3538): a look every few seconds for the moment that no agent of the window is at work, and the new build is
+    /// started then. Held for as long as the wait goes on, so that it is also the flag that says it does; let go of when the build is on its way, the update stopped or the look was turned off.
+    pub(super) when_idle: Option<Task<()>>,
 }
 
 impl Default for Notice {
@@ -415,6 +418,7 @@ impl Default for Notice {
             inside: None,
             in_sight: true,
             sight: None,
+            when_idle: None,
         }
     }
 }
@@ -493,6 +497,7 @@ impl Notice {
         self.fetching = None;
         self.fetch = None;
         self.inside = None;
+        self.when_idle = None;
         self.follows.clear();
         self.standing = update_check::download::Standing::Nothing;
         if self.keeps_file() {

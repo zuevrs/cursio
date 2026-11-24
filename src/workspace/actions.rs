@@ -133,6 +133,8 @@ impl Workspace {
             Command::GlanceAtBar => self.glance_at_the_bar(cx),
             // The heads of the panes come for a few seconds (`glance.rs`).
             Command::GlanceAtHeads => self.glance_at_the_heads(cx),
+            // The update that waits is installed once no agent of the window is at work (`update_window.rs`, b3538).
+            Command::InstallUpdateWhenIdle => self.install_update_when_idle(cx),
             Command::ToggleActivity => self.toggle_activity(cx),
             Command::ChangeInterfaceStyle => self.open_styles(window, cx),
             Command::Bigger => self.apply_font_size(self.font_size + FONT_STEP, cx),

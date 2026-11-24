@@ -211,6 +211,8 @@ actions!(
         GlanceAtBar,
         // The head of every pane of the tab in front is drawn whole for a few seconds (`palette::Command::GlanceAtHeads`, `workspace/glance.rs`). Its key is Option-Command-Shift-T.
         GlanceAtHeads,
+        // The update that waits is installed as soon as no agent of the window is at work (`palette::Command::InstallUpdateWhenIdle`, b3538; Rex's `client.update.accept_when_idle`). Its key is Option-Shift-Command-U (`keymap/table.rs`).
+        InstallUpdateWhenIdle,
     ]
 );
 

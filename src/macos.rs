@@ -402,6 +402,22 @@ pub fn show_about() {
     }
 }
 
+/// Hands an address to the system as GPUI's own `open_url` does (`NSURL URLWithString:`, then `NSWorkspace openURL:`) and says what the system answered: false for a string that is no URL and for one
+/// that no program took. GPUI's call answers nothing, so a press on a link that the system would not open was answered with nothing (b3397, `links::open_told`). The two are raw messages: the
+/// `NSURL` class is not among the features that this crate builds `objc2-foundation` with. A window that is drawn for a test or a picture never asks (`links::asks_the_system` says no and
+/// `links::open_told` goes the way of `open`), but the function is compiled and called there too, so that the builds that check the code see it and no `allow(dead_code)` is needed.
+pub fn open_address(address: &str) -> bool {
+    // `class!` and not a lookup by a C string: the name of an Apple class is no text of the window, and the lint of the words counts a lookup of that kind (`words_test`, b2608).
+    let url_class = objc2::class!(NSURL);
+    let string = NSString::from_str(address);
+    // SAFETY: `URLWithString:` is a class method of `NSURL` that takes an `NSString` and answers an `NSURL`, or nil for a string that is none.
+    let url: Option<Retained<AnyObject>> = unsafe { msg_send![url_class, URLWithString: &*string] };
+    let Some(url) = url else { return false };
+    // SAFETY: `openURL:` is a method of `NSWorkspace` that takes an `NSURL` and answers whether the system opened it.
+    let opened: Bool = unsafe { msg_send![&*NSWorkspace::sharedWorkspace(), openURL: &*url] };
+    opened.as_bool()
+}
+
 /// Gives the keyboard back to the program that had it before this app took
 /// it, if this app has it still: when the user went elsewhere on their own,
 /// there is nothing to give back.

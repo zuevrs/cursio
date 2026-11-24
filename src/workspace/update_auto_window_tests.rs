@@ -17,7 +17,7 @@ use std::time::Duration;
 
 const REPO: &str = "cursio-dev/cursio";
 const INSTALLED: &str = "0.1.0-alpha.1";
-const NEWEST: &str = "0.1.0-alpha.2";
+pub(super) const NEWEST: &str = "0.1.0-alpha.2";
 
 fn another() -> Phase {
     Phase::Ready(Language::Another { theirs: 99 })
@@ -25,7 +25,7 @@ fn another() -> Phase {
 
 /// A window that runs from the folders of an install, has been told that `NEWEST` is out and has the settings `config`, with the update at `phase` (none: not begun) and the file of the newest version
 /// `whole` or not. The folders and the file are the test's own, in a folder that is new and empty.
-fn open(cx: &mut TestAppContext, name: &str, config: &str, phase: Option<Phase>, whole: bool) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
+pub(super) fn open(cx: &mut TestAppContext, name: &str, config: &str, phase: Option<Phase>, whole: bool) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
     let dir = crate::testkit::scratch::fresh(&format!("update-auto-{name}"));
     let (file, root, zip) = (dir.join("update.json"), dir.join("Cursio"), dir.join("cursio-windows-x64.zip"));
     let config = Config::parse(config).expect("a config");
@@ -46,7 +46,7 @@ fn open(cx: &mut TestAppContext, name: &str, config: &str, phase: Option<Phase>,
     (guard, handle, view)
 }
 
-fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+pub(super) fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     let time = Duration::from_millis(600);
     cx.executor().advance_clock(time);
     crate::widgets::advance_clock(time);
@@ -54,7 +54,7 @@ fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
 }
 
-fn phase(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Option<Phase> {
+pub(super) fn phase(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Option<Phase> {
     cx.update(|cx| view.read(cx).update.inside.as_ref().map(|inside| inside.phase.clone()))
 }
 

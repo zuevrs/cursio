@@ -342,6 +342,8 @@ pub static ROWS: &[Row] = &[
     // The key is the Thread's: Copy mode has the same chord in the Terminal, and a pane is either one or the other, so the two are bound where they cannot both hold the keyboard (the
     // Workspace would make `edit::clashes` tell every person that the two keys clash); in a Terminal pane the palette's line does it.
     row("archive-session", "Archive session", Group::GoTo, || Box::new(ArchiveSession), &[at(CHAT, &["cmd-shift-e"])]),
+    // The update that waits is installed as soon as no agent of the window is at work (`workspace/update_window.rs`, b3538; Rex's `client.update.accept_when_idle` is the same chord).
+    row("install-update-when-idle", tr_const!("Install update when idle"), Group::App, || Box::new(InstallUpdateWhenIdle), &[at(WORKSPACE, &["alt-cmd-shift-u"])]),
 ];
 
 /// The contexts that keep Tab for themselves: the window root binds Tab and Shift-Tab to move the focus, and a terminal needs them as plain keys,
