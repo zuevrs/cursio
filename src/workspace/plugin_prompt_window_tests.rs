@@ -9,7 +9,7 @@ use crate::plugin_proto::prompt::{PickSpec, PromptAnswer, PromptItem, PromptSpec
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
-fn frames(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+pub(super) fn frames(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
@@ -22,7 +22,7 @@ fn git_tools() -> PluginSummary {
     PluginSummary { id: "git-tools".into(), name: "Git tools".into(), enabled: true, ..PluginSummary::default() }
 }
 
-fn line() -> PromptSpec {
+pub(super) fn line() -> PromptSpec {
     PromptSpec { title: "Branch name".into(), placeholder: "feature/".into(), value: "main".into(), timeout: 300, ..PromptSpec::default() }
 }
 
@@ -37,7 +37,7 @@ fn list(multiple: bool) -> PromptSpec {
 }
 
 /// The window is told a question by the server, as it hears the news: through `on_news`.
-fn told(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, prompt: u64, spec: PromptSpec) {
+pub(super) fn told(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, prompt: u64, spec: PromptSpec) {
     cx.update_window(handle, |_, window, cx| {
         workspace.update(cx, |ws, cx| ws.on_news(News::PluginPrompt { prompt, plugin: "git-tools".into(), spec }, window, cx))
     })
@@ -45,19 +45,19 @@ fn told(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Wor
     frames(cx, handle);
 }
 
-fn sent(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Vec<(u64, PromptAnswer)> {
+pub(super) fn sent(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Vec<(u64, PromptAnswer)> {
     cx.update(|cx| workspace.read(cx).plugin_state.prompts.sent.clone())
 }
 
-fn card(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Option<String> {
+pub(super) fn card(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Option<String> {
     cx.update(|cx| workspace.read(cx).palette.as_ref().map(|palette| palette.read(cx).describe(cx)))
 }
 
-fn shown(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Option<u64> {
+pub(super) fn shown(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Option<u64> {
     cx.update(|cx| workspace.read(cx).plugin_state.prompts.shown_number())
 }
 
-fn open_window(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
+pub(super) fn open_window(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
     let (guard, handle, workspace) = scene(cx, 1500.0, &[91, 92], None, None);
     cx.update(|cx| workspace.update(cx, |ws, cx| ws.set_plugins(vec![git_tools()], cx)));
     (guard, handle, workspace)

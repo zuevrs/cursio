@@ -227,6 +227,9 @@ pub use remote_url::{NoUrl, remote_url_of};
 /// Starting a repository in a folder that has none: only the `.git` folder is made, and a folder that has one is left as it is (b3402).
 #[cfg(all(test, feature = "gui"))]
 mod init_tests;
+/// A project that is a folder of a bigger repository: the names that `status` gives are the names that the calls that take paths read (b3921).
+#[cfg(test)]
+mod subfolder_tests;
 
 /// A commit's name: its hash, in full.
 pub type Oid = String;

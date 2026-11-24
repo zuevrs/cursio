@@ -5,8 +5,8 @@
 //! `Entries`, which the window answers (`workspace/key_commands.rs`), and the Keyboard page tells what is wrong with them (`problems`).
 //!
 //! A command is sent as the action of its own key, the way a press of that key sends it, to whatever has the keyboard at that moment. The first goes at once and
-//! each of the others goes two frames after the one before it (`send`), so that a command that moves the keyboard (the next pane, a new tab) has done it, and
-//! the window has drawn the place that it moved it to, when the next one asks where the keyboard is. A command that has nothing to do where it is (a copy with
+//! each of the others goes when the place that has the keyboard says that it is ready for it (`Ready`), and never sooner than two frames after the one before it (`send`), so that a
+//! command that moves the keyboard (the next pane, a new tab) has done it, and the window has drawn the place that it moved it to, when the next one asks where the keyboard is. A command that has nothing to do where it is (a copy with
 //! nothing selected) does nothing, as its key would, and the rest still run. The commands of an entry are the commands of the table and nothing else: no program (that is `[[key_run]]`), no key mode.
 
 use super::bindings::bind;
@@ -18,6 +18,7 @@ use crate::actions::RunKeyCommands;
 use crate::config::KeysConfig;
 use crate::config::key_commands::KeyCommand;
 use gpui_kit::{Action, App, KeyBinding, NoAction, Window};
+use std::rc::Rc;
 
 /// The context that the keys of these entries live in: the whole window, as most commands do. And the one that they are quiet in. They are names of contexts and never read
 /// as words, so they are spelled with `stringify!`, which is no text of a window (see `table::CHAT`).
@@ -110,17 +111,26 @@ pub fn bindings(keys: &KeysConfig, cx: &App) -> Vec<KeyBinding> {
     all
 }
 
-/// Sends the commands of an entry one after another, in the order of the file.
-pub fn run(entry: &Entry, window: &mut Window, cx: &mut App) {
-    send(entry.rows().map(|row| (row.make)()).collect(), window, cx);
+/// Whether the place that has the keyboard is ready for the next command, as the window that sends them says it (`Workspace::keyboard_pane_is_up`: a pane that was just made is not, until the
+/// server has been asked to start its program). It is asked in each frame that the next command waits, and the first frame that finds it so lets the command go. A window that has nothing to wait for says yes.
+pub type Ready = Rc<dyn Fn(&Window, &mut App) -> bool>;
+
+/// The most frames that a command waits for the place to be ready (some five seconds of a display of 60 hertz, more than the pane takes to come back from a resume): a pane whose program is held back, or
+/// that never says it is ready, does not hold the rest of the keys for ever, and the commands go on, two frames apart, as they would where nothing says anything.
+pub(crate) const WAIT_FRAMES: usize = 300;
+
+/// Sends the commands of an entry one after another, in the order of the file, each when the place that has the keyboard is `ready` for it.
+pub fn run(entry: &Entry, ready: Ready, window: &mut Window, cx: &mut App) {
+    send(entry.rows().map(|row| (row.make)()).collect(), ready, window, cx);
 }
 
-/// Sends the actions one after another, in the window of `window`: the first now, and each of the others two frames after the one before it. An action goes to what
+/// Sends the actions one after another, in the window of `window`: the first now, and each of the others when the one before it has been drawn and the place that has the keyboard is `ready`. An action goes to what
 /// has the keyboard when it is sent, and `Window::dispatch_action` takes that place when it is called and delivers a moment later, looking for it in the last frame that
 /// was DRAWN: a place that the one before made (a pane that was just split off, the tab that was just put in front) is not in that frame yet, and an action for a place
 /// that is not in it goes to the root of the window, which none of the handlers of the commands is under, and is lost. The frame after the call draws what the
-/// first action changed, and the one after that is the first whose start finds it drawn.
-pub fn send(actions: Vec<Box<dyn Action>>, window: &mut Window, cx: &mut App) {
+/// first action changed, and the one after that is the first whose start finds it drawn. A pane that was just made is laid out, told its size and asked to start its program some frames after that, and
+/// a count of frames cannot say when: from the second frame on the next action waits until the place says that it is ready (`go_on`), at the most `WAIT_FRAMES`.
+pub fn send(actions: Vec<Box<dyn Action>>, ready: Ready, window: &mut Window, cx: &mut App) {
     let mut actions = actions.into_iter();
     let Some(first) = actions.next() else { return };
     window.dispatch_action(first, cx);
@@ -128,7 +138,17 @@ pub fn send(actions: Vec<Box<dyn Action>>, window: &mut Window, cx: &mut App) {
     if rest.is_empty() {
         return;
     }
-    window.on_next_frame(move |window, _| window.on_next_frame(move |window, cx| send(rest, window, cx)));
+    window.on_next_frame(move |window, _| window.on_next_frame(move |window, cx| go_on(rest, ready, WAIT_FRAMES, window, cx)));
+}
+
+/// A frame in which the next action may go: it goes when the place that has the keyboard is ready, or when the frames that it may wait are used up; else one more frame is asked for, and the
+/// same is asked of it again.
+fn go_on(rest: Vec<Box<dyn Action>>, ready: Ready, frames_left: usize, window: &mut Window, cx: &mut App) {
+    if frames_left > 0 && !ready(window, cx) {
+        window.on_next_frame(move |window, cx| go_on(rest, ready, frames_left - 1, window, cx));
+        return;
+    }
+    send(rest, ready, window, cx);
 }
 
 /// How an entry is called in the lines of `problems`: its name, else its commands.

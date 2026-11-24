@@ -1644,6 +1644,16 @@ impl Workspace {
             ship.message = Some(message);
             ship._typing = Some(typing);
         }
+        // The list of branches is drawn in the foot, and the panel of a folder that is no repository has none (`ship_foot_is_missing`): a list that was opened before the window knew that stands
+        // unseen, with the keyboard in a field that is not drawn, where Escape is not heard. It is put away, and the keyboard goes back to the pane if the field had it.
+        if self.ship_foot_is_missing()
+            && let Some(menu) = self.files.card.ship.branch_menu.take()
+        {
+            if menu.query.read(cx).focus.is_focused(window) {
+                self.focus_current(window, cx);
+            }
+            cx.notify();
+        }
         // A question that Escape answers is dropped when the keyboard went elsewhere: a click on something else is "no".
         let ship = &mut self.files.card.ship;
         // And when it has waited longer than it is kept: the same click asks again.
@@ -2289,11 +2299,20 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Whether the Changes panel says in one sentence that the folder has no repository, or that there is no git, and so draws no foot (`card_changes`): the list of branches is drawn in the foot.
+    pub(super) fn ship_foot_is_missing(&self) -> bool {
+        matches!(self.files.card.ship.trouble, Some(gitops::Error::NotARepo | gitops::Error::NoGit))
+    }
+
     /// Option-Command-. (`OpenBranchPicker`) and the palette's row: the Changes panel is shown and the list of branches opens in it, with the keyboard in the field that finds one,
     /// from wherever the keyboard was. Where the list is open already the keyboard comes back to its field, and the key does not put it away (Escape does). A window with no
-    /// project to show has no list to open.
+    /// project to show has no list to open, and nor has a folder that is no repository.
     pub(super) fn open_branch_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.card_open(super::card::View::Changes, window, cx);
+        // A folder that git does not keep has no foot to draw the list in: the panel is shown, and says why there is no list. One that opened before this was known is put away by `ship_keep`.
+        if self.ship_foot_is_missing() {
+            return;
+        }
         if let Some(menu) = self.files.card.ship.branch_menu.as_ref() {
             let keys = menu.query.read(cx).focus.clone();
             window.focus(&keys, cx);

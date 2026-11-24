@@ -76,11 +76,11 @@ impl Asks {
     }
 }
 
-/// The most columns and rows that a pane is made, or asked, to have: what a window holds a snapshot to (`session::MOST_COLS`, `MOST_ROWS`) and more than any screen
-/// shows. A grid is held whole, a size of 65,535 by 65,535 would ask a hundred gigabytes of the one server that every pane is in, and a window that cannot tell
-/// the size of its own cell says no less.
-pub(super) const MOST_COLS: u16 = 2000;
-pub(super) const MOST_ROWS: u16 = 1000;
+/// The most columns and rows that a pane is made, or asked, to have: more than any screen shows (an 8K display of the smallest letters is some 1,500 by 450). A grid is held
+/// whole, a size of 65,535 by 65,535 would ask a hundred gigabytes of the one server that every pane is in, and a window that cannot tell the size of its own cell says no less.
+/// The window holds a snapshot that it is shown to the same two numbers (`Sink::restore`), which it reads from here: they are written once.
+pub(crate) const MOST_COLS: u16 = 2000;
+pub(crate) const MOST_ROWS: u16 = 1000;
 
 /// A size as `resize` takes it: never fewer than two columns and one row, and never more than `MOST_COLS` and `MOST_ROWS`.
 pub(super) fn clamped(size: Size) -> Size {

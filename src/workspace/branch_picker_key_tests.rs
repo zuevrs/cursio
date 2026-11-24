@@ -12,7 +12,7 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::time::Duration;
 
-type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
+pub(super) type Opened = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
 fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     let time = Duration::from_millis(600);
@@ -31,7 +31,7 @@ fn repository(root: &Path) {
 }
 
 /// A window with one tab of one stand-in pane that has the keyboard, and the tree of `root` in the Files panel when there is a root; the keys are the app's own.
-fn open(cx: &mut TestAppContext, root: Option<&Path>) -> Opened {
+pub(super) fn open(cx: &mut TestAppContext, root: Option<&Path>) -> Opened {
     let root = root.map(Path::to_path_buf);
     let (guard, handle, view) = window(cx, move |window, cx| {
         crate::app::bind_keys(cx);
@@ -49,13 +49,13 @@ fn open(cx: &mut TestAppContext, root: Option<&Path>) -> Opened {
     (guard, handle, view)
 }
 
-fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
+pub(super) fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
     cx.simulate_keystrokes(handle, keys);
     settle(cx, handle);
 }
 
 /// Whether the list is open, and whether the keyboard is in the field that finds a branch.
-fn picker(cx: &mut TestAppContext, opened: &Opened) -> (bool, bool) {
+pub(super) fn picker(cx: &mut TestAppContext, opened: &Opened) -> (bool, bool) {
     let (_, handle, view) = opened;
     cx.update_window(*handle, |_, window, cx| {
         let ws = view.read(cx);

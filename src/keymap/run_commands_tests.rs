@@ -151,12 +151,17 @@ fn the_pages_list_of_what_is_wrong_with_the_keys_has_the_lines_of_the_entries() 
 }
 
 mod one_after_another {
-    use super::super::run_commands::send;
+    use super::super::run_commands::{Ready, send};
     use gpui_kit::{AnyWindowHandle, AppContext as _, Context, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _, TestAppContext, Window, actions, div, px};
     use std::cell::RefCell;
     use std::rc::Rc;
 
     actions!(run_commands_tests, [Hand, Mark, Nobody]);
+
+    /// A place that is ready at every frame: what is sent here goes as soon as the frames that it needs to be drawn have been (the places that say they are not ready are in `run_commands_late_pane_tests`).
+    fn ready() -> Ready {
+        Rc::new(|_, _| true)
+    }
 
     /// Two places that can hold the keyboard, side by side, and a list of which of them heard `Mark`. The first gives the keyboard to the second when it hears
     /// `Hand`, as the next pane's key does, and makes it first if it was not there: a split makes a pane in the same way.
@@ -234,7 +239,7 @@ mod one_after_another {
     #[gpui_kit::test]
     fn the_second_command_goes_to_what_has_the_keyboard_once_the_first_has_been_handled(cx: &mut TestAppContext) {
         let (_guard, handle, heard) = open(cx, true);
-        cx.update_window(handle, |_, window, cx| send(vec![Box::new(Hand), Box::new(Mark)], window, cx)).expect("the window is open");
+        cx.update_window(handle, |_, window, cx| send(vec![Box::new(Hand), Box::new(Mark)], ready(), window, cx)).expect("the window is open");
         cx.run_until_parked();
         assert!(heard.borrow().is_empty(), "the first command went and the second waits for the frames after it");
         frame(cx, handle);
@@ -246,7 +251,7 @@ mod one_after_another {
     #[gpui_kit::test]
     fn a_place_that_the_first_command_makes_is_drawn_before_the_second_asks_for_the_keyboard(cx: &mut TestAppContext) {
         let (_guard, handle, heard) = open(cx, false);
-        cx.update_window(handle, |_, window, cx| send(vec![Box::new(Hand), Box::new(Mark)], window, cx)).expect("the window is open");
+        cx.update_window(handle, |_, window, cx| send(vec![Box::new(Hand), Box::new(Mark)], ready(), window, cx)).expect("the window is open");
         cx.run_until_parked();
         frame(cx, handle);
         frame(cx, handle);
@@ -256,17 +261,17 @@ mod one_after_another {
     #[gpui_kit::test]
     fn a_command_that_nothing_hears_does_nothing_and_the_next_still_goes_and_one_alone_is_sent_as_it_is(cx: &mut TestAppContext) {
         let (_guard, handle, heard) = open(cx, true);
-        cx.update_window(handle, |_, window, cx| send(vec![Box::new(Nobody), Box::new(Mark), Box::new(Nobody), Box::new(Mark)], window, cx)).expect("the window is open");
+        cx.update_window(handle, |_, window, cx| send(vec![Box::new(Nobody), Box::new(Mark), Box::new(Nobody), Box::new(Mark)], ready(), window, cx)).expect("the window is open");
         cx.run_until_parked();
         for _ in 0..6 {
             frame(cx, handle);
         }
         assert_eq!(*heard.borrow(), ["first", "first"], "a command with nothing to do where it is does nothing, as its key would, and the rest still run");
         heard.borrow_mut().clear();
-        cx.update_window(handle, |_, window, cx| send(vec![Box::new(Mark)], window, cx)).expect("the window is open");
+        cx.update_window(handle, |_, window, cx| send(vec![Box::new(Mark)], ready(), window, cx)).expect("the window is open");
         cx.run_until_parked();
         assert_eq!(*heard.borrow(), ["first"], "one alone goes at once, with no frame");
-        cx.update_window(handle, |_, window, cx| send(Vec::new(), window, cx)).expect("the window is open");
+        cx.update_window(handle, |_, window, cx| send(Vec::new(), ready(), window, cx)).expect("the window is open");
         cx.run_until_parked();
         frame(cx, handle);
         assert_eq!(heard.borrow().len(), 1, "no command is no press");

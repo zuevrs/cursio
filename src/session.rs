@@ -15,6 +15,7 @@
 
 use crate::chat;
 use crate::osc::{self, Heard, Notice, Scanner};
+use crate::server::sizes::{MOST_COLS, MOST_ROWS};
 use crate::theme::TermPalette;
 use crate::wire::{self, Elsewhere, Outgoing, PaneInfo, PaneStatus, Reply, Request, Spawn};
 use alacritty_terminal::event::{Event as PtyEvent, EventListener};
@@ -504,11 +505,6 @@ impl Sink {
         }
     }
 }
-
-/// The most columns and rows that a snapshot may say that a pane has (`Sink::restore`): more than any window shows, an 8K display of the
-/// smallest letters is some 1,500 by 450.
-const MOST_COLS: u16 = 2000;
-const MOST_ROWS: u16 = 1000;
 
 /// The most of a frame that is parsed with the screen held at once (`Sink::feed`). What a program prints comes in pieces of about this size or
 /// smaller, so it is parsed as it was; a frame of megabytes (a snapshot of a very long history, a far end that means harm) is not one stop

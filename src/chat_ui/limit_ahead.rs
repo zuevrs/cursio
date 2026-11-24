@@ -17,6 +17,7 @@
 
 use super::*;
 use crate::chat_states::{self, Action, LimitKind, continue_with};
+use crate::controls::limits_card::seconds_of;
 use crate::limits::{self, Said};
 
 /// What the strip is called to a script and to the tests; its button is `NAME-continue`.
@@ -24,24 +25,6 @@ pub(super) const NAME: &str = "chat-limit-ahead";
 
 /// What the button is called.
 pub(super) const CONTINUE: &str = "chat-limit-ahead-continue";
-
-/// How many seconds a length of time stands for as `elapsed::span_fine` writes it: `3d 4h`, `2h 10m`, `35m`, `42s`. A piece that is not one of these counts for nothing.
-fn seconds_of(span: &str) -> u64 {
-    span.split_whitespace()
-        .filter_map(|piece| {
-            let unit = piece.chars().last()?;
-            let number: u64 = piece[..piece.len() - unit.len_utf8()].parse().ok()?;
-            let each = match unit {
-                'd' => 86_400,
-                'h' => 3_600,
-                'm' => 60,
-                's' => 1,
-                _ => return None,
-            };
-            Some(number * each)
-        })
-        .sum()
-}
 
 /// How long until the plan has room again: of the windows that are full, the one that resets last, as the failure line writes a wait. None where no window is full.
 pub(super) fn wait_of(said: &Said) -> Option<String> {

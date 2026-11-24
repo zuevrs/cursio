@@ -1501,6 +1501,12 @@ mod pane_card;
 mod pane_card_tests;
 // A tab's title in a burst of changes (b3334).
 mod title_hold;
+// The key that opens the list of branches in a folder that is no repository: the panel is shown, no list is opened and the keyboard stays where it was (b3868).
+#[cfg(all(test, feature = "offscreen"))]
+mod branch_picker_nowhere_tests;
+// A card whose question the server ended while the window was cut off goes at the next look at the server, with no answer sent (b3897).
+#[cfg(all(test, feature = "offscreen"))]
+mod plugin_prompt_look_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

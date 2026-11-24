@@ -827,6 +827,8 @@ mod balance_tests;
 #[cfg(test)]
 #[path = "layout_placed_tests.rs"]
 mod placed_tests;
+
+#[cfg(test)]
 #[path = "layout_junction_tests.rs"]
 mod junction_tests;
 

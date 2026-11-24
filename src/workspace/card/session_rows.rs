@@ -3201,3 +3201,7 @@ mod pane_project_reads_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_marks_home_tests.rs"]
 mod session_marks_home_tests;
+// The head of the group of a project in the Sessions says the name and the logo that the file gives the project (b3901).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_group_name_tests.rs"]
+mod session_group_name_tests;

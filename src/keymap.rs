@@ -109,3 +109,6 @@ mod clash_reads_tests;
 // The keys of the recently used tabs (b3647, b3648) and of Go to recent tab (b3540): places for a key and a chord that a person gives, and the chord that is taken for the one that was free.
 #[cfg(all(test, feature = "offscreen"))]
 mod recent_keys_tests;
+// A key that runs several commands waits for the pane that has the keyboard to be ready before the next one goes (b3790).
+#[cfg(all(test, feature = "offscreen"))]
+mod run_commands_late_pane_tests;
