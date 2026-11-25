@@ -3,6 +3,8 @@
 //! tab). The geometry and the box are `mark::stack`; the paint of a card is `widgets::stack_card`; this file is what a press on the stack does and the one dot of
 //! how the tab stands, which sits at the corner of the front card (the pane that most wants a look, `Status::most_pressing`, as the single tile had it).
 //!
+//! When another pane takes the front of the stack the new card fades in where it stands (`swap_in`, b3326, his A1065a: Rex Beta's stack does the same): nothing travels, as A669 asked.
+//!
 //! A card in front is pressed where it is (`tab-disc-IX-0`: it brings that pane to the keyboard, a right press marks it). A card behind shows a strip of `peek`
 //! points at the right of the card before it, and that strip is its press (`tab-disc-IX-N`, N the card's place from the front): it takes only the part of the
 //! card that is seen, so that no two presses lie over each other and no tooltip has to be chosen between.
@@ -19,6 +21,21 @@ const _: () = assert!(DOORS >= stack::WIDEST as u64);
 /// look in the strip, the vertical list and the overview alike (b992); the caller gives it its probe name.
 pub(super) fn more_label(words: String, theme: Theme) -> gpui_kit::Div {
     div().flex_none().text_size(px(10.5)).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(theme.text_faint).child(SharedString::from(words))
+}
+
+/// How long a card that takes the front of a stack fades in over, and how clear it is when it begins: it is never gone, so that a stack that changes its front is not a tab that blinks.
+const SWAP_IN: std::time::Duration = std::time::Duration::from_millis(150);
+const SWAP_FROM: f32 = 0.3;
+
+/// The card in front of the stack of tab `tab_id`, which is `pane`'s: it is the card as it stands, and when another pane has taken the front (`swaps` is how many times, from
+/// `Bounces::front_swaps`: none for the card that the stack was first drawn with, so that a window that comes up or a tab that is opened does not fade) it is a card with an id of its own,
+/// which fades in over `SWAP_IN` where it stands (b3326). The card does not travel and the others do not swing past it (`build201_tabs_calm` t3, A669). Where motion is not wanted it is the card as it is.
+fn swap_in(tab_id: u64, pane: PaneId, swaps: u32, tile: gpui_kit::Div) -> gpui_kit::AnyElement {
+    if swaps == 0 {
+        return tile.into_any_element();
+    }
+    let key = tab_id.wrapping_shl(40) | (u64::from(pane) << 8) | u64::from(swaps & 0xff);
+    widgets::eased(widgets::moves(), tile, ("tab-front", key), SWAP_IN, |tile: gpui_kit::Div, done| tile.opacity(SWAP_FROM + (1.0 - SWAP_FROM) * done))
 }
 
 impl Workspace {
@@ -107,13 +124,13 @@ impl Workspace {
             .into_any_element()
         };
         // The cards stand in the order the keyboard gives them on the frame after it moved: they do not swing past each other (`build201_tabs_calm` t3, A669, who did not
-        // like what moved when the keyboard went to another pane of the tab). A tab behind that hops (`tab_bounce`) is the one move left, and it is made for another tab.
+        // like what moved when the keyboard went to another pane of the tab). A tab behind that beats (`tab_bounce`) is the one move left, and it is made for another tab.
         let cards = stack::stack(shape, panes, |slot| match badges.get(slot.depth) {
             Some(badge) if slot.depth == 0 => {
                 let tile = tab_pulse::tile_at(slot.place, badge.tint, badge.face.clone(), status, theme, ("tab-mark", tab_id), ix, colours[0], in_front)
                     .when_some(number, |tile, number| tile.child(tab_numbers::chip(ix, number, press, theme)))
                     .when_some(ring_at(0), |tile, ring| tile.child(ring));
-                front_door(slot.place, badge, tile.into_any_element())
+                front_door(slot.place, badge, swap_in(tab_id, badge.pane, self.sidebar.bounces.front_swaps(tab_id, badge.pane), tile))
             }
             // A card behind is only the picture of its pane: the strip at its right is what is pressed (below).
             Some(badge) => widgets::brand_card_in(slot.place, badge.tint, badge.face.clone(), None, colours[slot.depth], theme)

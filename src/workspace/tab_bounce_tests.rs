@@ -1,10 +1,10 @@
-//! The hop of a tab's icon (`tab_bounce`, `build117` t7), in a window: off until asked for, a tab behind hops once when its agent ends its turn or
-//! asks and settles in 0.3 s, the tab in front and a window the person is not in never hop, a tab is let alone for ten seconds, ten tabs at once,
-//! a tab that closes in the middle of its hop. The arc and the rules as numbers are `tab_bounce.rs`. A window of GPUI's test platform with stand-in
-//! panes whose agents are set as the server tells them.
+//! The beat of a tab's icon (`tab_bounce`, `build117` t7; b3326, his A1065a), in a window: off until asked for, a tab behind hops when its agent ends its turn or asks, and hops again
+//! every three seconds while it asks (a failed turn does not hop), the tab in front and a window the person is not in never hop, a tab that is looked at or answered stops, ten tabs at once, a tab that closes in
+//! the middle of its beat. The arc and the rules as numbers are `tab_bounce.rs`. A window of GPUI's test platform with stand-in panes whose agents are set as the server tells them.
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::{spots, window};
+use super::tab_bounce::{ATTENTION, REPEAT, rise};
 use super::*;
 use crate::config::TabsLayout;
 use crate::wire::{AgentState, PaneStatus};
@@ -120,8 +120,16 @@ fn lift_of(cx: &mut TestAppContext, scene: &Scene, ix: usize) -> f32 {
     })
 }
 
-fn tab_id(cx: &mut TestAppContext, scene: &Scene, ix: usize) -> u64 {
-    cx.update(|cx| scene.view.read(cx).tabs[ix].id)
+fn busy(cx: &mut TestAppContext, scene: &Scene) -> bool {
+    cx.update(|cx| scene.view.read(cx).sidebar.bounces.busy(crate::widgets::clock_elapsed()))
+}
+
+fn asking(cx: &mut TestAppContext, scene: &Scene) -> bool {
+    cx.update(|cx| scene.view.read(cx).sidebar.bounces.any())
+}
+
+fn go_to(cx: &mut TestAppContext, scene: &Scene, ix: usize) {
+    cx.update_window(scene.handle, |_, window, cx| scene.view.update(cx, |ws, cx| ws.select_tab_at(ix, window, cx))).expect("the window is open");
 }
 
 #[gpui_kit::test]
@@ -136,32 +144,38 @@ fn the_switch_is_off_to_begin_with_and_with_it_off_no_icon_hops(cx: &mut TestApp
 }
 
 #[gpui_kit::test]
-fn a_tab_behind_hops_once_when_its_agent_finishes_and_settles_in_three_tenths_of_a_second(cx: &mut TestAppContext) {
+fn a_tab_behind_hops_when_its_agent_finishes_settles_and_hops_again_three_seconds_after(cx: &mut TestAppContext) {
     let scene = open(cx, true, 3, TabsLayout::Horizontal);
     let rest: Vec<f32> = (0..3).map(|ix| top(cx, &scene, ix)).collect();
     finishes(cx, &scene, FIRST + 1);
     pass(cx, &scene, 150);
     let up = rest[1] - top(cx, &scene, 1);
-    assert!((up - 3.0).abs() <= 0.3, "at the top of the hop the icon is 3 points up: {up}");
+    assert!((up - rise(Duration::from_millis(150))).abs() <= 0.3, "the strip draws the icon where the beat says it is: {up} up, the beat says {}", rise(Duration::from_millis(150)));
+    assert!(up > 1.0, "the icon is up: {up}");
     assert_eq!((top(cx, &scene, 0), top(cx, &scene, 2)), (rest[0], rest[2]), "the other tabs stay where they are");
-    pass(cx, &scene, 150);
-    assert_eq!(top(cx, &scene, 1), rest[1], "settled at 0.3 s");
-    pass(cx, &scene, 600);
-    assert_eq!(top(cx, &scene, 1), rest[1], "and it stays settled: one hop");
+    pass(cx, &scene, ATTENTION.as_millis() as u64);
+    assert_eq!(top(cx, &scene, 1), rest[1], "settled when the beat is over");
+    pass(cx, &scene, 1_000);
+    assert_eq!(top(cx, &scene, 1), rest[1], "and still between two beats");
+    // The first beat began about 0.75 s ago (the 600 ms of `open` came before it): REPEAT after it began is the second.
+    pass(cx, &scene, REPEAT.as_millis() as u64 - 1_000 - ATTENTION.as_millis() as u64 + 100);
+    assert!(rest[1] - top(cx, &scene, 1) > 0.5, "it hops again after three seconds: {}", rest[1] - top(cx, &scene, 1));
+    pass(cx, &scene, REPEAT.as_millis() as u64);
+    assert!(lift_of(cx, &scene, 1) > 0.0, "and a third time: it goes on while the tab asks");
 }
 
 #[gpui_kit::test]
-fn a_tab_behind_hops_when_its_agent_asks_and_not_when_it_goes_on_working_or_fails(cx: &mut TestAppContext) {
+fn a_tab_behind_hops_when_its_agent_asks_and_not_when_it_fails_or_goes_on_working(cx: &mut TestAppContext) {
     let scene = open(cx, true, 4, TabsLayout::Horizontal);
     let rest = top(cx, &scene, 1);
     says(cx, &scene, FIRST + 1, AgentState::Done, AgentState::Working);
     says(cx, &scene, FIRST + 2, AgentState::Working, AgentState::Error);
     pass(cx, &scene, 150);
     assert_eq!(top(cx, &scene, 1), rest, "going on with the work is no hop");
-    assert_eq!(lift_of(cx, &scene, 2), 0.0, "a failed turn does not hop (listed for the owner)");
+    assert_eq!(lift_of(cx, &scene, 2), 0.0, "a failed turn does not hop");
     says(cx, &scene, FIRST + 3, AgentState::Working, AgentState::Waiting);
     pass(cx, &scene, 150);
-    assert!(lift_of(cx, &scene, 3) > 2.5, "an ask hops: {}", lift_of(cx, &scene, 3));
+    assert!(lift_of(cx, &scene, 3) > 1.0, "an ask hops: {}", lift_of(cx, &scene, 3));
 }
 
 #[gpui_kit::test]
@@ -175,22 +189,32 @@ fn the_tab_in_front_never_hops(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_tab_is_let_alone_for_ten_seconds_by_the_tab_and_hops_again_after(cx: &mut TestAppContext) {
+fn a_tab_stops_hopping_once_it_is_looked_at(cx: &mut TestAppContext) {
     let scene = open(cx, true, 3, TabsLayout::Horizontal);
-    let (one, two) = (tab_id(cx, &scene, 1), tab_id(cx, &scene, 2));
-    finishes(cx, &scene, FIRST + 1);
-    pass(cx, &scene, 1_000);
     finishes(cx, &scene, FIRST + 1);
     pass(cx, &scene, 150);
-    assert_eq!(lift_of(cx, &scene, 1), 0.0, "asking again a second later does not hop again");
-    finishes(cx, &scene, FIRST + 2);
-    pass(cx, &scene, 1);
-    assert!(lift_of(cx, &scene, 2) > 0.0, "another tab is not held back by the first");
-    pass(cx, &scene, 9_500);
-    finishes(cx, &scene, FIRST + 1);
+    assert!(lift_of(cx, &scene, 1) > 1.0, "it hops while nobody looks");
+    go_to(cx, &scene, 1);
+    pass(cx, &scene, 10);
+    assert_eq!(lift_of(cx, &scene, 1), 0.0, "the tab in front does not hop");
+    go_to(cx, &scene, 0);
+    pass(cx, &scene, ATTENTION.as_millis() as u64);
+    pass(cx, &scene, REPEAT.as_millis() as u64);
+    assert_eq!(lift_of(cx, &scene, 1), 0.0, "it was looked at: no beat three seconds after, when it is behind again");
+    assert!(!asking(cx, &scene), "and the window keeps nothing of it");
+}
+
+#[gpui_kit::test]
+fn a_tab_that_is_answered_hops_no_more(cx: &mut TestAppContext) {
+    let scene = open(cx, true, 3, TabsLayout::Horizontal);
+    says(cx, &scene, FIRST + 2, AgentState::Working, AgentState::Waiting);
     pass(cx, &scene, 150);
-    assert!(lift_of(cx, &scene, 1) > 2.5, "ten seconds after the first it hops again: {}", lift_of(cx, &scene, 1));
-    assert_ne!(one, two);
+    assert!(lift_of(cx, &scene, 2) > 1.0, "an ask hops");
+    // The person answers in the pane without going to the tab: the agent works again.
+    says(cx, &scene, FIRST + 2, AgentState::Waiting, AgentState::Working);
+    pass(cx, &scene, ATTENTION.as_millis() as u64);
+    pass(cx, &scene, REPEAT.as_millis() as u64);
+    assert_eq!(lift_of(cx, &scene, 2), 0.0, "it asks nothing now, so the next beat does not come");
 }
 
 #[gpui_kit::test]
@@ -201,8 +225,7 @@ fn a_window_the_person_is_not_in_does_not_hop_and_does_not_hop_late(cx: &mut Tes
     crate::notify::pretend_active(Some(true));
     pass(cx, &scene, 150);
     assert_eq!(lift_of(cx, &scene, 1), 0.0, "nobody saw it: no hop when they come back");
-    let busy = cx.update(|cx| scene.view.read(cx).sidebar.bounces.busy(crate::widgets::clock_elapsed()));
-    assert!(!busy, "and no frames are asked for");
+    assert!(!busy(cx, &scene), "and no frames are asked for");
 }
 
 #[gpui_kit::test]
@@ -213,13 +236,12 @@ fn ten_tabs_that_finish_at_once_all_hop_and_the_frames_stop_when_they_settle(cx:
     }
     pass(cx, &scene, 150);
     for ix in 1..11 {
-        assert!(lift_of(cx, &scene, ix) > 2.5, "tab {ix} is up: {}", lift_of(cx, &scene, ix));
+        assert!(lift_of(cx, &scene, ix) > 1.0, "tab {ix} is up: {}", lift_of(cx, &scene, ix));
     }
     assert_eq!(lift_of(cx, &scene, 0), 0.0);
-    let busy = |cx: &mut TestAppContext| cx.update(|cx| scene.view.read(cx).sidebar.bounces.busy(crate::widgets::clock_elapsed()));
-    assert!(busy(cx), "frames are asked for while they hop");
-    pass(cx, &scene, 200);
-    assert!(!busy(cx), "and not after");
+    assert!(busy(cx, &scene), "frames are asked for while they hop");
+    pass(cx, &scene, ATTENTION.as_millis() as u64);
+    assert!(!busy(cx, &scene), "and not between two beats");
 }
 
 #[gpui_kit::test]
@@ -235,9 +257,9 @@ fn a_tab_that_closes_while_it_hops_leaves_nothing_behind(cx: &mut TestAppContext
     });
     pass(cx, &scene, 100);
     assert_eq!((lift_of(cx, &scene, 0), lift_of(cx, &scene, 1)), (0.0, 0.0), "the two tabs that are left stand still");
-    pass(cx, &scene, 300);
-    let busy = cx.update(|cx| scene.view.read(cx).sidebar.bounces.busy(crate::widgets::clock_elapsed()));
-    assert!(!busy, "and the hop that was in the air has ended with its tab");
+    pass(cx, &scene, ATTENTION.as_millis() as u64);
+    assert!(!busy(cx, &scene), "and the beat that was in the air has ended with its tab");
+    assert!(!asking(cx, &scene), "which is forgotten after it");
 }
 
 #[gpui_kit::test]
@@ -246,10 +268,10 @@ fn the_list_at_the_side_hops_the_icon_of_its_row_too_and_draws_with_no_strip(cx:
     assert!(spots(cx, scene.handle, "tab-strip").is_empty(), "the vertical layout has no strip");
     finishes(cx, &scene, FIRST + 2);
     pass(cx, &scene, 150);
-    assert!(lift_of(cx, &scene, 2) > 2.5, "the tab's hop is the same in the list: {}", lift_of(cx, &scene, 2));
+    assert!(lift_of(cx, &scene, 2) > 1.0, "the tab's hop is the same in the list: {}", lift_of(cx, &scene, 2));
     assert_eq!(spots(cx, scene.handle, "side-tab-").len(), 3, "three rows are drawn while it hops");
-    pass(cx, &scene, 300);
-    assert_eq!(lift_of(cx, &scene, 2), 0.0);
+    pass(cx, &scene, ATTENTION.as_millis() as u64);
+    assert_eq!(lift_of(cx, &scene, 2), 0.0, "settled between two beats");
 }
 
 #[gpui_kit::test]
@@ -267,4 +289,6 @@ fn turning_the_switch_off_in_the_middle_of_a_hop_ends_it_at_once(cx: &mut TestAp
     });
     pass(cx, &scene, 10);
     assert_eq!(top(cx, &scene, 1), rest, "no icon is left up");
+    pass(cx, &scene, REPEAT.as_millis() as u64);
+    assert_eq!(top(cx, &scene, 1), rest, "and none comes back three seconds after");
 }

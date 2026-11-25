@@ -289,7 +289,7 @@ fn the_switch_for_the_hop_is_off_to_begin_with_stands_after_the_numbers_and_a_pr
     let (numbers, bounce) = (titles.iter().position(|title| *title == "Tab numbers"), titles.iter().position(|title| *title == "Tab icon bounce"));
     assert!(numbers.is_some() && bounce.is_some() && numbers < bounce, "the hop's row follows the numbers': {titles:?}");
     let detail = rows.iter().find(|(title, _)| *title == "Tab icon bounce").and_then(|(_, detail)| detail.clone()).expect("the row says what it does");
-    assert!(detail.contains("not in front") && detail.contains("hops once") && detail.contains("finishes or asks"), "{detail}");
+    assert!(detail.contains("not in front") && detail.contains("finishes or asks"), "{detail}");
     let boxes = super::agent_list::scrolled_to(cx, handle, &view, "tab-bounce");
     let (numbers, bounce, card) = (boxes.at("tab-numbers"), boxes.at("tab-bounce"), boxes.at("settings-card-2"));
     assert!(numbers.bottom() <= bounce.y, "the switch is under the numbers': {numbers:?} {bounce:?}");

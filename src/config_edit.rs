@@ -616,7 +616,7 @@ pub enum Pick {
     ShellIcons(config::ShellIcons),
     /// Whether holding Cmd shows the numbers of the first nine tabs (`tab_numbers`: on unless the file says off).
     TabNumbers(bool),
-    /// Whether the icon of a tab that is not in front hops when its agent ends its turn or asks (`tab_bounce`: off unless the file says on).
+    /// Whether the icon of a tab that is not in front hops while its agent asks or has ended its turn unseen (`tab_bounce`: off unless the file says on).
     TabBounce(bool),
     /// Whether a tab draws the mark of how its agent stands (`tab_status`, b3179: on unless the file says `false`).
     TabStatus(bool),

@@ -1,7 +1,8 @@
 //! A keyboard move between two panes of ONE tab is quiet (`t3` of `build201_tabs_calm`, A669: «не нравится текущий эффект когда переключаешься на окно внутри таба -
 //! полоска сверху. не красивая анимация»). What ran when the keyboard went to another pane of the tab was a strip that grew along the top edge of the new pane
-//! (`focus_cue`) and the cards of the tab's stack that swung past each other in the strip (`tab_shuffle`); now the stack stands in its new order on the next frame
-//! and the window asks for no frame of its own to show it. What fades a pane's tone or ring is the person's own setting and is a short fade (`pane_fade`, `pane_ring`).
+//! (`focus_cue`) and the cards of the tab's stack that swung past each other in the strip (`tab_shuffle`); now the stack stands in its new order on the next frame, the card that
+//! takes the front fades in where it stands over 150 ms (`tab_stack::swap_in`, b3326, Rex Beta's own) and the window asks for no frame of its own after that. What fades a pane's
+//! tone or ring is the person's own setting and is a short fade (`pane_fade`, `pane_ring`).
 //! A window of GPUI's test platform with the motion clock pinned: an animation that was begun does not come to its end by itself there, so one that is asked for
 //! is asked for at every refresh of the display for as long as the count goes on, and a count of nothing is no animation.
 
@@ -55,7 +56,7 @@ fn go_to(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspa
 }
 
 #[gpui_kit::test]
-fn the_keyboard_going_to_another_pane_of_the_tab_asks_for_no_frame_and_the_stack_stands_in_its_new_order_at_once(cx: &mut TestAppContext) {
+fn the_keyboard_going_to_another_pane_of_the_tab_asks_only_for_the_fade_of_the_card_that_comes_to_the_front_and_the_stack_stands_in_its_new_order_at_once(cx: &mut TestAppContext) {
     let (_guard, _clock, handle, view) = open(cx);
     // This test is about motion: where the system asks for less there is nothing to find out (the other tests of the window say the same).
     cx.update(|cx| {
@@ -69,9 +70,21 @@ fn the_keyboard_going_to_another_pane_of_the_tab_asks_for_no_frame_and_the_stack
     let asked = watch(cx, &view);
     let rest = frames_drawn(cx, handle, &asked, 60, 1);
     go_to(cx, handle, &view, FIRST + 1);
+    // MENDED to the new fact (b3326, his A1065a: Rex Beta's stack fades in the card that takes the front, over 150 ms, where it stands; nothing travels and nothing swings, A669): this counted no
+    // frame at all after the move, and the card that comes to the front asks for the frames of its fade now. The motion clock is pinned here and does not come to the end of a fade by itself, so
+    // the fade is seen asking for as long as it is on; the clock is moved past it, and what is counted after that is what the window asks for once everything stands: nothing, as at rest.
+    let fading = frames_drawn(cx, handle, &asked, 60, 1);
+    let time = Duration::from_millis(300);
+    cx.executor().advance_clock(time);
+    crate::widgets::advance_clock(time);
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+    // The last frame of the fade asked for one more before the clock was moved past it: that one is taken up here, and what is counted after it is what the window asks for once everything stands.
+    let _ = frames_drawn(cx, handle, &asked, 60, 1);
     let moved = frames_drawn(cx, handle, &asked, 60, 1);
-    eprintln!("pane switch: frames asked in a second, at rest {rest}, after the keyboard went to the second pane {moved}");
-    assert!(moved <= rest, "the window asks for {moved} frames a second after the keyboard went to another pane of the tab, and {rest} at rest: something moves");
+    eprintln!("pane switch: frames asked in a second, at rest {rest}, while the card that took the front fades in {fading}, after the fade {moved}");
+    assert!(fading > rest, "the card that took the front fades in and the window asks for its frames: {fading} a second against {rest} at rest");
+    assert!(moved <= rest, "the window asks for {moved} frames a second after the fade of the card in front is over, and {rest} at rest: something still moves");
     // The move did happen (a count of nothing after a move that did not is no proof): the pane in front of the stack is the one with the keyboard.
     assert_eq!(cx.update(|cx| view.read(cx).tabs[0].focused), FIRST + 1, "the keyboard is on the second pane, which is the card in front");
 }

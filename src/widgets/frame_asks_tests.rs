@@ -128,7 +128,7 @@ const ROWS: &[Row] = &[
     Row {
         file: "src/widgets.rs",
         calls: 1,
-        what: "`eased`: an element that fades or glides in once (the empty window's card, a wash over a row, the chip of the keys after a prefix, the beat before the bars of a wait for a session)",
+        what: "`eased`: an element that fades or glides in once (the empty window's card, a wash over a row, the chip of the keys after a prefix, the beat before the bars of a wait for a session, the card that takes the front of a tab's stack)",
         when: When::Moving,
         rate: Rate::Refresh,
         reason: "one tween of a few hundred milliseconds (the chip's is `CHIP_IN`); the frame is not asked for after `done` reaches 1, nor where the clock is stepped by hand, \
@@ -574,10 +574,11 @@ const ROWS: &[Row] = &[
     Row {
         file: "src/workspace/tab_bounce.rs",
         calls: 1,
-        what: "the icon of a tab behind hops once (3 points, 0.3 s) when its agent ends its turn or asks (`tab_bounce`, off to begin with)",
+        what: "the icon of a tab behind hops (3 points, a beat of 0.7 s) when its agent ends its turn or asks, and again every 3 s while it asks (`tab_bounce`, off to begin with)",
         when: When::Moving,
         rate: Rate::Refresh,
-        reason: "`busy` is false when no hop is on its way and a hop is over in 0.3 s; with the switch off, a stepped clock or no motion wanted no hop begins, so nothing asks",
+        reason: "`busy` is false when no beat is on its way and a beat is over in 0.7 s: between two beats nothing asks for a frame and one timer (`cx.spawn`, a notify for each wait) wakes the window for the next; \
+                 with the switch off, a stepped clock or no motion wanted no beat begins, so nothing asks",
     },
     // A NEW row (b3345): the tab, or the card of a row, that is carried down the list leans with the pointer's speed and swings back to level.
     Row {

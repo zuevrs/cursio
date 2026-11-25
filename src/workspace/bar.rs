@@ -508,8 +508,8 @@ impl Workspace {
             // While Cmd is held the tabs that a key goes to wear its number at the corner of their tile (`tab_numbers`); none otherwise.
             let numbers = self.tab_numbers_for(|| self.strip_key_order(), window);
             let press = self.sidebar.numbers.press();
-            // A hop that is in the air asks for the next frame (`tab_bounce`).
-            self.keep_hopping(window);
+            // A beat that is in the air asks for the next frame, and one that waits for the next asks for a timer (`tab_bounce`).
+            self.keep_beating(window, cx);
             self.keep_springing(window);
             self.keep_titles(window);
             // How tall a chip is where the strip stands: the row's own (`design::top_row`), not a button's.

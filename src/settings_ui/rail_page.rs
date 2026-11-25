@@ -52,8 +52,8 @@ pub(super) fn numbers_row() -> (&'static str, &'static str, &'static str) {
 }
 pub(super) const BOUNCE_ROW: (&str, &str, &str) = (
     "Tab icon bounce",
-    "A tab that is not in front hops once when its agent finishes or asks",
-    "tab icon bounce hop jump move agent finished done asks waiting turn ends not in front once ten seconds motion calm attention",
+    "A tab that is not in front hops again and again when its agent finishes or asks, until you look at it",
+    "tab icon bounce hop jump move agent finished done asks waiting turn ends not in front again repeat three seconds motion calm attention",
 );
 /// The row of the words on tabs (`tab_words`, b3317 and b3318): a capsule after a tab's name says how its agent stands, and a tab that is not in front says what its agent asks, in place of its
 /// name, for a few seconds. The title and the line under it are asked for through `tr!` where the row and the search use them.
