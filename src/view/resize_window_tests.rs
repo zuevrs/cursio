@@ -147,10 +147,16 @@ fn the_last_line_keeps_its_place_at_the_lower_edge_while_a_pane_grows_and_goes_t
         while grown < start.cell_h * 3.5 {
             let now = drag(cx, pane, 0.0, 5.0);
             grown += 5.0;
-            assert!((now.gap() - gap).abs() < 0.02, "the last line is {} from the lower edge, it was {gap}, after {grown} points", now.gap());
+            if cfg!(windows) {
+                // A console has no history to pull down (`os_pty::resize_grid`): a taller pane gains blank rows under the last line, which stays on its row, so no row is
+                // drawn off its line. On a Mac the grid pulls lines down out of its history and the last line stays against the lower edge, as the other side says.
+                assert_eq!(now.shift, 0.0, "the rows stand on their lines while the pane grows, after {grown} points");
+            } else {
+                assert!((now.gap() - gap).abs() < 0.02, "the last line is {} from the lower edge, it was {gap}, after {grown} points", now.gap());
+            }
             moved |= now.shift.abs() > 0.5;
         }
-        assert!(moved, "the rows were drawn off their lines at some frame, or the room under the last line would have swung by a row");
+        assert!(moved || cfg!(windows), "the rows were drawn off their lines at some frame, or the room under the last line would have swung by a row");
         let held = body(cx, pane);
         assert_eq!(held.rows, held.room(), "the grid is the rows that fit, so the program is told the true size");
         assert!(asks(cx, pane), "a pane that was just dragged asks for the frames in which it goes to its row");
@@ -184,12 +190,17 @@ fn the_same_while_a_pane_shrinks(cx: &mut TestAppContext) {
 fn a_jump_of_rows_is_kept_where_it_was_and_given_back_when_lines_slide(cx: &mut TestAppContext) {
     with_resize_pane(cx, 1130, SLIDING, |cx, pane| {
         let start = body(cx, pane);
-        let at_once = drag(cx, pane, 0.0, start.cell_h * 2.0);
-        assert_eq!(at_once.rows, start.rows + 2, "the grid took the two rows at once");
-        assert!(at_once.shift < -start.cell_h * 0.5, "the lines are still near where they were: {}", at_once.shift);
+        // The lines that a jump of rows moves are the ones that the grid pulls out of its history when it grows, or pushes into it when it shrinks. A console has no history to pull
+        // from (`os_pty::resize_grid`): a taller pane there gains blank rows and moves nothing, so on Windows the jump that moves the lines is the one that takes two rows away.
+        let rows: isize = if cfg!(windows) { -2 } else { 2 };
+        let at_once = drag(cx, pane, 0.0, start.cell_h * rows as f32);
+        assert_eq!(at_once.rows as isize, start.rows as isize + rows, "the grid took the two rows at once");
+        // How far the lines are held from their line, towards where they were: above it where the grid moved them down, below it where it moved them up.
+        let held = |shift: f32| if cfg!(windows) { shift } else { -shift };
+        assert!(held(at_once.shift) > start.cell_h * 0.5, "the lines are still near where they were: {}", at_once.shift);
         frames(cx, pane, 48);
         let later = body(cx, pane);
-        assert!(later.shift > at_once.shift && later.shift < 0.0, "they are on their way: {} then {}", at_once.shift, later.shift);
+        assert!(held(later.shift) < held(at_once.shift) && held(later.shift) > 0.0, "they are on their way: {} then {}", at_once.shift, later.shift);
         frames(cx, pane, 500);
         assert_eq!(body(cx, pane).shift, 0.0, "and they got there");
         assert!(!asks(cx, pane));

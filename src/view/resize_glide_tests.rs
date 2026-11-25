@@ -29,6 +29,8 @@ struct Drag {
     glide: Glide,
     now: Instant,
     height: f32,
+    /// Whether the grid is given its size as a console's is on Windows (`os_pty::resize_grid`): a console has no history to pull lines out of.
+    console: bool,
 }
 
 /// What one frame of the drag came to.
@@ -55,18 +57,29 @@ impl Drag {
         }
         let mut glide = Glide::default();
         glide.set_look(look);
-        let mut drag = Drag { term, glide, now: Instant::now(), height };
+        let mut drag = Drag { term, glide, now: Instant::now(), height, console: false };
         drag.step(height);
+        drag
+    }
+
+    /// The same pane on a console: made taller, its grid gains blank rows under the last (`os_pty::resize_grid`), and nothing comes down out of a history.
+    fn on_a_console(look: ResizeLook, height: f32, lines: usize, up: usize) -> Drag {
+        let mut drag = Drag::new(look, height, lines, up);
+        drag.console = true;
         drag
     }
 
     fn step(&mut self, height: f32) -> Step {
         self.height = height;
         let rows = ((height / CELL).floor() as usize).max(1);
-        self.term.resize(GridSize { cols: 80, rows });
+        if self.console {
+            crate::os_pty::resize_grid(&mut self.term, 80, rows);
+        } else {
+            self.term.resize(GridSize { cols: 80, rows });
+        }
         let cursor = self.term.grid().cursor.point.line.0.max(0) as usize;
         self.now += FRAME;
-        let seen = Seen { rows, height, cell_h: CELL, cursor: Some(cursor) };
+        let seen = Seen { rows, height, cell_h: CELL, cursor: Some(cursor), pulls: !self.console };
         let offset = self.glide.offset(seen, self.now);
         Step { offset, gap: height - (offset + (cursor + 1) as f32 * CELL), cursor }
     }
@@ -138,6 +151,23 @@ fn the_last_line_keeps_its_distance_from_the_lower_edge_while_the_pane_is_dragge
 }
 
 #[test]
+fn on_a_console_the_lines_stay_on_their_rows_while_the_pane_is_dragged_taller_and_the_last_line_keeps_its_place_while_it_is_dragged_shorter() {
+    // A console has no history to pull lines out of: made taller, the grid gains blank rows under the cursor and no line goes down a row (`os_pty::resize_grid`, which
+    // Windows gives every grid). Red before `Seen::pulls`: the offset glued the last line to the lower edge by the point, and at the frame that took a row it found the cursor
+    // not on the last row and let go, so the prompt followed the edge down and came up again at every row that the pane gained. Shorter, a console does what a Mac's grid does.
+    let mut taller = Drag::on_a_console(ANCHORED, 400.0, 120, 0);
+    let first = taller.step(400.0);
+    let steps = taller.drag(520.0, 1.3);
+    assert!(steps.iter().all(|step| step.cursor == first.cursor), "the cursor stays on its row: {steps:?}");
+    assert!(steps.iter().all(|step| step.offset == 0.0), "no line is drawn off its row: {steps:?}");
+
+    let mut shorter = Drag::on_a_console(ANCHORED, 520.0, 120, 0);
+    let gap = shorter.step(520.0).gap;
+    let steps = shorter.drag(380.0, 1.7);
+    assert!(steps.iter().all(|step| (step.gap - gap).abs() < 0.01), "the last line left its place: {steps:?}");
+}
+
+#[test]
 fn the_rows_are_never_drawn_further_down_than_a_row_or_further_up_than_two() {
     for look in [ANCHORED, SLIDING, BOTH] {
         let mut drag = Drag::new(look, 400.0, 120, 0);
@@ -192,7 +222,7 @@ fn a_cursor_that_is_not_on_the_last_row_is_not_anchored_and_a_program_s_own_scre
     let mut own = Glide::default();
     own.set_look(BOTH);
     let now = Instant::now();
-    let seen = |height: f32, rows: usize| Seen { rows, height, cell_h: CELL, cursor: None };
+    let seen = |height: f32, rows: usize| Seen { rows, height, cell_h: CELL, cursor: None, pulls: true };
     own.offset(seen(400.0, 20), now);
     assert_eq!(own.offset(seen(433.0, 21), now + FRAME), 0.0);
     assert_eq!(own.offset(seen(455.0, 22), now + FRAME * 2), 0.0);
@@ -224,7 +254,7 @@ fn hostile_sizes_give_a_finite_offset_and_no_panic() {
         (400.0, 20, 20.0, Some(19)),
     ] {
         now += FRAME;
-        let offset = glide.offset(Seen { rows, height, cell_h: cell, cursor }, now);
+        let offset = glide.offset(Seen { rows, height, cell_h: cell, cursor, pulls: true }, now);
         assert!(offset.is_finite(), "{height} {rows} {cell}: {offset}");
         glide.active(now);
     }

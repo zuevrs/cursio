@@ -610,6 +610,8 @@ impl Element for TerminalElement {
                 height: f32::from(bounds.size.height),
                 cell_h,
                 cursor: live.then(|| term.grid().cursor.point.line.0.max(0) as usize),
+                // A taller grid pulls lines down out of its history everywhere but on Windows, where a pane's grid is a console's and has none to pull (`os_pty::resize_grid`).
+                pulls: cfg!(not(windows)),
             }
         };
         // The cut to under a row goes with the glide and with nothing else: where a drag of the pane's size leaves an offset, the offset and the wheel's shift together stay under a row
