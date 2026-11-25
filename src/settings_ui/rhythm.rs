@@ -62,7 +62,8 @@ pub(crate) const LABEL_TO_CARD: f32 = controls::SM;
 /// or of a kit, where a label would be too quiet).
 pub(crate) fn group_label(title: impl Into<SharedString>, about: impl Into<SharedString>, theme: &Theme) -> Div {
     let (title, about) = (title.into(), about.into());
-    let slug = crate::probe::slug(&title, || "section".to_string());
+    // The names are made of the English of the title, as the probe names of the rows are (`i18n::source`).
+    let slug = crate::probe::slug(crate::i18n::source(&title), || "section".to_string());
     let (name, about_name) = (format!("settings-header-{slug}"), format!("settings-about-{slug}"));
     div()
         .w_full()

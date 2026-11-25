@@ -813,8 +813,9 @@ pub fn settings_card(theme: &Theme) -> Div {
 /// instead (`settings_ui::rhythm::group_label`, which keeps these probe names), where a title would read as a second title of the page (`design51`).
 pub fn settings_section_header(title: impl Into<SharedString>, about: impl Into<SharedString>, theme: &Theme) -> Div {
     let (title, about) = (title.into(), about.into());
-    let name = format!("settings-header-{}", crate::probe::slug(&title, || "section".to_string()));
-    let about_name = format!("settings-about-{}", crate::probe::slug(&title, || "section".to_string()));
+    // The names are made of the English of the title (`i18n::source`): in a Russian window the title is another word.
+    let name = format!("settings-header-{}", crate::probe::slug(crate::i18n::source(&title), || "section".to_string()));
+    let about_name = format!("settings-about-{}", crate::probe::slug(crate::i18n::source(&title), || "section".to_string()));
     div()
         .w_full()
         .flex_none()
