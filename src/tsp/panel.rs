@@ -456,6 +456,8 @@ mod tests {
             Input::Pointer { id: "row".into(), act: None, button: "right", x: 0.0, y: 0.0 },
             Input::Key { key: "enter".into(), mods: vec!["ctrl", "shift"], text: Some("\n".into()) },
             Input::Edit { id: "filter".into(), at: 2, removed: 1, inserted: "é".into(), text: "abé".into(), cursor: 3, anchor: 3 },
+            // A selection: the cursor and the anchor are two places, and each one comes back as the place it was.
+            Input::Edit { id: "filter".into(), at: 0, removed: 0, inserted: "a".into(), text: "abé".into(), cursor: 3, anchor: 1 },
         ];
         for input in inputs {
             let line = serde_json::to_string(&input).unwrap();
