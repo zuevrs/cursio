@@ -64,7 +64,9 @@ pub(super) enum Aim {
 
 /// What to do for the row that was gone to, from what the frame before knew. The head of the group is kept wherever it shows the row whole
 /// (or, for a row taller than the window, its top): what worked is not moved, and the group's own first rows stay over the row. Where it
-/// does not, the page is taken to the row: its top `lead` under the top of the window, and never past what the page can go.
+/// does not, the page is taken to the row: its top `lead` under the top of the window, and never past what the page can go. A row that fits the window with less than `lead` to spare
+/// has less over it, so that its foot is in sight too (a row of 415 in a window of 435 stood 24 under the top and 4 points under the foot); a row taller than the window keeps the
+/// `lead`, since its top is what is shown.
 pub(super) fn aim(seen: Seen, row: Option<Stand>, lead: f32) -> Aim {
     let Some(row) = row else { return Aim::Group };
     let most = seen.most.max(0.0);
@@ -72,7 +74,8 @@ pub(super) fn aim(seen: Seen, row: Option<Stand>, lead: f32) -> Aim {
     if by_the_head.is_some_and(|by| in_sight(row.top + by, row.height, seen.top, seen.height)) {
         Aim::Group
     } else {
-        Aim::Offset((seen.top + lead - row.top).clamp(-most, 0.0))
+        let over = if row.height > seen.height { lead } else { lead.min(seen.height - row.height) };
+        Aim::Offset((seen.top + over - row.top).clamp(-most, 0.0))
     }
 }
 
