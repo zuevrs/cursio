@@ -23,7 +23,9 @@ pub(super) const UNKNOWN: &[(&str, &str)] = &[
     ("sessions", "unknown: a reader (its sessions are rows of `state.db`, SQLite with the tables `sessions` and `messages`, and a reader of that file is not built; the ones that its screen began come from the table of `hermes sessions list`, `hermes_sessions.rs`)"),
     ("mark.ink", "unknown: a page (no icon of it was sampled, so no colour is written)"),
     ("power", "unknown: a real Hermes (what its `--help` says of `--accept-hooks`, and what a command does in each of its three modes: their descriptions speak of edits only; `--yolo` is named, `power.rs`)"),
-    ("side", "unknown: a real Hermes (a mode that only reads, and what a fork holds of a turn at work)"),
+    // Mended to the new fact (a real Hermes Agent 0.23.2, 2026-11-25): a fork of a session AT REST was made, of both kinds (a protocol run's and the screen's), and it knew what had been said in the first, so that is out of the row.
+    // Still unknown: a mode that only reads, and what a fork holds of a turn that is still at work (no fork was made while a turn went on). The card's `side` stays empty and the count of the table is as it was.
+    ("side", "unknown: a real Hermes (a mode that only reads, and what a fork holds of a turn that is still at work: the forks that were seen were of sessions at rest)"),
     ("wake", "unknown: a real Hermes (a Thread that was let go of and came back with the agent going on from what was said; `session/load` replaying a session was seen on 2026-11-21)"),
     ("lacks_question_tool", "unknown: a real Hermes"),
     ("known_bad", "unknown: a page (no version of it is named as one that does not work)"),

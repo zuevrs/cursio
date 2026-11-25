@@ -31,14 +31,37 @@ fn hermes_is_a_product_to_go_back_to_by_what_it_says_when_it_is_asked_and_the_wo
     assert_eq!(Product::Hermes.resume_pane(ID, false, true), Some((screen, ID.to_string())));
     // And as a Thread, the line that the card gives it and `--resume` before the `--`.
     assert_eq!(Product::Hermes.chat(Some(ID)), Some(format!("\"$CURSIO_BIN\" acp --name \"Hermes Agent\" --resume {ID} -- hermes acp")));
-    // No flag forks a session in its screen, and nothing but the id is typed after `--resume`: an id that begins with a dash would be read as a flag of Hermes, and one with a space in it is no id.
-    assert!(matches!(card.session.fork, crate::vendors::session_facts::ForkOnScreen::No));
-    assert_eq!(crate::handoff::fork_route(Product::Hermes, None, ID), None);
+    // Mended to the new fact (a real Hermes Agent 0.23.2, 2026-11-25: `session/fork` of a session that a protocol run began and of one that its own screen began each made another session): its PROTOCOL forks,
+    // so the card says `Acp` and the route of a session that is over is `AcpFork`; the pin said `No` and none. What stays true of the sentence that stood here is that no flag of its SCREEN forks a session,
+    // and that nothing but the id is typed after `--resume`: an id that begins with a dash would be read as a flag of Hermes, and one with a space in it is no id.
+    assert!(matches!(card.session.fork, crate::vendors::session_facts::ForkOnScreen::Acp));
+    assert_eq!(crate::handoff::fork_route(Product::Hermes, None, ID), Some(crate::handoff::Route::AcpFork));
     for bad in ["", "-c", "--resume", "--yolo", "a b", "a;b", "$(x)", "a/b", "'"] {
         assert_eq!(Product::Hermes.resume(bad), None, "{bad:?}");
         assert_eq!(Product::Hermes.terminal(Some(bad)), None, "{bad:?}");
         assert_eq!(Product::Hermes.chat(Some(bad)), None, "{bad:?}");
         assert_eq!(Product::Hermes.resume_pane(bad, false, true), None, "{bad:?}");
+    }
+}
+
+#[test]
+fn a_hermes_row_that_is_over_offers_fork_and_the_line_it_types_asks_the_agent_to_fork_that_session_over_its_protocol() {
+    use crate::handoff::{Capabilities, Route, fork_route};
+    use crate::sessions::Product;
+    // The row of a session that is over has no Thread to ask what the agent can do (`row_carry_lines` asks `fork_route` with none), so what it offers is what the card says: Hermes forks over its protocol
+    // (`ForkOnScreen::Acp`, as omp does: `handoff::tests` has omp's), and the fork is a Thread and not its screen, which has no flag for it.
+    let route = fork_route(Product::Hermes, None, ID).expect("a row of Hermes that is over offers Fork");
+    assert_eq!(route, Route::AcpFork);
+    assert!(route.is_chat());
+    // What the row types is the line that goes back to the session with `--fork` where `--resume` stands: a Thread of `hermes acp` that is asked for the fork by the id, and given no first message.
+    assert_eq!(route.command(Product::Hermes, ID), Some(format!("\"$CURSIO_BIN\" acp --name \"Hermes Agent\" --fork {ID} -- hermes acp")));
+    // A Thread of it that is up forks when it says that it can and not when it says nothing (the pane's own Fork this session): the card's cell is not what decides there.
+    assert_eq!(fork_route(Product::Hermes, Some(Capabilities::default()), ID), None);
+    assert_eq!(fork_route(Product::Hermes, Some(Capabilities { fork: true }), ID), Some(Route::AcpFork));
+    // An id that Hermes could not have written is no session to fork, and no line is made of it.
+    for bad in ["", "-c", "--fork", "--yolo", "a b", "a;b", "$(x)", "a/b", "'"] {
+        assert_eq!(fork_route(Product::Hermes, None, bad), None, "{bad:?}");
+        assert_eq!(fork_route(Product::Hermes, Some(Capabilities { fork: true }), bad), None, "{bad:?}");
     }
 }
 
