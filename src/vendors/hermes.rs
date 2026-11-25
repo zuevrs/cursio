@@ -250,12 +250,16 @@ pub const SPEC: VendorSpec = VendorSpec {
     // began (`hermes sessions list --source cli`) is not in it, so until 2026-11-22 the Sessions panel did not list the sessions that the screen began; (d) `session/load` and `session/resume` of a
     // screen-begun id work through ACP and replay the turn, so a screen's session can be carried into a Thread by that id. WHAT LANDED for (c): `asked::refresh` adds the rows of that table to the answer of
     // `session/list` (`hermes_sessions.rs`: read by the columns of its header, a folder by its NAME, a line that does not read cleanly left out), so such a row opens in the screen by `hermes --resume ID` and as
-    // a Thread by `session/load` of the same id. NOT seen: a real table read by that code (its layout is the description in `FACTS_2.md` point 5, and no copy of it was saved), and a screen's session carried into a
-    // Thread by a real switch. No flag forks a session in its screen (none is in the part of `--help` that was kept), so nothing forks there; `session/fork` is a method of its protocol, which this card does not use yet.
+    // a Thread by `session/load` of the same id. SEEN on 2026-11-25 (a real Hermes Agent 0.23.2 (2026.9.24) in a private home, on glm-5.3-flash): (e) the table of `hermes sessions list --source cli` is real and is the
+    // shape that `hermes_sessions.rs` reads: four columns under the header `Title  Workspace  Last Active  ID`, the title (a dash until Hermes has made one), the workspace (the NAME of the folder, not its path), when it was
+    // last active in words and the whole id; (f) no flag of its screen forks a session (none is in the part of `--help` that was kept), and its PROTOCOL forks both kinds of session from a fresh `hermes acp`: `session/fork`
+    // of a session that a protocol run began (a Thread's) and of one that its own screen began (`hermes chat -q TEXT --oneshot`, listed as `source: cli`, an id `local-<64 hex>`) was ready at once with ANOTHER session,
+    // which knew what had been said in the first, and `session/load` of the screen's id in a third fresh process was ready and replayed it. So `fork` is `Acp`: a row of a session that is over offers Fork, as omp's does,
+    // and the Thread that it opens asks the agent to fork by the id. NOT seen: a screen's session carried into a Thread by the window's own switch.
     session: super::session_facts::SessionFacts {
         resume_words: &["hermes", "--resume"],
         format: None,
-        fork: super::session_facts::ForkOnScreen::No,
+        fork: super::session_facts::ForkOnScreen::Acp,
         native_source: None,
         wire: "hermes",
         in_a_thread: super::session_facts::InAThread::Never,
