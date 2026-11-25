@@ -20,6 +20,13 @@ pub const VERSION: u32 = 1;
 /// The most that a file may be: a Thread of many days is a few megabytes, so a file of more is not one, and it is not read to find out.
 pub const MOST_BYTES: u64 = 32 << 20;
 
+/// The most entries that a file may list. Every entry that is read is held as a row, and a row costs hundreds of bytes whatever it says, so a file of the most bytes that has only small ones would hold
+/// a thousand megabytes; the Threads that the window keeps are of a few thousand rows, and a file of more is not one that `Export Thread` wrote.
+pub const MOST_ENTRIES: usize = 50_000;
+
+/// What the reader of the list of entries says when there are more than `MOST_ENTRIES`: `read` tells it from an entry that cannot be read.
+const TOO_MANY: &str = "too many entries";
+
 /// The most graphemes kept of a name, a title or a folder.
 const MOST_NAME: usize = 120;
 
@@ -62,6 +69,8 @@ pub enum Refused {
     Newer(u32),
     /// A Thread, with an entry that cannot be read: where it is.
     Damaged(String),
+    /// More entries than `MOST_ENTRIES`.
+    TooMany,
     /// A Thread with nothing in it.
     Nothing,
 }
@@ -76,6 +85,7 @@ impl Refused {
             Refused::NotAThread => tr!("it is not a Cursio Thread").to_string(),
             Refused::Newer(version) => tr_f!("it was saved in a newer layout ({version}) than this Cursio reads", version = version),
             Refused::Damaged(place) => tr_f!("an entry of it cannot be read ({place})", place = place),
+            Refused::TooMany => tr_f!("it has more than {most} entries", most = MOST_ENTRIES),
             Refused::Nothing => tr!("there is nothing in it").to_string(),
         }
     }
@@ -102,7 +112,32 @@ struct Document {
     /// The folder it worked in, on the computer it was written on.
     #[serde(default)]
     folder: String,
+    #[serde(deserialize_with = "entries_up_to_most")]
     entries: Vec<Entry>,
+}
+
+/// The list of entries of a file, read as far as `MOST_ENTRIES`: one more is no list that is read (`TOO_MANY`), and what is after it is not looked at.
+fn entries_up_to_most<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<Entry>, D::Error> {
+    struct Listed;
+    impl<'de> serde::de::Visitor<'de> for Listed {
+        type Value = Vec<Entry>;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+            formatter.write_str("a list of entries")
+        }
+
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut list: A) -> Result<Vec<Entry>, A::Error> {
+            let mut entries = Vec::with_capacity(list.size_hint().unwrap_or(0).min(1024));
+            while let Some(entry) = list.next_element::<Entry>()? {
+                if entries.len() == MOST_ENTRIES {
+                    return Err(serde::de::Error::custom(TOO_MANY));
+                }
+                entries.push(entry);
+            }
+            Ok(entries)
+        }
+    }
+    deserializer.deserialize_seq(Listed)
 }
 
 /// One thing that was said or done, and the agent that said it where that is not the one the file names (a Thread that went on with another agent).
@@ -190,7 +225,9 @@ pub fn read(text: &str) -> Result<Thread, Refused> {
         Some(1..) => {}
         _ => return Err(Refused::NotAThread),
     }
-    let document: Document = serde_json::from_str(text).map_err(|error| Refused::Damaged(crate::io_words::json_place(&error)))?;
+    let document: Document = serde_json::from_str(text).map_err(|error| {
+        if error.to_string().starts_with(TOO_MANY) { Refused::TooMany } else { Refused::Damaged(crate::io_words::json_place(&error)) }
+    })?;
     let agent = graphemes::head(document.agent.trim(), MOST_NAME).to_string();
     let rows: Vec<(Item, String)> = document
         .entries

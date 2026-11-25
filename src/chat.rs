@@ -4221,6 +4221,8 @@ pub mod thread_file;
 mod thread_file_tests;
 #[cfg(all(test, feature = "gui"))]
 mod thread_file_export_tests;
+#[cfg(all(test, feature = "gui"))]
+mod thread_file_hostile_tests;
 
 #[cfg(test)]
 mod tests {
