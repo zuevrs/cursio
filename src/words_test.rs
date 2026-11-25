@@ -2255,6 +2255,9 @@ mod tests { fn t() { let _ = "A text in a test."; } }
         assert_eq!(named_argument(" 3 = x"), None);
         assert_eq!(named_argument(" f(x) = y"), None);
     }
+
+    // How many texts that the code asks for have no row in the table of Russian yet, by area (a file of its own: it only falls).
+    mod ru_without_row_tests;
 }
 
 // The rule that an `io::Error` is not put bare into a line, and the scanner that holds it.
