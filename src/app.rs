@@ -805,7 +805,6 @@ pub(crate) fn set_menus(cx: &mut gpui_kit::App) {
                 MenuItem::action(tr!("Show or Hide Sessions"), ToggleSessions),
                 MenuItem::action(tr!("Show or Hide Files"), ToggleFiles),
                 MenuItem::action(tr!("Show or Hide Tab List"), ToggleTabList),
-                MenuItem::action(tr!("Vertical or Horizontal Tabs"), ToggleTabLayout),
                 MenuItem::action(tr!("Customize View…"), CustomizeView),
                 MenuItem::separator(),
             ]
@@ -1351,7 +1350,7 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    fn shell_and_view_menus_offer_new_thread_all_tabs_sessions_and_tab_layout(cx: &mut TestAppContext) {
+    fn shell_and_view_menus_offer_new_thread_all_tabs_sessions_and_tab_list(cx: &mut TestAppContext) {
         let _guard = lock_window();
         cx.update(|cx| {
             gpui_kit::init(cx);
@@ -1363,7 +1362,6 @@ mod tests {
         assert!(new_thread.partial_eq(&NewThread));
         assert!(menu_action(cx, "View", "Show the Board").partial_eq(&ShowAllTabs));
         assert!(menu_action(cx, "View", "Show or Hide Sessions").partial_eq(&ToggleSessions));
-        assert!(menu_action(cx, "View", "Vertical or Horizontal Tabs").partial_eq(&ToggleTabLayout));
         assert!(menu_action(cx, "View", "Show or Hide Tab List").partial_eq(&ToggleTabList));
         assert!(menu_action(cx, "View", "Notices").partial_eq(&OpenNotices), "the list of what the foot line, the agents and the commands told");
     }

@@ -98,3 +98,13 @@ fn the_menus_are_built_again_when_a_window_says_other_ticks_and_the_tick_moves(c
     let after = choice(cx, &PlaceTabs(TabsPlace::Top));
     assert!(!after[0].1 && after[1].1, "the tick moved from Top to Bottom");
 }
+
+#[gpui_kit::test]
+fn the_view_menu_has_one_door_to_where_the_tabs_stand_and_no_line_beside_it_that_turns_them(cx: &mut TestAppContext) {
+    say(cx, ticks(TabsPlace::Top, "dark", PaneStyle::Comfortable, InterfaceStyle::Classic));
+    let menus = cx.read(|cx| cx.get_menus()).expect("menus installed");
+    let view = menus.into_iter().find(|menu| menu.name.as_ref() == "View").expect("the View menu");
+    let turns = view.items.iter().any(|item| matches!(item, OwnedMenuItem::Action { action, .. } if action.partial_eq(&ToggleTabLayout)));
+    assert!(!turns, "a line that turns the tabs from horizontal to vertical stands beside the submenu of their places: one door too many");
+    assert_eq!(choice(cx, &PlaceTabs(TabsPlace::Top)).len(), 4, "the submenu of the places is the door");
+}
