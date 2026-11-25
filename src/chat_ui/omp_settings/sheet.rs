@@ -1141,7 +1141,7 @@ impl Sheet {
                 })),
                 _ => None,
             });
-        let control = self.control(at, setting, model, cx);
+        let control = self.control(at, setting, model, keyboard, cx);
         let row_id = id.clone();
         named(
             div()
@@ -1182,8 +1182,8 @@ impl Sheet {
     }
 
     /// The control of a setting by its kind: a switch, a row of segments for up to four choices or a menu for more, a thin field for
-    /// a number or a text, and a word for what cannot be edited here.
-    fn control(&self, at: usize, setting: &Setting, model: &Model, cx: &mut Context<Self>) -> AnyElement {
+    /// a number or a text, and a word for what cannot be edited here. `keyboard` is whether a key was the last input: the ring of an open menu is a key's.
+    fn control(&self, at: usize, setting: &Setting, model: &Model, keyboard: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let id = setting.id.clone();
         let key = slug(&id, || at.to_string());
@@ -1260,7 +1260,9 @@ impl Sheet {
                         .cursor_pointer()
                         .justify_between()
                         .hover_tone(&theme, Tone::Sunken)
-                        .when(open, |well| well.shadow(controls::focus_ring(&theme)))
+                        // An open menu is told by the step of tone that the pointer gives; the ring is for a key (`controls::ring_shown`), and a click that opens the menu is not one.
+                        .when(open, |well| well.bg(crate::design::hover(&theme, Tone::Sunken)))
+                        .when(controls::ring_shown(open, keyboard), |well| well.shadow(controls::focus_ring(&theme)))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_menu(&id, window, cx)))
                         .child(div().min_w_0().truncate().text_color(if text.is_empty() { theme.text_faint } else { theme.text }).child(SharedString::from(shown)))
                         .child(glyph(assets::CHEVRON_DOWN, controls::ICON_SMALL, theme.text_faint))

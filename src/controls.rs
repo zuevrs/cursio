@@ -1658,6 +1658,13 @@ pub fn key_stop(element: Stateful<Div>, handle: &gpui_kit::FocusHandle, name: im
         .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
 }
 
+/// Whether the ring of 3 : 1 is drawn round something that has the keyboard (`focused`): only when a KEY was the last input (`by_key`, `Window::last_input_was_keyboard`). It is GPUI's
+/// `focus_visible` rule (what `key_stop` uses) worked out by hand for the places that cannot give the style to the element that tracks the handle: a thing that was pressed with the
+/// pointer has been pointed at, and the ring that says where Tab stands is not drawn round it (his A1085c).
+pub fn ring_shown(focused: bool, by_key: bool) -> bool {
+    focused && by_key
+}
+
 // ---- the select ---------------------------------------------------------------------------------------------------------
 
 /// How wide the chip of a select is at the least and at the most, in points: a short word and its chevron fill the least, and a value
@@ -1729,19 +1736,20 @@ struct SelectState {
 
 /// The face of a choice that opens a list: the well of a field (the corners of a control, the edge of the design), the value, and a chevron
 /// at its end, as omp's own sheet draws its choice. It is a control tall and `SELECT_LEAST` to `SELECT_MOST` wide, a step of tone under the
-/// pointer, and the ring while its list is open. What a press does is for the caller to add.
+/// pointer and a step of tone while its list is open. It never draws the ring for being open (his A1085c: a click opens the list, and a click draws no ring): the ring is
+/// the keyboard's, and `key_stop` draws it round a chip that has the keyboard. What a press does is for the caller to add.
 pub fn select_chip(id: impl Into<ElementId>, value: impl Into<SharedString>, open: bool, theme: &Theme) -> Stateful<Div> {
     chip_face(id, value, open, assets::CHEVRON_DOWN, theme)
 }
 
 /// The same face for a line that opens a place under it and not a list (`Name it` on the Computers page): the chevron says which way
-/// it goes, and there is no ring, since what opens is not a list that has the keyboard.
+/// it goes, and it is not lit while it is open, since what opens is not a list that has the keyboard.
 pub fn fold_chip(id: impl Into<ElementId>, value: impl Into<SharedString>, open: bool, theme: &Theme) -> Stateful<Div> {
     chip_face(id, value, false, if open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, theme)
 }
 
-fn chip_face(id: impl Into<ElementId>, value: impl Into<SharedString>, ring: bool, chevron: &'static str, theme: &Theme) -> Stateful<Div> {
-    chip_face_led(id, None, value, ring, chevron, theme)
+fn chip_face(id: impl Into<ElementId>, value: impl Into<SharedString>, open: bool, chevron: &'static str, theme: &Theme) -> Stateful<Div> {
+    chip_face_led(id, None, value, open, chevron, theme)
 }
 
 /// The face of a choice, with a small thing before its value when there is one (`Select::leading`): the chip may then be as much wider as
@@ -1750,7 +1758,7 @@ fn chip_face_led(
     id: impl Into<ElementId>,
     lead: Option<Div>,
     value: impl Into<SharedString>,
-    ring: bool,
+    open: bool,
     chevron: &'static str,
     theme: &Theme,
 ) -> Stateful<Div> {
@@ -1765,7 +1773,8 @@ fn chip_face_led(
         .justify_between()
         .cursor_pointer()
         .hover_tone(theme, Tone::Well)
-        .when(ring, |well| well.shadow(focus_ring(theme)))
+        // An open list is told by the step of tone that a pointer on the chip gives, never by the ring, which is for a key (`key_stop`).
+        .when(open, |well| well.bg(design::hover(theme, Tone::Well)))
         .child(match lead {
             Some(lead) => div().min_w_0().flex().items_center().gap(px(SM)).overflow_hidden().child(lead).child(word),
             None => word,
