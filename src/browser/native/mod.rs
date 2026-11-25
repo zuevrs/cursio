@@ -171,6 +171,17 @@ pub enum Holder {
     Nobody,
 }
 
+/// What the window's own input took of the mouse, as it tells a host that writes lines of its own (`Host::took`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Took {
+    /// A button went down.
+    Press,
+    /// A button came up.
+    Lift,
+    /// The pointer moved.
+    Move,
+}
+
 /// What a system's web view is asked to do. One view for each tab of the person's, all in one place on the window (the page card's rectangle), one of them shown.
 pub trait Host {
     /// Puts the pages in `bounds` (the window's own points) and shows them, or hides them when there is nothing to put them in. Asked once for each frame that draws the page card
@@ -211,6 +222,9 @@ pub trait Host {
     /// What the window believed at its last frame, in plain words (whether it picks, whether the page is drawn and has the focus): a host that writes lines of its own keeps it, so that its line puts what
     /// the window believed beside what the system said. A host that writes none does nothing.
     fn believes(&self, _words: &str) {}
+    /// The window's own input took a press, a lift or a move of the mouse (told for every one, in the capture phase, by a listener that stops and changes nothing): a host that writes lines of its own
+    /// counts them, so that a line puts what the system sent beside what the window took. A host that writes none does nothing.
+    fn took(&self, _what: Took) {}
     /// The colour of the pane's own ground, as four bytes of sRGB, asked in every frame that draws the card: what a view shows where no page is painted over it (before the first
     /// paint, and past the edge of a page that is dragged) is this and not the system's white. A page that paints its own background covers it, and the page's own canvas is the page's.
     /// A host that cannot be told does nothing.

@@ -9,7 +9,7 @@
 
 use super::dialogs::{self, Kind, Words};
 use super::model::{self, Caps, Change, Navigation, Place, Refusal, TabId};
-use super::{Event, Events, Go, Holder, Host, KeyFacts};
+use super::{Event, Events, Go, Holder, Host, KeyFacts, Took};
 use block2::{DynBlock, RcBlock};
 use gpui_kit::{Bounds, Pixels, Window, px};
 use objc2::rc::{Allocated, Retained};
@@ -868,6 +868,18 @@ fn button_of(kind: usize) -> Option<(usize, bool)> {
     }
 }
 
+/// How many of the presses that the system sent the window's input has not taken, not counting the one that is being told of now (it is on its way): a window that takes what it is sent says 0,
+/// and a window that takes nothing says how many it was sent, up to three.
+fn lag_of(sent: u64, took: u64) -> u64 {
+    sent.saturating_sub(took).saturating_sub(1).min(3)
+}
+
+/// What two presses outside the page must have in common for the second not to be written again at once: what it reaches, whether a frame was drawn since the last line, how far the window's input
+/// lags, and the state.
+fn signature_of(reaches: &str, moved: bool, lag: u64, state: &str) -> String {
+    format!("{reaches}|{moved}|{lag}|{state}")
+}
+
 /// A place in whole points as the log says it: left, top, width and height.
 fn place_words(at: [f64; 4]) -> String {
     format!("{} {} {} {}", at[0].round() as i64, at[1].round() as i64, at[2].round() as i64, at[3].round() as i64)
@@ -895,9 +907,12 @@ struct Heard {
     ups: [Cell<u32>; 3],
     /// The place that the pane last gave the container, in the window's points (left, top, width, height); none while the page's card is not drawn.
     slot: Cell<Option<[f64; 4]>>,
-    /// How many frames put the page in its place, and when the last did.
+    /// What the window's own input took of the mouse, told by the window (`Host::took`): presses, lifts and moves.
+    took: [Cell<u64>; 3],
+    /// How many frames put the page in its place, and when the last did; and how many had by the last line of a press.
     frames: Cell<u64>,
     last_frame: Cell<Option<Instant>>,
+    told_frames: Cell<u64>,
     /// What the window believed at its last frame, as it said it (`Host::believes`).
     believes: RefCell<String>,
     /// The state that the last line of a press told and when, and how many lines of presses were written.
@@ -1015,9 +1030,11 @@ impl Heard {
         }
         let names = ["left", "right", "other"];
         let counts: Vec<String> = names.iter().enumerate().map(|(at, name)| format!("{name} {} down {} up", self.downs[at].get(), self.ups[at].get())).collect();
-        said.push(format!("heard {}", counts.join(", ")));
+        said.push(format!("the system sent {}", counts.join(", ")));
+        said.push(format!("the window's input took {} presses, {} lifts and {} moves", self.took[0].get(), self.took[1].get(), self.took[2].get()));
         let last = self.last_frame.get().map_or_else(|| "never".to_string(), |at| format!("{} ms ago", Instant::now().saturating_duration_since(at).as_millis()));
-        said.push(format!("frames that put the page in its place {}, the last {last}", self.frames.get()));
+        let since = self.frames.get().saturating_sub(self.told_frames.get());
+        said.push(format!("frames that put the page in its place {}, {since} of them since the last line of a press, the last {last}", self.frames.get()));
         said.join(", ")
     }
 
@@ -1025,12 +1042,16 @@ impl Heard {
     fn press_outside(&self, container: &AnyObject, own: Option<&AnyObject>, at: NSPoint, button: usize) {
         let reaches = own.map_or_else(|| "nothing known".to_string(), |own| view_under(own, at));
         let state = self.state(container);
-        if !self.wants_line(&format!("{reaches}|{state}"), Instant::now()) {
+        let moved = self.frames.get() > self.told_frames.get();
+        let sent: u64 = self.downs.iter().map(|count| u64::from(count.get())).sum();
+        let lag = lag_of(sent, self.took[0].get());
+        if !self.wants_line(&signature_of(&reaches, moved, lag, &state), Instant::now()) {
             return;
         }
         let name = ["left", "right", "other"][button.min(2)];
         crate::window_log::note(&format!("press outside the page, {name} button, the press reaches {reaches}, {state}"));
         crate::window_log::note(&format!("after that press: {}", self.pointer(own)));
+        self.told_frames.set(self.frames.get());
     }
 }
 
@@ -1311,6 +1332,15 @@ impl Host for Page {
         }
     }
 
+    fn took(&self, what: Took) {
+        let count = &self.heard.took[match what {
+            Took::Press => 0,
+            Took::Lift => 1,
+            Took::Move => 2,
+        }];
+        count.set(count.get().saturating_add(1));
+    }
+
     fn ground(&self, rgba: [u8; 4]) {
         if self.ground.replace(Some(rgba)) == Some(rgba) {
             return;
@@ -1551,6 +1581,21 @@ mod tests {
         let busy = Heard::default();
         let told = (0..MOST_PRESS_LINES + 50).filter(|at| busy.wants_line(&format!("state {at}"), start)).count();
         assert_eq!(told, MOST_PRESS_LINES as usize, "a window that is never in the same state writes no more lines than the budget");
+    }
+
+    /// How far the window's input lags behind what the system sent is counted without the press that is on its way, and stops at three; the signature of a press changes with it, with a frame drawn
+    /// or not since the last line, and with what the press reaches.
+    #[test]
+    fn the_lag_of_the_windows_input_is_counted_without_the_press_on_its_way_and_stops_at_three() {
+        assert_eq!(lag_of(1, 0), 0, "the first press is the one on its way");
+        assert_eq!(lag_of(5, 4), 0, "four taken and the fifth on its way");
+        assert_eq!(lag_of(5, 2), 2, "two never taken");
+        assert_eq!(lag_of(9, 0), 3, "it stops at three");
+        assert_eq!(lag_of(0, 3), 0, "and is never below nothing");
+        let same = signature_of("GPUIOverlayView", true, 0, "state");
+        assert_ne!(same, signature_of("WKWebView", true, 0, "state"), "a press that reaches the page is not a press that reaches the chrome");
+        assert_ne!(same, signature_of("GPUIOverlayView", false, 0, "state"), "nor is one after which no frame was drawn");
+        assert_ne!(same, signature_of("GPUIOverlayView", true, 1, "state"), "nor one that finds the window's input behind");
     }
 
     /// A place is told in whole points, and a hair under zero is no minus.
