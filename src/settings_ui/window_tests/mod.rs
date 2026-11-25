@@ -710,6 +710,8 @@ mod editor_kinds_row;
 mod your_projects;
 // The end of the fold `Your projects`: where a project is set up, `Remove` that asks first and names what stays on the disk, the projects that were taken out and `Put back`.
 mod your_projects_remove;
+// The rows that say where a project is set up: its folder, the config file its table is kept in, and where its Worktrees are made (`project_setup_lines`).
+mod your_projects_setup_rows;
 // One account for a project, the last row of the account block of an agent on the Agents page: a project, the account it works on, and the readers that read it there.
 mod account_project_row;
 // The three rows of how the panes stand, under the rows of the panes on the Terminal page: the surface (cards or a sheet), how far the lines of a sheet run and their tone (b3440).

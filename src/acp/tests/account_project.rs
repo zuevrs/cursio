@@ -78,3 +78,41 @@ fn a_limit_that_a_project_runs_into_on_its_own_account_is_the_limit_of_that_acco
     assert!(exhausted("alpha"), "a folder that is in no project runs into the limit of the one in use, as it did");
     assert_ne!(in_use(), alpha, "and the rotation moves it, as it did");
 }
+#[test]
+fn a_thread_whose_project_is_given_another_account_asks_for_the_agent_to_begin_again_on_it_and_the_account_in_use_does_not_move_it() {
+    let place = crate::testkit::scratch::fresh("account-project-moved");
+    let base = place.join("accounts");
+    for name in ["alpha", "work", "spare"] {
+        accounts::add_in(&base, Product::Claude, name, NOW).unwrap();
+    }
+    accounts::use_profile_in(&base, Product::Claude, "alpha", NOW).unwrap();
+    let (project, elsewhere) = (place.join("acme"), place.join("other"));
+    for folder in [project.join("src"), elsewhere.clone()] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    // A Thread of Claude that works in `folder`, begun on the account `on`: the engine looks at the store with the folder it works in (`watches_folder`).
+    let thread_in = |folder: &Path, on: &str| {
+        let mut talk = Talk::new(Options { command: vec![PROGRAM.into()], ..chatty() });
+        talk.engine.watch_account(base.clone(), Product::Claude, Some(accounts::profile_dir_in(&base, Product::Claude, on)));
+        talk.engine.watches_folder(folder.to_path_buf());
+        talk.up();
+        talk
+    };
+    let go_on = |talk: &mut Talk| talk.says(chat::Input::Say { text: "go on".into(), files: Vec::new() });
+    let (mut in_project, mut in_other) = (thread_in(&project.join("src"), "alpha"), thread_in(&elsewhere, "alpha"));
+
+    // The person gives the project the account `work` while both Threads are up: the one in the project is begun again on it, the other is on the one in use, which did not move.
+    accounts::use_for_project_in(&base, Product::Claude, &project, Some("work")).unwrap();
+    go_on(&mut in_project);
+    go_on(&mut in_other);
+    assert_eq!(in_project.restarts, 1, "the Thread of the project is begun again, on the account that the project was given");
+    assert_eq!(in_other.restarts, 0, "a Thread in another folder is on the one in use, which did not move");
+
+    // The account in use moves: a Thread that works on the project's own account is where it was, and one that works on the account in use is begun again.
+    let (mut on_work, mut on_use) = (thread_in(&project, "work"), thread_in(&elsewhere, "alpha"));
+    accounts::use_profile_in(&base, Product::Claude, "spare", NOW).unwrap();
+    go_on(&mut on_work);
+    go_on(&mut on_use);
+    assert_eq!(on_work.restarts, 0, "the account in use is not the account of a project that has one of its own");
+    assert_eq!(on_use.restarts, 1, "a Thread on the account in use follows it");
+}
