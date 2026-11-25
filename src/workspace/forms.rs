@@ -443,7 +443,7 @@ impl Workspace {
     /// What a pane says when the folder it stood in is gone and it comes up somewhere else (`restore`, b436; a switch of the form, `build221`): the folder as the project chip names it, and
     /// that the pane started elsewhere. One quiet line.
     pub(super) fn folder_gone_words(dir: &Path) -> String {
-        format!("{} is not there any more, so this pane started somewhere else", projects::shown(dir, crate::procinfo::home().as_deref()))
+        tr_f!("{folder} is not there any more, so this pane started somewhere else", folder = projects::shown(dir, crate::procinfo::home().as_deref()))
     }
 
     /// Whether a pane of this window other than `id` is the agent's own screen of `product`, in whatever folder: an agent that keeps what a menu picked in ONE file for the whole machine
@@ -552,7 +552,7 @@ impl Workspace {
         let press = press_of_switch(switch.as_ref().and_then(|switch| switch.goes_to(local)), self.flight_of(id, cx), requested, repeated);
         match press {
             Press::Nothing => return,
-            Press::StillOpening => return self.say_for(id, STILL_OPENING.to_string(), false, SETTLED, cx),
+            Press::StillOpening => return self.say_for(id, tr!(STILL_OPENING).to_string(), false, SETTLED, cx),
             Press::Switch | Press::GoBack => {}
         }
         if let Some(switch) = switch.as_ref().filter(|switch| switch.working)
@@ -561,10 +561,10 @@ impl Workspace {
             self.say_for(
                 id,
                 // The press is named as the icon names it (`Show Terminal`, `Show Thread`), never by the code word of the form.
-                format!(
-                    "{} is at work. {} again to break it off and go on from where it is.",
-                    switch.product.name(),
-                    switch_button(switch.from == Form::Chat).tip,
+                tr_f!(
+                    "{agent} is at work. {press} again to break it off and go on from where it is.",
+                    agent = switch.product.name(),
+                    press = switch_button(switch.from == Form::Chat).tip,
                 ),
                 false,
                 SWITCH_CONFIRM,
@@ -629,7 +629,7 @@ impl Workspace {
             && let Some(held) = held.as_mut()
         {
             let machine = self.machine.as_deref().unwrap_or_default();
-            let words = format!("{} is on {machine}: what you picked on its screen (model, effort, mode) is not read here, so the Thread keeps the choices it had.", switch.product.name());
+            let words = tr_f!("{agent} is on {machine}: what you picked on its screen (model, effort, mode) is not read here, so the Thread keeps the choices it had.", agent = switch.product.name(), machine = machine);
             super::cursor_bridge::join_says(&mut held.then_says, words);
         }
         // Where the Thread is being read goes with its session to the agent's own screen, and the Thread that comes back to the session takes it
@@ -908,9 +908,9 @@ impl Workspace {
     /// store holds the conversation) and says it in these words too (`cursor_bridge::release_for`), and the two are never said both (`join_says`).
     pub(super) fn begins_anew_words(agent: &str, asked: bool) -> String {
         if asked {
-            format!("{agent} could not find the earlier messages, so its screen starts a new one.")
+            tr_f!("{agent} could not find the earlier messages, so its screen starts a new one.", agent = agent)
         } else {
-            format!("This Thread has no messages yet, so {agent} starts empty.")
+            tr_f!("This Thread has no messages yet, so {agent} starts empty.", agent = agent)
         }
     }
 
@@ -938,7 +938,7 @@ impl Workspace {
                 }
                 if self.panes.get(&leaf).is_some_and(|pane| Self::session_at_work(pane.terminal.read(cx)) == Some(wanted)) {
                     let name = titles.get(ix).cloned().unwrap_or_else(|| self.tab_label(ix, cx).0);
-                    let tab = if name.trim().is_empty() { format!("Tab {}", ix + 1) } else { name };
+                    let tab = if name.trim().is_empty() { tr_f!("Tab {n}", n = ix + 1) } else { name };
                     return Some(crate::chat_states::Holder { pane: leaf, tab });
                 }
             }
@@ -1260,16 +1260,16 @@ fn waiting_messages_of(terminal: &crate::terminal::Terminal) -> Vec<(String, Vec
 fn no_screen_words(product: sessions::Product, local: bool) -> String {
     let name = product.name();
     if local {
-        format!("{name} has no Terminal here: its {} profile is not made.", crate::vendors::dsh::SCREEN_PROFILE)
+        tr_f!("{name} has no Terminal here: its {profile} profile is not made.", profile = crate::vendors::dsh::SCREEN_PROFILE, name = name)
     } else {
-        format!("Cursio opens only the Thread of {name} on another Computer.")
+        tr_f!("Cursio opens only the Thread of {name} on another Computer.", name = name)
     }
 }
 
 /// What the pane says, in the voice of its other notes, when the switch is pressed while a form is opening that cannot be turned back.
-const STILL_OPENING: &str = "Still opening. Give it a moment.";
+const STILL_OPENING: &str = tr_const!("Still opening. Give it a moment.");
 /// What the switch says of itself while that is so: it is dimmed, and its tip is the short form of the note.
-pub(super) const STILL_OPENING_TIP: &str = "Still opening";
+pub(super) const STILL_OPENING_TIP: &str = tr_const!("Still opening");
 
 /// What a press of the switch does. `press_of_switch` is the one place that says it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1402,9 +1402,9 @@ pub(super) struct SwitchButton {
 /// The button of a pane that shows the thread (`shows_chat`) or the screen.
 pub(super) fn switch_button(shows_chat: bool) -> SwitchButton {
     if shows_chat {
-        SwitchButton { to: Form::Terminal, picture: assets::TERMINAL, tip: "Show Terminal", probe: "pane-term", other_probe: "pane-chat" }
+        SwitchButton { to: Form::Terminal, picture: assets::TERMINAL, tip: tr!("Show Terminal"), probe: "pane-term", other_probe: "pane-chat" }
     } else {
-        SwitchButton { to: Form::Chat, picture: assets::CHAT, tip: "Show Thread", probe: "pane-chat", other_probe: "pane-term" }
+        SwitchButton { to: Form::Chat, picture: assets::CHAT, tip: tr!("Show Thread"), probe: "pane-chat", other_probe: "pane-term" }
     }
 }
 

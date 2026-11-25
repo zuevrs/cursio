@@ -124,29 +124,35 @@ impl Ask {
 
     /// What the menu says for it.
     pub(super) fn label(self, git: &Git) -> String {
-        let base = git.base.as_deref().map_or_else(|| "its base".to_string(), clean_line);
+        let base = git.base.as_deref().map(clean_line);
         match (self, &git.pull) {
-            (Ask::Commit, _) => "Commit".to_string(),
-            (Ask::CommitPush, _) => "Commit and push".to_string(),
-            (Ask::PullRequest, Some(pull)) => format!("Update PR #{}", pull.number),
-            (Ask::PullRequest, None) => "Open the pull request".to_string(),
-            (Ask::Review, _) => format!("Review against {base}"),
-            (Ask::FixComments, Some(pull)) => format!("Fix the comments on #{}", pull.number),
-            (Ask::FixComments, None) => "Fix the comments".to_string(),
-            (Ask::Conflicts, _) => format!("Resolve the conflicts with {base}"),
+            (Ask::Commit, _) => tr!("Commit").to_string(),
+            (Ask::CommitPush, _) => tr!("Commit and push").to_string(),
+            (Ask::PullRequest, Some(pull)) => tr_f!("Update PR #{number}", number = pull.number),
+            (Ask::PullRequest, None) => tr!("Open the pull request").to_string(),
+            (Ask::Review, _) => match base {
+                Some(base) => tr_f!("Review against {base}", base = base),
+                None => tr!("Review against its base").to_string(),
+            },
+            (Ask::FixComments, Some(pull)) => tr_f!("Fix the comments on #{number}", number = pull.number),
+            (Ask::FixComments, None) => tr!("Fix the comments").to_string(),
+            (Ask::Conflicts, _) => match base {
+                Some(base) => tr_f!("Resolve the conflicts with {base}", base = base),
+                None => tr!("Resolve the conflicts with its base").to_string(),
+            },
         }
     }
 
     /// What the palette says for it.
     pub(super) fn title(self, git: &Git) -> String {
         match (self, &git.pull) {
-            (Ask::Commit, _) => "Ask the agent to commit".to_string(),
-            (Ask::CommitPush, _) => "Ask the agent to commit and push".to_string(),
-            (Ask::PullRequest, Some(pull)) => format!("Ask the agent to update PR #{}", pull.number),
-            (Ask::PullRequest, None) => "Ask the agent to open the pull request".to_string(),
-            (Ask::Review, _) => "Ask the agent to review".to_string(),
-            (Ask::FixComments, _) => "Ask the agent to fix the comments".to_string(),
-            (Ask::Conflicts, _) => "Ask the agent to resolve conflicts".to_string(),
+            (Ask::Commit, _) => tr!("Ask the agent to commit").to_string(),
+            (Ask::CommitPush, _) => tr!("Ask the agent to commit and push").to_string(),
+            (Ask::PullRequest, Some(pull)) => tr_f!("Ask the agent to update PR #{number}", number = pull.number),
+            (Ask::PullRequest, None) => tr!("Ask the agent to open the pull request").to_string(),
+            (Ask::Review, _) => tr!("Ask the agent to review").to_string(),
+            (Ask::FixComments, _) => tr!("Ask the agent to fix the comments").to_string(),
+            (Ask::Conflicts, _) => tr!("Ask the agent to resolve conflicts").to_string(),
         }
     }
 
@@ -369,7 +375,7 @@ const HAND_OFF_TO_A_TASK: &str = "hand-off-task";
 const HAND_OFF_TO_THE_PANE: &str = "hand-off-pane";
 
 /// What is said where the list of the palette would be, while the number or the address is asked for.
-const HAND_OFF_HINT: &str = "Which issue or pull request? Type its number (123) or its address on GitHub, then Enter. Esc leaves.";
+const HAND_OFF_HINT: &str = tr_const!("Which issue or pull request? Type its number (123) or its address on GitHub, then Enter. Esc leaves.");
 
 /// An issue or a pull request, asked of GitHub through `cursio git` (the one way the window asks for git and `gh`, here or on the
 /// computer of the tab): a bare number is an issue first, and a pull request when there is no issue of that number.
@@ -381,7 +387,7 @@ pub(super) fn read_item(place: &ship::Place, root: &Path, named: &gitops::Named)
         other => other?,
     };
     ship::field::<gitops::Item>(&said, "item")
-        .ok_or_else(|| gitops::Error::Failed { code: None, output: "GitHub answered with words that this window cannot read".to_string() })
+        .ok_or_else(|| gitops::Error::Failed { code: None, output: tr!("GitHub answered with words that this window cannot read").to_string() })
 }
 
 /// The project as the Changes view last read it (see `Git`). Nothing is known of a project that it has not read, or of one that is not
@@ -459,7 +465,7 @@ impl Workspace {
             Some(text) => {
                 self.send_to_agent(Send::Ask(text), window, cx);
             }
-            None => self.say_here("That ask does not fit the project as it is now.".to_string(), true, cx),
+            None => self.say_here(tr!("That ask does not fit the project as it is now.").to_string(), true, cx),
         }
     }
 
@@ -467,10 +473,10 @@ impl Workspace {
 
     fn hand_off_question(&mut self, what: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         if self.files.tree.is_none() {
-            self.say_here("There is no folder to ask GitHub about: open one first.".to_string(), true, cx);
+            self.say_here(tr!("There is no folder to ask GitHub about: open one first.").to_string(), true, cx);
             return;
         }
-        let ask = crate::palette::Ask { what, state: String::new(), hint: HAND_OFF_HINT.to_string(), preset: String::new() };
+        let ask = crate::palette::Ask { what, state: String::new(), hint: tr!(HAND_OFF_HINT).to_string(), preset: String::new() };
         let theme = self.theme;
         let palette = cx.new(|cx| Palette::asking(ask, theme, window, cx));
         self.show_palette(palette, window, cx);
@@ -492,7 +498,7 @@ impl Workspace {
             }
         };
         let Some(root) = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf()) else {
-            self.say_here("There is no folder to ask GitHub about: open one first.".to_string(), true, cx);
+            self.say_here(tr!("There is no folder to ask GitHub about: open one first.").to_string(), true, cx);
             return true;
         };
         let place = match ship::place_of(&self.config, self.machine.as_deref()) {
@@ -519,7 +525,7 @@ impl Workspace {
             Err(error) => {
                 let (words, command) = ship::explain(&error);
                 let line = match command {
-                    Some(command) => format!("{} Run in a terminal: {command}", clean_line(&words)),
+                    Some(command) => tr_f!("{words} Run in a terminal: {command}", words = clean_line(&words), command = command),
                     None => clean_line(&words),
                 };
                 self.say_here(line, true, cx);

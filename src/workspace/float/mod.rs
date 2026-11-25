@@ -226,8 +226,8 @@ impl Hand {
     /// The words of the line: the same line is `Picture in picture` for a tiled pane and `Return to split` for a float.
     pub(super) fn words(self) -> &'static str {
         match self {
-            Hand::Return => "Return to split",
-            Hand::PopOut | Hand::Cannot(_) => "Picture in picture",
+            Hand::Return => tr!("Return to split"),
+            Hand::PopOut | Hand::Cannot(_) => tr!("Picture in picture"),
         }
     }
 
@@ -244,9 +244,9 @@ impl Hand {
 /// tab keeps three floats at most.
 pub(super) fn refusal(tiled: usize, floats: usize) -> Option<&'static str> {
     if tiled < 2 {
-        Some("A tab keeps one pane in its split")
+        Some(tr!("A tab keeps one pane in its split"))
     } else if floats >= MAX_FLOATS {
-        Some("A tab keeps three floating panes at most")
+        Some(tr!("A tab keeps three floating panes at most"))
     } else {
         None
     }
@@ -300,11 +300,11 @@ impl Workspace {
     /// What the pane `id` may do about floating (`Hand`).
     pub(super) fn float_hand(&self, id: PaneId) -> Hand {
         let Some(tab) = self.tab_of_pane(id).and_then(|ix| self.tabs.get(ix)) else {
-            return Hand::Cannot("Deal the pane into a tab first");
+            return Hand::Cannot(tr!("Deal the pane into a tab first"));
         };
         // The browser is drawn in the tiles of its tab (`browser_view::pane`), one page for one keyboard; a float is a card that is over the tiles and goes away.
         if self.is_browser_pane(id) {
-            return Hand::Cannot("The Browser stays in its tab");
+            return Hand::Cannot(tr!("The Browser stays in its tab"));
         }
         if self.float.get(tab.id, id).is_some() {
             return Hand::Return;

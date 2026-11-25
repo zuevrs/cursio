@@ -224,7 +224,7 @@ impl Workspace {
         let ring = status.filter(|status| matches!(status, mark::Status::Needs | mark::Status::Failed | mark::Status::Limit)).map(|status| status.colour(theme));
         let fill = float_fill(&theme);
         let hover = Hsla { a: 1.0, ..crate::theme::over(theme.pill_hover, fill) };
-        let tip = widgets::tip_with(name.clone(), "Show pane".to_string(), theme);
+        let tip = widgets::tip_with(name.clone(), tr!("Show pane").to_string(), theme);
         let label = SharedString::from(name);
         // While a pane is carried no chip blocks the pointer: the zones of the panes under it take the drop, as under the frame of a float.
         let carried = self.carrying.is_some();
@@ -291,7 +291,7 @@ impl Workspace {
         let theme = self.theme;
         let fill = float_fill(&theme);
         let hover = Hsla { a: 1.0, ..crate::theme::over(theme.pill_hover, fill) };
-        let title = if count == 1 { "1 more floating pane".to_string() } else { format!("{count} more floating panes") };
+        let title = tr_n!(count, "{n} more floating pane", "{n} more floating panes");
         let carried = self.carrying.is_some();
         let more = div()
             .id("float-strip-more")
@@ -312,7 +312,7 @@ impl Workspace {
             .hover(move |style| style.bg(hover))
             .when(!carried, |more| more.occlude())
             .when(clear < 1.0, |more| more.opacity(clear))
-            .tooltip(widgets::tip_with(title, "Show one".to_string(), theme))
+            .tooltip(widgets::tip_with(title, tr!("Show one").to_string(), theme))
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 this.open_more_chips_menu(hidden.clone(), event.position(), window, cx);

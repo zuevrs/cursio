@@ -28,7 +28,7 @@ impl Workspace {
     pub(in crate::workspace) fn minimize_focused_float(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) else { return };
         if !self.minimize_float(id, window, cx) {
-            self.say_here("Only a floating pane can be minimized".to_string(), true, cx);
+            self.say_here(tr!("Only a floating pane can be minimized").to_string(), true, cx);
         }
     }
 

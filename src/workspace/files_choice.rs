@@ -29,8 +29,8 @@ impl Make {
     /// What the empty line says: an example of a name.
     fn example(self) -> &'static str {
         match self {
-            Make::File => "Name it, like src/notes.md",
-            Make::Folder => "Name it, like src/utils",
+            Make::File => tr!("Name it, like src/notes.md"),
+            Make::Folder => tr!("Name it, like src/utils"),
         }
     }
 }
@@ -96,7 +96,7 @@ fn pick_more_key() -> String {
 /// What the button of the bar says: how many files it adds to a prompt (nothing is sent: the person adds the question and sends it).
 fn send_words(count: usize) -> String {
     // The one name of the act (`card::ADD_TO_PROMPT`), with how many files it adds in the middle of it.
-    format!("Add {} file{} to prompt", crate::diff::thousands(count), if count == 1 { "" } else { "s" })
+    tr_n!(count, "Add {files} file to prompt", "Add {files} files to prompt", files = crate::diff::thousands(count))
 }
 
 /// Where a file or folder that is named in the panel is made, or why it cannot be. The name is from the folder of the project, with
@@ -104,19 +104,18 @@ fn send_words(count: usize) -> String {
 /// as a folder is (with a slash at its end). A folder may be, which is how a folder is usually told. On Windows a name is refused that the system would keep as another one or as no
 /// file at all, and the words say why (`files::names::why_not`, the same that the plan's Save to file reads): a colon in it, a name of a device, or a dot or a blank at the end of any part of it.
 fn new_path(root: &Path, typed: &str, make: Make) -> Result<PathBuf, String> {
-    let what = make.word();
     let name = typed.trim();
     if name.is_empty() {
-        return Err(format!("Type a name for the {what}"));
+        return Err(type_a_name(make));
     }
     if name.chars().any(char::is_control) {
-        return Err("A name has no control characters in it".to_string());
+        return Err(tr!("A name has no control characters in it").to_string());
     }
     if Path::new(name).is_absolute() || name == "~" || crate::os_paths::tilde_below(name).is_some() {
-        return Err("Name it from the folder of the project".to_string());
+        return Err(tr!("Name it from the folder of the project").to_string());
     }
     let name = match make {
-        Make::File if name.ends_with(crate::os_paths::separators()) => return Err("That names a folder: add the name of the file".to_string()),
+        Make::File if name.ends_with(crate::os_paths::separators()) => return Err(tr!("That names a folder: add the name of the file").to_string()),
         Make::File => name,
         Make::Folder => name.trim_end_matches(crate::os_paths::separators()),
     };
@@ -125,53 +124,76 @@ fn new_path(root: &Path, typed: &str, make: Make) -> Result<PathBuf, String> {
         match part {
             Component::Normal(part) => {
                 if let Some(why) = crate::files::names::why_not(&part.to_string_lossy()) {
-                    return Err(tr_f!("The {what} was not made: {why}", what = what, why = why));
+                    return Err(not_made(make, &why));
                 }
                 path.push(part)
             }
             Component::CurDir => {}
-            _ => return Err(format!("The {what} has to stay inside the project")),
+            _ => return Err(must_stay_inside(make)),
         }
     }
     if path == root {
-        return Err(format!("Type a name for the {what}"));
+        return Err(type_a_name(make));
     }
     if path.symlink_metadata().is_ok() {
-        return Err("There is something with that name already".to_string());
+        return Err(tr!("There is something with that name already").to_string());
     }
     Ok(path)
+}
+
+/// The three lines that name a file or a folder, each a whole sentence for the one and for the other, so that a language is free to
+/// say the noun in the case its sentence needs.
+fn type_a_name(make: Make) -> String {
+    match make {
+        Make::File => tr!("Type a name for the file").to_string(),
+        Make::Folder => tr!("Type a name for the folder").to_string(),
+    }
+}
+
+fn must_stay_inside(make: Make) -> String {
+    match make {
+        Make::File => tr!("The file has to stay inside the project").to_string(),
+        Make::Folder => tr!("The folder has to stay inside the project").to_string(),
+    }
+}
+
+fn not_made(make: Make, why: &str) -> String {
+    match make {
+        Make::File => tr_f!("The file was not made: {why}", why = why),
+        Make::Folder => tr_f!("The folder was not made: {why}", why = why),
+    }
 }
 
 /// The folder that `path` is made in, when it may be made there. The first folder on the way that is there decides where it would
 /// land, links followed, and it has to be in the project: a link in the project that leads out of it is no way to make something
 /// outside.
 fn folder_inside<'a>(root: &Path, path: &'a Path) -> Result<&'a Path, String> {
-    let parent = path.parent().ok_or_else(|| "There is no folder to make it in".to_string())?;
+    let parent = path.parent().ok_or_else(|| tr!("There is no folder to make it in").to_string())?;
     let mut here = parent;
     while !here.exists() {
-        here = here.parent().ok_or_else(|| "There is no folder to make it in".to_string())?;
+        here = here.parent().ok_or_else(|| tr!("There is no folder to make it in").to_string())?;
     }
     let inside = match (crate::os_fs::canonical(root), crate::os_fs::canonical(here)) {
         (Ok(root), Ok(here)) => crate::os_fs::is_within(&here, &root),
         _ => false,
     };
-    if inside { Ok(parent) } else { Err("That folder leads out of the project".to_string()) }
+    if inside { Ok(parent) } else { Err(tr!("That folder leads out of the project").to_string()) }
 }
 
 /// Makes the file, empty, or the folder, and the folders it is in that are not there yet. A name that was taken in the meantime is
 /// not written over: `create_new` and `create_dir` refuse it.
 fn make_entry(root: &Path, path: &Path, make: Make) -> Result<(), String> {
     let parent = folder_inside(root, path)?;
-    std::fs::create_dir_all(parent).map_err(|error| format!("The folder was not made: {}", crate::io_words::why_at(parent, &error)))?;
+    std::fs::create_dir_all(parent).map_err(|error| not_made(Make::Folder, &crate::io_words::why_at(parent, &error)))?;
     let made = match make {
         Make::File => std::fs::OpenOptions::new().write(true).create_new(true).open(path).map(drop),
         Make::Folder => std::fs::create_dir(path),
     };
     made.map_err(|error| {
         if error.kind() == std::io::ErrorKind::AlreadyExists {
-            "There is something with that name already".to_string()
+            tr!("There is something with that name already").to_string()
         } else {
-            format!("The {} was not made: {}", make.word(), crate::io_words::why_at(path, &error))
+            not_made(make, &crate::io_words::why_at(path, &error))
         }
     })
 }
@@ -300,8 +322,8 @@ impl Workspace {
                         .flex_1()
                         .justify_center()
                         .tooltip(widgets::tip_rows_of(
-                            vec![(SharedString::from("Put their names on the line of the agent"), None)],
-                            Some(SharedString::from(format!("Hold {} to pick more, Shift for a run", pick_more_key()))),
+                            vec![(SharedString::from(tr!("Put their names on the line of the agent")), None)],
+                            Some(SharedString::from(tr_f!("Hold {key} to pick more, Shift for a run", key = pick_more_key()))),
                             theme,
                         ))
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.choice_send(window, cx))),
@@ -310,7 +332,7 @@ impl Workspace {
                 .child(probe::named(
                     controls::icon_button("files-choice-clear", assets::CLOSE, theme)
                         .on(Tone::Floating)
-                        .tooltip(widgets::tip("Let go of them", None, None, theme))
+                        .tooltip(widgets::tip(tr!("Let go of them"), None, None, theme))
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.choice_clear(cx))),
                     || "files-choice-clear".to_string(),
                 ))
@@ -332,8 +354,8 @@ impl Workspace {
         let theme = self.theme;
         let open = self.files.card.new_entry.as_ref().is_some_and(|open| open.make == make);
         let (id, icon, label, example) = match make {
-            Make::File => ("files-new-file", assets::FILE_PLUS, "New file", "Name it from the project folder: src/notes.md"),
-            Make::Folder => ("files-new-folder", assets::FOLDER_PLUS, "New folder", "Name it from the project folder: src/utils"),
+            Make::File => ("files-new-file", assets::FILE_PLUS, tr!("New file"), tr!("Name it from the project folder: src/notes.md")),
+            Make::Folder => ("files-new-folder", assets::FOLDER_PLUS, tr!("New folder"), tr!("Name it from the project folder: src/utils")),
         };
         let kept = open || self.card_stop_handle(id, cx).is_focused(window);
         let button = probe::named(

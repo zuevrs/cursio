@@ -294,7 +294,7 @@ impl Workspace {
         if self.dock_drawn(window) {
             return;
         }
-        self.say_here("No room for the files in a window this narrow: make it wider".to_string(), true, cx);
+        self.say_here(tr!("No room for the files in a window this narrow: make it wider").to_string(), true, cx);
     }
 
     /// Something that the panels looked after is left when neither is open.
@@ -779,7 +779,7 @@ impl Workspace {
     /// there, out of the way of the window.
     fn follow_files_far(&mut self, cx: &mut Context<Self>) {
         let Some(far) = self.far.clone() else {
-            let said = "This computer is not in the config any more.".to_string();
+            let said = tr!("This computer is not in the config any more.").to_string();
             if self.files.trouble.as_ref() != Some(&said) {
                 self.files.trouble = Some(said);
             }
@@ -1012,7 +1012,7 @@ impl Workspace {
             return field.clone();
         }
         let theme = self.theme;
-        let field = cx.new(|cx| Field::new("Find a file", theme, 12.5, window, cx));
+        let field = cx.new(|cx| Field::new(tr!("Find a file"), theme, 12.5, window, cx));
         cx.subscribe_in(&field, window, |this, _, _: &FieldEvent, _, cx| this.search_changed(cx)).detach();
         self.files.search = Some(field.clone());
         field
