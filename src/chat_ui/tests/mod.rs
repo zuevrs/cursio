@@ -241,3 +241,5 @@ mod nearest_message;
 mod altgr_ask_card;
 // The digit key under AltGr types a character, and picks no row of the question that waits from the field.
 mod altgr_digit_pick;
+// The AltGr key of a PC keyboard types a letter, and the keyboard on the words begins a message with it.
+mod altgr_letter;
