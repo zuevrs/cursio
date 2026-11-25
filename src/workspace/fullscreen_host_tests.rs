@@ -1,7 +1,7 @@
 //! The bar of a window in full screen (b3304, `fullscreen_host.rs`), in windows of GPUI's test platform with stand-in panes: a bar whose tabs hide (`tabs_hide = "auto"`, the tabs along the top) is not in the
 //! layout in full screen, comes over the panes under the menu bar's place with the pointer at the top edge, on an opaque backstop, and goes; every other window is as it was.
 
-use super::fullscreen_host::{MENU_BAR, backstop_height, band, is_host, lowered};
+use super::fullscreen_host::{MENU_BAR, backstop_height, band, covered, is_host, lowered};
 use super::sidebar_hide_tests::{Scene, draw, leave, motion, pass, point_at, read, settle};
 use super::strip_bottom_tests::{all_boxes, frames, panes_span, strip_scene};
 use super::*;
@@ -26,13 +26,30 @@ fn only_a_macs_window_in_full_screen_with_the_tabs_along_the_top_that_hide_is_th
 
 #[test]
 fn the_row_slides_down_to_a_place_under_the_menu_bar_as_the_bar_comes_and_the_backstop_and_the_band_follow_it() {
-    assert!(lowered(0.5) > lowered(0.0) && lowered(0.5) < lowered(1.0), "the row slides down as it comes");
-    assert_eq!(lowered(7.0), lowered(1.0), "more than all there is all there");
-    assert_eq!(lowered(-1.0), lowered(0.0), "less than none is none");
-    assert!(lowered(1.0) >= MENU_BAR, "all there, the row is under the menu bar's place");
+    assert!(lowered(MENU_BAR, 0.5) > lowered(MENU_BAR, 0.0) && lowered(MENU_BAR, 0.5) < lowered(MENU_BAR, 1.0), "the row slides down as it comes");
+    assert_eq!(lowered(MENU_BAR, 7.0), lowered(MENU_BAR, 1.0), "more than all there is all there");
+    assert_eq!(lowered(MENU_BAR, -1.0), lowered(MENU_BAR, 0.0), "less than none is none");
+    assert!(lowered(MENU_BAR, 1.0) >= MENU_BAR, "all there, the row is under the menu bar's place");
     let row = strip_row();
-    assert!(backstop_height(0.4, row) < backstop_height(1.0, row), "the backstop follows the row up while it goes");
-    assert_eq!(band(row), backstop_height(1.0, row), "the pointer's band is as deep as the backstop at rest: the menu bar's place and the row under it");
+    assert!(backstop_height(MENU_BAR, 0.4, row) < backstop_height(MENU_BAR, 1.0, row), "the backstop follows the row up while it goes");
+    assert_eq!(band(MENU_BAR, row), backstop_height(MENU_BAR, 1.0, row), "the pointer's band is as deep as the backstop at rest: the menu bar's place and the row under it");
+}
+
+#[test]
+fn the_menu_bar_covers_of_the_window_what_the_screen_says_and_the_row_the_band_and_the_backstop_follow_it() {
+    // A screen with no notch: the window begins at the screen's top edge and the bar covers all its own 24.
+    assert_eq!(covered(24.0, 0.0), MENU_BAR);
+    // A screen with a notch lays the window below it, and the menu bar comes in that room first: only what is left of the bar covers the window, and never less than nothing.
+    assert_eq!(covered(37.0, 32.0), 5.0);
+    assert_eq!(covered(32.0, 32.0), 0.0);
+    assert_eq!(covered(24.0, 32.0), 0.0, "a room taller than the bar leaves nothing to cover");
+    let (row, notch) = (strip_row(), covered(32.0, 32.0));
+    assert_eq!(lowered(notch, 1.0), 0.0, "with nothing covered the row comes in at the window's top edge");
+    assert_eq!(band(notch, row), row, "and the pointer's band is the row alone");
+    assert_eq!(backstop_height(notch, 1.0, row), row, "the backstop reaches to the foot of the row and no further");
+    assert_eq!(lowered(5.0, 1.0), 5.0);
+    assert_eq!(band(5.0, row), 5.0 + row);
+    assert!(lowered(notch, 0.0) < lowered(notch, 1.0), "the slide is the strip's own wherever the bar's place is");
 }
 
 /// A window of three tabs in the strip along the top, hiding or not, at rest in its own size, in full screen or not, and drawn.

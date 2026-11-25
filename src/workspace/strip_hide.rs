@@ -56,6 +56,8 @@ pub(super) struct StripView {
     active: bool,
     /// The window fills the screen (`fullscreen_host.rs`).
     fullscreen: bool,
+    /// How much of the window's top the menu bar covers when it comes down over it: what the screen says while the window is in full screen, never read otherwise (`fullscreen_host::menu_bar_over`).
+    menu_bar: f32,
 }
 
 /// What the window keeps of the hiding strip.
@@ -88,6 +90,12 @@ impl StripHiding {
         self.view.fullscreen
     }
 
+    /// How much of the window's top the menu bar covers when it comes down over it, as the last frame or pointer event found it: the screen's own number in full screen, and the 24 of a screen with
+    /// no notch (`fullscreen_host::MENU_BAR`) for a window that is not, which nothing reads.
+    pub(super) fn menu_bar(&self) -> f32 {
+        if self.view.fullscreen { self.view.menu_bar } else { super::fullscreen_host::MENU_BAR }
+    }
+
     /// Everything the setting being off, or the strip going to the other edge, leaves behind.
     pub(super) fn forget(&mut self) {
         self.drawer = Drawer::default();
@@ -100,7 +108,13 @@ impl StripHiding {
 
 /// What the window says of itself to the ear: its height and whether it is in front (`notify::window_active`, which a script's `active yes` can turn on).
 fn view_of(window: &Window) -> StripView {
-    StripView { height: f32::from(crate::scale::viewport(window).height), active: crate::notify::window_active(window), fullscreen: window.is_fullscreen() }
+    let fullscreen = window.is_fullscreen();
+    StripView {
+        height: f32::from(crate::scale::viewport(window).height),
+        active: crate::notify::window_active(window),
+        fullscreen,
+        menu_bar: if fullscreen { super::fullscreen_host::menu_bar_over(window) } else { super::fullscreen_host::MENU_BAR },
+    }
 }
 
 impl Workspace {
