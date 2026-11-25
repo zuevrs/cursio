@@ -333,7 +333,6 @@ pub fn now() -> u64 {
 
 /// The check on the stable channel (the one that was here before `update_channel`), for the tests that run it as it was; the window calls `check_on`.
 #[cfg(test)]
-#[cfg(unix)]
 pub fn check(program: &OsStr, repo: &str, record: Record, now: u64) -> Record {
     check_on(crate::config::UpdateChannel::Stable, program, repo, record, now)
 }
@@ -384,7 +383,6 @@ pub fn learn(mut record: Record, answer: &Answer, now: u64, count_failed: bool) 
 
 /// `check` on what `path` holds, keeping what came there: the whole of a check as the tests run it, with no window.
 #[cfg(test)]
-#[cfg(unix)]
 pub fn run(program: &OsStr, repo: &str, path: &Path, now: u64) -> Record {
     let before = Record::load(path);
     let after = check(program, repo, before.clone(), now);
