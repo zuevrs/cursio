@@ -24,6 +24,7 @@ mod area;
 mod loading_bar;
 mod native_pane;
 mod pane;
+mod tab_chip;
 mod tile;
 #[cfg(test)]
 mod pc_keys_tests;
@@ -88,6 +89,9 @@ mod tile_tests;
 // The place of the page is the pane's own ground where no page is drawn, and the system's view is told it.
 #[cfg(all(test, feature = "offscreen"))]
 mod empty_page_tests;
+// The chips of the strip of tabs inside the pane are the app's own tab.
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_chip_tests;
 use area::Pick;
 pub(in crate::workspace) use native_pane::PageDo;
 pub(super) use pane::{BrowserSeat, NAME as BROWSER_NAME};
@@ -2680,48 +2684,28 @@ impl Workspace {
             return None;
         }
         let theme = self.theme;
+        let names = tab_chip::Names { chip: "browser-tab", close: "browser-tab-close" };
         Some(div()
             .flex_none()
-            .h(px(TABS_HEIGHT))
-            .px(px(8.0))
+            .h(px(tab_chip::TAB_STRIP))
+            .px(px(design::SM))
             .flex()
             .items_center()
-            .gap(px(4.0))
+            .gap(px(design::XS))
             .overflow_hidden()
             .children(self.browser.tabs.iter().map(|tab| {
                 let n = tab.n;
-                let current = tab.current;
-                probe::named(
-                    div()
-                        .id(("browser-tab", n))
-                        .flex_none()
-                        .h(px(22.0))
-                        .min_w(px(48.0))
-                        .max_w(px(140.0))
-                        .pl(px(9.0))
-                        .pr(px(3.0))
-                        .flex()
-                        .items_center()
-                        .gap(px(2.0))
-                        .rounded(px(design::R_SMALL))
-                        .text_size(px(11.5))
-                        .cursor_pointer()
-                        .text_color(if current { theme.text } else { theme.text_dim })
-                        // The one that is shown has the tone of a choice that is made; the others take a tone when pointed at.
-                        .when(current, |tab| tab.selected_tone(&theme, Tone::Raised))
-                        .when(!current, |tab| tab.hover_tone(&theme, Tone::Raised))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, _| this.browser_send(Cmd::Tab { index: n })))
-                        .child(probe::named(div().flex_1().min_w_0().truncate().child(SharedString::from(tab_label(tab))), move || format!("browser-tab-name-{n}")))
-                        .child(probe::named(
-                            controls::small_button(("browser-tab-close", n), assets::CLOSE, theme).on_click(cx.listener(
-                                move |this, _: &ClickEvent, _, cx| {
-                                    this.browser_send(Cmd::CloseTab { index: Some(n) });
-                                    cx.stop_propagation();
-                                },
-                            )),
-                            move || format!("browser-tab-close-{n}"),
-                        )),
-                    move || format!("browser-tab-{n}"),
+                tab_chip::tab_chip(
+                    names,
+                    n,
+                    &tab_label(tab),
+                    tab.current,
+                    theme,
+                    cx.listener(move |this, _: &ClickEvent, _, _| this.browser_send(Cmd::Tab { index: n })),
+                    cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.browser_send(Cmd::CloseTab { index: Some(n) });
+                        cx.stop_propagation();
+                    }),
                 )
             }))
             .child(self.browser_newtab(None, cx)))

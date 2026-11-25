@@ -1111,45 +1111,27 @@ impl Workspace {
         if !self.native_strip_drawn() {
             return None;
         }
+        let names = tab_chip::Names { chip: "native-tab", close: "native-tab-close" };
         Some(div()
             .flex_none()
-            .h(px(TABS_HEIGHT))
-            .px(px(8.0))
+            .h(px(tab_chip::TAB_STRIP))
+            .px(px(design::SM))
             .flex()
             .items_center()
-            .gap(px(4.0))
+            .gap(px(design::XS))
             .overflow_hidden()
             .children(chips.into_iter().map(|(id, label)| {
-                let n = id as usize;
-                let front = id == current;
-                probe::named(
-                    div()
-                        .id(("native-tab", n))
-                        .flex_none()
-                        .h(px(22.0))
-                        .min_w(px(48.0))
-                        .max_w(px(140.0))
-                        .pl(px(9.0))
-                        .pr(px(3.0))
-                        .flex()
-                        .items_center()
-                        .gap(px(2.0))
-                        .rounded(px(design::R_SMALL))
-                        .text_size(px(11.5))
-                        .cursor_pointer()
-                        .text_color(if front { theme.text } else { theme.text_dim })
-                        .when(front, |tab| tab.selected_tone(&theme, Tone::Raised))
-                        .when(!front, |tab| tab.hover_tone(&theme, Tone::Raised))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.native_select_tab(id, window, cx)))
-                        .child(probe::named(div().flex_1().min_w_0().truncate().child(SharedString::from(label)), move || format!("native-tab-name-{n}")))
-                        .child(probe::named(
-                            controls::small_button(("native-tab-close", n), assets::CLOSE, theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                                this.native_close_tab(id, window, cx);
-                                cx.stop_propagation();
-                            })),
-                            move || format!("native-tab-close-{n}"),
-                        )),
-                    move || format!("native-tab-{n}"),
+                tab_chip::tab_chip(
+                    names,
+                    id as usize,
+                    &label,
+                    id == current,
+                    theme,
+                    cx.listener(move |this, _: &ClickEvent, window, cx| this.native_select_tab(id, window, cx)),
+                    cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.native_close_tab(id, window, cx);
+                        cx.stop_propagation();
+                    }),
                 )
             }))
             .child(self.native_newtab(None, cx))
@@ -1193,12 +1175,12 @@ impl Workspace {
             div()
                 .id("native-source-agent")
                 .flex_none()
-                .h(px(22.0))
-                .px(px(9.0))
+                .h(px(tab_chip::TAB_CHIP))
+                .px(px(controls::MD))
                 .flex()
                 .items_center()
-                .rounded(px(design::R_SMALL))
-                .text_size(px(11.5))
+                .rounded(px(design::capsule_corner(tab_chip::TAB_CHIP)))
+                .text_size(px(12.0))
                 .cursor_pointer()
                 .text_color(theme.text_dim)
                 .hover_tone(&theme, Tone::Raised)
