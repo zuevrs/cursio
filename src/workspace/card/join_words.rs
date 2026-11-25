@@ -15,7 +15,7 @@ use std::time::UNIX_EPOCH;
 const NAME_MOST: usize = 40;
 
 /// What is said while the readers are asked and are slow.
-pub(super) const READING: &str = "Reading what runs\u{2026}";
+pub(super) const READING: &str = tr_const!("Reading what runs\u{2026}");
 
 /// What the row of a session says of what it is doing: `waiting` where it asks something of the person, and `running` for the rest.
 pub(super) fn state_word(doing: Option<Doing>) -> &'static str {
@@ -51,57 +51,57 @@ pub(super) fn row_detail(running: &Running, now: SystemTime) -> String {
 /// What the list says when no session is in it, and, when an agent could not be read, that it could not be (a list that left one out must not look like a list that
 /// has nothing to leave out).
 pub(super) fn nothing(unreadable: &[&str]) -> String {
-    let base = "No other session is running on this computer";
+    let base = tr!("No other session is running on this computer");
     if unreadable.is_empty() { base.to_string() } else { format!("{base}. {}", super::running_group::unreadable_words(unreadable)) }
 }
 
 /// What a window on another computer says: the sessions that run there are for the Cursio that runs there to join.
 pub(super) fn far(computer: &str) -> String {
-    format!("This window is on {computer}: the sessions that run there are joined from the Cursio on it")
+    tr_f!("This window is on {computer}: the sessions that run there are joined from the Cursio on it", computer = computer)
 }
 
 /// What is said while a door is slow to answer.
 pub(super) fn asking(agent: &str, name: &str) -> String {
-    format!("Asking {agent} about {}\u{2026}", short(name))
+    tr_f!("Asking {agent} about {session}\u{2026}", agent = agent, session = short(name))
 }
 
 /// An agent whose card has no door: why it has none, in the words of its card.
 pub(super) fn no_door(agent: &str, why: &str) -> String {
-    format!("{agent} has no second screen: {why}")
+    tr_f!("{agent} has no second screen: {why}", agent = agent, why = why)
 }
 
 /// The session ended after the list was read.
 fn ended(name: &str) -> String {
-    format!("{} is not running any more, so there is nothing to join", short(name))
+    tr_f!("{session} is not running any more, so there is nothing to join", session = short(name))
 }
 
 /// The server that holds the agent's sessions is not running: a screen asked for the session would begin another program on it.
 fn no_server(agent: &str, name: &str) -> String {
-    format!("{agent} has no shared server running, so a second screen for {} would start another {agent} on it", short(name))
+    tr_f!("{agent} has no shared server running, so a second screen for {session} would start another {agent} on it", agent = agent, session = short(name))
 }
 
 /// The way to the session is not on this system.
 fn not_here(agent: &str, door: Door) -> String {
     match door {
-        Door::Held(Holder::Tmux) => format!("{agent} keeps its sessions in tmux, which Cursio did not find on this computer"),
-        Door::Held(Holder::SharedServer) => format!("{agent}\u{2019}s shared server is not available on Windows yet"),
-        _ => format!("{agent} has no way to its sessions on this computer"),
+        Door::Held(Holder::Tmux) => tr_f!("{agent} keeps its sessions in tmux, which Cursio did not find on this computer", agent = agent),
+        Door::Held(Holder::SharedServer) => tr_f!("{agent}\u{2019}s shared server is not available on Windows yet", agent = agent),
+        _ => tr_f!("{agent} has no way to its sessions on this computer", agent = agent),
     }
 }
 
 /// The server's address is not known: only the line that started it says where it is.
 fn no_address(agent: &str) -> String {
-    format!("Cursio does not know where {agent}\u{2019}s server is: only the line that started it says")
+    tr_f!("Cursio does not know where {agent}\u{2019}s server is: only the line that started it says", agent = agent)
 }
 
 /// The server asks for a password that the person has not given: which agent, and the name of the variable that it goes in. Never the password.
 fn token(agent: &str, variable: &str) -> String {
-    format!("{agent} asks for a password to join: set {variable} before Cursio starts, then join again")
+    tr_f!("{agent} asks for a password to join: set {variable} before Cursio starts, then join again", agent = agent, variable = variable)
 }
 
 /// The door could not be asked, in the words of the system or of the program that was asked.
 fn unsaid(agent: &str, name: &str, why: &str) -> String {
-    format!("{agent} did not say whether {} still runs: {why}", short(name))
+    tr_f!("{agent} did not say whether {session} still runs: {why}", agent = agent, session = short(name), why = why)
 }
 
 /// The line for what a press came to, when it did not come to a screen: none for a screen.

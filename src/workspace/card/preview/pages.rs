@@ -24,7 +24,7 @@ use std::ops::Range;
 use std::sync::Mutex;
 
 /// What the quiet line says of a file that is named as a PDF and does not begin as one.
-pub(super) const NOT_PDF: &str = "It is not a PDF, so it is shown as text.";
+pub(super) const NOT_PDF: &str = tr_const!("It is not a PDF, so it is shown as text.");
 
 /// What was made of a file that may be a PDF.
 pub(super) enum Read {
@@ -40,8 +40,8 @@ pub(super) enum Read {
 pub(super) fn trouble_words(name: &str, trouble: Trouble) -> String {
     match trouble {
         #[cfg(any(target_os = "macos", windows, test))]
-        Trouble::Locked => format!("{name} is protected by a password, so it is not shown."),
-        Trouble::Damaged => format!("{name} is damaged, so it is not shown."),
+        Trouble::Locked => tr_f!("{name} is protected by a password, so it is not shown.", name = name),
+        Trouble::Damaged => tr_f!("{name} is damaged, so it is not shown.", name = name),
     }
 }
 
@@ -56,7 +56,7 @@ pub(super) fn read_pdf(root: &Path, rel: &str, path: &Path) -> Read {
         Err(why) => return Read::Done(Err(why)),
         Ok((_, head)) if !pdf_pages::has_header(&head) => return Read::NotPdf,
         Ok((size, _)) if size > pdf_pages::MOST_BYTES => {
-            return Read::Done(Err(format!("{name} is {}, which is too big to show here.", size_said(size))));
+            return Read::Done(Err(tr_f!("{name} is {size}, which is too big to show here.", name = name, size = size_said(size))));
         }
         Ok(_) => {}
     }
@@ -71,14 +71,18 @@ pub(super) fn read_pdf(root: &Path, rel: &str, path: &Path) -> Read {
 /// What the head of the card says of the file: its size and how many pages it has.
 pub(super) fn details(pdf: &Pdf, size: u64) -> String {
     let total = pdf.total();
-    format!("{} \u{b7} {} page{}", size_said(size), diff::thousands(total), if total == 1 { "" } else { "s" })
+    tr_n!(total, "{size} \u{b7} {pages} page", "{size} \u{b7} {pages} pages", size = size_said(size), pages = diff::thousands(total))
 }
 
 /// What the foot says: which page the scroll is at, of the pages that are laid out, and in the same line the pages that are left out.
 pub(super) fn foot_words(current: usize, laid_out: usize, total: usize) -> String {
     let (_, more) = pdf_pages::pages_shown(total);
-    let at = format!("Page {} of {}", current + 1, laid_out);
-    if more == 0 { at } else { format!("{at} \u{b7} and {} more page{}", diff::thousands(more), if more == 1 { "" } else { "s" }) }
+    let at = tr_f!("Page {page} of {total}", page = current + 1, total = laid_out);
+    if more == 0 {
+        at
+    } else {
+        format!("{at} \u{b7} {}", tr_n!(more, "and {pages} more page", "and {pages} more pages", pages = diff::thousands(more)))
+    }
 }
 
 /// A page that is drawn: its picture, and the size in pixels it was drawn at (a page whose size changed is drawn again, and the old picture is
@@ -233,7 +237,7 @@ impl Workspace {
     pub(super) fn preview_pdf(&self, preview: &Preview, pdf: &Arc<Pdf>, area: Rect, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let Some(images) = preview.pages.clone() else {
-            return div().p(px(8.0)).child(said("Reading\u{2026}", theme)).into_any_element();
+            return div().p(px(8.0)).child(said(tr!("Reading\u{2026}"), theme)).into_any_element();
         };
         let total = pdf.total();
         let room = (area.w * crate::scale::factor() - 2.0 * pdf_pages::GAP).max(1.0);

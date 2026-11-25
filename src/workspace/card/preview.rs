@@ -295,13 +295,13 @@ pub(super) fn size_said(bytes: u64) -> String {
     const KB: f64 = 1024.0;
     let size = bytes as f64;
     if bytes < 1024 {
-        format!("{bytes} B")
+        tr_f!("{bytes} B", bytes = bytes)
     } else if size < KB * KB {
-        format!("{:.1} KB", size / KB)
+        tr_f!("{kb} KB", kb = format!("{:.1}", size / KB))
     } else if size < KB * KB * KB {
-        format!("{:.1} MB", size / (KB * KB))
+        tr_f!("{mb} MB", mb = format!("{:.1}", size / (KB * KB)))
     } else {
-        format!("{:.1} GB", size / (KB * KB * KB))
+        tr_f!("{gb} GB", gb = format!("{:.1}", size / (KB * KB * KB)))
     }
 }
 
@@ -346,7 +346,7 @@ fn read_as(
         }
         match pages::read_pdf(root, &rel, path) {
             pages::Read::Done(done) => return (done, None),
-            pages::Read::NotPdf => note = Some(pages::NOT_PDF),
+            pages::Read::NotPdf => note = Some(tr!(pages::NOT_PDF)),
             pages::Read::No => {}
         }
     }
@@ -354,7 +354,7 @@ fn read_as(
         Some(far) => far
             .ask(Question::Glance { root: far::text_of(root), path: rel })
             .map_err(|why| far::explained(&why, far.host()))
-            .and_then(|told| told.glance.ok_or_else(|| "The other computer did not say what is in it.".to_string())),
+            .and_then(|told| told.glance.ok_or_else(|| tr!("The other computer did not say what is in it.").to_string())),
         None => disk::glance(root, &rel, disk::GLANCE_BYTES, disk::GLANCE_LINES),
     };
     let read = glance.map(|glance| {
@@ -440,7 +440,7 @@ fn named_editor_title(editing: &Editing, taken: &[&str]) -> Option<String> {
         Editing::App(app) => app.as_str(),
         Editing::Terminal(command) => command.split_whitespace().next().map(crate::os_paths::last_part).filter(|name| !name.is_empty())?,
     };
-    let title = format!("Open in {name}");
+    let title = tr_f!("Open in {name}", name = name);
     (!taken.contains(&title.as_str())).then_some(title)
 }
 
@@ -817,7 +817,7 @@ impl Workspace {
             Editing::Default => files::open_told(&path, files::Open::Default),
             Editing::Terminal(command) => {
                 let Some(line) = editor_line(&command, &path) else {
-                    self.say_here(crate::view::NOT_TYPED.to_string(), true, cx);
+                    self.say_here(tr!(crate::view::NOT_TYPED).to_string(), true, cx);
                     return;
                 };
                 self.preview_close(window, cx);
@@ -1182,13 +1182,13 @@ impl Workspace {
                 .id("file-preview-md-toggle")
                 .cursor_pointer()
                 .tooltip(widgets::tip(
-                    "Rendered or raw",
-                    Some("A page, or the text with line numbers"),
+                    tr!("Rendered or raw"),
+                    Some(tr!("A page, or the text with line numbers")),
                     None,
                     theme,
                 ))
-                .child(controls::segment("file-preview-md-rendered", "Rendered", page == Page::Rendered, theme))
-                .child(controls::segment("file-preview-md-raw", "Raw", page == Page::Raw, theme))
+                .child(controls::segment("file-preview-md-rendered", tr!("Rendered"), page == Page::Rendered, theme))
+                .child(controls::segment("file-preview-md-raw", tr!("Raw"), page == Page::Raw, theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                     if this.page_find_has_keyboard(window, cx) {
                         window.focus(&this.peek_focus, cx);
@@ -1208,9 +1208,9 @@ impl Workspace {
             controls::segmented(theme)
                 .id("file-preview-plugin-toggle")
                 .cursor_pointer()
-                .tooltip(widgets::tip("Preview or source", Some("What the plugin drew of the file, or the file as it is written"), None, theme))
-                .child(controls::segment("file-preview-plugin-doc", "Preview", side == Side::Preview, theme))
-                .child(controls::segment("file-preview-plugin-source", "Source", side == Side::Source, theme))
+                .tooltip(widgets::tip(tr!("Preview or source"), Some(tr!("What the plugin drew of the file, or the file as it is written")), None, theme))
+                .child(controls::segment("file-preview-plugin-doc", tr!("Preview"), side == Side::Preview, theme))
+                .child(controls::segment("file-preview-plugin-source", tr!("Source"), side == Side::Source, theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.preview_plugin_flip(cx))),
             || "file-preview-plugin-toggle".to_string(),
         )
@@ -1310,12 +1310,12 @@ impl Workspace {
         let (title, hint) = match words {
             Some((_, title, hint)) => (title, hint),
             None => (
-                "Open in editor".to_string(),
-                "Opens the file in the editor from the config (editor), or $VISUAL or $EDITOR, or as the Mac opens it".to_string(),
+                tr!("Open in editor").to_string(),
+                tr!("Opens the file in the editor from the config (editor), or $VISUAL or $EDITOR, or as the Mac opens it").to_string(),
             ),
         };
         let act = cx.listener(|this, _: &ClickEvent, window, cx| this.preview_edit(window, cx));
-        let button = probe::named(pill(id, assets::OPEN, "Open in editor", theme).tooltip(widgets::tip_with(title, hint, theme)).on_click(act), move || id.to_string())
+        let button = probe::named(pill(id, assets::OPEN, tr!("Open in editor"), theme).tooltip(widgets::tip_with(title, hint, theme)).on_click(act), move || id.to_string())
             .into_any_element();
         self.card_stop_over(id, button, design::R_SMALL, window, cx, |this, window, cx| this.preview_edit(window, cx)).flex_none().into_any_element()
     }
@@ -1327,7 +1327,7 @@ impl Workspace {
         let button = probe::named(
             controls::icon_button("preview-more", assets::MORE, theme)
                 .opens_list(false)
-                .tooltip(widgets::tip_for_icon("More", None, theme))
+                .tooltip(widgets::tip_for_icon(tr!("More"), None, theme))
                 .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
                     if let Some(path) = this.files.card.preview.as_ref().map(|preview| preview.path.clone()) {
                         this.open_files_menu_with(path, false, event.position(), false, window, cx);
@@ -1357,13 +1357,14 @@ impl Workspace {
         let name = inside.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
         let folders = inside.parent().filter(|dir| !dir.as_os_str().is_empty()).map(|dir| format!("{}/", dir.display())).unwrap_or_default();
         let details = match preview.file() {
-            Shown::Text { count, cut, .. } => Some(format!(
-                "{} \u{b7} {}{} line{}",
-                size_said(preview.size),
-                if *cut { "first " } else { "" },
-                diff::thousands(*count),
-                if *count == 1 { "" } else { "s" }
-            )),
+            Shown::Text { count, cut, .. } => {
+                let (size, lines) = (size_said(preview.size), diff::thousands(*count));
+                Some(if *cut {
+                    tr_n!(*count, "{size} \u{b7} first {lines} line", "{size} \u{b7} first {lines} lines", size = size, lines = lines)
+                } else {
+                    tr_n!(*count, "{size} \u{b7} {lines} line", "{size} \u{b7} {lines} lines", size = size, lines = lines)
+                })
+            }
             Shown::Table { table, .. } => Some(table::details(table, preview.size)),
             Shown::Pdf(pdf) => Some(pages::details(pdf, preview.size)),
             Shown::Image | Shown::Binary => Some(size_said(preview.size)),
@@ -1383,7 +1384,7 @@ impl Workspace {
         let drawn = preview.opened().filter(|open| matches!(open.asking, Asking::Drawn { .. }));
         let plugin_switch = drawn.map(|open| self.preview_plugin_toggle(open.side, cx));
         let note = preview.opened().and_then(|open| match &open.asking {
-            Asking::Waiting => Some(format!("Asking {}\u{2026}", open.name)),
+            Asking::Waiting => Some(tr_f!("Asking {name}\u{2026}", name = open.name)),
             Asking::Failed(why) => Some(why.clone()),
             Asking::Drawn { .. } => None,
         });
@@ -1446,7 +1447,7 @@ impl Workspace {
             .children(flip);
         let close = probe::named(
             controls::icon_button("preview-close", assets::CLOSE, theme)
-                .tooltip(widgets::tip("Close", None, Some("Esc".to_string()), theme))
+                .tooltip(widgets::tip(tr!("Close"), None, Some(tr!("Esc").to_string()), theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.preview_close(window, cx))),
             || "preview-close".to_string(),
         );
@@ -1472,15 +1473,15 @@ impl Workspace {
                 .into_any_element()
         };
         let body: gpui_kit::AnyElement = plugin_body.unwrap_or_else(|| match preview.file() {
-            Shown::Reading | Shown::Plugin(_) => div().p(px(8.0)).child(said("Reading\u{2026}", theme)).into_any_element(),
+            Shown::Reading | Shown::Plugin(_) => div().p(px(8.0)).child(said(tr!("Reading\u{2026}"), theme)).into_any_element(),
             Shown::Said(text) => div().p(px(8.0)).child(said(text.clone(), theme)).into_any_element(),
             Shown::Binary if preview.at.is_some() => {
-                card(assets::FILE, name.clone(), format!("Not text \u{b7} {}. It is shown here as a file of the project at that revision.", size_said(preview.size)))
+                card(assets::FILE, name.clone(), tr_f!("Not text \u{b7} {size}. It is shown here as a file of the project at that revision.", size = size_said(preview.size)))
             }
             Shown::Binary => card(
                 assets::FILE,
                 name.clone(),
-                format!("Not text \u{b7} {}. {}", size_said(preview.size), crate::os_words::file_words("Open it in an editor, or show it in Finder.")),
+                tr_f!("Not text \u{b7} {size}. {hint}", size = size_said(preview.size), hint = tr!(crate::os_words::file_words(tr_const!("Open it in an editor, or show it in Finder.")))),
             ),
             Shown::Image if local => div()
                 .flex_1()
@@ -1515,12 +1516,12 @@ impl Workspace {
                     size_said(preview.size)
                 ))))
                 .into_any_element(),
-            Shown::Image => card(assets::FILE_IMAGE, name.clone(), format!("A picture \u{b7} {}", size_said(preview.size))),
+            Shown::Image => card(assets::FILE_IMAGE, name.clone(), tr_f!("A picture \u{b7} {size}", size = size_said(preview.size))),
             Shown::Table { table, read } => self.preview_table(preview, table, *read, area.w, size, window, cx),
             Shown::Pdf(pdf) => self.preview_pdf(preview, pdf, area, window, cx),
             Shown::Text { rows, count, cut, page, .. } => {
                 if rows.is_empty() {
-                    div().p(px(8.0)).child(said("The file is empty.", theme)).into_any_element()
+                    div().p(px(8.0)).child(said(tr!("The file is empty."), theme)).into_any_element()
                 } else if let (Page::Rendered, Some(text)) = (preview.page, page) {
                     self.preview_page(text.clone(), preview, area.w, window, cx)
                 } else {
@@ -1621,7 +1622,7 @@ impl Workspace {
                                             .items_center()
                                             .gap_x(px(10.0))
                                             .gap_y(px(6.0))
-                                            .child(SharedString::from(format!("Showing the first {} lines. The rest is not shown here.", diff::thousands(*count))))
+                                            .child(SharedString::from(tr_n!(*count, "Showing the first {lines} line. The rest is not shown here.", "Showing the first {lines} lines. The rest is not shown here.", lines = diff::thousands(*count))))
                                             .when(preview.at.is_none(), |line| line.child(self.preview_editor_button(window, cx))),
                                         || "preview-cut".to_string(),
                                     )),
@@ -1670,18 +1671,27 @@ impl Workspace {
 /// are picked in it (`Add lines 2\u{2013}4`). Nothing is sent, and the tip says so.
 fn add_words(picked: Option<LineRange>, name: &str) -> (String, String, String) {
     match picked {
-        Some(lines) => {
-            let which = if lines.first == lines.last { format!("line {}", lines.first) } else { format!("lines {}\u{2013}{}", lines.first, lines.last) };
+        // One line and a run of lines are each a whole sentence, so that a language can say a number of lines in its own words.
+        Some(lines) if lines.first == lines.last => {
+            let line = lines.first;
             (
-                format!("Add {which}"),
-                format!("Add {which} to the prompt"),
-                format!("Puts {name} with {which} on the prompt of the agent in front. Nothing is sent: add your question, then send it"),
+                tr_f!("Add line {line}", line = line),
+                tr_f!("Add line {line} to the prompt", line = line),
+                tr_f!("Puts {name} with line {line} on the prompt of the agent in front. Nothing is sent: add your question, then send it", name = name, line = line),
+            )
+        }
+        Some(lines) => {
+            let (first, last) = (lines.first, lines.last);
+            (
+                tr_f!("Add lines {first}\u{2013}{last}", first = first, last = last),
+                tr_f!("Add lines {first}\u{2013}{last} to the prompt", first = first, last = last),
+                tr_f!("Puts {name} with lines {first}\u{2013}{last} on the prompt of the agent in front. Nothing is sent: add your question, then send it", name = name, first = first, last = last),
             )
         }
         None => (
-            ADD_TO_PROMPT.to_string(),
-            "Add to the prompt".to_string(),
-            format!("Puts {name} on the prompt of the agent in front. Nothing is sent. Click a line number to add lines, Shift for a run"),
+            tr!(ADD_TO_PROMPT).to_string(),
+            tr!("Add to the prompt").to_string(),
+            tr_f!("Puts {name} on the prompt of the agent in front. Nothing is sent. Click a line number to add lines, Shift for a run", name = name),
         ),
     }
 }

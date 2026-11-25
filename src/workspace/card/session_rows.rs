@@ -351,7 +351,7 @@ pub(super) fn chips_of(items: &[Item], on: &BTreeSet<String>) -> Vec<Chip> {
     let present = agents_of(items);
     let count_of = |key: &str| present.iter().find(|(have, ..)| have == key).map_or(0, |(_, _, count)| *count);
     let slug_of = |word: &str| probe::slug(word, || "agent".to_string());
-    let mut chips = vec![Chip { key: None, word: "All".to_string(), count: items.len(), on: on.is_empty(), slug: "all".to_string() }];
+    let mut chips = vec![Chip { key: None, word: tr!("All").to_string(), count: items.len(), on: on.is_empty(), slug: "all".to_string() }];
     for product in CHIP_AGENTS {
         let (key, word) = (product.key(), chip_word(product));
         chips.push(Chip { key: Some(key.to_string()), word: word.to_string(), count: count_of(key), on: on.contains(key), slug: slug_of(word) });
@@ -420,7 +420,7 @@ pub(super) enum Funnel {
 pub(super) fn funnel_lines(place: Option<(&'static str, bool)>, chips: Vec<Chip>, choice: bool) -> Vec<Funnel> {
     let mut lines = Vec::new();
     if let Some((here, all)) = place {
-        lines.extend([false, true].map(|every| Funnel::Place { every, word: if every { "All folders" } else { here }, on: all == every }));
+        lines.extend([false, true].map(|every| Funnel::Place { every, word: if every { tr!("All folders") } else { here }, on: all == every }));
     }
     if choice {
         if place.is_some() {
@@ -474,24 +474,24 @@ pub(super) fn filter_line(word: &str, count: usize, on: bool, theme: Theme) -> g
 /// What the row that lists the rest of the sessions says: `More sessions (N)` in the panel, and `Show N more` in the group of the list of tabs, where the other lines of the
 /// list's foot (the switch for the archived ones, the places) are said as a funnel's switch says them.
 pub(super) fn more_words(count: usize, in_list: bool) -> String {
-    if in_list { tr_f!("Show {count} more", count = count) } else { format!("More sessions ({count})") }
+    if in_list { tr_f!("Show {count} more", count = count) } else { tr_f!("More sessions ({count})", count = count) }
 }
 
 /// What the foot of the panel's list says: how many are archived, or how to fold them again when they are listed. The group `Earlier` of the tab list has no foot: its
 /// funnel has the switch `Show archived` (`funnel_lines_in_list`).
 pub(super) fn foot_words(count: usize, shown: bool) -> String {
-    if shown { format!("Hide archived ({count})") } else { format!("Archived ({count})") }
+    if shown { tr_f!("Hide archived ({count})", count = count) } else { tr_f!("Archived ({count})", count = count) }
 }
 
 /// What the row at the foot says of the sessions with no title: how many wait behind it, or how to fold them again when they are listed. The same shape as the
 /// words of the archived ones (`foot_words`), and they stand just above them.
 pub(super) fn untitled_foot_words(count: usize, shown: bool) -> String {
-    if shown { format!("Hide no title ({count})") } else { format!("No title ({count})") }
+    if shown { tr_f!("Hide no title ({count})", count = count) } else { tr_f!("No title ({count})", count = count) }
 }
 
 /// What the line says that stands where the sessions would be when what was searched for is among the archived ones only.
 fn only_archived_words(count: usize) -> String {
-    format!("Only in Archived ({count})")
+    tr_f!("Only in Archived ({count})", count = count)
 }
 
 /// A row that has the keyboard's ring: the tone of the row that is picked, and the one ring. It is named so that a script, and a test, can tell
@@ -502,10 +502,10 @@ pub(super) fn ringed_stop(row: Stateful<gpui_kit::Div>, theme: Theme) -> Statefu
 
 /// What the mark of a session that came back says: the state it is in, and not a way to go (the third audit's S3-13: beside a list, "Back"
 /// read like a button that goes back). A session that its agent worked on after it was put away is active again.
-pub(super) const BACK_WORD: &str = "Active again";
+pub(super) const BACK_WORD: &str = tr_const!("Active again");
 
 /// What the tip of that mark adds to the word.
-const BACK_WHY: &str = "Its agent wrote to it after you archived it.";
+const BACK_WHY: &str = tr_const!("Its agent wrote to it after you archived it.");
 
 /// The dot of the mark, in points.
 const BACK_DOT: f32 = 5.0;
@@ -522,7 +522,7 @@ fn back_mark(ix: usize, theme: Theme) -> gpui_kit::AnyElement {
             .text_size(px(11.5))
             .text_color(theme.text_faint)
             .child(div().size(px(BACK_DOT)).flex_none().rounded(px(design::R_FULL)).bg(theme.text_faint))
-            .child(BACK_WORD),
+            .child(tr!(BACK_WORD)),
         move || format!("session-back-{ix}"),
     )
     .into_any_element()
@@ -530,14 +530,14 @@ fn back_mark(ix: usize, theme: Theme) -> gpui_kit::AnyElement {
 
 /// How wide the slot of a row that came back is at rest: its mark whole, or the room of two buttons when that is more.
 fn back_slot(window: &Window) -> f32 {
-    calm::SLOT.max(BACK_DOT + design::XS + calm::text_width(window, BACK_WORD, 11.5, gpui_kit::FontWeight::NORMAL))
+    calm::SLOT.max(BACK_DOT + design::XS + calm::text_width(window, tr!(BACK_WORD), 11.5, gpui_kit::FontWeight::NORMAL))
 }
 
 /// What the card of a row says besides its facts (`session_facts`, b3371): the title, whole (every row has a card now, so a title that fits says itself once more
 /// and one that was cut short is said in full), and under the facts a line: for a session that came back, why (the mark at the end of the row says only that it is
 /// active again), and what else there is to tell (`more`: the recap, what it cost). The folder is a line of the facts, no longer a sentence of this one.
 pub(super) fn row_tip(back: bool, title: String, more: &str) -> (String, String) {
-    let hint = if back { format!("{BACK_WORD}: {BACK_WHY} {more}") } else { more.to_string() };
+    let hint = if back { format!("{}: {} {more}", tr!(BACK_WORD), tr!(BACK_WHY)) } else { more.to_string() };
     (title, hint.trim().to_string())
 }
 
@@ -558,9 +558,9 @@ impl Workspace {
 }
 
 /// What the foot of the list and its tip say about archiving, once: the agent keeps the session, only the list of this panel lets go.
-const ARCHIVING_IS_NOT_DELETING: &str = "Archiving is not deleting: the agent keeps these sessions";
+const ARCHIVING_IS_NOT_DELETING: &str = tr_const!("Archiving is not deleting: the agent keeps these sessions");
 /// What the tip of the row `No title (N)` says: they are all there, only not named.
-const NO_TITLE_IS_NOT_LOST: &str = "The agent never gave these a title: each is called by the agent, and a press lists them by time";
+const NO_TITLE_IS_NOT_LOST: &str = tr_const!("The agent never gave these a title: each is called by the agent, and a press lists them by time");
 
 /// The picture of the Archive button of a row: the box, or on a session that is put away already the box with an arrow coming out of it,
 /// as the pin of a pinned session is a filled one (the third audit's S3-18: the two buttons of one row said "on" in two ways, and the
@@ -572,12 +572,12 @@ pub(super) fn archive_icon(archived: bool) -> &'static str {
 /// What the menu line of a row says about its pin, and what the tip of its Pin button says: one word for both, so that they
 /// cannot say two things.
 fn pin_word(pinned: bool) -> &'static str {
-    if pinned { "Unpin" } else { "Pin to the top" }
+    if pinned { tr!("Unpin") } else { tr!("Pin to the top") }
 }
 
 /// What the menu line of a row says about archiving it, and what the tip of its Archive button says (`Standing::in_the_fold`).
 fn archive_word(in_the_fold: bool) -> &'static str {
-    if in_the_fold { "Unarchive" } else { "Archive" }
+    if in_the_fold { tr!("Unarchive") } else { tr!("Archive") }
 }
 
 /// What the menu of a session offers: the label, the name the probes know it by, and what it does.
@@ -627,20 +627,20 @@ pub(super) fn menu_lines(
     let mut lines = Vec::new();
     // The Thread is the first line, as it is what a click does (`session_route`); the agent's own screen is the other line.
     if chat {
-        lines.push(("Open as Thread", "chat", SessionDo::Chat));
+        lines.push((tr!("Open as Thread"), "chat", SessionDo::Chat));
     }
     if terminal {
-        lines.push(("Open in Terminal", "resume", SessionDo::Resume));
+        lines.push((tr!("Open in Terminal"), "resume", SessionDo::Resume));
     }
-    lines.push(("Rename\u{2026}", "rename", SessionDo::Rename));
+    lines.push((tr!("Rename\u{2026}"), "rename", SessionDo::Rename));
     lines.push((pin_word(pinned), "pin", SessionDo::Pin));
     lines.push((archive_word(archived), "hide", SessionDo::Archive));
-    lines.push(("Copy session id", "copy-id", SessionDo::CopyId));
+    lines.push((tr!("Copy session id"), "copy-id", SessionDo::CopyId));
     if command {
-        lines.push(("Copy resume command", "copy-command", SessionDo::CopyCommand));
+        lines.push((tr!("Copy resume command"), "copy-command", SessionDo::CopyCommand));
     }
     if file {
-        lines.push((crate::os_words::file_words("Reveal the file in Finder"), "reveal", SessionDo::Reveal));
+        lines.push((tr!(crate::os_words::file_words(tr_const!("Reveal the file in Finder"))), "reveal", SessionDo::Reveal));
     }
     lines
 }
@@ -771,7 +771,7 @@ impl Workspace {
             }
         }
         if let Err(why) = saved {
-            cx.emit(WorkspaceEvent::Tell(format!("What was done to the sessions could not be saved: {}", crate::io_words::why(&why))));
+            cx.emit(WorkspaceEvent::Tell(tr_f!("What was done to the sessions could not be saved: {why}", why = crate::io_words::why(&why))));
         }
         cx.notify();
     }
@@ -980,7 +980,7 @@ impl Workspace {
             return;
         }
         let theme = self.theme;
-        let field = cx.new(|cx| Field::new("Filter sessions", theme, 12.5, window, cx));
+        let field = cx.new(|cx| Field::new(tr!("Filter sessions"), theme, 12.5, window, cx));
         cx.subscribe_in(&field, window, |_, _, _: &FieldEvent, _, cx| cx.notify()).detach();
         self.files.card.filter = Some(field);
     }
@@ -1094,7 +1094,7 @@ impl Workspace {
                         .min_w_0()
                         .text_size(px(12.5))
                         .text_color(theme.text_faint)
-                        .child("Filter sessions")
+                        .child(tr!("Filter sessions"))
                         .into_any_element(),
                 })
                 .when(typed, |row| {
@@ -1290,7 +1290,7 @@ impl Workspace {
     /// The place the list is of, for the funnel's menu: the word of this place (a project where a repository is, a folder where there is
     /// none) and whether the list is of all folders. None on another computer, whose list is of its project.
     fn funnel_place(&self) -> Option<(&'static str, bool)> {
-        self.machine.is_none().then(|| (self.place().map_or("This project", |place| place.this()), self.session_all()))
+        self.machine.is_none().then(|| (self.place().map_or(tr!("This project"), |place| place.this()), self.session_all()))
     }
 
     /// How many sessions are archived, as the funnel's switch `Show archived` says it (`funnel_lines_in_list`): the count the panel's fold would say, for the root the
@@ -1351,7 +1351,7 @@ impl Workspace {
                     Funnel::Agents => {
                         menu = menu.separator();
                         menu = menu.item(
-                            PopupMenuItem::element(move |_, _| probe::named(funnel_caption("Agents", theme), || "sessions-funnel-agents".to_string()))
+                            PopupMenuItem::element(move |_, _| probe::named(funnel_caption(tr!("Agents"), theme), || "sessions-funnel-agents".to_string()))
                                 .disabled(true),
                         );
                     }
@@ -1487,7 +1487,7 @@ impl Workspace {
         let card = &self.files.card;
         let Some(cached) = self.cached_sessions(root, cx) else {
             card.sessions_rows_drawn.set(0);
-            let looking = state_block(Phase::Loading, Room::Panel, "Reading sessions\u{2026}", &theme).named("state-sessions-loading");
+            let looking = state_block(Phase::Loading, Room::Panel, tr!("Reading sessions\u{2026}"), &theme).named("state-sessions-loading");
             return (list.child(looking), std::rc::Rc::new(Vec::new()));
         };
         // Nothing tells the panel that a Task made or archived a copy: the entries that git keeps for the copies are looked at once for this frame, and the words kept for the rows go when they differ.
@@ -1500,22 +1500,22 @@ impl Workspace {
             // What the reading said is the line under the sentence, and the button asks again.
             let why = Why::said(&trouble, SharedString::from(self.config.font.family.clone()));
             let again = Way::retry("sessions-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.card_again(cx)));
-            list = list.child(StateBlock::failed(Room::Panel, "The earlier sessions did not load", why, again, &theme).named("state-sessions-failed"));
+            list = list.child(StateBlock::failed(Room::Panel, tr!("The earlier sessions did not load"), why, again, &theme).named("state-sessions-failed"));
         } else if rows.is_empty() && !card.asking.iter().any(|asking| asking.root == root) {
             let others = !self.card_askers().is_empty();
             let empty = quiet(
                 assets::CHAT,
                 match (self.session_all(), others) {
-                    (true, _) => "No sessions in any folder",
-                    (false, true) => self.place().map_or("No sessions in this project", |place| place.no_sessions()),
-                    (false, false) => "No sessions here",
+                    (true, _) => tr!("No sessions in any folder"),
+                    (false, true) => self.place().map_or(tr!("No sessions in this project"), |place| place.no_sessions()),
+                    (false, false) => tr!("No sessions here"),
                 },
                 theme,
             );
             // What the list is for, and the one thing to do from an empty one: the plus of the head does the same.
             let new_thread = |this: &mut Self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>| this.toggle_palette(window, cx);
             list = list.child(
-                empty.hint(SESSIONS_ARE_FOR).action("sessions-new-thread", "New Thread", cx.listener(new_thread)).named("state-sessions-empty"),
+                empty.hint(tr!(SESSIONS_ARE_FOR)).action("sessions-new-thread", tr!("New Thread"), cx.listener(new_thread)).named("state-sessions-empty"),
             );
         } else if arranged.pinned.is_empty() && arranged.rest.is_empty() && !items.is_empty() {
             list = list.child(if only_in_archived(filter, arranged) {
@@ -1527,9 +1527,9 @@ impl Workspace {
                 div().into_any_element()
             } else {
                 let words = match (filter.narrows(), arranged.untitled > 0) {
-                    (true, _) => "No session matches that",
-                    (false, true) => "Every session here is archived or has no title",
-                    (false, false) => "Every session here is archived",
+                    (true, _) => tr!("No session matches that"),
+                    (false, true) => tr!("Every session here is archived or has no title"),
+                    (false, false) => tr!("Every session here is archived"),
                 };
                 quiet(assets::SEARCH, words, theme).into_any_element()
             });
@@ -1693,7 +1693,7 @@ impl Workspace {
                 .hover_tone(&theme, Tone::Raised)
                 .when(focused, |row| ringed_stop(row, theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.press_tail(&Tail::More, cx)))
-                .child(fold_row("Show fewer", theme)),
+                .child(fold_row(tr!("Show fewer"), theme)),
             || "session-fewer".to_string(),
         )
         .into_any_element()
@@ -1728,7 +1728,7 @@ impl Workspace {
                 .rounded(px(design::R_CONTROL))
                 .hover_tone(&theme, Tone::Raised)
                 .when(focused, |row| ringed_stop(row, theme))
-                .tooltip(widgets::tip("Sessions with no title", Some(NO_TITLE_IS_NOT_LOST), None, theme))
+                .tooltip(widgets::tip(tr!("Sessions with no title"), Some(tr!(NO_TITLE_IS_NOT_LOST)), None, theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.press_tail(&Tail::Untitled, cx)))
                 .child(fold_row(untitled_foot_words(count, shown), theme)),
             || "session-untitled".to_string(),
@@ -1751,7 +1751,7 @@ impl Workspace {
                 .when(focused, |row| ringed_stop(row, theme))
                 // The words are a tip, shut or open (the third audit's S3-14: open, they stood under the row as a paragraph that the name of
                 // the row and the notice of an archiving say already, and what a surface shows at rest does not grow by a help line).
-                .tooltip(widgets::tip("Archived sessions", Some(ARCHIVING_IS_NOT_DELETING), None, theme))
+                .tooltip(widgets::tip(tr!("Archived sessions"), Some(tr!(ARCHIVING_IS_NOT_DELETING)), None, theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.press_tail(&Tail::Archived, cx)))
                 .child(fold_row(words, theme)),
             || "session-hidden".to_string(),
@@ -1844,7 +1844,7 @@ impl Workspace {
                 earlier_tip(&title, &past.title, given.is_some(), recap.as_deref(), used)
             }
             Seen::Said(told) => {
-                let first = if given.is_some() { format!("First called: {}.", told.title_said()) } else { String::new() };
+                let first = if given.is_some() { tr_f!("First called: {title}.", title = told.title_said()) } else { String::new() };
                 (title.clone(), first)
             }
         };
@@ -1968,7 +1968,7 @@ impl Workspace {
                     controls::icon_button(("session-menu", ix), assets::MORE, theme)
                         .lifted()
                         .opens_list(menu_open)
-                        .when(!menu_open, |btn| btn.tip("More", None))
+                        .when(!menu_open, |btn| btn.tip(tr!("More"), None))
                         .on_click({
                             let (item, seen) = (menu_item.clone(), menu_seen.clone());
                             cx.listener(move |this, event: &ClickEvent, window, cx| {
@@ -2409,12 +2409,12 @@ impl Workspace {
             SessionDo::ArchiveOlder => self.archive_older_than(&item.key, cx),
             SessionDo::CopyId => {
                 cx.write_to_clipboard(ClipboardItem::new_string(id));
-                cx.emit(WorkspaceEvent::Tell("Copied the session id".to_string()));
+                cx.emit(WorkspaceEvent::Tell(tr!("Copied the session id").to_string()));
             }
             SessionDo::CopyCommand => {
                 if let Some(command) = product.and_then(|product| product.resume(&id)) {
                     cx.write_to_clipboard(ClipboardItem::new_string(command));
-                    cx.emit(WorkspaceEvent::Tell("Copied the command that resumes it".to_string()));
+                    cx.emit(WorkspaceEvent::Tell(tr!("Copied the command that resumes it").to_string()));
                 }
             }
             SessionDo::CopyBranch => {
