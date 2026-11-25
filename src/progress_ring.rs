@@ -17,8 +17,8 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 const SIZE: f32 = 10.0;
 const LINE: f32 = 1.6;
 
-/// How many straight pieces a whole turn is cut into: no corner of a ring this small can be seen at this many.
-const TURN: usize = 48;
+/// How many straight pieces a whole turn is cut into: no corner of a ring this small can be seen at this many. The pie of `progress_bar::pie` is cut by the same `arc`.
+pub(crate) const TURN: usize = 48;
 
 /// What the ring is called to a script and to the tests: one for each pane.
 pub fn name(pane: u32) -> String {
@@ -31,10 +31,10 @@ pub fn fraction(shown: Shown) -> Option<f32> {
 }
 
 /// The points of a line about `centre` at `radius`, from the top and clockwise as the screen shows it (its y grows downward), `fraction` of a turn long: none for none of a
-/// turn, and for a whole turn the line ends where it began. A number that is no number is none of a turn.
+/// turn, and for a whole turn the line ends where it began. A number that is no number is none of a turn, and no radius is no line.
 pub fn arc(centre: (f32, f32), radius: f32, fraction: f32) -> Vec<(f32, f32)> {
     let fraction = if fraction.is_nan() { 0.0 } else { fraction.clamp(0.0, 1.0) };
-    if fraction <= 0.0 {
+    if fraction <= 0.0 || radius <= 0.0 {
         return Vec::new();
     }
     let pieces = ((fraction * TURN as f32).ceil() as usize).max(1);
@@ -158,5 +158,6 @@ mod tests {
         }
         assert_eq!(arc((0.0, 0.0), 5.0, f32::INFINITY).len(), arc((0.0, 0.0), 5.0, 1.0).len(), "past the end is the end");
         assert!(arc((0.0, 0.0), 5.0, 0.001).len() >= 2, "the least that is lit is still a line");
+        assert!(arc((0.0, 0.0), 0.0, 0.5).is_empty() && arc((0.0, 0.0), -1.0, 0.5).is_empty(), "no radius, no line (the pie of `progress_bar::pie` is cut by this arc too)");
     }
 }
