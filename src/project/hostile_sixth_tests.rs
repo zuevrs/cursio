@@ -31,8 +31,8 @@ fn a_file_in_a_folder_whose_name_is_not_text_is_listed_under_that_folder_and_not
     }
     std::fs::write(folder.join("x.txt"), "inside\n").unwrap();
     std::fs::write(root.join("x.txt"), "top\n").unwrap();
-    let inner = listed_path(&root, &crate::os_fs::canonical(&folder.join("x.txt")).unwrap());
-    let top = listed_path(&root, &crate::os_fs::canonical(&root.join("x.txt")).unwrap());
+    let inner = listed_path(&root, &crate::os_fs::canonical(folder.join("x.txt")).unwrap());
+    let top = listed_path(&root, &crate::os_fs::canonical(root.join("x.txt")).unwrap());
     assert_eq!(top, "x.txt");
     assert_ne!(inner, top, "two files that are two files are not one path: {inner:?}");
     let parts: Vec<&str> = inner.split('/').collect();
@@ -47,6 +47,6 @@ fn the_listed_path_of_a_name_that_is_text_is_as_it_was() {
     let root = crate::os_fs::canonical(scratch.create()).unwrap();
     std::fs::create_dir_all(root.join("папка с пробелом")).unwrap();
     std::fs::write(root.join("папка с пробелом").join("файл.txt"), "x\n").unwrap();
-    let real = crate::os_fs::canonical(&root.join("папка с пробелом").join("файл.txt")).unwrap();
+    let real = crate::os_fs::canonical(root.join("папка с пробелом").join("файл.txt")).unwrap();
     assert_eq!(listed_path(&root, &real), "папка с пробелом/файл.txt");
 }
