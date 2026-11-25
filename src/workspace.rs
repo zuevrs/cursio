@@ -3425,7 +3425,7 @@ impl Render for Workspace {
                 this.focus_ring_key(event, cx);
             }))
             // Escape lets the chosen tabs go (`tab_select.rs`); the key goes on to whoever it is for.
-            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| this.chosen_key(event, cx)))
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.chosen_key(event, window, cx)))
             // Cmd held for a moment shows the numbers of the tabs (`tab_numbers.rs`); the root hears it wherever the keyboard is in the window.
             .on_modifiers_changed(cx.listener(Self::on_tab_numbers_modifiers))
             .on_modifiers_changed(cx.listener(Self::on_recent_agents_modifiers))

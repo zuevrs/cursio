@@ -116,8 +116,16 @@ impl Layer {
 
 // ---- the menu that marks a pane ---------------------------------------------------------------------
 
-/// The menu that marks pane 1, opened where its mark is (`open_mark_menu`): its name field has the keyboard.
+/// The Sessions card put away. The scene opens with it up (`seed_panel` asks for it), and it is a layer over the whole window that shuts at a press (his A1089a: the panel at the left,
+/// which let a press through to whatever stood beside it, is gone): a press meant for the menu of marks would meet the card first and never reach the menu.
+fn put_the_sessions_card_away(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) {
+    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.hide_sessions(window, cx))).expect("the window is open");
+    drawn(cx, handle);
+}
+
+/// The menu that marks pane 1, opened where its mark is (`open_mark_menu`) with the Sessions card away: its name field has the keyboard.
 fn open_the_mark_menu(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) -> Layer {
+    put_the_sessions_card_away(cx, handle, workspace);
     cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_mark_menu(1, 100.0, window, cx))).expect("the window is open");
     cx.run_until_parked();
     drawn(cx, handle);

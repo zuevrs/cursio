@@ -157,14 +157,18 @@ impl Workspace {
         }
     }
 
-    /// Escape lets the chosen tabs go, and the chosen rows of the Sessions list (`session_select`). It only looks at the key: the key goes on to whoever it is for.
-    pub(super) fn chosen_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+    /// Escape lets the chosen tabs go, and the chosen rows of the Sessions list (`session_select`). It only looks at the key: the key goes on to whoever it is for. The rows of the card
+    /// of the strip, with the keyboard in them, are the exception: their own key lets them go (`sessions_list_key`) and the card stays for that press, so that one Escape does not do
+    /// both and the next is the one that shuts the card.
+    pub(super) fn chosen_key(&mut self, event: &KeyDownEvent, window: &Window, cx: &mut Context<Self>) {
         if event.keystroke.key == "escape" {
             if !self.chosen.is_empty() {
                 self.chosen.clear();
                 cx.notify();
             }
-            self.rows_let_go(cx);
+            if !(self.sessions_card_open() && self.sessions_list_has_keys(window, cx)) {
+                self.rows_let_go(cx);
+            }
         }
     }
 

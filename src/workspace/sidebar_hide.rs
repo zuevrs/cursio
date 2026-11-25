@@ -275,9 +275,12 @@ impl Workspace {
 
     /// Whether the keyboard is in the field or the rows of the sessions: the field of the filter, or the stop of the list of rows that a key walks.
     pub(super) fn sessions_have_keys(&self, window: &Window, cx: &gpui_kit::App) -> bool {
-        self.files.sessions.open
-            && (self.files.card.filter.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window))
-                || self.files.card.stops.borrow().get("sessions-list").is_some_and(|stop| stop.contains_focused(window, cx)))
+        self.files.sessions.open && (self.files.card.filter.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window)) || self.sessions_list_has_keys(window, cx))
+    }
+
+    /// Whether the keyboard is in the rows of the sessions, at the stop of the list that a key walks, and not in the field of the filter.
+    pub(super) fn sessions_list_has_keys(&self, window: &Window, cx: &gpui_kit::App) -> bool {
+        self.files.card.stops.borrow().get("sessions-list").is_some_and(|stop| stop.contains_focused(window, cx))
     }
 
     /// How the pointer reaches the list's drawer: `Reach::LIST`, and with `hidden` an edge of no depth, so that the pointer at the edge brings nothing (`tabs_hidden.rs`) while the pointer in a drawer that
