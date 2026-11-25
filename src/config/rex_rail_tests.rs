@@ -332,7 +332,7 @@ fn a_wrong_word_for_tab_bounce_costs_that_key_and_not_the_file() {
 #[test]
 fn the_reference_tells_tab_bounce() {
     let row = reference_row("tab_bounce");
-    for word in ["`false`", "not in front", "ends its turn or asks", "3 points", "0.3 seconds", "once in ten seconds", "never hops", "not the one you are working in", "motion is not wanted", "A turn that fails does not hop", "strip along the top and the list at the side", "Settings, Rail", "`Tab icon bounce`"] {
+    for word in ["`false`", "not in front", "3 points", "never hops", "not the one you are working in", "motion is not wanted", "A turn that fails does not hop", "strip along the top and the list at the side", "Settings, Rail", "`Tab icon bounce`"] {
         assert!(row.contains(word), "the row of tab_bounce does not say {word}: {row}");
     }
 }

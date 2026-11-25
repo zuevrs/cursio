@@ -5415,8 +5415,8 @@ pub struct Config {
     /// the number is the key that goes to the tab (`tabs::key_numbers`). On unless the file says off (b3335: Rex Beta shows them with no switch, so a new window does; it was off
     /// until asked for at first): `false` draws nothing on a tab for Cmd.
     pub tab_numbers: bool,
-    /// Whether the icon of a tab that is not in front hops once when its agent ends its turn or asks (`build117`, t7; `workspace/tab_bounce.rs`): a rise
-    /// of 3 points over 0.3 s, at most once in ten seconds for a tab, never where motion is not wanted. Off unless the file says on.
+    /// Whether the icon of a tab that is not in front hops while its agent asks or has ended its turn and nobody has looked (`build117`, t7; `workspace/tab_bounce.rs`): a rise
+    /// of 3 points over 0.7 s, again every 3 s until the tab is looked at or answered (b3326), never where motion is not wanted. Off unless the file says on.
     pub tab_bounce: bool,
     /// Whether a tab draws the mark of how its agent stands, the dot at the corner of its card and the turning dots of a tab at work (`tab_status`, b3179, Rex Beta's `Show activity in tabs`;
     /// `notify::marks::keep_on_tab`). On unless the file says `false`, as a tab has always drawn it. The head of a pane and the rail are no tabs and keep their marks.
@@ -6651,8 +6651,8 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # drawn on a tab for Cmd.
 # tab_numbers = true
 
-# Whether the icon of a tab that is not in front hops once (a rise of 3 points over 0.3 s) when its agent ends its turn or asks,
-# at most once in ten seconds for a tab. Nothing hops where motion is not wanted. Off: the icons stay where they are.
+# Whether the icon of a tab that is not in front hops (a rise of 3 points over 0.7 s) while its agent asks or has ended its turn
+# and you have not looked, and again every 3 seconds until you do. Nothing hops where motion is not wanted. Off: the icons stay where they are.
 # tab_bounce = false
 
 # Whether a tab draws the mark of how its agent stands: the dot at the corner of its card (at work, asks, failed, finished
