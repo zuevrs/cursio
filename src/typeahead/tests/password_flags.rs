@@ -26,6 +26,8 @@ fn a_password_given_as_the_flag_of_the_program_that_takes_it_is_a_secret() {
         "curl -H \"Authorization: Basic dXNlcjpwYXNz\" https://api.example.com",
         "curl -H 'Cookie: sid=abc' https://example.com",
         "curl -b 'sid=abc' https://example.com",
+        // A long flag that carries the password may be given its value after an `=`.
+        "redis-cli --pass=hunter2 ping",
     ];
     for line in secrets {
         assert!(looks_secret(line), "{line}");
