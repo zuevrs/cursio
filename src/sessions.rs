@@ -4144,7 +4144,7 @@ mod tests {
                 "npx",
                 "-y",
                 // Mended to the new fact of fix153 t1: the line of Claude Code's adapter names the version that was tried.
-                "@agentclientprotocol/claude-agent-acp@0.102.0",
+                "@agentclientprotocol/claude-agent-acp@0.112.0",
                 "--dangerously-skip-permissions",
                 "--plugin-dir",
                 "/Users/me/.claude/plugins/custom",

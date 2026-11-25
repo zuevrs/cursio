@@ -66,11 +66,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     tui_binary: "claude",
     binaries: &["claude", "claude-code", "claude-agent-acp", "claude-code-acp"],
     aliases: &["claude-code"],
-    // Pinned to the adapter whose frame was read from the real Claude Code on 2026-11-10 (`fixtures/claude.json`); a version moves by a commit that brings its frame (`docs/RELEASE.md`).
+    // Pinned to the adapter whose frame was read from the real Claude Code on 2026-11-25 (`fixtures/claude.json`); a version moves by a commit that brings its frame (`docs/RELEASE.md`).
     // Since 0.102.0 a client that says `plan` in `initialize` (this one does, `wants_plan_document` below) is sent the checklist as a typed `plan_update` of the kind
     // `items` with the id `plan`, and `plan_removed` for an empty one; the Thread reads both (`transcript::plan_document`). Since 0.101.0 a session that no mode was
     // asked for starts in `auto`, and a session that has been idle for 54 minutes with 200,000 tokens or more in its context is compacted by the adapter itself.
-    default_acp_command: Some("npx -y @agentclientprotocol/claude-agent-acp@0.102.0"),
+    default_acp_command: Some("npx -y @agentclientprotocol/claude-agent-acp@0.112.0"),
     starts_as_thread: false,
     requires_base_binary_on_path: false,
     initial_prompt_flag: Some(""),
@@ -459,7 +459,7 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
         },
     ],
     // What each mode of a Claude Code Thread means (build76). The ids and the words are the adapter's own (`chat_options.rs` fixture `claude_code`,
-    // and since fix130 the frame of the adapter that the canary read, today claude-agent-acp 0.102.0 on 2026-11-10, `src/vendors/fixtures/claude.json`);
+    // and since fix130 the frame of the adapter that the canary read: claude-agent-acp 0.102.0 on 2026-11-10, then 0.112.0 on 2026-11-25, `src/vendors/fixtures/claude.json`);
     // `--permission-mode` above has the same four that raise, so the two never disagree (`power_mode_tests`). `manual`, which `claude --help` lists
     // and which is the word for `default` (the adapter 0.99.0 names `default` Manual), is no row: a mode that is not named is unknown, and the start
     // words decide.
@@ -488,7 +488,7 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             level: super::power::Level::Edits,
             why: "the adapter 0.99.0 words it \"Claude handles permission decisions\" (the canary's frame of 2026-10-29; the fixture `claude` of `src/vendors/fixtures/` keeps its id and name only): a classifier decides each call, so the person is asked for nothing that it lets through, and it CAN refuse (`claude --help` lists `auto-mode`, \"Inspect or reset auto mode classifier configuration\", line 273 of that help, and Claude Code's hooks page has `PermissionDenied`, \"When auto mode denies a tool call\", line 45 of that page): not `Full`, which is `bypassPermissions` that refuses nothing, and not `Safe`, which would hold a helper under what the mode allows; `Edits` as `acceptEdits` is, and `--permission-mode auto` above says the same (fix130, g1)",
         },
-        // Kept for an older adapter, on purpose (fix130, g1; the card is pinned to 0.102.0 now, which offers `auto` and no `dontAsk`, as 0.99.0 did, and
+        // Kept for an older adapter, on purpose (fix130, g1; the card is pinned to 0.112.0 now, which offers `auto` and no `dontAsk`, as 0.102.0 and 0.99.0 did, and
         // starts in `auto` where the adapters before 0.101.0 started in `default`): claude-agent-acp 0.99.0 (read on 2026-10-29) offers `auto` where the adapters of
         // `chat_options.rs` fixture `claude_code` offered `dontAsk`, and Claude Code itself still has the mode (its hooks page lists it). One adapter's
         // list is not a reason to forget the other's; the canary's `known_legacy_modes.json` says the same, so that it is a note there and no drift.

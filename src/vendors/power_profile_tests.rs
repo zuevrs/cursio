@@ -6,7 +6,7 @@
 use super::power::*;
 
 const CLAUDE: &str = "npx -y @agentclientprotocol/claude-agent-acp";
-const CODEX: &str = "npx -y @agentclientprotocol/codex-acp@2.6.0";
+const CODEX: &str = "npx -y @agentclientprotocol/codex-acp@2.12.0";
 
 /// A Thread's line as the window and `agent start` write it, with the mode a profile puts in it (none: as it was).
 fn line(mode: Option<&str>, agent: &str) -> String {

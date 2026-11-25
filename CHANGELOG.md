@@ -123,6 +123,7 @@ Cursio is in alpha, so a version can change how something works. These notes lis
 - The line `The adapter is 2.3.0, this Cursio uses 2.6.0` on an agent's row has one button, `Move now`, that moves the adapter in the background, and a window that starts moves a pinned adapter by itself.
 - omp: a Thread of omp signs omp in itself, over omp's own login; omp's IRC messages are quiet notes with who wrote and what, its tables are tables, and a slash reply such as `/context` is a card titled with the command. A multi-tick question of omp 19 is one card with its ticks, answered with `Send`, and an ask that omp 19.1.0 makes in a way this build does not know is cancelled and the Thread says so.
 - Where Cursio's tools are on for a Thread, Cursor Agent is given Cursio's own question tool at the Thread's address, so that a question with ticks and a line of your own comes as a card and not as a paragraph of its reply.
+- The adapter that Claude Code speaks through is now `claude-agent-acp` 0.112.0 (it was 0.102.0) and the one of Codex is `codex-acp` 2.12.0 (it was 2.6.0). The two list a Thread's options in another order than before, and Cursio finds the mode, the model, the effort and Fast mode by what each is and never by where it stands in the list.
 
 ### Browser
 
