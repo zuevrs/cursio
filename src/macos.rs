@@ -17,7 +17,7 @@ use objc2::{msg_send, sel, ClassType as _, MainThreadMarker};
 use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization as _, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
     NSApplication, NSApplicationActivationOptions, NSAutoresizingMaskOptions, NSColor, NSEvent,
-    NSGlassEffectView, NSGlassEffectViewStyle, NSPanel, NSRunningApplication, NSScreen, NSView,
+    NSGlassEffectView, NSGlassEffectViewStyle, NSPanel, NSRunningApplication, NSScreen, NSStatusBar, NSView,
     NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
     NSWindow, NSWindowButton, NSWindowCollectionBehavior, NSWindowOrderingMode, NSWindowStyleMask,
     NSWindowTitleVisibility, NSWorkspace,
@@ -550,6 +550,21 @@ pub fn screen_at_pointer() -> Option<(Frame, f64)> {
     });
     let screen = under_pointer.unwrap_or(main);
     Some((frame_of(screen.frame()), main_height))
+}
+
+/// What the system says of the top of the screen that `window` fills, for the one question a window in full screen has of it: how far down the menu bar comes over the window when the
+/// pointer brings it (`workspace::fullscreen_host`). The two numbers, in points: how tall the menu bar is at least (the most of what the main menu says its bar is, the status bar's thickness and,
+/// on a screen with a notch, the notch's own height, which the safe area gives), and how far below the screen's top edge the window begins (a screen with a notch lays a full-screen window below it,
+/// and the menu bar comes in that room).
+/// `None` for a window that has no AppKit window or screen yet.
+pub fn menu_bar_facts(window: &Window) -> Option<(f32, f32)> {
+    let ns_window = ns_window(window)?;
+    let screen = ns_window.screen()?;
+    let (whole, placed) = (screen.frame(), ns_window.frame());
+    let below_top = (whole.origin.y + whole.size.height) - (placed.origin.y + placed.size.height);
+    let menu = MainThreadMarker::new().and_then(|mtm| NSApplication::sharedApplication(mtm).mainMenu()).map_or(0.0, |menu| menu.menuBarHeight());
+    let bar = NSStatusBar::systemStatusBar().thickness().max(screen.safeAreaInsets().top).max(menu);
+    Some((bar as f32, below_top.max(0.0) as f32))
 }
 
 thread_local! {

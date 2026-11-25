@@ -44,7 +44,7 @@ impl Workspace {
             foot_row()
         } else if self.bar_is_a_host() {
             // In full screen the band takes in the menu bar's place (`fullscreen_host.rs`).
-            super::fullscreen_host::band(strip_row())
+            super::fullscreen_host::band(self.sidebar.hiding.strip.menu_bar(), strip_row())
         } else {
             strip_row()
         }
