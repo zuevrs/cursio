@@ -329,3 +329,24 @@ fn the_keyboard_on_a_frame_goes_back_to_the_field_when_the_card_stands_no_more(c
     let (card_stop, field) = cx.update_window(handle, |_, window, cx| (view.read(cx).computer_card_has_the_keyboard(window, cx), view.read(cx).focus.is_focused(window))).expect("the window is open");
     assert!(!card_stop && field, "the keyboard is in the field again: on the card {card_stop}, in the field {field}");
 }
+
+#[gpui_kit::test]
+fn a_frame_goes_when_half_a_minute_passes_without_a_new_picture_of_its_window_and_a_new_picture_keeps_it(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = chat_window(cx, true, at_work());
+    hear(cx, handle, &terminal, &view, call("a", SHOT, "window: 12", &[picture("age-a", 640, 400)]));
+    super::live_line::pass(20_000);
+    hear(cx, handle, &terminal, &view, call("b", SHOT, "window: 13", &[picture("age-b", 640, 400)]));
+    assert_eq!(cards(&wide(cx, handle, &view)).len(), 4, "two windows looked at inside half a minute are two frames");
+    // Eleven seconds on, the first window has had nothing new for thirty-one and the second for eleven: the first goes by itself, with nothing told.
+    super::live_line::pass(11_000);
+    let boxes = wide(cx, handle, &view);
+    assert_eq!(cards(&boxes), ["computer-card", "computer-card-close", "computer-card-frame-0"], "the window that was not looked at for half a minute is gone and the other stays: {:?}", cards(&boxes));
+    // A new picture of the window that stays starts its half minute again.
+    hear(cx, handle, &terminal, &view, call("c", SHOT, "window: 13", &[picture("age-c", 640, 400)]));
+    super::live_line::pass(20_000);
+    assert_eq!(cards(&wide(cx, handle, &view)).len(), 3, "a window that was looked at again keeps its frame");
+    super::live_line::pass(11_000);
+    let boxes = wide(cx, handle, &view);
+    assert!(boxes.contains_key("chat-transcript") && cards(&boxes).is_empty(), "and the card goes with its last frame: {:?}", cards(&boxes));
+}
