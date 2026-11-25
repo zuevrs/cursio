@@ -16,6 +16,7 @@
 use super::sidebar::{SIDE, row_height, second_line_ink};
 use super::*;
 use crate::design::{self, Surface, Tone};
+use crate::sidebar::morph::Parts;
 use crate::sidebar::{self as model, Each, Row};
 
 /// Where the lines start, from the left edge of the row: under the title, after the room that the mark of the row has.
@@ -146,12 +147,22 @@ impl Workspace {
         }
     }
 
-    /// The group of lines under the row of a tab: a column of quiet lines, indented to where the row's title starts, one for each busy pane.
-    pub(super) fn side_each(&self, row: &Row, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// The group of lines under the row of a tab: a column of quiet lines, indented to where the row's title starts, one for each busy pane. A group that is going (the panes
+    /// stopped, so the row no longer has lines) is drawn from the lines the list kept of it, for as long as it has any clearness (`MorphMemory::lines_of`). While the group is
+    /// on its way in or out it is a box as tall as `parts` says and as clear, cut at its end: the lines come out from under the name, and the rows after it slide.
+    pub(super) fn side_each(&self, row: &Row, parts: &Parts, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let ix = row.place;
-        let lines: Vec<gpui_kit::AnyElement> =
-            model::each_of(row).iter().enumerate().map(|(n, each)| self.side_each_line(row, n, each, window, cx)).collect();
-        probe::named(div().w_full().flex_none().flex().flex_col().children(lines), move || format!("side-each-{ix}")).into_any_element()
+        let kept;
+        let shown: &[Each] = if model::each_of(row).is_empty() {
+            kept = self.sidebar.morph.lines_of(row.tab);
+            kept.as_slice()
+        } else {
+            model::each_of(row)
+        };
+        let lines: Vec<gpui_kit::AnyElement> = shown.iter().enumerate().map(|(n, each)| self.side_each_line(row, n, each, window, cx)).collect();
+        let group = div().w_full().flex_none().flex().flex_col().children(lines);
+        let group = if parts.moving { group.h(px(parts.each_height)).overflow_hidden().opacity(parts.each_clear) } else { group };
+        probe::named(group, move || format!("side-each-{ix}")).into_any_element()
     }
 
     /// One line of the group: the dot, what the pane is, how it stands. A press picks the tab and gives the pane the keyboard; a tab carried over

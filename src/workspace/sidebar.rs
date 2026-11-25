@@ -8,6 +8,7 @@ use crate::design::{self, Surface, Tone};
 use crate::keymap::live::{keys_or, tip_keys};
 use crate::sidebar as model;
 use model::Row;
+use model::morph::{Detail, Parts, Shape};
 use model::plate::{Plate, Spot};
 
 // How tall a row is, with the second line and with the title alone, is `scale::row_height` (it follows the density).
@@ -245,6 +246,8 @@ pub(super) struct SidebarState {
     pub(super) chrome: super::chrome_pill::Chrome,
     /// The plate under the row in front, as the frame before left it (`model::plate`, `side_plate`). In memory, never saved.
     plate: PlateMemory,
+    /// The glides of the rows between their forms, as the frame before left them (`model::morph`, `row_morph.rs`). In memory, never saved.
+    pub(super) morph: super::row_morph::MorphMemory,
     /// What the list keeps of the order of its rows while the pointer is on it, by the computer's place and the number of each tab (`hold_still`, b2855): in memory, never saved.
     pub(super) hold: super::hold_still::Hold<(usize, u64)>,
     /// The tabs whose panes are unfurled under their rows, a line for each pane (`each_rows.rs`): in memory, never saved.
@@ -375,6 +378,7 @@ impl SidebarState {
             one_row: Default::default(),
             chrome: super::chrome_pill::Chrome::new(),
             plate: PlateMemory::default(),
+            morph: Default::default(),
             hold: Default::default(),
             unfurled: Default::default(),
             folds: Vec::new(),
@@ -751,17 +755,34 @@ impl Workspace {
         (title, crate::sidebar_text::line(title))
     }
 
-    /// How high the row of this tab is in the list now.
+    /// How high the row of this tab is in the list now, in the form it has: the height that the model counts, which the row is drawn at when it is at rest (a row on its way
+    /// from one form to another is as tall as `side_row_shape` and the list's memory of the frames before have it).
     pub(super) fn side_row_height(&self, row: &Row, cx: &gpui_kit::App) -> f32 {
+        self.side_row_shape(row, cx).row
+    }
+
+    /// The form the row of this tab is in now (`model::morph`): how high its box is, what stands under its name, and how high the lines of its busy panes are.
+    pub(super) fn side_row_shape(&self, row: &Row, cx: &gpui_kit::App) -> Shape {
         // A tab that lists its busy panes is its name on one line, and the lines are under it (`side_each_height`).
-        if !model::each_of(row).is_empty() {
-            return row_height(false, false);
+        let each = self.side_each_height(row);
+        if each > 0.0 {
+            return Shape { row: row_height(false, false), detail: Detail::None, each };
         }
         let room = super::tab_facts::room_for(self.list_chosen().map_or(model::WIDTH, model::clamp_width));
         let with_facts = !crate::facts::line(&row.facts, self.config.list_facts(), room).is_empty();
         // A Thread's row that says its model under the title is as tall as the eye's row, and only with `list_rows = "with_model"` (`side_model_line`
         // answers none at once for the default choice, so that no pane is read for it).
-        row_height(self.sidebar.activity || self.side_model_line(row, cx).is_some(), with_facts)
+        let with_model = self.side_model_line(row, cx).is_some();
+        let detail = if self.sidebar.activity {
+            Detail::State
+        } else if with_facts {
+            Detail::Facts
+        } else if with_model {
+            Detail::Model
+        } else {
+            Detail::None
+        };
+        Shape { row: row_height(self.sidebar.activity || with_model, with_facts), detail, each }
     }
 
     /// The plate under the row in front (`model::plate`): the one flat step of the ground that the tab in front stands on, as a piece of its own that lies under the rows
@@ -1035,8 +1056,9 @@ impl Workspace {
     /// is dragged, or of a window that is made another size, goes with the pointer. `panes_left` is where the panes begin in this frame: they slide by the difference between where
     /// they were drawn and where they begin now, which is what keeps the first card where it was in the first frame of a move (`Sway::edge_from`).
     pub(super) fn follow_sidebar(&mut self, width: f32, panes_left: f32, cx: &mut Context<Self>) {
-        // The plate of the list is told that the window is drawn once more (`PlateMemory::passes`).
+        // The plate of the list is told that the window is drawn once more (`PlateMemory::passes`), and so are the glides of its rows (`MorphMemory::pass`).
         self.sidebar.plate.pass();
+        self.sidebar.morph.pass();
         // A tab that has no panes to list any more has no well open for the next time it has.
         self.forget_gone_wells();
         // The folds that have come to their end are let go: the frame after them is the list that the presses made.
@@ -1320,15 +1342,16 @@ impl Workspace {
     /// step of the ground (`design::selected`): the tab in front's is the plate that lies under the rows and glides to the row picked (`side_plate`), a chosen
     /// tab's is its own fill. A row pointed at is the lighter step (`lit_on`), and nothing else lights a row: no pill, no shadow. Under the
     /// pointer the close comes at the right, and only then is its box laid out, so the name has its whole width at rest. How the agent stands, and for how
-    /// long, is the second line of the eye's row (`two`, 46 points); what the tab knows of itself is in the card that opens when the row is rested on, and
+    /// long, is the second line of the eye's row (`Detail::State`, 46 points); what the tab knows of itself is in the card that opens when the row is rested on, and
     /// under the name only for a person who named `tab_facts` (`Config::list_facts`). All the rest a tab can do is in its menu (a right click) and in
     /// the palette. `after` is what the row says after its title when another tab shares that title. `nest` says whether the row is a Manager's, with its
-    /// helpers listed under it, or a helper's under its Manager (`sidebar_nest`, drawn by `nest_rows`).
+    /// helpers listed under it, or a helper's under its Manager (`sidebar_nest`, drawn by `nest_rows`). `parts` is what the list's memory says of the row in this frame: how
+    /// tall it is, and which line stands under its name, how tall that line's box is and how clear, while the row goes from one form to another (`model::morph`).
     #[allow(clippy::too_many_arguments)]
     fn side_row(
         &self,
         row: &Row,
-        two: bool,
+        parts: Parts,
         after: Option<&str>,
         look: tab_hook::RowLook,
         number: Option<u8>,
@@ -1426,9 +1449,17 @@ impl Workspace {
                 move || format!("side-mute-{ix}"),
             )
         });
+        // The eye's second line is the one that `parts` says stands under the name: in the frames after the eye is turned off, or after the lines of the busy panes have taken the
+        // tab's room, it is still drawn, going.
+        let state_line = parts.detail == Detail::State && !renaming;
+        // While the row is on its way from one form to another the line under its name has a box of its own, as tall as the row has opened it and as clear as it has come, cut where it
+        // ends and held to the top of it so that the words come out from under the name. At rest it has none: the row is what it always was.
+        let opening = |line: gpui_kit::Div| -> gpui_kit::Div {
+            if parts.moving { line.h(px(parts.detail_height)).items_start().overflow_hidden().opacity(parts.detail_clear) } else { line }
+        };
         // The age is the end of the eye's second line, always: how long the agent has been as it is (`model::age`). It is not drawn at the end of a row
         // that a carried tab would go under, where the crown is.
-        let age = row.held.filter(|_| two && !renaming && look.crown == tab_hook::Crown::None).map(model::age);
+        let age = row.held.filter(|_| state_line && look.crown == tab_hook::Crown::None).map(model::age);
         // The chevron before the close, for a tab of several panes: it unfurls them under the row (`each_rows.rs`).
         let unfurl = if renaming { None } else { self.side_unfurl(row, under_pointer, cx) };
         // The close, built only under the pointer (and never while the name is being typed): the one thing at the right of a row, and its box is the
@@ -1463,40 +1494,46 @@ impl Workspace {
             .flex_col()
             .justify_center()
             .child(div().flex().items_center().gap(px(controls::XS)).child(div().flex_1().min_w_0().child(title)).children(pin).children(mute).children(more).children(pr))
-            .when(two && !renaming, |this| {
-                this.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(controls::SM))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_size(px(line_size))
-                                .line_height(px(15.0))
-                                .text_color(tone)
-                                .child(SharedString::from(row.second.clone())),
-                        )
-                        .children(age.map(|age| {
-                            probe::named(
-                                div().flex_none().text_size(px(line_size)).line_height(px(15.0)).text_color(theme.text_faint).child(SharedString::from(age)),
-                                move || format!("side-age-{ix}"),
+            .when(state_line, |this| {
+                this.child(probe::named(
+                    opening(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(controls::SM))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(px(line_size))
+                                    .line_height(px(model::morph::LINE))
+                                    .text_color(tone)
+                                    .child(SharedString::from(row.second.clone())),
                             )
-                        })),
-                )
+                            .children(age.map(|age| {
+                                probe::named(
+                                    div().flex_none().text_size(px(line_size)).line_height(px(model::morph::LINE)).text_color(theme.text_faint).child(SharedString::from(age)),
+                                    move || format!("side-age-{ix}"),
+                                )
+                            })),
+                    ),
+                    move || format!("side-second-{ix}"),
+                ))
             })
             // The second line of a row of a person who asked the list for facts. Where the list is the eye's, what the tab knows of itself is in the card
             // that opens when the row is rested on (`facts_card`).
-            .when(with_facts && !two, |this| {
-                this.child(super::tab_facts::facts_line(facts_pieces, theme, 11.0))
+            .when(with_facts && parts.detail == Detail::Facts, |this| {
+                this.child(probe::named(opening(super::tab_facts::facts_line(facts_pieces, theme, 11.0)), move || format!("side-second-{ix}")))
             })
             // The second line of a Thread's row for `list_rows = "with_model"`: the agent's word and the model, in the ink of the eye's second line.
             .when(!renaming, |this| {
                 this.when_some(model_line.clone(), |this, line| {
                     this.child(probe::named(
-                        div().min_w_0().truncate().text_size(px(line_size)).line_height(px(15.0)).text_color(tone).child(SharedString::from(line)),
+                        probe::named(
+                            opening(div().min_w_0().truncate().text_size(px(line_size)).line_height(px(model::morph::LINE)).text_color(tone).child(SharedString::from(line))),
+                            move || format!("side-second-{ix}"),
+                        ),
                         move || format!("side-model-{ix}"),
                     ))
                 })
@@ -1528,8 +1565,9 @@ impl Workspace {
             crate::sidebar_nest::Nest::Head(family) if !renaming => Some(self.family_end(row, family, under_pointer, cx)),
             _ => None,
         };
-        // The row is as high as every row; a helper stands `NEST_IN` points in, and the hairline that the helpers of a Manager hang from is drawn in the rows.
-        let height = row_height(two || model_line.is_some(), with_facts);
+        // The row is as high as the list has made it in this frame, and every row is as high as the form it is in (`parts`); a helper stands `NEST_IN` points in, and the hairline that
+        // the helpers of a Manager hang from is drawn in the rows.
+        let height = parts.row;
         let guide = super::nest_rows::guide(nest, height, theme);
         let body = div()
             .id(("side-tab", id))
@@ -2099,10 +2137,6 @@ impl Workspace {
             let (sections, front_away, shares) = self.sidebar_sections_drawn(&rows, with_chip, cx);
             // Words are typed in the foot: what the list says when no tab has them is its own (`foot_filter.rs`).
             let filtering = !self.foot_text(cx).is_empty();
-            // A fold that is on its way asks for the frame after this one: the rows that it puts away or brings back are drawn at the share they have now (`list_motion.rs`).
-            if !shares.is_empty() {
-                window.request_animation_frame();
-            }
             // The tabs that are carried are not in the list: a hole stands where a drop would put them, and the line of a move is not drawn where the hole shows the place (`list_gap.rs`).
             let in_list = self.sidebar.scroll.bounds().contains(&window.mouse_position());
             let holes = self.list_holes(&rows, &sections, hook.as_ref(), in_list, cx);
@@ -2134,6 +2168,12 @@ impl Workspace {
             self.keep_springing(window);
             self.keep_titles(window);
 
+            // The moment of this frame, for the plate and for the glides of the rows (`MorphMemory::step`).
+            let now = widgets::now();
+            // The funnel's press fades the list in and glides no row (`MorphMemory::view_turned`).
+            self.sidebar.morph.view_turned(self.sidebar.swaps);
+            // What the glide of each row says of it in this frame, by its place in `rows`: the pass below that counts the list makes it and the pass that draws the rows reads it.
+            let mut parts_of: Vec<Option<Parts>> = vec![None; rows.len()];
             // How high the list would be if it showed every row: what the scroll is counted along.
             let mut want = LIST_END;
             // Where the row of the tab in front stands, from the top of the list, and how high it is.
@@ -2209,9 +2249,12 @@ impl Workspace {
                                 }
                             }
                             counted_rows += 1;
-                            // The row and the lines of its busy panes under it are one thing to scroll to.
-                            let own = self.side_row_height(&rows[*at], cx);
-                            let height = own + self.side_each_height(&rows[*at]);
+                            // The row and the lines of its busy panes under it are one thing to scroll to. Each is as tall as the glide of the row's form has made it in this frame (a row
+                            // that is at rest is as tall as its form, `side_row_shape`).
+                            let parts = self.sidebar.morph.step(rows[*at].tab, self.side_row_shape(&rows[*at], cx), model::each_of(&rows[*at]), now);
+                            parts_of[*at] = Some(parts);
+                            let own = parts.row;
+                            let height = own + parts.each_height;
                             if rows[*at].front {
                                 front_at = Some((want - LIST_END, height));
                                 front_row = Some((rows[*at].tab, Spot::new(want - LIST_END, own)));
@@ -2278,9 +2321,15 @@ impl Workspace {
 
             // The plate under the row in front (`model::plate`): where it is in this frame (it glides when another tab has come to the front, and goes with its row when only
             // the layout moved it), and a frame of its own for as long as it has some way to go. It lies inside what the rows fill, so that it never makes the list longer.
-            let now = widgets::now();
             let plate = self.sidebar.plate.step(front_row, now);
             if plate.is_some_and(|plate| plate.wants_frame(now)) {
+                window.request_animation_frame();
+            }
+            // The rows that this frame did not draw are forgotten by the glides, and the list asks for the frame after this one for as long as something in it is on its way: the rows that a fold
+            // puts away or brings back are drawn at the share they have now (`shares`, `list_motion.rs`), and a row that goes from one form to another at the height its glide has now (`row_morph.rs`).
+            // One ask for both, since the two are one move of the list: a row's height in a frame is what its glide says, cut to the share of its fold.
+            self.sidebar.morph.sweep();
+            if !shares.is_empty() || self.sidebar.morph.wants_frame() {
                 window.request_animation_frame();
             }
             let plate_at = plate.map(|plate| model::plate::within(plate.drawn(now), want - LIST_END));
@@ -2388,20 +2437,22 @@ impl Workspace {
                             }
                             listed_rows += 1;
                             let top = y;
-                            let height = self.side_row_height(&rows[*at], cx);
+                            // As tall as the pass that counted the list made it in this frame (it reached every row that is listed).
+                            let parts = parts_of[*at].unwrap_or_else(|| Parts::resting(self.side_row_shape(&rows[*at], cx)));
+                            let height = parts.row;
                             let renaming = self.renaming.as_ref().is_some_and(|r| r.tab == rows[*at].tab);
                             if let Some(share) = shares.get(at).copied() {
                                 // A row that a fold is putting away or bringing back: the row and the lines of its panes under it, whole, in a box that is `share` of their height
-                                // (`list_motion.rs`), so that the rows under it come up as it is cut and go down as it grows.
-                                let under = self.side_each_height(&rows[*at]);
+                                // (`list_motion.rs`), so that the rows under it come up as it is cut and go down as it grows. `whole` is as tall as the glide of the row has made it in this
+                                // frame (`parts`): a row that is on its way to another form when its heading folds is cut from the height it has, so the two moves are one.
+                                let under = parts.each_height;
                                 let (whole, shown) = (height + under, (height + under) * share);
                                 if row_in_view(y, shown, view_top, view_height) {
                                     flush_spacer(&mut list, &mut spacer);
                                     let look = looks.get(rows[*at].place).copied().unwrap_or_default();
-                                    let two = activity && model::each_of(&rows[*at]).is_empty();
                                     let number = numbers.get(&model::Stop::Own(rows[*at].place)).copied();
-                                    let row = self.side_row(&rows[*at], two, afters[*at].as_deref(), look, number, crate::sidebar_nest::nest_of(group, n), window, cx);
-                                    let lines = (under > 0.0).then(|| self.side_each(&rows[*at], window, cx));
+                                    let row = self.side_row(&rows[*at], parts, afters[*at].as_deref(), look, number, crate::sidebar_nest::nest_of(group, n), window, cx);
+                                    let lines = (under > 0.0).then(|| self.side_each(&rows[*at], &parts, window, cx));
                                     // A row in motion fades at an edge as the rows at rest do, by the box that it has now.
                                     let folding = Self::side_folding(row, lines, whole, share);
                                     list.push(if renaming { folding } else { fade.wrap(top, shown, folding) });
@@ -2413,10 +2464,8 @@ impl Workspace {
                                 if renaming || row_in_view(y, height, view_top, view_height) {
                                     flush_spacer(&mut list, &mut spacer);
                                     let look = looks.get(rows[*at].place).copied().unwrap_or_default();
-                                    // A tab that lists its busy panes has its name on one line: the second line is what the lines under it say.
-                                    let two = activity && model::each_of(&rows[*at]).is_empty();
                                     let number = numbers.get(&model::Stop::Own(rows[*at].place)).copied();
-                                    let row = self.side_row(&rows[*at], two, afters[*at].as_deref(), look, number, crate::sidebar_nest::nest_of(group, n), window, cx);
+                                    let row = self.side_row(&rows[*at], parts, afters[*at].as_deref(), look, number, crate::sidebar_nest::nest_of(group, n), window, cx);
                                     // The name that is being typed stays clear at an edge too: it is the one thing in the list that a person is reading.
                                     list.push(if renaming { row } else { fade.wrap(top, height, row) });
                                 } else {
@@ -2424,11 +2473,11 @@ impl Workspace {
                                 }
                                 y += height;
                                 // The lines of its busy panes, as one group under it.
-                                let under = self.side_each_height(&rows[*at]);
+                                let under = parts.each_height;
                                 if under > 0.0 {
                                     if row_in_view(y, under, view_top, view_height) {
                                         flush_spacer(&mut list, &mut spacer);
-                                        list.push(fade.wrap(y, under, self.side_each(&rows[*at], window, cx)));
+                                        list.push(fade.wrap(y, under, self.side_each(&rows[*at], &parts, window, cx)));
                                     } else {
                                         spacer += under;
                                     }

@@ -542,10 +542,10 @@ const ROWS: &[Row] = &[
     Row {
         file: "src/workspace/sidebar.rs",
         calls: 2,
-        what: "the plate under the tab in front of the vertical list glides to the row of the tab picked (the rail's spring, at rest in about a quarter of a second), and the rows of a heading that is folded or unfolded glide away or back",
+        what: "the plate under the tab in front of the vertical list glides to the row of the tab picked (the rail's spring, at rest in about a quarter of a second), and the rows of a heading that is folded or unfolded glide away or back, and a row that gains or loses a line glides open or shut (b3336, one spring in about a quarter of a second and fades of 0.3 s at the longest), the list asking once for both",
         when: When::Moving,
         rate: Rate::Refresh,
-        reason: "`Plate::wants_frame` is false when the plate has come to its row and `shares` (`list_motion.rs`) is empty when no fold is on its way, with a stepped clock and where motion is not wanted; a list that stands asks nothing",
+        reason: "`Plate::wants_frame` is false when the plate has come to its row, `shares` (`list_motion.rs`) is empty when no fold is on its way and `MorphMemory::wants_frame` (`row_morph.rs`) is false when no row is between its forms, with a stepped clock and where motion is not wanted; a list that stands asks nothing",
     },
     // A NEW row (b3313), added where the pack met the whole suite (its own gate did not run this lint): the pill of the tab in front of the horizontal strip is one plate that glides to the chip picked.
     Row {

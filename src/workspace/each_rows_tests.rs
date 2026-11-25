@@ -176,6 +176,8 @@ fn the_full_list_has_no_lines_whose_rows_are_one_line_each_and_the_switch_waits_
 fn the_lines_stand_under_the_name_of_their_tab_one_after_another_and_inside_its_row(cx: &mut TestAppContext) {
     let (_guard, handle, workspace, _clock) = open(cx, true, vec![vec![A, B, C]]);
     work(cx, &workspace, &[A, B, C]);
+    // Mended to the new fact (b3336): a group of lines opens over a short time, so the list is read after it has.
+    settle(cx, handle);
     let boxes = spots(cx, handle, "side-");
     let (tab, group) = (boxes["side-tab-0"], boxes["side-each-0"]);
     let line = cx.update(|_| Workspace::each_line_height());
@@ -199,6 +201,8 @@ fn the_lines_stand_under_the_name_of_their_tab_one_after_another_and_inside_its_
 fn a_press_on_a_line_brings_its_tab_to_the_front_and_gives_that_pane_the_keyboard(cx: &mut TestAppContext) {
     let (_guard, handle, workspace, _clock) = open(cx, true, vec![vec![D], vec![A, B, C]]);
     work(cx, &workspace, &[A, B, C]);
+    // Mended to the new fact (b3336): a group of lines opens over a short time, so the list is read after it has.
+    settle(cx, handle);
     assert_eq!(cx.update(|cx| workspace.read(cx).active), 0, "the first tab is in front");
     click(cx, handle, "side-each-", "side-each-1-1");
     settle(cx, handle);
@@ -218,6 +222,8 @@ fn a_press_on_a_line_brings_its_tab_to_the_front_and_gives_that_pane_the_keyboar
 fn panes_that_finish_one_after_another_take_their_lines_with_them_and_the_last_one_leaves_a_row(cx: &mut TestAppContext) {
     let (_guard, handle, workspace, _clock) = open(cx, true, vec![vec![A, B, C], vec![D]]);
     work(cx, &workspace, &[A, B, C]);
+    // Mended to the new fact (b3336): a group of lines opens over a short time, so the list is read after it has.
+    settle(cx, handle);
     assert_eq!(lines_of(cx, &workspace), [A, B, C]);
     set(cx, &workspace, C, None);
     assert_eq!(lines_of(cx, &workspace), [A, B], "the one that ended has no line");
@@ -227,6 +233,8 @@ fn panes_that_finish_one_after_another_take_their_lines_with_them_and_the_last_o
     assert!(model::each_of(&row).is_empty(), "one busy pane is the row it always was");
     assert_eq!((row.agents, row.second.as_str()), (1, "Working"), "and it says its pane on the second line");
     assert_eq!(cx.update(|cx| workspace.read(cx).side_row_height(&row, cx)), row_height(true, false));
+    // Mended to the new fact (b3336): the lines of the panes that stopped fade and close for a moment before they are gone, so the list is drawn again after the glide has ended.
+    settle(cx, handle);
     let drawn = spots(cx, handle, "side-each");
     assert!(drawn.is_empty(), "no line stands under it any more: {drawn:?}");
     set(cx, &workspace, A, None);
@@ -237,6 +245,8 @@ fn panes_that_finish_one_after_another_take_their_lines_with_them_and_the_last_o
 fn a_pane_closed_while_a_tab_is_carried_over_the_lines_leaves_the_list_whole(cx: &mut TestAppContext) {
     let (_guard, handle, workspace, _clock) = open(cx, true, vec![vec![A, B, C], vec![D]]);
     work(cx, &workspace, &[A, B, C]);
+    // Mended to the new fact (b3336): a group of lines opens over a short time, so the list is read after it has.
+    settle(cx, handle);
     let (over, carried) = cx.update(|cx| {
         let ws = workspace.read(cx);
         (ws.tabs[0].id, ws.tabs[1].id)
@@ -256,6 +266,8 @@ fn thirty_busy_panes_are_thirty_lines_that_stand_one_under_the_other(cx: &mut Te
     let panes: Vec<PaneId> = (9200..9230).collect();
     let (_guard, handle, workspace, _clock) = open(cx, true, vec![panes.clone()]);
     work(cx, &workspace, &panes);
+    // Mended to the new fact (b3336): a group of lines opens over a short time, so the list is read after it has.
+    settle(cx, handle);
     assert_eq!(lines_of(cx, &workspace), panes, "a line for each, in order");
     let row = rows(cx, &workspace).remove(0);
     let line = cx.update(|_| Workspace::each_line_height());
@@ -271,6 +283,8 @@ fn a_list_of_two_hundred_points_keeps_every_line_inside_its_row(cx: &mut TestApp
     let (_guard, handle, workspace, _clock) = open(cx, true, vec![vec![A, B, C]]);
     cx.update(|cx| workspace.update(cx, |ws, _| ws.sidebar.width = Some(200.0)));
     work(cx, &workspace, &[A, B, C]);
+    // Mended to the new fact (b3336): a group of lines opens over a short time, so the list is read after it has.
+    settle(cx, handle);
     let boxes = spots(cx, handle, "side-");
     let tab = boxes["side-tab-0"];
     assert!(tab[2] <= 201.0, "the list is as narrow as it was asked: {tab:?}");

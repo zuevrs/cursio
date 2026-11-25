@@ -1571,6 +1571,10 @@ mod close_ask_tests;
 // The pane that has a state that wants the person comes to the front of its tab's stack in the strip (`tab_stack::promote`, b3329).
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_stack_promote_tests;
+// What the vertical list keeps of the glides of its rows between their forms (b3336).
+mod row_morph;
+#[cfg(all(test, feature = "offscreen"))]
+mod row_morph_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
