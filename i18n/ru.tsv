@@ -3017,3 +3017,168 @@ The site's certificate is not valid	Сертификат сайта недейс
 The server could not be reached	Не удалось связаться с сервером
 The server took too long to answer	Сервер слишком долго не отвечал
 The server's answer could not be understood	Не удалось понять ответ сервера
+# src/browser/native/windows/nav.rs
+The connection was reset	Соединение было сброшено
+The computer is not connected to a network	Компьютер не подключён к сети
+The connection to the server could not be made	Не удалось установить соединение с сервером
+The server's name could not be found	Не удалось найти имя сервера
+The page sent the browser to an address that could not be followed	Страница отправила браузер по адресу, по которому нельзя перейти
+The page stopped on an error that the system does not name	Страница остановилась на ошибке, которую система не называет
+The server asks for a sign-in that was not given	Сервер требует вход, который не был выполнен
+The proxy asks for a sign-in that was not given	Прокси требует вход, который не был выполнен
+The page could not be loaded	Не удалось загрузить страницу
+# src/browser/standing.rs
+The Browser is not on Windows yet: it comes in a later build	Браузера в Windows пока нет: он появится в одной из следующих сборок
+{name} is used: {}	Используется {name}: {}
+The browser you chose is not there: {}	Выбранного вами браузера нет: {}
+{NOT_FOUND}. Install Google Chrome ({CHROME_PAGE}), Chromium, Brave or Edge, or choose one in Settings, Tools, Browser; CURSIO_BROWSER=/path/to/it also says which to run	{NOT_FOUND}. Установите Google Chrome ({CHROME_PAGE}), Chromium, Brave или Edge либо выберите браузер в разделе «Настройки, Инструменты, Браузер»; CURSIO_BROWSER=/path/to/it тоже указывает, какой запускать
+{}. Choose another in Settings, Tools, Browser, or take the choice out there so that Cursio finds one by itself	{}. Выберите другой в разделе «Настройки, Инструменты, Браузер» или снимите там выбор, чтобы Cursio нашёл браузер сам
+# src/chat/thread_file.rs
+it is too large to be a Thread	он слишком велик для Треда
+it is not JSON ({place})	это не JSON ({place})
+it is not a Cursio Thread	это не Тред Cursio
+it was saved in a newer layout ({version}) than this Cursio reads	он сохранён в более новом формате ({version}), чем читает этот Cursio
+an entry of it cannot be read ({place})	одну из его записей не удаётся прочитать ({place})
+there is nothing in it	в нём ничего нет
+# src/command_link.rs
+{at} is on your PATH: type cursio in any terminal	{at} есть в вашем PATH: введите cursio в любом терминале
+No cursio is on your PATH, so a terminal outside Cursio finds nothing to type (a pane of Cursio has its folder first on its PATH, and finds it). Cursio makes no link on Windows yet: run {exe}, or add its folder to your PATH	В вашем PATH нет cursio, поэтому терминал вне Cursio ничего не находит для ввода (у панели Cursio её папка стоит первой в PATH, и она находит его). В Windows Cursio пока не создаёт ссылку: запустите {exe} или добавьте его папку в ваш PATH
+# src/computer_looks.rs
+Laptop	Ноутбук
+Terminal	Терминал
+Globe	Глобус
+Bot	Бот
+Bolt	Молния
+Server	Сервер
+# src/config.rs
+the layout is {size} MB, more than the {most} MB that is read back, so it is not written and the one that is in the file stays	раскладка занимает {size} МБ, больше, чем читается обратно ({most} МБ), поэтому она не записывается, а прежняя в файле остаётся
+# src/design/gallery.rs
+Calm	Спокойный
+Tone, not lines. Two layers. One accent, for what you can act on now.	Тон, а не линии. Два слоя. Один акцент — для того, с чем можно действовать сейчас.
+Refactor the parser	Переработать парсер
+Fix the build on CI	Починить сборку на CI
+Add tests for empty input	Добавить тесты для пустого ввода
+Migrate users table	Перенести таблицу пользователей
+Weekly metrics digest	Еженедельная сводка метрик
+Tab bar	Панель вкладок
+Vertical tabs	Вертикальные вкладки
+Rail	Лента
+List rows	Строки списка
+Refactor the parser so it keeps going	Переработать парсер, чтобы он не останавливался
+Add tests for the empty input	Добавить тесты для пустого ввода данных
+Rename parse to read_rows	Переименовать parse в read_rows
+Why is the build slow on CI	Почему сборка на CI медленная
+Waiting for you	Ждут вас
+3m 41s	3 мин 41 с
+Read the schema	Прочитать схему
+6m ago	6 мин назад
+Wrote migration 0042	Написана миграция 0042
+4m ago	4 мин назад
+Dry run on staging	Пробный прогон на стенде
+2m ago	2 мин назад
+Wants to run it	Хочет это запустить
+1m ago	1 мин назад
+Opus 5.5	Opus 5.5
+Reject	Отклонить
+Approve	Одобрить
+Split users into accounts and profiles on Postgres 17. The dry run passed; a yes starts it.	Разделить users на accounts и profiles в Postgres 17. Пробный прогон прошёл; ответ «да» запустит его.
+Board	Доска
+Needs you	Ждёт вас
+Clean up CRM contacts	Очистить контакты CRM
+Matched 1,312 likely duplicates, then the merge hit the API rate limit.	Найдено 1 312 вероятных дубликатов, затем слияние упёрлось в лимит запросов API.
+Grouping 23 merged pull requests into features and fixes for the release notes.	Группирую 23 слитых пул-реквеста в новые возможности и исправления для заметок о выпуске.
+Working	Работает
+Release notes v2.4	Заметки о выпуске v2.4
+Primary	Основная
+Quiet	Тихо
+Ghost	Призрачная
+Details	Подробности
+Danger	Опасная
+Delete	Удалить
+Small	Маленькая
+In the app	В приложении
+Icon buttons	Кнопки-значки
+Buttons	Кнопки
+Thread	Тред
+Split	Разделить
+Search sessions	Искать сессии
+That folder does not exist.	Такой папки нет.
+All	Все
+This project	Этот проект
+This week	Эта неделя
+Choices, switches, fields	Выбор, переключатели, поля
+Split right	Разделить вправо
+Rename	Переименовать
+Close tab	Закрыть вкладку
+Archive this task?	Архивировать эту задачу?
+Its worktree goes; the branch stays.	Его рабочее дерево удаляется; ветка остаётся.
+Archive	Архивировать
+Menu and popover	Меню и всплывающее окно
+Tooltip	Подсказка
+For an icon with no words, or a cut title. 600 ms; beside it, 12 points away.	Для значка без текста или обрезанного названия. 600 мс; рядом с ним, на расстоянии 12 пунктов.
+Empty and failed	Пусто и сбой
+No sessions yet	Сессий пока нет
+Start one with a new Thread	Начните её с нового Треда
+The session did not load	Сессия не загрузилась
+Agent tiles	Плитки агентов
+Marks of the agents at 12, 14, 16, 20 and 24, in the two looks: Plain, then Colour	Значки агентов в размерах 12, 14, 16, 20 и 24 в двух видах: простом, затем цветном
+# src/dictation.rs
+Heard nothing	Ничего не услышано
+# src/doctor/standing.rs
+Hooks installed	Хуки установлены
+Extension installed	Расширение установлено
+Hooks not trusted yet	Хукам ещё не доверяют
+Extension not trusted yet	Расширению ещё не доверяют
+Hooks out of date	Хуки устарели
+Extension out of date	Расширение устарело
+Hooks not installed	Хуки не установлены
+Extension not installed	Расширение не установлено
+Tells Cursio by itself	Сообщает Cursio само
+No folder yet	Папки пока нет
+Settings file cannot be read	Файл настроек не удаётся прочитать
+# src/editor/kinds.rs
+Rust	Rust
+Python	Python
+JavaScript and TypeScript	JavaScript и TypeScript
+Go	Go
+Java and Kotlin	Java и Kotlin
+Swift	Swift
+C and C++	C и C++
+Markdown	Markdown
+# src/editor.rs
+Auto: {}, the one you opened last	Авто: {}, тот, что вы открывали последним
+Auto: {}, the one ${name} names	Авто: {}, тот, что назван в ${name}
+Auto: {}, the first found	Авто: {}, первый найденный
+That file is not there any more	Этого файла больше нет
+That folder is not there any more	Этой папки больше нет
+{} was not found	{} не найден
+Install it, or choose another editor in Settings, Projects	Установите его или выберите другой редактор в разделе «Настройки, Проекты»
+{} cannot open a folder of another computer: Cursor, VS Code and Zed can	{} не может открыть папку другого компьютера: Cursor, VS Code и Zed могут
+No editor was found: Cursor, Zed or VS Code	Редактор не найден: Cursor, Zed или VS Code
+Install one of them, then try again	Установите один из них и повторите попытку
+{} did not start: {}	{} не запустился: {}
+Try opening it yourself, or choose another editor in Settings, Projects	Попробуйте открыть его сами или выберите другой редактор в разделе «Настройки, Проекты»
+{machine} is not connected	{machine} не подключён
+Try again when it is back; Settings, Computers says how it stands	Повторите, когда он вернётся; раздел «Настройки, Компьютеры» покажет его состояние
+Open in {}	Открыть в {}
+{} reaches {machine} over ssh and opens it there	{} подключается к {machine} по ssh и открывает его там
+Opens it in {} on this Mac	Открывает его в {} на этом Mac
+# src/farwatch.rs
+it did not say what panes it has	он не сказал, какие у него панели
+what it said of its panes cannot be read ({error})	то, что он сообщил о своих панелях, не удаётся прочитать ({error})
+what it said of its panes is not a list	то, что он сообщил о своих панелях, не список
+a pane it listed has no number	у панели в его списке нет номера
+# src/find_kit.rs
+Aa	Aa
+ab	ab
+Match case	С учётом регистра
+Match whole word	Слово целиком
+Regular expression	Регулярное выражение
+Empty the field	Очистить поле
+# src/gitops/clone.rs
+downloading the large files	загрузка больших файлов
+# src/gitops/remote_link.rs
+This project has no remote, so there is no page to link to	У этого проекта нет удалённого репозитория, поэтому нет страницы, на которую можно сослаться
+The remote {remote} is not on a host that links can be made for (GitHub, GitLab, Bitbucket or Gitea)	Удалённый репозиторий {remote} не на хосте, для которого можно делать ссылки (GitHub, GitLab, Bitbucket или Gitea)
+There is no commit yet to link to	Пока нет коммита, на который можно сослаться
+None of the branches of the remote {remote} is known here: fetch it, and ask again	Ни одна из веток удалённого репозитория {remote} здесь не известна: выполните fetch и спросите снова
