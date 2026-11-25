@@ -70,7 +70,12 @@ impl Workspace {
         let (filter, arranged) = (&cached.filter, &cached.arranged);
         let hidden = self.hidden_rest(&cached);
         let folds = session_rows::folds_back(self.files.card.more, filter, arranged.rest.len());
-        // The group `Earlier` of the list of tabs has no fold of the archived ones at its foot: the switch is in its funnel (`funnel_lines_in_list`), so no stop is there.
+        if self.sessions_are_rows() {
+            // The past rows of the list have `Show N more` at their foot and no other row to press: the archived and the untitled sessions, an agent's own line and what a search found
+            // only among the archived ones are the card's (`past_rows.rs`).
+            return tail_of(hidden > 0 || folds, false, Vec::new(), false, false);
+        }
+        // The card has no fold of the archived ones at its foot: the switch is in its funnel (`funnel_lines_in_list`), so no stop is there.
         let fold = arranged.archived > 0 && !self.files.card.in_list.get();
         tail_of(hidden > 0 || folds, only_in_archived(filter, arranged), self.asked_stops(root), arranged.untitled > 0, fold)
     }

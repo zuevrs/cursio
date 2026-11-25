@@ -1,5 +1,5 @@
 //! F6 moves the keyboard between the AREAS of the window (`build99`, t2) and the arrow keys walk the list of the tabs when it has the keyboard
-//! (t3). The areas are the list of the tabs (when the tabs are in the sidebar; its group `Earlier`, the Sessions, is a part of it), the panes (the pane that has
+//! (t3). The areas are the list of the tabs (when the tabs are in the sidebar; its past session rows, the Sessions, are a part of it), the panes (the pane that has
 //! the keyboard in the tab in front) and the panel at the right (the files or the changes), taken in the order the window shows them, from left to
 //! right. Shift-F6 goes the other way, and both go round the ends. An area that is not drawn is passed over: a panel that is shut, a list that the
 //! eye leaves the tab in front out of. A terminal keeps F6 for the
@@ -13,11 +13,9 @@
 //!
 //! The list of the tabs keeps ONE stop of the Tab key, the row of the tab in front (it had it before F6); the arrow keys move a PICK over the
 //! rows from there (`Areas::pick`), drawn as the same ring on the row, and Return opens the tab that is picked and takes the keyboard into its
-//! pane, Escape gives the keyboard back to the pane. The walk goes on from the last tab into the word of the list's last group, `Earlier`
-//! (`Areas::earlier`): Return on it opens or closes the group, and Down on the open word puts the keyboard in the rows of its body, the Sessions list with the keys of
-//! its own (`sessions_list_key`). ⌥⌘S opens the group and puts the keyboard in its FILTER; Escape there gives it back to the word (what was typed stays), a second
-//! Escape on the open word folds the group, and a third gives the keyboard to the pane (`design61_sessions_one_column`, s3). The body is a part of the list's area
-//! for F6: the keyboard in it is in the Rail.
+//! pane, Escape gives the keyboard back to the pane. The past session rows of the list are a list with keys of their own (`sessions_list_key`, the stop `sessions-list` of the Tab
+//! key): ⌥⌘S shows them and puts the keyboard in the foot's FILTER, and Down there goes into them (`enter_session_rows`). They are a part of the list's area for F6: the keyboard in them
+//! is in the Rail.
 
 use super::*;
 use crate::design;
@@ -90,22 +88,12 @@ pub(super) struct Areas {
     far_pick: Option<(usize, u64)>,
     /// The tab whose row the list was last scrolled to for a pick, so that a list the person scrolled is left where it is.
     pub(super) shown_pick: Cell<Option<u64>>,
-    /// The row of the list's last group, `Earlier`, that the arrow keys picked, as its place among the rows of the group
-    /// (`sidebar::earlier_rows`): the keys walk on from the last tab into it. No tab is picked while one of its rows is.
-    earlier: Option<usize>,
-    /// The row of that group the list was last scrolled to for a pick.
-    pub(super) shown_earlier: Cell<Option<usize>>,
 }
 
 impl Areas {
     /// The tab (by id) that an arrow key picked in the list of the tabs, while the list has the keyboard.
     pub(super) fn pick(&self) -> Option<u64> {
         self.pick
-    }
-
-    /// The place, among the rows of the group `Earlier`, of the row that an arrow key picked.
-    pub(super) fn earlier(&self) -> Option<usize> {
-        self.earlier
     }
 
     /// The row of another computer that an arrow key picked: that computer's place among the chips, and the tab's number in its window.
@@ -119,18 +107,10 @@ impl Areas {
         self.far_pick.map(|(computer, tab)| (1 << 62) | ((computer as u64) << 32) | (tab & 0xffff_ffff)).or(self.pick)
     }
 
-    /// Picks the row of the group `Earlier` at this place.
-    pub(super) fn pick_earlier(&mut self, place: usize) {
-        self.pick = None;
-        self.far_pick = None;
-        self.earlier = Some(place);
-    }
-
     /// Lets go of whatever the arrow keys picked in the list.
     pub(super) fn let_go(&mut self) {
         self.pick = None;
         self.far_pick = None;
-        self.earlier = None;
     }
 }
 
@@ -179,19 +159,20 @@ impl Workspace {
         shown
     }
 
-    /// Whether the list of the tabs has the keyboard: the stop of the row of the tab in front is what holds it, or the word of the group `Earlier`, which the Escape of
-    /// the open group's filter puts it on (`session_filter_to_list`): that word is drawn however far the list is scrolled, and the row of a tab far above it is not.
+    /// Whether the list of the tabs has the keyboard: the stop of the row of the tab in front is what holds it. (The past rows have a stop of their own, `sessions-list`, which is the list's
+    /// as an area: `area_with_keyboard`.)
     pub(super) fn rail_has_keys(&self, window: &Window, cx: &gpui_kit::App) -> bool {
-        self.card_stop_handle(&format!("side-tab-{}", self.active), cx).is_focused(window) || self.earlier_stop(cx).is_focused(window)
+        self.card_stop_handle(&format!("side-tab-{}", self.active), cx).is_focused(window)
     }
 
     /// The area that has the keyboard, by the contexts of the keys along its path (the panel at the right names itself, `dock_card`, and the
     /// section) and the stop of the list; anything else, the Thread's field and the program of a Terminal among it, is the panes.
     pub(super) fn area_with_keyboard(&self, window: &Window, cx: &gpui_kit::App) -> Area {
         let stack = window.context_stack();
-        if stack.iter().any(|context| context.contains("SessionsBody")) {
-            // The rows of the open group `Earlier` stand in the list of the tabs, in its drawer or in the card of the strip: F6 goes on from the list (from the panes
-            // where no list is drawn, `step`).
+        // The past rows stand in the list of the tabs or in its drawer, and the body of the sessions in the card of the strip: F6 goes on from the list (from the panes where no list is
+        // drawn, `step`).
+        let in_rows = stack.iter().any(|context| context.get("stop").is_some_and(|stop| &*stop == "sessions-list"));
+        if in_rows || stack.iter().any(|context| context.contains("SessionsBody")) {
             Area::Rail
         } else if stack.iter().any(|context| context.contains("FilesPanel")) {
             Area::Files
@@ -276,7 +257,7 @@ impl Workspace {
             self.areas.ring = None;
             self.areas.timer = None;
         }
-        if (self.areas.pick.is_some() || self.areas.far_pick.is_some() || self.areas.earlier.is_some()) && !self.rail_has_keys(window, cx) {
+        if (self.areas.pick.is_some() || self.areas.far_pick.is_some()) && !self.rail_has_keys(window, cx) {
             self.areas.let_go();
         }
     }
@@ -340,7 +321,7 @@ impl Workspace {
 
     /// The tab that the list of the tabs has picked while it has the keyboard: the tab in front until an arrow key picks another.
     pub(super) fn rail_pick(&self, window: &Window, cx: &gpui_kit::App) -> Option<u64> {
-        if !self.rail_has_keys(window, cx) || self.areas.earlier.is_some() || self.areas.far_pick.is_some() {
+        if !self.rail_has_keys(window, cx) || self.areas.far_pick.is_some() {
             return None;
         }
         let front = self.tabs.get(self.active)?.id;
@@ -369,11 +350,10 @@ impl Workspace {
     }
 
     /// What the list of the tabs does with a key while it has the keyboard: Up, Down, Home and End move the pick (round the ends, as the other
-    /// lists do, and stopping at an end for a key that is held) over the tabs and then over the rows of the group `Earlier`, PageUp and PageDown go ten rows and stop at the ends, a typed
+    /// lists do, and stopping at an end for a key that is held) over the tabs, PageUp and PageDown go ten rows and stop at the ends, a typed
     /// letter picks the next tab whose name begins with it, Return and Space
-    /// open the picked tab and give the keyboard to its pane (on a row of `Earlier` they do what a press on it does), Escape gives the keyboard
-    /// back to the pane that had it, except on the word of an open `Earlier`, where it folds the group first. The row of a tab hears them, and so does the word of the group
-    /// `Earlier` when the keyboard stands on it (`earlier_head`).
+    /// open the picked tab and give the keyboard to its pane, Escape gives the keyboard
+    /// back to the pane that had it. The row of a tab hears them. The past rows have a walk of their own (`sessions_list_key`).
     pub(super) fn rail_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let m = &event.keystroke.modifiers;
         // A typed letter picks the tab whose name begins with it (`files_view::jump_to_letter`, the rule of the Files tree and the Changes list); a capital and a letter with AltGr are letters of it, and the
@@ -386,8 +366,6 @@ impl Workspace {
         // With another computer open the keys walk every computer's rows as the list draws them (`listed_stops`, b900); with one, this window's tabs.
         let order: Vec<model::Stop> = self.listed_stops(window, cx).unwrap_or_else(|| own.iter().map(|place| model::Stop::Own(*place)).collect());
         let key = event.keystroke.key.as_str();
-        // The rows of the list's last group follow the last tab: the tabs and they are one list for the keys.
-        let earlier = self.earlier_rows_now(cx);
         let here_tab = self.areas.pick.and_then(|id| self.tabs.iter().position(|tab| tab.id == id)).unwrap_or(self.active);
         let here = match self.areas.far_pick {
             Some((computer, tab)) => model::Stop::Far { computer, tab },
@@ -396,26 +374,14 @@ impl Workspace {
         match key {
             "up" | "down" | "home" | "end" | "pageup" | "pagedown" => {
                 cx.stop_propagation();
-                // Down from the word of the open group goes into its rows: they are a list with keys of their own, not rows of this walk.
-                if key == "down" && self.files.sessions.open && self.areas.earlier.is_some_and(|place| place < earlier.len()) {
-                    self.enter_earlier_body(window, cx);
-                    return;
-                }
-                let at = match self.areas.earlier.filter(|place| *place < earlier.len()) {
-                    Some(place) => order.len() + place,
-                    None => order.iter().position(|stop| *stop == here).unwrap_or(0),
-                };
-                let count = order.len() + earlier.len();
+                let at = order.iter().position(|stop| *stop == here).unwrap_or(0);
+                let count = order.len();
                 if let Some(next) = controls::walk(key, at, count, event.is_held).or_else(|| controls::walk_page(key, at, count, controls::PAGE)) {
                     self.rail_pick_at(&order, next, cx);
                 }
             }
             "enter" | "space" => {
                 cx.stop_propagation();
-                if let Some(row) = self.areas.earlier.and_then(|place| earlier.get(place).copied()) {
-                    self.earlier_enter(row, window, cx);
-                    return;
-                }
                 // A row of another computer: pressed as the pointer presses it, which brings that computer to the front and gives its pane the keyboard.
                 if let Some((computer, tab)) = self.areas.far_pick {
                     self.areas.let_go();
@@ -434,13 +400,6 @@ impl Workspace {
             }
             "escape" => {
                 cx.stop_propagation();
-                // The word of the OPEN group has the pick (the Escape of its filter put it there, `session_filter_to_list`): this Escape folds the group and the keyboard stays
-                // on the word, and the next one gives it back to the pane (`design61_sessions_one_column`, s3).
-                if self.files.sessions.open && self.areas.earlier.is_some_and(|place| place < earlier.len()) {
-                    self.toggle_earlier(window, cx);
-                    cx.notify();
-                    return;
-                }
                 self.areas.let_go();
                 self.focus_current(window, cx);
                 cx.notify();
@@ -448,10 +407,7 @@ impl Workspace {
             _ => {
                 // A typed letter picks the next tab whose name begins with it, coming round; a tab of another computer has no name here and is passed over. A pick opens nothing, as an arrow's does not.
                 let Some(letter) = letter else { return };
-                let at = match self.areas.earlier.filter(|place| *place < earlier.len()) {
-                    Some(_) => order.len().saturating_sub(1),
-                    None => order.iter().position(|stop| *stop == here).unwrap_or(0),
-                };
+                let at = order.iter().position(|stop| *stop == here).unwrap_or(0);
                 let name_of = |row: usize| match order.get(row) {
                     Some(model::Stop::Own(place)) => Some(self.tab_label(*place, cx).0),
                     _ => None,
@@ -464,24 +420,18 @@ impl Workspace {
         }
     }
 
-    /// The stop `next` of the walk (the stops of `order`, then the rows of the group `Earlier`) is picked: where an arrow key or a typed letter puts the pick.
+    /// The stop `next` of the walk (the stops of `order`) is picked: where an arrow key or a typed letter puts the pick.
     fn rail_pick_at(&mut self, order: &[model::Stop], next: usize, cx: &mut Context<Self>) {
-        if next >= order.len() {
-            self.areas.pick_earlier(next - order.len());
-            cx.notify();
-            return;
-        }
-        match order[next] {
+        let Some(stop) = order.get(next) else { return };
+        match *stop {
             model::Stop::Own(place) => {
                 if let Some(tab) = self.tabs.get(place) {
-                    self.areas.earlier = None;
                     self.areas.far_pick = None;
                     self.areas.pick = Some(tab.id);
                     cx.notify();
                 }
             }
             model::Stop::Far { computer, tab } => {
-                self.areas.earlier = None;
                 self.areas.pick = None;
                 self.areas.far_pick = Some((computer, tab));
                 cx.notify();

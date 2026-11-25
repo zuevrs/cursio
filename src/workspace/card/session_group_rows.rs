@@ -97,15 +97,15 @@ impl Workspace {
         self.earlier_layout(cached).hidden
     }
 
-    /// What the list draws: the rows that are listed, in the order they are drawn, and the heads over them when the list is in groups. The keys walk
-    /// exactly these rows (`shown_earlier_rows`), so a folded group has no row to walk to.
+    /// What the list draws: the rows that are listed, in the order they are drawn, and the heads over them when the card is in groups. The past rows of the list of tabs are one run
+    /// whatever the card's groups say (`sessions_are_rows`). The keys walk exactly these rows (`shown_earlier_rows`), so a folded group has no row to walk to.
     pub(super) fn earlier_layout(&self, cached: &SessionsCache) -> Layout {
         let card = &self.files.card;
         let (arranged, items) = (&cached.arranged, &cached.items);
         let view = &card.groups;
         let most = rest_shown(card.more, &cached.filter, arranged.rest.len());
         let mine: Vec<Mine> = card.marks.groups().iter().map(|group| Mine { id: group.id.clone(), name: group.name.clone() }).collect();
-        if view.by == GroupBy::Off && mine.is_empty() {
+        if (view.by == GroupBy::Off && mine.is_empty()) || self.sessions_are_rows() {
             // A list that is not in groups is the pinned rows and the first of the others, and needs nothing of what a row is.
             let rows: Vec<usize> = arranged.pinned.iter().chain(&arranged.rest[..most]).copied().collect();
             return Layout { entries: rows.iter().map(|&at| Entry::Row(at)).collect(), rows, hidden: arranged.rest.len() - most, sections: Vec::new() };

@@ -72,11 +72,10 @@ pub(super) struct Crossing {
 }
 
 /// Whether a stop of the Tab key made by `card_stop_handle` stands in the panel of files and changes, by its name: every stop is, but the ones that are no panel's: the tabs, the
-/// sidebar's tabs and the word of its last group `Earlier` (`side-earlier-head`, which the keyboard stands on after the Escape of the open group's filter), the heads of the panes, the
-/// file or the change that is looked at over the panes (`preview-`, `peek-`), and the rows and the head of the sessions, which are the list's group (or the card of the strip's) and
-/// not a panel beside the panes.
+/// sidebar's tabs, the heads of the panes, the file or the change that is looked at over the panes (`preview-`, `peek-`), and the rows and the head of the sessions, which are rows of the
+/// list (or the card of the strip's) and not a panel beside the panes.
 pub(super) fn is_files_stop(name: &str) -> bool {
-    const CHROME: [&str; 6] = ["tab-", "side-tab-", "side-earlier-", "pane-head-", "preview-", "peek-"];
+    const CHROME: [&str; 5] = ["tab-", "side-tab-", "pane-head-", "preview-", "peek-"];
     !CHROME.iter().any(|prefix| name.starts_with(prefix)) && !name.starts_with("session")
 }
 
@@ -151,12 +150,13 @@ fn dragged_width(edge: f32, avail: f32) -> f32 {
     dragged_width_with(edge, avail, super::one_surface::GROUND, PANES_LEAST)
 }
 
-/// The panels as a layout kept them: whether the sessions were open (the key `sessions_width` of a layout from the days of their own panel is not read), and the files and the changes at the
-/// right. A layout from before the sessions had a panel of their own has the one card, open as `files`, with the view it showed in `files_view`: a card that showed the sessions is the
-/// sessions now, and any other is the panel at the right.
+/// The panels as a layout kept them: the sessions, and the files and the changes at the right. The sessions are shut at every start (his A1089a):
+/// they are plain rows of the list and the card of the strip is for the moment it is asked for, so the keys `sessions` and `sessions_width` of a layout from the days of their own panel or of
+/// the group `Earlier` are read without a word and let go. A layout from before the sessions had a panel of their own has the one card, open as `files`, with the view it showed in
+/// `files_view`: a card that showed the sessions is no panel at the right, and any other is.
 pub(super) fn docks_saved(state: &State) -> (Group, Dock) {
     let was_sessions = state.files_view.as_deref() == Some("sessions");
-    let sessions = Group { open: state.sessions || (state.files && was_sessions) };
+    let sessions = Group { open: false };
     let files = Dock {
         open: state.files && !was_sessions,
         width: state.files_width.filter(|_| !was_sessions),
@@ -222,7 +222,7 @@ impl Workspace {
     }
 
     /// What the panel and the sessions were in the last frame, as text for a scripted run: the panel as wide as it was drawn, or that it is shut, or that it is open and has no room; the
-    /// sessions as shut, or as the group `Earlier` of the list, of its drawer, or of the card that the strip opens (`sessions_door.rs`).
+    /// sessions as not asked for, or as asked for in the list, in its drawer, or in the card that the strip opens (`sessions_door.rs`).
     pub(super) fn describe_panels(&self) -> String {
         let files = self.files.drawn.get();
         let say = |open: bool, drawn: f32| match (open, drawn > 0.0) {
@@ -368,7 +368,7 @@ impl Workspace {
             // The file that is read over the panes is the file as it is now, with the panels shut too.
             self.preview_follow(false, cx);
         }
-        // The list of the tabs ends with the project's earlier sessions, which it reads for itself while its group `Earlier` is shut.
+        // The list of the tabs has the project's past sessions as rows, which it reads for itself while no door to the sessions asked for them.
         self.earlier_follow(cx);
     }
 
@@ -1521,13 +1521,14 @@ mod tests {
         // A card that showed the files or the changes is the panel at the right, with its width.
         assert_eq!(read(&layout(true, None, None, false, None)), (false, (true, None)));
         assert_eq!(read(&layout(true, Some(300.0), Some("changes"), false, None)), (false, (true, Some(300.0))));
-        // A card that showed the sessions is the sessions now (the width it had is let go), and the right panel is shut.
-        assert_eq!(read(&layout(true, Some(300.0), Some("sessions"), false, None)), (true, (false, None)));
+        // A card that showed the sessions is no panel at the right (the width it had is let go), and the sessions open at no start. Mended to the new fact (his A1089a, rule 8):
+        // they were open, as the group `Earlier` was.
+        assert_eq!(read(&layout(true, Some(300.0), Some("sessions"), false, None)), (false, (false, None)));
         // A card that was shut stays shut, whatever view it had.
         assert_eq!(read(&layout(false, Some(300.0), Some("sessions"), false, None)), (false, (false, None)));
-        // A layout of now: each has its own, and neither moves the other.
-        assert_eq!(read(&layout(true, Some(260.0), Some("changes"), true, None)), (true, (true, Some(260.0))));
-        assert_eq!(read(&layout(false, None, None, true, None)), (true, (false, None)));
+        // A layout of now: the files keep theirs, and the key of the sessions (the group is gone) moves nothing.
+        assert_eq!(read(&layout(true, Some(260.0), Some("changes"), true, None)), (false, (true, Some(260.0))));
+        assert_eq!(read(&layout(false, None, None, true, None)), (false, (false, None)));
     }
 
     /// His A1089a: the sessions had a panel of their own with a width, and a layout that still says `sessions_width` is read without a word and the width changes nothing: the panel at the
@@ -1545,7 +1546,22 @@ mod tests {
         }
         let text = r#"{"server_id":7,"active":0,"tabs":[],"sessions":true,"sessions_width":290.0,"files":true,"files_width":333.0}"#;
         let state: State = serde_json::from_str(text).expect("a layout with the old width is read");
-        assert_eq!(read(&state), (true, (true, Some(333.0))));
+        // Mended to the new fact (rule 8): the key `sessions` is read and let go with the group it opened, so the sessions are shut at the start whatever it said.
+        assert_eq!(read(&state), (false, (true, Some(333.0))));
+    }
+
+    /// His A1089a: a `state.json` of a window that had the group `Earlier` open (the keys `sessions` and `earlier_open`, and the width of the panel
+    /// before it) loads without a word, the sessions are shut at its start, and the layout the window writes after it says none of those keys.
+    #[test]
+    fn a_layout_that_had_the_group_earlier_open_is_read_without_a_word_and_written_without_its_keys() {
+        let text = r#"{"server_id":7,"active":0,"tabs":[],"sessions":true,"earlier_open":true,"sessions_width":290.0,"sessions_folded":true,"sidebar_split":0.4}"#;
+        let state: State = serde_json::from_str(text).expect("a layout with the old keys is read");
+        assert!(state.sessions && state.earlier_open, "the keys are read");
+        assert!(!docks_saved(&state).0.open, "and the sessions are shut at the start");
+        let written = serde_json::to_string(&State { sessions: false, sessions_width: None, sessions_folded: false, earlier_open: false, sidebar_split: None, ..state }).unwrap();
+        for gone in ["\"sessions\"", "earlier_open", "sessions_width", "sessions_folded", "sidebar_split", "list_past_off"] {
+            assert!(!written.contains(gone), "{gone} is not written any more: {written}");
+        }
     }
 
     #[test]

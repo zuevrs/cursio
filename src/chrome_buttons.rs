@@ -116,7 +116,7 @@ pub fn buttons(place: Place) -> impl Iterator<Item = &'static Button> {
     BUTTONS.iter().filter(move |button| button.place == place)
 }
 
-/// The doors that have no button of their own while the list stands in the layout: the Sessions are its group `Earlier` (`Home::Rows` in `plan`, `build297_sessions_in_the_list`,
+/// The doors that have no button of their own while the list stands in the layout: the Sessions are its past rows (`Home::Rows` in `plan`, `build297_sessions_in_the_list`,
 /// his A857) and the projects are the chip in the second row of its head (`Home::Chip`, `build_vertical_list_project_chip`, his A983a, which replaced the heading of a project as the
 /// way to one: «в горизонтальной есть projects, а вертикальной нет»), so the vertical layout draws no button for either, and Customize View has no row to hide it by. Keys, commands
 /// and the palette's lines stay.
@@ -349,7 +349,7 @@ pub enum Home {
     Menu,
     /// By the filter's funnel, at the left of the list's foot: the Board's count stands there while something waits.
     Funnel,
-    /// The list's own rows, where a door that moved into the list stands: the group `Earlier` for the Sessions (`build297_sessions_in_the_list`, his A857). Such a door has no
+    /// The list's own rows, where a door that moved into the list stands: the past rows for the Sessions (`build297_sessions_in_the_list`, his A857, his A1089a). Such a door has no
     /// button in the head, the foot or the bar and no line of the one menu; its key, its command and its palette line are what they are everywhere.
     Rows,
     /// The chip that says whose tabs the strip or the list shows and opens the menu of the projects (`strip_scope.rs`): the Projects' home wherever the tabs are drawn, at the left of
@@ -386,7 +386,7 @@ pub struct Plan {
     /// with its number while something waits (`Hidden::board_back_when`) and is there all the time where the person kept it. The Board's line in the funnel's menu is no part of this:
     /// it stands there whether anything waits or not.
     pub board: Option<Home>,
-    /// The Sessions: while the list stands in the layout they are its group `Earlier` (`Rows`: no button, ⌥⌘S and the palette open it in place); where the tabs are along the top the
+    /// The Sessions: while the list stands in the layout they are its past rows (`Rows`: no button, ⌥⌘S and the palette turn them on and put the keyboard in the foot's filter); where the tabs are along the top the
     /// bar's clock, the first button after the traffic lights (`Bar`: `build_horizontal_sessions_door`, his A983c), or a line of the one menu (`Menu`) where the person hid it; in a window
     /// whose list is away a line of the one menu and no button, for the capsule of a list put away keeps its plus and its way back and the clock is out of it and of the drawer's bar
     /// (`build311_horizontal_project_chip`, his A914c). The chip's menu, ⌥⌘S, ⇧⌘S and the palette are the other ways to them everywhere.
@@ -806,8 +806,8 @@ mod tests {
         }
     }
 
-    /// R10 says again what R5 decided: the doors that the vertical layout's list of Customize View leaves out are exactly the ones the plan gives to the list's own place (the group
-    /// `Earlier` for the Sessions, the chip of the head's second row for the Projects), and nothing else leaves it (the pane's head is the same in both layouts).
+    /// R10 says again what R5 decided: the doors that the vertical layout's list of Customize View leaves out are exactly the ones the plan gives to the list's own place (the past rows
+    /// for the Sessions, the chip of the head's second row for the Projects), and nothing else leaves it (the pane's head is the same in both layouts).
     /// MENDED (`build_vertical_list_project_chip`, his A983a, rule 8): both homes were `Rows`; the Projects' is the `Chip` now, which is no button to hide all the same.
     #[test]
     fn the_doors_with_no_row_in_the_vertical_list_are_the_ones_the_plan_gives_to_the_lists_own_place() {

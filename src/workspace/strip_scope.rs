@@ -1,7 +1,7 @@
 //! The strip's scope (`build311_horizontal_project_chip`, his A912a and A912b): the chip at the left of the tabs names ONE project, and the strip shows only the tabs of that
 //! project; `All projects`, no scope, is what the strip always showed. The tabs the scope leaves out are not closed: they keep working, and what they ask for is a quiet dot on the
 //! chip (and the list's and the rail's own marks). The chip's menu lists the projects that have tabs, with a field that narrows them and opens a folder that was typed, and the
-//! doors that the clock of the bar used to be one of (`Earlier sessions…`).
+//! doors that the clock of the bar used to be one of (`Past sessions…`).
 //!
 //! The chip stands where the project's chip stood (it is that chip, now naming the strip's project and not the front tab's): a window with the tabs along the top draws this one
 //! and not the old one at the right end; a bar with no strip (the list put away, in its drawer) keeps the old one. A scope is a look and never a place for a tab: the window never
@@ -103,8 +103,8 @@ pub(super) enum Target {
     Folder(PathBuf),
     OpenFolder,
     AddComputer,
-    /// The older sessions: the Sessions panel at the left of the panes.
-    Earlier,
+    /// The past sessions: the rows under the tabs of the list, or the card of the strip (his A1089a: the line said `Earlier sessions…`).
+    Past,
 }
 
 /// One line of the menu under its field, in the order it is drawn.
@@ -163,8 +163,8 @@ pub(super) fn plan(facts: &Facts, query: &str, typed: Option<PathBuf>) -> Vec<Li
     if said(tr!("Add Computer\u{2026}")) {
         doors.push(Target::AddComputer);
     }
-    if said(tr!("Earlier sessions\u{2026}")) {
-        doors.push(Target::Earlier);
+    if said(tr!("Past sessions\u{2026}")) {
+        doors.push(Target::Past);
     }
     if !lines.is_empty() && !doors.is_empty() {
         lines.push(Line::Rule);
@@ -239,7 +239,7 @@ impl Shown {
             }
             Target::OpenFolder => plain("strip-scope-open-folder", assets::FOLDER_PLUS, tr!("Open Folder\u{2026}").to_string()),
             Target::AddComputer => plain("strip-scope-add-computer", assets::SERVER, tr!("Add Computer\u{2026}").to_string()),
-            Target::Earlier => plain("strip-scope-earlier", assets::HISTORY, tr!("Earlier sessions\u{2026}").to_string()),
+            Target::Past => plain("strip-scope-earlier", assets::HISTORY, tr!("Past sessions\u{2026}").to_string()),
         }
     }
 
@@ -650,7 +650,7 @@ impl Workspace {
             Target::OpenFolder => self.open_folder(window, cx),
             Target::AddComputer => cx.emit(WorkspaceEvent::AddComputer),
             // Opened, never shut: the line is a door, as ⇧⌘S is (`focus_sessions_panel` is that command).
-            Target::Earlier => self.focus_sessions_panel(window, cx),
+            Target::Past => self.focus_sessions_panel(window, cx),
         }
         cx.notify();
     }

@@ -107,7 +107,7 @@ pub(super) fn keyboard(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &
         match controls::stop_here(window).as_deref() {
             Some("sessions-list") => "sessions".to_string(),
             Some("files-tree" | "changes-list") => "files".to_string(),
-            Some(name) if name.starts_with("side-tab-") || name == "side-earlier-head" => "rail".to_string(),
+            Some(name) if name.starts_with("side-tab-") => "rail".to_string(),
             other => format!("elsewhere: {other:?}"),
         }
     })
@@ -214,31 +214,50 @@ fn with_the_tabs_in_the_strip_the_areas_are_the_panels_and_the_panes(cx: &mut Te
     assert_eq!(walked, ["files", "panes", "panes"], "no list of the tabs is there to go to");
 }
 
-/// Whether the keyboard is in the filter of the open group's body.
+/// Whether the keyboard is in the filter of the foot of the list, where the key to the sessions puts it.
 fn in_the_filter(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) -> bool {
-    cx.update_window(handle, |_, window, cx| view.read(cx).files.card.filter_field().is_some_and(|field| field.read(cx).focus.is_focused(window))).expect("the window is open")
+    cx.update_window(handle, |_, window, cx| view.read(cx).sidebar.foot.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window))).expect("the window is open")
 }
 
-/// The body of the group `Earlier`, opened in place, is part of the list for F6 (`build297_sessions_in_the_list`, his A857, R3): the Sessions are no area between the list and the
-/// panes, so F6 from the body goes on as it does from a tab, to the panes, and Shift-F6 goes back to the area before the list.
+/// The past rows are part of the list for F6 (`build297_sessions_in_the_list`, his A857, R3): the Sessions are no area between the list and the panes, so F6 from the foot's filter
+/// or the rows goes on as it does from a tab, to the panes, and Shift-F6 goes back to the area before the list. Mended to the new fact (his A1089a, rule 8): the group's word is gone, so
+/// Escape in the filter gives the keyboard to the pane, and Down from the filter goes into the rows.
 #[gpui_kit::test]
-fn the_body_of_the_group_is_the_list_for_f6(cx: &mut TestAppContext) {
+fn the_past_rows_and_the_foots_filter_are_the_list_for_f6(cx: &mut TestAppContext) {
     let (_guard, handle, view) = scene(cx, 3, true, false, true);
+    // One session that is over, in the folder of the panels, for the rows to be there.
+    cx.update(|cx| {
+        view.update(cx, |ws, cx| {
+            let root = ws.files.following.clone().expect("the folder the panels are of");
+            let one = crate::sessions::Past {
+                product: crate::sessions::Product::Claude,
+                id: "f6-past-1".into(),
+                title: "A session to walk into".into(),
+                cwd: root.clone(),
+                at: std::time::SystemTime::now() - std::time::Duration::from_secs(300),
+                file: None,
+                named: false,
+                archived: false,
+            };
+            ws.files.card.set_test_earlier(root, vec![one]);
+            cx.notify();
+        })
+    });
+    press_none(cx, handle);
     press(cx, handle, "alt-cmd-s");
-    // Mended to the new fact (`design61_sessions_one_column`, way C, s3, rule 8): the key took the keyboard to the rows of the body; it takes it to the FILTER at the head of the
-    // body now, from where Escape gives it to the word and Down to the rows. F6 is the same from each of the three.
-    assert!(in_the_filter(cx, handle, &view), "the key took the keyboard to the filter at the head of the body");
+    assert!(in_the_filter(cx, handle, &view), "the key took the keyboard to the foot's filter");
     press(cx, handle, "f6");
-    assert_eq!(keyboard(cx, handle, &view), "panes", "F6 from the filter of the body goes on to the panes, as from a tab");
+    assert_eq!(keyboard(cx, handle, &view), "panes", "F6 from the filter goes on to the panes, as from a tab");
     assert_eq!(rings(cx, handle), ["focus-ring-panes"]);
     press(cx, handle, "alt-cmd-s");
     assert!(in_the_filter(cx, handle, &view), "and the key brings the keyboard back to the filter");
     press(cx, handle, "escape");
-    assert_eq!(keyboard(cx, handle, &view), "rail", "Escape in the filter gives the keyboard to the word of the group, in the list");
+    assert_eq!(keyboard(cx, handle, &view), "panes", "Escape in the filter gives the keyboard back to the pane");
+    press(cx, handle, "alt-cmd-s");
     press(cx, handle, "down");
-    assert_eq!(keyboard(cx, handle, &view), "sessions", "Down from the open word goes into the rows of the body");
+    assert_eq!(keyboard(cx, handle, &view), "sessions", "Down from the filter goes into the rows");
     press(cx, handle, "shift-f6");
-    assert_eq!(keyboard(cx, handle, &view), "files", "Shift-F6 from the body goes back round the end, to the files");
+    assert_eq!(keyboard(cx, handle, &view), "files", "Shift-F6 from the rows goes back round the end, to the files");
 }
 
 #[gpui_kit::test]

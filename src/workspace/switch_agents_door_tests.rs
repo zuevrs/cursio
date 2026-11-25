@@ -7,7 +7,7 @@
 //! is a stand-in program of the test's own, never the agent's.
 
 use super::door_tests::{quiet_workspace, tab_of};
-use super::popover_kit::{click, drawn, spots, window};
+use super::popover_kit::{drawn, spots, window};
 use super::*;
 use crate::chat;
 use crate::config::{AgentConfig, SavedAgent, TabsLayout};
@@ -266,7 +266,7 @@ fn forget_what_was_said(dir: &std::path::Path) {
     }
 }
 
-/// The agent said it had two sessions in a folder, when it was asked, and the answer is kept as a file of its own: the group `Earlier` counts them with no panel open and asks nobody, and the panel lists them as sessions of the agent.
+/// The agent said it had two sessions in a folder, when it was asked, and the answer is kept as a file of its own: the past rows of the list count them with no door asked and ask nobody, and are the sessions of the agent.
 fn the_sessions_panel_lists_what_the_agent_said(cx: &mut TestAppContext, door: &'static Door) {
     let who = door.who();
     let dir = crate::config::data_dir();
@@ -301,11 +301,9 @@ fn the_sessions_panel_lists_what_the_agent_said(cx: &mut TestAppContext, door: &
     settle(cx, handle);
     cx.run_until_parked();
     settle(cx, handle);
-    let closed = cx.update(|cx| workspace.read(cx).describe_earlier(cx));
-    assert!(closed.contains("earlier: closed | 2 sessions |"), "{who}: the two it said, counted with the panel shut: {closed}");
-    // Open, the panel lists them as sessions of the agent, by the words that it first said.
-    click(cx, handle, "side-earlier-", "side-earlier-head");
-    settle(cx, handle);
+    let listed = cx.update(|cx| workspace.read(cx).describe_past(cx));
+    assert!(listed.contains("past: on | 2 rows"), "{who}: the two it said, listed as rows with no door asked: {listed}");
+    // The rows are sessions of the agent, by the words that it first said.
     let panel = panel_says(cx, &workspace);
     for (_, title) in door.said {
         let row = panel.lines().find(|line| line.starts_with("session ") && line.contains(title));

@@ -137,8 +137,9 @@ impl Workspace {
             sidebar_width: self.sidebar.width.filter(|width| (width - crate::sidebar::WIDTH).abs() > 0.5),
             sidebar_width_right: self.sidebar.width_right.filter(|width| (width - crate::sidebar::WIDTH).abs() > 0.5),
             sidebar_activity: self.sidebar.activity,
-            // The card of the strip is for the moment it was asked for, and is not kept: a window that begins with it would have no hand that asked.
-            sessions: self.files.sessions.open && !self.sessions_card_open(),
+            // The sessions are rows of the list and a card for the moment it was asked for: none of it is kept (`docks_saved` reads the old key and lets it go).
+            sessions: false,
+            list_past_off: !self.sidebar.past,
             sessions_width: None,
             folded: {
                 let mut open: Vec<PathBuf> = self

@@ -149,7 +149,7 @@ pub enum Command {
     History,
     /// The panel at the right of the panes (the files of the project, and what has changed in them), shown or put away.
     Files,
-    /// The sessions of the project, the ones it had before, to go back to: the group `Earlier` of the list of tabs, opened in place, or (where the list is put away, or the tabs run along the
+    /// The sessions of the project, the ones it had before, to go back to: the past rows of the list of tabs, shown (his A1089a), or (where the list is put away, or the tabs run along the
     /// top) its drawer or the card that hangs from the strip's clock (`workspace/sessions_door.rs`), with the keyboard in the field that filters them. The panel at the right is left as it is.
     Sessions,
     /// The panel at the right of the panes, at what has changed in the project. The panel at the left is left as it is.
@@ -545,7 +545,7 @@ pub enum Command {
     /// where there is no menu bar. It has no key of its own.
     OpenConfigFile,
     /// The sessions are opened with their fold of the archived sessions open: where a person finds what they put away (`build201_tabs_calm` t4, A670). It is the same
-    /// door as the last row of the group `Earlier` in the tab list, `Archived (N)`. It has no key of its own.
+    /// door as the switch `Show archived` of the funnel's menu in the tab list. It has no key of its own.
     ArchivedSessions,
     /// A new Thread of the agent that New Thread takes, marked as a Manager, with the words that tell a Manager how to lead on its line for the person to read and
     /// send (`BriefManager`'s words): nothing is sent, Enter is the person's. It is a row of the palette and has no key and no place in the `+` menu of its own.

@@ -183,13 +183,16 @@ pub(super) struct SidebarState {
     pub(super) width_right: Option<f32>,
     /// Only the tabs with an agent in them are listed, two lines each.
     pub(super) activity: bool,
+    /// The past sessions of the project in front are rows of the list, after the live ones of that project (his A1089a): the one switch for them, the line
+    /// `Past sessions` of the funnel's menu. On unless the window kept it off (`State::list_past_off`).
+    pub(super) past: bool,
     /// Its edge is being dragged.
     resizing: bool,
     /// The menu of a tab, while it is open.
     pub(super) menu: Option<TabMenu>,
     /// Where the keyboard was put while the menu was open, to be taken out of it if the menu goes without being closed.
     pub(super) menu_focus: Option<FocusHandle>,
-    /// The scroll area of the list: the tabs and the group `Earlier` after them are laid in it, and the body of that group (`card::list_earlier`) reads how far it is scrolled.
+    /// The scroll area of the list: the tabs and the past sessions among them are laid in it, and the rows of those (`card::past_rows`) read how far it is scrolled.
     pub(super) scroll: ScrollHandle,
     /// The tab that was in front when the list last showed its row, to know when another comes to the front: the list is scrolled to
     /// the open row then, and not at the frames between (a person who scrolled it away keeps it where it was left).
@@ -207,9 +210,9 @@ pub(super) struct SidebarState {
     swayed: u64,
     /// Asks for the last frame of a sway, which no animation would ask for once it is over.
     end: Option<Task<()>>,
-    /// A key opened the last group of the list, `Earlier`, or its fold of the archived sessions, and asked for it to be seen: the list is scrolled once to the word and
-    /// the first rows of the body (`reveal_earlier_body`). A press of the pointer on the word never asks, and the list stays where it was left. In memory, never saved.
-    pub(super) reveal_body: Cell<bool>,
+    /// A door to the sessions (a key, the palette, the clock of the strip) was used and asked for the past rows to be seen: the list is scrolled once to the first of them
+    /// (`reveal_past`). A press of the pointer never asks, and the list stays where it was left. In memory, never saved.
+    pub(super) reveal_past: Cell<bool>,
     /// The tab that is carried over the list, and where the pointer rests on it (`tab_hook`): only while a tab is carried.
     pub(super) carry: Option<tab_hook::Carry>,
     /// What the wheel over the list has counted of the gesture under way (`tabs_wheel`, `sidebar_wheel.rs`). In memory, never saved.
@@ -349,6 +352,7 @@ impl SidebarState {
             width,
             width_right: None,
             activity,
+            past: true,
             resizing: false,
             menu: None,
             menu_focus: None,
@@ -360,7 +364,7 @@ impl SidebarState {
             laid_edge: 0.0,
             swayed: 0,
             end: None,
-            reveal_body: Cell::new(false),
+            reveal_past: Cell::new(false),
             carry: None,
             asked: None,
             pull: Default::default(),
@@ -397,6 +401,12 @@ impl SidebarState {
     /// With the width the list was given at the right, as the layout kept it.
     pub(super) fn with_right_width(mut self, width: Option<f32>) -> Self {
         self.width_right = width;
+        self
+    }
+
+    /// With the switch of the past sessions as the layout kept it (`State::list_past_off`: not said, they are listed).
+    pub(super) fn with_past(mut self, past: bool) -> Self {
+        self.past = past;
         self
     }
 
@@ -670,6 +680,11 @@ pub(super) enum Keep {
     Idle,
     /// `activity_each_process`: a tab with more than one busy pane has a line for each of them (`each_rows.rs`).
     Each,
+    /// The window's own switch `Past sessions` (his A1089a): the sessions that are over are rows of the project's group, after its live ones. No key of the settings file.
+    Past,
+    /// The switch `Show archived`, which the funnel of the old group `Earlier` had: the sessions that were put away are listed among the past rows, dimmed. It is the card's own flag
+    /// (`Card::show_archived`), and the notice that follows an archive says where it is. The line is there where some are put away, and where it is on so that it can be turned off.
+    Archived,
 }
 
 /// One line of the block `Keep in the list` of the menu of the eye: the name scripts know it by, its words, the filter it flips, and whether the filter is on.
@@ -681,13 +696,20 @@ pub(super) struct KeepLine {
     pub(super) ticked: bool,
 }
 
-/// The two lines of `Keep in the list` (`build131_tab_list_computers_and_eye`, t2, b755), above `Group by`: the two filters that the list of what goes on had only as
-/// commands and as keys of the file, each ticked where it is on. A press flips the key by the setter its command has; no new key and no new command.
-pub(super) fn keep_lines(idle: bool, each: bool) -> [KeepLine; 2] {
-    [
+/// The lines of `Keep in the list` (`build131_tab_list_computers_and_eye`, t2, b755), above `Group by`: the two filters that the list of what goes on had only as
+/// commands and as keys of the file, each ticked where it is on, and the switch of the past sessions (his A1089a). A press flips the key by the setter its command has; no new key and
+/// no new command for the first two, and the switch is the window's own (`SidebarState::past`).
+pub(super) fn keep_lines(idle: bool, each: bool, past: bool, archived: Option<bool>) -> Vec<KeepLine> {
+    let mut lines = vec![
         KeepLine { key: "eye-menu-idle", label: "Programs that ended", keep: Keep::Idle, ticked: idle },
         KeepLine { key: "eye-menu-each", label: "Each busy pane", keep: Keep::Each, ticked: each },
-    ]
+        KeepLine { key: "eye-menu-past", label: tr!("Past sessions"), keep: Keep::Past, ticked: past },
+    ];
+    // `archived` is `Some(on)` where the line is wanted: with the past rows on, and some sessions put away or the switch already on.
+    if let Some(on) = archived {
+        lines.push(KeepLine { key: "eye-menu-archived", label: tr!("Show archived"), keep: Keep::Archived, ticked: on });
+    }
+    lines
 }
 
 /// What a press on the filter's funnel (`side-eye`, at the left of the foot) does, as its tip and the line of the bar's one menu say it: where the list goes (the line is for
@@ -1126,6 +1148,14 @@ impl Workspace {
         if widgets::moves() {
             self.sidebar.swaps += 1;
         }
+        self.touch(cx);
+        cx.notify();
+    }
+
+    /// The line `Past sessions` of the funnel's menu was picked: the sessions that are over are listed after the live rows of their project, or are left out of the list (his A1089a). The
+    /// card of the strip is not the list's and has them whatever the switch says.
+    pub(super) fn toggle_past_sessions(&mut self, cx: &mut Context<Self>) {
+        self.sidebar.past = !self.sidebar.past;
         self.touch(cx);
         cx.notify();
     }
@@ -2023,26 +2053,11 @@ impl Workspace {
         }
     }
 
-    /// Scrolls the list to the row of the group `Earlier` that an arrow key picked, once for each pick, as `reveal_pick_row` does for a tab:
-    /// `at` is where the row stands from the top of the list and how tall it is, `view` is how tall the list is.
-    fn reveal_earlier_row(&self, at: Option<(f32, f32)>, view: f32) {
-        let pick = self.areas.earlier();
-        if self.areas.shown_earlier.replace(pick) == pick {
-            return;
-        }
-        let Some((top, height)) = at else { return };
-        let offset = self.sidebar.scroll.offset();
-        let current = crate::scale::design(f32::from(offset.y));
-        if let Some(to) = tabs::scroll_to_show(top + current, height, 0.0, view, current) {
-            self.sidebar.scroll.set_offset(point(offset.x, crate::scale::px(to)));
-        }
-    }
-
-    /// Scrolls the list once so that the word of the open group `Earlier`, its filter and its first rows are in view, when a key opened the group or its fold of the archived
-    /// sessions and asked for it (`SidebarState::reveal_body`; the press of the pointer on the word does not, and the list keeps its scroll). The flag is taken in every
-    /// frame, so a request that no group answered is not kept for a later one. `at` is where the group stands from the top of the list and how tall the part to show is.
-    fn reveal_earlier_body(&self, at: Option<(f32, f32)>, view: f32) {
-        if !self.sidebar.reveal_body.replace(false) {
+    /// Scrolls the list once so that the first past sessions are in view, when a door to the sessions (a key, the palette, the clock of the strip) asked for it
+    /// (`SidebarState::reveal_past`; a press of the pointer never asks, and the list keeps its scroll). The flag is taken in every frame, so a request that no rows answered (a project
+    /// with none, the switch off) is not kept for a later one. `at` is where the rows begin from the top of the list and how tall the part to show is.
+    fn reveal_past(&self, at: Option<(f32, f32)>, view: f32) {
+        if !self.sidebar.reveal_past.replace(false) {
             return;
         }
         let Some((top, height)) = at else { return };
@@ -2070,9 +2085,9 @@ impl Workspace {
         }
     }
 
-    /// The column of the list at `width`: the first row, the rows of the tabs with the group `Earlier` last in them, the foot (the filter and the plus) and the edge
+    /// The column of the list at `width`: the first row, the rows of the tabs with the past sessions of the project at the end of its group, the foot (the filter and the plus) and the edge
     /// that makes it wider. The list in the layout is this (`render_sidebar`, which eases it in and out); the drawer of a list that hides or was put away is the SAME column laid
-    /// over the panes (`in_drawer`, his A1018): the same doors in the same places, and the same rows, the group `Earlier` too (his A1089a). Its first button is the list's own hide button's
+    /// over the panes (`in_drawer`, his A1018): the same doors in the same places, and the same rows, the past sessions too (his A1089a). Its first button is the list's own hide button's
     /// place: the panel sign that brings a list that a hand put away back into the layout, and nothing where the list hides itself.
     pub(super) fn side_column(&self, width: f32, in_drawer: bool, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::Div {
         let theme = self.theme;
@@ -2080,10 +2095,10 @@ impl Workspace {
         let draw_rows = bar::sidebar_rows_drawn(true, overview_open, self.gallery);
         let activity = self.sidebar.activity;
         let viewport = crate::scale::viewport(window);
-        // What the list has to show of the project's earlier sessions: its last group, closed or open (`card::list_earlier`). The drawer has it too (his A1089a: the sessions have no panel
-        // beside the panes in any layout): a drawer that a hand brought for them stays until Escape or a press in a pane, and one that the pointer brought stays while the filter has the keyboard
-        // (`drawer_is_held`).
-        let earlier = if draw_rows { self.earlier_list(cx) } else { None };
+        // What the list has to show of the project's past sessions: plain rows at the end of that project's group (`card::past_rows`), as the switch `Past sessions` of the funnel's menu says.
+        // The drawer has them too (his A1089a: the sessions have no panel beside the panes in any layout): a drawer that a hand brought for them stays until Escape or a press in a pane, and
+        // one that the pointer brought stays while the filter has the keyboard (`drawer_is_held`).
+        let past = if draw_rows { self.past_block(cx) } else { None };
         // Where the search and the one menu stand in this frame (`chrome_buttons::plan`, his A858, the study `research95`: the list is ONE column, as Rex's): in this column's head and
         // foot while the list is in the layout, in the bar everywhere else. The drawer is this column laid over the panes (his A1018: «она же должна быть в футтере»), so it holds
         // them as the list does, and the bar, which lies whole beneath it, draws none of them while the drawer is drawn (`drawn_column`).
@@ -2147,6 +2162,8 @@ impl Workspace {
                 (machines.chips.len(), machines.active)
             };
             let (sections, front_away, shares) = self.sidebar_sections_drawn(&rows, with_chip, cx);
+            // Where the project's past sessions stand: at the end of the group of its own tabs, or after the last group of the computer when it has none (`model::past_place`).
+            let past_in = past.as_ref().and_then(|past| model::past_place(&sections, &past.root));
             // Words are typed in the foot: what the list says when no tab has them is its own (`foot_filter.rs`).
             let filtering = !self.foot_text(cx).is_empty();
             // The tabs that are carried are not in the list: a hole stands where a drop would put them, and the line of a move is not drawn where the hole shows the place (`list_gap.rs`).
@@ -2194,6 +2211,8 @@ impl Workspace {
             let mut front_row: Option<(u64, Spot)> = None;
             // The same for the row that an arrow key picked (`focus_areas.rs`).
             let mut pick_at: Option<(f32, f32)> = None;
+            // Where the past sessions begin, from the top of the list, and how tall the part of them that a door to the sessions brings into view is (`reveal_past`).
+            let mut past_at: Option<(f32, f32)> = None;
             let picked_tab = self.areas.pick();
             let far_picked = self.areas.far_pick();
             // How many rows of this computer the count has passed: the gap that a carried pane holds open comes before the one it is at.
@@ -2225,8 +2244,8 @@ impl Workspace {
                 if sections.is_empty() && front_away == 0 {
                     want += NO_ROWS;
                 }
-                for section in &sections {
-                    for group in &section.groups {
+                for (section_at, section) in sections.iter().enumerate() {
+                    for (group_at, group) in section.groups.iter().enumerate() {
                         if group.headed {
                             want += HEADING;
                         }
@@ -2292,10 +2311,24 @@ impl Workspace {
                                 want += h;
                             }
                         }
+                        // The past sessions of the project stand at the end of its group, as tall as their rows and the `More` row make them (`PastBlock::height`).
+                        if past_in == Some((section_at, group_at))
+                            && let Some(past) = &past
+                        {
+                            past_at = Some((want - LIST_END, past.first_look()));
+                            want += past.height;
+                        }
                     }
                 }
                 if gap_at == Some(counted_rows) {
                     want += pane_place::GAP;
+                }
+                // A project with no group of its own in the list (all its tabs pinned or in a section of the person's) has its past sessions after the last group.
+                if past_in.is_none()
+                    && let Some(past) = &past
+                {
+                    past_at = Some((want - LIST_END, past.first_look()));
+                    want += past.height;
                 }
             }
 
@@ -2304,31 +2337,15 @@ impl Workspace {
             if left_out > 0 {
                 want += computers::QUIET;
             }
-            // The group `Earlier` is the last of the list: the row of its word and, open, the body of the Sessions panel under it (`list_earlier.rs`). Counted along the list
-            // is the word only: the body's rows are built for what the scroll area shows, and its height is what the layout makes of it.
-            let mut earlier_at: Option<(f32, f32)> = None;
-            let mut earlier_body_at: Option<(f32, f32)> = None;
-            let earlier_top = want - LIST_END;
-            if let Some(earlier) = &earlier {
-                if self.areas.earlier().is_some() {
-                    earlier_at = Some((earlier_top, earlier.row_height(model::EarlierRow::Head)));
-                }
-                if earlier.is_open() {
-                    earlier_body_at = Some((earlier_top, earlier.first_look()));
-                }
-                want += earlier.height();
-            }
 
             // The list alone has all that the first row and the foot leave.
             let view_height = column;
             self.reveal_front_row(&rows, front_at, view_height);
             self.reveal_pick_row(pick_at, view_height);
-            self.reveal_earlier_row(earlier_at, view_height);
-            self.reveal_earlier_body(earlier_body_at, view_height);
+            self.reveal_past(past_at, view_height);
             let max_scroll = (want - view_height).max(0.0);
             let view_top = (-crate::scale::design(f32::from(self.sidebar.scroll.offset().y))).clamp(0.0, max_scroll);
-            // The rows near an edge that more rows continue past fade (`sidebar_fade.rs`). How far the list can be scrolled is what the last frame laid out, not `max_scroll`:
-            // the open group `Earlier` is counted along by its word only, and its rows are most of a long list.
+            // The rows near an edge that more rows continue past fade (`sidebar_fade.rs`). How far the list can be scrolled is what the last frame laid out, not `max_scroll`.
             let fade = fade::Fade::of_scroll(&self.sidebar.scroll, view_height);
 
             // The plate under the row in front (`model::plate`): where it is in this frame (it glides when another tab has come to the front, and goes with its row when only
@@ -2394,8 +2411,8 @@ impl Workspace {
                     y += NO_ROWS;
                 }
                 block.0 = y;
-                for section in &sections {
-                    for group in &section.groups {
+                for (section_at, section) in sections.iter().enumerate() {
+                    for (group_at, group) in section.groups.iter().enumerate() {
                         if group.headed {
                             let h = HEADING;
                             if row_in_view(y, h, view_top, view_height) {
@@ -2522,6 +2539,18 @@ impl Workspace {
                                 y += h;
                             }
                         }
+                        // The past sessions of the project: plain rows at the end of its group, the rows in view built and the rest a space (`side_past`).
+                        if past_in == Some((section_at, group_at))
+                            && let Some(past) = &past
+                        {
+                            if row_in_view(y, past.height, view_top, view_height) {
+                                flush_spacer(&mut list, &mut spacer);
+                                list.push(self.side_past(past, width, y, view_height, fade, window, cx));
+                            } else {
+                                spacer += past.height;
+                            }
+                            y += past.height;
+                        }
                     }
                 }
                 // The end of the rows: the gap that a carried pane holds open after the last of them, and where this computer's stretch of the list ends (the last computer's goes on to the foot).
@@ -2529,6 +2558,18 @@ impl Workspace {
                     flush_spacer(&mut list, &mut spacer);
                     list.push(Self::place_gap(&theme));
                     y += pane_place::GAP;
+                }
+                // A project with no group of its own in the list has its past sessions after the last group, as the count above has them.
+                if past_in.is_none()
+                    && let Some(past) = &past
+                {
+                    if row_in_view(y, past.height, view_top, view_height) {
+                        flush_spacer(&mut list, &mut spacer);
+                        list.push(self.side_past(past, width, y, view_height, fade, window, cx));
+                    } else {
+                        spacer += past.height;
+                    }
+                    y += past.height;
                 }
                 block.1 = if machine + 1 == fars.len() { f32::INFINITY } else { y };
             }
@@ -2543,9 +2584,6 @@ impl Workspace {
                 y += computers::QUIET;
             }
             flush_spacer(&mut list, &mut spacer);
-            if let Some(earlier) = &earlier {
-                list.push(self.side_earlier(earlier, width, y, view_height, fade, window, cx));
-            }
             list
         } else {
             // A list that is not drawn has no pointer on it, and no hole in it.
@@ -2596,7 +2634,7 @@ impl Workspace {
         // The drawer's head has no panel sign (his A1085h, 2026-11-24, «зачем там показывать иконку сайдбара»; it was asked for by his A1018): the search is the one button in it. A drawer is no
         // second sidebar and has no sign of a menu of its own either (the three-line list `tabs-list` is the bar's button for a drawer that is down, and the bar keeps it). The list that a hand put
         // away comes back by the bar's own `side-show` once the pointer has left the drawer, the palette's `Show the tab list`, the View menu's `Show or Hide Tab List` or a swipe
-        // (`bring_back_the_list`). Sessions has no button here: the list's group `Earlier` is where the sessions open, in place (`build297_sessions_in_the_list`, his A857, R3), the drawer's way to
+        // (`bring_back_the_list`). Sessions has no button here: the list's past rows are where the sessions are, in place (`build297_sessions_in_the_list`, his A857, R3; his A1089a), the drawer's way to
         // them is the chip's menu and a line of its `...` menu, and the plus in the foot is the one new tab button there.
         // The place at the far end of the head is the search's.
         let search = (doors.search == chrome_buttons::Home::Head).then(|| self.search_button("side-search", cx));
@@ -3062,7 +3100,9 @@ impl Workspace {
     /// each ticked (`eye_group`, `build129` t4). A line writes its key and the menu goes; the `Group by` line in force writes nothing.
     pub(super) fn open_eye_menu(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let (theme, this, now) = (self.theme, cx.entity().downgrade(), self.config.eye_group);
-        let (idle, each) = (self.config.activity_idle, self.config.activity_each_process);
+        let (idle, each, past) = (self.config.activity_idle, self.config.activity_each_process, self.sidebar.past);
+        let shows_archived = self.files.card.show_archived;
+        let archived = (past && (shows_archived || self.archived_in_list(cx) > 0)).then_some(shows_archived);
         let sort_now = self.config.list_sort;
         let board_keys = crate::keymap::live::hint("show-all-tabs");
         // The block `Computers` is there once a computer over ssh is open: This Mac alone has nothing to filter.
@@ -3084,7 +3124,7 @@ impl Workspace {
             menu = menu.item(
                 PopupMenuItem::element(move |_, _| probe::named(super::popover_kit::caption("Keep in the list", theme), || "eye-menu-keep-heading".to_string())).disabled(true),
             );
-            for line in keep_lines(idle, each) {
+            for line in keep_lines(idle, each, past, archived) {
                 let this = this.clone();
                 menu = menu.item(
                     PopupMenuItem::element(move |_, _| {
@@ -3183,6 +3223,8 @@ impl Workspace {
         match keep {
             Keep::Idle => self.toggle_activity_idle(cx),
             Keep::Each => self.toggle_each_process(cx),
+            Keep::Past => self.toggle_past_sessions(cx),
+            Keep::Archived => self.toggle_show_archived(cx),
         }
         cx.notify();
     }
@@ -3455,8 +3497,8 @@ impl Workspace {
         if let Some(edges) = self.describe_fade() {
             out.push_str(&format!("  list fades: {edges}\n"));
         }
-        // The last group of the list: closed or open, how many rows it has, and which of them the keyboard has picked.
-        out.push_str(&self.describe_earlier(cx));
+        // The past sessions of the list: how many rows stand in it and whether the switch of the funnel's menu has them.
+        out.push_str(&self.describe_past(cx));
         let afters = self.sidebar_afters(&rows);
         let machines = self.machines.read(cx);
         let (sections, front_away) = self.sidebar_sections_counted(&rows, self.list_narrowed_now(), cx);
@@ -3639,7 +3681,7 @@ mod tests {
 #[path = "sidebar_computers.rs"]
 mod computers;
 
-// The rows near an edge that more rows continue past fade out (b3349); `list_earlier.rs` and `session_rows.rs` read the same fade for the rows of the group `Earlier`.
+// The rows near an edge that more rows continue past fade out (b3349); `past_rows.rs` and `session_rows.rs` read the same fade for the past rows.
 #[path = "sidebar_fade.rs"]
 pub(in crate::workspace) mod fade;
 
