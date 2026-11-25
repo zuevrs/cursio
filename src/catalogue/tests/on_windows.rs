@@ -106,6 +106,21 @@ fn pid_in(file: &Path) -> i32 {
     }
 }
 
+/// The number that the stand-in wrote in `file` in the better of three runs of `run`, which gives the stand-in a time to begin and ends it with its group when the time is over: a program that a
+/// busy machine or a scanner held back for longer than that time was ended before it said a number, and is no fault of what ended it, so it is run again.
+fn pid_after(file: &Path, mut run: impl FnMut()) -> i32 {
+    for _round in 1..=3 {
+        let _ = std::fs::remove_file(file);
+        run();
+        if let Ok(text) = std::fs::read_to_string(file)
+            && let Ok(pid) = text.trim().parse()
+        {
+            return pid;
+        }
+    }
+    panic!("the stand-in did not say the number of what it started in three runs");
+}
+
 /// Whether the process with this number is gone, asked for a moment.
 fn gone(pid: i32) -> bool {
     let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
@@ -203,9 +218,10 @@ fn a_program_that_hangs_leaves_nothing_behind_on_windows() {
     first_run(&agent);
     // It starts a copy of itself that waits for half a minute, and says nothing: it is ended with its group, and the copy with it.
     let started_word = started.display().to_string();
-    let reply = talk_within(&launch(&agent, &words("holds", &[started_word.as_str()])), crate::testkit::slack_for(Duration::from_secs(4)));
-    assert_eq!(reply, Reply::Silent);
-    let child = pid_in(&started);
+    let child = pid_after(&started, || {
+        let reply = talk_within(&launch(&agent, &words("holds", &[started_word.as_str()])), crate::testkit::slack_for(Duration::from_secs(4)));
+        assert_eq!(reply, Reply::Silent);
+    });
     let ended = gone(child);
     if !ended {
         let _ = crate::os_process::kill_hard(child);
@@ -266,9 +282,9 @@ fn punctuation_only_names_are_rejected_and_version_check_times_out_and_skips_fai
         assert!(gone(child), "grandchild {child} should be killed on timeout");
     }
     // And a call that gives the program the time to start what it starts: that is ended with it.
-    let _ = std::fs::remove_file(&pid_file);
-    assert_eq!(version_of_binary_within(&hanging, &["--version"], crate::testkit::slack_for(Duration::from_secs(4))), None);
-    let child = pid_in(&pid_file);
+    let child = pid_after(&pid_file, || {
+        assert_eq!(version_of_binary_within(&hanging, &["--version"], crate::testkit::slack_for(Duration::from_secs(4))), None);
+    });
     let ended = gone(child);
     if !ended {
         let _ = crate::os_process::kill_hard(child);
