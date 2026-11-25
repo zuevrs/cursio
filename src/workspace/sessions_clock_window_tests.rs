@@ -1,7 +1,7 @@
-//! The clock is back in the strip (`build_horizontal_sessions_door`, his A983b and A983c: «the door is the clock»). With the tabs along the top the older sessions live in the Sessions panel
-//! at the left of the panes, and the bar draws the button that opens it, first after the window's lights and before the chip of the scope: a press opens the panel and a second press puts
-//! it away. The vertical layout, whose list has the group `Earlier`, draws no such button, a window too narrow for the list is a strip and draws it, a list that is put away keeps the plus
-//! in its capsule (his A914c), and a person who hid the button has its line in the bar's `...` menu. GPUI's test platform; nothing is saved anywhere.
+//! The clock is back in the strip (`build_horizontal_sessions_door`, his A983b and A983c: «the door is the clock»). With the tabs along the top the older sessions are a card that hangs from
+//! the button that opens it (`sessions_door.rs`; they had a panel at the left of the panes until his A1089a), first after the window's lights and before the chip of the scope: a press opens
+//! the card and a second press puts it away. The vertical layout, whose list has the group `Earlier`, draws no such button, a window too narrow for the list is a strip and draws it, a list
+//! that is put away keeps the plus in its capsule (his A914c), and a person who hid the button has its line in the bar's `...` menu. GPUI's test platform; nothing is saved anywhere.
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::{click, spots};
@@ -79,7 +79,7 @@ fn column(cx: &mut TestAppContext, workspace: &Entity<Workspace>, width: f32) ->
     cx.update(|cx| workspace.read(cx).door_column(width))
 }
 
-/// Whether the Sessions panel is open, and what the window says of the two panels.
+/// Whether the Sessions flag is up (the card of the strip), and what the window says of the panel and the sessions.
 fn sessions_open(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> bool {
     cx.update(|cx| workspace.read(cx).files.sessions.open)
 }
@@ -89,12 +89,12 @@ fn panels(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> String {
 }
 
 #[gpui_kit::test]
-fn with_the_tabs_along_the_top_the_clock_is_the_first_button_after_the_lights_and_a_press_opens_the_panel_and_a_second_puts_it_away(cx: &mut TestAppContext) {
+fn with_the_tabs_along_the_top_the_clock_is_the_first_button_after_the_lights_and_a_press_opens_the_card_and_a_second_puts_it_away(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Horizontal, |_| {});
     assert_eq!(column(cx, &workspace, 1000.0), Column::Strip);
     let seen = boxes(cx, handle);
     assert!(seen.contains_key("sessions"), "the strip's bar has the clock: {:?}", names(&seen));
-    assert!(!sessions_open(cx, &workspace) && !seen.contains_key("sessions-project"), "the panel is shut and its card is not drawn: {:?}", names(&seen));
+    assert!(!sessions_open(cx, &workspace) && !seen.contains_key("sessions-card"), "the sessions are shut and the card is not drawn: {:?}", names(&seen));
     // First after the lights, and the chip of the scope after it, one gap away: nothing of the bar's row stands to the left of the clock.
     let (clock, chip) = (seen["sessions"], seen["strip-scope-chip"]);
     assert!(chip[0] >= clock[0] + clock[2], "the chip is after the clock: {clock:?} {chip:?}");
@@ -105,16 +105,16 @@ fn with_the_tabs_along_the_top_the_clock_is_the_first_button_after_the_lights_an
 
     press(cx, handle, "sessions");
     let seen = boxes(cx, handle);
-    assert!(sessions_open(cx, &workspace), "a press opens the Sessions panel");
-    assert!(seen.contains_key("sessions-project"), "and its card is drawn: {:?}", names(&seen));
+    assert!(sessions_open(cx, &workspace), "a press opens the Sessions card");
+    assert!(seen.contains_key("sessions-card"), "and it is drawn: {:?}", names(&seen));
     assert!(panels(cx, &workspace).contains("sessions") && !panels(cx, &workspace).contains("sessions closed"), "{}", panels(cx, &workspace));
-    assert!(seen.contains_key("sessions"), "the clock stays where it was while the panel is open: {:?}", names(&seen));
+    assert!(seen.contains_key("sessions"), "the clock stays where it was while the card is open: {:?}", names(&seen));
     assert_eq!(seen["sessions"], clock, "and does not move");
 
     press(cx, handle, "sessions");
     let seen = boxes(cx, handle);
     assert!(!sessions_open(cx, &workspace), "a second press puts it away");
-    assert!(!seen.contains_key("sessions-project"), "its card is gone: {:?}", names(&seen));
+    assert!(!seen.contains_key("sessions-card"), "the card is gone: {:?}", names(&seen));
     assert!(panels(cx, &workspace).contains("sessions closed"), "{}", panels(cx, &workspace));
     assert!(seen.contains_key("sessions"), "and the clock is still there to bring it back: {:?}", names(&seen));
     assert!(!away(cx, &workspace).contains(&"sessions"), "a button that is drawn is no line of the menu: {:?}", away(cx, &workspace));
@@ -144,7 +144,7 @@ fn a_list_in_the_layout_and_a_list_put_away_draw_no_clock_and_a_window_too_narro
 }
 
 #[gpui_kit::test]
-fn a_person_who_hid_the_clock_has_none_and_its_line_in_the_one_menu_opens_the_panel(cx: &mut TestAppContext) {
+fn a_person_who_hid_the_clock_has_none_and_its_line_in_the_one_menu_opens_the_card(cx: &mut TestAppContext) {
     let hidden = || Some(vec!["sessions".to_string()]);
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Horizontal, move |ws| ws.config.bar_buttons_hidden = hidden());
     assert_eq!(column(cx, &workspace, 1000.0), Column::Strip);
@@ -154,13 +154,13 @@ fn a_person_who_hid_the_clock_has_none_and_its_line_in_the_one_menu_opens_the_pa
     let lines = away(cx, &workspace);
     assert!(lines.contains(&"sessions"), "the one menu has the line: {lines:?}");
 
-    // The line is there to be pressed: the `...` menu draws it, and it opens the panel.
+    // The line is there to be pressed: the `...` menu draws it, and it opens the card (at the right end, where there is no clock to hang it from).
     press(cx, handle, "bar-more");
     let menu = boxes(cx, handle);
     assert!(menu.contains_key("sessions"), "the menu draws the line: {:?}", names(&menu));
     press(cx, handle, "sessions");
-    assert!(sessions_open(cx, &workspace), "the line opens the Sessions panel");
-    assert!(boxes(cx, handle).contains_key("sessions-project"), "and its card is drawn");
+    assert!(sessions_open(cx, &workspace), "the line opens the Sessions card");
+    assert!(boxes(cx, handle).contains_key("sessions-card"), "and it is drawn");
     assert!(!boxes(cx, handle).contains_key("sessions"), "while the clock is still the one that the person hid");
 }
 
@@ -192,5 +192,5 @@ fn the_clock_wears_the_history_sign_and_its_tooltip_says_show_and_hide_with_the_
     assert!(body.contains("assets::HISTORY") && !body.contains("assets::PANEL_LEFT"), "{body}");
     assert!(body.contains("tr!(\"Show Sessions\")") && body.contains("tr!(\"Hide Sessions\")"), "{body}");
     assert!(body.contains("tip_keys(\"focus-sessions\""), "{body}");
-    assert!(body.contains("self.files.sessions.open"), "it is lit while the panel is open: {body}");
+    assert!(body.contains("self.sessions_card_open()"), "it is lit while the card is up: {body}");
 }

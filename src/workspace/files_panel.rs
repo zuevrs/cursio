@@ -62,14 +62,6 @@ fn tick_due(ago: Option<Duration>, listening: bool, waiting: bool) -> bool {
     ago.is_none_or(|ago| ago >= tick_every(listening, waiting))
 }
 
-/// Which of the two panels beside the panes: the sessions at the left, or the files and the changes at the right. This is the panel's identity, which its width, its memory, its name and
-/// its handle are keyed by; the edge of the panes that the files and the changes stand at is `tabs_side::FilesAt` (they stand at the left with the list at the right).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Side {
-    Left,
-    Right,
-}
-
 /// The panel of files and changes crossing to the other edge of the panes (the list's side was flipped, or the list was put away in a window of a Mac and the panel went back to the
 /// right edge), for the moment the panes' own slide takes (`widgets::MOTION`): where its left side stood, its number (a new one starts the glide again) and when it began.
 #[derive(Clone, Copy, Debug)]
@@ -79,19 +71,13 @@ pub(super) struct Crossing {
     pub(super) since: Instant,
 }
 
-/// Which panel a stop of the Tab key made by `card_stop_handle` stands in, by its name: the rows and the head of the sessions and the usage
-/// foot are the left panel's, every other is the right panel's. None for the stops that are no panel's: the tabs, the sidebar's tabs and the
-/// word of its last group `Earlier` (`side-earlier-head`, which the keyboard stands on after the Escape of the open group's filter), the heads of
-/// the panes, and the file or the change that is looked at over the panes (`preview-`, `peek-`).
-pub(super) fn panel_of_stop(name: &str) -> Option<Side> {
+/// Whether a stop of the Tab key made by `card_stop_handle` stands in the panel of files and changes, by its name: every stop is, but the ones that are no panel's: the tabs, the
+/// sidebar's tabs and the word of its last group `Earlier` (`side-earlier-head`, which the keyboard stands on after the Escape of the open group's filter), the heads of the panes, the
+/// file or the change that is looked at over the panes (`preview-`, `peek-`), and the rows and the head of the sessions, which are the list's group (or the card of the strip's) and
+/// not a panel beside the panes.
+pub(super) fn is_files_stop(name: &str) -> bool {
     const CHROME: [&str; 6] = ["tab-", "side-tab-", "side-earlier-", "pane-head-", "preview-", "peek-"];
-    if CHROME.iter().any(|prefix| name.starts_with(prefix)) {
-        None
-    } else if name.starts_with("session") {
-        Some(Side::Left)
-    } else {
-        Some(Side::Right)
-    }
+    !CHROME.iter().any(|prefix| name.starts_with(prefix)) && !name.starts_with("session")
 }
 
 /// How wide the switch of the Changes is (Uncommitted, Branch and Staged, each with the room round its word), and what the list that
@@ -103,52 +89,16 @@ const CHANGES_LIST_PAD: f32 = 6.0;
 /// the panel as it begins (`FILES_WIDTH`, 40 points under since `b868`), which is wide enough with room to spare.
 pub(super) const CHANGES_LEAST: f32 = CHANGES_SWITCH + 2.0 * CHANGES_LIST_PAD + 2.0;
 
-impl Side {
-    /// The narrowest this panel is made. The one at the right is held by the switch of the Changes (`CHANGES_LEAST`); the one at the left
-    /// has no row that cannot be cut, and its head is a project's name (cut with an ellipsis when it is narrow) and one button, so it goes
-    /// down to the least a head is laid out for (`FILES_LEAST`).
-    pub(super) fn least(self) -> f32 {
-        match self {
-            Side::Left => FILES_LEAST,
-            Side::Right => CHANGES_LEAST,
-        }
-    }
+/// How wide the panel is wanted in a window that has `avail` of width for it and the panes: as the person made it by its edge, or else as it begins, and never less than its least (the
+/// switch of the Changes, `CHANGES_LEAST`), nor more than half of what there is.
+fn wanted_width(made: Option<f32>, begins: f32, avail: f32) -> f32 {
+    made.unwrap_or(begins).clamp(CHANGES_LEAST, (avail * FILES_MOST).max(CHANGES_LEAST))
 }
 
-/// How wide a panel is wanted in a window that has `avail` of width for it, the other panel and the panes: as the person made
-/// it by its edge, or else as it begins, and never less than its least, nor more than half of what there is.
-fn wanted_width(made: Option<f32>, begins: f32, avail: f32, side: Side) -> f32 {
-    let least = side.least();
-    made.unwrap_or(begins).clamp(least, (avail * FILES_MOST).max(least))
-}
-
-/// How much short of `PANES_LEAST` the room of the panes may be before a panel is asked to give way. The widths are fractions (a window
-/// in points at a scale of 110%, the place of a pointer) and a sum of them is a hair off in its last digit, so the panel at the right,
-/// just made as narrow as the room needed, was read as still short by that hair, and the panel at the left, which was at its least,
-/// went too, with the right one drawn (found by the model walk: seed 4, step 3058 of its walk of 5,000 steps).
+/// How much short of the panes' least the room of the panes may be before the panel is asked to give way. The widths are fractions (a window in points at a scale of 110%, the place of a
+/// pointer) and a sum of them is a hair off in its last digit, so a panel just made as narrow as the room needed was read as still short by that hair and went (found by the model walk:
+/// seed 4, step 3058 of its walk of 5,000 steps).
 const ROOM_SLACK: f32 = 0.001;
-
-/// What the panes must be left between the panels (`fit_docks_for`). `PANES_LEAST` is what a pane needs to be worth the name, and it is all that a window needs where the
-/// panel of the sessions stands at the left of the panes (that panel is the first card, and wears the corner of a window in one row). With that panel away the first
-/// pane's head is the one that wears the corner: the room of the window's buttons and the two buttons after them, and its tile, its `...` and its close button, are
-/// wider than a card of `PANES_LEAST` that a split gave the first of two panes (`one_row::corner_head_least`), so the close button stood outside its card (the layout hunt's R04).
-/// `Workspace::panes_least` says what the first head needs in this window.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Least {
-    /// What the panes are left while the panel of the sessions is drawn.
-    pub(super) with_sessions: f32,
-    /// What the panes are left while it is not: the first of them wears the corner.
-    pub(super) at_the_corner: f32,
-}
-
-impl Least {
-    /// Every window that has no head at its corner: the panes are left `PANES_LEAST`, as they always were.
-    pub(super) const PLAIN: Least = Least { with_sessions: PANES_LEAST, at_the_corner: PANES_LEAST };
-
-    fn of(self, sessions_drawn: bool) -> f32 {
-        if sessions_drawn { self.with_sessions } else { self.at_the_corner }
-    }
-}
 
 /// How wide the card at the top left of a layout is: the first pane that stands in the top row, the one that wears the window's corner in one row.
 fn first_card_width(layout: &Layout) -> f32 {
@@ -156,77 +106,60 @@ fn first_card_width(layout: &Layout) -> f32 {
     layout.panes.iter().filter(|(_, rect)| rect.y <= top + 0.5).min_by(|a, b| a.1.x.total_cmp(&b.1.x)).map_or(f32::INFINITY, |(_, rect)| rect.w)
 }
 
-/// How wide the panel at the left and the panel at the right are drawn when a window has `avail` of width (the window
-/// less its sidebar), and each is wanted at a width (`None`: it is not open). A panel that is not drawn is 0.
+/// How wide the panel of files and changes is drawn when a window has `avail` of width (the window less its sidebar), and it is wanted at `files` (`None`: it is not open). A panel
+/// that is not drawn is 0. It is the only panel beside the panes: the sessions are the last group of the list of tabs (`sessions_door.rs`).
 ///
-/// The panes are left at least `least` (`PANES_LEAST` unless a head at the window's corner asks for more) between the two margins and the panels' gaps. A window too narrow for that
-/// puts the panels away: the RIGHT panel gives way first, then the LEFT, and each is made narrower, as far as its own least
-/// (`Side::least`), before it goes. What the person opened stays opened: a panel that has no room comes back when the window is
-/// wide enough. `avail` is the window less the column of the tabs, which is not asked to give way: in a narrow window it is the
-/// files at the right that are made narrower, and then go, and the column stays (`sidebar::width`).
+/// The panes are left at least `least` (`PANES_LEAST` unless a head at the window's corner asks for more) between the two margins and the panel's gap. A window too narrow for that
+/// makes the panel narrower, as far as its least (`CHANGES_LEAST`), and then puts it away. What the person opened stays opened: a panel that has no room comes back when the window is
+/// wide enough. `avail` is the window less the column of the tabs, which is not asked to give way: in a narrow window it is the files that are made narrower, and then go, and the
+/// column stays (`sidebar::width`).
 ///
 /// `margins` is the ground the cards leave at the window's edges and beside a panel (`one_surface.rs`): 12 points at each side and 8 beside a panel on a ground, none beside a
 /// panel and none at a side with no list in the Glass, where the cards are one surface.
-pub(super) fn fit_docks_for(avail: f32, margins: Margins, left: Option<f32>, right: Option<f32>, least: Least) -> (f32, f32) {
+pub(super) fn fit_docks_for(avail: f32, margins: Margins, files: Option<f32>, least: f32) -> f32 {
+    let Some(width) = files else { return 0.0 };
     let room = (avail - margins.across()).max(0.0);
-    let mut sizes = [left, right];
-    let spare = |sizes: &[Option<f32>; 2]| room - sizes.iter().flatten().map(|width| width + margins.between).sum::<f32>();
-    for (gives_way, side) in [(1, Side::Right), (0, Side::Left)] {
-        let short = least.of(sizes[0].is_some()) - spare(&sizes);
-        if short <= ROOM_SLACK {
-            break;
-        }
-        if let Some(width) = sizes[gives_way] {
-            sizes[gives_way] = (width - short >= side.least()).then_some(width - short);
-        }
+    let short = least - (room - width - margins.between);
+    if short <= ROOM_SLACK {
+        return width;
     }
-    (sizes[0].unwrap_or(0.0), sizes[1].unwrap_or(0.0))
+    if width - short >= CHANGES_LEAST { width - short } else { 0.0 }
 }
 
-/// The widths of the panels with the panes left `PANES_LEAST`, for the tests that pin them.
+/// The width of the panel with the panes left `PANES_LEAST`, for the tests that pin it.
 #[cfg(test)]
-pub(super) fn fit_docks_with(avail: f32, margins: Margins, left: Option<f32>, right: Option<f32>) -> (f32, f32) {
-    fit_docks_for(avail, margins, left, right, Least::PLAIN)
+pub(super) fn fit_docks_with(avail: f32, margins: Margins, files: Option<f32>) -> f32 {
+    fit_docks_for(avail, margins, files, PANES_LEAST)
 }
 
-/// The widths of the panels on a ground (what every look but the Glass has), for the tests that pin Classic's numbers.
+/// The width of the panel on a ground (what every look but the Glass has), for the tests that pin Classic's numbers.
 #[cfg(test)]
-pub(super) fn fit_docks(avail: f32, left: Option<f32>, right: Option<f32>) -> (f32, f32) {
-    fit_docks_with(avail, super::one_surface::GROUND, left, right)
+pub(super) fn fit_docks(avail: f32, files: Option<f32>) -> f32 {
+    fit_docks_with(avail, super::one_surface::GROUND, files)
 }
 
-/// How wide a panel is made when its edge is taken to `edge` (how far the pointer is from the side of the window it is on,
-/// less the margin), in a window with `avail` of width, and `other` of it taken by the panel on the other side (0 when it is
-/// not drawn): the panes keep what they are given least (`Least`: the first head's too, while the panel of the sessions is not
-/// drawn), and the panel is never half the window nor narrower than its least.
-fn dragged_width_with(edge: f32, avail: f32, margins: Margins, other: f32, side: Side, least: Least) -> f32 {
-    let narrowest = side.least();
-    // The panel of the sessions drawn is the left one, or the one beside the files that is open.
-    let panes = least.of(side == Side::Left || other > 0.0);
-    let by_room = avail - margins.across() - panes - margins.between - if other > 0.0 { other + margins.between } else { 0.0 };
-    edge.clamp(narrowest, (avail * FILES_MOST).min(by_room).max(narrowest))
+/// How wide the panel is made when its edge is taken to `edge` (how far the pointer is from the side of the window it is on, less the margin), in a window with `avail` of width: the
+/// panes keep what they are given least (`least`: the first head's too, in a window in one row), and the panel is never half the window nor narrower than its least.
+fn dragged_width_with(edge: f32, avail: f32, margins: Margins, least: f32) -> f32 {
+    let by_room = avail - margins.across() - least - margins.between;
+    edge.clamp(CHANGES_LEAST, (avail * FILES_MOST).min(by_room).max(CHANGES_LEAST))
 }
 
-/// How wide a panel is made on a ground, for the tests that pin Classic's numbers.
+/// How wide the panel is made on a ground, for the tests that pin Classic's numbers.
 #[cfg(test)]
-fn dragged_width(edge: f32, avail: f32, other: f32, side: Side) -> f32 {
-    dragged_width_with(edge, avail, super::one_surface::GROUND, other, side, Least::PLAIN)
+fn dragged_width(edge: f32, avail: f32) -> f32 {
+    dragged_width_with(edge, avail, super::one_surface::GROUND, PANES_LEAST)
 }
 
-/// The panels as a layout kept them: the sessions at the left, and the files and the changes at the right. A layout from
-/// before the sessions had a panel of their own has the one card, open as `files`, with the view it showed in `files_view`:
-/// a card that showed the sessions is the panel at the left now, and any other is the panel at the right.
-pub(super) fn docks_saved(state: &State) -> (Dock, Dock) {
+/// The panels as a layout kept them: whether the sessions were open (the key `sessions_width` of a layout from the days of their own panel is not read), and the files and the changes at the
+/// right. A layout from before the sessions had a panel of their own has the one card, open as `files`, with the view it showed in `files_view`: a card that showed the sessions is the
+/// sessions now, and any other is the panel at the right.
+pub(super) fn docks_saved(state: &State) -> (Group, Dock) {
     let was_sessions = state.files_view.as_deref() == Some("sessions");
-    let sessions = Dock {
-        open: state.sessions || (state.files && was_sessions),
-        width: state.sessions_width.or(state.files_width.filter(|_| was_sessions)),
-        resizing: false,
-    };
+    let sessions = Group { open: state.sessions || (state.files && was_sessions) };
     let files = Dock {
         open: state.files && !was_sessions,
         width: state.files_width.filter(|_| !was_sessions),
-        resizing: false,
     };
     (sessions, files)
 }
@@ -234,39 +167,27 @@ pub(super) fn docks_saved(state: &State) -> (Dock, Dock) {
 impl Workspace {
     // ---- the panels --------------------------------------------------------
 
-    /// How wide the panel at the left (the sessions) and the one at the right (the files and the changes) are drawn in a
-    /// window `window_width` wide: 0 for one that is not open, or has no room (see `fit_docks_with`). What they have to share with the panes is the window less its
-    /// sidebar, and less the ground the cards leave at its sides (`margins`: the Glass leaves none beside a panel).
-    /// The sessions have their panel beside the panes whether the tabs are in the sidebar or along the top: the list of the tabs ends with
-    /// its own few of them (`Earlier`), and this is the whole of them, with the filter.
-    pub(super) fn docks(&self, window_width: f32) -> (f32, f32) {
+    /// How wide the panel of files and changes is drawn in a window `window_width` wide: 0 when it is not open, or has no room (see `fit_docks_with`). What it has to share with the panes is the
+    /// window less its sidebar, and less the ground the cards leave at its sides (`margins`: the Glass leaves none beside a panel). It is the only panel beside the panes: the sessions are the last
+    /// group of the list of the tabs, in the list, in its drawer or in the card of the strip (`sessions_door.rs`).
+    pub(super) fn files_dock(&self, window_width: f32) -> f32 {
         // Zen mode keeps the panes alone: a panel that is open stays open and has no room until Zen ends (`zen.rs`).
         if self.zen_on() {
-            return (0.0, 0.0);
+            return 0.0;
         }
         let avail = window_width - self.list_edges(window_width).list();
-        let wanted = |side: Side, open: bool, made, begins| open.then(|| wanted_width(made, begins, avail, side));
         let margins = self.margins(window_width);
-        // A list of tabs on the screen holds the sessions itself (its group `Earlier`, opened in place), so no panel stands beside the panes for them.
-        let panel = self.files.sessions.open && !self.sessions_in_list(window_width);
-        fit_docks_for(
-            avail,
-            margins,
-            wanted(Side::Left, panel, self.files.sessions.width, SESSIONS_WIDTH),
-            wanted(Side::Right, self.files.open, self.files.width, FILES_WIDTH),
-            self.panes_least(window_width, avail, margins),
-        )
+        let wanted = self.files.open.then(|| wanted_width(self.files.width, FILES_WIDTH, avail));
+        fit_docks_for(avail, margins, wanted, self.panes_least(window_width, avail, margins))
     }
 
-    /// What the panes are left between the panels in this window (`Least`): `PANES_LEAST`, and in a window in one row, where the first pane's head wears the corner (the
-    /// room of the window's buttons and the first two buttons), what that head needs to keep its tile and its `...` and close buttons inside its card
-    /// (`one_row::corner_head_least`) for as long as the panel of the sessions is not drawn at its left. Nothing is asked while no panel is open.
-    pub(super) fn panes_least(&self, window_width: f32, avail: f32, margins: Margins) -> Least {
-        let mut least = Least::PLAIN;
-        if (self.files.open || self.files.sessions.open) && self.one_row(window_width) {
-            least.at_the_corner = self.first_card_least(window_width, (avail - margins.across()).max(0.0));
+    /// What the panes are left beside the panel in this window: `PANES_LEAST`, and in a window in one row, where the first pane's head wears the corner (the room of the window's buttons and the
+    /// first two buttons), what that head needs to keep its tile and its `...` and close buttons inside its card (`one_row::corner_head_least`). Nothing is asked while the panel is not open.
+    pub(super) fn panes_least(&self, window_width: f32, avail: f32, margins: Margins) -> f32 {
+        if self.files.open && self.one_row(window_width) {
+            return self.first_card_least(window_width, (avail - margins.across()).max(0.0));
         }
-        least
+        PANES_LEAST
     }
 
     /// The least that the panes are left, for the first card of this tab to be as wide as the head at the corner needs. The first card's width is a function of the room the
@@ -300,16 +221,16 @@ impl Workspace {
         enough
     }
 
-    /// What the two panels were in the last frame, as text for a scripted run: each as wide as it was drawn, or that it
-    /// is shut, or that it is open and has no room; the sessions as the group `Earlier` of the list of tabs, when that is where they are.
+    /// What the panel and the sessions were in the last frame, as text for a scripted run: the panel as wide as it was drawn, or that it is shut, or that it is open and has no room; the
+    /// sessions as shut, or as the group `Earlier` of the list, of its drawer, or of the card that the strip opens (`sessions_door.rs`).
     pub(super) fn describe_panels(&self) -> String {
-        let (sessions, files) = self.files.drawn.get();
+        let files = self.files.drawn.get();
         let say = |open: bool, drawn: f32| match (open, drawn > 0.0) {
             (false, _) => "closed".to_string(),
             (true, false) => "no room".to_string(),
             (true, true) => format!("{drawn:.0} wide"),
         };
-        let sessions = if self.files.sessions.open && self.files.card.in_list.get() { "in the list".to_string() } else { say(self.files.sessions.open, sessions) };
+        let sessions = self.describe_sessions();
         // With the list at the right the files and the changes stand at the LEFT of the panes (`tabs_side::FilesAt`): the line says so after the width, so that a script reads the edge from it.
         let at = if files > 0.0 && self.files.at.get().left() { " at the left" } else { "" };
         // The panel that fills the window says so after its width (`files_fill.rs`), so that a script reads it.
@@ -342,65 +263,42 @@ impl Workspace {
         self.files.crossing.filter(|crossing| widgets::moves() && widgets::now().saturating_duration_since(crossing.since) < widgets::MOTION)
     }
 
-    /// Whether either panel is open: the project of the pane in front is followed while one is.
+    /// Whether the panel at the right is open or the sessions are drawn (`sessions_shown`): the project of the pane in front is followed while one is.
     pub(super) fn card_shown(&self) -> bool {
-        self.files.open || self.files.sessions.open
+        self.files.open || self.sessions_shown()
     }
 
-    /// Whether the sessions stand in the list of tabs, as the body of its group `Earlier`, and no panel beside the panes shows them: the list is the chrome's column
-    /// that is on the screen (`chrome_buttons::Column::Shown`). A strip, a list that is put away or hides itself and a window too narrow for the list have the panel.
-    pub(super) fn sessions_in_list(&self, window_width: f32) -> bool {
-        self.door_column(window_width) == crate::chrome_buttons::Column::Shown
+    /// Whether the panel of files and changes is open and is drawn, in the window as it is now.
+    pub(super) fn dock_drawn(&self, window: &Window) -> bool {
+        self.files_dock(f32::from(crate::scale::viewport(window).width)) > 0.0
     }
 
-    /// Whether a panel is open and is drawn, in the window as it is now: the sessions are drawn too where they are the body of the list's group.
-    pub(super) fn dock_drawn(&self, side: Side, window: &Window) -> bool {
-        let width = f32::from(crate::scale::viewport(window).width);
-        let (sessions, files) = self.docks(width);
-        match side {
-            Side::Left => sessions > 0.0 || (self.files.sessions.open && self.sessions_in_list(width)),
-            Side::Right => files > 0.0,
-        }
-    }
-
-    /// The keyboard does not stay in a panel that is not drawn. A stop of the Tab key inside the panel (the Files tree, the list of changes,
-    /// the rows of the sessions) is a handle that lives only while its element is drawn, and a key pressed while the keyboard is on a handle
+    /// The keyboard does not stay in a panel that is not drawn. A stop of the Tab key inside the panel (the Files tree, the list of changes)
+    /// is a handle that lives only while its element is drawn, and a key pressed while the keyboard is on a handle
     /// that is not in the frame is heard by nothing at all, shortcuts included. `Cmd-B` on the tree, the button, the palette, and a window
     /// made too narrow for the panel (`fit_docks`) all take the panel out of the frame under the keyboard: the pane in front has it back.
-    /// The stops of the chrome that is no panel's (the tabs, the heads of the panes, the file or the change that is looked at) are not asked.
+    /// The stops of the chrome that is no panel's (the tabs, the heads of the panes, the file or the change that is looked at, the rows and the head of the sessions) are not asked.
     /// Called with every frame.
     pub(super) fn panels_keep_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (left, right) = (self.dock_drawn(Side::Left, window), self.dock_drawn(Side::Right, window));
-        if left && right {
+        if self.dock_drawn(window) {
             return;
         }
-        let lost = self.files.card.stops.borrow().iter().any(|(name, stop)| {
-            let drawn = match panel_of_stop(name) {
-                Some(Side::Left) => left,
-                Some(Side::Right) => right,
-                None => true,
-            };
-            !drawn && stop.contains_focused(window, cx)
-        });
+        let lost = self.files.card.stops.borrow().iter().any(|(name, stop)| is_files_stop(name) && stop.contains_focused(window, cx));
         if lost {
             self.focus_current(window, cx);
         }
     }
 
-    /// A panel was just opened and is not drawn: there is no room for it. The person is told, as nothing else shows it.
-    pub(super) fn say_if_no_room(&mut self, side: Side, window: &Window, cx: &mut Context<Self>) {
-        if self.dock_drawn(side, window) {
+    /// The panel was just opened and is not drawn: there is no room for it. The person is told, as nothing else shows it.
+    pub(super) fn say_if_no_room(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.dock_drawn(window) {
             return;
         }
-        let name = match side {
-            Side::Left => "sessions",
-            Side::Right => "files",
-        };
-        self.say_here(format!("No room for the {name} in a window this narrow: make it wider"), true, cx);
+        self.say_here("No room for the files in a window this narrow: make it wider".to_string(), true, cx);
     }
 
     /// Something that the panels looked after is left when neither is open.
-    fn docks_closed(&mut self) {
+    pub(super) fn docks_closed(&mut self) {
         if !self.card_shown() {
             self.files.watch = None;
         }
@@ -412,7 +310,7 @@ impl Workspace {
         self.board_gives_way(window, cx);
         self.files.open = !self.files.open;
         if self.files.open {
-            self.say_if_no_room(Side::Right, window, cx);
+            self.say_if_no_room(window, cx);
         } else {
             // Nothing is listened to where nothing is looked at.
             self.files.live = Live::default();
@@ -435,20 +333,6 @@ impl Workspace {
         }
         self.touch(cx);
         cx.notify();
-    }
-
-    /// Shows the sessions of the project as a panel at the left of the panes, or puts them away. The panel at the right is not touched.
-    pub fn toggle_sessions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.board_gives_way(window, cx);
-        self.board_gives_way(window, cx);
-        if self.files.sessions.open {
-            self.files.sessions.open = false;
-            self.docks_closed();
-            self.touch(cx);
-            cx.notify();
-        } else {
-            self.card_open(card::View::Sessions, window, cx);
-        }
     }
 
     /// Whether the pane the keyboard is in runs an agent: what a file is
@@ -484,11 +368,11 @@ impl Workspace {
             // The file that is read over the panes is the file as it is now, with the panels shut too.
             self.preview_follow(false, cx);
         }
-        // The list of the tabs ends with the project's earlier sessions, which it reads for itself while the panel that shows them all is shut.
+        // The list of the tabs ends with the project's earlier sessions, which it reads for itself while its group `Earlier` is shut.
         self.earlier_follow(cx);
     }
 
-    /// The project root whose sessions the left panel shows: for a local pane in a copy, the main project root.
+    /// The project root whose sessions the list shows: for a local pane in a copy, the main project root.
     pub(super) fn sessions_root(&self) -> Option<PathBuf> {
         let tree_root = self.files.tree.as_ref()?.root();
         if self.machine.is_some() {
@@ -1037,40 +921,27 @@ impl Workspace {
         }
     }
 
-    /// The edge of a panel is being taken along: the one at the left is as wide as it is from the sidebar (or the window's
-    /// edge) to the pointer, the one at the right as it is from the pointer to the window's right edge, and the files and the changes where they stand at the left of the
-    /// panes (the list is at the right) as they are from where they begin to the pointer. Letting go ends it.
+    /// The edge of the panel is being taken along: the panel at the right is as wide as it is from the pointer to the window's right edge, and where it stands at the left of the panes (the list is at the
+    /// right) as it is from where it begins to the pointer. Letting go ends it.
     pub(super) fn drag_docks(&mut self, event: &MouseMoveEvent, window_width: f32, cx: &mut Context<Self>) {
-        let side = if self.files.sessions.resizing {
-            Side::Left
-        } else if self.files.resizing {
-            Side::Right
-        } else {
+        if !self.files.resizing {
             return;
-        };
+        }
         if event.pressed_button != Some(MouseButton::Left) {
-            self.files.sessions.resizing = false;
             self.files.resizing = false;
             self.touch(cx);
             cx.notify();
             return;
         }
-        // The sidebar, when there is one, is what the panel beside it is measured from: at the left, the sessions' panel is measured from its edge, and at
-        // the right (`tabs_side`) the files' panel is, so the list stands between the panel and the window's edge.
+        // The sidebar, when there is one at the right (`tabs_side`), is what the panel is measured from, so the list stands between the panel and the window's edge.
         let edges = self.list_edges(window_width);
         let avail = window_width - edges.list();
-        let (sessions, files) = self.docks(window_width);
         let margins = self.margins(window_width);
         let least = self.panes_least(window_width, avail, margins);
         let pointer = crate::scale::design(f32::from(event.position.x));
-        match side {
-            Side::Left => self.files.sessions.width = Some(dragged_width_with(pointer - edges.left - margins.left, avail, margins, files, Side::Left, least)),
-            // The pointer is the panel's left side where it stands at the right, and its right side where it stands at the left of the panes (the list is at the right, `tabs_side::files_width_at`).
-            Side::Right => {
-                let wanted = tabs_side::files_width_at(self.files_edge(window_width), pointer, window_width, edges, margins, sessions);
-                self.files.width = Some(dragged_width_with(wanted, avail, margins, sessions, Side::Right, least))
-            }
-        }
+        // The pointer is the panel's left side where it stands at the right, and its right side where it stands at the left of the panes (the list is at the right, `tabs_side::files_width_at`).
+        let wanted = tabs_side::files_width_at(self.files_edge(window_width), pointer, window_width, edges, margins);
+        self.files.width = Some(dragged_width_with(wanted, avail, margins, least));
         cx.notify();
     }
 
@@ -1445,48 +1316,63 @@ impl Workspace {
 mod tests {
     use super::*;
 
-    /// What the panels, the panes and the gaps between them share in a window that has `avail` of width less its sidebar.
+    /// What the panel, the panes and the gaps between them share in a window that has `avail` of width less its sidebar.
     fn room(avail: f32) -> f32 {
         avail - 2.0 * INSET
     }
 
     #[test]
-    fn the_panes_are_given_what_is_left_and_nothing_that_is_closed_takes_room() {
+    fn the_panes_are_given_what_is_left_and_a_panel_that_is_closed_takes_no_room() {
         // Nothing open: the panes have it all.
-        assert_eq!(fit_docks(1320.0, None, None), (0.0, 0.0));
-        // One open, or both, in a window that has room for them and the panes: as wide as they were wanted.
-        assert_eq!(fit_docks(1320.0, Some(244.0), None), (244.0, 0.0));
-        assert_eq!(fit_docks(1320.0, None, Some(300.0)), (0.0, 300.0));
-        assert_eq!(fit_docks(1320.0, Some(244.0), Some(300.0)), (244.0, 300.0));
+        assert_eq!(fit_docks(1320.0, None), 0.0);
+        // Open, in a window that has room for it and the panes: as wide as it was wanted.
+        assert_eq!(fit_docks(1320.0, Some(300.0)), 300.0);
         // The panes are left exactly their least when it is just enough.
-        let just = PANES_LEAST + 2.0 * INSET + 2.0 * (244.0 + GAP);
-        assert_eq!(fit_docks(just, Some(244.0), Some(244.0)), (244.0, 244.0));
+        let just = PANES_LEAST + 2.0 * INSET + 244.0 + GAP;
+        assert_eq!(fit_docks(just, Some(244.0)), 244.0);
+    }
+
+    /// His A1089a (the sessions are the list's last group in every layout, and no panel stands at the left of the panes): the widths that the panes are left in three windows (900, 1280
+    /// and 1600 wide), laid as every window is (`Margins::of(true, ..)`: the gutter of 8 at a side with no list, none at the list's, 8 between), with the list of the
+    /// tabs at the left (240 wide) and with the tabs along the top, and the panel at the right shut, open as it begins (Files and Changes are the one panel, `FILES_WIDTH` wide) and as
+    /// narrow as its switch of the Changes lets it be. With the panel at the left the same windows left the panes 244 + 8 less whenever the sessions were open, in the strip too: this is the
+    /// room that a person gets back.
+    #[test]
+    fn the_panes_have_these_widths_in_three_windows_with_the_list_and_with_the_strip_and_the_panel_at_the_right_shut_or_open() {
+        use crate::sidebar::Edges;
+        // (the window, the panes beside the list with the panel shut, open as it begins, as narrow as it goes; the same with the tabs along the top)
+        let table: [(f32, [f32; 3], [f32; 3]); 3] = [
+            (900.0, [652.0, 364.0, 404.0], [884.0, 596.0, 636.0]),
+            (1280.0, [1032.0, 744.0, 784.0], [1264.0, 976.0, 1016.0]),
+            (1600.0, [1352.0, 1064.0, 1104.0], [1584.0, 1296.0, 1336.0]),
+        ];
+        for (window, with_list, with_strip) in table {
+            for (at, edges, row) in [("the list", Edges { left: crate::sidebar::WIDTH, right: 0.0 }, with_list), ("the strip", Edges { left: 0.0, right: 0.0 }, with_strip)] {
+                let (avail, margins) = (window - edges.list(), Margins::of(true, edges));
+                for (state, files, want) in [("shut", None, row[0]), ("open", Some(FILES_WIDTH), row[1]), ("at its least", Some(CHANGES_LEAST), row[2])] {
+                    let dock = fit_docks_with(avail, margins, files);
+                    let panes = avail - margins.across() - if dock > 0.0 { dock + margins.between } else { 0.0 };
+                    assert!((panes - want).abs() < 0.01, "{window} wide, {at}, the panel {state}: the panes have {panes}, not {want}");
+                }
+            }
+        }
     }
 
     #[test]
-    fn a_window_too_narrow_for_the_panes_puts_the_right_panel_away_first_and_then_the_left() {
-        // Both are open and the panes would have less than their least, by less than the right panel can give (it begins 4 points wider
-        // than the switch of the Changes needs): the right panel is made narrower, so that the panes have what they need and nothing
-        // more is taken from the left.
-        let a_little_short = PANES_LEAST + 2.0 * INSET + 2.0 * (244.0 + GAP) - 3.0;
-        let (left, right) = fit_docks(a_little_short, Some(244.0), Some(244.0));
-        assert_eq!(left, 244.0);
-        assert!((right - 241.0).abs() < 0.01, "{right}");
-        let panes = room(a_little_short) - (left + GAP) - (right + GAP);
+    fn a_window_too_narrow_for_the_panes_makes_the_panel_narrower_and_then_puts_it_away() {
+        // The panes would have less than their least, by less than the panel can give (it begins 40 points wider than the switch of the Changes needs): the panel is made narrower, so that
+        // the panes have what they need.
+        let a_little_short = PANES_LEAST + 2.0 * INSET + FILES_WIDTH + GAP - 3.0;
+        let right = fit_docks(a_little_short, Some(FILES_WIDTH));
+        assert!((right - (FILES_WIDTH - 3.0)).abs() < 0.01, "{right}");
+        let panes = room(a_little_short) - (right + GAP);
         assert!((panes - PANES_LEAST).abs() < 0.01, "{panes}");
-        // Short by more than it can give: the right panel is closed, whole, before the left is touched.
-        let short = PANES_LEAST + 2.0 * INSET + 244.0 + GAP + CHANGES_LEAST - 1.0;
-        assert_eq!(fit_docks(short, Some(244.0), Some(244.0)), (244.0, 0.0));
-        // The left gives way next: narrower as far as its least, and then it goes as well.
-        let tight = PANES_LEAST + 2.0 * INSET + GAP + 200.0;
-        assert_eq!(fit_docks(tight, Some(244.0), Some(244.0)), (200.0, 0.0));
-        let none = PANES_LEAST + 2.0 * INSET + GAP + FILES_LEAST - 1.0;
-        assert_eq!(fit_docks(none, Some(244.0), Some(244.0)), (0.0, 0.0));
-        assert_eq!(fit_docks(none, Some(244.0), None), (0.0, 0.0));
-        assert_eq!(fit_docks(none, None, Some(244.0)), (0.0, 0.0));
+        // Short by more than it can give: it is put away, whole.
+        let short = PANES_LEAST + 2.0 * INSET + GAP + CHANGES_LEAST - 1.0;
+        assert_eq!(fit_docks(short, Some(FILES_WIDTH)), 0.0);
         // A window with no room for the panes at all has no panel; it never goes below nothing.
-        assert_eq!(fit_docks(0.0, Some(244.0), Some(244.0)), (0.0, 0.0));
-        assert_eq!(fit_docks(f32::EPSILON, Some(FILES_LEAST), Some(FILES_LEAST)), (0.0, 0.0));
+        assert_eq!(fit_docks(0.0, Some(244.0)), 0.0);
+        assert_eq!(fit_docks(f32::EPSILON, Some(CHANGES_LEAST)), 0.0);
     }
 
     #[test]
@@ -1494,7 +1380,7 @@ mod tests {
         // (the column, the files) as they are drawn in a window this wide with the tabs in the column and the files open.
         let drawn_at = |window: f32| {
             let column = crate::sidebar::width(window, true, None);
-            (column, fit_docks(window - column, None, Some(FILES_WIDTH)).1)
+            (column, fit_docks(window - column, Some(FILES_WIDTH)))
         };
         // 900 points: the column is drawn, the files keep their width and the panes have more than their least.
         let (column, files) = drawn_at(900.0);
@@ -1520,132 +1406,100 @@ mod tests {
     }
 
     #[test]
-    fn the_panels_never_leave_the_panes_less_than_their_least_whatever_is_wanted() {
+    fn the_panel_never_leaves_the_panes_less_than_their_least_whatever_is_wanted() {
         for avail in (400..1600).step_by(7) {
-            for (left, right) in [(None, None), (Some(244.0), None), (None, Some(244.0)), (Some(244.0), Some(244.0)), (Some(500.0), Some(500.0)), (Some(180.0), Some(380.0))] {
-                let (l, r) = fit_docks(avail as f32, left, right);
-                // What is drawn is drawn at least as wide as the least of its side, and no wider than it was wanted.
-                for (drawn, wanted, side) in [(l, left, Side::Left), (r, right, Side::Right)] {
-                    assert!(drawn == 0.0 || (drawn >= side.least() - 0.01 && drawn <= wanted.unwrap_or(0.0) + 0.01), "{avail}: {l} {r}");
-                }
-                let panes = room(avail as f32) - if l > 0.0 { l + GAP } else { 0.0 } - if r > 0.0 { r + GAP } else { 0.0 };
-                assert!(panes >= PANES_LEAST - 0.01 || (l == 0.0 && r == 0.0), "{avail}: {l} {r} leave {panes}");
+            for wanted in [None, Some(244.0), Some(500.0), Some(CHANGES_LEAST), Some(380.0)] {
+                let drawn = fit_docks(avail as f32, wanted);
+                // What is drawn is drawn at least as wide as its least, and no wider than it was wanted.
+                assert!(drawn == 0.0 || (drawn >= CHANGES_LEAST - 0.01 && drawn <= wanted.unwrap_or(0.0) + 0.01), "{avail}: {drawn}");
+                let panes = room(avail as f32) - if drawn > 0.0 { drawn + GAP } else { 0.0 };
+                assert!(panes >= PANES_LEAST - 0.01 || drawn == 0.0, "{avail}: {drawn} leaves {panes}");
                 // A panel that is not open is never drawn.
-                assert!(left.is_some() || l == 0.0);
-                assert!(right.is_some() || r == 0.0);
+                assert!(wanted.is_some() || drawn == 0.0);
             }
         }
     }
 
     #[test]
-    fn a_panel_is_wanted_as_wide_as_it_was_made_and_never_beyond_its_least_and_half_of_the_window() {
-        for side in [Side::Left, Side::Right] {
-            assert_eq!(wanted_width(None, FILES_WIDTH, 1320.0, side), FILES_WIDTH);
-            assert_eq!(wanted_width(Some(300.0), FILES_WIDTH, 1320.0, side), 300.0);
-            assert_eq!(wanted_width(Some(10.0), FILES_WIDTH, 1320.0, side), side.least());
-            assert_eq!(wanted_width(Some(2000.0), FILES_WIDTH, 1320.0, side), 660.0);
-            // A window so small that half of it is under the least: the least.
-            assert_eq!(wanted_width(Some(300.0), FILES_WIDTH, 200.0, side), side.least());
-        }
+    fn the_panel_is_wanted_as_wide_as_it_was_made_and_never_beyond_its_least_and_half_of_the_window() {
+        assert_eq!(wanted_width(None, FILES_WIDTH, 1320.0), FILES_WIDTH);
+        assert_eq!(wanted_width(Some(300.0), FILES_WIDTH, 1320.0), 300.0);
+        assert_eq!(wanted_width(Some(10.0), FILES_WIDTH, 1320.0), CHANGES_LEAST);
+        assert_eq!(wanted_width(Some(2000.0), FILES_WIDTH, 1320.0), 660.0);
+        // A window so small that half of it is under the least: the least.
+        assert_eq!(wanted_width(Some(300.0), FILES_WIDTH, 200.0), CHANGES_LEAST);
     }
 
     #[test]
-    fn a_panel_that_is_dragged_leaves_the_panes_their_least_and_the_other_panel_what_it_has() {
-        for side in [Side::Left, Side::Right] {
-            // Plenty of room, nothing on the other side: as far as the pointer, and not beyond half the window.
-            assert_eq!(dragged_width(300.0, 1320.0, 0.0, side), 300.0);
-            assert_eq!(dragged_width(900.0, 1320.0, 0.0, side), 660.0);
-            assert_eq!(dragged_width(5.0, 1320.0, 0.0, side), side.least());
-            // With the other panel drawn, the panes keep their least between the two.
-            let most = 1000.0 - 2.0 * INSET - PANES_LEAST - GAP - (244.0 + GAP);
-            assert_eq!(dragged_width(900.0, 1000.0, 244.0, side), most);
-            // In a window that has no room for it, it is the least that the person gets, and never a panic.
-            assert_eq!(dragged_width(900.0, 300.0, 244.0, side), side.least());
-        }
+    fn the_panel_that_is_dragged_leaves_the_panes_their_least() {
+        // Plenty of room: as far as the pointer, and not beyond half the window.
+        assert_eq!(dragged_width(300.0, 1320.0), 300.0);
+        assert_eq!(dragged_width(900.0, 1320.0), 660.0);
+        assert_eq!(dragged_width(5.0, 1320.0), CHANGES_LEAST);
+        // In a window where the panes' least is what limits it (half of 600 is more than what is left), the panes keep their least.
+        assert_eq!(dragged_width(900.0, 600.0), 600.0 - 2.0 * INSET - PANES_LEAST - GAP);
+        // In a window that has no room for it, it is the least that the person gets, and never a panic.
+        assert_eq!(dragged_width(900.0, 300.0), CHANGES_LEAST);
     }
 
     #[test]
-    fn the_panel_at_the_right_is_never_narrower_than_its_changes_switch_and_the_one_at_the_left_still_goes_narrower() {
+    fn the_panel_is_never_narrower_than_its_changes_switch() {
         // At 180 the last word of the switch of the Changes was drawn outside the window. The panel as it begins is wide enough for it,
-        // so it still begins as it did; a width kept from an older layout or dragged is taken up to the least of its side.
+        // so it still begins as it did; a width kept from an older layout or dragged is taken up to its least.
         const { assert!(CHANGES_LEAST <= FILES_WIDTH && CHANGES_LEAST > FILES_LEAST) };
-        assert_eq!(wanted_width(None, FILES_WIDTH, 1320.0, Side::Right), FILES_WIDTH);
-        assert_eq!(wanted_width(Some(FILES_LEAST), FILES_WIDTH, 1320.0, Side::Right), CHANGES_LEAST);
-        assert_eq!(wanted_width(Some(FILES_LEAST), FILES_WIDTH, 1320.0, Side::Left), FILES_LEAST);
-        assert_eq!(dragged_width(FILES_LEAST, 1320.0, 0.0, Side::Right), CHANGES_LEAST);
-        assert_eq!(dragged_width(FILES_LEAST, 1320.0, 0.0, Side::Left), FILES_LEAST);
-        assert_eq!((Side::Left.least(), Side::Right.least()), (FILES_LEAST, CHANGES_LEAST));
+        assert_eq!(wanted_width(None, FILES_WIDTH, 1320.0), FILES_WIDTH);
+        assert_eq!(wanted_width(Some(FILES_LEAST), FILES_WIDTH, 1320.0), CHANGES_LEAST);
+        assert_eq!(dragged_width(FILES_LEAST, 1320.0), CHANGES_LEAST);
     }
 
     #[test]
-    fn the_right_panel_is_taken_away_before_it_is_made_narrower_than_its_changes_switch() {
-        // Only the panel at the right is open, and the window is `short` of points short of the room that it and the panes ask for.
+    fn the_panel_is_taken_away_before_it_is_made_narrower_than_its_changes_switch() {
+        // The window is `short` of points short of the room that the panel and the panes ask for.
         let window = |short: f32| PANES_LEAST + 2.0 * INSET + FILES_WIDTH + GAP - short;
         let can_give = FILES_WIDTH - CHANGES_LEAST;
         for short in [0.0, 1.0, can_give] {
-            let right = fit_docks(window(short), None, Some(FILES_WIDTH)).1;
+            let right = fit_docks(window(short), Some(FILES_WIDTH));
             assert!((right - (FILES_WIDTH - short)).abs() < 0.01 && right >= CHANGES_LEAST - 0.01, "short by {short}: {right}");
         }
         for short in [can_give + 0.5, can_give + 10.0, can_give + 64.0] {
-            let right = fit_docks(window(short), None, Some(FILES_WIDTH)).1;
+            let right = fit_docks(window(short), Some(FILES_WIDTH));
             assert_eq!(right, 0.0, "short by {short}: it goes, it is not drawn {} wide", FILES_WIDTH - short);
         }
-        // With the panel at the left open too, the right one still goes first and the left is not touched.
-        let both = |short: f32| PANES_LEAST + 2.0 * INSET + 2.0 * (SESSIONS_WIDTH + GAP) - short;
-        assert_eq!(fit_docks(both(can_give + 10.0), Some(SESSIONS_WIDTH), Some(FILES_WIDTH)), (SESSIONS_WIDTH, 0.0));
     }
 
-    /// A first head that is at the window's corner needs more of the panes than their least (`Least::at_the_corner`), and what it needs comes off the panel at the right, as the least of the
-    /// panes always did: the panel is made narrower by what the head is short of, as far as its switch, and then it goes. With the panel of the sessions drawn the first card is that panel, and the
-    /// panes are left what they always were.
+    /// A first head that is at the window's corner needs more of the panes than their least (`panes_least`), and what it needs comes off the panel, as the least of the panes always did: the
+    /// panel is made narrower by what the head is short of, as far as its switch, and then it goes.
     #[test]
-    fn a_first_head_that_needs_more_than_the_least_panes_takes_the_room_from_the_panel_at_the_right_and_not_from_the_sessions() {
+    fn a_first_head_that_needs_more_than_the_least_panes_takes_the_room_from_the_panel() {
         use super::super::one_surface::GROUND;
         let at_the_corner = PANES_LEAST + 200.0;
-        let least = Least { with_sessions: PANES_LEAST, at_the_corner };
         let panes_of = |avail: f32, files: f32| avail - GROUND.across() - (files + GROUND.between);
         // The room is just enough: Files is as wide as it was wanted, and a point short of it Files is a point narrower, the panes still what the head needs.
         let just = at_the_corner + GROUND.across() + FILES_WIDTH + GROUND.between;
-        assert_eq!(fit_docks_for(just, GROUND, None, Some(FILES_WIDTH), least), (0.0, FILES_WIDTH));
-        let (_, files) = fit_docks_for(just - 1.0, GROUND, None, Some(FILES_WIDTH), least);
+        assert_eq!(fit_docks_for(just, GROUND, Some(FILES_WIDTH), at_the_corner), FILES_WIDTH);
+        let files = fit_docks_for(just - 1.0, GROUND, Some(FILES_WIDTH), at_the_corner);
         assert!((files - (FILES_WIDTH - 1.0)).abs() < 0.01, "{files}");
         assert!((panes_of(just - 1.0, files) - at_the_corner).abs() < 0.01);
         // As narrow as its switch lets it be, and then it goes whole.
         let can_give = FILES_WIDTH - CHANGES_LEAST;
-        let (_, files) = fit_docks_for(just - can_give, GROUND, None, Some(FILES_WIDTH), least);
+        let files = fit_docks_for(just - can_give, GROUND, Some(FILES_WIDTH), at_the_corner);
         assert!((files - CHANGES_LEAST).abs() < 0.01, "{files}");
-        assert_eq!(fit_docks_for(just - can_give - 0.5, GROUND, None, Some(FILES_WIDTH), least), (0.0, 0.0));
-        // The sessions drawn: the first card is theirs, so the same windows give the same panels as with the plain least, whatever the head at the corner asks.
-        for avail in [just + 100.0, just, just - 40.0, just - 120.0, just - 240.0] {
-            assert_eq!(
-                fit_docks_for(avail, GROUND, Some(SESSIONS_WIDTH), Some(FILES_WIDTH), least),
-                fit_docks_for(avail, GROUND, Some(SESSIONS_WIDTH), Some(FILES_WIDTH), Least::PLAIN),
-                "{avail}: with the sessions drawn the first head is not at the corner",
-            );
-            assert_eq!(fit_docks_for(avail, GROUND, Some(SESSIONS_WIDTH), None, least), fit_docks_for(avail, GROUND, Some(SESSIONS_WIDTH), None, Least::PLAIN), "{avail}: the sessions alone");
-        }
+        assert_eq!(fit_docks_for(just - can_give - 0.5, GROUND, Some(FILES_WIDTH), at_the_corner), 0.0);
         // Nothing open takes nothing, whatever the head asks.
-        assert_eq!(fit_docks_for(just - 300.0, GROUND, None, None, least), (0.0, 0.0));
-        assert_eq!(Least::PLAIN, Least { with_sessions: PANES_LEAST, at_the_corner: PANES_LEAST });
+        assert_eq!(fit_docks_for(just - 300.0, GROUND, None, at_the_corner), 0.0);
     }
 
     #[test]
-    fn a_panel_that_is_dragged_leaves_the_first_head_what_it_needs_while_the_sessions_are_not_drawn() {
+    fn a_panel_that_is_dragged_leaves_the_first_head_what_it_needs() {
         use super::super::one_surface::GROUND;
-        let least = Least { with_sessions: PANES_LEAST, at_the_corner: PANES_LEAST + 200.0 };
+        let at_the_corner = PANES_LEAST + 200.0;
         let avail = 1000.0;
-        // Files dragged wide with no sessions drawn: the panes keep what the head at the corner needs.
-        let most = avail - GROUND.across() - least.at_the_corner - GROUND.between;
+        // Files dragged wide: the panes keep what the head at the corner needs.
+        let most = avail - GROUND.across() - at_the_corner - GROUND.between;
         assert!(most < avail * FILES_MOST, "the room is what limits it here: {most}");
-        assert_eq!(dragged_width_with(900.0, avail, GROUND, 0.0, Side::Right, least), most);
-        // With the sessions drawn the panes are left the plain least, after the panel at the left.
-        let with = avail - GROUND.across() - PANES_LEAST - GROUND.between - (SESSIONS_WIDTH + GROUND.between);
-        assert_eq!(dragged_width_with(900.0, avail, GROUND, SESSIONS_WIDTH, Side::Right, least), with.min(avail * FILES_MOST));
-        // The panel of the sessions is the left one, drawn while it is dragged: the plain least.
-        let sessions = (avail - GROUND.across() - PANES_LEAST - GROUND.between).min(avail * FILES_MOST);
-        assert_eq!(dragged_width_with(900.0, avail, GROUND, 0.0, Side::Left, least), sessions);
+        assert_eq!(dragged_width_with(900.0, avail, GROUND, at_the_corner), most);
         // The plain least asks what it always did.
-        assert_eq!(dragged_width_with(900.0, avail, GROUND, 0.0, Side::Right, Least::PLAIN), (avail - GROUND.across() - PANES_LEAST - GROUND.between).min(avail * FILES_MOST));
+        assert_eq!(dragged_width_with(900.0, avail, GROUND, PANES_LEAST), (avail - GROUND.across() - PANES_LEAST - GROUND.between).min(avail * FILES_MOST));
     }
 
     #[test]
@@ -1660,20 +1514,38 @@ mod tests {
         };
         let read = |state: &State| {
             let (sessions, files) = docks_saved(state);
-            ((sessions.open, sessions.width), (files.open, files.width))
+            (sessions.open, (files.open, files.width))
         };
         // Nothing was shown, and nothing is.
-        assert_eq!(read(&State::default()), ((false, None), (false, None)));
+        assert_eq!(read(&State::default()), (false, (false, None)));
         // A card that showed the files or the changes is the panel at the right, with its width.
-        assert_eq!(read(&layout(true, None, None, false, None)), ((false, None), (true, None)));
-        assert_eq!(read(&layout(true, Some(300.0), Some("changes"), false, None)), ((false, None), (true, Some(300.0))));
-        // A card that showed the sessions is the panel at the left, with its width, and the right panel is shut.
-        assert_eq!(read(&layout(true, Some(300.0), Some("sessions"), false, None)), ((true, Some(300.0)), (false, None)));
+        assert_eq!(read(&layout(true, None, None, false, None)), (false, (true, None)));
+        assert_eq!(read(&layout(true, Some(300.0), Some("changes"), false, None)), (false, (true, Some(300.0))));
+        // A card that showed the sessions is the sessions now (the width it had is let go), and the right panel is shut.
+        assert_eq!(read(&layout(true, Some(300.0), Some("sessions"), false, None)), (true, (false, None)));
         // A card that was shut stays shut, whatever view it had.
-        assert_eq!(read(&layout(false, Some(300.0), Some("sessions"), false, None)), ((false, Some(300.0)), (false, None)));
-        // A layout of now: each panel has its own, and neither moves the other.
-        assert_eq!(read(&layout(true, Some(260.0), Some("changes"), true, Some(300.0))), ((true, Some(300.0)), (true, Some(260.0))));
-        assert_eq!(read(&layout(false, None, None, true, None)), ((true, None), (false, None)));
+        assert_eq!(read(&layout(false, Some(300.0), Some("sessions"), false, None)), (false, (false, None)));
+        // A layout of now: each has its own, and neither moves the other.
+        assert_eq!(read(&layout(true, Some(260.0), Some("changes"), true, None)), (true, (true, Some(260.0))));
+        assert_eq!(read(&layout(false, None, None, true, None)), (true, (false, None)));
+    }
+
+    /// His A1089a: the sessions had a panel of their own with a width, and a layout that still says `sessions_width` is read without a word and the width changes nothing: the panel at the
+    /// right is what it would be without it, and the sessions are open or shut as the layout said.
+    #[test]
+    fn the_width_of_the_old_sessions_panel_is_read_and_let_go() {
+        let read = |state: &State| {
+            let (sessions, files) = docks_saved(state);
+            (sessions.open, (files.open, files.width))
+        };
+        for (sessions, files) in [(false, false), (true, false), (false, true), (true, true)] {
+            let plain = State { sessions, files, files_width: Some(320.0), ..State::default() };
+            let old = State { sessions_width: Some(300.0), ..plain.clone() };
+            assert_eq!(read(&old), read(&plain), "sessions {sessions}, files {files}");
+        }
+        let text = r#"{"server_id":7,"active":0,"tabs":[],"sessions":true,"sessions_width":290.0,"files":true,"files_width":333.0}"#;
+        let state: State = serde_json::from_str(text).expect("a layout with the old width is read");
+        assert_eq!(read(&state), (true, (true, Some(333.0))));
     }
 
     #[test]
@@ -1682,10 +1554,10 @@ mod tests {
         // `Earlier`), so a layout that still says them is read and the panels are what they would be without them.
         let read = |state: &State| {
             let (sessions, files) = docks_saved(state);
-            ((sessions.open, sessions.width), (files.open, files.width))
+            (sessions.open, (files.open, files.width))
         };
         for (sessions, files) in [(false, false), (true, false), (false, true), (true, true)] {
-            let plain = State { sessions, files, sessions_width: Some(300.0), files_width: Some(320.0), ..State::default() };
+            let plain = State { sessions, files, files_width: Some(320.0), ..State::default() };
             let old = State { sessions_folded: true, sidebar_split: Some(0.4), ..plain.clone() };
             assert_eq!(read(&old), read(&plain), "sessions {sessions}, files {files}");
         }

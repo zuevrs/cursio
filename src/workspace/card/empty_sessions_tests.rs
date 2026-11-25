@@ -11,7 +11,7 @@ fn read(ws: &mut Workspace, list: Vec<sessions::Past>) {
     let root = PathBuf::from("/tmp/sessions-panel-headings");
     ws.found.clear();
     ws.files.tree = Some(files::Tree::far(root.clone()));
-    ws.files.sessions.open = true;
+    ws.ask_for_the_sessions();
     ws.files.card.set_test_earlier(root, list);
 }
 

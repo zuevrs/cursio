@@ -26,14 +26,12 @@ fn toggle(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, workspace:
 #[derive(Debug, PartialEq)]
 struct Room {
     list: f32,
-    sessions: f32,
     files: f32,
     one_row: bool,
 }
 
 fn room_of(ws: &Workspace, width: f32) -> Room {
-    let (sessions, files) = ws.docks(width);
-    Room { list: ws.side_width(width), sessions, files, one_row: ws.one_row(width) }
+    Room { list: ws.side_width(width), files: ws.files_dock(width), one_row: ws.one_row(width) }
 }
 
 /// The keyboard is in pane `id`, as it is in use, so that a key goes by the pane's path to the window's keys.
@@ -81,7 +79,7 @@ fn zen_puts_away_the_list_and_the_panels_and_brings_them_back_as_they_were(cx: &
     assert!(before.list > 0.0 && before.files > 0.0, "the list and the Files panel have room before Zen: {before:?}");
     toggle(cx, handle, &workspace);
     let inside = room(cx);
-    assert_eq!((inside.list, inside.sessions, inside.files), (0.0, 0.0, 0.0), "Zen leaves none of them any room");
+    assert_eq!((inside.list, inside.files), (0.0, 0.0), "Zen leaves none of them any room");
     #[cfg(not(windows))]
     assert!(inside.one_row, "a window of a Mac is drawn in one row in Zen, so the bar is not drawn");
     toggle(cx, handle, &workspace);

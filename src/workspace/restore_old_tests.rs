@@ -8,25 +8,25 @@ use super::popover_kit::window;
 use super::*;
 use gpui_kit::TestAppContext;
 
-/// What `docks_saved` makes of each layout of the last weeks: `((the left panel is open, its width), (the right panel is open, its
-/// width))`, as the person had left them. Layouts that say nothing of the panels have both shut.
+/// What `docks_saved` makes of each layout of the last weeks: `(the sessions are open, (the panel at the right is open, its width))`, as the person had left them. Layouts that say
+/// nothing of the panels have both shut. The width that the panel at the left had is read and let go (his A1089a: the panel is a group of the list now), so it is not asked.
 #[test]
 fn the_panels_of_every_older_layout_open_as_they_were_left() {
     for (commit, text) in crate::config::restore_state_tests::HISTORY {
         let state: State = serde_json::from_str(text).unwrap_or_else(|error| panic!("{commit}: {error}"));
         let (sessions, files) = files_panel::docks_saved(&state);
-        let said = ((sessions.open, sessions.width), (files.open, files.width));
+        let said = (sessions.open, (files.open, files.width));
         let left = match *commit {
             // One card with three views: the files at the right.
-            "f67faee5" => ((false, None), (true, Some(340.0))),
-            "c3e730be" => ((false, None), (true, Some(300.0))),
-            // The same card, which showed the sessions: that is the panel at the left now, with the width the card had.
-            "9019b275" => ((true, Some(320.0)), (false, None)),
+            "f67faee5" => (false, (true, Some(340.0))),
+            "c3e730be" => (false, (true, Some(300.0))),
+            // The same card, which showed the sessions: they are open now (a group of the list), and the width the card had is let go.
+            "9019b275" => (true, (false, None)),
             // The sessions got their own panel, the files and the changes kept theirs.
-            "8b049152" => ((true, Some(280.0)), (true, Some(320.0))),
-            "21e5b05d" => ((true, Some(300.0)), (true, None)),
-            "ae3cb676" => ((true, Some(300.0)), (true, Some(380.0))),
-            _ => ((false, None), (false, None)),
+            "8b049152" => (true, (true, Some(320.0))),
+            "21e5b05d" => (true, (true, None)),
+            "ae3cb676" => (true, (true, Some(380.0))),
+            _ => (false, (false, None)),
         };
         assert_eq!(said, left, "{commit}");
     }

@@ -276,24 +276,6 @@ pub(super) fn scroll_to_show(scroll_top: f32, viewport: f32, top: f32, height: f
     }
 }
 
-impl Card {
-    /// How far down the list the section of the earlier sessions begins, in design points, with `before` children of the list over it. It
-    /// is where the layout of the last frame put the child that stands at `before` (the first of the section, or what stood there), and it
-    /// is believed only while the same number of children stood over it then (`sessions_before`). None when it cannot be said yet.
-    pub(super) fn section_above(&self, before: usize) -> Option<f32> {
-        let last = self.sessions_before.replace(Some(before));
-        if before == 0 {
-            return Some(0.0);
-        }
-        if last != Some(before) {
-            return None;
-        }
-        let list = &self.scroll_sessions;
-        let child = list.bounds_for_item(before)?;
-        Some(crate::scale::design(f32::from(child.top() - list.bounds().top())).max(0.0))
-    }
-}
-
 /// The agents that have a row, for the chips: what each is told by, what the chip says, and how many rows it has.
 pub(super) fn agents_of(items: &[Item]) -> Vec<(String, String, usize)> {
     let mut by: std::collections::BTreeMap<String, (String, usize)> = std::collections::BTreeMap::new();
@@ -965,7 +947,7 @@ impl Workspace {
 
     /// The place the filter is typed in, made when there is none: `session_tend` makes it at the first frame the sessions are open, and a key that opens the group and
     /// puts the keyboard in it (`focus_sessions_panel`) makes it first, so that there is a field to give the keyboard to.
-    fn ensure_session_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::workspace) fn ensure_session_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.files.card.filter.is_some() {
             return;
         }
@@ -975,8 +957,8 @@ impl Workspace {
         self.files.card.filter = Some(field);
     }
 
-    /// The keyboard goes to the filter (the command Sessions does it in the open group of the list of tabs).
-    pub(super) fn session_filter_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// The keyboard goes to the filter (the command Sessions does it, wherever the window keeps the sessions).
+    pub(in crate::workspace) fn session_filter_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(field) = self.files.card.filter.clone() {
             let focus = field.read(cx).focus.clone();
             window.focus(&focus, cx);
@@ -1062,12 +1044,18 @@ impl Workspace {
                             if matches!(event.keystroke.key.as_str(), "escape" | "enter") {
                                 cx.stop_propagation();
                                 if event.keystroke.key != "escape" {
-                                    this.focus_current(window, cx);
-                                } else if this.files.card.in_list.get() {
+                                    // In the card of the strip Return goes on to the rows that the words let through; in the list it gives the keyboard back to the pane.
+                                    if this.sessions_card_open() {
+                                        this.enter_earlier_body(window, cx);
+                                    } else {
+                                        this.focus_current(window, cx);
+                                    }
+                                } else if this.sessions_card_open() {
+                                    // The card has no word to give the keyboard to: Escape shuts it, and what was typed stays for the next time.
+                                    this.hide_sessions(window, cx);
+                                } else {
                                     // In the list of tabs the first Escape gives the keyboard back to the list, and what was typed stays.
                                     this.session_filter_to_list(window, cx);
-                                } else {
-                                    this.session_filter_clear(window, cx);
                                 }
                             }
                         }))
@@ -2076,19 +2064,13 @@ impl Workspace {
         self.earlier_layout(&cached).rows.iter().filter_map(|&at| Some((items.get(at)?.clone(), rows.get(at)?.clone()))).collect()
     }
 
-    /// Opens the Sessions panel if closed and puts keyboard focus on its session list, selecting the active pane's running row or the current pick. Where the sessions are
-    /// the open group `Earlier` of the list of tabs (`design61_sessions_one_column`, s3) the command opens the group, scrolls the list to it and puts the keyboard in the
-    /// FILTER, the first thing of the body: the rows are walked from the word `Earlier` with Down (`enter_earlier_body`), as before.
+    /// Opens the sessions where this window keeps them (`show_sessions`: the group `Earlier` of the list of tabs, the same list as the drawer where it is put away or hides, the card of
+    /// the strip where the tabs are along the top) and puts the keyboard in the FILTER, the first thing of the body (`design61_sessions_one_column`, s3): the rows are walked from the
+    /// word `Earlier` with Down (`enter_earlier_body`), or from the filter with Return in the card. This is the command `Sessions`, ⌥⌘S and the chip's line `Earlier sessions…`.
     pub(in crate::workspace) fn focus_sessions_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.card_open(super::View::Sessions, window, cx);
-        // Where the sessions are the open group of the list of tabs, the list is scrolled to them once (`ask_to_see_the_sessions`).
-        self.ask_to_see_the_sessions(window);
-        if self.sessions_in_list(f32::from(crate::scale::viewport(window).width)) {
-            self.ensure_session_filter(window, cx);
-            self.session_filter_focus(window, cx);
-            return;
-        }
-        self.focus_session_rows(window, cx);
+        self.show_sessions(window, cx);
+        self.ensure_session_filter(window, cx);
+        self.session_filter_focus(window, cx);
     }
 
     /// The keyboard goes to the rows of the Sessions list (the panel's, or the open group's body in the list of tabs), on the active pane's running row or the current pick.
@@ -2136,9 +2118,13 @@ impl Workspace {
         }
         if key == "escape" {
             cx.stop_propagation();
-            // The first Escape lets the rows that were chosen go (`session_select`), and the next one gives the keyboard back to the pane.
+            // The first Escape lets the rows that were chosen go (`session_select`), and the next one gives the keyboard back to the pane (and shuts the card of the strip).
             if !self.rows_let_go(cx) {
-                self.focus_current(window, cx);
+                if self.sessions_card_open() {
+                    self.hide_sessions(window, cx);
+                } else {
+                    self.focus_current(window, cx);
+                }
             }
             return;
         }
@@ -3033,10 +3019,11 @@ mod running_group_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "list_earlier_tests.rs"]
 mod list_earlier_tests;
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "sessions_card_tests.rs"]
+mod sessions_card_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
-#[path = "session_cover_tests.rs"]
-mod session_cover_tests;
 
 // The list follows the person: the agent in front is marked and brought into view, and the ring is never walked out of the list.
 #[cfg(all(test, feature = "offscreen"))]
@@ -3084,8 +3071,6 @@ mod session_drop_tests;
 
 // The rows at work hold their places while the pointer is on the list, and settle when it leaves (`hold_still`, b2855).
 #[cfg(all(test, feature = "offscreen"))]
-#[path = "session_hold_tests.rs"]
-mod session_hold_tests;
 
 // Command-Z within seven seconds of a press of Archive (b3724): the key takes the archive back, newest first, and a field that has the keyboard keeps its own.
 #[cfg(all(test, feature = "offscreen"))]
@@ -3159,8 +3144,6 @@ mod session_hidden_tests;
 
 // The loading row of an agent whose list is still being read has a bar where its words stood (b3707).
 #[cfg(all(test, feature = "offscreen"))]
-#[path = "running_bar_tests.rs"]
-mod running_bar_tests;
 
 // Go to the next agent and the one before it, with a key (b3590).
 #[cfg(all(test, feature = "offscreen"))]

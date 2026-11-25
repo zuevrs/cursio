@@ -1,4 +1,5 @@
-//! Performance and virtualization tests for the Sessions panel (`session_rows.rs`).
+//! Performance and virtualization tests for the sessions' rows (`session_rows.rs`), as the card that the strip opens holds them (`sessions_door.rs`): the body of the group `Earlier`,
+//! built for the rows that the list's scroll area shows.
 
 use super::*;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
@@ -10,7 +11,7 @@ fn setup_workspace_with_300_sessions(ws: &mut Workspace) {
     let root = PathBuf::from("/tmp/perf-sessions-300");
     let tree = files::Tree::far(root.clone());
     ws.files.tree = Some(tree);
-    ws.files.sessions.open = true;
+    ws.ask_for_the_sessions();
     // All that were read are listed (b3722: `more` is how many rows were asked for, so it is as many as there are: the list of this test is longer than `READ_ALL`, which
     // is what a window reads from the disk and not what the test puts into it).
     ws.files.card.more = usize::MAX;
@@ -42,12 +43,11 @@ fn a_long_sessions_list_is_not_rebuilt_on_every_frame(cx: &mut TestAppContext) {
         ws
     });
 
-    // Draw 5 consecutive frames of the Sessions panel with 300 sessions.
-    let rect = Rect::new(0.0, 0.0, 260.0, 600.0);
+    // Draw 5 consecutive frames of the body of the sessions with 300 sessions.
     cx.update_window(handle, |_, window, cx| {
         for _ in 0..5 {
             view.update(cx, |ws, cx| {
-                let _ = ws.card_sessions(rect, window, cx);
+                let _ = ws.earlier_card_body(260.0, 600.0, window, cx);
             });
         }
     })
@@ -72,7 +72,7 @@ fn a_long_sessions_list_is_not_rebuilt_on_every_frame(cx: &mut TestAppContext) {
     let row_h = calm::session_row_height();
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |ws, _| {
-            ws.files.card.scroll_sessions.set_offset(gpui_kit::point(px(0.0), px(-(290.0 * row_h))));
+            ws.sidebar.scroll.set_offset(gpui_kit::point(px(0.0), px(-(290.0 * row_h))));
         });
         window.render_frame(cx);
     })

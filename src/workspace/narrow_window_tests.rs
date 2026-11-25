@@ -201,12 +201,12 @@ fn a_window_made_narrow_and_wide_again_keeps_the_panes_their_drafts_their_places
     // The rules did act on the way, or the run above proves nothing: the window said what it drew at each width.
     // Mended to the new fact (`build297_sessions_in_the_list`, his A857, rule 8): the Sessions panel was beside the column and gave way at 600; the Sessions are the list's last group now
     // (`in the list`), which is not a panel and has no room to want, so only the files give way while the column is on the screen, the one at the right first, and the column is
-    // told by its own width. Under 480 points there is no column, and the Sessions are the panel again with no room.
+    // told by its own width. Under 480 points there is no column and the Sessions are a card that a hand has to ask for (his A1089a): the flag is kept for the list that comes back.
     let column = |cx: &mut TestAppContext, width: f32| cx.update(|cx| ws.read(cx).side_width(width));
     assert!(!panels[0].contains("no room") && column(cx, WIDTHS[0]) > 0.0, "1280: the column and both panels are drawn: {panels:?}");
     assert!(panels[0].contains("sessions in the list"), "1280: the Sessions are in the list, no panel beside the panes: {panels:?}");
     assert!(!panels[1].contains("no room") && panels[1].contains("sessions in the list") && column(cx, WIDTHS[1]) > 0.0, "860: the column and the files fit now that no Sessions panel takes room: {panels:?}");
     assert!(panels[2].contains("sessions in the list") && panels[2].contains("files no room") && column(cx, WIDTHS[2]) > 0.0, "600: the files gave way, the Sessions are still in the list and the column stays: {panels:?}");
-    assert!(panels[3].contains("sessions no room") && panels[3].contains("files no room") && column(cx, WIDTHS[3]) == 0.0, "420: the column and both panels are gone: {panels:?}");
+    assert!(panels[3].contains("sessions closed") && panels[3].contains("files no room") && column(cx, WIDTHS[3]) == 0.0, "420: the column and the files are gone and no card was asked for: {panels:?}");
     assert_eq!(panels[4], panels[0], "1280 again: all that was put away is back");
 }

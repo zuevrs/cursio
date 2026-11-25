@@ -8687,10 +8687,12 @@ pub struct State {
     /// Whether the sidebar listed only what the agents are doing (the funnel at its foot).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub sidebar_activity: bool,
-    /// Whether the sessions of the project were shown in the panel at the left of the panes.
+    /// Whether the sessions of the project were open: the group `Earlier` of the list, which is also what its drawer and the card of the strip show (until `pack_retire_left_sessions_panel_1124`,
+    /// his A1089a, it was whether the panel at the left of the panes was shown).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub sessions: bool,
-    /// How wide that panel was made, once it was taken by its edge.
+    /// How wide the panel at the left of the panes was made, once it was taken by its edge. The panel is gone (his A1089a): a layout that has the key is read without a word, like the other keys
+    /// of things that went (`sidebar_split`, `sessions_folded`), and the width changes nothing; nothing writes it any more.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sessions_width: Option<f32>,
     /// Whether the Used block of the Subscriptions page (it stood at the foot of the Sessions panel until `build280_subscriptions_place`) was told for the last 30 days and not the last 7 (the switch in it).

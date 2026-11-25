@@ -55,14 +55,13 @@ fn the_name_in_the_menu_of_marks_is_told_when_the_scheme_changes(cx: &mut TestAp
 }
 
 #[gpui_kit::test]
-fn the_name_of_a_session_or_a_tab_in_the_card_is_told_when_the_scheme_changes(cx: &mut TestAppContext) {
+fn the_name_of_a_session_in_the_card_is_told_when_the_scheme_changes(cx: &mut TestAppContext) {
     let (_guard, handle, ws) = scene(cx);
-    let tab = cx.update(|cx| ws.read(cx).tabs[0].id);
-    // The naming is ended at a drawing when the panel of the sessions is shut, so the panel is open.
+    // The naming is ended at a drawing when the sessions are shut, so they are open (the card of the strip, asked for as a hand asks).
     cx.update_window(handle, |_, window, cx| {
         ws.update(cx, |ws, cx| {
-            ws.files.sessions.open = true;
-            ws.start_naming(NameFor::Tab(tab), "main", window, cx);
+            ws.ask_for_the_sessions();
+            ws.start_naming(NameFor::Session("claude:a-session".into()), "main", window, cx);
         })
     })
     .expect("the window is open");

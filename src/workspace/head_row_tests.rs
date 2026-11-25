@@ -259,7 +259,7 @@ fn on_windows_the_cards_lie_as_on_a_mac_and_nothing_of_a_head_or_of_the_bar_is_u
                     broken.push(format!("{what}: the bar's buttons over the heads: drawn {over}, asked {goes_over}, should be {want_over}"));
                 }
                 // One card, nothing beside it: where it stands.
-                if scene.panes == Panes::One && scene.files.is_none() && !scene.sessions {
+                if scene.panes == Panes::One && scene.files.is_none() {
                     let rect = panes[0].1;
                     let side = |list: f32| if list > 0.0 { 0.0 } else { gutter };
                     let want = (edges.left + side(edges.left), size.0 - edges.right - side(edges.right), size.1 - gutter, if want_over { gutter } else { bar });

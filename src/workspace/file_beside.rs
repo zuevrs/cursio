@@ -238,19 +238,14 @@ mod tests {
     }
 
     #[test]
-    fn the_rule_is_what_the_owners_windows_say_with_the_panels_open_and_shut() {
-        // The panes of a window are its width less the margins and the panels with their gaps (the Files panel's 280 and the Sessions panel's
-        // 244, and 8 each): the Files panel alone leaves 678 of 990 and 968 of 1280 and 1260 of 1572; both panels, 426 of 990 and 716 of 1280 and
-        // 1036 of 1600. MENDED to the new fact (`b868`: the Files panel began at 244, and was counted twice for both panels, which is what the
-        // Sessions panel began at as well; the Files panel is 280 now and each panel is counted at its own width). The rule is the same.
-        let panes = |window: f32, panels: usize| {
-            let (files, sessions) = (if panels > 0 { FILES_WIDTH + GAP } else { 0.0 }, if panels > 1 { SESSIONS_WIDTH + GAP } else { 0.0 });
-            window - 2.0 * INSET - files - sessions
-        };
-        assert!(!has_room(pane(panes(990.0, 2))) && !has_room(pane(panes(990.0, 1))), "990 with a panel open covers the panes, as it did");
-        assert!(has_room(pane(panes(990.0, 0))), "990 with the panels shut reads beside");
-        assert!(!has_room(pane(panes(1280.0, 2))) && has_room(pane(panes(1280.0, 1))) && has_room(pane(panes(1280.0, 0))));
-        assert!(has_room(pane(panes(1600.0, 2))), "1600 reads beside with both panels open");
+    fn the_rule_is_what_the_owners_windows_say_with_the_panel_open_and_shut() {
+        // The panes of a window are its width less the margins and the Files panel with its gap (280 and 8): the panel leaves 678 of 990 and 968 of 1280 and 1260 of 1572.
+        // MENDED to the new fact (his A1089a: the Sessions have no panel beside the panes, so the second panel of the old rows, 244 and 8, and the two lines that asked
+        // for it with both open are gone; the rule is the same).
+        let panes = |window: f32, panel: bool| window - 2.0 * INSET - if panel { FILES_WIDTH + GAP } else { 0.0 };
+        assert!(!has_room(pane(panes(990.0, true))), "990 with the panel open covers the panes, as it did");
+        assert!(has_room(pane(panes(990.0, false))), "990 with the panel shut reads beside");
+        assert!(has_room(pane(panes(1280.0, true))) && has_room(pane(panes(1280.0, false))));
     }
 
     #[test]

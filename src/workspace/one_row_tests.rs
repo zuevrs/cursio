@@ -343,43 +343,6 @@ fn the_bars_lines_are_lines_of_the_first_heads_menu_and_of_no_other(cx: &mut Tes
 }
 
 #[gpui_kit::test]
-fn the_sessions_panel_wears_the_corner_when_it_is_open_at_the_left_and_the_first_head_gives_it_up(cx: &mut TestAppContext) {
-    let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, None, &[100], |ws| ws.files.sessions.open = true);
-    run(cx, handle, &workspace, Command::HideTabList);
-    let seen = boxes(cx, handle);
-    let (show, plus, project, head, tile) = (seen["side-show"], seen["new-tab"], seen["sessions-project"], seen["pane-head-100"], seen["pane-head-tile-100"]);
-    assert_eq!(show[0], BAR_LEFT, "the corner is the panel's head: {show:?}");
-    // Mended to the new fact by `fix211b` and design34 (rule 8): the one row is the gutter and the head's height down from the window's top edge, not the head's height.
-    assert!(show[1] >= GUTTER && show[1] + show[3] <= GUTTER + crate::design::pane_head().height + 1.0, "in the one row: {show:?}");
-    // Mended again by `build311_horizontal_project_chip` (his A914c, rule 8): the new tab's plus stands where the Sessions button did.
-    assert!(show[0] + show[2] <= plus[0] && plus[0] + plus[2] <= project[0], "the way back, the new tab's plus, then the project of the panel: {show:?} {plus:?} {project:?}");
-    assert!(head[0] > show[0] + show[2] && tile[0] - head[0] == crate::design::pane_head().left, "the pane's head is beside the panel and has only its own padding: {head:?} {tile:?}");
-    assert_eq!(laid(cx, &workspace)[0].1.y, GUTTER);
-}
-
-/// His A1028: in a window in one row the bar is not drawn and the bar's Sessions button is not on the screen, so the head of the panel at the left is where the panel can be asked to go. It ends
-/// in the cross (`sessions-close`, level with the project, no plus beside it) as it does in any window, and a press on it puts the panel away.
-#[gpui_kit::test]
-fn in_one_row_the_head_of_the_sessions_panel_has_the_cross_and_a_press_on_it_puts_the_panel_away(cx: &mut TestAppContext) {
-    let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, None, &[100], |ws| ws.files.sessions.open = true);
-    run(cx, handle, &workspace, Command::HideTabList);
-    let seen = boxes(cx, handle);
-    assert!(!seen.contains_key("sessions"), "the bar is not drawn, and the bar's button for the Sessions is not on the screen: {:?}", names(&seen));
-    assert!(!seen.contains_key("session-new"), "the head has no plus that opens a new Thread: {:?}", names(&seen));
-    let close = *seen.get("sessions-close").unwrap_or_else(|| panic!("the head of the panel draws the cross: {:?}", names(&seen)));
-    let project = seen["sessions-project"];
-    let middle = |one: [f32; 4]| one[1] + one[3] / 2.0;
-    assert!((middle(project) - middle(close)).abs() < 0.5, "the cross is level with the project: {project:?} {close:?}");
-    assert!(close[0] >= project[0] + project[2], "and at the end of the row, to the right of the project: {project:?} {close:?}");
-    assert!(close[1] >= GUTTER && close[1] + close[3] <= GUTTER + crate::design::pane_head().height + 1.0, "in the one row: {close:?}");
-    assert!(cx.update(|cx| workspace.read(cx).files.sessions.open), "the panel is open");
-    press(cx, handle, "sessions-close");
-    assert!(!cx.update(|cx| workspace.read(cx).files.sessions.open), "a press on the cross puts the panel away");
-    let gone = boxes(cx, handle);
-    assert!(!gone.contains_key("sessions-close") && !gone.contains_key("sessions-project"), "and its head is not drawn: {:?}", names(&gone));
-}
-
-#[gpui_kit::test]
 fn a_window_with_no_tab_has_no_row_and_the_windows_buttons_are_the_bars_again(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, None, &[100], |ws| ws.sidebar.away = true);
     boxes(cx, handle);

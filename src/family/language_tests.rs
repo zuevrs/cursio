@@ -49,16 +49,10 @@ fn a_counted_noun_of_a_family_takes_the_form_of_its_count_in_each_language() {
 fn a_sentence_with_a_hole_has_its_name_put_in_by_the_sentence_of_the_table() {
     let told = manager_and_helper(usd(0.45), None);
     assert_eq!(via_words("builder"), "via builder");
-    assert_eq!(kid_line(Some("builder"), Some("reads the log")).as_deref(), Some("via builder \u{b7} reads the log"));
     assert_eq!(told.words().as_deref(), Some("at least $0.45"));
 
     let _speaking = i18n::forced::speak(Lang::Ru);
     assert_eq!(via_words("builder"), "через builder");
-    assert_eq!(
-        kid_line(Some("builder"), Some("reads the log")).as_deref(),
-        Some("через builder \u{b7} reads the log"),
-        "what the agent says it does is its own words and not ours to translate"
-    );
     assert_eq!(told.words().as_deref(), Some("не меньше $0.45"));
     // A sum that every agent told is a sign and a number: it is said as it always was.
     assert_eq!(manager_and_helper(usd(0.45), usd(0.09)).words().as_deref(), Some("$0.54"));

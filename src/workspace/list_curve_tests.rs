@@ -38,7 +38,7 @@ fn the_panes_the_contents_and_the_panel_at_the_edge_are_each_where_the_tables_cu
 #[test]
 fn the_corner_room_of_the_first_head_eases_on_the_lists_curve_for_the_lists_time() {
     let ease = RoomEase::default();
-    let (own, whole) = (Room { pane: 14.0, sessions: 8.0 }, Room { pane: 154.0, sessions: 148.0 });
+    let (own, whole) = (Room { pane: 14.0 }, Room { pane: 154.0 });
     let t0 = Instant::now();
     // The list is shown and the window is not in one row.
     ease.wear(true, false, whole, own, t0, true);
@@ -50,7 +50,6 @@ fn the_corner_room_of_the_first_head_eases_on_the_lists_curve_for_the_lists_time
         let by = way(at as f32 / 300.0);
         assert!(on_its_way, "{at} ms: still on its way");
         assert!((room.pane - (own.pane + (whole.pane - own.pane) * by)).abs() < 1e-3, "{at} ms: the pane's room is {} for {by} of the way", room.pane);
-        assert!((room.sessions - (own.sessions + (whole.sessions - own.sessions) * by)).abs() < 1e-3, "{at} ms: the panel's room is {}", room.sessions);
     }
     let (end, on_its_way) = ease.wear(false, true, whole, own, t0 + ms(300), true);
     assert_eq!((end, on_its_way), (whole, false), "the room is the whole one at 300 ms and not before");

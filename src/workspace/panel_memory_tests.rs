@@ -76,7 +76,7 @@ fn settle(cx: &mut TestAppContext, scene: &Scene, width: f32) {
 /// How wide the panel was drawn in the last frame.
 fn shown(cx: &mut TestAppContext, scene: &Scene) -> f32 {
     cx.update_window(scene.handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-    scene.view.read_with(cx, |ws, _| ws.files.drawn.get().1)
+    scene.view.read_with(cx, |ws, _| ws.files.drawn.get())
 }
 
 fn active(cx: &mut TestAppContext, scene: &Scene) -> usize {

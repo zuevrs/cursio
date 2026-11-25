@@ -1,0 +1,297 @@
+//! Where the sessions of the project are shown (his A1089a, the form `sessions_way`: «не нативно реализован. как третья нога»). They are the last group of the list of tabs, `Earlier`,
+//! in every layout, and no panel stands beside the panes for them any more. The list is where it always was, and the doors to the group (the clock of the strip, ⌥⌘S, the palette, the
+//! View menu, a line of the `...` menu, the chip's menu) open it wherever the window keeps its list:
+//!
+//! - the list stands in the layout: the group opens in place and the keyboard goes to its filter (`Door::List`);
+//! - the list is put away, or hides itself: the same list is the drawer over the panes, and a door brings it by hand (`Door::Drawer`: it stays until Escape or a press in a pane, as every
+//!   drawer that a hand asked for does) with the group open and the keyboard in its filter;
+//! - the tabs are along the top, or the window is under 480 points: there is no list to hold a group, so the same body hangs from the clock of the strip as a card, as the card of what the agents
+//!   do hangs from the eye (`sidebar_activity.rs`: the card is made the same way, over the panes and under the bar, a press elsewhere shuts it and so does Escape). `Door::Card`.
+//!
+//! There is ONE flag for the group, `Sessions open` (`files.sessions.open`, saved with the window). The card is for the moment it was asked for, so a window that comes up with the flag set
+//! and no list to hold the group (a layout that was made with a panel at the left, a list that gave way to the strip) draws no card and keeps the flag for the list that may come back.
+
+use super::*;
+use crate::chrome_buttons::Column;
+use crate::design::{self, Tone, card as anatomy};
+use gpui_kit::component::scroll::ScrollableElement as _;
+use std::cell::Cell;
+use std::rc::Rc;
+
+/// How wide the card is, at most: as wide as the card of what the agents do, which hangs from the eye of the same strip (`sidebar_activity.rs`).
+const WIDTH: f32 = 340.0;
+/// The tallest the sessions stand in the card before they scroll: the card is a list, never a page.
+const ROOM: f32 = 520.0;
+/// The least the list has in a window that is not tall.
+const ROOM_LEAST: f32 = 120.0;
+
+/// How wide the card is in a window this wide: its width, or what the window has between its margins.
+fn wide_in(window: f32) -> f32 {
+    WIDTH.min((window - 2.0 * INSET).max(0.0))
+}
+
+/// Where the card opens: hung from the clock, its middle at the clock's and the card between the margins of the window; from a line of the one menu, which has no button to hang from, at
+/// the right end. `top` is where the bar ends. All in design points.
+fn opens_at(clock: Option<f32>, window: f32, top: f32) -> (f32, f32) {
+    let wide = wide_in(window);
+    let right_most = (window - INSET - wide).max(INSET);
+    let left = match clock {
+        Some(middle) => (middle - wide / 2.0).clamp(INSET, right_most),
+        None => right_most,
+    };
+    (left, top)
+}
+
+/// Where the sessions of the project are shown in a window.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Door {
+    /// The list of tabs stands in the layout: the sessions are its last group, opened in place.
+    #[default]
+    List,
+    /// The list is put away or hides itself: the sessions are the last group of its drawer.
+    Drawer,
+    /// The tabs are along the top, or the window is too narrow for a list: the sessions are a card that hangs from the clock of the strip.
+    Card,
+}
+
+/// What the window keeps of the card.
+#[derive(Default)]
+pub(in crate::workspace) struct Pop {
+    /// A hand asked for the card (the clock, a key, the palette, a line of a menu). The flag `Sessions open` alone is no ask: it comes back from a saved window.
+    asked: bool,
+    /// The tab and the pane that were in front when the card was asked for: a card that was not carried anywhere has done what it was asked for when another is in front (a session was
+    /// opened, a tab was chosen), as the card of the eye has.
+    front: Option<(u64, PaneId)>,
+    /// Where the middle of the clock was when the bar was painted last, in design points, for the card to hang from (`clock_marker`).
+    clock: Rc<Cell<Option<f32>>>,
+    /// Where the sessions were shown in the last frame: a scripted run reads it (`describe_panels`).
+    pub(in crate::workspace) door: Cell<Door>,
+}
+
+impl Workspace {
+    /// Where the sessions are shown in a window this wide: by where the chrome keeps the list (`door_column`, the one answer the doors of the bar and of the list read).
+    pub(super) fn sessions_door(&self, window_width: f32) -> Door {
+        match self.door_column(window_width) {
+            Column::Shown => Door::List,
+            Column::Away => Door::Drawer,
+            Column::Strip => Door::Card,
+        }
+    }
+
+    /// Whether the sessions stand in the list of tabs, as the body of its group `Earlier`, in the layout or in its drawer: every window that has a list. Where it has none they are the card.
+    pub(super) fn sessions_in_list(&self, window_width: f32) -> bool {
+        self.sessions_door(window_width) != Door::Card
+    }
+
+    /// What the sessions were in the last frame, as text for a scripted run (`describe_panels`): shut, or the group `Earlier` of the list, of its drawer, or of the card of the strip.
+    pub(in crate::workspace) fn describe_sessions(&self) -> String {
+        if !self.files.sessions.open {
+            return "closed".to_string();
+        }
+        match self.files.pop.door.get() {
+            Door::List => "in the list",
+            Door::Drawer => "in the drawer",
+            Door::Card if self.files.pop.asked => "in a card",
+            Door::Card => "closed",
+        }
+        .to_string()
+    }
+
+    /// Whether the sessions are drawn as of the last frame: the group is open in the list or in its drawer, or the card was asked for. A flag that came with a saved window into a strip draws nothing.
+    pub(in crate::workspace) fn sessions_shown(&self) -> bool {
+        self.files.sessions.open && (self.files.pop.door.get() != Door::Card || self.files.pop.asked)
+    }
+
+    /// Whether the card of the sessions is up: the flag is set and a hand asked for it. (Whether this window draws a card at all is `sessions_door`; the frame puts the ask down where it does not.)
+    pub(in crate::workspace) fn sessions_card_open(&self) -> bool {
+        self.files.sessions.open && self.files.pop.asked
+    }
+
+    /// The tab and the pane that have the window's front now.
+    fn sessions_front(&self) -> Option<(u64, PaneId)> {
+        self.tabs.get(self.active).map(|tab| (tab.id, tab.focused))
+    }
+
+    /// For a test: the card is asked for as a hand asks for it (the clock, a key), with the flag set by the test; where the window has a list nobody reads the ask.
+    #[cfg(test)]
+    pub(in crate::workspace) fn ask_for_the_sessions(&mut self) {
+        self.files.sessions.open = true;
+        self.files.pop.asked = true;
+        self.files.pop.front = None;
+    }
+
+    /// Shows the sessions where this window keeps them: the group opens in the list, the drawer comes by hand with the group open, or the card hangs from the clock. The keyboard is not
+    /// moved here (`focus_sessions_panel` does that).
+    pub(in crate::workspace) fn show_sessions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let width = f32::from(crate::scale::viewport(window).width);
+        match self.sessions_door(width) {
+            Door::List => {}
+            Door::Drawer => self.bring_the_drawer(cx),
+            Door::Card => {
+                if !self.sessions_card_open() {
+                    // The flag of a saved window is not an ask: the card is asked for from here.
+                    self.files.sessions.open = false;
+                    // The rows are read from the top, as the list is scrolled to its group when a key opens it.
+                    self.sidebar.scroll.set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)));
+                }
+                self.files.pop.asked = true;
+                self.files.pop.front = self.sessions_front();
+            }
+        }
+        self.card_open(card::View::Sessions, window, cx);
+        // Where the sessions are the group of the list, the list is scrolled to them once (`ask_to_see_the_sessions`).
+        self.ask_to_see_the_sessions(window);
+    }
+
+    /// The sessions are put away: the group folds, a card goes. The keyboard goes back to the pane if it was in them.
+    pub(in crate::workspace) fn hide_sessions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let keys = self.files.card.filter.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window)) || self.files.card.stops.borrow().get("sessions-list").is_some_and(|stop| stop.contains_focused(window, cx));
+        self.files.sessions.open = false;
+        self.files.pop.asked = false;
+        self.docks_closed();
+        if keys {
+            self.focus_current(window, cx);
+        }
+        self.touch(cx);
+        cx.notify();
+    }
+
+    /// Shows the sessions of the project, or puts them away: the clock of the strip, the View menu and a line of the `...` menu come here.
+    pub fn toggle_sessions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.board_gives_way(window, cx);
+        let width = f32::from(crate::scale::viewport(window).width);
+        let door = self.sessions_door(width);
+        let shown = self.files.sessions.open && (door != Door::Card || self.files.pop.asked);
+        if shown {
+            // A drawer that a hand brought for them goes with them.
+            if door == Door::Drawer && self.sidebar.hiding.drawer.cause() == Some(crate::sidebar::hide::Cause::Hand) {
+                self.put_the_drawer_away(cx);
+            }
+            self.hide_sessions(window, cx);
+        } else {
+            self.show_sessions(window, cx);
+            self.ensure_session_filter(window, cx);
+            self.session_filter_focus(window, cx);
+        }
+    }
+
+    // ---- the card of the strip ------------------------------------------------------------------------------------------------------------
+
+    /// A mark in the clock that takes no room and says where the clock is when the bar is painted, so that the card opens under it and not where a press happened to land on it.
+    pub(super) fn clock_marker(&self) -> gpui_kit::AnyElement {
+        let seen = self.files.pop.clock.clone();
+        gpui_kit::canvas(
+            move |bounds, _, _| seen.set(Some(crate::scale::design(f32::from(bounds.origin.x + bounds.size.width / 2.0)))),
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full()
+        .into_any_element()
+    }
+
+    /// The card of the sessions over the panes under the bar, or nothing while it is not up. It is the card of the eye in the way it stands, shuts and takes the keyboard: a press
+    /// anywhere else shuts it, so does Escape, so does another tab or pane coming to the front (a session was opened), and a window that gets a list, or a layout that has none for it, takes
+    /// the ask away.
+    pub(super) fn render_sessions_card(&mut self, size: (f32, f32), window: &mut Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        if self.sessions_door(size.0) != Door::Card {
+            self.files.pop.asked = false;
+            return None;
+        }
+        if !self.files.sessions.open {
+            self.files.pop.asked = false;
+            return None;
+        }
+        if !self.files.pop.asked {
+            // The flag came with a saved window, or with a list that gave way to the strip: the card is for the moment a hand asked for it. The flag stays, for it is the group's own and
+            // the list that comes back has the group open as it was.
+            return None;
+        }
+        if self.tabs.is_empty() {
+            self.hide_sessions(window, cx);
+            return None;
+        }
+        // A card asked for with no tab in front (a test's) takes the first one that comes to the front.
+        let front = self.sessions_front();
+        if self.files.pop.front.is_none() {
+            self.files.pop.front = front;
+        }
+        if front != self.files.pop.front {
+            self.hide_sessions(window, cx);
+            return None;
+        }
+        let theme = self.theme;
+        let wide = wide_in(size.0);
+        // The clock is the card's place where the bar draws it; a clock that the person hid is a line of the one menu, which has no button to hang from.
+        let clock = (self.sessions_clock_room(size.0) > 0.0).then(|| self.files.pop.clock.get()).flatten();
+        let (left, top) = opens_at(clock, size.0, self.bar_height() + design::SM);
+        let room = (size.1 - top - INSET - 2.0 * anatomy::PAD).clamp(ROOM_LEAST, ROOM);
+        // The body is the one the list's group draws (`earlier_card_body`), in a scroll area that is the list's own handle: the rows that a key walks to are brought into view by it.
+        let body = self.earlier_card_body(wide, room, window, cx);
+        let scroll = div().id("sessions-card-body").flex().flex_col().max_h(px(room)).overflow_y_scroll().track_scroll(&self.sidebar.scroll).child(body);
+        // What a script scrolls over is the box that stays (the one that scrolls moves with its rows), with the library's bar at its edge.
+        let list = probe::named(div().relative().flex().flex_col().max_h(px(room)).child(scroll).vertical_scrollbar(&self.sidebar.scroll), || "sessions-card-body".to_string());
+        let frame = anatomy::frame(&theme, Tone::Floating)
+            .id("sessions-card")
+            .absolute()
+            .top(px(top))
+            .left(px(left))
+            .w(px(wide))
+            .py(px(anatomy::PAD))
+            .occlude()
+            // What is inside is not "anywhere else".
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+            .child(list);
+        let shut = cx.listener(|this, _: &MouseDownEvent, window, cx| this.hide_sessions(window, cx));
+        let shut_again = cx.listener(|this, _: &MouseDownEvent, window, cx| this.hide_sessions(window, cx));
+        // A row carried over a pane (`session_carry`) must reach the pane under it: while one is carried the layer lets the pointer through.
+        let carrying = self.files.card.carrying_session;
+        Some(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .when(!carrying, |this| this.occlude())
+                .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                    if event.keystroke.key == "escape" {
+                        cx.stop_propagation();
+                        this.hide_sessions(window, cx);
+                    }
+                }))
+                .on_mouse_down(MouseButton::Left, shut)
+                .on_mouse_down(MouseButton::Right, shut_again)
+                .child(controls::mount(probe::named(frame, || "sessions-card".to_string()), "sessions-card"))
+                .into_any_element(),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_card_hangs_from_the_clock_and_stays_between_the_margins_of_the_window() {
+        let top = 40.0;
+        // Its middle is the clock's, in a window with room on both sides.
+        let (left, at) = opens_at(Some(500.0), 1200.0, top);
+        assert_eq!((left + WIDTH / 2.0, at), (500.0, top));
+        // A clock at the window's left or right edge does not carry it out: the card keeps the margin.
+        assert_eq!(opens_at(Some(20.0), 1200.0, top).0, INSET);
+        assert_eq!(opens_at(Some(1190.0), 1200.0, top).0, 1200.0 - INSET - WIDTH);
+        // A clock that is not drawn (the person hid it: its line is in the one menu) has no button to hang from: the card is at the right end.
+        assert_eq!(opens_at(None, 1200.0, top).0, 1200.0 - INSET - WIDTH);
+    }
+
+    #[test]
+    fn the_card_is_as_wide_as_the_window_lets_it_be() {
+        assert_eq!(wide_in(1600.0), WIDTH);
+        assert_eq!(wide_in(900.0), WIDTH);
+        // A window narrower than the card and its margins: what is between the margins, and in no window less than nothing.
+        assert_eq!(wide_in(300.0), 300.0 - 2.0 * INSET);
+        assert_eq!(wide_in(0.0), 0.0);
+        let (left, _) = opens_at(Some(100.0), 300.0, 0.0);
+        assert_eq!(left, INSET, "a card as wide as the window between its margins has one place");
+    }
+}

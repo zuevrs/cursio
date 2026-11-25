@@ -1123,12 +1123,11 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Whether an edge is being dragged now: the sidebar's, one of the two docks', or the divider between panes. The window's root hears the
+    /// Whether an edge is being dragged now: the sidebar's, the panel's at the right, or the divider between panes. The window's root hears the
     /// pointer for all of them, so nothing that occludes may stand in its way while one is.
     pub(super) fn edge_is_dragged(&self) -> bool {
         self.sidebar.resizing
             || self.files.resizing
-            || self.files.sessions.resizing
             || self.drag.is_some()
     }
 
@@ -2060,7 +2059,7 @@ impl Workspace {
 
     /// The column of the list at `width`: the first row, the rows of the tabs with the group `Earlier` last in them, the foot (the filter and the plus) and the edge
     /// that makes it wider. The list in the layout is this (`render_sidebar`, which eases it in and out); the drawer of a list that hides or was put away is the SAME column laid
-    /// over the panes (`in_drawer`, his A1018): the same doors in the same places, and the same rows but for the group `Earlier`. Its first button is the list's own hide button's
+    /// over the panes (`in_drawer`, his A1018): the same doors in the same places, and the same rows, the group `Earlier` too (his A1089a). Its first button is the list's own hide button's
     /// place: the panel sign that brings a list that a hand put away back into the layout, and nothing where the list hides itself.
     pub(super) fn side_column(&self, width: f32, in_drawer: bool, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::Div {
         let theme = self.theme;
@@ -2068,10 +2067,10 @@ impl Workspace {
         let draw_rows = bar::sidebar_rows_drawn(true, overview_open, self.gallery);
         let activity = self.sidebar.activity;
         let viewport = crate::scale::viewport(window);
-        // What the list has to show of the project's earlier sessions: its last group, closed or open (`card::list_earlier`). The drawer has none: the sessions are the panel's there
-        // (`Workspace::sessions_in_list`, which the drawer does not change), and a drawer that is gone when the pointer leaves it is no place for a filter. Its doors to them are the
-        // chip's menu (`Earlier sessions…`) and a line of its `...` menu.
-        let earlier = if draw_rows && !in_drawer { self.earlier_list(cx) } else { None };
+        // What the list has to show of the project's earlier sessions: its last group, closed or open (`card::list_earlier`). The drawer has it too (his A1089a: the sessions have no panel
+        // beside the panes in any layout): a drawer that a hand brought for them stays until Escape or a press in a pane, and one that the pointer brought stays while the filter has the keyboard
+        // (`drawer_is_held`).
+        let earlier = if draw_rows { self.earlier_list(cx) } else { None };
         // Where the search and the one menu stand in this frame (`chrome_buttons::plan`, his A858, the study `research95`: the list is ONE column, as Rex's): in this column's head and
         // foot while the list is in the layout, in the bar everywhere else. The drawer is this column laid over the panes (his A1018: «она же должна быть в футтере»), so it holds
         // them as the list does, and the bar, which lies whole beneath it, draws none of them while the drawer is drawn (`drawn_column`).

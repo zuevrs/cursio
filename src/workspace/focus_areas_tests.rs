@@ -210,7 +210,8 @@ fn with_the_tabs_in_the_strip_the_areas_are_the_panels_and_the_panes(cx: &mut Te
         press(cx, handle, "f6");
         walked.push(keyboard(cx, handle, &view));
     }
-    assert_eq!(walked, ["files", "sessions", "panes"], "no list of the tabs is there to go to");
+    // Mended to the new fact (his A1089a, rule 8): no panel of the Sessions stands at the left, so the cycle is the files and the panes, and the panes are where it stays.
+    assert_eq!(walked, ["files", "panes", "panes"], "no list of the tabs is there to go to");
 }
 
 /// Whether the keyboard is in the filter of the open group's body.

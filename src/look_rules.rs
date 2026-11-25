@@ -944,6 +944,8 @@ fn the_corner_of_a_popup_is_known_only_by_the_name_it_goes_by_and_the_ladder_is_
 const CARD_FILES: &[(&str, usize, usize, &str)] = &[
     ("src/design/card.rs", 0, 0, "the frame says the edge once, through `Surface::edge`, and the parts that follow it draw nothing round themselves"),
     ("src/workspace/tab_facts.rs", 1, 0, "the miniature of the tab's screen is a picture and keeps the one border that frames it, which is not the card's edge"),
+    // His A1089a: the card of the Sessions that hangs from the clock of the strip is the frame's alone and draws no border and no shadow beside it.
+    ("src/workspace/sessions_door.rs", 0, 0, "the card of the Sessions is the frame's alone: its rows and its search field are the list's own, and nothing round them is drawn here"),
     (
         "src/chat_ui/omp_sheets/view.rs",
         6,
@@ -1129,7 +1131,7 @@ const DOT_COLOURS: &[&str] = &["theme.waiting", "theme.done", "rail_ui::tone(", 
 /// The calls that give a colour to WORDS: the call as it is written, and which of its arguments (from 0) is the colour. `text_color` is the one that
 /// every line of words goes through; the others are the helpers of the cards that take the ink of a line and hand it on, so that the colour is read
 /// where it is given. A colour that goes to any other function, or that a field keeps, is out of the grep's reach.
-const INK_TAKERS: &[(&str, usize)] = &[(".text_color(", 0), ("::sub(", 0), ("meta_words(", 1), (".fold_toggle(", 5)];
+const INK_TAKERS: &[(&str, usize)] = &[(".text_color(", 0), ("::sub(", 0), ("meta_words(", 1)];
 
 /// Where a program still gives words the colour of a dot, and why: (file, how many places, why). A row that is a mark names it (an icon is an `svg()`
 /// that is given its colour through `text_color`); a row that begins `OWED` is a state still said in words in the colour of its dot, and the slice that
@@ -1284,10 +1286,10 @@ fn words_are_not_in_the_colour_of_a_dot_and_the_table_of_those_that_are_only_get
 fn the_grep_for_dots_in_words_reads_a_colour_a_let_and_a_call_that_takes_ink_and_leaves_marks_and_what_is_made_readable() {
     let text = "fn direct() {\n    div().text_color(theme.waiting);\n    div().text_color(if urgent { theme.done } else { theme.text_dim });\n}\n\
 fn through_a_let(look: Look) {\n    let tone = tone(look, &theme);\n    let ink = match mood { Mood::Good => theme.done, _ => theme.text };\n    div().text_color(tone);\n    div().text_color(ink.opacity(0.5));\n}\n\
-fn through_a_taker() {\n    let colour = match look { Look::Waiting => theme.waiting, _ => theme.text_faint };\n    calm::meta_words(state, colour);\n    self.fold_toggle(ix, agent, folded, words, None, colour, cx);\n    anatomy::sub(colour);\n}\n";
+fn through_a_taker() {\n    let colour = match look { Look::Waiting => theme.waiting, _ => theme.text_faint };\n    calm::meta_words(state, colour);\n    anatomy::sub(colour);\n}\n";
     let read: Vec<(usize, String)> = dots_given_to_words(text);
     let lines: Vec<usize> = read.iter().map(|(line, _)| *line).collect();
-    assert_eq!(lines, [2, 3, 8, 9, 13, 14, 15], "the lines that give words a dot's colour: {read:?}");
+    assert_eq!(lines, [2, 3, 8, 9, 13, 14], "the lines that give words a dot's colour: {read:?}");
     assert!(read[2].1.starts_with("tone = tone(look"), "a name is said with what made it: {read:?}");
 
     let fine = "fn marks() {\n    div().bg(theme.waiting).border_color(theme.done);\n    widgets::dot(theme.waiting, 5.0);\n    glyph(ALERT, ICON, theme.done);\n}\n\
@@ -1298,10 +1300,10 @@ fn not_a_dot_of_the_theme() { div().text_color(theme.waiting_for_you).text_color
 
     // A row that says more than the file has is as wrong: the table only gets shorter. And the message names the file, the line and what to use.
     assert!(dot_ink_faults("src/a.rs", fine, 0).is_empty());
-    let faults = dot_ink_faults("src/a.rs", text, 7);
+    let faults = dot_ink_faults("src/a.rs", text, 6);
     assert!(faults.is_empty(), "{faults:?}");
     let faults = dot_ink_faults("src/a.rs", text, 0);
-    assert_eq!(faults.len(), 7, "one fault for each place: {faults:?}");
+    assert_eq!(faults.len(), 6, "one fault for each place: {faults:?}");
     assert!(faults[0].starts_with("src/a.rs: line 2 gives words the colour of a dot (theme.waiting)"), "{faults:?}");
     assert!(faults[0].contains("theme.warn") && faults[0].contains("theme.ok") && faults[0].contains("word_tone"), "it says what to use: {faults:?}");
     let faults = dot_ink_faults("src/a.rs", fine, 1);

@@ -45,19 +45,19 @@ fn the_keyboard_is_in_the_pane_when_the_panel_at_the_right_that_has_it_is_put_aw
 fn the_keyboard_is_in_the_pane_when_the_panel_at_the_right_is_not_drawn_in_a_window_made_narrow(cx: &mut TestAppContext) {
     let _scaled = Scaled;
     let (_guard, handle, workspace, _told) = scene(cx);
-    // The sessions are open at the left, and the files at the right have the keyboard: the window is made too narrow for both, and the one at the
-    // right is the first to give way (`fit_docks`).
+    // The files at the right have the keyboard: the window is made too narrow for the panes and for them (no panel at the left stands beside the panes since his A1089a),
+    // and they give way (`fit_docks`).
     do_in_window(cx, handle, &workspace, Workspace::focus_files_panel);
     let at = keyboard(cx, handle, &workspace);
     assert!(at.stop.as_deref().is_some_and(|stop| stop.starts_with("files")), "the keyboard is not on a stop of the files panel: {at:?}");
     cx.update_window(handle, |_, window, cx| {
-        window.resize(gpui_kit::size(gpui_kit::px(700.0), gpui_kit::px(600.0)));
+        window.resize(gpui_kit::size(gpui_kit::px(500.0), gpui_kit::px(600.0)));
         window.bounds_changed(cx);
         window.render_frame(cx);
     })
     .expect("the window is open");
     settle(cx, handle);
-    let drawn = cx.update_window(handle, |_, window, cx| workspace.read(cx).dock_drawn(crate::workspace::files_panel::Side::Right, window)).expect("the window is open");
+    let drawn = cx.update_window(handle, |_, window, cx| workspace.read(cx).dock_drawn(window)).expect("the window is open");
     assert!(workspace.read_with(cx, |ws, _| ws.files.open) && !drawn, "the panel at the right is not the one that the window has no room for");
     let at = keyboard(cx, handle, &workspace);
     assert!(at.in_pane, "the keyboard is not in the pane after the window took the panel away: {at:?}; path [{}]", path_of(cx, handle));
@@ -70,7 +70,8 @@ fn the_keyboard_is_in_the_pane_when_the_sessions_panel_that_has_it_is_put_away(c
     let (_guard, handle, workspace, _told) = scene(cx);
     press(cx, handle, "cmd-alt-s");
     let at = keyboard(cx, handle, &workspace);
-    assert!(at.stop.as_deref().is_some_and(|stop| stop.starts_with("session")), "the keyboard is not on a stop of the sessions panel: {at:?}");
+    let in_the_filter = cx.update(|cx| workspace.read(cx).files.card.filter_field().cloned()).is_some_and(|field| cx.update_window(handle, |_, window, cx| field.read(cx).focus.is_focused(window)).unwrap_or(false));
+    assert!(in_the_filter, "the keyboard is not in the filter of the sessions: {at:?}");
     do_in_window(cx, handle, &workspace, |ws, window, cx| ws.toggle_sessions(window, cx));
     let at = keyboard(cx, handle, &workspace);
     assert!(at.in_pane, "the keyboard is not in the pane after the sessions panel was put away: {at:?}; path [{}]", path_of(cx, handle));

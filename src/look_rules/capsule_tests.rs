@@ -95,8 +95,6 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/workspace.rs", "dot 1", "the handle of a split divider, 3 points"),
     ("src/workspace/browser_view.rs", "disc 1", "the ring of a click ripple over the page"),
     ("src/workspace/card/branch_block.rs", "disc 1", "the disc or the ring of the verdict's mark and the three points of its dotted line, round by nature"),
-    // b3707: the grey bar where the words of a row stand that has not answered yet, 6 points thick, as the bars of the Thread's loading skeleton are.
-    ("src/workspace/card/running_group.rs", "bar 1", "the grey bar of a loading row, where the words of the agent's rows will stand"),
     ("src/workspace/card/session_rows.rs", "dot 1", "the dot of a pile of rows"),
     // build51_turn_diff_and_files: the keyboard ring of the turn picker's previous and next buttons, which are round with an icon only (`peek.rs`'s step buttons are the same).
     ("src/workspace/card/turn_group.rs", "icon 1", "the keyboard ring of the turn picker's round previous and next buttons, icon only"),

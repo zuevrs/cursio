@@ -3,7 +3,6 @@
 //! work. The window is a real one, with the real input path.
 
 use super::session_archive_tests::{described, key, panel, past, settle};
-use super::session_flat_tests::panel_at_work;
 use super::*;
 use crate::workspace::popover_kit::click;
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
@@ -80,48 +79,7 @@ fn a_pinned_session_stays_in_the_list_while_an_agent_chosen_in_the_funnel_leaves
     assert!(!out.contains("Write the changelog"), "{out}");
 }
 
-/// The agents at work, by pane, in the order the list has them.
-fn running_panes(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Vec<u32> {
-    cx.update(|cx| {
-        let ws = view.read(cx);
-        let root = ws.sessions_root().expect("the panel is of a folder");
-        ws.running_shown(&root, cx).into_iter().map(|line| line.agent.key.1).collect()
-    })
-}
-
-/// The tab of `pane` brought to the front, as a click on a tab does.
-fn bring_to_front(cx: &mut TestAppContext, view: &Entity<Workspace>, pane: PaneId) {
-    cx.update(|cx| {
-        view.update(cx, |ws, cx| {
-            ws.active = ws.tabs.iter().position(|tab| tab.focused == pane).expect("the pane has a tab");
-            cx.notify();
-        })
-    });
-}
-
-#[gpui_kit::test]
-fn the_agent_in_front_keeps_its_row_while_the_words_typed_leave_it_out(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = panel_at_work(cx, &[("alpha", "Claude"), ("beta", "Claude"), ("gamma", "Claude")], Vec::new());
-    settle(cx, handle);
-    bring_to_front(cx, &view, 2);
-
-    // Words that only the first answers: it is listed, and so is the one in front, which they leave out.
-    type_in_the_field(cx, handle, &view, "alpha");
-    let mut shown = running_panes(cx, &view);
-    shown.sort_unstable();
-    assert_eq!(shown, [1, 2], "the agent that answers and the one that is in front; the third is left out");
-
-    // Another comes to the front: the row of the first one that was in front goes, and the new one is kept.
-    bring_to_front(cx, &view, 3);
-    let mut shown = running_panes(cx, &view);
-    shown.sort_unstable();
-    assert_eq!(shown, [1, 3]);
-
-    // Nothing typed: all three.
-    type_in_the_field(cx, handle, &view, "");
-    assert_eq!(running_panes(cx, &view).len(), 3);
-}
-
+// DELETED (his A1089a, rule 8): the tests of rows of the Running group of the old panel at the left (and of the walks and fields that read them): no row of the group is drawn any more, a Thread at work is a row of the list's tabs.
 #[test]
 fn a_pinned_session_passes_the_words_the_agents_and_the_states_that_leave_it_out_and_the_others_still_do_not() {
     let item = |agent: &str, id: &str, title: &str, secs: u64| Item {

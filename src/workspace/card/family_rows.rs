@@ -7,9 +7,6 @@
 use super::session_rows::{agent_key, Filter};
 use super::*;
 
-/// How far in from the edge of the list a pane that another one began stands: its mark and its name move, and nothing comes before the mark.
-pub(super) const INDENT: f32 = 10.0;
-
 /// How a line of the Running list stands in its family.
 pub(super) enum Role {
     /// It began none, and none that is listed began it.
@@ -19,18 +16,6 @@ pub(super) enum Role {
     /// Begun by the pane `head` (or by one that stands under it: `via` is the name of that one).
     Kid { head: rail::Key, via: Option<String> },
 }
-
-/// What a row of the Running list says under its name, and how much taller the row is for it than for one line.
-pub(super) struct Second {
-    pub(super) element: Option<gpui_kit::AnyElement>,
-    pub(super) taller: f32,
-}
-
-/// What one more line under a name costs a row.
-const NOTE_ROOM: f32 = 14.0;
-/// What the fold line under a head's name costs a row beyond the 13 points of its words: it is a control, so it is `HIT` high, and
-/// the row of 32 points grows by what the line is taller than its words.
-const FOLD_ROOM: f32 = crate::controls::HIT - 13.0;
 
 /// A line of the Running list: an agent, and how it stands in its family.
 pub(super) struct Line {
@@ -52,27 +37,6 @@ enum FamilyDo {
     Wake(crate::wire::WakeMode),
     /// The agent of the row is taken out into a window of its own (`workspace/agent_window.rs`).
     MoveToWindow,
-}
-
-/// The words of that: none for the usual.
-pub(super) fn wake_words(mode: crate::wire::WakeMode) -> Option<&'static str> {
-    match mode {
-        crate::wire::WakeMode::End => None,
-        crate::wire::WakeMode::Stuck => Some(tr!("Manager: if stuck")),
-        crate::wire::WakeMode::Off => Some(tr!("Manager: never")),
-    }
-}
-
-/// The words under the name of a helper's row: how its Manager is told of it when that is not at every end (`wake_words`, nothing for the usual), then
-/// what the row says of a pane that another began (`family::kid_line`). The wake words come first, so that a panel at its narrowest cuts the end of the
-/// line and not the one fact that was changed; they are said under the name and not at the row's end, where the state stands and a row of the least
-/// width has no room left.
-pub(super) fn second_words(mode: crate::wire::WakeMode, kid: Option<String>) -> Option<String> {
-    match (wake_words(mode), kid) {
-        (Some(wake), Some(kid)) => Some(format!("{wake} \u{b7} {kid}")),
-        (Some(wake), None) => Some(wake.to_string()),
-        (None, kid) => kid,
-    }
 }
 
 /// The three lines of a helper's menu that say when its Manager is told of it, and the key each is known by to a script.
@@ -425,109 +389,6 @@ impl Workspace {
         running_passes(filter, &agent.name, &[title.as_str(), agent.place.as_deref().unwrap_or_default()])
     }
 
-    /// What a row of a family says under its name, the whole width of the row (under the state at its end too): what the head started
-    /// (which is also what folds and opens them), or, for a pane that another began, who began it when that is not the head and what it
-    /// does or asks. A row that is alone has none, unless the list says the model under a Thread (`list_rows = "with_model"`): then it has that line.
-    pub(super) fn running_second(&self, ix: usize, title: &str, line: &Line, cx: &mut Context<Self>) -> Second {
-        let theme = self.theme;
-        // A manager that has its feed under its row has the fold line there (`feed_section`), as the line that says how its panes stand:
-        // under its name it has nothing, and the row is the one line it is for any other agent.
-        let (said, room) = match &line.role {
-            // A row that is alone has only the line of its model, for `list_rows = "with_model"` (a Thread: the tab list's own words for it).
-            Role::Alone => match self.running_model_words(&line.agent, cx) {
-                Some(words) => (Some(self.running_model_line(ix, words)), self.session_model_room()),
-                None => (None, 0.0),
-            },
-            Role::Head { .. } if self.feed_holds_the_fold(&line.agent, cx) => (None, 0.0),
-            Role::Head { kids, folded } => (Some(self.started_line(ix, &line.agent, kids, *folded, cx)), FOLD_ROOM),
-            Role::Kid { via, .. } => {
-                // How this helper's Manager is told of it, said only when it is not at every end (the calm rule); a pane of another computer is not known to this window's list of modes.
-                let wake = if line.agent.key.0 == self.machine { self.session.wake_mode_of(line.agent.key.1) } else { crate::wire::WakeMode::End };
-                let said = wake_words(wake).is_some();
-                let words = second_words(wake, family::kid_line(via.as_deref(), detail_of(title, &line.agent).as_deref()));
-                (
-                    words.map(|words| {
-                        let ink = if line.agent.look == rail::Look::Waiting { theme.warn } else { theme.text_faint };
-                        let text = div().w_full().min_w_0().truncate().text_size(px(10.5)).line_height(px(13.0)).text_color(ink).child(SharedString::from(words));
-                        if said { probe::named(text, move || format!("session-wake-chip-{ix}")).into_any_element() } else { text.into_any_element() }
-                    }),
-                    0.0,
-                )
-            }
-        };
-        // A start that the caps refused for this pane stands under it, also when it has nothing else to say there; with something it
-        // is a line more, and the row is made that much taller.
-        let Some(refused) = asked::refusal_of(line.agent.key.1) else { return Second { element: said, taller: room } };
-        let note = self.refusal_line(ix, &family::refusal_note(&refused), cx);
-        match said {
-            None => Second { element: Some(note), taller: 0.0 },
-            Some(said) => Second {
-                element: Some(div().w_full().min_w_0().flex().flex_col().child(said).child(note).into_any_element()),
-                taller: room + NOTE_ROOM,
-            },
-        }
-    }
-
-    /// The line under the name of a row at work that is alone, for `list_rows = "with_model"` (b885): the agent and the model of its Thread, in the quiet ink and
-    /// the size of the line that an earlier session of this panel has (`session_row`).
-    fn running_model_line(&self, ix: usize, words: String) -> gpui_kit::AnyElement {
-        probe::named(
-            div().w_full().min_w_0().truncate().text_size(px(11.0)).line_height(px(15.0)).text_color(self.theme.text_faint).child(SharedString::from(words)),
-            move || format!("session-running-model-{ix}"),
-        )
-        .into_any_element()
-    }
-
-    /// How much taller than one line the row of `line` is for the line of its model: the room of it when the row has one, and none for a row of a family,
-    /// whose second line is its own. A row keeps it while its name is typed, as a tab's row of the list does (`side_model_line`).
-    pub(super) fn running_model_room(&self, line: &Line, cx: &gpui_kit::App) -> f32 {
-        if matches!(line.role, Role::Alone) && self.running_model_words(&line.agent, cx).is_some() { self.session_model_room() } else { 0.0 }
-    }
-
-    /// The line that says a start was refused: in the colour of what went wrong, and a click goes to what changes it (Settings, Agents).
-    fn refusal_line(&self, ix: usize, words: &str, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        probe::named(
-            div()
-                .id(("session-refused", ix))
-                .w_full()
-                .min_w_0()
-                .truncate()
-                .cursor_pointer()
-                .text_size(px(10.5))
-                .line_height(px(13.0))
-                .text_color(theme.danger)
-                .when(!self.files.card.has_menu() && self.pane_menu.is_none(), |el| {
-                    // The note is short (`one level only`); the tooltip says what it means, and where a click goes.
-                    let hint = match family::refusal_hint(words) {
-                        Some(means) => tr_f!("{means} Open Settings, Agents.", means = means),
-                        None => tr!("Open Settings, Agents.").to_string(),
-                    };
-                    el.tooltip(widgets::tip_with(words.to_string(), hint, theme))
-                })
-                .child(SharedString::from(words.to_string()))
-                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
-                    cx.stop_propagation();
-                    cx.emit(WorkspaceEvent::TeachAgents);
-                })),
-            move || format!("session-refused-{ix}"),
-        )
-        .into_any_element()
-    }
-
-    /// The cell of a row of a family: its words and the state at its end on the first line, and the second line under both.
-    pub(super) fn family_cell(&self, words: gpui_kit::AnyElement, slot: gpui_kit::Div, second: gpui_kit::AnyElement) -> gpui_kit::AnyElement {
-        div()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .justify_center()
-            .child(div().w_full().h(px(18.0)).flex().items_center().gap(px(design::SM)).child(words).child(slot))
-            .child(second)
-            .into_any_element()
-    }
-
     /// What the line under a head's name says of the panes it began: how many, and what of them wants the person. For a manager whose row
     /// has its feed under it, how many only: the head of the feed says how they stand, and two counts in different words are one too many.
     pub(super) fn started_words_of(&self, agent: &rail::Agent, kids: &[rail::Agent], cx: &gpui_kit::App) -> String {
@@ -538,111 +399,9 @@ impl Workspace {
         family::started_words(&looks)
     }
 
-    /// Whether the fold line of a manager's row is in the head of its feed, under the row (`feed_section`), because the feed is shown there:
-    /// the line that says how its panes stand is the one that folds them, and `3 started` is not said as well.
-    pub(super) fn feed_holds_the_fold(&self, agent: &rail::Agent, cx: &gpui_kit::App) -> bool {
+    /// Whether the feed of a manager is shown under its line, so that the line that says how its panes stand is the head of that feed and `3 started` is not said as well.
+    fn feed_holds_the_fold(&self, agent: &rail::Agent, cx: &gpui_kit::App) -> bool {
         agent.key.0 == self.machine && !self.manager_feed(agent.key.1, cx).is_empty()
-    }
-
-    /// The line under the name of an agent that began panes: a chevron, how many it started, and what of them wants the person. A click
-    /// opens or folds them.
-    fn started_line(&self, ix: usize, agent: &rail::Agent, kids: &[rail::Agent], folded: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        let looks: Vec<rail::Look> = kids.iter().map(|kid| kid.look).collect();
-        let words = self.started_words_of(agent, kids, cx);
-        let ink = if looks.contains(&rail::Look::Waiting) {
-            theme.warn
-        } else if looks.contains(&rail::Look::Error) {
-            theme.danger
-        } else {
-            theme.text_faint
-        };
-        self.fold_toggle(ix, agent, folded, words, None, ink, cx)
-    }
-
-    /// The control that folds the panes of `agent` away and opens them: a chevron and `words`, `HIT` high and as wide as the room it has (a
-    /// line of its own, under the row of the head or in the head of its feed). What the person chose stays, whatever the panes do after.
-    /// `started` is how many it started when `words` do not say it (the head of a feed says only how they stand): the tooltip says it first.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn fold_toggle(&self, ix: usize, agent: &rail::Agent, folded: bool, words: String, started: Option<usize>, ink: Hsla, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        let head = agent.key.clone();
-        let menu_open = self.files.card.has_menu() || self.pane_menu.is_some();
-        let (title, hint) = family::fold_tip(&words, started, folded);
-        probe::named(
-            div()
-                .id(("session-family-toggle", ix))
-                .flex_none()
-                .max_w_full()
-                .h(px(crate::controls::HIT))
-                .flex()
-                .items_center()
-                .gap(px(3.0))
-                .cursor_pointer()
-                .text_size(px(10.5))
-                .text_color(ink)
-                .when(!menu_open, |el| el.tooltip(widgets::tip_with(title.clone(), hint.to_string(), theme)))
-                .child(glyph(if folded { assets::CHEVRON_RIGHT } else { assets::CHEVRON_DOWN }, crate::controls::ICON_SMALL, ink))
-                .child(div().min_w_0().truncate().child(SharedString::from(words)))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    cx.stop_propagation();
-                    // A folded list opens, an open one folds: and what the person chose stays, whatever the panes do after.
-                    this.files.card.family_open.insert(head.clone(), folded);
-                    cx.notify();
-                })),
-            move || format!("session-family-toggle-{ix}"),
-        )
-        .into_any_element()
-    }
-
-    /// What a row of a family can be asked at its end, over its state, while it is pointed at: a pane that was begun by another opens
-    /// (a click on the row does so too), and the menu of the row is under the three dots. The head keeps its pencil, which names its tab. A row that stands
-    /// alone has the dots too (b3706): they open the menu that the right button opens on it, the menu of its pane.
-    pub(super) fn family_actions(&self, ix: usize, line: &Line, rename: Option<gpui_kit::AnyElement>, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
-        let (theme, pane, asks) = (self.theme, line.agent.key.1, line.agent.look == rail::Look::Waiting);
-        let alone = matches!(line.role, Role::Alone);
-        let menu_open = self.files.card.has_menu() || self.pane_menu.is_some();
-        let mut actions: Vec<gpui_kit::AnyElement> = Vec::new();
-        match &line.role {
-            Role::Alone => actions.extend(rename),
-            Role::Kid { .. } => actions.push(
-                probe::named(
-                    controls::icon_button(("session-kid-open", ix), assets::OPEN, theme)
-                        .lifted()
-                        .when(!menu_open, |btn| btn.tooltip(widgets::tip_for_icon(tr!("Open"), None, theme)))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                            cx.stop_propagation();
-                            if asks {
-                                this.reveal_to_answer(pane, window, cx);
-                            } else {
-                                this.reveal(pane, window, cx);
-                            }
-                        })),
-                    move || format!("session-kid-open-{ix}"),
-                )
-                .into_any_element(),
-            ),
-            Role::Head { .. } => actions.extend(rename),
-        }
-        actions.push(
-            probe::named(
-                controls::icon_button(("session-family-menu", ix), assets::MORE, theme)
-                    .lifted()
-                    .opens_list(menu_open)
-                    .when(!menu_open, |btn| btn.tooltip(widgets::tip_for_icon(tr!("More"), None, theme)))
-                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                        cx.stop_propagation();
-                        if alone {
-                            this.open_head_menu(pane, event.position(), window, cx);
-                        } else {
-                            this.open_family_menu(pane, event.position(), window, cx);
-                        }
-                    })),
-                move || format!("session-family-menu-{ix}"),
-            )
-            .into_any_element(),
-        );
-        actions
     }
 
     /// Opens the menu of a row of a family where it was asked for. The keyboard goes to it, to be given back when it is closed. It is

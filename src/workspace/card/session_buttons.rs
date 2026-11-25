@@ -86,7 +86,7 @@ mod tests {
     use super::*;
     use Button::{Archive, More, Pin};
 
-    /// The narrowest the panel at the left is made (`FILES_LEAST`) and the width it begins at (`SESSIONS_WIDTH`; it was `FILES_WIDTH` too until `b868`).
+    /// The narrowest the column was made (`FILES_LEAST`) and the width the old panel at the left began at (244; the panel is gone since his A1089a, the numbers stay as two widths to measure the buttons at).
     const NARROWEST: f32 = 180.0;
     const BEGINS: f32 = 244.0;
     /// A pin before the title: its 12 points and the gap.

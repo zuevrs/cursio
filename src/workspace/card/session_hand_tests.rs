@@ -2,7 +2,7 @@
 //! and S3-19): where the tip of a button stands, the press that comes with the pointer onto the row, the tip that is open on a line that says
 //! something else a moment later, the word of the mark of a session that came back, the words of the fold and of the row's tip.
 
-use super::session_archive_tests::{ROOT, described, key, mark_of, panel, past, point_at, read_again, settle};
+use super::session_archive_tests::{ROOT, mark_of, panel, past, point_at, read_again, settle};
 use super::*;
 use crate::workspace::popover_kit::{click, click_at, spots};
 use gpui_kit::test::TestWindowExt as _;
@@ -176,35 +176,7 @@ fn a_session_that_came_back_says_its_state_in_a_word_that_has_its_room(cx: &mut 
     assert!(title[0] + title[2] <= mark[0] + 0.5, "the title ends where the mark begins, so that the word is not laid over it: {title:?} and {mark:?}");
 }
 
-#[gpui_kit::test]
-fn the_open_fold_has_no_paragraph_under_it_and_a_tip_shut_or_open(cx: &mut TestAppContext) {
-    let list = vec![past("fold-1", "Fix the loader", 60), past("fold-2", "Write the changelog", 120)];
-    let (_guard, handle, view) = panel(cx, 244.0, list.clone());
-    settle(cx, handle);
-    cx.update(|cx| view.update(cx, |ws, cx| ws.mark_session(&key(&list[1]), session_marks::Edit::Archive(true), cx)));
-    spots(cx, handle, "session-");
-    let row_height = calm::session_row_height();
-    for open in [false, true] {
-        if open {
-            click(cx, handle, "session-", "session-hidden");
-            assert!(described(cx, &view).contains("sessions foot: Hide archived (1)"), "the fold is open");
-        }
-        let boxes = spots(cx, handle, "session-");
-        let fold = boxes["session-hidden"];
-        // The last thing in the list is the fold's line and nothing under it: the open fold used to have its paragraph there.
-        let last = view.read_with(cx, |ws, _| {
-            let scroll = &ws.files.card.scroll_sessions;
-            scroll.bounds_for_item(scroll.children_count() - 1).map(|bounds| f32::from(bounds.size.height))
-        });
-        let last = last.expect("the list has a last child with a box");
-        assert!(last <= fold[3] + 1.0, "open: {open}: what stands at the foot of the list is {last} tall and its line is {} (a row is {row_height})", fold[3]);
-        let tip = rest_on(cx, handle, (fold[0] + fold[2] / 2.0, fold[1] + fold[3] / 2.0));
-        assert!(tip.is_some(), "open: {open}: the words that were a paragraph are the tip of the fold, shut or open");
-        point_to(cx, handle, (600.0, 400.0));
-        cx.run_until_parked();
-    }
-}
-
+// DELETED (his A1089a, rule 8): panel-only behaviour: the paging of the panel's list with `More sessions` and `Show fewer`, its fold at the foot, the click on the room under its rows, and its rows' own sizes. The list's group `Earlier` shows its rows whole and keeps archived ones behind the funnel's switch.
 /// b3371 mends this pin to the new fact: every row has a card whose lines say the folder (`session_facts`), so the line under them is no longer the place of the
 /// folder, in the list of every folder or in any other, and a row that is not cut and is not back has the card with its title and no line under the facts.
 #[test]

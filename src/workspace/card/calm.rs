@@ -65,11 +65,6 @@ fn row_frame(id: impl Into<ElementId>, height: f32) -> Stateful<gpui_kit::Div> {
         .cursor_pointer()
 }
 
-/// The box of the light that a row lets go (`row_flash`, `widgets::lit`): the whole of the row, with the row's own corner, so that the light does not reach outside it.
-pub(super) fn flash_shape() -> gpui_kit::Div {
-    div().absolute().top_0().left_0().size_full().rounded(px(ROW_RADIUS))
-}
-
 /// Clear until the row of `group` is pointed at, whole then. It is laid out all the while and takes a click wherever it is (a
 /// script clicks it by its name and does not have to point at the row first), so it is the one place that sets an element's
 /// opacity for a panel: what a person sees is a row that shows what it can be asked only when they are on it.
@@ -217,11 +212,6 @@ pub(super) fn text_width(window: &Window, text: &str, size: f32, weight: FontWei
     let run = style.to_run(text.len());
     let real = f32::from(window.text_system().shape_line(SharedString::from(text.to_string()), px(size), &[run], None).width);
     real / crate::scale::factor()
-}
-
-/// How wide the slot of a row is when its meta is a dot and the words of a state (the rows of the agents at work): the dot, its gap and the words, or the room of the buttons when that is more.
-pub(super) fn slot_width_dotted(window: &Window, state: &str) -> f32 {
-    SLOT.max(10.0 + text_width(window, state, 11.5, FontWeight::NORMAL).min(META_MOST))
 }
 
 /// How much of its ink each of the last letters of a title that does not fit keeps, from the one that is first to fade to the last one: Cursor's list lets the end of a label fade out in place of an ellipsis.

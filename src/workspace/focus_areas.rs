@@ -1,5 +1,5 @@
 //! F6 moves the keyboard between the AREAS of the window (`build99`, t2) and the arrow keys walk the list of the tabs when it has the keyboard
-//! (t3). The areas are the list of the tabs (when the tabs are in the sidebar), the Sessions (the panel at the left), the panes (the pane that has
+//! (t3). The areas are the list of the tabs (when the tabs are in the sidebar; its group `Earlier`, the Sessions, is a part of it), the panes (the pane that has
 //! the keyboard in the tab in front) and the panel at the right (the files or the changes), taken in the order the window shows them, from left to
 //! right. Shift-F6 goes the other way, and both go round the ends. An area that is not drawn is passed over: a panel that is shut, a list that the
 //! eye leaves the tab in front out of. A terminal keeps F6 for the
@@ -9,7 +9,7 @@
 //! The area that got the keyboard shows a RING round it, in the colour of the keyboard's focus (`design::focus_ring`), for `HOLD` where motion is
 //! wanted (it fades out over the end of that) and, where it is not (reduced motion, a scripted run), until the next key or the pointer moves: a
 //! person who asked for no motion still sees where the keyboard went, and a picture of the window does not depend on how long a script took.
-//! A script knows it as `focus-ring-rail`, `-sessions`, `-panes` and `-files`.
+//! A script knows it as `focus-ring-rail`, `-panes` and `-files`.
 //!
 //! The list of the tabs keeps ONE stop of the Tab key, the row of the tab in front (it had it before F6); the arrow keys move a PICK over the
 //! rows from there (`Areas::pick`), drawn as the same ring on the row, and Return opens the tab that is picked and takes the keyboard into its
@@ -29,10 +29,8 @@ use std::time::Duration;
 /// The areas of the window that the keyboard is moved between, in the order that the window shows them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Area {
-    /// The list of the tabs, where the tabs are in the sidebar.
+    /// The list of the tabs, where the tabs are in the sidebar: the sessions are its last group, so they are in this area, in the list and in its drawer.
     Rail,
-    /// The sessions of the project: the panel at the left.
-    Sessions,
     /// The pane that has the keyboard in the tab in front.
     Panes,
     /// The panel at the right: the files or the changes.
@@ -44,7 +42,6 @@ impl Area {
     pub(super) fn slug(self) -> &'static str {
         match self {
             Area::Rail => "rail",
-            Area::Sessions => "sessions",
             Area::Panes => "panes",
             Area::Files => "files",
         }
@@ -146,7 +143,7 @@ impl Workspace {
             return Vec::new();
         }
         let width = f32::from(crate::scale::viewport(window).width);
-        let (sessions_width, files_width) = self.files.drawn.get();
+        let files_width = self.files.drawn.get();
         let mut shown = Vec::new();
         // The row of the tab in front is what the keyboard is given to: a tab that the eye leaves out of the list has none.
         // A list that hides is an area too: F6 brings its drawer (`go_to_area`).
@@ -156,19 +153,16 @@ impl Workspace {
         if rail && !self.list_at_right() {
             shown.push(Area::Rail);
         }
-        // A panel that says only `Open a folder` has nothing that the keyboard can stand on: the stop of the sessions' list and the tree and the
-        // field of the files are drawn where there is a folder (`files.tree`), and a keyboard given to a stop that no element holds hears no key at
-        // all, F6 among them. Such a panel is passed over as one that is shut.
+        // A panel that says only `Open a folder` has nothing that the keyboard can stand on: the tree and the field of the files are drawn where
+        // there is a folder (`files.tree`), and a keyboard given to a stop that no element holds hears no key at all, F6 among them. Such a panel is
+        // passed over as one that is shut.
         let folder = self.files.tree.is_some();
-        // The panel that fills the window (`files_fill.rs`) has the Sessions and the panes under it: the keyboard is not taken to what is not seen.
+        // The panel that fills the window (`files_fill.rs`) has the panes under it: the keyboard is not taken to what is not seen.
         let filling = files_width > 0.0 && self.files.fills;
-        if sessions_width > 0.0 && folder && !filling {
-            shown.push(Area::Sessions);
-        }
         // A plugin's page keeps its own keyboard. The changes hold the keyboard by the handle of the card's body in every state of it
         // (`changes_list_is_drawn`), so they are an area with no folder too.
         let files = files_width > 0.0 && self.files.card.view != card::View::Plugin && (folder || self.files.card.view == card::View::Changes);
-        // The files and the changes stand at the left of the panes where the list is at the right (`tabs_side::FilesAt`): they are first from the left then, after the sessions.
+        // The files and the changes stand at the left of the panes where the list is at the right (`tabs_side::FilesAt`): they are first from the left then.
         let files_first = self.files.at.get().left();
         if files && files_first {
             shown.push(Area::Files);
@@ -191,15 +185,14 @@ impl Workspace {
         self.card_stop_handle(&format!("side-tab-{}", self.active), cx).is_focused(window) || self.earlier_stop(cx).is_focused(window)
     }
 
-    /// The area that has the keyboard, by the contexts of the keys along its path (the two panels name themselves, `dock_card` and the
+    /// The area that has the keyboard, by the contexts of the keys along its path (the panel at the right names itself, `dock_card`, and the
     /// section) and the stop of the list; anything else, the Thread's field and the program of a Terminal among it, is the panes.
     pub(super) fn area_with_keyboard(&self, window: &Window, cx: &gpui_kit::App) -> Area {
         let stack = window.context_stack();
         if stack.iter().any(|context| context.contains("SessionsBody")) {
-            // The rows of the open group `Earlier` stand in the list of the tabs: F6 goes on from the list.
+            // The rows of the open group `Earlier` stand in the list of the tabs, in its drawer or in the card of the strip: F6 goes on from the list (from the panes
+            // where no list is drawn, `step`).
             Area::Rail
-        } else if stack.iter().any(|context| context.contains("SessionsPanel")) {
-            Area::Sessions
         } else if stack.iter().any(|context| context.contains("FilesPanel")) {
             Area::Files
         } else if self.rail_has_keys(window, cx) {
@@ -251,8 +244,11 @@ impl Workspace {
     fn go_to_area(&mut self, area: Area, window: &mut Window, cx: &mut Context<Self>) {
         if area != Area::Rail {
             self.areas.let_go();
-            // The drawer of a hidden list has done its work when the keyboard goes to another area.
+            // The drawer of a hidden list has done its work when the keyboard goes to another area, and so has the card that the strip hangs the sessions in.
             self.put_the_drawer_away(cx);
+            if self.sessions_card_open() {
+                self.hide_sessions(window, cx);
+            }
         }
         match area {
             Area::Rail => {
@@ -264,7 +260,6 @@ impl Workspace {
                 let stop = self.card_stop_handle(&format!("side-tab-{}", self.active), cx);
                 window.focus(&stop, cx);
             }
-            Area::Sessions => self.focus_sessions_panel(window, cx),
             Area::Panes => self.focus_current(window, cx),
             // The page that is shown stays: the files take it, or the changes.
             Area::Files if self.files.card.view == card::View::Changes => self.focus_changes_panel(window, cx),
@@ -302,10 +297,10 @@ impl Workspace {
         let viewport = crate::scale::viewport(window);
         let (width, height) = (f32::from(viewport.width), f32::from(viewport.height));
         let edges = self.list_edges(width);
-        let (sessions_width, files_width) = self.files.drawn.get();
+        let files_width = self.files.drawn.get();
         // The cards begin under the bar, or at the window's top edge in a window in one row (`one_row.rs`).
         let top = self.cards_top(width);
-        let cards = super::tabs_side::room((width, self.cards_height(height)), edges, top, (sessions_width, files_width), self.margins(width), self.files.at.get());
+        let cards = super::tabs_side::room((width, self.cards_height(height)), edges, top, files_width, self.margins(width), self.files.at.get());
         // The list's first row is the bar's, as tall as the bar in the look now (`bar_row`, design22); the list in the layout has the chip's row under it (`sidebar::CHIP_ROW`), and the
         // ring is round the rows of the tabs that the keys walk, under both.
         let (top, chip) = (bar_row(), self.list_chip_row(width));
@@ -316,7 +311,6 @@ impl Workspace {
             // The column of the tabs, or the drawer of a hidden list while it is up: at the edge the list stands at (`tabs_side`).
             Area::Rail if self.list_at_right() => Rect::new(width - list, top + chip, list, column),
             Area::Rail => Rect::new(0.0, top + chip, list, column),
-            Area::Sessions => cards.sessions?,
             Area::Panes => panes.iter().find(|(id, _)| *id == focused).map(|(_, rect)| *rect)?,
             Area::Files => cards.files?,
         };
@@ -324,7 +318,7 @@ impl Workspace {
             return None;
         }
         let theme = self.theme;
-        let radius = if ring.area == Area::Panes || sessions_width > 0.0 || ring.area == Area::Files { CARD_RADIUS } else { design::R_CONTROL };
+        let radius = if ring.area == Area::Panes || ring.area == Area::Files { CARD_RADIUS } else { design::R_CONTROL };
         // The ring is as round as the card it is round: every card is round at all four corners (`one_surface.rs`).
         let boxed = probe::named(
             div()
@@ -504,17 +498,17 @@ mod tests {
 
     #[test]
     fn the_areas_go_round_in_the_order_of_the_window_and_back() {
-        let all = [Rail, Sessions, Panes, Files];
+        let all = [Rail, Panes, Files];
         assert_eq!(step(&all, Some(Panes), 1), Some(Files));
         assert_eq!(step(&all, Some(Files), 1), Some(Rail), "round the end");
         assert_eq!(step(&all, Some(Rail), -1), Some(Files), "and round the start");
-        assert_eq!(step(&all, Some(Sessions), -1), Some(Rail));
+        assert_eq!(step(&all, Some(Panes), -1), Some(Rail));
     }
 
     #[test]
     fn an_area_that_is_not_drawn_is_passed_over() {
         let shown = [Panes, Files];
-        assert_eq!(step(&shown, Some(Panes), -1), Some(Files), "the panel at the left and the list are not there: back from the panes is the files");
+        assert_eq!(step(&shown, Some(Panes), -1), Some(Files), "the list is not there: back from the panes is the files");
         assert_eq!(step(&shown, Some(Files), 1), Some(Panes));
         assert_eq!(step(&[Rail, Panes], Some(Panes), 1), Some(Rail));
     }
@@ -523,7 +517,7 @@ mod tests {
     fn a_keyboard_that_is_in_none_of_them_starts_from_the_panes() {
         assert_eq!(step(&[Rail, Panes, Files], None, 1), Some(Files));
         assert_eq!(step(&[Rail, Panes, Files], None, -1), Some(Rail));
-        assert_eq!(step(&[Rail, Panes, Files], Some(Sessions), 1), Some(Files), "an area that is not drawn is none either");
+        assert_eq!(step(&[Panes, Files], Some(Rail), 1), Some(Files), "an area that is not drawn is none either (the card of the strip holds the list's group with no list drawn)");
     }
 
     #[test]
@@ -542,7 +536,7 @@ mod tests {
 
     #[test]
     fn every_area_has_a_name_for_its_ring() {
-        let names: Vec<&str> = [Rail, Sessions, Panes, Files].iter().map(|area| area.slug()).collect();
-        assert_eq!(names, ["rail", "sessions", "panes", "files"]);
+        let names: Vec<&str> = [Rail, Panes, Files].iter().map(|area| area.slug()).collect();
+        assert_eq!(names, ["rail", "panes", "files"]);
     }
 }

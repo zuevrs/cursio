@@ -1,5 +1,5 @@
 //! The panel of files and changes that fills the window (b3556): Cursor's `enterEditorPanelFullscreen` and `exitEditorPanelFullscreen`, which share Shift-Command-M in Rex Beta and in
-//! Cursor. The panes are not laid out again: the panel is drawn over them and over the panel of the sessions, after the panes (as the card of a crossing is, `render_files_layers`),
+//! Cursor. The panes are not laid out again: the panel is drawn over them, after the panes (as the card of a crossing is, `render_files_layers`),
 //! so that no program in a pane is told another size and what the panes were is there when the panel is put back. A window in one row (its tab list put away) lends its first card to the
 //! window's own buttons, and the panel does not lie over that card: there the key says so.
 
@@ -10,7 +10,7 @@ use super::*;
 pub(super) fn fill_room(room: &Room) -> Option<Rect> {
     let files = room.files?;
     let (mut left, mut top, mut right, mut bottom) = (f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
-    for card in [Some(room.panes), room.sessions, Some(files)].into_iter().flatten() {
+    for card in [room.panes, files] {
         left = left.min(card.x);
         top = top.min(card.y);
         right = right.max(card.x + card.w);
@@ -39,7 +39,7 @@ impl Workspace {
     /// Whether the panel fills the window as the next frame will draw it: asked for, open, drawn at this width and not in a window in one row (`files_fill_rect` ends the ask at the frame
     /// that finds otherwise).
     fn fill_stands(&self, window: &Window) -> bool {
-        self.files.fills && self.files.open && self.dock_drawn(files_panel::Side::Right, window) && !self.one_row(f32::from(crate::scale::viewport(window).width))
+        self.files.fills && self.files.open && self.dock_drawn(window) && !self.one_row(f32::from(crate::scale::viewport(window).width))
     }
 
     /// The keyboard is never in a pane that nobody sees: while the panel fills the window, what would give it to the pane (a palette that goes away, a tab that is opened, a file that is put
@@ -79,11 +79,11 @@ impl Workspace {
             return;
         }
         if self.files.open {
-            self.say_if_no_room(files_panel::Side::Right, window, cx);
+            self.say_if_no_room(window, cx);
         } else {
             self.toggle_files(window, cx);
         }
-        if !self.dock_drawn(files_panel::Side::Right, window) {
+        if !self.dock_drawn(window) {
             return;
         }
         if self.one_row(f32::from(crate::scale::viewport(window).width)) {
@@ -102,25 +102,25 @@ impl Workspace {
 mod tests {
     use super::*;
 
-    fn room(panes: Rect, sessions: Option<Rect>, files: Option<Rect>) -> Room {
-        Room { panes, sessions, files }
+    fn room(panes: Rect, files: Option<Rect>) -> Room {
+        Room { panes, files }
     }
 
+    // Mended to the new fact (his A1089a, rule 8): the Sessions have no panel beside the panes, so the room that the panel fills is the panes' and the card at their edge (it had the Sessions panel's
+    // too, at the left of the panes).
     #[test]
-    fn the_room_that_the_panel_fills_is_that_of_all_the_cards_at_either_edge() {
+    fn the_room_that_the_panel_fills_is_that_of_the_panes_and_the_card_beside_them() {
         let panes = Rect::new(210.0, 8.0, 500.0, 700.0);
-        let sessions = Some(Rect::new(8.0, 8.0, 194.0, 700.0));
         let files_at_the_right = Some(Rect::new(718.0, 8.0, 300.0, 700.0));
-        assert_eq!(fill_room(&room(panes, sessions, files_at_the_right)), Some(Rect::new(8.0, 8.0, 1010.0, 700.0)));
-        assert_eq!(fill_room(&room(panes, None, files_at_the_right)), Some(Rect::new(210.0, 8.0, 808.0, 700.0)));
-        // With the list at the right the panel stands at the left of the panes, after the sessions.
+        assert_eq!(fill_room(&room(panes, files_at_the_right)), Some(Rect::new(210.0, 8.0, 808.0, 700.0)));
+        // With the list at the right the panel stands at the left of the panes.
         let files_at_the_left = Some(Rect::new(210.0, 8.0, 300.0, 700.0));
         let panes_after = Rect::new(518.0, 8.0, 500.0, 700.0);
-        assert_eq!(fill_room(&room(panes_after, sessions, files_at_the_left)), Some(Rect::new(8.0, 8.0, 1010.0, 700.0)));
+        assert_eq!(fill_room(&room(panes_after, files_at_the_left)), Some(Rect::new(210.0, 8.0, 808.0, 700.0)));
     }
 
     #[test]
     fn a_panel_that_is_not_drawn_fills_nothing() {
-        assert_eq!(fill_room(&room(Rect::new(8.0, 8.0, 500.0, 700.0), None, None)), None);
+        assert_eq!(fill_room(&room(Rect::new(8.0, 8.0, 500.0, 700.0), None)), None);
     }
 }

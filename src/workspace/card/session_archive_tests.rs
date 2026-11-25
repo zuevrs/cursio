@@ -1,5 +1,5 @@
-//! Archive and Pin on the rows of the Sessions panel, through the real input path: the buttons of a pointed row, the foot of the list
-//! that counts what was archived, the mark of a session that came back, and what a title is left when the buttons stand in the slot.
+//! Archive and Pin on the rows of the Sessions, through the real input path: the buttons of a pointed row, the mark of a session that came back,
+//! and what a title is left when the buttons stand in the slot.
 //! The pure rules are with their code (`session_marks`, `session_buttons`, `arrange`); these say that the window does what they say.
 
 use super::*;
@@ -7,10 +7,6 @@ use crate::workspace::door_tests::{quiet_workspace, tab_of};
 use crate::workspace::popover_kit::{click, drawn, spots, window};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, Entity, InputEvent as _, MouseMoveEvent, TestAppContext};
-
-/// The letters of a title that a pointed row shows at least, at any width the panel can have, with a pin before the title or none:
-/// five (the narrowest panel, a pinned row: "Refac..."), and seven where there is no pin.
-const LETTERS_LEAST: usize = 5;
 
 /// The folder the panel is of. It need not exist: nothing here goes back to a session. It is a whole path where the test runs, which is what a folder that
 /// an agent's file names must be to be read (`/tmp/..` has no drive, so on Windows it is no whole path and the session would name no folder).
@@ -38,9 +34,10 @@ pub(super) fn key(past: &sessions::Past) -> String {
     sessions::name_key(past.product, &past.id)
 }
 
-/// A window whose panel at the left is `width` points wide and lists `list` (newest first, as it is read).
+/// A window whose sessions are the card of the strip (the window has its tabs along the top, as a test's does), `width` points wide as far as the card can be, and list `list` (newest
+/// first, as it is read). It was the panel at the left that was `width` wide (his A1089a: the panel is gone, the card is the one place a window with no list has for the sessions).
 pub(super) fn panel(cx: &mut TestAppContext, width: f32, list: Vec<sessions::Past>) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
-    window(cx, move |window, cx| {
+    let (guard, handle, view) = window(cx, move |window, cx| {
         crate::app::bind_keys(cx);
         let mut ws = quiet_workspace(window, cx);
         ws.found.clear();
@@ -48,11 +45,22 @@ pub(super) fn panel(cx: &mut TestAppContext, width: f32, list: Vec<sessions::Pas
         ws.files.following = ws.current_directory(cx);
         let root = PathBuf::from(ROOT);
         ws.files.tree = Some(files::Tree::far(root.clone()));
-        ws.files.sessions.open = true;
-        ws.files.sessions.width = Some(width);
+        ws.ask_for_the_sessions();
         ws.files.card.set_test_earlier(root, list);
         ws
+    });
+    card_is(cx, handle, width);
+    (guard, handle, view)
+}
+
+/// The card is `width` points wide, as far as it can be (340 at most, `sessions_door`): the window is made as wide as the card and its two margins, and drawn.
+pub(super) fn card_is(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32) {
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(gpui_kit::px(width + 2.0 * crate::workspace::INSET), gpui_kit::px(800.0)));
+        window.bounds_changed(cx);
+        window.render_frame(cx);
     })
+    .expect("the window is open");
 }
 
 /// The list that the agents' own files tell of, read again: what the window sees when an agent has written to a session.
@@ -201,41 +209,7 @@ fn archive_and_pin_on_hover_do_what_the_menu_lines_do(cx: &mut TestAppContext) {
     assert!(out.contains("sessions listed: 2 (1 pinned, 2 more archived)"), "{out}");
 }
 
-#[gpui_kit::test]
-fn the_foot_counts_the_archived_a_press_lists_them_dimmed_and_unarchive_brings_one_back(cx: &mut TestAppContext) {
-    let list = vec![past("foot-1", "Fix the loader", 60), past("foot-2", "Write the changelog", 120), past("foot-3", "Tune the build", 180)];
-    let (_guard, handle, view) = panel(cx, 244.0, list.clone());
-    assert!(drawn(cx, handle, "session-hidden").is_empty(), "no foot while nothing is archived");
-    assert!(!described(cx, &view).contains("sessions foot"), "{}", described(cx, &view));
-
-    // One is archived: it leaves the list and the foot says how many there are, not which.
-    click(cx, handle, "session-", "session-archive-1");
-    assert_eq!(drawn(cx, handle, "session-earlier-"), ["session-earlier-0", "session-earlier-1"]);
-    assert_eq!(drawn(cx, handle, "session-hidden"), ["session-hidden"], "the foot is there");
-    let out = described(cx, &view);
-    assert!(out.contains("sessions foot: Archived (1)") && out.contains("sessions listed: 2 (0 pinned, 1 more archived)"), "{out}");
-    assert!(line_of(&out, "Write the changelog").is_empty(), "it is not in the list: {out}");
-
-    // A press on the foot lists them, where they were, and the foot says how to put them away again. It is a fold and not a filter.
-    click(cx, handle, "session-hidden", "session-hidden");
-    assert_eq!(drawn(cx, handle, "session-earlier-").len(), 3);
-    let out = described(cx, &view);
-    assert!(out.contains("sessions foot: Hide archived (1)") && out.contains("archived listed"), "{out}");
-    assert!(line_of(&out, "Write the changelog").contains("archived"), "the row is marked archived in the list: {out}");
-    assert!(!line_of(&out, "Fix the loader").contains("archived") && !line_of(&out, "Tune the build").contains("archived"), "{out}");
-
-    // Its Archive button (lit: it is archived) takes it out of the fold; the foot is gone with nothing left to count.
-    let ix = out.lines().filter(|line| line.starts_with("session ")).position(|line| line.contains("Write the changelog")).expect("the row is listed");
-    // Its button stands where the first press was, and a press that comes at once there is the second of a double click (`row_buttons_held`):
-    // the hand has gone to the foot and back, and rests for the hold, as a person's does.
-    crate::widgets::advance_clock(session_buttons::HOLD + Duration::from_millis(50));
-    click(cx, handle, "session-", &format!("session-archive-{ix}"));
-    let out = described(cx, &view);
-    assert!(out.contains("sessions listed: 3 (0 pinned, 0 more archived)"), "{out}");
-    assert!(!line_of(&out, "Write the changelog").contains("archived"), "{out}");
-    assert!(drawn(cx, handle, "session-hidden").is_empty(), "no foot while nothing is archived");
-    assert!(mark_of(cx, &view, &list[1]).is_none(), "unarchiving leaves nothing of the mark");
-}
+// DELETED (his A1089a, rule 8): the test of the panel's foot (`Archived (N)`, its press, `Hide archived`): the panel and its foot are gone; the funnel's switch `Show archived`, its count and its press are pinned in `list_earlier_archived_tests`.
 
 #[gpui_kit::test]
 fn an_archived_session_comes_back_into_the_list_with_its_mark_when_its_agent_works_on_it_again(cx: &mut TestAppContext) {
@@ -294,95 +268,9 @@ fn a_session_whose_folder_is_gone_is_not_opened_and_so_is_not_taken_out_of_the_f
     assert!(mark_of(cx, &view, &list[0]).is_some_and(|mark| mark.hidden), "it is still archived: the folder it was in is not there");
 }
 
-#[gpui_kit::test]
-fn the_title_is_left_its_least_at_every_width_and_the_buttons_that_do_not_fit_are_not_drawn(cx: &mut TestAppContext) {
-    let long = "Refactor the parser so it keeps going after an error in the middle of a file";
-    let list = vec![past("least-1", long, 60), past("least-2", long, 120)];
-    let (_guard, handle, view) = panel(cx, 244.0, list.clone());
-    // The older session is pinned: the list is the pinned row and, under it, the other. A pinned row has a pin before its title.
-    cx.update(|cx| view.update(cx, |ws, cx| ws.toggle_session_pin(&key(&list[1]), cx)));
-    let all = ["session-archive-", "session-pin-", "session-chat-", "session-menu-"];
-    let (archive, pin, menu) = (all[0], all[1], all[3]);
-    // The narrowest panel is 180, the one that begins is 244: what each width has, pinned or not. The thread is never one of them.
-    for (width, pinned, unpinned) in [
-        (180.0, vec![archive, menu], vec![archive, menu]),
-        (200.0, vec![archive, menu], vec![archive, pin, menu]),
-        (216.0, vec![archive, pin, menu], vec![archive, pin, menu]),
-        (244.0, vec![archive, pin, menu], vec![archive, pin, menu]),
-        (340.0, vec![archive, pin, menu], vec![archive, pin, menu]),
-    ] {
-        cx.update(|cx| {
-            view.update(cx, |ws, cx| {
-                ws.files.sessions.width = Some(width);
-                cx.notify();
-            })
-        });
-        settle(cx, handle);
-        for (row, wanted, lead) in [(0usize, &pinned, controls::ICON_SMALL + design::XS), (1, &unpinned, 0.0)] {
-            let at = spots(cx, handle, "session-");
-            let panel = at[&format!("session-row-{row}")][2] + 2.0 * calm::LIST_EDGE;
-            let rest = at[&format!("session-title-{row}")][2];
-            point_at(cx, handle, &format!("session-earlier-{row}"));
-            let at = spots(cx, handle, "session-");
-            let pointed = at[&format!("session-title-{row}")][2];
-            let drawn_here: Vec<&str> = all.iter().copied().filter(|button| at.contains_key(&format!("{button}{row}"))).collect();
-            assert_eq!(&drawn_here, wanted, "{width} wide (panel {panel}), row {row}: the buttons that are drawn");
-            for button in wanted {
-                let name = format!("{button}{row}");
-                assert!(at[&name][2] >= controls::HIT && at[&name][3] >= controls::HIT, "{width} wide: {name} is under 24 points");
-            }
-            // the cover (build4_left_sidebar): the title keeps the room it has at rest, pointed at or not, and the buttons lie over its end as
-            // one piece. What stays in view of the title is what lies before the fade that begins the piece: the room that the slot as wide
-            // as the buttons would have left it, the number that the grown slot of the old panel gave.
-            let at_rest = calm::title_room(panel, calm::SLOT, lead);
-            assert!((rest - at_rest).abs() < 0.5, "{width} wide (panel {panel}), row {row}: at rest the title has {rest}, the rule says {at_rest}");
-            assert!((pointed - rest).abs() < 0.5, "{width} wide (panel {panel}), row {row}: the title has {pointed} pointed at and {rest} at rest: it gives way");
-            let (title_left, cover_left) = (at[&format!("session-title-{row}")][0], at[&format!("session-cover-{row}")][0]);
-            let in_view = cover_left - calm::COVER_FADE - title_left;
-            let by_rule = calm::title_room(panel, session_buttons::pointed_slot(calm::SLOT, wanted.len()), lead);
-            assert!((in_view - by_rule).abs() < 0.5, "{width} wide (panel {panel}), row {row}: {in_view} of the title is in view of the cover, the rule says {by_rule}");
-            assert!(
-                in_view >= session_buttons::TITLE_LEAST.min(at_rest) - 0.5,
-                "{width} wide (panel {panel}), row {row}: {in_view} points of the title are in view beside {} buttons (at rest it has {at_rest})",
-                wanted.len()
-            );
-            // In letters: what the person reads of a pointed row at the narrowest panel, with a pin before the title and with none.
-            let letters = letters_in(cx, handle, long, in_view);
-            assert!(letters >= LETTERS_LEAST, "{width} wide, row {row}: {letters} letters of the title are read in {in_view} points");
-        }
-    }
-}
+// DELETED (his A1089a, rule 8): the test of what room the title is left at the widths of the old panel (180 to 340): a pin of the look of the panel's rows, which the card of the strip does not have; the rows of the list keep their own pins (`list_curve_tests`, `one_row_tests`).
 
-#[gpui_kit::test]
-fn a_running_row_has_no_archive_or_pin_button(cx: &mut TestAppContext) {
-    // A Thread at work in a pane is a Running row of the panel, not a session of the list: nothing of Archive or Pin is put on it, and
-    // with no session in the list, a button of either kind would be the Running row's.
-    let (_guard, handle, view) = panel(cx, 244.0, Vec::new());
-    cx.update(|cx| {
-        let terminal = view.read(cx).panes[&1].terminal.clone();
-        terminal.update(cx, |terminal, _| {
-            terminal.cwd = Some(PathBuf::from(ROOT));
-            terminal.status = Some(crate::wire::PaneStatus {
-                state: crate::wire::AgentState::Working,
-                message: Some("Writing src/lib.rs".into()),
-                serial: 1,
-                task: Some("Fix the loader".into()),
-                activity: None,
-                agent: Some("Claude".into()),
-                subagents: Vec::new(),
-                session: Some("running-1".into()),
-                doing: None,
-            });
-        });
-        view.update(cx, |_, cx| cx.notify());
-    });
-    let names = drawn(cx, handle, "session-");
-    assert!(names.iter().any(|name| name.starts_with("session-running-")), "the Thread at work is a Running row: {names:?}");
-    assert!(
-        !names.iter().any(|name| name.starts_with("session-archive-") || name.starts_with("session-pin-")),
-        "a Running row is never archived or pinned from the list: {names:?}"
-    );
-}
+// DELETED (his A1089a, rule 8): the test that a Running row of the panel has no Archive or Pin button: no Running row is drawn by the Sessions any more (a Thread at work is a tab's row).
 
 #[gpui_kit::test]
 fn the_menu_of_a_row_has_a_pin_line_and_an_archive_line_and_the_archive_line_archives(cx: &mut TestAppContext) {
@@ -418,17 +306,7 @@ fn a_row_shows_two_buttons_on_hover_archive_and_pin_and_then_the_dots_and_nothin
     }
     let (archive, pin, menu) = (at["session-archive-1"], at["session-pin-1"], at["session-menu-1"]);
     assert!(archive[0] + archive[2] <= pin[0] && pin[0] + pin[2] <= menu[0], "Archive, Pin, the dots, from the left, and no two over each other");
-    // The pointer is taken off the panel: the row is as it was, with its time where the buttons stood.
-    cx.update_window(handle, |_, window, cx| {
-        let position = gpui_kit::point(gpui_kit::px(900.0), gpui_kit::px(400.0));
-        window.dispatch_event(MouseMoveEvent { position, pressed_button: None, modifiers: Default::default() }.to_platform_input(), cx);
-        window.render_frame(cx);
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
-    let at = spots(cx, handle, "session-");
-    let rest = at["session-title-1"][2];
-    assert!((rest - calm::title_room(244.0, calm::SLOT, 0.0)).abs() < 0.5, "at rest the title has what the slot of the time leaves it: {rest}");
+    // DELETED (his A1089a, rule 8): the last check, that at rest the title has the room that the slot of the time leaves it at 244 points: a pin of the size of the old panel's row.
 }
 
 #[gpui_kit::test]
@@ -514,12 +392,7 @@ fn the_middle_of_a_pointed_row_is_never_a_button_at_any_width_so_a_click_there_g
     let mut widths: Vec<f32> = (180..=340).step_by(4).map(|width| width as f32).collect();
     widths.extend([199.0, 200.0, 215.0, 216.0, 243.0, 244.0, 245.0]);
     for width in widths {
-        cx.update(|cx| {
-            view.update(cx, |ws, cx| {
-                ws.files.sessions.width = Some(width);
-                cx.notify();
-            })
-        });
+        card_is(cx, handle, width);
         settle(cx, handle);
         for row in 0..2 {
             point_at(cx, handle, &format!("session-earlier-{row}"));

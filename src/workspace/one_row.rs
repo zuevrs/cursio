@@ -25,15 +25,11 @@ use crate::{chrome_buttons, design};
 pub(super) struct OneRow {
     /// The pane whose head is first in the row, the one at the top left: its `bar-more` is the door to the menu of the bar's lines and of the list of notices.
     pub first: Option<PaneId>,
-    /// The panel of the sessions is open at the left, so that it is the first card of the row and wears the corner, and the first head does not.
-    pub sessions: bool,
     /// The panes whose heads stand in the top row: the free part of their line takes the window by, as the free part of the bar did.
     pub top: Vec<PaneId>,
     /// How far from the left edge of the first head the first control of the corner stands: clear of the window's buttons, clear of the pill where they come only as a pill
     /// (`hover`), or the head's own padding where there are none (full screen).
     pub pad: f32,
-    /// The same for the head of the panel of the sessions, which has no border of its own and a padding of its own.
-    pub sessions_pad: f32,
     /// The window's buttons stand at the left of the row (not in full screen), so that the room they take is a place to take the window by. Not while they are the pill's.
     pub lights: bool,
     /// The window's buttons, the way back for the list and Sessions are not drawn in the head at rest: they are the pill's, which comes with the pointer (`chrome_pill.rs`,
@@ -121,17 +117,16 @@ impl Default for OneRowState {
     }
 }
 
-/// How much room the heads that can wear the corner keep at their left: the first pane's, and the panel of the sessions' (which has a padding of its own).
+/// How much room the head that can wear the corner keeps at its left: the first pane's.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct Room {
     pub pane: f32,
-    pub sessions: f32,
 }
 
 impl Room {
     /// Where the room is when `by` of the way from this one to `end` is done.
     fn toward(self, end: Room, by: f32) -> Room {
-        Room { pane: self.pane + (end.pane - self.pane) * by, sessions: self.sessions + (end.sessions - self.sessions) * by }
+        Room { pane: self.pane + (end.pane - self.pane) * by }
     }
 }
 
@@ -142,11 +137,10 @@ struct Run {
     from: Room,
 }
 
-/// Who wore the corner when it was last worn: the first pane (if the head of that pane was first in the row) and whether it was the panel of the sessions instead.
+/// Who wore the corner when it was last worn: the first pane, if the head of that pane was first in the row.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct Wearer {
     pub first: Option<PaneId>,
-    pub sessions: bool,
 }
 
 /// How the room of the corner gets from what the head had to what it has, when the list goes away or comes back (`fix461`, his A979h: «когда раскрываешь или скрываешь левый сайдбар -
@@ -218,7 +212,7 @@ impl RoomEase {
     }
 }
 /// The pane's own border (`border_1`, one real point): the head stands inside it, so the first control of the corner is one point further from the window's edge
-/// than the card's margin says. The panel of the sessions has none.
+/// than the card's margin says.
 pub(super) const PANE_EDGE: f32 = 1.0;
 
 /// How far from the left edge of its head the first control of the corner stands: clear of the window's buttons, so that it is where the bar's first control stood
@@ -320,19 +314,9 @@ impl Workspace {
         let Some(row) = frame.as_ref() else {
             // The list came back a moment ago: the head that wore the corner keeps its room while that eases out, so that the name goes where the card goes and not under the buttons (`RoomEase`).
             let (wearer, room) = self.sidebar.one_row.room.ghost()?;
-            return (wearer.first == Some(id) && !wearer.sessions).then_some(Corner { pad: room.pane, lights: false });
+            return (wearer.first == Some(id)).then_some(Corner { pad: room.pane, lights: false });
         };
-        (row.first == Some(id) && !row.sessions).then_some(Corner { pad: row.pad, lights: row.lights })
-    }
-
-    /// What the panel of the sessions wears when it is open at the left of a window in one row: it is the first card, and the panes begin after it.
-    pub(super) fn corner_of_sessions(&self) -> Option<Corner> {
-        let frame = self.sidebar.one_row.frame.borrow();
-        let Some(row) = frame.as_ref() else {
-            let (wearer, room) = self.sidebar.one_row.room.ghost()?;
-            return wearer.sessions.then_some(Corner { pad: room.sessions, lights: false });
-        };
-        row.sessions.then_some(Corner { pad: row.sessions_pad, lights: row.lights })
+        (row.first == Some(id)).then_some(Corner { pad: row.pad, lights: row.lights })
     }
 
     /// How far from the left edge of its head the first control of the first card stands: clear of the window's buttons (`corner_padding`), or, where they come only as a pill
@@ -420,10 +404,10 @@ impl Workspace {
 
     /// Written once in each frame, after the panes are laid out: what the window decided about its one row. The bar's names are not where they were (it is not drawn),
     /// the lines of its one menu are made, and the window's buttons are put where the row's middle is.
-    pub(super) fn note_one_row(&self, one_row: bool, sessions_at_left: bool, panes: &[(PaneId, Rect)], top: f32, window: &Window) {
+    pub(super) fn note_one_row(&self, one_row: bool, panes: &[(PaneId, Rect)], top: f32, window: &Window) {
         let window_width = f32::from(crate::scale::viewport(window).width);
         // What the heads keep at their left where there is no corner, and whether the list has a width: the two ends of the ease of the room (`RoomEase`).
-        let own = Room { pane: design::pane_head().left, sessions: design::SM };
+        let own = Room { pane: design::pane_head().left };
         let listed = self.list_edges(window_width).list() > 0.0;
         if !one_row {
             self.sidebar.one_row.frame.replace(None);
@@ -451,20 +435,17 @@ impl Workspace {
         // The buttons that come only under the pointer (`chrome_pill.rs` decided it this frame): none is drawn in the head, but the place where the pill comes is kept clear, so that
         // it covers nothing when it comes (fix390, A786).
         let hover = self.sidebar.chrome.applies();
-        let (pad, sessions_pad) = (self.corner_pad(fullscreen, hover, head.left, margin, PANE_EDGE), self.corner_pad(fullscreen, hover, design::SM, margin, 0.0));
+        let pad = self.corner_pad(fullscreen, hover, head.left, margin, PANE_EDGE);
         // The corner's whole room is its padding and the buttons that stand after it (none where they are the pill's): it is that, and not the padding alone, that is eased, for the
-        // buttons are not drawn while it is on its way and the name must not be pushed by them the moment they come. Each head spaces its children by a gap of its own: the pane's
-        // head by the head's, the head of the panel of the sessions by `XS`.
-        let buttons = |gap: f32| if hover { 0.0 } else { self.pill_button_count() as f32 * (design::rhythm::CONTROL + gap) };
-        let whole = Room { pane: pad + buttons(head.gap), sessions: sessions_pad + buttons(design::XS) };
-        self.sidebar.one_row.room.wearer.set(Wearer { first, sessions: sessions_at_left });
+        // buttons are not drawn while it is on its way and the name must not be pushed by them the moment they come. The head spaces its children by a gap of its own.
+        let buttons = if hover { 0.0 } else { self.pill_button_count() as f32 * (design::rhythm::CONTROL + head.gap) };
+        let whole = Room { pane: pad + buttons };
+        self.sidebar.one_row.room.wearer.set(Wearer { first });
         let (room, on_its_way) = self.sidebar.one_row.room.wear(listed, true, whole, own, crate::widgets::now(), crate::design::springs::chrome_moves());
         let frame = OneRow {
             first,
-            sessions: sessions_at_left,
             top: in_top_row.into_iter().map(|(id, _)| id).collect(),
             pad: if on_its_way { room.pane } else { pad },
-            sessions_pad: if on_its_way { room.sessions } else { sessions_pad },
             lights: !fullscreen && !hover,
             hover,
         };
@@ -473,8 +454,7 @@ impl Workspace {
         let files_door = first.is_some_and(|first| panes.iter().any(|(id, rect)| *id == first && self.doors_taken(*id, rect.w).1));
         self.bar_away.replace(self.one_row_away(files_door));
         // The row begins where the cards do (`top`: the gutter of 8 below the window's edge), so its middle is that far lower than the window first put the buttons.
-        let row = if sessions_at_left { HEADER_HEIGHT } else { head.height };
-        self.put_the_lights(top + row / 2.0, window);
+        self.put_the_lights(top + head.height / 2.0, window);
     }
 
     /// The window's buttons are put in the middle of the row they stand in: `middle` is how far that is from the window's top edge, in design points, half the bar's
@@ -561,7 +541,7 @@ mod tests {
     fn the_corner_stands_clear_of_the_windows_buttons_and_in_full_screen_it_keeps_the_heads_own_padding() {
         // The bar's first control stood at 88 from the window's edge; the card has 12 of margin already and a pane has a border of one point that its head stands inside.
         assert_eq!(corner_padding(false, 1.0, 14.0, INSET, PANE_EDGE), BAR_LEFT - INSET - 1.0);
-        assert_eq!(corner_padding(false, 1.0, 8.0, INSET, 0.0), BAR_LEFT - INSET, "the panel of the sessions has no border");
+        assert_eq!(corner_padding(false, 1.0, 8.0, INSET, 0.0), BAR_LEFT - INSET, "a card that has no border of its own");
         // At 80 percent the buttons still need 78 real points: the room is worked out in design points (`left_room`), the border is one real point.
         assert!((corner_padding(false, 0.8, 14.0, INSET, PANE_EDGE) + INSET) * 0.8 + 1.0 >= 78.0 - 0.01);
         // Full screen has no buttons: the padding is the head's.

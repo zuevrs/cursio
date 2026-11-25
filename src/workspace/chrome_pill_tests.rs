@@ -289,24 +289,6 @@ fn the_mark_and_the_name_of_the_first_head_stand_clear_of_the_pill_at_rest_and_w
     }
 }
 
-/// The same for the panel of the sessions when it is the first card: its head holds the project and the way to a new session, which the pill would cover as well.
-#[gpui_kit::test]
-fn the_head_of_the_sessions_panel_stands_clear_of_the_pill_when_it_is_the_first_card(cx: &mut TestAppContext) {
-    let (_guard, handle, workspace) = open(cx, 1000.0, ChromeWhenListAway::Hover, true, &[100]);
-    edit(cx, &workspace, |ws, _| ws.files.sessions.open = true);
-    settle(cx);
-    let shape = read(cx, &workspace, |ws| ws.chrome_shape());
-    for (state, seen) in [("at rest", names(cx, handle)), ("with the pill up", bring(cx, handle))] {
-        let project = *seen.get("sessions-project").unwrap_or_else(|| panic!("{state}: the head of the panel holds the project: {:?}", seen.keys().collect::<Vec<_>>()));
-        assert!(project[0] >= shape.right + chrome_pill::HEAD_CLEARANCE - 1.0, "{state}: the project begins at {} and the pill ends at {}", project[0], shape.right);
-        for capsule in ["chrome-pill-lights", "chrome-pill-buttons"] {
-            if let Some(capsule_at) = seen.get(capsule) {
-                assert!(!cross(*capsule_at, project), "{state}: {capsule} {capsule_at:?} lies over the project {project:?}");
-            }
-        }
-    }
-}
-
 #[gpui_kit::test]
 fn a_press_on_the_place_of_a_hidden_button_falls_on_the_pane_under_it(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, true, &[100, 101]);

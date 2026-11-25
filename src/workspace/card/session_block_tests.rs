@@ -104,71 +104,13 @@ fn a_list_that_hit_its_bound_says_so(cx: &mut TestAppContext) {
     assert!(!card_says(cx, &view).contains("sessions cut:"), "{}", card_says(cx, &view));
 }
 
-#[gpui_kit::test]
-fn show_fewer_folds_the_list_back(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = panel(cx, 380.0, many("fold", 15));
-    settle(cx, handle);
-    assert_eq!(listed(cx, &view), 12, "twelve are listed and the rest wait behind `More sessions`");
-    assert_eq!(drawn(cx, handle, "session-more"), ["session-more"]);
-    assert!(drawn(cx, handle, "session-fewer").is_empty(), "there is nothing to fold back yet");
-    click(cx, handle, "session-", "session-more");
-    assert_eq!(listed(cx, &view), 15, "a press lists them all");
-    assert!(drawn(cx, handle, "session-more").is_empty());
-    assert_eq!(drawn(cx, handle, "session-fewer"), ["session-fewer"], "and the row that said more says `Show fewer`");
-    click(cx, handle, "session-", "session-fewer");
-    assert_eq!(listed(cx, &view), 12, "`Show fewer` folds the list back to its first twelve");
-    assert_eq!(drawn(cx, handle, "session-more"), ["session-more"], "and `More sessions` is there again");
-    assert!(drawn(cx, handle, "session-fewer").is_empty());
-}
-
 #[test]
 fn the_words_of_the_cut_say_the_bound_and_nothing_of_how_many_there_are() {
     assert_eq!(cut_words(200), "Newest 200 shown");
     assert_eq!(cut_words(240), "Newest 240 shown");
 }
 
-/// A key pressed where the keyboard is, and the frames after it.
-fn press_key(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, keystroke: &str) {
-    cx.update_window(handle, |_, window, cx| {
-        window.press(keystroke, cx);
-        window.render_frame(cx);
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
-    cx.run_until_parked();
-}
-
-/// What the list has picked, as a place in the walk.
-fn pick(cx: &mut TestAppContext, view: &Entity<Workspace>) -> usize {
-    cx.update(|cx| view.read(cx).files.card.session_pick)
-}
-
-#[gpui_kit::test]
-fn a_key_folds_the_list_back_with_show_fewer_and_the_ring_goes_to_more_sessions(cx: &mut TestAppContext) {
-    // Fifteen sessions: twelve show, and `More sessions (3)` lists the rest.
-    let (_guard, handle, view) = panel(cx, 244.0, many("keyfold", 15));
-    spots(cx, handle, "session-");
-    cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.focus_sessions_panel(window, cx))).expect("the window is open");
-    cx.run_until_parked();
-    // The walk: twelve sessions, then the one row that says More. Enter lists the rest.
-    press_key(cx, handle, "end");
-    assert_eq!(pick(cx, &view), 12, "End goes to the last stop, `More sessions`");
-    press_key(cx, handle, "enter");
-    assert_eq!(listed(cx, &view), 15, "Enter listed the rest");
-    // The same stop is now `Show fewer`, under the fifteenth session: it is in the walk, and the ring can be on it.
-    press_key(cx, handle, "end");
-    assert_eq!(pick(cx, &view), 15, "End goes to `Show fewer`, which is under the last of the fifteen");
-    let boxes = spots(cx, handle, "session-");
-    let ring = boxes.get("session-ringed").copied().expect("the stop has the ring");
-    assert_eq!(ring[1], boxes["session-fewer"][1], "the ring is on `Show fewer`: {boxes:?}");
-    // Enter folds the list back, and the ring goes with the row: it is on `More sessions`, where the folded rows began.
-    press_key(cx, handle, "enter");
-    assert_eq!(listed(cx, &view), 12, "Enter folded the list back to its first twelve");
-    assert_eq!(pick(cx, &view), 12, "the ring is on the place where the folded rows began");
-    let boxes = spots(cx, handle, "session-");
-    assert_eq!(boxes.get("session-ringed").map(|ring| ring[1]), Some(boxes["session-more"][1]), "and that is `More sessions`: {boxes:?}");
-}
-
+// DELETED (his A1089a, rule 8): panel-only behaviour: the paging of the panel's list with `More sessions` and `Show fewer`, its fold at the foot, the click on the room under its rows, and its rows' own sizes. The list's group `Earlier` shows its rows whole and keeps archived ones behind the funnel's switch.
 // ---- s6
 /// An agent of a person's own that is asked by itself: its program is not one that a package runner fetches.
 fn by_itself(name: &str, program: &str) -> crate::agents::Agent {

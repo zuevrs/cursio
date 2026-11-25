@@ -90,10 +90,10 @@ impl Workspace {
         self.sessions_root()
     }
 
-    /// Has the sessions read for the list, out of the way of the window, while the list is drawn and the group is shut (an open group's own `card_follow` does it,
-    /// and asks the agents as well). Called with every frame; it does something only when the reading is due.
+    /// Has the sessions read for the list, out of the way of the window, while the list is there (in the layout, put away or hiding: its drawer has the group too) and the group is
+    /// shut (an open group's own `card_follow` does it, and asks the agents as well). Called with every frame; it does something only when the reading is due.
     pub(in crate::workspace) fn earlier_follow(&mut self, cx: &mut Context<Self>) {
-        if !self.vertical() || self.sidebar.away || self.files.sessions.open {
+        if !self.vertical() || self.files.sessions.open {
             return;
         }
         if self.machine.is_some() && self.far.is_none() {
@@ -144,9 +144,16 @@ impl Workspace {
         self.earlier_list(cx).map(|list| list.rows()).unwrap_or_default()
     }
 
-    /// The word was pressed: the group opens, or closes, as the Sessions flag does (the panel's own button, in a layout with no list to hold the group).
+    /// The word was pressed: the group opens, or folds, where it stands (the word is in the list or in its drawer, which the pointer is in), as the Sessions flag does. The keyboard is not
+    /// moved to the filter by a press of the pointer, and a drawer that the pointer brought is not held up for it.
     pub(in crate::workspace) fn toggle_earlier(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.toggle_sessions(window, cx);
+        if self.files.sessions.open {
+            self.hide_sessions(window, cx);
+        } else {
+            self.board_gives_way(window, cx);
+            self.board_gives_way(window, cx);
+            self.card_open(View::Sessions, window, cx);
+        }
     }
 
     /// What a press, or Return, on the word does: the group opens or closes.
@@ -252,6 +259,13 @@ impl Workspace {
             })
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.earlier_enter(EarlierRow::Head, window, cx)));
         probe::named(head, || "side-earlier-head".to_string()).into_any_element()
+    }
+
+    /// The body of the group as the card of the tabs along the top holds it (`sessions_door.rs`): the same head and rows, in a scroll area that is the list's own handle, `view` tall, with no
+    /// word over it (the clock that opened the card says what it is). `width` is how wide the card is.
+    pub(in crate::workspace) fn earlier_card_body(&self, width: f32, view: f32, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let fade = Fade::of_scroll(&self.sidebar.scroll, view);
+        self.earlier_body(width, HEAD_FLOOR, view, fade, window, cx)
     }
 
     /// The body of the open group: the panel's head (the filter and its funnel, the accounts' chips) and its rows, one list of the stop `sessions-list` that the keys

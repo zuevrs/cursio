@@ -201,23 +201,24 @@ fn panel_keys_open_and_focus_sessions_files_and_changes_walk_rows_and_escape_ret
         .unwrap();
     assert!(unfolded && back_in_pane);
 
-    // 3. `cmd-alt-s` (`FocusSessions`) opens the Sessions panel and focuses `sessions-list`.
+    // 3. `cmd-alt-s` (`FocusSessions`) opens the sessions where the window keeps them (a card from the clock, with the tabs along the top: the panel is gone, his A1089a) and puts the
+    // keyboard in their search.
     cx.update_window(handle, |_, window, cx| {
         window.press("cmd-alt-s", cx);
         window.render_frame(cx);
         window.render_frame(cx);
     })
     .unwrap();
-    let (sessions_open, stop_name) = cx
+    let (sessions_open, in_the_search) = cx
         .update_window(handle, |_, window, cx| {
             let ws = view.read(cx);
-            (ws.files.sessions.open, controls::stop_here(window))
+            (ws.sessions_shown(), ws.files.card.filter_field().is_some_and(|field| field.read(cx).focus.is_focused(window)))
         })
         .unwrap();
-    assert!(sessions_open, "cmd-alt-s must open the Sessions panel");
-    assert_eq!(stop_name.as_deref(), Some("sessions-list"), "cmd-alt-s must focus sessions-list");
+    assert!(sessions_open, "cmd-alt-s must open the sessions");
+    assert!(in_the_search, "cmd-alt-s must put the keyboard in the search of the sessions");
 
-    // `Esc` in Sessions panel returns focus to the pane.
+    // `Esc` in the sessions returns focus to the pane.
     cx.update_window(handle, |_, window, cx| {
         window.press("escape", cx);
         window.render_frame(cx);
@@ -228,7 +229,7 @@ fn panel_keys_open_and_focus_sessions_files_and_changes_walk_rows_and_escape_ret
             view.read(cx).panes.get(&1).unwrap().view.read(cx).focus.is_focused(window)
         })
         .unwrap();
-    assert!(back_in_pane, "Escape in Sessions list must return keyboard focus to the pane");
+    assert!(back_in_pane, "Escape in the sessions must return keyboard focus to the pane");
 
     let _ = fs::remove_dir_all(&dir);
 }
@@ -361,9 +362,12 @@ fn context_menu_key_opens_right_click_menu_on_active_tab_pane_head_session_file_
     })
     .unwrap();
 
-    // 3. Session row in Sessions (`sessions-list`): `cmd-alt-s` focuses `sessions-list`, `Down` moves to the earlier session row, `shift-f10` opens `session-menu`, and `escape` returns focus to `sessions-list`.
+    // 3. Session row in the sessions (`sessions-list`): `cmd-alt-s` opens them with the keyboard in the search, a Down from there goes to the rows (`focus_session_rows`), `shift-f10` opens
+    // `session-menu`, and `escape` returns focus to `sessions-list`.
     cx.update_window(handle, |_, window, cx| {
         window.press("cmd-alt-s", cx);
+        window.render_frame(cx);
+        view.update(cx, |ws, cx| ws.focus_session_rows(window, cx));
         window.render_frame(cx);
     })
     .unwrap();

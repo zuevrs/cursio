@@ -183,7 +183,7 @@ fn open(cx: &mut TestAppContext, told: Vec<Event>, status: Option<PaneStatus>, r
         ws.files.following = ws.current_directory(cx);
         let root = PathBuf::from(ROOT);
         ws.files.tree = Some(files::Tree::far(root.clone()));
-        ws.files.sessions.open = true;
+        ws.ask_for_the_sessions();
         ws.files.open = true;
         ws.files.card.view = right;
         ws.files.card.set_test_earlier(root, (0..12).map(past).collect());

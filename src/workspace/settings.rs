@@ -135,8 +135,9 @@ impl Workspace {
             sidebar_width: self.sidebar.width.filter(|width| (width - crate::sidebar::WIDTH).abs() > 0.5),
             sidebar_width_right: self.sidebar.width_right.filter(|width| (width - crate::sidebar::WIDTH).abs() > 0.5),
             sidebar_activity: self.sidebar.activity,
-            sessions: self.files.sessions.open,
-            sessions_width: self.files.sessions.width.filter(|width| (width - SESSIONS_WIDTH).abs() > 0.5),
+            // The card of the strip is for the moment it was asked for, and is not kept: a window that begins with it would have no hand that asked.
+            sessions: self.files.sessions.open && !self.sessions_card_open(),
+            sessions_width: None,
             folded: {
                 let mut open: Vec<PathBuf> = self
                     .folded
