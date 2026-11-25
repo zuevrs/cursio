@@ -230,7 +230,8 @@ fn a_thread_of_an_agent_with_no_screen_has_no_start_a_new_thread(cx: &mut TestAp
 
 #[gpui_kit::test]
 fn details_lines_of_a_failed_thread_wrap_at_360_pt_instead_of_truncating(cx: &mut TestAppContext) {
-    let long_line = "no session: Internal error (Error: session sess-999999999999 could not be opened because the database file is locked by another process in /Users/example/project/.agent/state.sqlite)";
+    // MENDED to the new fact (his A1103): a line with a path in it is not listed behind `Details`, so the long line that this wraps is one of words, with the folder said by its name.
+    let long_line = "no session: Internal error (Error: session sess-999999999999 could not be opened because the database file is locked by another process in the folder of the project)";
     let single = room_of(
         cx,
         true,

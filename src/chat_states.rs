@@ -491,13 +491,22 @@ fn refusal_of(log: &ChatLog) -> Option<String> {
     })
 }
 
+/// What marks a line as one that carries a path of the person's own folders or of an agent's own sessions (his A1103): the home folder, the two folders that homes live in,
+/// and the file that an agent keeps a session in.
+const PATH_MARKS: [&str; 4] = ["~/", "/Users/", "/home/", ".jsonl"];
+
+/// Whether a line carries a path (`PATH_MARKS`). A path is what a person meets first behind `Details` and can do nothing with, and the lines of words beside it say the same.
+fn carries_a_path(line: &str) -> bool {
+    PATH_MARKS.iter().any(|mark| line.contains(mark))
+}
+
 /// What the card of a Thread that did not open lists behind `Details`: what the program said as it said it, where the line leaves some of it
-/// out, and then what it printed. No line twice, none that is noise (`is_noise`), and not more than `MOST_DETAILS` of them.
+/// out, and then what it printed. No line twice, none that is noise (`is_noise`), none that carries a path (`carries_a_path`), and not more than `MOST_DETAILS` of them.
 fn detail_lines(words: &str, printed: &[String]) -> Vec<String> {
     let said = plain_error(words).details;
     let mut lines: Vec<String> = Vec::new();
     for line in said.lines().map(str::trim).filter(|line| !line.is_empty()).map(|line| crate::graphemes::head(line, DETAIL_LINE).to_string()).chain(printed.iter().cloned()) {
-        if !is_noise(&line) && !lines.contains(&line) {
+        if !is_noise(&line) && !carries_a_path(&line) && !lines.contains(&line) {
             lines.push(line);
         }
     }
@@ -2028,6 +2037,38 @@ mod tests {
     }
 
     #[test]
+    fn a_line_that_has_a_path_in_it_is_not_behind_details_and_the_lines_of_words_stay() {
+        // His A1103 on the pictures of A1061e: omp's own error, and the lines it printed with it, one of them a path of its own sessions folder twice. A path is what a person meets
+        // first under `Details` and can do nothing with. The lines of words stay as they were: they are what is copied to look the failure up.
+        let thread = log(vec![
+            hello(false, Some("01a1fd66-7815")),
+            note("no session: Resource not found: session not found", true),
+            note(
+                "omp does not have the session\nSession ~/.omp/agent/sessions/-/2026-11-21T09-18-33-493Z_01a1fd66-7815-7175-9c4d-5b3c1c1c3085.jsonl went on in \
+                 ~/.omp/agent/sessions/-/2026-11-22T15-25-26-757Z_01a203dc-b965-74b5-8d9d-d41ed72805fb.jsonl\n    at open (/Users/me/.omp/agent/adapter.js:12:3)",
+                false,
+            ),
+            Event::Over,
+        ]);
+        let State::Failed { words, details } = state_of(&thread, None, false) else { panic!("not a failure") };
+        assert_eq!(details.len(), 3, "the state keeps what was printed as it was printed: {details:?}");
+        assert_eq!(detail_lines(&words, &details), ["Resource not found: session not found", "omp does not have the session"]);
+        // The count that a script and the card read is the lines that are shown.
+        assert!(describe(&State::Failed { words, details }, "Claude Code").ends_with("[2 lines]"));
+        // Each of the four marks of a path takes its line out by itself, wherever it stands in the line, the words that said it (the reason) as well as the lines that were printed.
+        for line in ["cannot open ~/work/a.txt", "could not open /Users/me/a", "no room in /home/me", "the file session.jsonl is corrupted"] {
+            assert_eq!(detail_lines("ECONNRESET: socket hang up", &[line.to_string()]), ["ECONNRESET: socket hang up"], "{line}");
+            assert_eq!(detail_lines(line, &["at open (adapter.js:12:3)".to_string()]), ["at open (adapter.js:12:3)"], "{line}");
+        }
+        // A card of which every line has a path has nothing behind `Details`: it is not drawn and the count says none.
+        assert!(detail_lines("could not open /Users/me/a", &["Session ~/.omp/s.jsonl is gone".to_string()]).is_empty());
+        // What has none of the four stays, a stack line and a mention of a folder by its name too.
+        for line in ["at open (adapter.js:12:3)", "ECONNRESET: socket hang up", "the Users folder is full", "no room in the home folder", "message: 'Invalid params',"] {
+            assert_eq!(detail_lines("boom", &[line.to_string()]), ["boom", line], "{line}");
+        }
+    }
+
+    #[test]
     fn what_a_failure_says_is_the_reason_without_the_name_of_the_code_or_the_id_of_the_session() {
         let said = |raw: &str, session: Option<&str>| failure_words(raw, session);
         assert_eq!(said("no session: Internal error (ACP session load was cancelled: s-1)", Some("s-1")), "ACP session load was cancelled");
@@ -2698,3 +2739,6 @@ mod node_words_tests;
 mod node_words_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod primary_pill_tests;
+// The first way of the card of a Thread that did not open rests as the bright pill that it is, and not as a fifth of it (his A1103).
+#[cfg(all(test, feature = "offscreen"))]
+mod failure_card_rest_tests;
