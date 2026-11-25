@@ -2,11 +2,10 @@
 //! row of the palette, so that what one does the other says. Window tests: the palette is opened and typed into as a person does it, and the menu is pressed through the real input path.
 //! The state itself, and what it does to the notices, is `tab_mute_tests.rs`.
 
-use super::float_window_tests::{run, settle};
-use super::plus_door_tests::{right_press, two_tabs};
+use super::float_window_tests::{open, run, settle};
+use super::plus_door_tests::right_press;
 use super::popover_kit::{click, drawn};
 use super::*;
-use crate::config::{NewTabOpens, TabsLayout};
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 /// The palette opened, and `words` typed into its one search: what it lists, as `describe` tells it.
@@ -40,7 +39,7 @@ fn others_muted(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> usize
 
 #[gpui_kit::test]
 fn the_palette_lists_the_row_that_fits_the_tab_in_front_and_a_press_of_it_mutes_the_tab_and_lets_it_speak_again(cx: &mut TestAppContext) {
-    let (_guard, handle, workspace) = two_tabs(cx, TabsLayout::Horizontal, NewTabOpens::Terminal);
+    let (_guard, handle, workspace) = open(cx, &[&[1], &[2]]);
     assert!(!front_is_muted(cx, &workspace));
     let told = typed(cx, handle, &workspace, "mute tab");
     assert!(lit(&told).starts_with("Mute tab"), "a tab that speaks is offered the mute: {told}");
@@ -58,7 +57,7 @@ fn the_palette_lists_the_row_that_fits_the_tab_in_front_and_a_press_of_it_mutes_
 
 #[gpui_kit::test]
 fn the_line_of_the_tabs_menu_and_the_row_of_the_palette_are_one_switch(cx: &mut TestAppContext) {
-    let (_guard, handle, workspace) = two_tabs(cx, TabsLayout::Horizontal, NewTabOpens::Terminal);
+    let (_guard, handle, workspace) = open(cx, &[&[1], &[2]]);
     let name = format!("tab-{}", workspace.read_with(cx, |ws, _| ws.active));
     // What the palette muted, the menu of the tab says, and its line lets the tab speak again.
     let told = typed(cx, handle, &workspace, "mute tab");
