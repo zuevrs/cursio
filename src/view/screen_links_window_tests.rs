@@ -42,8 +42,9 @@ fn the_pane_lists_the_links_of_its_screen_the_one_nearest_the_foot_first_and_a_p
         "the foot first; an address that stands twice is listed once, at its place nearest the foot"
     );
     // A path is the window's to open, at its line, and nothing is handed to the system.
+    // Joined a part at a time: a `/` in a name that is joined to the folder stays a `/` on Windows, and what the window is asked to open is the path as that system spells it, with `\`.
     pick(cx, &pane, &found[2]);
-    assert_eq!(pane.seen(), [format!("open {}:12", root.join("src/main.rs").display())]);
+    assert_eq!(pane.seen(), [format!("open {}:12", root.join("src").join("main.rs").display())]);
     assert_eq!(cx.opened_url(), None, "a file is never given to the system's `open`");
     // An address is opened as a click on it would open it.
     pick(cx, &pane, &found[0]);
