@@ -2512,3 +2512,172 @@ Show Cursio	Показать Cursio
 Answer agents	Ответить агентам
 Next agent that waits	Следующий ждущий агент
 Quick Entry	Быстрый ввод
+# src/shell/place.rs
+{name}: {} is not available: {error}	{name}: {} недоступно: {error}
+{said}; {old} still works	{said}; {old} по-прежнему работает
+{name}: the shortcut in the settings is not valid: {error}	{name}: сочетание клавиш в настройках недопустимо: {error}
+# src/shell/point_words.rs
+Picture put on the line · {size}	Картинка помещена в строку ввода · {size}
+Picture added to {name}’s prompt · {size}	Картинка добавлена в промпт агента {name} · {size}
+# src/shell/quick.rs
+That computer is not open	Этот компьютер не открыт
+That is not asked any more	Этот вопрос больше не задаётся
+That question is not on its screen any more	Этого вопроса больше нет на его экране
+# src/shell/schedules.rs
+No automation has anything for you	У автоматизаций для вас ничего нет
+# src/shell/schemes_heard.rs
+{stem}.toml has a mistake at {text}; the look stays as it was	В {stem}.toml ошибка в {text}; схема остаётся прежней
+{stem}.toml has a mistake at {text}	В {stem}.toml ошибка в {text}
+{stem}.toml has a mistake: {text}; the look stays as it was	В {stem}.toml ошибка: {text}; схема остаётся прежней
+{stem}.toml has a mistake: {text}	В {stem}.toml ошибка: {text}
+{first}; and {n} more looks have a mistake	{first}; и ещё в {n} схеме ошибка	{first}; и ещё в {n} схемах ошибка	{first}; и ещё в {n} схемах ошибка
+# src/shell/watching.rs
+no answer in {time}	нет ответа за {time}
+ (exit {code})	 (код выхода {code})
+nothing is being asked there any more	там больше ничего не спрашивают
+it asks something else now	теперь он спрашивает о другом
+update Cursio there	обновите там Cursio
+this computer	этот компьютер
+Not sent to {machine}: {why}	Не отправлено на {machine}: {why}
+# src/shell/window_capture_key.rs
+Window capture is for the Mac	Снимок окна доступен только на Mac
+That pane is on another computer: it cannot read a picture from this Mac	Эта панель на другом компьютере: она не может прочитать картинку с этого Mac
+There is no pane to put the picture in	Нет панели, в которую можно поместить картинку
+{said}; {note}	{said}; {note}
+# src/shell.rs
+the swap of Control and Command	обмен Control и Command
+the font	шрифт
+the scrollback	история прокрутки
+the window size	размер окна
+showing over full-screen apps	показ поверх полноэкранных приложений
+Sending to {machine}...	Отправка на {machine}...
+cannot read config.toml: {}; the settings in use stay	не удаётся прочитать config.toml: {}; действующие настройки остаются
+config.toml has a mistake at {at}; the settings in use stay	в config.toml ошибка: {at}; действующие настройки остаются
+config.toml taken up	config.toml применён
+{first}; {list} is for the next time	{first}; {list} применится при следующем запуске	{first}; {list} применятся при следующем запуске	{first}; {list} применятся при следующем запуске
+ and 	 и 
+{} is not available: {error}	{} недоступно: {error}
+The shortcut in the settings is not valid: {error}	Сочетание клавиш в настройках недопустимо: {error}
+Dictation: {} is not available: {error}	Диктовка: {} недоступно: {error}
+Dictation: the shortcut in the settings is not valid: {error}	Диктовка: сочетание клавиш в настройках недопустимо: {error}
+Answering agents: {} is not available: {error}	Ответ агентам: {} недоступно: {error}
+Answering agents: the shortcut in the settings is not valid: {error}	Ответ агентам: сочетание клавиш в настройках недопустимо: {error}
+Pointing at the screen: {} is not available: {error}	Указание на экран: {} недоступно: {error}
+Pointing at the screen: the shortcut in the settings is not valid: {error}	Указание на экран: сочетание клавиш в настройках недопустимо: {error}
+Capture the window in front: {key} is not available: {error}	Снимок окна на переднем плане: {key} недоступно: {error}
+Capture the window in front: the shortcut in the settings is not valid: {error}	Снимок окна на переднем плане: сочетание клавиш в настройках недопустимо: {error}
+Next agent that waits: {} is not available: {error}	Следующий ждущий агент: {} недоступно: {error}
+Next agent that waits: the shortcut in the settings is not valid: {error}	Следующий ждущий агент: сочетание клавиш в настройках недопустимо: {error}
+Over full-screen apps: on. The Dock icon is gone; Cursio is in the menu bar	Поверх полноэкранных приложений: включено. Значка в Dock больше нет; Cursio — в строке меню
+Over full-screen apps: off. Cursio stays in the menu bar	Поверх полноэкранных приложений: выключено. Cursio остаётся в строке меню
+Over full-screen apps: off. The Dock icon is back	Поверх полноэкранных приложений: выключено. Значок в Dock снова на месте
+The last picture is still being taken: try again in a moment	Прошлая картинка ещё снимается: повторите через мгновение
+Pointing at the screen is for the Mac	Указание на экран доступно только на Mac
+There is no pane to show the picture to	Нет панели, которой можно показать картинку
+The frame could not be drawn over the screen	Не удалось нарисовать рамку поверх экрана
+The picture could not be taken: {why}	Не удалось сделать снимок: {why}
+There was no pane to show the picture to	Не было панели, которой можно показать картинку
+Pick the agent for the picture · {size}	Выберите агента для картинки · {size}
+Couldn’t reach {}	Не удалось связаться с {}
+Connecting to {}	Подключение к {}
+# src/sidebar.rs
+Pinned	Закреплённые
+Running {name}	Выполняется: {name}
+Ended {name}	Завершено: {name}
+Running	Работает
+Not connected	Нет подключения
+No agent is running here	Здесь не работает ни один агент
+No tabs open	Нет открытых вкладок
+# src/statusbar.rs
+Agent Rail	Лента агентов
+Drop Down From the Top	Выпадать сверху
+Over Full-Screen Apps	Поверх полноэкранных приложений
+Quick Entry…	Быстрый ввод…
+Answer Agents	Ответить агентам
+Go to the Next Agent That Waits for You	Перейти к следующему агенту, который ждёт вас
+More	Ещё
+Stop Dictating	Остановить диктовку
+# src/tabs.rs
+Empty: its own title	Пусто: своё название
+Name this tab	Назовите эту вкладку
+{n} ask something of you	{n} спрашивает вас	{n} спрашивают вас	{n} спрашивают вас
+{n} stopped with an error	{n} остановился с ошибкой	{n} остановились с ошибкой	{n} остановились с ошибкой
+a new Thread	новый Тред
+goes back to its session	возвращается в свою сессию
+a new shell	новая оболочка
+# src/view/app_link.rs
+Open this link in another program?	Открыть эту ссылку в другой программе?
+Always open this kind	Всегда открывать такие
+{}: links open another program on this Mac.	{}: ссылки открывают другую программу на этом Mac.
+Enter to open · Esc to cancel	Enter — открыть · Esc — отмена
+# src/view.rs
+Loading from {machine}	Загрузка с {machine}
+Paste {n} line into the terminal?	Вставить {n} строку в терминал?	Вставить {n} строки в терминал?	Вставить {n} строк в терминал?
+Enter to paste · Esc to cancel	Enter — вставить · Esc — отмена
+That name holds a control character: it is not typed	В этом имени есть управляющий символ: оно не вводится
+Bracketed paste is off in this pane, so each line will run as it arrives.	Режим bracketed paste выключен в этой панели, поэтому каждая строка выполнится, как только придёт.
+Paste anyway	Всё равно вставить
+# src/workspace.rs
+Cursio · {p}	Cursio · {p}
+Cursio · {p} · {t}	Cursio · {p} · {t}
+Cursio · {t}	Cursio · {t}
+Add to which agent’s prompt?	В промпт какого агента добавить?
+Show the picture to which agent?	Какому агенту показать картинку?
+Add to which manager?	К какому менеджеру добавить?
+Added to the prompt: add your question, then send it	Добавлено в промпт: допишите свой вопрос и отправьте
+Name added to the prompt	Имя добавлено в промпт
+Added to the prompt: add to it, then send it	Добавлено в промпт: дополните его и отправьте
+Comments added to the prompt: add to them, then send	Комментарии добавлены в промпт: дополните их и отправьте
+Picture put on the line: say what about it	Картинка помещена в строку: напишите, что с ней сделать
+Added to the manager	Добавлено менеджеру
+# src/worktree/cap.rs
+{project} keeps at most {count} Worktrees of Tasks	{project} хранит не больше {count} Рабочих деревьев Задач
+the Worktrees of Tasks may take {gb} GB together, and it took {size}	Рабочие деревья Задач могут занимать вместе {gb} ГБ, а заняли {size}
+the Worktrees of Tasks may take {gb} GB together	Рабочие деревья Задач могут занимать вместе {gb} ГБ
+The branch is kept.	Ветка сохранена.
+The branch {branch} went with it, as git found it merged.	Ветка {branch} удалена вместе с ним, поскольку git определил, что она слита.
+The branches are kept.	Ветки сохранены.
+A branch that git found merged went with its Worktree, and the others are kept.	Ветка, которую git признал слитой, удалена вместе со своим Рабочим деревом, а остальные сохранены.
+Cleaned the Worktree of {name}: {why}. {branches}	Очищено Рабочее дерево {name}: {why}. {branches}
+Cleaned {count} Worktrees of Tasks over the limit that you set: {names}. {branches}	Рабочие деревья Задач, очищенные сверх заданного вами лимита ({count}): {names}. {branches}
+# src/worktree.rs
+a program holds a file in it: close that program and archive the task again	какая-то программа держит в нём файл: закройте её и архивируйте задачу снова
+git does not take {name} as the name of a branch	git не принимает {name} как имя ветки
+there is no branch called {on}, here or at origin	нет ветки с именем {on} ни здесь, ни в origin
+{on} is checked out in {folder} already: git keeps a branch in one folder at a time	{on} уже извлечена в {folder}: git позволяет держать ветку только в одной папке
+its changes could not be checked	не удалось проверить его изменения
+--on takes a branch that is there already: --base and --branch name a new one	--on принимает уже существующую ветку: --base и --branch задают новую
+branch  {branch} (the branch that was there, as it is; archiving keeps it)	ветка   {branch} (уже существующая ветка как есть; при архивации она сохраняется)
+branch  {branch} (made here where origin/{branch} is, and following it)	ветка   {branch} (создана здесь в точке origin/{branch} и следует за ней)
+# src/chat_ui/family_bar.rs
+Answer…	Ответить…
+Close {n} done. It stays on the Board, with Bring back.	Закрыть {n} завершённого агента. Он останется на Доске: там есть «Вернуть».	Закрыть {n} завершённых агентов. Они останутся на Доске: там есть «Вернуть».	Закрыть {n} завершённых агентов. Они останутся на Доске: там есть «Вернуть».
+Close done	Закрыть завершённых
+Review	Проверить
+Review the work. Opens the Board with these agents in front.	Проверить работу. Открывает Доску с этими агентами в начале.
+Confirm	Подтвердить
+Stop all	Остановить всех
+Open	Открыть
+Stop	Остановить
+Send	Отправить
+# src/chat_ui/helper_intro.rs
+Helper of	Помощник агента
+Brief from {name}	Задание от {name}
+Delivered to {name}	Передано {name}
+Show the whole brief	Показать задание целиком
+Open {name}	Открыть {name}
+# src/family.rs
+{count} · {failed} failed	{count} · с ошибкой: {failed}
+{count} · {}, {failed} failed	{count} · {}, с ошибкой: {failed}
+{} started	запущено: {}
+Show the agents it started.	Показать агентов, которых он запустил.
+Hide the agents it started.	Скрыть агентов, которых он запустил.
+{} not told	{}: не сообщено
+All {ended} done	Все {ended} готовы
+All {ended} failed	Все {ended} с ошибкой
+{done} done, {failed} failed	{done} готово, {failed} с ошибкой
+{} · {} asks: {question}{more}	{} · {} спрашивает: {question}{more}
+Closed {n} agent. Bring them back on the Board.	Закрыт {n} агент. Вернуть его можно на Доске.	Закрыто {n} агента. Вернуть их можно на Доске.	Закрыто {n} агентов. Вернуть их можно на Доске.
+Started	Запущено
+Ended	Завершено
+Starting	Запуск
