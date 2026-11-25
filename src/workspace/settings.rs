@@ -131,6 +131,8 @@ impl Workspace {
             session_all: self.files.card.list_saved().0,
             session_chips: self.files.card.list_saved().1,
             session_groups: self.files.card.groups_saved(),
+            // The headings of the computers that are folded, by name: this Mac's window keeps them, as it keeps the Sessions' groups (`State::computers_folded`).
+            computers_folded: if self.machine.is_none() { self.machines.read(cx).folded_names() } else { Vec::new() },
             screen_first: self.screen_first,
             sidebar_width: self.sidebar.width.filter(|width| (width - crate::sidebar::WIDTH).abs() > 0.5),
             sidebar_width_right: self.sidebar.width_right.filter(|width| (width - crate::sidebar::WIDTH).abs() > 0.5),

@@ -149,8 +149,9 @@ pub struct Machines {
     /// the list, and it knows its own tabs; every other window is held live by the shell, so what it tells here is as new as what it knows.
     /// Nothing is asked of a computer to fill it. A computer with no window (still being reached, or it could not be) has none.
     tabs: HashMap<String, Arc<Vec<Row>>>,
-    /// The computers whose heading is folded in the list of tabs: their rows are put away but what waits. In memory, for this run: each
-    /// computer's window keeps a fold of its own, and a computer's fold that went with the window in front would change with it.
+    /// The computers whose heading is folded in the list of tabs: their rows are put away but what waits. The fold is the list's, shared by every window: each computer's
+    /// window keeps a fold of its own for its projects, and a computer's fold that went with the window in front would change with it. It is kept with the layout of this Mac's
+    /// window by the computer's name (`State::computers_folded`; `folded_names` and `restore_folds`), as the folds of the Sessions' groups are.
     folded: Vec<SharedString>,
     /// The computers that could not be reached the first time because ssh has to ask something of a person (`Needs::asks_by_hand`: a login, a host
     /// key that was never trusted). Their status is `Failed`, which says nothing of why, and the menu of the heading offers the one thing that mends
@@ -217,6 +218,31 @@ impl Machines {
             self.folded.push(name);
         }
         cx.notify();
+    }
+
+    /// The computers whose heading is folded, by name and in the order they were folded, for the layout (`State::computers_folded`). A computer that has no heading to fold any more, named by no
+    /// `[[machine]]` of the config and not open, is left out: its fold leaves no row in the file.
+    pub fn folded_names(&self) -> Vec<String> {
+        self.folded.iter().filter(|name| self.has_a_heading(name.as_ref())).map(|name| name.to_string()).collect()
+    }
+
+    /// The folds that the layout kept come back, for the names that are computers' now: a name that the config has taken out since is let go, and a heading that is folded already stays so. The list is
+    /// drawn again only when a fold was added.
+    pub fn restore_folds(&mut self, names: &[String], cx: &mut Context<Self>) {
+        let before = self.folded.len();
+        for name in names {
+            if self.has_a_heading(name) && !self.is_folded(name) {
+                self.folded.push(SharedString::from(name.clone()));
+            }
+        }
+        if self.folded.len() != before {
+            cx.notify();
+        }
+    }
+
+    /// Whether the list has a heading for a computer called `name`: this Mac, a computer that is open, or one that the config names (its heading is there before it is reached).
+    fn has_a_heading(&self, name: &str) -> bool {
+        self.chips.iter().any(|chip| chip.name.as_ref() == name) || self.known.iter().any(|known| known.name.as_ref() == name)
     }
 
     /// A row of the computer at `ix` was pressed: the shell brings that computer to the front and goes to the tab with this number.
