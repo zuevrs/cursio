@@ -521,6 +521,9 @@ mod tests {
         assert!(!show_at_top(&mut shell.term, Line(-10)));
         assert!(show_at_top(&mut shell.term, Line(-1000)));
         assert_eq!(shell.term.grid().display_offset() as i32, history);
+        // The view is already as far up as the history goes: a row above all of it moves nothing, and nothing is said to have moved.
+        assert!(!show_at_top(&mut shell.term, Line(-1000)));
+        assert_eq!(shell.term.grid().display_offset() as i32, history);
         // A row on the screen is shown by showing the screen.
         assert!(show_at_top(&mut shell.term, Line(2)));
         assert_eq!(shell.term.grid().display_offset(), 0);
