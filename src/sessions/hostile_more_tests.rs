@@ -831,8 +831,22 @@ fn pi_with_every_damage_of_the_file_system() {
 
 // ---- a folder of 100,000 files, and a file that grows as it is read -------------------------------------------------------------
 
+/// The size of the crowd that these tests are written for.
+#[cfg(unix)]
+const CROWD: usize = 100_000;
+
+/// The fewest files that are still a crowd to judge: a tenth of it. A machine that cannot make as many in the time that the making is given (`crowd_matrix`) is too busy for the
+/// test to say anything, and the test says that, with how far it got, and does not judge a folder that is no longer one.
+#[cfg(unix)]
+const FEWEST_IN_A_CROWD: usize = CROWD / 10;
+
 /// A folder with 100,000 files in it that are no sessions, older than the good ones (the newest files are the ones that are looked
 /// into, so older ones are not in the way, and the cost of a folder that size is what is measured).
+///
+/// The making of the folder is kept to 90 s (stretched by the slack), and what is judged is the crowd that there was time for, told in the line of the cell: the night audit of
+/// 2026-11-19 ended this test at 300 s on a machine whose file system answered each call late (b2928, b2929), and the making and the taking away of the files are the two things
+/// that the file system makes of a test whose own cost is the scan. A quiet machine makes the 100,000 in a tenth of that time and judges all of them, as it always did, and a busy one
+/// costs the test twice the time of the making and a scan, whatever it makes of the rest.
 #[cfg(unix)]
 fn crowd_matrix(product: Product) {
     let mut matrix = Matrix::new(&format!("{} crowd", product.key()));
@@ -840,21 +854,29 @@ fn crowd_matrix(product: Product) {
     lab.put_good(product);
     let folder = lab.folder_of(product);
     let old = lab.now.checked_sub(100 * HOUR).unwrap();
-    let making = std::time::Instant::now();
-    for n in 0..100_000 {
-        let name = match product {
-            Product::Claude => format!("junk-{n}.jsonl"),
-            Product::Codex => format!("rollout-2026-09-19T10-00-00-junk-{n}.jsonl"),
-            _ => format!("2026-09-19T10-00-00-000Z_junk-{n}.jsonl"),
-        };
-        let file = File::create(folder.join(name)).unwrap_or_else(|error| panic!("the file {n}: {error}"));
-        file.set_modified(old).unwrap();
-    }
+    let name = |n: usize| match product {
+        Product::Claude => format!("junk-{n}.jsonl"),
+        Product::Codex => format!("rollout-2026-09-19T10-00-00-junk-{n}.jsonl"),
+        _ => format!("2026-09-19T10-00-00-000Z_junk-{n}.jsonl"),
+    };
+    let crowd = crate::testkit::crowd::make(&folder, CROWD, old, crate::testkit::slack_for(Duration::from_secs(90)), name).unwrap_or_else(|why| panic!("{} crowd: {why}", product.key()));
     // The two halves of what this test costs are told apart: the making of the files, which is the file system's and is no part of what is judged (on a quiet Mac
-    // about 8 s here and 8 s more to take the folder away, for 100,000 of them), and the scan, which is the cell's own line (about 2 s).
-    eprintln!("MATRIX {} crowd: 100,000 files made in {:?}", product.key(), making.elapsed());
-    // What the names of 100,000 files cost the one that lists them: some 150 bytes of path for each.
-    matrix.cell("100,000 files in the folder of the project, older than the sessions", 100_000 * 150, || {
+    // about 8 s here, and 8 s more to take the folder away, for 100,000 of them), and the scan, which is the cell's own line (about 2 s).
+    eprintln!("MATRIX {} crowd: {} of {CROWD} files made in {:?}", product.key(), crowd.files, crowd.took);
+    assert!(
+        crowd.files >= FEWEST_IN_A_CROWD,
+        "{} crowd: only {} of {CROWD} files could be made in {:?}: the file system is too busy now for a folder to be judged that is no crowd",
+        product.key(),
+        crowd.files,
+        crowd.took
+    );
+    let damage = if crowd.files == CROWD {
+        "100,000 files in the folder of the project, older than the sessions".to_string()
+    } else {
+        format!("{} files (all that there was time for, of 100,000) in the folder of the project, older than the sessions", crowd.files)
+    };
+    // What the names of the files cost the one that lists them: some 150 bytes of path for each.
+    matrix.cell(&damage, crowd.files as u64 * 150, || {
         let first = lab.path_of(product, "good-a");
         survives(&lab, product, &first)
     });
