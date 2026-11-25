@@ -1423,9 +1423,10 @@ pub(super) fn kept_at_home(command: &[String], cwd: &Path, session: Option<&str>
 
 /// Whether omp's own protocol (`omp --mode rpc`) that has ended is replaced by `omp acp` for this Thread: it is when it ended before the session began, because it
 /// could not answer. It is not when omp said, on its error output, that it does not have the session it was started in (`--resume ID`): `omp acp` would not have
-/// it either, a second program would only say the same later, and the Thread says it in plain words (`Engine::omp_lacks_session`).
+/// it either, a second program would only say the same later, and the Thread says it in plain words (`Engine::omp_lacks_session`). Nor is it when omp said that the Bun that runs it is too old
+/// (`Engine::bun_too_old`): `omp acp` runs on the same Bun.
 pub(super) fn omp_falls_back(omp_rpc: bool, ev: &Ev, engine: &Engine) -> bool {
-    omp_rpc && matches!(ev, Ev::Gone(_)) && engine.before_session() && !engine.omp_lacks_session()
+    omp_rpc && matches!(ev, Ev::Gone(_)) && engine.before_session() && !engine.omp_lacks_session() && engine.bun_too_old().is_none()
 }
 
 fn run(mut options: Options) -> i32 {

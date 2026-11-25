@@ -841,6 +841,7 @@ mod omp_home;
 mod omp_resume_id;
 mod omp_continue;
 mod omp_resume_missing;
+mod omp_bun_version;
 mod omp_redirect;
 mod omp_replay_failed;
 mod omp_secret_input;
