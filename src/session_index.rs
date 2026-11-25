@@ -1089,4 +1089,6 @@ mod cut_tests;
 mod limit_tests;
 
 #[cfg(test)]
+mod hostile_fourth_tests;
+#[cfg(test)]
 mod same_session_twice_tests;
