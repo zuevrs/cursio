@@ -383,6 +383,8 @@ mod tests {
         let line = history_line(&run(12, Status::Failed, Some("no seat came up\nsecond line")), 1_760_000_100);
         assert!(line.starts_with(&format!("  12  {:<20} failed ", "nightly")), "{line}");
         assert!(line.contains("42s") && line.ends_with("schedule  no seat came up"), "{line}");
+        // The time it took is a column of eleven, set off from the start and from the reason by two blanks.
+        assert!(line.ends_with(&format!("  {:>11}  schedule  no seat came up", "42s")), "{line}");
         let going = history_line(&run(13, Status::Running, None), 1_760_000_100);
         assert!(going.contains("1m 40s so far"), "{going}");
     }
