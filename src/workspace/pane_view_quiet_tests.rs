@@ -3,7 +3,7 @@
 //! computer; and the chip of the computer in the bar, which says the same and is as wide as what is in it. The window is GPUI's test
 //! platform; the session is the test one, which is told by hand that the computer does not answer (`Session::set_no_answer_for_test`), as
 //! the thread that watches it would tell it.
-use crate::machines::{Chip, Status};
+use crate::machines::{Chip, Known, Status};
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
 use crate::workspace::pane_view::{NO_ANSWER, Stand, link_chip, state_chip};
 use crate::workspace::popover_kit::{drawn, spots, window};
@@ -145,6 +145,68 @@ fn a_computers_chip_in_the_bar_is_as_wide_as_what_is_in_it(cx: &mut TestAppConte
             assert!(retry.is_empty(), "no button at {width}: {retry:?}");
         }
     }
+}
+
+/// The room that the bar keeps for the chips of the computers (`Workspace::computers_room`) is the room they take, with their dots in a window too narrow for their words and with their
+/// words in one that has the room for those: the right side is judged in what is left after them, and a chip that is wider than what was kept pushes the last button past the window's edge
+/// (the test above). A computer that is quiet, one that is being reached again and one that is lost say it in words; one that rang has its dot; one over ssh has its way out; and the machines
+/// that could be opened have the button that adds one.
+#[gpui_kit::test]
+fn the_room_the_bar_keeps_for_the_computers_is_the_room_their_chips_take(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = quiet_window(cx, 900.0);
+    cx.update(|cx| {
+        workspace.update(cx, |workspace, cx| {
+            workspace.machines.update(cx, |machines, cx| {
+                machines.chips.push(Chip { name: "box".into(), host: Some("box.example.org".into()), status: Status::Ready, attention: 0 });
+                machines.chips.push(Chip { name: "builder".into(), host: Some("builder.example.org".into()), status: Status::Reconnecting(2), attention: 0 });
+                machines.chips.push(Chip { name: "gate".into(), host: Some("gate.example.org".into()), status: Status::Ready, attention: 3 });
+                machines.chips.push(Chip { name: "lost".into(), host: Some("lost.example.org".into()), status: Status::Stuck("Needs a login"), attention: 0 });
+                machines.set_quiet("box", true, cx);
+                cx.notify();
+            });
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+    let mut wrong = Vec::new();
+    for (spare, width) in [(false, 900.0), (true, 900.0), (true, crate::machines::WORDS_FROM - 1.0), (false, 1500.0), (true, 1500.0)] {
+        cx.update(|cx| {
+            workspace.update(cx, |workspace, cx| {
+                workspace.machines.update(cx, |machines, cx| {
+                    machines.known.clear();
+                    if spare {
+                        machines.known.push(Known { name: "spare".into(), host: "spare.example.org".into() });
+                    }
+                    cx.notify();
+                });
+                cx.notify();
+            });
+        });
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(gpui_kit::px(width), gpui_kit::px(700.0)));
+            window.bounds_changed(cx);
+            window.render_frame(cx);
+            window.render_frame(cx);
+            window.render_frame(cx);
+        })
+        .expect("the window is open");
+        let chips = spots(cx, handle, "bar-computer-");
+        let first = *chips.get("bar-computer-0").unwrap_or_else(|| panic!("the chips are drawn at {width}: {:?}", chips.keys().collect::<Vec<_>>()));
+        let last = chips["bar-computer-4"];
+        let words = width >= crate::machines::WORDS_FROM;
+        let room = cx.update_window(handle, |_, window, cx| workspace.read(cx).computers_room(window, cx, words)).expect("the window is open");
+        // What they take is the row from the first chip's left to where the last of them ends, and, where there is a computer to open, the button that adds one after it, with the same gap
+        // that the chips have between them.
+        let gap = chips["bar-computer-1"][0] - (first[0] + first[2]);
+        let add = if spare { gap + crate::controls::ICON_BUTTON } else { 0.0 };
+        let taken = last[0] + last[2] + add - first[0];
+        let wide: Vec<f32> = (0..5).map(|ix| chips[&format!("bar-computer-{ix}")][2]).collect();
+        if (room - taken).abs() > 1.0 {
+            wrong.push(format!("at {width} (words: {words}, a computer to open: {spare}): kept {room}, taken {taken}, the chips are {wide:?} wide"));
+        }
+    }
+    assert!(wrong.is_empty(), "the room kept for the computers is what their chips take: {wrong:#?}");
 }
 
 /// b902: the chip of this Mac in the bar wears the word that the list of tabs wears for it (`this_mac_label`: `This Mac`, or the name that

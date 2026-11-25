@@ -214,7 +214,72 @@ pub(super) fn bar_draws_for(activity: bool, files_left: bool, carried: bool, roo
     }
 }
 
+/// What a chip of a computer in the bar is made of (`machines::chips_in`): the size of the words of its name and the most of room they take, the dot that tells how the computer stands, the
+/// words that a computer which is not well says and the size of the button that offers another try (its room at each side, and the size of its word), and the gap between one chip and the next.
+const COMPUTER_NAME_SIZE: f32 = 12.5;
+const COMPUTER_NAME_MOST: f32 = 180.0;
+const COMPUTER_DOT: f32 = 7.0;
+const COMPUTER_SAID_SIZE: f32 = 11.5;
+const COMPUTER_AGAIN_SIZE: f32 = 11.0;
+const COMPUTER_AGAIN_SIDE: f32 = 9.0;
+const COMPUTER_GAP: f32 = 2.0;
+
+/// How wide the box of `text` on one line at `size` points in the window's own text is (`medium` for the weight of a loud word), in design points: GPUI lays a text out as wide as its line, up
+/// to the next whole point of the window, and a chip that holds it is as wide as that.
+fn text_width(window: &Window, text: &str, size: f32, medium: bool) -> f32 {
+    if text.is_empty() {
+        return 0.0;
+    }
+    let mut run = window.text_style().to_run(text.len());
+    if medium {
+        run.font.weight = gpui_kit::FontWeight::MEDIUM;
+    }
+    let line = window.text_system().shape_line(SharedString::from(text.to_string()), crate::scale::px(size), &[run], None);
+    crate::scale::design(f32::from(line.width).ceil())
+}
+
 impl Workspace {
+    /// What the chips of the computers take of the bar's row where there are several (`machines::chips_in`, which stand before the strip of tabs, with no gap of their own to it): each
+    /// is a picture, its name (as wide as the words are, up to a most), a dot where there is something to tell of how the computer stands, and the way out of one that is over ssh,
+    /// `XS` apart inside the chip's padding. Where `words` is on (a window as wide as `machines::WORDS_FROM`) a computer that is not well says so in words and offers another try in a
+    /// button, and the dot of one that does not answer is not there; between the chips is a gap, and after them the button that adds one where there is another to add. The chips do not
+    /// give way, so the right side keeps what is left after them. The words are the ones that `chips_in` says, and the test of this room says so when they are not.
+    pub(super) fn computers_room(&self, window: &Window, cx: &gpui_kit::App, words: bool) -> f32 {
+        let model = self.machines.read(cx);
+        if model.chips.len() < 2 {
+            return 0.0;
+        }
+        let this_mac = self.this_mac_label();
+        let chips: f32 = model
+            .chips
+            .iter()
+            .enumerate()
+            .map(|(ix, chip)| {
+                let remote = chip.is_remote();
+                let quiet = model.is_quiet(chip.name.as_ref());
+                let name = text_width(window, &chip.shown(&this_mac), COMPUTER_NAME_SIZE, false).min(COMPUTER_NAME_MOST);
+                let dot = match chip.status {
+                    machines::Status::Ready => (chip.attention > 0 && ix != model.active) || (!words && quiet),
+                    _ => true,
+                };
+                let (said, again) = match chip.status {
+                    machines::Status::Reconnecting(tries) => (Some(tr_f!("Reconnecting (try {tries})", tries = tries)), Some(super::computer_menu::ComputerRow::Again.words(chip.status))),
+                    machines::Status::Stuck(short) => (Some(short.to_string()), Some(super::computer_menu::ComputerRow::Again.words(chip.status))),
+                    machines::Status::Ready if quiet => (Some(machines::NO_ANSWER_CHIP.to_string()), Some(machines::RETRY_NOW)),
+                    _ => (None, None),
+                };
+                let said = said.filter(|_| words).map(|said| text_width(window, &said, COMPUTER_SAID_SIZE, false));
+                let again = again.filter(|_| words && remote).map(|word| 2.0 * COMPUTER_AGAIN_SIDE + text_width(window, word, COMPUTER_AGAIN_SIZE, true));
+                let parts = [Some(controls::ICON), Some(name), dot.then_some(COMPUTER_DOT), said, again, remote.then_some(controls::ICON_BUTTON_SMALL)];
+                let (count, width) = parts.iter().flatten().fold((0usize, 0.0_f32), |(count, width), part| (count + 1, width + part));
+                2.0 * controls::SM + width + count.saturating_sub(1) as f32 * controls::XS
+            })
+            .sum();
+        let between = (model.chips.len() - 1) as f32 * COMPUTER_GAP;
+        let add = if model.unopened().next().is_some() { COMPUTER_GAP + controls::ICON_BUTTON } else { 0.0 };
+        chips + between + add
+    }
+
     /// The list as the chrome's doors see it in a window this wide (`chrome_buttons::plan`): the column that draws its head and foot asks it, and the bar asks the same of its own
     /// frame (`render_bar`), so a door is never drawn twice or in neither.
     pub(super) fn door_column(&self, window_width: f32) -> chrome_buttons::Column {
@@ -1101,6 +1166,9 @@ impl Workspace {
         } else {
             taken
         };
+        // The chips of the computers stand in this row before the strip of tabs, where there are several and the strip is in this row, and they do not give way: the right side keeps what is left
+        // after them (`computers_room`), with the words that they say of a computer that is not well where the window has the room for those (`machines::WORDS_FROM`).
+        let taken = taken + if host.is_some() && !strip_below { self.computers_room(window, cx, window_width >= machines::WORDS_FROM) } else { 0.0 };
         // The chip that names the project is drawn where there is a name to say (`build130_tab_list_one_list`, his A556 «projects хз зачем в шапке»): a pane in
         // no project made it the word `Projects`, which names nothing. The doors to the projects stay: the search and ⌘O, the View menu's `Go to a Project…`,
         // and a line of the one menu (a button that is not drawn has its line there, as one that the person hid).
