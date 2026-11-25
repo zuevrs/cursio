@@ -195,9 +195,9 @@ fn a_redo_is_taken_back_by_command_z_and_put_away_again_by_the_next_shift_comman
     archive(cx, &view, &list[0]);
     for round in 0..3 {
         press_z(cx, handle, &view);
-        assert_eq!(away(cx, &view, &list)[0], false, "round {round}: taken back");
+        assert!(!away(cx, &view, &list)[0], "round {round}: taken back");
         press_shift_z(cx, handle, &view);
-        assert_eq!(away(cx, &view, &list)[0], true, "round {round}: put away again");
+        assert!(away(cx, &view, &list)[0], "round {round}: put away again");
     }
 }
 
