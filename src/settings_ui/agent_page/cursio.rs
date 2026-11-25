@@ -224,7 +224,7 @@ impl SettingsView {
         let default = self.catalogue_is_default(entry);
         let id = entry.id.clone();
         let button = named(
-            widgets::button("agent-page-default", if default { tr!("Not the default") } else { tr!("Make default") }, Kind::Quiet, theme)
+            widgets::button("agent-page-default", if default { tr!("Not the default") } else { tr!("Make default") }, Kind::Secondary, theme)
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.catalogue_default(&id, !default, cx))),
             || "agent-page-default".to_string(),
         )
@@ -251,7 +251,7 @@ impl SettingsView {
         let hidden = menu.is_hidden(&entry.id);
         let next = menu.with_hidden(&entry.id, !hidden);
         let button = named(
-            widgets::button("agent-page-menu-shown", if hidden { tr!("Show") } else { tr!("Hide") }, Kind::Quiet, theme)
+            widgets::button("agent-page-menu-shown", if hidden { tr!("Show") } else { tr!("Hide") }, Kind::Secondary, theme)
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(Pick::AgentMenuHidden(next.clone()), cx))),
             || "agent-page-menu-shown".to_string(),
         )
@@ -281,11 +281,12 @@ impl SettingsView {
         if !menu.order.is_empty() {
             picks.push(("agent-page-place-reset", tr!("Usual order"), Vec::new()));
         }
+        // Buttons with their tone, as `Set up` is: a word with no frame stood at the left of the row and read as text (b3985).
         let buttons: Vec<AnyElement> = picks
             .into_iter()
             .map(|(name, label, order)| {
                 named(
-                    widgets::button(name, label, Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(Pick::AgentMenuOrder(order.clone()), cx))),
+                    widgets::button(name, label, Kind::Secondary, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(Pick::AgentMenuOrder(order.clone()), cx))),
                     move || name.to_string(),
                 )
                 .into_any_element()
