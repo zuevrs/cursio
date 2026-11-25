@@ -145,10 +145,10 @@ impl ChatView {
             .unwrap_or(narrow::Class::Small)
     }
 
-    /// How high the field is at rest in this pane, as the last frame decided its shape, with the room that the foot row keeps under it (`field::FOOT_ROW`): what the room under an
+    /// How high the field is at rest in this pane, as the last frame decided its shape, with the room that the foot row keeps under it (`field::FOOT_ROOM`): what the room under an
     /// ask card is made of.
     pub(super) fn field_at_rest(&self) -> f32 {
-        field::rest_height(self.row.rest) + field::FOOT_ROW
+        field::rest_height(self.row.rest) + field::FOOT_ROOM
     }
 
     /// What the card is in this frame, and what it is at rest in this pane. The text is one line only if it has no new line and its width fits

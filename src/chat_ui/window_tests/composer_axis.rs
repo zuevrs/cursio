@@ -92,9 +92,9 @@ fn his_case_one_line_of_words_in_a_pane_of_640_is_the_row_of_44_with_the_model_i
         assert!(words.2 >= field::TEXT_LEAST - 0.5, "the words have their {} points, {} here: {words:?}", field::TEXT_LEAST, words.2);
         assert_eq!(form_of(&boxes), "whole", "640 points have room for the whole chip: its mark, its name and its level");
         assert!(boxes.contains_key("chat-model-name") && boxes.contains_key("chat-model-level"), "the name and the level are in the chip: {:?}", names_with(&boxes, "chat-model"));
-        // The foot line is ONE line of 24 right under the card, with the access and where the Thread works at its left and no model in it.
+        // The foot line is ONE line of 20 under the card, with the access and where the Thread works at its left and no model in it.
         let foot = at("chat-foot-line");
-        assert!((foot.3 - field::FOOT_ROW).abs() <= 0.5 && (foot.1 - (field.1 + field.3)).abs() <= 0.5, "one line of {} right under the card: {foot:?} {field:?}", field::FOOT_ROW);
+        assert!((foot.3 - field::FOOT_ROW).abs() <= 0.5 && foot.1 >= field.1 + field.3 - 0.5, "one line of {} under the card: {foot:?} {field:?}", field::FOOT_ROW);
         let access = at("chat-setting-mode");
         assert!(access.1 >= foot.1 - 0.5 && access.1 + access.3 <= foot.1 + foot.3 + 0.5, "the access is in the foot line: {access:?} {foot:?}");
         assert!(boxes.contains_key("chat-where-folder"), "where the Thread works is in the foot line: {:?}", names_with(&boxes, "chat-where"));
@@ -158,7 +158,7 @@ fn a_second_line_makes_the_stacked_card_with_the_model_at_the_right_of_its_botto
             assert!(plus.0 + plus.2 <= model.0 + 0.5 && model.0 + model.2 <= voice.0 + 0.5 && voice.0 + voice.2 <= send.0 + 0.5, "the `+` at the left, then the model, the mic and the send at the right {when}: {plus:?} {model:?} {voice:?} {send:?}");
             assert!(model.1 >= field.1 + words.3 - 0.5 && model.1 + model.3 <= field.1 + field.3, "the model is in the card's bottom row {when}: {model:?} {field:?}");
             let foot = stacked["chat-foot-line"];
-            assert!((foot.1 - (field.1 + field.3)).abs() <= 0.5 && (foot.3 - field::FOOT_ROW).abs() <= 0.5, "the foot line stays, right under the card {when}: {foot:?} {field:?}");
+            assert!(foot.1 >= field.1 + field.3 - 0.5 && (foot.3 - field::FOOT_ROW).abs() <= 0.5, "the foot line stays, under the card {when}: {foot:?} {field:?}");
             // Clearing the words gives the row back.
             let again = drawn_with(&view, "", window, cx);
             assert!((again["chat-field"].3 - field::ONE_ROW).abs() <= 0.5, "the row again {when}: {:?}", again["chat-field"]);

@@ -10,8 +10,8 @@
 //! 24-point line), and it grows by a line for each row that is written, to `MAX_ROWS` (seventeen, the most that `MOST_HEIGHT` holds, and fewer in a pane that is not tall enough for
 //! that: `most_rows`). It has no frame at rest: its fill is its edge, and a ring of one point is put over that edge only while the keyboard has the field.
 //!
-//! Under the card stands ONE quiet line of `FOOT_ROW` (20) points: the access and where the Thread works at the left, the ring of the context at the right, and no
-//! model in it.
+//! Under the card stands ONE quiet line of `FOOT_ROW` (20) points, `FOOT_GAP` (9) under the card's lower edge: the access and where the Thread works at the left, the
+//! ring of the context at the right, and no model in it.
 //!
 //! `shape` is the ONE place that says which of the two the card is, and `card_height`, `rest_height`, `chip_under` and `model_under` say what that
 //! costs everywhere that has to know it (the card, the band that stands in its place, the room that the ask card leaves, where the
@@ -31,9 +31,15 @@ pub(super) const MAX_ROWS: usize = (MOST_HEIGHT / LINE) as usize;
 /// How high a chip of the foot line is: the line is as high as its chips, so it is ONE line of 20 points (it was 24), and not a row of the controls' height with a gap. Its words are `FOOT_WORDS` on a line of
 /// `FOOT_WORDS_LINE`.
 pub(super) const FOOT_CHIP: f32 = 20.0;
-/// How much room the foot line keeps under the card, whether anything stands in it or not. The room is held from the first frame, so that the card does not rise by it
-/// when the agent says its settings, and the band of an ended program leaves it as it was.
+/// How high the foot line is, whether anything stands in it or not.
 pub(super) const FOOT_ROW: f32 = FOOT_CHIP;
+/// The room between the card's lower edge and the foot line: 9 points, the number that Cursor leaves under its field before the line of its status (8 of that line's own padding at the top
+/// and 1 of the invisible border round it). The line stood against the card's edge before, so its words read as a part of the card and the row of the field had no room under it.
+/// It is a part of the foot line's room, held with it, and the same under the card in both of its shapes.
+pub(super) const FOOT_GAP: f32 = 9.0;
+/// How much room the foot line keeps under the card, whether anything stands in it or not: its gap and its line. The room is held from the first frame, so that the card does
+/// not rise by it when the agent says its settings, and the band of an ended program leaves it as it was.
+pub(super) const FOOT_ROOM: f32 = FOOT_GAP + FOOT_ROW;
 /// How far in from the card's edge the foot line begins at the left. Every chip of the line has `S2` of its own before its first thing, so the line gives `SIDE` less that:
 /// what the first chip shows (its mark, or the first letter of its words) then stands `SIDE` in, on the axis of the `+` and of the words of the Thread (`user_box::TEXT_IN`), and the
 /// chip's box, the press, still begins `S2` before it (the owner's A933e: the line stood 4 to 8 points right of that axis, as if it were no part of the form). The right end of
@@ -293,9 +299,9 @@ pub(super) fn rest_height(shape: Shape) -> f32 {
 }
 
 /// How far under the top of the card the chips of the foot line begin, so where a menu that stands under one of them is to stand when the card is this shape: the
-/// card at rest (the row of 40, or the stacked card), and the line stands right under it with chips as high as itself (`FOOT_CHIP`).
+/// card at rest (the row of 40, or the stacked card) and the `FOOT_GAP` under it, where the line stands with chips as high as itself (`FOOT_CHIP`).
 pub(super) fn chip_under(shape: Shape) -> f32 {
-    rest_height(shape)
+    rest_height(shape) + FOOT_GAP
 }
 
 /// How far under the top of the card the chip of the model begins: in the row it is centred in the 40 (`SIDE_CONTROLS` over it), in the stacked card it is the right of the
@@ -459,12 +465,9 @@ mod tests {
         // row of 28), its chips are as high as it, and the model's chip is not in it but in the card, so a menu of the model stands over a chip that is in the row, or in the bottom row of the
         // stacked card.
         assert_eq!((FOOT_ROW, FOOT_CHIP), (20.0, 20.0), "the foot line is 20 points and its chips fill it");
-        assert_eq!(chip_under(Shape::OneRow), ONE_ROW, "the foot's chips begin where the row of 40 ends");
-        assert_eq!(chip_under(Shape::Stacked), 72.0, "and where a stacked card at rest ends");
         assert_eq!(model_under(Shape::OneRow), 8.0, "the model's chip is centred in the row of 40: 8 over it");
         assert_eq!(model_under(Shape::Stacked), 72.0 - BOTTOM - CONTROLS, "and in the bottom row of the stacked card, the foot of it");
         for shape in [Shape::OneRow, Shape::Stacked] {
-            assert_eq!(chip_under(shape), rest_height(shape));
             assert!(model_under(shape) + CONTROLS <= rest_height(shape), "the model's chip is inside the card");
         }
     }

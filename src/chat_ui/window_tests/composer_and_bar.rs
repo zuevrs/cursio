@@ -320,8 +320,8 @@ pub(super) fn in_the_card(name: &str) -> bool {
 }
 
 /// What holds of the controls at any width that has them in one row each: the `+`, the model's chip, the voice and the send in the card's row, and the access, the where chain, the
-/// ring and the overflow in the foot line under the card (the owner's A910, way C: the model is in the card's row, and the foot line is ONE quiet line of 24 points,
-/// `field::FOOT_ROW`, right under the card, whose chips are 24 high). Every control of the card is as high as the send, and the round ones as wide (the stop is the send's own round
+/// ring and the overflow in the foot line under the card (the owner's A910, way C: the model is in the card's row, and the foot line is ONE quiet line,
+/// `field::FOOT_ROW`, `field::FOOT_GAP` under the card, whose chips are as high as it). Every control of the card is as high as the send, and the round ones as wide (the stop is the send's own round
 /// button, with a square in it and no word; the model's chip is as wide as its words, and 28 for its mark alone); each stands in the middle of its row, 8 in from the card's sides
 /// (the `+` of the one row `field::SIDE` in, where the words of every row begin, and the last control of the one row `field::SEND_INSET` further in at the right, as far from its edge as the `+`
 /// is from the left one: his A1037g; the foot line's box ends 8 in whatever the shape, and only its ring is kept `SEND_INSET` further in where the line has the room), 4 from the next at the left
@@ -345,7 +345,7 @@ pub(super) fn assert_the_bar(boxes: &Boxes, when: &str) -> Vec<String> {
     let raw_middle = |name: &str, shown: (f32, f32, f32, f32)| crate::probe::centre(name).map_or(shown.1 + shown.3 / 2.0, |(_, y)| y);
     let (field_top, field_high) = crate::probe::drawn_of("chat-field").map_or((field.1, field.3), |(_, y, _, h, ..)| (y, h));
     let card_middle = if one_row { field_top + field_high / 2.0 } else { field_top + field_high - field::BOTTOM - slots::HEIGHT / 2.0 };
-    let foot_middle = field_top + field_high + field::FOOT_ROW / 2.0;
+    let foot_middle = field_top + field_high + field::FOOT_GAP + field::FOOT_ROW / 2.0;
     fn sorted<'a>(boxes: &Boxes, group: &[&'a String]) -> Vec<Placed<'a>> {
         let mut row: Vec<Placed> = group.iter().map(|name| (*name, boxes[*name])).collect();
         row.sort_by(|a, b| a.1.0.total_cmp(&b.1.0));
@@ -692,7 +692,7 @@ fn the_overflow_is_there_only_while_something_is_behind_it_and_a_control_that_fi
         // (Mended with build305: the ring is a control of the foot line, which is one line of 24 whose chips are 24 high, `field::FOOT_CHIP`; it was `slots::HEIGHT`, 28.)
         assert!((ring.3 - field::FOOT_CHIP).abs() <= 0.5, "the ring is as high as the foot line's chips: {ring:?}");
         assert!((ring.2 - field::FOOT_CHIP).abs() <= 0.5, "and round, as wide as the ring alone: {ring:?}");
-        assert!(ring.1 >= field.1 + field.3 && ring.1 + ring.3 <= field.1 + field.3 + field::FOOT_ROW + 0.5, "the ring is in the foot row under the card, not in the card: {ring:?} {field:?}");
+        assert!(ring.1 >= field.1 + field.3 && ring.1 + ring.3 <= field.1 + field.3 + field::FOOT_ROOM + 0.5, "the ring is in the foot row under the card, not in the card: {ring:?} {field:?}");
         // A press on it opens the menu of the context, with the one thing to do about it, and the controls that fit do not stand in a list.
         click_on(window, cx, "chat-usage");
         let open = drawn_again(window, cx);
