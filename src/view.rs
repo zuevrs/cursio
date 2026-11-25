@@ -4444,6 +4444,8 @@ mod wheel_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod smooth_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
+mod pull_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
 mod echo_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod momentum_window_tests;
