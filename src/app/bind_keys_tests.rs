@@ -164,8 +164,10 @@ fn the_old_list_is_the_one_the_task_dumped() {
     // Mended again to the new fact in b3822 (Shift-Command-W is Close window's and Close tab has Option-Command-W alone): the line of `ctrl-cmd-w` for Close window is the line of `cmd-shift-w` now, in no
     // context, and Close tab's two lines of `cmd-shift-w` (in the Workspace, and its quiet line in the Palette) are gone: 318 - 2 = 316 on the stack, and the last line is still the one that it always
     // was, two places earlier.
+    // Mended again to the new fact in b4151 (Control-J and Control-K move the highlight of the palette's lists): two lines more, `ctrl-j` and `ctrl-k` with no action in the context
+    // `Palette > Input`, put after the field's last line of keys where `field_keys_as` binds them: 316 + 2 = 318 on the stack, and the last line is still the one that it always was, two places later.
     let lines: Vec<&str> = OLD_KEYS.lines().collect();
-    assert_eq!(lines.len(), 316);
+    assert_eq!(lines.len(), 318);
     assert_eq!(lines[0], "cmd-q\tcursio::Quit\t");
     assert_eq!(lines[308], "escape\tcursio::OfferClose\tOffering > Input");
 }
