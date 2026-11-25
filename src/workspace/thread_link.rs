@@ -48,7 +48,7 @@ impl Workspace {
         }
         let Some(product) = Product::all().iter().copied().find(|product| product.key() == agent) else { return };
         let Some(past) = sessions::past_here(product, Path::new("/"), session) else {
-            self.say_here(tr!("This Mac has no session with that number, so nothing was opened.").to_string(), true, cx);
+            self.say_here(tr_f!("{} has no session with that number, so nothing was opened.", crate::this_computer::in_a_list()), true, cx);
             return;
         };
         let as_chat = product.resume_as_chat(&past.id).is_some();
