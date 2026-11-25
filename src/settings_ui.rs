@@ -5168,9 +5168,9 @@ impl SettingsView {
                 ),
                 (tr!("Take an answer back for"), tr!("Esc takes a picked answer back").to_string(), "undo esc", None),
                 (
-                    tr!("Show agents started outside Cursio"),
-                    tr!(crate::os_words::system_words(tr_const!("In iTerm or an editor\u{2019}s terminal, once set up"))).to_string(),
-                    "outside elsewhere iterm cursor vscode terminal ssh under the others with the app they run in",
+                    tr!(rail_page::OUTSIDE_TITLE),
+                    tr!(crate::os_words::system_words(tr_const!("Chats of Cursor, sessions in iTerm or over ssh: they tell Cursio about themselves through hooks"))).to_string(),
+                    rail_page::OUTSIDE_WORDS,
                     None,
                 ),
                 (rail_page::TILE_KEYS_ROW.0, rail_page::TILE_KEYS_ROW.1.to_string(), rail_page::TILE_KEYS_ROW.2, None),

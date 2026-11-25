@@ -90,8 +90,10 @@ pub(crate) fn system_words_as(windows: bool, words: &str) -> &str {
         (true, "Empty: it is called This Mac.") => "Empty: it is called This PC.",
         // The words of the computer, where a sentence says whose it is.
         (true, "your Mac") => "your PC",
-        // The row of the Rail page for the agents that were started outside Cursio names a terminal that only a Mac has: they report from any other terminal or an editor's the same way.
-        (true, "In iTerm or an editor\u{2019}s terminal, once set up") => "In another terminal or an editor\u{2019}s terminal, once set up",
+        // The row of the Rail page for the agents that run outside Cursio names a terminal that only a Mac has: they report from any other terminal the same way.
+        (true, "Chats of Cursor, sessions in iTerm or over ssh: they tell Cursio about themselves through hooks") => {
+            "Chats of Cursor, sessions in another terminal or over ssh: they tell Cursio about themselves through hooks"
+        }
         // The row of Terminal that keeps other programs from reading the keys is a Mac's alone (`mac_only`); the line under it still says whose other programs they are.
         (true, "Other programs on this Mac cannot read what you type in Cursio") => "Other programs on this PC cannot read what you type in Cursio",
         // The third level of what agents may do has the tools for the screen, which are a Mac's (`screen.rs`: "the screen tools are for macOS only"); the rest of the level is the same
@@ -220,9 +222,12 @@ mod tests {
         ("Name this Mac", "Name this PC"),
         ("Empty: it is called This Mac.", "Empty: it is called This PC."),
         ("Multiplies wheel and trackpad; Option on a wheel is five times faster", "Multiplies wheel and trackpad; Alt on a wheel is five times faster"),
-        // The words of the computer in a sentence that has more in it (the Needs line of the catalogue), and the line of the Rail page for the agents started outside Cursio.
+        // The words of the computer in a sentence that has more in it (the Needs line of the catalogue), and the line of the Rail page for the agents that run outside Cursio.
         ("your Mac", "your PC"),
-        ("In iTerm or an editor’s terminal, once set up", "In another terminal or an editor’s terminal, once set up"),
+        (
+            "Chats of Cursor, sessions in iTerm or over ssh: they tell Cursio about themselves through hooks",
+            "Chats of Cursor, sessions in another terminal or over ssh: they tell Cursio about themselves through hooks",
+        ),
         ("Other programs on this Mac cannot read what you type in Cursio", "Other programs on this PC cannot read what you type in Cursio"),
         // MENDED to the new fact (his A980b): `Option` (the choice of the sidebar swipe) and the two sentences that said the Dock (the row `Auto-hide the tab list`, fix434) left this table with the two rows; the test
         // below asks that every line here is said by a page, so a line that no page says would fail it. The row `Tab list` that replaced them says nothing of a Mac.

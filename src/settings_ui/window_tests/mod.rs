@@ -743,3 +743,5 @@ mod show_status_bar_switch;
 mod alt_click_row;
 // The card of the settings as it is drawn in the windows of a person, and the column of the page of an agent in it (his A1085j).
 mod sheet_room_drawn;
+// The row `Show agents that run outside Cursio` of the Rail page (his A1107a): off until the file says on, a press picks the other end, the sheet takes up a change, a search finds it, and Russian has its words.
+mod rail_outside_row;
