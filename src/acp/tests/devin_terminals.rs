@@ -4,8 +4,8 @@
 //! `cursio acp --client-terminal -- devin acp` does with them is read from the engine and not guessed. What these tests found:
 //!
 //! - The handshake of the real Devin is read as its card says: its name, no fork, images taken, and its ONE way to sign in is offered when the session wants one.
-//! - A command that Devin sends as one line of shell source in `command`, with an empty `args`, is refused by the engine (it runs `command` as the name of a program) and
-//!   nothing runs. Whether the real Devin sends its commands so is not known (`real_checks_owed`): the field stays false until a real turn says.
+//! - A command that Devin sends as one line of shell source in `command`, with an empty `args` or none, is read by a shell and runs in the Thread's folder. That the real
+//!   Devin sends its commands so is T3 Code's reading of it and was not seen here (`real_checks_owed`): the field stays false until a real turn says.
 //! - A command that is a program runs in the Thread's folder, ends with the Thread, and a Stop is the cancel of the protocol: it leaves the command to the agent, which ends it
 //!   with `terminal/kill`, and nothing is asked of what runs under the agent, as the card says nothing of that.
 //!
@@ -164,24 +164,81 @@ fn a_devin_that_wants_signing_in_offers_its_one_way_and_signs_in_by_its_own_line
     assert!(talk.heard().iter().any(|event| matches!(event, chat::Event::Hello { ready: true, .. })));
 }
 
+/// What a command that has ended printed, by the terminal's own `terminal/wait_for_exit` and `terminal/output`: the answer of the wait and the text.
 #[cfg(unix)]
-#[test]
-fn a_command_that_devin_sends_as_a_line_of_shell_source_is_refused_by_the_engine_and_nothing_runs() {
-    let mut thread = Thread::new();
-    // `terminal/create` as the stand-in's turn `run` sends it: the whole line is the `command` and `args` is empty.
-    let refused = thread.call("terminal/create", json!({"command": "echo hi-from-devin && pwd", "args": []}));
-    assert_eq!(refused["error"]["code"], json!(-32603), "{refused}");
-    assert!(refused["error"]["message"].as_str().unwrap().contains("echo hi-from-devin && pwd"), "the line is read as the name of a program: {refused}");
-    assert!(thread.talk.engine.terminal_groups().is_empty(), "nothing runs");
-    // The same line as a program that is asked to read it runs, in the Thread's folder.
-    let made = thread.call("terminal/create", json!({"command": "sh", "args": ["-c", "echo hi-from-devin && pwd"]}));
+fn ends_with(thread: &mut Thread, made: &Value) -> (Value, String) {
     let terminal = made["result"]["terminalId"].as_str().unwrap_or_else(|| panic!("no terminal was made: {made}")).to_string();
     let ended = thread.call("terminal/wait_for_exit", json!({"terminalId": terminal}));
-    assert_eq!(ended["result"], json!({"exitCode": 0, "signal": null}), "{ended}");
     let said = thread.call("terminal/output", json!({"terminalId": terminal}));
-    let output = said["result"]["output"].as_str().expect("text");
+    (ended["result"].clone(), said["result"]["output"].as_str().expect("text").to_string())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_command_that_devin_sends_as_a_line_of_shell_source_is_read_by_a_shell_and_runs_in_the_threads_folder() {
+    let mut thread = Thread::new();
     let here = thread.folder.path().file_name().expect("a name").to_string_lossy().into_owned();
-    assert!(output.contains("hi-from-devin") && output.contains(&here), "{output:?}");
+    // `terminal/create` as the stand-in's turn `run` sends it: the whole line is the `command` and `args` is empty, or null, or not there.
+    for params in [
+        json!({"command": "echo hi-from-devin && pwd", "args": []}),
+        json!({"command": "echo hi-from-devin && pwd", "args": null}),
+        json!({"command": "echo hi-from-devin && pwd"}),
+        // The same line as a program that is asked to read it: the form that the protocol words, which ran before the engine read source.
+        json!({"command": "sh", "args": ["-c", "echo hi-from-devin && pwd"]}),
+    ] {
+        let made = thread.call("terminal/create", params.clone());
+        let (ended, output) = ends_with(&mut thread, &made);
+        assert_eq!(ended, json!({"exitCode": 0, "signal": null}), "{params}: {ended}");
+        assert!(output.contains("hi-from-devin") && output.contains(&here), "{params}: {output:?}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_line_of_source_ends_with_the_code_it_said_and_both_of_its_outputs_are_kept() {
+    let mut thread = Thread::new();
+    let made = thread.call("terminal/create", json!({"command": "echo to-out; echo to-error >&2; exit 3"}));
+    let (ended, output) = ends_with(&mut thread, &made);
+    assert_eq!(ended, json!({"exitCode": 3, "signal": null}));
+    assert!(output.contains("to-out") && output.contains("to-error"), "{output:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_command_of_blanks_is_no_command_and_a_way_that_is_a_file_with_a_blank_in_its_folder_runs_as_that_program() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut thread = Thread::new();
+    let refused = thread.call("terminal/create", json!({"command": "  \t "}));
+    assert_eq!(refused["error"]["code"], json!(-32602), "{refused}");
+    assert!(thread.talk.engine.terminal_groups().is_empty(), "nothing runs");
+    // A shell that read this way would stop at the blank (`my`: not found); the file is what is asked for, so the program is run. It is staged by a rename: no start meets it open for writing.
+    let place = thread.folder.path().join("my tools");
+    std::fs::create_dir_all(&place).expect("the folder");
+    let staged = place.join("run.part");
+    std::fs::write(&staged, "#!/bin/sh\necho ran-as-a-program\n").expect("the program");
+    std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755)).expect("made to run");
+    let tool = place.join("run");
+    std::fs::rename(&staged, &tool).expect("in place");
+    let made = thread.call("terminal/create", json!({"command": tool.to_string_lossy()}));
+    let (ended, output) = ends_with(&mut thread, &made);
+    assert_eq!(ended, json!({"exitCode": 0, "signal": null}), "{ended}");
+    assert!(output.contains("ran-as-a-program"), "{output:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_line_of_source_that_is_still_running_ends_with_the_thread_and_what_its_shell_started_goes_with_it() {
+    let mut thread = Thread::new();
+    // `sleep` is a child of the shell that reads the line: the group of the command is what the Thread holds and ends.
+    let made = thread.call("terminal/create", json!({"command": "echo hi-from-devin; sleep 30 && echo late"}));
+    assert_eq!(made["result"]["terminalId"], json!("term-1"), "{made}");
+    let groups = thread.talk.engine.terminal_groups();
+    assert_eq!(groups.len(), 1, "{groups:?}");
+    assert!(os_process::is_group_alive(groups[0]));
+    let Thread { talk, folder, .. } = thread;
+    drop(talk);
+    within("the command ends with the Thread", || !os_process::is_group_alive(groups[0]));
+    drop(folder);
 }
 
 #[cfg(unix)]

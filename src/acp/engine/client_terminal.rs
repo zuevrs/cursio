@@ -12,6 +12,10 @@
 //! this program is killed outright (b798, `fix195`: nothing of it runs after SIGKILL, so each command is held to it by a holder of its own that ends the
 //! group when the pipe it reads is closed, `os_process::guard_group`).
 //!
+//! WHAT `command` IS. The name of a program, with its words in `args`, is run as that program. A `command` that has a blank in it and no `args` at all is a LINE OF
+//! SHELL SOURCE (`echo hi && pwd`), which is how Devin is said to word the commands it asks a client to run (its page, and T3 Code's reading of it: a real run has not
+//! shown it yet), and a shell reads it (`source_command`); a way that is a file as a whole (a blank in the name of its folder) is still a program.
+//!
 //! WHAT IT REFUSES. A terminal that is not there (never made, or released) is a JSON-RPC error of bad parameters, at once and never a wait; a
 //! `wait_for_exit` that is held when its terminal is released is answered by that error too. At most `MOST_TERMINALS` stand at once.
 //!
@@ -242,6 +246,28 @@ fn end_gently(group: Pid, shared: Arc<Mutex<Shared>>) {
     });
 }
 
+/// Whether the `command` of a `terminal/create` is a line of shell source and no name of a program: it has a blank in it and the request has no `args`. A request that
+/// gives `args` is a program with its words, and a way that is a file as a whole (`/Applications/My Tool/run`: a blank in the name of a folder) is that program, as it was.
+fn is_source(command: &str, args: &[&str], folder: &Path) -> bool {
+    args.is_empty() && command.contains(char::is_whitespace) && !folder.join(command).is_file()
+}
+
+/// The shell that reads a line of source: the person's own where it is one that reads POSIX source the way an agent writes it, else the plain shell (`/bin/sh`); on
+/// Windows the shell of a pane, which `os_shell` hands a line in its own words.
+fn source_shell(own: PathBuf) -> PathBuf {
+    let reads_posix = own.file_stem().and_then(|name| name.to_str()).is_some_and(|name| matches!(name, "sh" | "bash" | "zsh" | "dash" | "ksh" | "ash"));
+    if cfg!(windows) || reads_posix { own } else { crate::os_shell::plain_shell() }
+}
+
+/// The command that has a shell read `line`: no profile is read and nothing is asked of a person (`os_shell::command_args`), and the line is given as the shell wants it said.
+fn source_command(line: &str) -> std::process::Command {
+    let shell = source_shell(crate::os_shell::default_shell());
+    let mut run = crate::os_exec::command(&shell);
+    run.args(crate::os_shell::command_args(&shell));
+    crate::os_shell::push_line(&mut run, &shell, &crate::limits::spelt_for(&shell, line));
+    run
+}
+
 /// One command that the agent asked to have run.
 struct Terminal {
     shared: Arc<Mutex<Shared>>,
@@ -318,7 +344,7 @@ impl Engine {
 
     fn terminal_create(&mut self, params: &Value) -> Result<Value, (i64, String)> {
         let bad = |words: &str| (BAD_PARAMS, words.to_string());
-        let command = text(params, "command").filter(|command| !command.is_empty()).ok_or_else(|| bad("command: a program to run is needed"))?;
+        let command = text(params, "command").filter(|command| !command.trim().is_empty()).ok_or_else(|| bad("command: a program to run is needed"))?;
         let args: Vec<&str> = match params.get("args") {
             None | Some(Value::Null) => Vec::new(),
             Some(Value::Array(list)) => list.iter().map(|arg| arg.as_str().ok_or_else(|| bad("args: each is a string"))).collect::<Result<_, _>>()?,
@@ -352,8 +378,14 @@ impl Engine {
         if self.terminals.items.len() >= MOST_TERMINALS {
             return Err((INTERNAL_ERROR, format!("{MOST_TERMINALS} terminals are open: release one before making another")));
         }
-        let mut run = crate::os_exec::command(command);
-        run.args(&args).current_dir(&folder).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut run = if is_source(command, &args, &folder) {
+            source_command(command)
+        } else {
+            let mut run = crate::os_exec::command(command);
+            run.args(&args);
+            run
+        };
+        run.current_dir(&folder).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         // The key of this pane is the Thread's own: a command that a model chose is not to read it from the environment.
         run.env_remove(chat::PANE_VARIABLE);
         for (name, value) in variables {
@@ -621,6 +653,40 @@ mod tests {
             assert_eq!(text, format!("{}\r\n{RUSSIAN}\n", String::from_utf8_lossy(IN_866)));
         } else {
             assert!(!text.contains('\u{fffd}'), "letters that UTF-8 has no place for came out as replacement characters: {text:?}");
+        }
+    }
+
+    #[test]
+    fn a_command_with_a_blank_and_no_args_is_a_line_of_source_and_any_other_is_a_program() {
+        let folder = crate::testkit::scratch::Scratch::new("source-or-program");
+        folder.create();
+        std::fs::write(folder.path().join("my tool"), "").expect("a file with a blank in its name");
+        let whole = folder.path().join("my tool").to_string_lossy().into_owned();
+        let table: [(&str, &[&str], bool); 9] = [
+            ("echo hi && pwd", &[], true),
+            ("ls\t-l", &[], true),
+            ("cd a\nls", &[], true),
+            ("echo", &[], false),
+            ("sh", &["-c", "echo hi && pwd"], false),
+            ("echo hi && pwd", &["more"], false),
+            // A way that is a file as a whole is a program, whether it is said whole or from the folder of the command.
+            ("my tool", &[], false),
+            (&whole, &[], false),
+            ("my tools", &[], true),
+        ];
+        for (command, args, source) in table {
+            assert_eq!(is_source(command, args, folder.path()), source, "{command:?} {args:?}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_persons_own_shell_reads_a_line_when_it_reads_posix_and_the_plain_shell_reads_it_when_it_does_not() {
+        for own in ["/bin/zsh", "/opt/homebrew/bin/bash", "/bin/sh", "/usr/bin/dash", "/bin/ksh"] {
+            assert_eq!(source_shell(PathBuf::from(own)), PathBuf::from(own), "{own}");
+        }
+        for own in ["/opt/homebrew/bin/fish", "/usr/local/bin/nu", "/usr/sbin/nologin", "/bin/tcsh"] {
+            assert_eq!(source_shell(PathBuf::from(own)), PathBuf::from("/bin/sh"), "{own}");
         }
     }
 
