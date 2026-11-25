@@ -1,6 +1,7 @@
 //! Where the hole of a carry stands for each place of the pointer, and how it moves from one place to the next (`list_gap.rs`, `b3346`): the model alone, with no window.
 
 use super::list_gap::*;
+use super::tab_hook::{Facts, Hook, Target, Why, hook_of};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -108,6 +109,59 @@ fn the_places_of_a_hole_count_down_the_whole_list_whatever_the_groups() {
     assert_eq!(near_slot(&list, &[], 3, &end_a), Some((HoleAt::Before(3), false)), "a hole at the end of a is over row 3 of b, which does not move");
     assert_eq!(near_slot(&list, &[], 2, &HoleAt::Before(3)), Some((end_a, true)), "and a hole over row 3 is under row 2 of a");
     assert_eq!(near_slot(&list, &[1], 2, &HoleAt::Before(4)), Some((end_of(false, Some("/work/a")), true)));
+}
+
+/// What a drop over one row can be in, from every kind of thing that the row's tab holds (a shell, an agent that is no Manager, a Manager) and every reason that could refuse the add, with the pointer
+/// in the gap and in the middle of the row, before the hold is over and after it: what `hook_of` says for the carried tab at place 3 over the row at place 1.
+fn what_a_drop_over_a_row_can_be_in() -> Vec<(String, Hook)> {
+    let name = |text: &str| gpui_kit::SharedString::from(text.to_string());
+    let targets = [("a shell", Target::Other), ("an agent", Target::Plain(8, name("opencode"))), ("a Manager", Target::Lead(7, name("lead")))];
+    let blocks = [
+        None,
+        Some(Why::NotManager),
+        Some(Why::Already { lead: name("lead"), child: name("codex") }),
+        Some(Why::Circle { lead: name("lead"), child: name("codex") }),
+        Some(Why::TooDeep { lead: name("lead"), levels: 2, carried_leads: false }),
+        Some(Why::Full { lead: name("lead"), count: 3 }),
+        Some(Why::Down),
+    ];
+    let mut states = Vec::new();
+    for (what, target) in &targets {
+        for block in &blocks {
+            for rel in [0.05, 0.35, 0.5, 0.65, 0.95] {
+                for armed in [false, true] {
+                    let facts = Facts { from: 3, at: 1, itself: false, carried_agent: true, target: target.clone(), block: block.clone() };
+                    states.push((format!("{what}, block {block:?}, {rel} down the row, hold over {armed}"), hook_of(&facts, rel, armed)));
+                }
+            }
+        }
+    }
+    states
+}
+
+#[test]
+fn a_hold_that_is_refused_has_no_hole_of_its_own_so_that_a_drop_on_the_row_meets_the_row_again() {
+    let list = four();
+    // Row 2 is carried and the hole stands where it was; the pointer is over row 4, which is what is asked of.
+    let now = own_slot(&list, &[2], 2).expect("the place of the carried row");
+    let (mut refused, mut shells) = (0, 0);
+    for (what, hook) in what_a_drop_over_a_row_can_be_in() {
+        let wanted = hole_for(&hook, 4, true, &list, &[2], &now);
+        if let Hook::Refuses(why) = &hook {
+            refused += 1;
+            shells += usize::from(*why == Why::NotAgent);
+            // The words are in the pill and a note comes when the tab is let go over the row: it is the row that the drop has to meet, so the hole is not beside it nor under the pointer.
+            assert_eq!(wanted, Wanted::Own, "{what}: a drop here adds nothing and moves nothing, so the hole is where the carried rows were");
+        }
+    }
+    assert!(refused > 0 && shells > 0, "the states have refusals, and the shell's among them: {refused} {shells}");
+    // The shell, as one pointer that rests on it lives it: the hole opens beside the row while a drop would only move, and goes home once the hold is over and says `Not an agent`.
+    let shell = Facts { from: 3, at: 1, itself: false, carried_agent: true, target: Target::Other, block: None };
+    let passing = hole_for(&hook_of(&shell, 0.65, false), 4, true, &list, &[2], &now);
+    assert_eq!(passing, Wanted::Slot(slot_for(&list, &[2], 4, true).expect("a place beside row 4"), (4, true)), "while the hold runs the tab only moves, and the hole is where it would go");
+    let held = hole_for(&hook_of(&shell, 0.65, true), 4, true, &list, &[2], &now);
+    assert_eq!(held, Wanted::Own, "once the hold is over, and refused, the hole goes home");
+    assert_ne!(Some(now), slot_for(&list, &[2], 4, true), "and the place that it goes home to is not the one beside the row: the row is under the pointer again");
 }
 
 fn gap(at: Instant) -> ListGap {
