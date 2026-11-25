@@ -9,7 +9,7 @@ use crate::chat_ui::ask_card::{Act, plan_fold};
 /// The most that the card has in a pane `height` high, with the field whose card is `field` points high under it: what the card gives the window to keep is the field AND the foot
 /// row under it (`ChatView::field_at_rest`), the foot row being no part of the box that is named `chat-field` (mended with the foot row, the owner's A868 to A874).
 fn cap_of(height: f32, field: f32) -> f32 {
-    crate::chat_ui::ask_card::cap_of(height, field + field::FOOT_ROW)
+    crate::chat_ui::ask_card::cap_of(height, field + field::FOOT_ROOM)
 }
 
 /// A plan of `count` numbered lines of `size` letters each, with a blank line after every third, as a person writes one.

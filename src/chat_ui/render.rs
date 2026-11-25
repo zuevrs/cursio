@@ -1232,10 +1232,11 @@ impl ChatView {
                             .flex_col()
                             .children(offers)
                             .child(div().w_full().min_w_0().relative().flex().flex_col().children(over.card).child(field).children(over.line))
-                            // The foot line's room is held whether anything stands in it or not (`field::FOOT_ROW`): one line of 24 right under the card, with the chips in the middle of it. Its box ends
+                            // The foot line's room is held whether anything stands in it or not (`field::FOOT_ROOM`): one line of 20 (`field::FOOT_ROW`) with the chips in the middle of it, and `field::FOOT_GAP`
+                            // of room between it and the card's lower edge, which is the margin over its box (the box itself stays the line). Its box ends
                             // where the card's row does, `SIDE_CONTROLS` in, and the chips are planned for that width. The ring ends where the Send ends (A933e), `SEND_INSET` further in under the one row
                             // (his A1037g): those 4 points are the ring's own, kept by the bar where the line has room (`slots::Bar::soft_end`), so that they never put a chip behind the overflow.
-                            .child(named(div().w_full().min_w_0().flex_none().h(px(field::FOOT_ROW)).pl(px(field::FOOT_LEFT)).pr(px(field::SIDE_CONTROLS)).flex().items_center().child(div().w_full().min_w_0().children(foot_row)), || "chat-foot-line".to_string()))
+                            .child(named(div().w_full().min_w_0().flex_none().mt(px(field::FOOT_GAP)).h(px(field::FOOT_ROW)).pl(px(field::FOOT_LEFT)).pr(px(field::SIDE_CONTROLS)).flex().items_center().child(div().w_full().min_w_0().children(foot_row)), || "chat-foot-line".to_string()))
                             .when(middle, |this| this.child(self.anchor_mark())),
                     ),
                 )
