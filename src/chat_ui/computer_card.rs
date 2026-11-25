@@ -65,7 +65,8 @@ pub(super) struct Card {
 }
 
 impl Card {
-    /// The frames that stand now, the one in front first.
+    /// The frames that stand now, the one in front first: what a test reads, where the window draws from `shown`.
+    #[cfg(test)]
     pub(super) fn frames(&self) -> &[Frame] {
         &self.frames
     }
@@ -208,8 +209,16 @@ struct Shown {
     high: f32,
 }
 
+/// The stop of the Tab key that is the frame in this place of the card (the front frame is 0), and the one that is the close button. They are named by the place and not by the window, so that the
+/// keyboard stays where it is when a new picture takes a frame's place or moves the frames about.
+fn frame_stop(at: usize) -> String {
+    format!("computer-card-frame-{at}")
+}
+const CLOSE_STOP: &str = "computer-card-close";
+
 /// One frame of the card, `count` deep in a stack `stack` points tall. Every frame ends where the stack ends, so that an older frame with a taller picture does not show under the one in front of it.
-fn frame_of(shown: &Shown, count: usize, stack: f32, theme: Theme) -> AnyElement {
+/// A press on it looks at its picture, as a press on the picture of the row does (the one viewer of the window, `ChatView::view_picture`), and the keyboard reaches it with Tab, where Enter presses it.
+fn frame_of(shown: &Shown, count: usize, stack: f32, theme: Theme, handle: &FocusHandle, view: &WeakEntity<ChatView>) -> AnyElement {
     let (top, left) = ((count - 1 - shown.at) as f32 * STEP_UP, shown.at as f32 * STEP_LEFT);
     let picture = div()
         .relative()
@@ -244,11 +253,18 @@ fn frame_of(shown: &Shown, count: usize, stack: f32, theme: Theme) -> AnyElement
         .elevated(&theme, design::POP)
         .p(px(FRAME_ROOM))
         // The rows under a frame do not hear the pointer through it, and the wheel still goes to the list.
-        .block_mouse_except_scroll()
+        .block_mouse_except_scroll();
+    let (held, door) = (picture_menu::ThreadPicture::file(shown.picture.clone(), ""), view.clone());
+    let frame = crate::controls::key_stop(frame, handle, frame_stop(shown.at), &theme)
+        .cursor_pointer()
+        .tooltip(widgets::tip(tr!("Open the picture"), None, None, theme))
+        .on_click(move |_: &ClickEvent, _, cx| {
+            door.update(cx, |this, cx| this.view_picture(held.clone(), cx)).ok();
+        })
         .child(caption)
         .child(picture);
     let at = shown.at;
-    named(frame, move || format!("computer-card-frame-{at}")).into_any_element()
+    named(frame, move || frame_stop(at)).into_any_element()
 }
 
 /// A clear layer over the card that tells the Thread whether the pointer is on it, for the close button that shows with the pointer. It paints nothing and takes no press: its hitbox is a
@@ -308,23 +324,36 @@ impl ChatView {
         } else {
             Vec::new()
         };
+        // The keyboard on a stop that is not drawn any more (a frame that a newer picture took the place of, a card that was closed, went with the turn or stands in a pane too narrow for it)
+        // reaches nothing, and Escape on it would go to the Thread under the card: it goes back to the field.
+        let drawn = shown.len();
+        let on = |name: &str| self.stop_handle(name, cx).is_focused(window);
+        if (drawn..MOST_FRAMES).any(|at| on(&frame_stop(at))) || (drawn == 0 && on(CLOSE_STOP)) {
+            let field = self.focus.clone();
+            window.defer(cx, move |window, cx| window.focus(&field, cx));
+        }
         if shown.is_empty() {
             return None;
         }
         self.wake_when_a_frame_is_due(now, cx);
+        let keyboard = self.computer_card_has_the_keyboard(window, cx);
+        let view = cx.entity().downgrade();
         let count = shown.len();
         let slide = (count - 1) as f32 * STEP_LEFT;
         let stack = (count - 1) as f32 * STEP_UP + frame_height(shown[0].high);
-        let frames: Vec<AnyElement> = shown.iter().rev().map(|one| frame_of(one, count, stack, theme)).collect();
-        // The button is a round plate of what floats, so that it reads over a picture and over the list alike; it shows with the pointer on the card, over the same tenth of a second as the
-        // buttons under an answer (`pointed_fade`), and stays in the layout while it is faded, so that nothing moves for it.
-        let close = named(
-            round_button("computer-card-close", assets::CLOSE, theme, CLOSE).tooltip(widgets::tip(tr!("Close"), None, Some(tr!("Esc").to_string()), theme)),
-            || "computer-card-close".to_string(),
-        );
-        let plate = div().id("computer-card-close-plate").flex_none().size(px(CLOSE)).elevated(&theme, design::POP).p_0().rounded_full().child(close);
-        let holder = div().id("computer-card-close-holder").absolute().top(px(-CLOSE_OUT)).left(px(-(slide + CLOSE_OUT))).child(plate);
-        let holder = pointed_fade("computer-card-close-fade".into(), self.computer_card_hot, holder, window, cx);
+        let frames: Vec<AnyElement> = shown.iter().rev().map(|one| frame_of(one, count, stack, theme, &self.stop_handle(&frame_stop(one.at), cx), &view)).collect();
+        // The button is a round plate of what floats, so that it reads over a picture and over the list alike; it shows with the pointer on the card or the keyboard in it, over the same tenth of a
+        // second as the buttons under an answer (`pointed_fade`), and stays in the layout while it is faded, so that nothing moves for it. The plate is the stop of the Tab key and takes the press,
+        // which Enter and Space make as well; the button in it only lies under the pointer, and stands for its look and its tip. The plate hangs over the corner of the oldest frame and shuts the
+        // pointer out of it (`occlude`), so that a press on the button closes the card and is not also a press on the picture under it.
+        let button = round_button("computer-card-close-button", assets::CLOSE, theme, CLOSE).tooltip(widgets::tip(tr!("Close"), None, Some(tr!("Esc").to_string()), theme));
+        let plate = div().id("computer-card-close-plate").flex_none().size(px(CLOSE)).elevated(&theme, design::POP).p_0().rounded_full();
+        let plate = crate::controls::key_stop(plate, &self.stop_handle(CLOSE_STOP, cx), CLOSE_STOP, &theme)
+            .occlude()
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_computer_card(window, cx)))
+            .child(button);
+        let holder = div().id("computer-card-close-holder").absolute().top(px(-CLOSE_OUT)).left(px(-(slide + CLOSE_OUT))).child(named(plate, || CLOSE_STOP.to_string()));
+        let holder = pointed_fade("computer-card-close-fade".into(), self.computer_card_hot || keyboard, holder, window, cx);
         let stack = div().relative().w_full().h(px(stack)).flex_none().children(frames).child(holder);
         // The box of the card has the room that its close button hangs in, so that the pointer on its way to the button is still on the card.
         let card = div()
@@ -335,9 +364,27 @@ impl ChatView {
             .pl(px(slide + CLOSE_OUT))
             .pt(px(CLOSE_OUT))
             .child(stack)
-            .child(pointer_on_card(&cx.entity().downgrade()));
+            .child(pointer_on_card(&view));
         let card = div().flex().justify_end().px(px(CARD_SIDE)).child(named(card, || "computer-card".to_string()));
         Some(in_column(card).absolute().top_0().left_0().right_0().pl(px(margin + gutter)).pr(px(margin)).into_any_element())
+    }
+
+    /// Whether the keyboard is on one of the card's stops, a frame or the close button.
+    pub(super) fn computer_card_has_the_keyboard(&self, window: &Window, cx: &App) -> bool {
+        self.stop_handle(CLOSE_STOP, cx).is_focused(window) || (0..MOST_FRAMES).any(|at| self.stop_handle(&frame_stop(at), cx).is_focused(window))
+    }
+
+    /// The close of the card, by its button or by Escape with the keyboard in it: the frames go and the card stays away until a picture that is new comes (`Card::dismiss`). The keyboard that was on
+    /// the card goes back to the field. Nothing is asked of the agent, and nothing is thrown away that the rows of its calls show.
+    pub(super) fn close_computer_card(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let keyboard = self.computer_card_has_the_keyboard(window, cx);
+        if self.computer_card.dismiss() || keyboard {
+            self.computer_card_hot = false;
+            if keyboard {
+                window.focus(&self.focus, cx);
+            }
+            cx.notify();
+        }
     }
 
     /// Asks for the window to be drawn once more when the first frame that stands is due to go, so that it goes at the time and not at the next thing that moves. One wait is armed for one
