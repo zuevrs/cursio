@@ -384,3 +384,21 @@ fn a_thread_made_under_a_file_that_leaves_the_card_out_draws_none_and_one_made_u
         assert_eq!(cards(&boxes).len(), wanted, "{file:?}: {:?}", cards(&boxes));
     }
 }
+
+#[gpui_kit::test]
+fn the_card_hangs_from_the_foot_of_the_message_that_sticks_to_the_top_and_covers_neither_it_nor_the_arrow_on_it(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = chat_window(cx, true, at_work());
+    // Three calls that each bring a picture, in a window that is shorter than they are together: the list follows the end, so the message that is being answered has gone out of sight and sticks.
+    for (id, window) in [("a", 12), ("b", 13), ("c", 14)] {
+        hear(cx, handle, &terminal, &view, call(id, SHOT, &format!("window: {window}"), &[picture(&format!("stand-{id}"), 640, 400)]));
+    }
+    drawn(cx, handle, &view, 860.0, 520.0);
+    let boxes = drawn(cx, handle, &view, 860.0, 520.0);
+    let (Some(message), Some(arrow), Some(card)) = (boxes.get("chat-sticky-prompt").copied(), boxes.get("chat-sticky-revert").copied(), boxes.get("computer-card").copied()) else {
+        panic!("the message sticks at the top and the card is drawn: {:?}", boxes.keys().filter(|name| name.starts_with("chat-") || name.starts_with("computer-")).take(24).collect::<Vec<_>>());
+    };
+    assert!(card.1 >= message.1 + message.3 - 0.5, "the card hangs under the message that sticks and does not cover it: {card:?} under {message:?}");
+    assert!(card.1 >= arrow.1 + arrow.3 - 0.5, "and not the arrow on it: {card:?} under {arrow:?}");
+    assert!(card.0 + card.2 <= message.0 + message.2 + 0.5, "at the right of the column, as it is where nothing sticks: {card:?} in {message:?}");
+}

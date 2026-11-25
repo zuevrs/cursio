@@ -1032,8 +1032,14 @@ impl ChatView {
         // under it, sticks to the top of the list.
         let todos = self.todos_drawer(cx);
         let sticky = self.sticky_card(cx);
-        // The windows that the agent looks at, as a small card over the top right of the list while it works with a computer.
-        let computer_card = self.computer_card_layer(margin, gutter, window, cx);
+        // The windows that the agent looks at, as a small card over the top right of the list while it works with a computer: under what sticks to the top, where something does, so that
+        // it covers neither, and at the top of the list where nothing does.
+        let hangs = sticky.is_some() || todos.is_some();
+        let (card_under, card_alone) = match self.computer_card_row(window, cx) {
+            Some(row) if hangs => (Some(computer_card::under_the_stand(row)), None),
+            Some(row) => (None, Some(computer_card::at_the_top(row, margin, gutter))),
+            None => (None, None),
+        };
         let history_rail = history_rail::draw(self, has_todos, cx);
         let selection = self.selection_menu(window, cx);
         let format = self.format_bar(window, cx);
@@ -1529,13 +1535,13 @@ impl ChatView {
                                     // through) a solid ground would show as a square round the card: there the stand has no fill and the rows are
                                     // cut at its foot instead (`cursor::below_stand`), which hides the same rows and leaves the pane as it is.
                                     .when(sticky.is_some() || todos.is_some(), |this| {
-                                        let stand = div().flex().flex_col().gap(px(S1)).pt(px(S2)).children(sticky).children(todos);
+                                        let stand = div().flex().flex_col().gap(px(S1)).pt(px(S2)).children(sticky).children(todos).children(card_under);
                                         let stand = if theme.pane_is_see_through() { stand.child(cursor::foot_mark(&foot)) } else { stand.bg(pane(theme)) };
                                         this.child(
                                             in_column(named(stand, || "chat-sticky-ground".to_string())).absolute().top_0().left_0().right_0().pl(px(margin + gutter)).pr(px(margin)),
                                         )
                                     })
-                                    .children(computer_card),
+                                    .children(card_alone),
                             )
                         })
                         .when(nothing && !covered, |this| this.child(greeting(&who, &cwd, hints, theme)))
