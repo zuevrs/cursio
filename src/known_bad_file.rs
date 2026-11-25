@@ -24,24 +24,19 @@
 
 use crate::vendors::{VendorId, VendorSpec};
 use crate::{graphemes, update_version};
-#[cfg(any(unix, not(test)))]
 use crate::atomic_file;
-#[cfg(any(unix, not(test)))]
 use std::ffi::OsStr;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
-#[cfg(any(unix, not(test)))]
 use std::process::Stdio;
 
 /// The name of the file, in the repository and in Cursio's folder.
 pub const FILE: &str = "known_bad.json";
 
 /// The file that holds the time of the last try, in seconds since 1970, beside the copy.
-#[cfg(any(unix, not(test)))]
 const TRIED: &str = "known_bad.tried";
 
 /// How long after a try the next one may be made.
-#[cfg(any(unix, not(test)))]
 pub const EVERY: u64 = 3_600;
 
 /// The most bytes of a file that are read: a list of bad releases is a few hundred bytes, and more is not one.
@@ -59,16 +54,13 @@ const MOST_WORDS: usize = 300;
 const MOST_SENTENCES: usize = 1_000;
 
 /// The exit code that `curl --fail` ends with for an answer that is an error (404 among them).
-#[cfg(any(unix, not(test)))]
 const HTTP_ERROR: i32 = 22;
 
 /// The words of the program's command line before the address: `-q` first (the person's own `.curlrc` is not read), `--fail` so that an error
 /// page is not a body, ten seconds at the most, https only, no `-L`, and `--` so that the address is never taken for an option.
-#[cfg(any(unix, not(test)))]
 const CURL_WORDS: [&str; 10] = ["-q", "--silent", "--fail", "--max-time", "10", "--proto", "=https", "--user-agent", "Cursio", "--"];
 
 /// Where the file is asked for: the head of the repository, so that a row is added or taken out by a change of one file.
-#[cfg(any(unix, not(test)))]
 pub fn url(repo: &str) -> String {
     format!("https://raw.githubusercontent.com/{repo}/HEAD/{FILE}")
 }
@@ -187,7 +179,6 @@ thread_local! {
 
 /// A test that wants `rows_for` to find rows of a file gives them for its thread.
 #[cfg(test)]
-#[cfg(unix)]
 pub fn rows_in_tests(rows: Vec<Row>) {
     ROWS_IN_TESTS.set(rows);
 }
@@ -199,7 +190,6 @@ fn all_rows() -> Vec<Row> {
 
 /// What an ask came to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg(any(unix, not(test)))]
 pub enum Refresh {
     /// It was asked less than an hour ago: nothing was asked.
     NotDue,
@@ -214,20 +204,17 @@ pub enum Refresh {
 }
 
 /// The seconds of the last try that `dir` has a note of, 0 where there is none.
-#[cfg(any(unix, not(test)))]
 fn tried_in(dir: &Path) -> u64 {
     std::fs::read_to_string(dir.join(TRIED)).ok().and_then(|text| text.trim().parse().ok()).unwrap_or(0)
 }
 
 /// Whether an ask may be made at `now` (seconds since 1970): not in an hour after a try. A try in the future (the clock was put back) counts for
 /// nothing, so that a wrong clock cannot stop the asks.
-#[cfg(any(unix, not(test)))]
 pub fn due(dir: &Path, now: u64) -> bool {
     now.checked_sub(tried_in(dir)).is_none_or(|age| age >= EVERY)
 }
 
 /// What the program (`curl`) made of the request.
-#[cfg(any(unix, not(test)))]
 enum Fetched {
     Body(Vec<u8>),
     Gone,
@@ -237,7 +224,6 @@ enum Fetched {
 
 /// Asks `program` for the file of `repo`. The body is read to a bound and not past it; the exit code tells an answer that is an error from no
 /// answer.
-#[cfg(any(unix, not(test)))]
 fn fetch(program: &OsStr, repo: &str) -> Fetched {
     let spawned = crate::os_exec::command(program).args(CURL_WORDS).arg(url(repo)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
     let Ok(mut child) = spawned else { return Fetched::Unreachable };
@@ -259,7 +245,6 @@ fn fetch(program: &OsStr, repo: &str) -> Fetched {
 
 /// The ask: when it is due at `now`, `program` (`curl`) is asked for the file of `repo`, and what comes back is kept in `dir` or let go of, as the
 /// header says. The time of the try is written BEFORE the request, so a request that hangs or a program that is killed still counts for the hour.
-#[cfg(any(unix, not(test)))]
 pub fn refresh(program: &OsStr, repo: &str, dir: &Path, now: u64) -> Refresh {
     if !due(dir, now) {
         return Refresh::NotDue;
