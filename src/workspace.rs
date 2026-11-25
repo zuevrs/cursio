@@ -1,6 +1,10 @@
 //! The window's content: a bar of tabs along the top and, under it, the
 //! panes of the current tab as cards on the glass.
 
+// The modules that are added to the window from now on go into `workspace/more_mods.in`, one line each: git merges that file by union, so two changes that each add a module do not stop at a
+// conflict in the long list below.
+include!("workspace/more_mods.in");
+
 mod actions;
 mod agent_switch;
 // The keys that go from agent to agent: the next one and the one before (b3590).

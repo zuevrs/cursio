@@ -108,16 +108,12 @@ mod traffic_log;
 mod adapter_env;
 mod forced_level_respected;
 // A held adapter and the Thread that takes it (build226); it is held on a Unix socket.
-#[cfg(unix)]
-mod warm;
+#[cfg(unix)] mod warm;
 // A real stand-in run through a real engine, and the three ways a held adapter fails (build226).
-#[cfg(unix)]
-mod drive;
-#[cfg(unix)]
-mod warm_fails;
+#[cfg(unix)] mod drive;
+#[cfg(unix)] mod warm_fails;
 // The first start of an adapter that `npx` fetches is a wait that the Thread says (build226); one test runs a stand-in process.
-#[cfg(unix)]
-mod npx_first_start;
+#[cfg(unix)] mod npx_first_start;
 // What an agent is told of the comments put on lines of a change: ONE text block of the very words, after the person's own (b2077).
 mod review_notes;
 // Antigravity's `agy acp` through the engine from the frames that a stand-in of it sends: its sign-in, its four modes, a plan, a command that asks, a Stop and a failed turn (`antigravity.rs`).
@@ -827,8 +823,7 @@ mod failure_secrets;
 mod folder_gone;
 mod kept_images;
 // Both of its tests start this test program again for tests that a Unix alone has (the folder of the pictures is shut by a mode), so on Windows the new run finds none.
-#[cfg(unix)]
-mod kept_images_order;
+#[cfg(unix)] mod kept_images_order;
 mod turn_end_compaction;
 mod omp_steer_files;
 mod echo_before_snapshot;
@@ -902,11 +897,9 @@ mod empty_turn;
 mod cursor_helper_task;
 mod codex_refusal_answer;
 mod client_terminal_orphan;
-#[cfg(unix)]
-mod adapter_group;
+#[cfg(unix)] mod adapter_group;
 // What an agent's commands do when its Thread is over: a command in a group of its own is ended with the agent, and a program that detached itself is not.
-#[cfg(unix)]
-mod agent_commands;
+#[cfg(unix)] mod agent_commands;
 mod omp_chip_once;
 mod busy_turns;
 mod failed_turn_queue;
@@ -945,8 +938,7 @@ mod hostile_third;
 mod hostile_third_inputs;
 mod hostile_third_pipes;
 // The Scribe is the window's own writer (`acp::write`), which the headless build does not have.
-#[cfg(feature = "gui")]
-mod hostile_third_scribe;
+#[cfg(feature = "gui")] mod hostile_third_scribe;
 mod hostile_third_lists;
 mod printed_returns;
 mod reply_lines_one_rule;
@@ -986,8 +978,7 @@ mod tool_update_copies;
 mod places_bound;
 mod held_by_dsh;
 // The adapter's group is held by a job on Windows, so a `cursio acp` that is killed outright leaves nothing of its agent (b2484; `adapter_group` is the same on a Unix).
-#[cfg(windows)]
-mod adapter_job;
+#[cfg(windows)] mod adapter_job;
 // Gemini CLI against the engine, one line at a time (the card's own line and what the two ACP pages and the handshake of 0.68.0 say).
 // Gemini CLI and Grok against the engine, one line at a time (the card's own line and what the pages and the answers to `initialize` of 0.68.0 and 1.0.89 say).
 mod dialect_helpers;
@@ -999,13 +990,11 @@ mod grok_dialect;
 // What a real Grok Build 1.0.89 answered to `initialize`, `session/new` and `session/list`, and the turn of a read, typed from the scrubbed records (no tap wire of it is kept).
 pub(in crate::acp) mod grok_real_wire;
 // A real process in the place of Gemini CLI and of Grok, run through a real engine.
-#[cfg(unix)]
-mod gemini_grok_standins;
+#[cfg(unix)] mod gemini_grok_standins;
 // The first message of a helper stands in its window at once, as the row of a message that waits, and the turn that says it is that row (b1798).
 mod first_prompt_waits;
 // What the holder of a warm adapter makes of a read of what the Thread says: a read that ran out of time is no end, a read that failed is (b2797).
-#[cfg(unix)]
-mod warm_look;
+#[cfg(unix)] mod warm_look;
 // What the process of Droid is given besides what it inherits: the two variables that keep it from updating itself in a Thread, and nothing of the person's own overwritten.
 mod droid_env;
 // What the one real fact of Droid (its answer to `initialize`) makes of a Thread: its name, its fork and pictures, the two ways to sign in, an ask and a Stop.
