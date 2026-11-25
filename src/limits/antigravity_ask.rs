@@ -615,6 +615,13 @@ mod tests {
         // Of two that are as used, the one that resets sooner.
         let tie = read_report("A 50% used resets in 4h\nB 50% used resets in 2h", NOW).expect("two quotas");
         assert_eq!(tie.five_hour.map(|window| window.resets_at), Some(NOW + 7200));
+        // A quota that was just renewed says a little more than the span (`SLACK`): up to ten minutes more than five hours is of the five hours, and a second more is of the week; the same
+        // goes for a day more than a week.
+        let windows = |text: &str| read_report(text, NOW).map(|told| (told.five_hour.is_some(), told.week.is_some(), told.month.is_some()));
+        assert_eq!(windows("Pro  20% used, resets in 5h 10m"), Some((true, false, false)));
+        assert_eq!(windows("Pro  20% used, resets in 5h 10m 1s"), Some((false, true, false)));
+        assert_eq!(windows("Pro  20% used, resets in 8 days"), Some((false, true, false)));
+        assert_eq!(windows("Pro  20% used, resets in 8 days 1s"), Some((false, false, true)));
     }
 
     #[test]
