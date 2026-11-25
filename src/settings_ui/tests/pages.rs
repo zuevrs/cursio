@@ -287,9 +287,8 @@ fn a_narrow_and_low_window_gives_the_page_most_of_its_height() {
     let smallest = card_shape(560.0, 360.0);
     let page = smallest.card - smallest.head - COMPACT_STRIP;
     assert!(page >= 0.6 * 360.0, "the page has {page} of 360");
-    // A window that has the room is as it was.
-    let roomy = card_shape(1320.0, 800.0);
-    assert_eq!((roomy.card, roomy.top, roomy.head), (680.0, 48.0, 56.0));
-    let tall = card_shape(600.0, 700.0);
-    assert_eq!((tall.card, tall.head), (616.0, 56.0));
+    // The head of a card that has the room, and of one in a lower window, is as it was. (The pins of the card's height, 680 and 616, and of the room over it, 48, are deleted:
+    // they fixed a look, and the card is the window's share of it now, up to `MOST_DOWN`; `sheet_room.rs` says how.)
+    assert_eq!(card_shape(1320.0, 800.0).head, 56.0);
+    assert_eq!(card_shape(600.0, 700.0).head, 56.0);
 }

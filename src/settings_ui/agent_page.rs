@@ -40,8 +40,13 @@ pub(in crate::settings_ui) mod texts;
 pub(in crate::settings_ui) const LIST_WIDTH: f32 = 176.0;
 /// How tall the head of the agent is.
 pub(in crate::settings_ui) const HEAD_HEIGHT: f32 = 56.0;
-/// How wide the column of the page is where there is room for it: the head and the frames stand in it, and under it where the window has less.
-pub(in crate::settings_ui) const COLUMN_WIDTH: f32 = 360.0;
+/// How wide the column of the page is at the most: what the widest card leaves beside the list of agents (the card, less the list of pages, the list of agents and its line, and
+/// the room of the page at both sides). The head and the frames stand in it and take what the card gives them up to this, and under it where the window has less.
+pub(in crate::settings_ui) const COLUMN_MOST: f32 = super::MOST_ACROSS - super::SIDEBAR - LIST_WIDTH - 1.0 - 2.0 * controls::XL;
+/// The least that Rex Beta's settings window gives the page beside its list of pages (480, the width its detail pane is never made smaller than): the column of the page
+/// asks for it where the card can give it.
+#[cfg(test)]
+pub(in crate::settings_ui) const COLUMN_LEAST: f32 = 480.0;
 // What a search lists of the page of an agent, each by its label and its words. The table of the search (`searchable_plan`) and the page read them from here, and the page draws a
 // frame with nothing in it until it has read the agent's files (`agent_page_unread`), so a search finds a frame at once and takes the person to it where the page has it.
 pub(in crate::settings_ui) const FRAME_STARTS: (&str, &str) = (tr_const!("How it starts"), "starts settings file model effort mode");
@@ -430,8 +435,8 @@ impl SettingsView {
                 .flex()
                 .child(named(
                     div()
-                        .w(px(COLUMN_WIDTH))
-                        .max_w_full()
+                        .w_full()
+                        .max_w(px(COLUMN_MOST))
                         .h_full()
                         .flex()
                         .items_center()
@@ -540,8 +545,8 @@ impl SettingsView {
     fn agent_page_frame_as(&self, heading: String, label: &'static str, words: &'static str, name: &'static str, lines: Vec<AnyElement>) -> Item {
         let theme = self.theme;
         let body = div()
-            .w(px(COLUMN_WIDTH))
-            .max_w_full()
+            .w_full()
+            .max_w(px(COLUMN_MOST))
             .flex_none()
             .flex()
             .flex_col()
@@ -617,7 +622,7 @@ impl SettingsView {
     fn agent_page_sign_in_says(&self, agent: welcome::Agent) -> Item {
         let theme = self.theme;
         let says = Self::agent_page_sign_in_text(agent);
-        let body = div().w(px(COLUMN_WIDTH)).max_w_full().flex_none().px(px(controls::MD)).child(named(
+        let body = div().w_full().max_w(px(COLUMN_MOST)).flex_none().px(px(controls::MD)).child(named(
             div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(says)),
             || "agent-page-says-sign-in".to_string(),
         ));
@@ -655,8 +660,8 @@ impl SettingsView {
             .chain(told.map(|words| named(div().min_w_0().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(words)), || "agent-page-newer".to_string()).into_any_element()))
             .collect();
         let body = div()
-            .w(px(COLUMN_WIDTH))
-            .max_w_full()
+            .w_full()
+            .max_w(px(COLUMN_MOST))
             .flex_none()
             .px(px(controls::MD))
             .flex()
@@ -733,8 +738,8 @@ impl SettingsView {
             .collect();
         let says = Self::agent_page_set_up_text(agent);
         let body = div()
-            .w(px(COLUMN_WIDTH))
-            .max_w_full()
+            .w_full()
+            .max_w(px(COLUMN_MOST))
             .flex_none()
             .flex()
             .flex_col()
@@ -762,8 +767,8 @@ impl SettingsView {
     fn agent_page_none(&self) -> AnyElement {
         let theme = self.theme;
         div()
-            .w(px(COLUMN_WIDTH))
-            .max_w_full()
+            .w_full()
+            .max_w(px(COLUMN_MOST))
             .flex_none()
             .child(
                 controls::state_block(controls::Phase::Empty, controls::Room::Panel, controls::no_agent_found(controls::AgentKind::Thread, controls::Host::ThisMac), &theme)
@@ -827,8 +832,8 @@ impl SettingsView {
                 ))
         });
         let body = div()
-            .w(px(COLUMN_WIDTH))
-            .max_w_full()
+            .w_full()
+            .max_w(px(COLUMN_MOST))
             .flex_none()
             .flex()
             .flex_col()

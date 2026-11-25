@@ -83,14 +83,13 @@ fn the_agents_page_is_the_page_of_one_agent_with_no_key_to_turn_it_on_and_nothin
 }
 
 #[gpui_kit::test]
-fn the_list_is_176_wide_the_head_is_56_tall_and_the_column_under_it_is_360_wide(cx: &mut TestAppContext) {
+fn the_list_is_176_wide_the_head_is_56_tall_and_the_frames_have_the_column_of_the_head(cx: &mut TestAppContext) {
     let (_guard, handle, view, _home) = the_page(cx, "agent-page-widths", &[]);
     let boxes = narrow(cx, handle, 1000.0, 800.0);
     let seen = said(cx, &view);
     let (list, head, column) = (boxes.at("agent-page-list"), boxes.at("agent-page-head"), boxes.at("agent-page-column"));
     assert!(same(list.w, 176.0), "the list is 176 wide: {list:?}");
     assert!(same(head.h, 56.0), "the head is 56 tall: {head:?}");
-    assert!(same(column.w, 360.0), "the column of the page is 360 wide: {column:?}");
     assert!(same(head.x, list.right()), "the head stands at the right of the list, from its edge: {list:?} {head:?}");
     // The rows of the list are one under another, one for each of the thirteen agents, each as wide as the list less its sides. Mended to the new fact: the list is every card there
     // is (`Agent::all()`), the nine of the first screen and the cards of Droid, Hermes, Antigravity and Devin that landed after this page was written, so it said nine and the registry says thirteen.
@@ -105,7 +104,7 @@ fn the_list_is_176_wide_the_head_is_56_tall_and_the_column_under_it_is_360_wide(
     // The frames of the sections stand in the same column, and the page says whose it is.
     assert!(seen.contains("  agent page: ") && seen.contains(&format!("    picked: {} | ", keys[0])), "{seen}");
     let has = boxes.at("agent-page-frame-has");
-    assert!(same(has.w, 360.0) && same(has.x, column.x), "the frames have the column of the head: {column:?} {has:?}");
+    assert!(same(has.w, column.w) && same(has.x, column.x), "the frames have the column of the head: {column:?} {has:?}");
 }
 
 #[gpui_kit::test]
@@ -144,7 +143,7 @@ fn in_a_window_narrower_than_760_the_nine_marks_stand_in_a_strip_over_the_page_a
     }
     // The head and the frames keep their column, and where the window is narrower than that they are as wide as it leaves.
     let column = boxes.at("agent-page-column");
-    assert!(column.w <= 360.5 && column.right() <= 700.0, "{column:?}");
+    assert!(column.w <= crate::settings_ui::catalogue_page::agent_page::COLUMN_MOST + 0.5 && column.right() <= 700.0, "{column:?}");
     // A wide window has the list and no strip.
     let wide = narrow(cx, handle, 1000.0, 800.0);
     assert!(wide.has("agent-page-list") && !wide.has("agent-page-strip"), "{:?}", names(&wide));

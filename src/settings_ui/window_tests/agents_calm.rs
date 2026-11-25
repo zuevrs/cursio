@@ -236,6 +236,9 @@ const PAGE_WORDS: &[(&str, &str)] = &[
     ("agent-page-helper-value", "the word at the right of the line of what a helper may do: words, and the line holds its own menu"),
     ("agent-page-hooks-says*", "the quiet words under the title of the line of hooks and skill, the first of them whether a pane of the agent was heard (b3985): words, not a control"),
     ("agent-page-hooks-value", "the word at the right of the line of hooks and skill: words, and the button of the line is held to the rule"),
+    // MENDED to the new fact (his A1085j): the column of the page is wider, so the quiet line under the line of the menu and the one under the line of the tools are one line of 17 points
+    // where they were two (34 in a column of 360), and a line of words is no control: it is named here as the others are.
+    ("agent-page-menu-line-says", "the quiet line under the line of the menu: words, not a control"),
     ("agent-page-mode-says", "the quiet line under a line of how it starts: words, not a control"),
     ("agent-page-model-hint", "the line under the rows of how it starts, which says where a model is set: words, not a control"),
     ("agent-page-model-says", "the quiet line under a line of how it starts: words, not a control"),
@@ -243,6 +246,7 @@ const PAGE_WORDS: &[(&str, &str)] = &[
     ("agent-page-sessions-says", "the quiet line under the line of the sessions of the project: words, not a control"),
     ("agent-page-status-says", "the quiet line under the line of status: words, not a control"),
     ("agent-page-status-value", "the word at the right of the line of status: words, not a control"),
+    ("agent-page-tools-says", "the quiet line under the line of the tools: words, not a control"),
 ];
 
 #[gpui_kit::test]

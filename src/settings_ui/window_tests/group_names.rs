@@ -1,6 +1,6 @@
 //! The names over the groups of the list of pages (`build242_settings_names_icons_general`, item 2): the word of a group stands over its first page, it is
 //! a line and no row (a press on it does nothing), the rows are 24 high and 2 apart, and the whole list of eighteen pages stands in the biggest card, which
-//! is 680 high, with nothing to scroll. A lower window scrolls it, and brings the first page of a group in with its name.
+//! is `MOST_DOWN` high (it was 680), with nothing to scroll. A lower window scrolls it, and brings the first page of a group in with its name.
 //! MENDED to the new fact (`build280_subscriptions_place`): the Subscriptions page is a row more, and with the names 20 high the list ended 10 points past the
 //! file link under it (the About row was cut by the fold in the default window), so the name is 16 high (`GROUP_NAME_HEIGHT`, 20 points back in all).
 //! MENDED again to the new fact (b2609): the Diagnostics page is one row more (32 points with its gap), and the list is as long as it was when the rows are 28
@@ -14,7 +14,7 @@
 
 use super::welcome_settings::narrow;
 use super::*;
-use super::super::{GROUP_NAME_HEIGHT, GROUP_ROOM, PAGE_GAP, PAGE_ROW};
+use super::super::{GROUP_NAME_HEIGHT, GROUP_ROOM, MOST_DOWN, PAGE_GAP, PAGE_ROW};
 
 /// Two lengths that are the same to the eye: the boxes are read to a whole point (`probe::all`), so two edges may be a point apart without a fault.
 /// (`same` allows two, which would let a gap of 2 points be none.)
@@ -80,7 +80,7 @@ fn the_rows_are_24_high_and_2_apart_and_a_name_takes_the_place_of_the_room_betwe
     }
 }
 
-/// The pin of the item: the whole list, with the five names, stands in the biggest card that the settings have (680 points, as the
+/// The pin of the item: the whole list, with the five names, stands in the biggest card that the settings have (`MOST_DOWN`, as the
 /// window of a test gives it) and has nothing to scroll. If a row or a name is made taller, or one is added, this is where it says that the list no longer fits.
 #[gpui_kit::test]
 fn the_whole_list_stands_in_the_biggest_card_with_nothing_to_scroll(cx: &mut TestAppContext) {
@@ -92,7 +92,9 @@ fn the_whole_list_stands_in_the_biggest_card_with_nothing_to_scroll(cx: &mut Tes
     // top of the title's row (28 high, 14 of room over it) to where the page begins.
     let title = boxes.at("settings-title");
     let head = body.y - (title.middle() - rhythm::TITLE_ROW / 2.0 - 14.0);
-    assert!(near(head + body.h, 680.0), "the card of this window is the biggest one, 680 high: its head is {head} and its page {body:?}");
+    let card = boxes.at("settings-card");
+    assert!(near(card.h, MOST_DOWN), "the card of this window is the biggest one, {MOST_DOWN} high: {card:?}");
+    assert!(near(head + body.h, card.h), "the card is its head and its page: its head is {head} and its page {body:?}");
     let (first, about, link, search) = (boxes.at(&name_of("Personal")), row(&boxes, Page::About), boxes.at("open-config"), boxes.at("search"));
     assert!(about.bottom() <= link.y + 0.5, "About stands over the file link: {about:?} {link:?}");
     assert!(first.y >= search.bottom() - 0.5, "the first name stands under the search: {first:?} {search:?}");

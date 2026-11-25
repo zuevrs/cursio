@@ -41,7 +41,7 @@ fn an_agent_that_is_not_installed_has_the_block_of_how_to_get_it_and_neither_how
     let copied = cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
     assert_eq!(copied.as_deref(), Some(entry.how_to_install[0].command.as_str()));
     let (get, column) = (drawn(cx, handle).at("agent-page-frame-get"), boxes.at("agent-page-column"));
-    assert!(same(get.w, 360.0) && same(get.x, column.x), "{get:?} {column:?}");
+    assert!(same(get.w, column.w) && same(get.x, column.x), "{get:?} {column:?}");
 }
 
 #[gpui_kit::test]
