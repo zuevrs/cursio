@@ -542,6 +542,22 @@ mod tests {
         let began = Instant::now();
         assert_eq!(run(&quiet, Duration::from_millis(400), NOW), Err(Failure::Silent));
         assert!(began.elapsed() < Duration::from_secs(10), "it gave up when its time was out, and did not wait for the program");
+        // And what the program started goes with it: a batch file starts a server that tells its number, answers and then stays for twenty seconds; once the answer is in, the server is gone as well.
+        let dir = crate::testkit::scratch::Scratch::new("codex_ask_what_it_started");
+        let number_file = dir.create().join("number.txt");
+        let stand_in = stand_in_on_windows(LIMITS);
+        let [.., script] = &stand_in.args[..] else { unreachable!("the stand-in has its script") };
+        let script = format!("[IO.File]::WriteAllText('{}', [string]$PID); {}", number_file.display(), script.replace("exit 0", "Start-Sleep 20"));
+        let line = format!("@\"{}\" -NoLogo -NoProfile -NonInteractive -Command \"{}\"\r\n", stand_in.program.display(), script.replace('"', "\\\""));
+        let shim = dir.create().join("codex.cmd");
+        std::fs::write(&shim, line).unwrap();
+        run(&Launch { program: shim, args: vec!["app-server".to_string()] }, crate::testkit::slack_for(Duration::from_secs(30)), NOW).expect("the batch file's server answers");
+        let number: crate::os_process::Pid = std::fs::read_to_string(&number_file).expect("the server told its number").trim().parse().expect("a number");
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(5));
+        while crate::os_process::is_alive(number) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!crate::os_process::is_alive(number), "the server that the batch file started is ended with what was run");
     }
 
     #[test]
