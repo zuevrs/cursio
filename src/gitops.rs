@@ -2511,6 +2511,102 @@ mod tests {
         std::thread::current().name().unwrap_or("a test").to_string()
     }
 
+    /// The text of the stand-in `gh` of a Windows (`Place::fake_gh`): it keeps each call as the arguments one on a line and `---` after them, copies what it is given to read to
+    /// `gh-stdin`, and says what the files `gh-out`, `gh-err` and `gh-code` of the folder above it say. A file named for the verb that was asked (`gh-out-pr-view`, and `gh-out-api` for
+    /// any `api`) is read in the place of the general one where there is such a file.
+    #[cfg(windows)]
+    const FAKE_GH_SOURCE: &str = r#"
+use std::io::{Read, Write};
+
+fn main() {
+    let args: Vec<String> = std::env::args_os().skip(1).map(|arg| arg.to_string_lossy().into_owned()).collect();
+    let exe = std::env::current_exe().unwrap();
+    let dir = exe.parent().unwrap().parent().unwrap().to_path_buf();
+    let mut kept = String::new();
+    for arg in &args {
+        kept.push_str(arg);
+        kept.push('\n');
+    }
+    kept.push_str("---\n");
+    std::fs::OpenOptions::new().create(true).append(true).open(dir.join("gh-args")).unwrap().write_all(kept.as_bytes()).unwrap();
+    let mut input = Vec::new();
+    let _ = std::io::stdin().read_to_end(&mut input);
+    std::fs::write(dir.join("gh-stdin"), &input).unwrap();
+    let first = args.first().cloned().unwrap_or_default();
+    let verb = if first == "api" { first } else { format!("{}-{}", first, args.get(1).cloned().unwrap_or_default()) };
+    let pick = |what: &str| {
+        let own = dir.join(format!("gh-{what}-{verb}"));
+        if own.is_file() { own } else { dir.join(format!("gh-{what}")) }
+    };
+    if let Ok(out) = std::fs::read(pick("out")) {
+        let _ = std::io::stdout().write_all(&out);
+    }
+    if let Ok(err) = std::fs::read(pick("err")) {
+        let _ = std::io::stderr().write_all(&err);
+    }
+    let code = std::fs::read_to_string(pick("code")).ok().and_then(|text| text.trim().parse::<i32>().ok()).unwrap_or(0);
+    std::process::exit(code);
+}
+"#;
+
+    /// The program that the tests of `run` start on Windows, in the place of the shell and of `yes`, `printf` and `cat` that the tests of a Unix start. The first word it is given says what
+    /// it does: `flood` says ten million bytes, `show` says its next word and no other, `cat` says what it is given as it is given it, `says` says a word on each line and ends with 3,
+    /// `env` says two of the variables it has, `tree` starts the copy of itself that stands beside it as `child.exe` and writes the file that it is told when that has started, and `idle` waits.
+    #[cfg(windows)]
+    const RUN_PROBE_SOURCE: &str = r#"
+use std::io::{Read, Write};
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    match args.get(1).map(String::as_str).unwrap_or("") {
+        "flood" => {
+            let chunk = b"y\n".repeat(8192);
+            let mut out = std::io::stdout().lock();
+            let mut left = 10_000_000usize;
+            while left > 0 {
+                let count = left.min(chunk.len());
+                if out.write_all(&chunk[..count]).is_err() {
+                    break;
+                }
+                left -= count;
+            }
+        }
+        "show" => {
+            std::io::stdout().write_all(args[2].as_bytes()).unwrap();
+        }
+        "cat" => {
+            let mut input = std::io::stdin().lock();
+            let mut out = std::io::stdout().lock();
+            let mut chunk = vec![0u8; 65536];
+            loop {
+                let count = input.read(&mut chunk).unwrap();
+                if count == 0 {
+                    break;
+                }
+                out.write_all(&chunk[..count]).unwrap();
+                out.flush().unwrap();
+            }
+        }
+        "says" => {
+            println!("out");
+            eprintln!("err");
+            std::process::exit(3);
+        }
+        "env" => {
+            println!("{} {}", std::env::var("CURSIO_X").unwrap_or_default(), std::env::var("GIT_TERMINAL_PROMPT").unwrap_or_default());
+        }
+        "tree" => {
+            let child = std::env::current_exe().unwrap().with_file_name("child.exe");
+            let mut child = std::process::Command::new(child).arg("idle").spawn().unwrap();
+            std::fs::write(&args[2], "started").unwrap();
+            let _ = child.wait();
+        }
+        "idle" => std::thread::sleep(std::time::Duration::from_secs(60)),
+        _ => std::process::exit(2),
+    }
+}
+"#;
+
     /// A place of a test's own: a folder with a home in it (a git config of a person, and hooks), and the repositories
     /// the test makes. Nothing of the real home is read.
     pub(super) struct Place {
@@ -2584,10 +2680,15 @@ mod tests {
             fs::write(self.dir.join("home/gitconfig"), text).unwrap();
         }
 
-        /// A hook of the person's, for every project.
-        #[cfg(unix)]
+        /// A hook of the person's, for every project. Git runs it through a shell and reads the line that names it, so the text is the same on every system:
+        /// a Unix stages it as a program, and on Windows, where git brings a shell of its own and a file is no program by its mode, it is written whole as it is.
         pub(super) fn hook(&self, name: &str, script: &str) {
-            crate::testkit::stage::executable(&self.dir.join("hooks").join(name), format!("#!/bin/sh\n{script}\n"));
+            let path = self.dir.join("hooks").join(name);
+            let text = format!("#!/bin/sh\n{script}\n");
+            #[cfg(unix)]
+            crate::testkit::stage::executable(&path, text);
+            #[cfg(windows)]
+            crate::testkit::stage_windows::shell_script(&path, text);
         }
 
         /// The path that the programs of this test are run with, as a window that was started from the Dock has one: `/usr/bin:/bin`.
@@ -2671,8 +2772,16 @@ mod tests {
             GH.with(|gh| *gh.borrow_mut() = Some(Some(path)));
         }
 
+        /// The stand-in of a Windows, where a script is no program and a batch file reads `=` and `,` as the end of a word (a list of fields has commas, and a
+        /// title is given as `--title=...`): a small program of the test's own that does what the script above does, with the arguments as they were given.
+        #[cfg(windows)]
+        pub(super) fn fake_gh(&self) {
+            let bin = self.dir.join("bin");
+            let path = crate::testkit::stage_windows::built(&bin, "gh.exe", "gitops-fake-gh", FAKE_GH_SOURCE).expect("a compiler to build the stand-in gh with");
+            GH.with(|gh| *gh.borrow_mut() = Some(Some(path)));
+        }
+
         /// What the stand-in `gh` prints, what it complains of, and how it ends, from now on.
-        #[cfg(unix)]
         pub(super) fn gh_says(&self, out: &str, err: &str, code: i32) {
             fs::write(self.dir.join("gh-out"), out).unwrap();
             fs::write(self.dir.join("gh-err"), err).unwrap();
@@ -2690,7 +2799,6 @@ mod tests {
         }
 
         /// What was written to the stand-in the last time.
-        #[cfg(unix)]
         pub(super) fn gh_stdin(&self) -> String {
             fs::read_to_string(self.dir.join("gh-stdin")).unwrap_or_default()
         }
@@ -2735,6 +2843,20 @@ mod tests {
 
     fn strings(paths: &[&str]) -> Vec<String> {
         paths.iter().map(|path| path.to_string()).collect()
+    }
+
+    /// A place as git writes it in the files that name a folder (`gitdir`, `.git`, `commondir`), and as the shell that git brings on a Windows reads it in a script of a hook:
+    /// with `/`, where a Windows place is spelled with `\` (which that shell reads as the start of an escape).
+    #[cfg(windows)]
+    pub(super) fn slashed(path: &Path) -> String {
+        path.display().to_string().replace('\\', "/")
+    }
+
+    /// A place as git writes it in a value of its config that was given with `\` (`git remote add origin C:\folder` keeps `C:\\folder`): a config file reads a backslash as the start
+    /// of an escape, so each is written twice.
+    #[cfg(windows)]
+    pub(super) fn escaped(path: &Path) -> String {
+        path.display().to_string().replace('\\', "\\\\")
     }
 
     fn file<'a>(status: &'a Status, path: &str) -> &'a File {
@@ -3015,6 +3137,34 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// The same on Windows: the program starts a copy of itself that waits for a minute, says so in a file, and waits for it; the copy is told from one that has ended by its image
+    /// (`stage_windows::runs`), for there is no process to ask by a number that a file could hold.
+    #[cfg(windows)]
+    #[test]
+    fn a_program_that_does_not_end_is_ended_with_everything_it_started_on_windows() {
+        let scratch = crate::testkit::scratch::Scratch::new("gitops-run-tree");
+        let dir = scratch.create().to_path_buf();
+        let probe = crate::testkit::stage_windows::built(&dir, "probe.exe", "gitops-run-probe", RUN_PROBE_SOURCE).expect("a compiler to build the probe with");
+        let child = dir.join("child.exe");
+        fs::copy(&probe, &child).unwrap();
+        let started = dir.join("started");
+        let began = Instant::now();
+        let ran = run(&probe, &dir, &["tree", &started.display().to_string()], &[], None, Duration::from_secs(8));
+        assert_eq!(ran.unwrap_err(), Trouble::Timeout);
+        assert!(began.elapsed() < crate::testkit::slack_below(Duration::from_secs(40), Duration::from_secs(60)), "it was ended in its time and not waited for: {:?}", began.elapsed());
+        assert_eq!(fs::read_to_string(&started).unwrap(), "started", "the copy had been started when the program was ended");
+        let gone = (0..60).any(|_| {
+            let alive = crate::testkit::stage_windows::runs(&child);
+            if alive {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            !alive
+        });
+        assert!(gone, "what the program started is ended with it");
+        assert_eq!(trouble(Trouble::Timeout, Duration::from_secs(15), Error::NoGit), Error::Timeout { secs: 15 });
+    }
+
+    // Stays on Unix: a signal ends the program (`kill -KILL $$`), and a Windows program has none to be ended by (`signal_name` there has no name to give).
     #[cfg(unix)]
     #[test]
     fn a_program_that_a_signal_ended_before_it_said_anything_says_which_signal_and_is_not_an_empty_error() {
@@ -3114,6 +3264,36 @@ mod tests {
         assert_eq!(run(Path::new("/no/such/program"), &dir, &[], &[], None, Duration::from_secs(1)).unwrap_err(), Trouble::Missing);
     }
 
+    /// The same on Windows, with the probe in the place of the shell, `yes`, `printf` and `cat`: what it says is kept to `MOST` and the rest is let go, the arguments are not read by
+    /// a shell (a Windows shell has `&`, `|`, `^` and `%name%` for what a Unix shell has `;`, `$(...)` for), what is given to it is given in full, and the status is the program's.
+    #[cfg(windows)]
+    #[test]
+    fn what_a_program_says_is_bounded_it_is_not_left_waiting_and_its_words_are_not_a_shell_line_on_windows() {
+        let scratch = crate::testkit::scratch::Scratch::new("gitops-run-bounds");
+        let dir = scratch.create().to_path_buf();
+        let probe = crate::testkit::stage_windows::built(&dir, "probe.exe", "gitops-run-probe", RUN_PROBE_SOURCE).expect("a compiler to build the probe with");
+        let ran = run(&probe, &dir, &["flood"], &[], None, Duration::from_secs(60)).unwrap();
+        assert!(ran.ok() && ran.cut);
+        assert_eq!(ran.stdout.len(), MOST, "the first part is kept and the rest was let go");
+
+        let line = "a & echo pwned > pwned & echo pwned2 > pwned2 | ^ < > %PATH% \"quoted\" a; touch pwned3 $(touch pwned4)";
+        let ran = run(&probe, &dir, &["show", line], &[], None, Duration::from_secs(10)).unwrap();
+        assert_eq!(ran.out(), line);
+        for made in ["pwned", "pwned2", "pwned3", "pwned4"] {
+            assert!(!dir.join(made).exists(), "no shell reads the arguments: {made} was made");
+        }
+
+        // Standard input is given in full, also when it is more than a pipe holds and the program answers as it reads.
+        let big = vec![b'x'; 1 << 20];
+        let ran = run(&probe, &dir, &["cat"], &[], Some(&big), Duration::from_secs(30)).unwrap();
+        assert_eq!(ran.stdout.len(), big.len());
+        let ran = run(&probe, &dir, &["says"], &[], None, Duration::from_secs(10)).unwrap();
+        assert_eq!((ran.code, ran.said().replace("\r\n", "\n").as_str()), (Some(3), "out\nerr"));
+        let ran = run(&probe, &dir, &["env"], &[("CURSIO_X", "set")], None, Duration::from_secs(10)).unwrap();
+        assert_eq!(ran.out().trim(), "set 0", "what the call adds, and that nothing waits for a person");
+        assert_eq!(run(&dir.join("no-such-program.exe"), &dir, &[], &[], None, Duration::from_secs(1)).unwrap_err(), Trouble::Missing);
+    }
+
     #[test]
     fn a_folder_that_is_no_repository_or_is_not_there_says_so() {
         let Some(place) = Place::new("norepo") else { return };
@@ -3190,7 +3370,6 @@ mod tests {
         assert_eq!(pull_ff_only(&repo), Err(Error::Detached));
     }
 
-    #[cfg(unix)]
     #[test]
     fn stage_and_unstage_name_exactly_what_is_asked_and_nothing_a_pattern_could_catch() {
         let Some(place) = Place::new("stage") else { return };
@@ -3205,7 +3384,11 @@ mod tests {
         place.write(&repo, "a b.txt", "x\n");
         place.write(&repo, "gone.txt", "g\n");
         place.write(&repo, "dir/inner.txt", "i\n");
+        #[cfg(unix)]
         place.write(&repo, "*.txt", "star\n");
+        // A name on Windows cannot hold a `*`: the file is called `[o]ther.txt`, which a pattern reads as `other.txt`, a file that is there too and is not to go with it.
+        #[cfg(windows)]
+        place.write(&repo, "[o]ther.txt", "star\n");
         place.write(&repo, "-dash.txt", "dash\n");
         let moving: String = (1..=10).map(|n| format!("line {n} of the file that is moved\n")).collect();
         place.write(&repo, "mv.txt", &moving);
@@ -3231,17 +3414,36 @@ mod tests {
         assert_eq!(fs::read_to_string(repo.join("dir/inner.txt")).unwrap(), "changed\n");
 
         // A path is a name and not a pattern: `*.txt` is the file called that, not every text file.
+        #[cfg(unix)]
         place.write(&repo, "*.txt", "star changed\n");
+        #[cfg(unix)]
         stage(&repo, &strings(&["*.txt"])).unwrap();
+        #[cfg(unix)]
         let literal = status(&repo).unwrap();
+        #[cfg(unix)]
         assert!(literal.staged().map(|file| file.path.as_str()).eq(["*.txt", "a b.txt"]), "{:?}", literal.files);
+        #[cfg(windows)]
+        place.write(&repo, "[o]ther.txt", "star changed\n");
+        #[cfg(windows)]
+        stage(&repo, &strings(&["[o]ther.txt"])).unwrap();
+        #[cfg(windows)]
+        let literal = status(&repo).unwrap();
+        #[cfg(windows)]
+        assert!(literal.staged().map(|file| file.path.as_str()).eq(["[o]ther.txt", "a b.txt"]), "{:?}", literal.files);
         // A path that begins with a dash is refused, and with `./` it is named.
         assert!(matches!(stage(&repo, &strings(&["-dash.txt"])), Err(Error::BadPath { .. })));
         place.write(&repo, "-dash.txt", "dash changed\n");
         stage(&repo, &strings(&["./-dash.txt"])).unwrap();
         assert_eq!(file(&status(&repo).unwrap(), "-dash.txt").index, Some(Kind::Modified));
         // What is outside the project, and what is nothing, is refused before git is asked.
+        #[cfg(unix)]
         for bad in ["../x", "/etc/hosts", "a/../../x", ""] {
+            assert!(matches!(stage(&repo, &strings(&[bad])), Err(Error::BadPath { .. })), "{bad:?}");
+            assert!(matches!(unstage(&repo, &strings(&[bad])), Err(Error::BadPath { .. })), "{bad:?}");
+        }
+        // On Windows the ways out are also a disk (`C:\x`, `C:x`), a share, a path from the root of the disk, and a backslash that goes up.
+        #[cfg(windows)]
+        for bad in ["../x", "/etc/hosts", "C:\\x", "C:x", "\\\\server\\share\\x", "\\x", "a\\..\\..\\x", "a/../../x", ""] {
             assert!(matches!(stage(&repo, &strings(&[bad])), Err(Error::BadPath { .. })), "{bad:?}");
             assert!(matches!(unstage(&repo, &strings(&[bad])), Err(Error::BadPath { .. })), "{bad:?}");
         }
@@ -3476,7 +3678,6 @@ mod tests {
         assert!(fs::read_to_string(repo.join("a.txt")).unwrap().contains("<<<<<<<"));
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_commit_runs_the_hooks_says_who_it_is_by_and_never_goes_round_what_stops_it() {
         let Some(place) = Place::new("commit") else { return };
@@ -3497,7 +3698,11 @@ mod tests {
 
         // A hook of the person's that says no stops it, with what it said, and nothing goes round it.
         let marker = place.dir.join("marker");
+        #[cfg(unix)]
         place.hook("pre-commit", &format!("echo ran >> {}\necho 'lint failed: trailing space' >&2\nexit 1", marker.display()));
+        // The shell that git brings on a Windows reads a backslash as the start of an escape: the hook names the marker with slashes.
+        #[cfg(windows)]
+        place.hook("pre-commit", &format!("echo ran >> {}\necho 'lint failed: trailing space' >&2\nexit 1", slashed(&marker)));
         let stopped = commit(&repo, "stopped", false).unwrap_err();
         assert!(matches!(&stopped, Error::Hook { output } if output.contains("lint failed: trailing space")), "{stopped:?}");
         assert!(stopped.to_string().contains("lint failed"));
@@ -3510,7 +3715,10 @@ mod tests {
         fs::remove_file(place.dir.join("hooks/commit-msg")).unwrap();
 
         // A hook that passes runs, and the commit is made, with the name that the config has.
+        #[cfg(unix)]
         place.hook("pre-commit", &format!("echo passed >> {}", marker.display()));
+        #[cfg(windows)]
+        place.hook("pre-commit", &format!("echo passed >> {}", slashed(&marker)));
         let first = commit(&repo, "  # first\n\nthe body\nof it  \n", false).unwrap();
         assert_eq!(first, place.git(&repo, &["rev-parse", "HEAD"]));
         assert!(fs::read_to_string(&marker).unwrap().ends_with("passed\n"));
@@ -3920,7 +4128,6 @@ mod tests {
         assert_eq!(checks_summary("no pull requests found", "build", None), None);
     }
 
-    #[cfg(unix)]
     #[test]
     fn the_end_of_what_a_failed_run_said_is_read_from_the_run_that_the_link_names() {
         let Some(place) = Place::new("check-log-run") else { return };
@@ -3934,7 +4141,6 @@ mod tests {
         assert!(said.ends_with("line 300"), "{said}");
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_check_that_has_no_run_to_read_is_told_from_the_pull_request_and_what_goes_wrong_is_said() {
         let Some(place) = Place::new("check-log-pr") else { return };

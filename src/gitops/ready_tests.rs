@@ -2,19 +2,13 @@
 //! answers by what it is asked and keeps every call it gets. Nothing here runs the real `gh` or reaches GitHub: `Place::fake_gh` puts the
 //! stand-in where `program()` would find one, and the folder is a throwaway repository.
 
-#[cfg(unix)]
 use super::gh;
-#[cfg(unix)]
 use super::*;
-#[cfg(unix)]
 use super::tests::Place;
-#[cfg(unix)]
 use serde_json::Value;
-#[cfg(unix)]
 use std::fs;
 
 /// What `gh pr view --json ...` prints for pull request `number` of the branch `cursio/fix-parser`.
-#[cfg(unix)]
 fn view_of(number: u64, state: &str, draft: bool) -> String {
     format!(
         r#"{{"baseRefName":"main","headRefName":"cursio/fix-parser","isDraft":{draft},"mergeable":"MERGEABLE","number":{number},"reviewDecision":"","state":"{state}","statusCheckRollup":[],"title":"Keep going after a parse error","url":"https://github.com/o/r/pull/{number}"}}"#
@@ -48,26 +42,70 @@ fn verbs(place: &Place, view: &str, after: &str, ready_err: &str, ready_code: i3
     fs::write(place.dir.join("ready-code"), ready_code.to_string()).unwrap();
 }
 
+/// The stand-in of a Windows, which has no `sh` and whose batch files read `=` and `,` as the end of a word: a small program of the test's own that does what the script above
+/// does, with the arguments as they were given.
+#[cfg(windows)]
+const VERBS_SOURCE: &str = r#"
+use std::io::Write;
+
+fn main() {
+    let args: Vec<String> = std::env::args_os().skip(1).map(|arg| arg.to_string_lossy().into_owned()).collect();
+    let dir = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().to_path_buf();
+    let mut kept = String::new();
+    for arg in &args {
+        kept.push_str(arg);
+        kept.push('\n');
+    }
+    kept.push_str("---\n");
+    std::fs::OpenOptions::new().create(true).append(true).open(dir.join("gh-args")).unwrap().write_all(kept.as_bytes()).unwrap();
+    let verb = format!("{} {}", args.first().cloned().unwrap_or_default(), args.get(1).cloned().unwrap_or_default());
+    match verb.as_str() {
+        "pr view" => {
+            let _ = std::io::stdout().write_all(&std::fs::read(dir.join("view")).unwrap_or_default());
+        }
+        "pr ready" => {
+            let _ = std::io::stderr().write_all(&std::fs::read(dir.join("ready-err")).unwrap_or_default());
+            let code: i32 = std::fs::read_to_string(dir.join("ready-code")).unwrap_or_default().trim().parse().unwrap_or(1);
+            if code == 0 {
+                let _ = std::fs::copy(dir.join("view-after"), dir.join("view"));
+            }
+            std::process::exit(code);
+        }
+        _ => {
+            eprintln!("stand-in gh: not supported: {}", args.join(" "));
+            std::process::exit(2);
+        }
+    }
+}
+"#;
+
+/// `verbs` for a Windows: the program above in the place of the script, found by `program()` as the script is.
+#[cfg(windows)]
+fn verbs(place: &Place, view: &str, after: &str, ready_err: &str, ready_code: i32) {
+    let path = crate::testkit::stage_windows::built(&place.dir.join("bin"), "gh.exe", "gitops-ready-gh", VERBS_SOURCE).expect("a compiler to build the stand-in gh with");
+    super::tests::set_gh(Some(Some(path)));
+    fs::write(place.dir.join("view"), view).unwrap();
+    fs::write(place.dir.join("view-after"), after).unwrap();
+    fs::write(place.dir.join("ready-err"), ready_err).unwrap();
+    fs::write(place.dir.join("ready-code"), ready_code.to_string()).unwrap();
+}
+
 /// The words of each call that the stand-in has had, one string for each call.
-#[cfg(unix)]
 fn calls(place: &Place) -> Vec<String> {
     place.gh_args().into_iter().map(|call| call.join(" ")).collect()
 }
 
-#[cfg(unix)]
 fn readies(place: &Place) -> Vec<String> {
     calls(place).into_iter().filter(|call| call.starts_with("pr ready")).collect()
 }
 
 /// Runs `cursio git --root ROOT ...`: `(how it ended, out, err)`.
-#[cfg(unix)]
 fn git_in(root: &Path, words: &[&str]) -> (i32, String, String) {
     let mut all = vec!["--root".to_string(), root.display().to_string()];
     all.extend(words.iter().map(|word| word.to_string()));
     cli::answer(&all)
 }
 
-#[cfg(unix)]
 #[test]
 fn a_draft_is_taken_out_of_draft_with_gh_pr_ready_and_the_pull_request_that_comes_back_is_what_github_says_it_is_now() {
     let Some(place) = Place::new("ready_ok") else { return };
@@ -82,7 +120,6 @@ fn a_draft_is_taken_out_of_draft_with_gh_pr_ready_and_the_pull_request_that_come
     assert!(said[2].starts_with("pr view --json "), "what it is now is read from GitHub: {said:?}");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_pull_request_that_is_ready_goes_back_to_draft_with_the_undo_of_gh_pr_ready() {
     let Some(place) = Place::new("ready_undo") else { return };
@@ -93,7 +130,6 @@ fn a_pull_request_that_is_ready_goes_back_to_draft_with_the_undo_of_gh_pr_ready(
     assert_eq!(readies(&place), ["pr ready 12 --undo"]);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_pull_request_that_is_in_the_state_asked_for_is_given_back_as_it_is_and_gh_is_not_told_to_change_it() {
     let Some(place) = Place::new("ready_same") else { return };
@@ -109,7 +145,6 @@ fn a_pull_request_that_is_in_the_state_asked_for_is_given_back_as_it_is_and_gh_i
     assert!(readies(&place).is_empty(), "{:?}", calls(&place));
 }
 
-#[cfg(unix)]
 #[test]
 fn only_the_pull_request_of_this_branch_and_only_while_it_is_open_is_changed_and_each_refusal_is_in_words_before_gh_is_told_anything() {
     let Some(place) = Place::new("ready_refused") else { return };
@@ -131,7 +166,6 @@ fn only_the_pull_request_of_this_branch_and_only_while_it_is_open_is_changed_and
     assert!(readies(&place).is_empty(), "none of them told GitHub to change anything: {:?}", calls(&place));
 }
 
-#[cfg(unix)]
 #[test]
 fn what_gh_refuses_is_told_as_the_kind_of_trouble_it_is_and_the_pull_request_stays_as_it_was() {
     let Some(place) = Place::new("ready_trouble") else { return };
@@ -144,7 +178,6 @@ fn what_gh_refuses_is_told_as_the_kind_of_trouble_it_is_and_the_pull_request_sta
     assert_eq!(gh::pr_ready(&repo, 12, false), Err(Error::GhMissing));
 }
 
-#[cfg(unix)]
 #[test]
 fn the_command_line_says_which_it_is_and_takes_a_number_and_nothing_else() {
     let Some(place) = Place::new("ready_cli") else { return };

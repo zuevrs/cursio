@@ -600,12 +600,9 @@ impl ReviewReport {
 
 #[cfg(test)]
 mod tests {
-    #[cfg(unix)]
     use super::super::tests::Place;
     use super::*;
-    #[cfg(unix)]
     use std::fs;
-    #[cfg(unix)]
     use std::path::PathBuf;
 
     fn pull() -> Pull {
@@ -931,22 +928,30 @@ mod tests {
         Some((place, repo))
     }
 
+    /// `project` for a Windows, whose stand-in `gh` (`Place::fake_gh`) is a program that reads the files named for the verb it is run with (`gh-out-pr-view`, `gh-out-api` for any `api`) before the general
+    /// ones, as the script above does.
+    #[cfg(windows)]
+    fn project(name: &str) -> Option<(Place, PathBuf)> {
+        let place = Place::new(name)?;
+        let repo = place.repo("r");
+        place.fake_gh();
+        place.gh_says("", "", 0);
+        Some((place, repo))
+    }
+
     /// What the stand-in says when it is run with `verb`.
-    #[cfg(unix)]
     fn says(place: &Place, verb: &str, out: &str, err: &str, code: i32) {
         for (key, text) in [("out", out.to_string()), ("err", err.to_string()), ("code", code.to_string())] {
             fs::write(place.dir.join(format!("gh-{key}-{verb}")), text).unwrap();
         }
     }
 
-    #[cfg(unix)]
     fn run_of(name: &str, conclusion: &str, link: &str) -> String {
         format!(
             r#"{{"__typename":"CheckRun","completedAt":"2026-10-12T10:09:00Z","conclusion":"{conclusion}","detailsUrl":"{link}","name":"{name}","startedAt":"2026-10-12T10:00:00Z","status":"COMPLETED","workflowName":"CI"}}"#
         )
     }
 
-    #[cfg(unix)]
     fn pr_view(rollup: &[String]) -> String {
         format!(
             r#"{{"baseRefName":"main","headRefName":"feature/x","isDraft":false,"mergeable":"MERGEABLE","number":12,"reviewDecision":"","state":"OPEN","statusCheckRollup":[{}],"title":"Add a thing","url":"https://github.com/o/r/pull/12"}}"#,
@@ -954,7 +959,6 @@ mod tests {
         )
     }
 
-    #[cfg(unix)]
     #[test]
     fn the_failed_checks_are_read_one_by_one_and_what_cannot_be_read_is_said_in_its_place() {
         let Some((place, repo)) = project("ci-report") else { return };
@@ -991,7 +995,6 @@ mod tests {
         assert!(report.failed[2].unread.as_deref().is_some_and(|why| why.contains("lists no check called e2e")), "{:?}", report.failed[2].unread);
     }
 
-    #[cfg(unix)]
     #[test]
     fn the_logs_of_a_report_share_what_fits_and_a_report_of_checks_that_passed_is_empty() {
         let Some((place, repo)) = project("ci-report-bounds") else { return };
@@ -1020,7 +1023,6 @@ mod tests {
         assert_eq!(failed_ci_report(&repo), Err(Error::GhMissing));
     }
 
-    #[cfg(unix)]
     #[test]
     fn the_words_of_reviewers_are_asked_of_gh_for_the_pull_request_and_for_the_code_and_what_goes_wrong_is_told() {
         let Some((place, repo)) = project("pr-comments") else { return };

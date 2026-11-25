@@ -204,18 +204,15 @@ thread_local! {
 
 /// Gives the next wait of this thread a clock that the test tells; what is left of it goes when the guard ends.
 #[cfg(test)]
-#[cfg(unix)]
 pub(super) fn tell_time(clock: impl Clock + 'static) -> TimeTold {
     TOLD.with(|slot| *slot.borrow_mut() = Some(Box::new(clock)));
     TimeTold
 }
 
 #[cfg(test)]
-#[cfg(unix)]
 pub(super) struct TimeTold;
 
 #[cfg(test)]
-#[cfg(unix)]
 impl Drop for TimeTold {
     fn drop(&mut self) {
         TOLD.with(|slot| *slot.borrow_mut() = None);
