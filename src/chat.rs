@@ -233,9 +233,18 @@ pub struct Shape {
     /// not told that the agent waits. A window that does not know the field draws the card as any other.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub later: bool,
+    /// How many of the offers of a choice of several (`multi`) must be ticked before it can be sent: the agent's `minItems` of the field of its form (`elicit::Kind::Many`). The button that sends and every
+    /// key that sends stay off until that many are ticked (`ask_card::Draft::can_send`); a number that is more than the card has rows to tick is held to the rows it has. 0 is none: where the agent says
+    /// none, nothing ticked is sent as the empty list. It is a `u16`, for a card has no use for more and every `Shape` carries it. A window that does not know the field reads none.
+    #[serde(default, skip_serializing_if = "no_count")]
+    pub fewest: u16,
 }
 
 fn is_zero(count: &usize) -> bool {
+    *count == 0
+}
+
+fn no_count(count: &u16) -> bool {
     *count == 0
 }
 
@@ -4804,6 +4813,7 @@ mod tests {
                     secret: true,
                     sign_in: true,
                     later: true,
+                    fewest: 2,
                 },
             },
             Event::Over,

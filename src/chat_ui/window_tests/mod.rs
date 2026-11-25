@@ -830,3 +830,5 @@ mod edit_nearest;
 mod ask_empty_ticks;
 // The character that AltGr types ticks no row of the question that waits and goes to the words of the message; Control and a digit still tick the row.
 mod ask_altgr;
+// A choice of several that the agent gave a least number of ticks for (`minItems`): `Continue` is off until that many are ticked.
+mod ask_min_ticks;
