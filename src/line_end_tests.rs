@@ -7,7 +7,7 @@
 //!
 //! The table of pardons is empty and stays so: a file that must keep a CR LF in its text writes it as `\r\n`, which is no line end.
 //!
-//! The file that says it, `.gitattributes`, says one more thing that tests hold: the lists of modules that a change adds a line to are merged by union, and an entry of such a list is one line (the last tests below).
+//! The file that says it, `.gitattributes`, says one more thing that tests hold: the lists of modules that a change adds a line to are merged by union, and a new entry of such a list never has its attribute on a line of its own (the last tests below).
 
 use std::path::{Path, PathBuf};
 
@@ -169,10 +169,10 @@ fn the_lists_of_modules_that_changes_extend_are_merged_by_union_in_the_tracked_g
     }
 }
 
-/// The places in `text` where an attribute stands on a line of its own and the next line that is not a comment is a `mod NAME;`: (the number of the attribute's line, from 1, and the attribute).
+/// The places in `text` where an attribute stands on a line of its own and the next line that is not a comment is a `mod NAME;`: (the number of the attribute's line, from 1, the attribute, the module).
 /// A union keeps a line that stands on both sides of a hunk ONCE, so two changes that each add `#[cfg(unix)]` over a `mod` of their own end with the attribute over one module only (the other
 /// is compiled where it must not be, and git says nothing). With the attribute on the line of the `mod` there is nothing to lose.
-fn attributes_over_a_mod(text: &str) -> Vec<(usize, String)> {
+fn attributes_over_a_mod(text: &str) -> Vec<(usize, String, String)> {
     let lines: Vec<&str> = text.lines().map(str::trim).collect();
     let mut found = Vec::new();
     for (at, line) in lines.iter().enumerate() {
@@ -180,36 +180,83 @@ fn attributes_over_a_mod(text: &str) -> Vec<(usize, String)> {
             continue;
         }
         let next = lines[at + 1..].iter().find(|line| !line.is_empty() && !line.starts_with("//"));
-        if next.is_some_and(|next| next.starts_with("mod ") && next.ends_with(';')) {
-            found.push((at + 1, line.to_string()));
+        if let Some(module) = next.and_then(|next| next.strip_prefix("mod ")).and_then(|rest| rest.strip_suffix(';')) {
+            found.push((at + 1, line.to_string(), module.trim().to_string()));
         }
     }
     found
 }
 
+/// The modules of the united lists whose attribute stands on a line of its own over the `mod`, as it did before the lists were united: (list, module). They stay as they are (nobody edits an entry that
+/// two changes do not both add), and no row is added: a new entry is a plain `mod name;` or has its attribute on the SAME line. A row goes out when its module is gone or its attribute has moved up.
+const ATTRIBUTE_ALONE: &[(&str, &str)] = &[
+    ("src/chat_ui/window_tests/mod.rs", "ctrl_c_stops_on_windows"),
+    ("src/chat_ui/window_tests/mod.rs", "scale_thread_view"),
+    ("src/chat_ui/window_tests/mod.rs", "attach_window"),
+    ("src/chat_ui/window_tests/mod.rs", "visual_html_live"),
+    ("src/settings_ui/tests/mod.rs", "earlier_links"),
+    ("src/settings_ui/window_tests/mod.rs", "agents_outdated_card"),
+    ("src/acp/tests/mod.rs", "warm"),
+    ("src/acp/tests/mod.rs", "drive"),
+    ("src/acp/tests/mod.rs", "warm_fails"),
+    ("src/acp/tests/mod.rs", "npx_first_start"),
+    ("src/acp/tests/mod.rs", "kept_images_order"),
+    ("src/acp/tests/mod.rs", "adapter_group"),
+    ("src/acp/tests/mod.rs", "hostile_third_scribe"),
+    ("src/acp/tests/mod.rs", "adapter_job"),
+    ("src/acp/tests/mod.rs", "gemini_grok_standins"),
+    ("src/acp/tests/mod.rs", "warm_look"),
+];
+
+/// The faults of one united list: an attribute that stands alone over a `mod` that no row of `pardons` names. `seen` marks the rows that were found.
+fn alone_faults(list: &str, text: &str, pardons: &[(&str, &str)], seen: &mut [bool]) -> Vec<String> {
+    let mut faults = Vec::new();
+    for (at, attribute, module) in attributes_over_a_mod(text) {
+        match pardons.iter().position(|(file, name)| *file == list && *name == module) {
+            Some(row) => seen[row] = true,
+            None => faults.push(format!("{list}:{at}: `{attribute}` stands on a line of its own over `mod {module};`: write `{attribute} mod {module};` on ONE line")),
+        }
+    }
+    faults
+}
+
 #[test]
 fn an_attribute_on_a_line_of_its_own_over_a_mod_is_found_and_a_one_line_entry_is_not() {
     let lines = "mod a;\n#[cfg(unix)]\nmod b;\n#[cfg(unix)] mod c;\n#[path = \"x.rs\"]\n// said above the module\n\nmod d;\n#[cfg(windows)]\nmod e {\n}\nmod f;\n";
-    assert_eq!(attributes_over_a_mod(lines), [(2, "#[cfg(unix)]".to_string()), (5, "#[path = \"x.rs\"]".to_string())], "a comment or a blank line between the two does not hide it");
+    let found: Vec<(usize, String, String)> = vec![(2, "#[cfg(unix)]".into(), "b".into()), (5, "#[path = \"x.rs\"]".into(), "d".into())];
+    assert_eq!(attributes_over_a_mod(lines), found, "a comment or a blank line between the two does not hide it");
     assert!(attributes_over_a_mod("#[cfg(unix)] mod c;\n    #[cfg(windows)] mod d;\nmod e;\n").is_empty());
     assert!(attributes_over_a_mod("").is_empty());
     assert!(attributes_over_a_mod("#[cfg(unix)]").is_empty(), "an attribute with nothing after it is not over a module");
 }
 
 #[test]
-fn a_module_of_a_united_list_is_one_line_with_its_attribute_on_that_line() {
+fn a_pair_that_the_table_does_not_name_is_a_fault_and_a_named_one_is_not() {
+    let pardons = [("a/mod.rs", "old_one"), ("a/mod.rs", "gone_one")];
+    let mut seen = vec![false; pardons.len()];
+    let text = "mod plain;\n#[cfg(unix)]\nmod old_one;\n#[cfg(unix)]\nmod new_one;\n#[cfg(unix)] mod fine;\n";
+    let faults = alone_faults("a/mod.rs", text, &pardons, &mut seen);
+    assert_eq!(faults.len(), 1, "{faults:?}");
+    assert!(faults[0].starts_with("a/mod.rs:4: `#[cfg(unix)]` stands on a line of its own over `mod new_one;`"), "{}", faults[0]);
+    assert_eq!(seen, [true, false], "the row of a module that was found is marked, the other is left for the table's own check");
+    let mut other = vec![false; pardons.len()];
+    assert_eq!(alone_faults("b/mod.rs", "#[cfg(unix)]\nmod old_one;\n", &pardons, &mut other).len(), 1, "a row names a module of ITS list");
+}
+
+#[test]
+fn an_attribute_over_a_mod_of_a_united_list_is_one_of_those_that_stood_there_before() {
     let root = crate::testkit::tree::root().to_path_buf();
     let mut faults = Vec::new();
+    let mut seen = vec![false; ATTRIBUTE_ALONE.len()];
     for list in LISTS_OF_MODULES {
-        let text = match std::fs::read_to_string(root.join(list)) {
-            Ok(text) => text,
-            Err(why) => {
-                faults.push(format!("{list}: cannot be read ({why})"));
-                continue;
-            }
-        };
-        for (at, attribute) in attributes_over_a_mod(&text) {
-            faults.push(format!("{list}:{at}: `{attribute}` stands on a line of its own over a `mod`: write `{attribute} mod name;` on ONE line"));
+        match std::fs::read_to_string(root.join(list)) {
+            Ok(text) => faults.extend(alone_faults(list, &text, ATTRIBUTE_ALONE, &mut seen)),
+            Err(why) => faults.push(format!("{list}: cannot be read ({why})")),
+        }
+    }
+    for (row, (list, module)) in ATTRIBUTE_ALONE.iter().enumerate() {
+        if !seen[row] {
+            faults.push(format!("{list} has no `mod {module};` with an attribute on a line of its own any more: take the row out of ATTRIBUTE_ALONE"));
         }
     }
     assert!(
