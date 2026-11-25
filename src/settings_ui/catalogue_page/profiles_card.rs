@@ -98,6 +98,9 @@ fn said(text: &str) -> Option<String> {
     (!one_line.is_empty()).then_some(one_line)
 }
 
+/// A word of a profile that may be too long, and the sentence that says so with the most it may be.
+type WordCheck<'a> = (&'a Option<String>, fn(usize) -> String);
+
 impl SettingsView {
     /// The profile as the file has it, how it stands on this computer: the page's own look at what is here (`seen`), the one that the list above
     /// is drawn from, and never a second look at the disk.
@@ -134,7 +137,7 @@ impl SettingsView {
             return Some(tr_f!("There are {most} profiles: take one away first", most = MOST_PROFILES));
         }
         // Each part says its own sentence whole.
-        let parts: [(&Option<String>, fn(usize) -> String); 3] = [
+        let parts: [WordCheck<'_>; 3] = [
             (&page.model, |most| tr_f!("A model is at most {most} letters", most = most)),
             (&page.effort, |most| tr_f!("An effort is at most {most} letters", most = most)),
             (&page.mode, |most| tr_f!("A mode is at most {most} letters", most = most)),
