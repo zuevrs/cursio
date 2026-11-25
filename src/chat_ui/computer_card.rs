@@ -70,6 +70,17 @@ impl Card {
         &self.frames
     }
 
+    /// The frames to draw at `now`: those that stand, less the ones whose half minute is over, so that a frame goes from the window when its time is up even if nothing has read the
+    /// conversation since (`expire` takes it out of the model when the rows are next read).
+    pub(super) fn shown(&self, now: Instant) -> impl Iterator<Item = &Frame> {
+        self.frames.iter().filter(move |frame| now.saturating_duration_since(frame.at) <= FRAME_LIFE)
+    }
+
+    /// When the first of the frames to draw at `now` is due to go, if any is: where the window asks to be drawn again.
+    pub(super) fn next_to_go(&self, now: Instant) -> Option<Instant> {
+        self.shown(now).map(|frame| frame.at + FRAME_LIFE).min()
+    }
+
     /// Takes in the picture that the call `call` brought, `picture`, of the window `of`, at `now`. It becomes the frame of its window, in front of the others, and takes the place of the
     /// picture that the window had; with four windows already in the card the one that was looked at longest ago goes. A picture that was taken in before changes nothing, and a card that
     /// was closed comes back with this one alone. Whether the card changed.
@@ -157,5 +168,195 @@ impl ChatView {
         if self.computer_card.take(log, widgets::now()) {
             cx.notify();
         }
+    }
+}
+
+// ---- what the Thread draws of it ----
+
+/// How wide the card is: Cursor's own 240 points, so that a picture in it is 232 across.
+const CARD_WIDE: f32 = 240.0;
+/// How far the card stands inside the right edge of the column.
+const CARD_SIDE: f32 = S3;
+/// The room round what a frame holds, and between its words and its picture.
+const FRAME_ROOM: f32 = S1;
+/// The line of the words over a picture: the sixteen that `THREAD_SMALL` is set on.
+const CAPTION_LINE: f32 = 16.0;
+/// How tall a picture is at the most. It is fitted into the frame's width and never cropped, so a tall one stands narrower than the frame.
+const PICTURE_HIGH: f32 = 150.0;
+/// How far a frame stands above the one in front of it (the words' line and the room round it, so that an older frame's words show over the newer one) and to the left of it.
+const STEP_UP: f32 = CAPTION_LINE + 2.0 * FRAME_ROOM;
+const STEP_LEFT: f32 = S4;
+/// The close button: 18 across, hanging 8 out of the top left corner of the oldest frame.
+const CLOSE: f32 = 18.0;
+const CLOSE_OUT: f32 = S2;
+
+/// How tall the picture of a frame stands for a picture of these pixels: the frame's inner width over its proportions, and no more than `PICTURE_HIGH`.
+fn picture_height((width, height): (u32, u32)) -> f32 {
+    ((CARD_WIDE - 2.0 * FRAME_ROOM) * height.max(1) as f32 / width.max(1) as f32).min(PICTURE_HIGH)
+}
+
+/// How tall a frame is that has a picture of this height: the room round it, the words and the room between them and the picture.
+fn frame_height(picture: f32) -> f32 {
+    2.0 * FRAME_ROOM + CAPTION_LINE + FRAME_ROOM + picture
+}
+
+/// What the card draws of one frame: its place counted from the front, the words over its picture, the file of the picture and how tall the picture stands.
+struct Shown {
+    at: usize,
+    caption: SharedString,
+    picture: PathBuf,
+    high: f32,
+}
+
+/// One frame of the card, `count` deep in a stack `stack` points tall. Every frame ends where the stack ends, so that an older frame with a taller picture does not show under the one in front of it.
+fn frame_of(shown: &Shown, count: usize, stack: f32, theme: Theme) -> AnyElement {
+    let (top, left) = ((count - 1 - shown.at) as f32 * STEP_UP, shown.at as f32 * STEP_LEFT);
+    let picture = div()
+        .relative()
+        .w_full()
+        .h(px(shown.high))
+        .flex_none()
+        .rounded(px(design::R_SMALL))
+        .overflow_hidden()
+        .child(pictures::laid_over(crate::picture_cache::source(shown.picture.clone()), || div().into_any_element()));
+    let caption = div()
+        .w_full()
+        .h(px(CAPTION_LINE))
+        .flex_none()
+        .px(px(S1))
+        .flex()
+        .items_center()
+        .text_size(px(THREAD_SMALL))
+        .line_height(px(CAPTION_LINE))
+        .text_color(dim(theme))
+        .child(div().flex_1().min_w_0().truncate().child(shown.caption.clone()));
+    let frame = div()
+        .id(("computer-card-frame", shown.at))
+        .absolute()
+        .top(px(top))
+        .left(px(-left))
+        .w_full()
+        .h(px(stack - top))
+        .flex()
+        .flex_col()
+        .gap(px(FRAME_ROOM))
+        .overflow_hidden()
+        .elevated(&theme, design::POP)
+        .p(px(FRAME_ROOM))
+        // The rows under a frame do not hear the pointer through it, and the wheel still goes to the list.
+        .block_mouse_except_scroll()
+        .child(caption)
+        .child(picture);
+    let at = shown.at;
+    named(frame, move || format!("computer-card-frame-{at}")).into_any_element()
+}
+
+/// A clear layer over the card that tells the Thread whether the pointer is on it, for the close button that shows with the pointer. It paints nothing and takes no press: its hitbox is a
+/// normal one, so that the frames under it and the button keep hearing the pointer, and it stands last in the card, over the frames, which hold the pointer back from every box under them. What
+/// it says is compared with what the Thread holds at every frame and at every move of the pointer (`cards::pointer_here` does the same for the buttons under a message).
+fn pointer_on_card(view: &WeakEntity<ChatView>) -> AnyElement {
+    let view = view.clone();
+    let check = {
+        let view = view.clone();
+        std::rc::Rc::new(move |here: bool, cx: &mut App| {
+            if view.read_with(cx, |this, _| this.computer_card_hot != here).unwrap_or(false) {
+                view.update(cx, |this, cx| {
+                    this.computer_card_hot = here;
+                    cx.notify();
+                })
+                .ok();
+            }
+        })
+    };
+    gpui_kit::canvas(
+        |bounds, window, _| window.insert_hitbox(bounds, gpui_kit::HitboxBehavior::Normal),
+        move |_, hitbox, window, cx| {
+            let here = hitbox.is_hovered(window);
+            if view.read_with(cx, |this, _| this.computer_card_hot != here).unwrap_or(false) {
+                let check = check.clone();
+                window.defer(cx, move |_, cx| check(here, cx));
+            }
+            window.on_mouse_event(move |_: &gpui_kit::MouseMoveEvent, phase, window, cx| {
+                if phase.bubble() {
+                    check(hitbox.is_hovered(window), cx);
+                }
+            });
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+    .into_any_element()
+}
+
+impl ChatView {
+    /// The card of the windows that the agent looks at, as a layer over the top of the list at the right of the column: the frames that stand now, the newest in front and the older ones behind it,
+    /// each a step higher and further left, and the close button at the corner of the oldest. None where there is nothing to show: no frame, a pane under the width where the Thread has its
+    /// room (`narrow::Class::Wide`), or a picture that cannot be read (the row of its call says so in its own words).
+    pub(super) fn computer_card_layer(&mut self, margin: f32, gutter: f32, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let theme = self.theme;
+        let now = widgets::now();
+        let room = self.narrow_class() >= narrow::Class::Wide;
+        let shown: Vec<Shown> = if room {
+            self.computer_card
+                .shown(now)
+                .filter_map(|frame| Some((frame, pictures::file_pixels(&frame.picture)?)))
+                .enumerate()
+                .map(|(at, (frame, pixels))| Shown { at, caption: SharedString::from(frame.of.caption.clone()), picture: frame.picture.clone(), high: picture_height(pixels) })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        if shown.is_empty() {
+            return None;
+        }
+        self.wake_when_a_frame_is_due(now, cx);
+        let count = shown.len();
+        let slide = (count - 1) as f32 * STEP_LEFT;
+        let stack = (count - 1) as f32 * STEP_UP + frame_height(shown[0].high);
+        let frames: Vec<AnyElement> = shown.iter().rev().map(|one| frame_of(one, count, stack, theme)).collect();
+        // The button is a round plate of what floats, so that it reads over a picture and over the list alike; it shows with the pointer on the card, over the same tenth of a second as the
+        // buttons under an answer (`pointed_fade`), and stays in the layout while it is faded, so that nothing moves for it.
+        let close = named(
+            round_button("computer-card-close", assets::CLOSE, theme, CLOSE).tooltip(widgets::tip(tr!("Close"), None, Some(tr!("Esc").to_string()), theme)),
+            || "computer-card-close".to_string(),
+        );
+        let plate = div().id("computer-card-close-plate").flex_none().size(px(CLOSE)).elevated(&theme, design::POP).p_0().rounded_full().child(close);
+        let holder = div().id("computer-card-close-holder").absolute().top(px(-CLOSE_OUT)).left(px(-(slide + CLOSE_OUT))).child(plate);
+        let holder = pointed_fade("computer-card-close-fade".into(), self.computer_card_hot, holder, window, cx);
+        let stack = div().relative().w_full().h(px(stack)).flex_none().children(frames).child(holder);
+        // The box of the card has the room that its close button hangs in, so that the pointer on its way to the button is still on the card.
+        let card = div()
+            .relative()
+            .flex_none()
+            .w(px(CARD_WIDE + slide + CLOSE_OUT))
+            .max_w(relative(1.0))
+            .pl(px(slide + CLOSE_OUT))
+            .pt(px(CLOSE_OUT))
+            .child(stack)
+            .child(pointer_on_card(&cx.entity().downgrade()));
+        let card = div().flex().justify_end().px(px(CARD_SIDE)).child(named(card, || "computer-card".to_string()));
+        Some(in_column(card).absolute().top_0().left_0().right_0().pl(px(margin + gutter)).pr(px(margin)).into_any_element())
+    }
+
+    /// Asks for the window to be drawn once more when the first frame that stands is due to go, so that it goes at the time and not at the next thing that moves. One wait is armed for one
+    /// time; a run that steps the clock by hand does not wait, it steps.
+    fn wake_when_a_frame_is_due(&mut self, now: Instant, cx: &mut Context<Self>) {
+        if widgets::step_mode() {
+            return;
+        }
+        let Some(due) = self.computer_card.next_to_go(now) else { return };
+        if self.computer_card_wake.as_ref().is_some_and(|(armed, _)| *armed == due) {
+            return;
+        }
+        let wait = due.saturating_duration_since(now) + Duration::from_millis(50);
+        self.computer_card_wake = Some((
+            due,
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(wait).await;
+                this.update(cx, |_, cx| cx.notify()).ok();
+            }),
+        ));
     }
 }
